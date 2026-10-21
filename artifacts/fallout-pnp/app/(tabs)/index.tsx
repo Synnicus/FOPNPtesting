@@ -80,6 +80,16 @@ import {
   type CombatAttackSoundFamily,
 } from '@/data/combatAttackSounds';
 import {
+  getCombatCharacterSoundProfileId,
+  getCombatWeaponSoundProfile,
+  getCombatWeaponSoundProfileId,
+} from '@/data/combatSoundProfiles';
+import {
+  COMBAT_LEGACY_ATTACK_SOUND_ASSETS,
+  COMBAT_VOICE_SOUND_ASSETS,
+  COMBAT_WEAPON_SOUND_ASSETS,
+} from '@/data/combatSoundAssets';
+import {
   getCombatOutcomeSoundKind,
   requestCombatOutcomeSound,
   type CombatOutcomeSoundPlayers,
@@ -855,12 +865,22 @@ export default function CombatScreen() {
   const combatImpactPlayer = useAudioPlayer(require('../../assets/combat-impact.wav'));
   const combatMissPlayer = useAudioPlayer(require('../../assets/combat-miss.wav'));
   const combatCriticalHitPlayer = useAudioPlayer(require('../../assets/combat-critical-hit.wav'));
-  const combatFirearmPlayer = useAudioPlayer(require('../../assets/combat-firearm-shot.wav'));
-  const combatBladePlayer = useAudioPlayer(require('../../assets/combat-blade-slice.wav'));
-  const combatBluntPlayer = useAudioPlayer(require('../../assets/combat-blunt-hit.wav'));
-  const combatLaserPlayer = useAudioPlayer(require('../../assets/combat-energy-laser.wav'));
-  const combatBlastPlayer = useAudioPlayer(require('../../assets/combat-blast.wav'));
-  const combatThrowPlayer = useAudioPlayer(require('../../assets/combat-throw.wav'));
+  const combatSfxPlayer0 = useAudioPlayer(null);
+  const combatSfxPlayer1 = useAudioPlayer(null);
+  const combatSfxPlayer2 = useAudioPlayer(null);
+  const combatSfxPlayer3 = useAudioPlayer(null);
+  const combatSfxPlayer4 = useAudioPlayer(null);
+  const combatSfxPlayer5 = useAudioPlayer(null);
+  const combatSfxPlayer6 = useAudioPlayer(null);
+  const combatSfxPlayer7 = useAudioPlayer(null);
+  const combatSfxPlayer8 = useAudioPlayer(null);
+  const combatSfxPlayer9 = useAudioPlayer(null);
+  const combatSfxPlayer10 = useAudioPlayer(null);
+  const combatSfxPlayer11 = useAudioPlayer(null);
+  const combatSfxPlayer12 = useAudioPlayer(null);
+  const combatSfxPlayer13 = useAudioPlayer(null);
+  const combatSfxPlayer14 = useAudioPlayer(null);
+  const combatSfxPlayer15 = useAudioPlayer(null);
   const { characters, allWeapons, allArmor, allAmmo, customConsumables, customWeaponMods, customPerks, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
@@ -877,48 +897,77 @@ export default function CombatScreen() {
   const outcomeSoundReceiptRef = useRef('');
   const attackSoundSequenceIdRef = useRef(0);
   const attackSoundTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const combatSfxPlayerCursorRef = useRef(0);
+  const playCombatSfx = useCallback((source: number, volume = 0.48) => {
+    if (!combatSoundsEnabledRef.current) return;
+    const players = [
+      combatSfxPlayer0, combatSfxPlayer1, combatSfxPlayer2, combatSfxPlayer3,
+      combatSfxPlayer4, combatSfxPlayer5, combatSfxPlayer6, combatSfxPlayer7,
+      combatSfxPlayer8, combatSfxPlayer9, combatSfxPlayer10, combatSfxPlayer11,
+      combatSfxPlayer12, combatSfxPlayer13, combatSfxPlayer14, combatSfxPlayer15,
+    ];
+    const player = players[combatSfxPlayerCursorRef.current % players.length];
+    if (!player) return;
+    combatSfxPlayerCursorRef.current += 1;
+    player.volume = volume;
+    player.replace(source);
+    player.play();
+  }, [
+    combatSfxPlayer0, combatSfxPlayer1, combatSfxPlayer2, combatSfxPlayer3,
+    combatSfxPlayer4, combatSfxPlayer5, combatSfxPlayer6, combatSfxPlayer7,
+    combatSfxPlayer8, combatSfxPlayer9, combatSfxPlayer10, combatSfxPlayer11,
+    combatSfxPlayer12, combatSfxPlayer13, combatSfxPlayer14, combatSfxPlayer15,
+  ]);
   const playCombatImpact = useCallback(() => {
     requestCombatImpact(combatImpactPlayer, () => combatSoundsEnabledRef.current);
   }, [combatImpactPlayer]);
-  const playCombatAttackSounds = useCallback((family: CombatAttackSoundFamily | null, shotCount: number) => {
+  const playCombatAttackSounds = useCallback((
+    family: CombatAttackSoundFamily | null,
+    shotCount: number,
+    weapon?: Weapon | null,
+  ) => {
     attackSoundSequenceIdRef.current += 1;
     const sequenceId = attackSoundSequenceIdRef.current;
     attackSoundTimersRef.current.forEach(clearTimeout);
     attackSoundTimersRef.current = [];
-    if (!family || !combatSoundsEnabledRef.current) return;
-
-    const player = {
-      firearm: combatFirearmPlayer,
-      blade: combatBladePlayer,
-      blunt: combatBluntPlayer,
-      laser: combatLaserPlayer,
-      blast: combatBlastPlayer,
-      throw: combatThrowPlayer,
-    }[family];
-    const intervalMs = getCombatAttackSoundIntervalMs(family);
+    if (!combatSoundsEnabledRef.current) return;
+    const profileId = getCombatWeaponSoundProfileId(weapon);
+    const profile = getCombatWeaponSoundProfile(profileId);
+    if (!profile && !family) return;
+    const fallbackSource = family ? COMBAT_LEGACY_ATTACK_SOUND_ASSETS[family] : undefined;
+    const source = profile ? COMBAT_WEAPON_SOUND_ASSETS[profile.id] : fallbackSource;
+    if (source === undefined) return;
+    const intervalMs = profile?.intervalMs ?? (family ? getCombatAttackSoundIntervalMs(family) : 300);
     const safeShotCount = Math.max(1, Math.floor(shotCount));
     const playShot = (shotIndex: number) => {
       if (sequenceId !== attackSoundSequenceIdRef.current || !combatSoundsEnabledRef.current) return;
-      player.volume = 0.48;
-      void player.seekTo(0).then(() => {
-        if (sequenceId === attackSoundSequenceIdRef.current && combatSoundsEnabledRef.current) {
-          player.play();
-        }
-      }).catch(() => {});
+      playCombatSfx(source);
       if (shotIndex + 1 < safeShotCount) {
         attackSoundTimersRef.current.push(setTimeout(() => playShot(shotIndex + 1), intervalMs));
       }
     };
     playShot(0);
-  }, [
-    combatFirearmPlayer, combatBladePlayer, combatBluntPlayer, combatLaserPlayer,
-    combatBlastPlayer, combatThrowPlayer,
-  ]);
+  }, [playCombatSfx]);
   useEffect(() => () => {
     attackSoundSequenceIdRef.current += 1;
     attackSoundTimersRef.current.forEach(clearTimeout);
     attackSoundTimersRef.current = [];
   }, []);
+  const previousCharacterHpRef = useRef<Map<string, number> | null>(null);
+  useEffect(() => {
+    const previousHp = previousCharacterHpRef.current;
+    if (previousHp && combatActive) {
+      characters.forEach(character => {
+        if (character.vehicle) return;
+        const oldHp = previousHp.get(character.id);
+        if (oldHp === undefined || character.currentHp >= oldHp) return;
+        const profileId = getCombatCharacterSoundProfileId(character);
+        const profile = COMBAT_VOICE_SOUND_ASSETS[profileId];
+        playCombatSfx(character.currentHp <= 0 ? profile.down : profile.hit, 0.54);
+      });
+    }
+    previousCharacterHpRef.current = new Map(characters.map(character => [character.id, character.currentHp]));
+  }, [characters, combatActive, playCombatSfx]);
   const lastAreaImpactRequestId = useRef(areaAttackReceipt?.requestId);
   useEffect(() => {
     if (!areaAttackReceipt || lastAreaImpactRequestId.current === areaAttackReceipt.requestId) return;
@@ -1814,6 +1863,7 @@ export default function CombatScreen() {
     if (!burstFollowup) playCombatAttackSounds(
       getCombatAttackSoundFamily(weapon, isMeleeOrUnarmed),
       getCombatAttackSoundShotCount({ isBurst: isBurst && weaponCanBurst, burstShots, doubleShotActive }),
+      weapon,
     );
     setRolling(true);
     setPhysicalHitConfirmed(false);
@@ -2026,6 +2076,7 @@ export default function CombatScreen() {
     if (!burstFollowup) playCombatAttackSounds(
       getCombatAttackSoundFamily(weapon, isMeleeOrUnarmed),
       getCombatAttackSoundShotCount({ isBurst: true, burstShots, doubleShotActive: false }),
+      weapon,
     );
     const dice = Array.from({ length: effectiveBurstShots }, () => Math.floor(Math.random() * 10));
     beginAttack();
@@ -2280,7 +2331,7 @@ export default function CombatScreen() {
         isMeleeOrUnarmed,
         isExplosiveAreaAttack,
       );
-      if (soundFamily) playCombatAttackSounds(soundFamily, 1);
+      if (soundFamily) playCombatAttackSounds(soundFamily, 1, weapon);
     }
     if (attack.directHitTargetId) setDamageApplied(true);
     return requestId;

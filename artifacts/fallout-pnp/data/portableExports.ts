@@ -573,6 +573,19 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
     && (value.portrait === undefined || typeof value.portrait === 'string');
 }
 
+const VALID_COMBAT_VOICE_PROFILE_IDS = new Set([
+  'humanMale', 'humanFemale', 'ghoulMale', 'ghoulFemale', 'superMutant',
+  'feralGhoul', 'deathclaw', 'genericBeast', 'dog', 'smallRobot', 'largeRobot',
+]);
+const VALID_COMBAT_WEAPON_SOUND_PROFILE_IDS = new Set([
+  'akRifle', 'assaultRifle', 'battleRifle', 'huntingRifle', 'sniperRifle',
+  'lightPistol', 'heavyPistol', 'revolver', 'smg', 'pumpShotgun', 'automaticShotgun',
+  'heavyMachineGun', 'minigun', 'grenadeLauncher', 'mortar', 'rocketLauncher',
+  'flamethrower', 'laserPistol', 'laserRifle', 'plasmaPistol', 'plasmaRifle',
+  'pulseEnergy', 'gaussEnergy', 'specialEnergy', 'heavyEnergy', 'primitiveProjectile',
+  'airGun', 'waterJet', 'blade', 'blunt', 'laser', 'blast', 'throw',
+]);
+
 function isCharacterRecord(value: unknown): value is Character {
   if (!isRecord(value)) return false;
   const numericFields = [
@@ -588,6 +601,8 @@ function isCharacterRecord(value: unknown): value is Character {
     && value.id.length <= 128
     && typeof value.name === 'string'
     && (value.type === 'pc' || value.type === 'npc')
+    && (value.combatSoundProfileId === undefined
+      || typeof value.combatSoundProfileId === 'string' && VALID_COMBAT_VOICE_PROFILE_IDS.has(value.combatSoundProfileId))
     && (value.wearingGasMask === undefined || typeof value.wearingGasMask === 'boolean')
     && typeof value.race === 'string'
     && (value.customRaceId === undefined
@@ -672,6 +687,8 @@ function isWeaponRecord(value: unknown): value is Weapon {
     && typeof value.category === 'string'
     && typeof value.damageType === 'string'
     && typeof value.skill === 'string'
+    && (value.combatSoundProfileId === undefined
+      || typeof value.combatSoundProfileId === 'string' && VALID_COMBAT_WEAPON_SOUND_PROFILE_IDS.has(value.combatSoundProfileId))
     && numericFields.every(field => isFiniteNumber(value[field]))
     && typeof value.isDoubleShot === 'boolean'
     && typeof value.isCustom === 'boolean'

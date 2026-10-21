@@ -223,6 +223,31 @@ const state = {
   activeEntryId: null,
 };
 
+test('combat voice and custom weapon sound selections survive portable exports', () => {
+  const voicedCharacter = { ...character, combatSoundProfileId: 'humanFemale' as const };
+  const selectedWeapon = { ...customWeapon, combatSoundProfileId: 'akRifle' as const };
+
+  const individual = createCharacterBundle(voicedCharacter, [selectedWeapon], [customArmor]);
+  const parsedIndividual = parseIndividualFile(JSON.stringify(individual));
+  assert.equal(parsedIndividual.ok, true);
+  if (parsedIndividual.ok && parsedIndividual.kind === 'character') {
+    assert.equal(parsedIndividual.bundle.character.combatSoundProfileId, 'humanFemale');
+    assert.equal(parsedIndividual.bundle.customWeapons[0].combatSoundProfileId, 'akRifle');
+  }
+
+  const campaign = createCampaignBundle({
+    ...state,
+    characters: [voicedCharacter],
+    customWeapons: [selectedWeapon],
+  }, []);
+  const parsedCampaign = parseCampaignFile(JSON.stringify(campaign));
+  assert.equal(parsedCampaign.ok, true);
+  if (parsedCampaign.ok && parsedCampaign.source === 'portable') {
+    assert.equal(parsedCampaign.bundle.state.characters[0].combatSoundProfileId, 'humanFemale');
+    assert.equal(parsedCampaign.bundle.state.customWeapons[0].combatSoundProfileId, 'akRifle');
+  }
+});
+
 test('portable campaign round-trips loot and encounter ranges, weights, and map markers', () => {
   const lootTable: CampaignTable = {
     id: 'loot-supplies',

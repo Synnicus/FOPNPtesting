@@ -12,6 +12,7 @@ import { useApp } from '@/context/AppContext';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
 import { BestiaryTemplate, BestiaryCategory, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES } from '@/context/types';
 import { BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
+import { getBestiaryCombatSoundProfileId } from '@/data/combatSoundProfiles';
 import { calcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills } from '@/data/derived';
 import { RACES, getRaceById } from '@/data/races';
 import { computeCombinedProtection } from '@/data/armor';
@@ -825,7 +826,10 @@ export default function BestiaryScreen() {
 
   const handleSpawn = (template: BestiaryTemplate, spawnName: string) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    const char = spawnBestiaryTemplate(template, allWeapons, spawnName, genId());
+    const char = {
+      ...spawnBestiaryTemplate(template, allWeapons, spawnName, genId()),
+      combatSoundProfileId: getBestiaryCombatSoundProfileId(template),
+    };
     addCharacter(char);
     Alert.alert('Spawned!', `${spawnName} added to Characters.`);
   };

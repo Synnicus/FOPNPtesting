@@ -75,12 +75,12 @@ test('sound spacing exceeds each short effect duration for clear sequential play
 });
 
 test('new attack cues are connected to audio players and still follow Combat Sounds', () => {
-  assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-blast\.wav'\)\)/);
-  assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-throw\.wav'\)\)/);
-  assert.match(combatScreen, /blast: combatBlastPlayer/);
-  assert.match(combatScreen, /throw: combatThrowPlayer/);
-  assert.match(combatScreen, /if \(!family \|\| !combatSoundsEnabledRef\.current\) return/);
-  assert.match(combatScreen, /sequenceId === attackSoundSequenceIdRef\.current && combatSoundsEnabledRef\.current/);
+  assert.match(combatScreen, /useAudioPlayer\(null\)/);
+  assert.match(combatScreen, /COMBAT_LEGACY_ATTACK_SOUND_ASSETS\[family\]/);
+  assert.match(combatScreen, /COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]/);
+  assert.match(combatScreen, /if \(!combatSoundsEnabledRef\.current\) return/);
+  assert.match(combatScreen, /player\.replace\(source\)/);
+  assert.match(combatScreen, /sequenceId !== attackSoundSequenceIdRef\.current/);
 });
 
 test('triggered mines and traps play their weapon cue through area resolution', () => {
@@ -91,5 +91,5 @@ test('triggered mines and traps play their weapon cue through area resolution', 
   assert.match(areaApplyHandler, /weapon\?\.category === 'minesTraps'/);
   assert.match(areaApplyHandler, /attack\.kind === 'explosion'[\s\S]*?attack\.kind === 'fragmentation'[\s\S]*?attack\.kind === 'concussion'/);
   assert.match(areaApplyHandler, /getCombatAttackSoundFamily\(\s*weapon,\s*isMeleeOrUnarmed,\s*isExplosiveAreaAttack/);
-  assert.match(areaApplyHandler, /playCombatAttackSounds\(soundFamily, 1\)/);
+  assert.match(areaApplyHandler, /playCombatAttackSounds\(soundFamily, 1, weapon\)/);
 });

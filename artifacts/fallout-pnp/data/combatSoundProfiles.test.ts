@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Character, CombatVoiceProfileId } from '../context/types.ts';
+import { BUILT_IN_BESTIARY } from './bestiary.ts';
+import { BUILT_IN_WEAPONS } from './weapons.ts';
+import {
+  COMBAT_VOICE_PROFILES,
+  COMBAT_WEAPON_SOUND_PROFILES,
+  getBestiaryCombatSoundProfileId,
+  getCombatCharacterSoundProfileId,
+  getCombatWeaponSoundProfile,
+  getCombatWeaponSoundProfileId,
+} from './combatSoundProfiles.ts';
+
+test('every built-in ranged weapon resolves to an available sound profile', () => {
+  const rangedWeapons = BUILT_IN_WEAPONS.filter(weapon =>
+    ['smallGuns', 'bigGuns', 'energyWeapons'].includes(weapon.category));
+  assert.equal(rangedWeapons.length, 113);
+
+  const unresolved = rangedWeapons.filter(weapon => {
+    const id = getCombatWeaponSoundProfileId(weapon);
+    return !id || !getCombatWeaponSoundProfile(id);
+  });
+  assert.deepEqual(unresolved.map(weapon => weapon.name), []);
+});
+
+test('AK-pattern rifles have a distinct sound from other assault rifles', () => {
+  const akIds = ['assault_rifle', 'ak_74', 'ak_112_assault_rifle'];
+  for (const id of akIds) {
+    const weapon = BUILT_IN_WEAPONS.find(candidate => candidate.id === id);
+    assert.ok(weapon, `Expected built-in weapon ${id}`);
+    assert.equal(getCombatWeaponSoundProfileId(weapon), 'akRifle');
+  }
+  const otherAssaultRifle = BUILT_IN_WEAPONS.find(weapon => weapon.id === 'm16a2');
+  assert.ok(otherAssaultRifle);
+  assert.equal(getCombatWeaponSoundProfileId(otherAssaultRifle), 'assaultRifle');
+});
+
+test('specialized ranged profiles cover energy, launchers, shotguns, and primitive weapons', () => {
+  const expected: Record<string, string> = {
+    hk_caws: 'automaticShotgun',
+    shotgun: 'pumpShotgun',
+    rocket_launcher: 'rocketLauncher',
+    m2_60mm_portable_mortar: 'mortar',
+    m_78_grenade_launcher: 'grenadeLauncher',
+    plasma_rifle: 'plasmaRifle',
+    laser_pistol: 'laserPistol',
+    m72_gauss_rifle: 'gaussEnergy',
+    wooden_bow: 'primitiveProjectile',
+    bb_gun: 'airGun',
+  };
+  for (const [weaponId, profileId] of Object.entries(expected)) {
+    const weapon = BUILT_IN_WEAPONS.find(candidate => candidate.id === weaponId);
+    assert.ok(weapon, `Expected built-in weapon ${weaponId}`);
+    assert.equal(getCombatWeaponSoundProfileId(weapon), profileId);
+  }
+});
+
+test('Bestiary templates resolve to their race sound profile, including special creature types', () => {
+  const byId = new Map(BUILT_IN_BESTIARY.map(template => [template.id, template]));
+  const profileFor = (id: string) => {
+    const template = byId.get(id);
+    assert.ok(template, `Expected Bestiary template ${id}`);
+    return getBestiaryCombatSoundProfileId(template);
+  };
+  assert.equal(profileFor('feral_ghoul'), 'feralGhoul');
+  assert.equal(profileFor('ghoul_roamer'), 'ghoulMale');
+  assert.equal(profileFor('super_mutant_grunt'), 'superMutant');
+  assert.equal(profileFor('deathclaw'), 'deathclaw');
+  assert.equal(profileFor('dog'), 'dog');
+  assert.equal(profileFor('sentry_bot'), 'largeRobot');
+  assert.equal(profileFor('protectron'), 'smallRobot');
+  assert.equal(profileFor('giant_rat'), 'genericBeast');
+});
+
+test('human and ghoul voice variants are selectable and explicit character overrides win', () => {
+  const profileIds = new Set(COMBAT_VOICE_PROFILES.map(profile => profile.id));
+  const choices: CombatVoiceProfileId[] = ['humanMale', 'humanFemale', 'ghoulMale', 'ghoulFemale'];
+  for (const id of choices) assert.ok(profileIds.has(id));
+  assert.equal(COMBAT_WEAPON_SOUND_PROFILES.length, 33);
+  const character = {
+    name: 'Mara',
+    race: 'human',
+    combatSoundProfileId: 'humanFemale',
+  } as Character;
+  assert.equal(getCombatCharacterSoundProfileId(character), 'humanFemale');
+});

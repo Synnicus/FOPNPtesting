@@ -7,11 +7,13 @@ import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedToucha
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
+import { useAudioPlayer } from 'expo-audio';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
 import {
   Character, CharacterType, RaceType, CustomRaceDefinition,
+  CombatVoiceProfileId,
   SkillType, SPECIALStats, Injury, NaturalProtection, DamageType, Weapon, Armor,
   COMBAT_SKILLS, SUPPORT_SKILLS, SKILL_LABELS,
   DAMAGE_TYPE_NAMES, EMPTY_NATURAL_PROTECTION, VehicleProfile,
@@ -30,6 +32,11 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import GasMaskIcon from '@/components/GasMaskIcon';
 import { CharacterInventoryPanel } from '@/components/CharacterInventoryPanel';
+import {
+  getCombatCharacterSoundProfileId,
+  getCombatVoiceProfile,
+} from '@/data/combatSoundProfiles';
+import { COMBAT_VOICE_SOUND_ASSETS } from '@/data/combatSoundAssets';
 import HPBar from '@/components/HPBar';
 import {
   calcMaxHP, calcNpcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills,
@@ -372,6 +379,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean;
 }) {
   const colors = useColors();
+  const combatVoicePreviewPlayer = useAudioPlayer(null);
   const insets = useSafeAreaInsets();
   const modalTopInset = Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
@@ -445,6 +453,14 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
   // ─── Derived computations ────────────────────────────────────────────────────
   const race = getCharacterRaceDefinition(char) ?? RACES[0];
+  const combatVoiceProfileId = getCombatCharacterSoundProfileId(char);
+  const combatVoiceProfile = getCombatVoiceProfile(combatVoiceProfileId);
+  const voiceProfileChoices: { id: CombatVoiceProfileId; label: string }[] =
+    char.race === 'human' && !/feral ghoul/i.test(char.name)
+      ? [{ id: 'humanMale', label: 'MALE' }, { id: 'humanFemale', label: 'FEMALE' }]
+      : char.race === 'ghoul' && !/feral ghoul/i.test(char.name)
+        ? [{ id: 'ghoulMale', label: 'MALE' }, { id: 'ghoulFemale', label: 'FEMALE' }]
+        : [];
   const raceTagOptions = useMemo(
     () => getSelectableRaceTags(customRaces, campaignRaceTags, [], char.raceTags)
       .map(tag => ({ ...tag, appliesTo: 'both' as const })),
@@ -669,6 +685,11 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       return recomputeDerived({
         ...prev,
         race: newRace,
+        combatSoundProfileId: newRace === 'human'
+          ? 'humanMale'
+          : newRace === 'ghoul'
+            ? 'ghoulMale'
+            : undefined,
         customRaceId: selectedProfile?.id,
         customRaceProfile: selectedProfile,
         raceTags: newRace === 'customRace' ? prev.raceTags : undefined,
@@ -1392,6 +1413,48 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     </View>
                   </View>
                 )}
+                <View style={{ marginTop: 10, padding: 10, gap: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>
+                    COMBAT VOICE · {combatVoiceProfile.label.toUpperCase()}
+                  </Text>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                    Plays a hit sound when this character takes damage and a down sound when HP reaches zero.
+                  </Text>
+                  {!!voiceProfileChoices.length && (
+                    <View style={{ flexDirection: 'row', gap: 7 }}>
+                      {voiceProfileChoices.map(choice => (
+                        <TouchableOpacity
+                          key={choice.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: combatVoiceProfileId === choice.id }}
+                          testID={`character-combat-voice-${choice.id}`}
+                          onPress={() => setChar(current => ({ ...current, combatSoundProfileId: choice.id }))}
+                          style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderWidth: 1, borderColor: combatVoiceProfileId === choice.id ? colors.primary : colors.border, borderRadius: colors.radius, backgroundColor: combatVoiceProfileId === choice.id ? colors.primary + '22' : colors.card }}
+                        >
+                          <Text style={{ color: combatVoiceProfileId === choice.id ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>{choice.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                  <View style={{ flexDirection: 'row', gap: 7 }}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      testID="character-preview-hit-sound"
+                      onPress={() => { combatVoicePreviewPlayer.replace(COMBAT_VOICE_SOUND_ASSETS[combatVoiceProfileId].hit); combatVoicePreviewPlayer.play(); }}
+                      style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}
+                    >
+                      <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>PREVIEW HIT</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      testID="character-preview-down-sound"
+                      onPress={() => { combatVoicePreviewPlayer.replace(COMBAT_VOICE_SOUND_ASSETS[combatVoiceProfileId].down); combatVoicePreviewPlayer.play(); }}
+                      style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}
+                    >
+                      <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>PREVIEW DOWN</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
                 {/* Race traits */}
                 <View style={{ backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, padding: 10, gap: 4, marginTop: 8 }}>
                   <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>SPECIAL range: {SPECIAL_KEYS.map(k => `${SPECIAL_SHORT[k]} ${race.specialMin[k]}–${race.specialMax[k]}`).join(' · ')}</Text>

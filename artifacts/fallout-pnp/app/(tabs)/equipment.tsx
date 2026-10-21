@@ -7,8 +7,17 @@ import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { useAudioPlayer } from 'expo-audio';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
+import type { CombatWeaponSoundProfileId } from '@/context/types';
+import {
+  COMBAT_WEAPON_SOUND_PROFILES,
+  getCombatWeaponSoundProfile,
+  getCombatWeaponSoundProfileId,
+  getDefaultCombatWeaponSoundProfileId,
+} from '@/data/combatSoundProfiles';
+import { COMBAT_WEAPON_SOUND_ASSETS } from '@/data/combatSoundAssets';
 import {
   BUILT_IN_RULE_TAGS,
   getSelectableWeaponTags,
@@ -263,6 +272,55 @@ function modBehaviorSummary(mod: WeaponModDef): string {
 }
 
 // ─── Weapon Form Modal ────────────────────────────────────────────────────────
+function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
+  visible: boolean;
+  selectedId: CombatWeaponSoundProfileId;
+  onClose: () => void;
+  onSelect: (id: CombatWeaponSoundProfileId) => void;
+}) {
+  const colors = useColors();
+  const previewPlayer = useAudioPlayer(null);
+
+  const preview = (source: number) => {
+    previewPlayer.replace(source);
+    previewPlayer.play();
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.82)' }}>
+        <View style={{ width: '100%', maxWidth: 520, maxHeight: '82%', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, overflow: 'hidden' }}>
+          <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border }}>
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>WEAPON SOUND PROFILES</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close sound profiles" onPress={onClose} style={{ padding: 6 }}>
+              <Feather name="x" size={20} color={colors.foreground} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 12, gap: 8 }}>
+            {COMBAT_WEAPON_SOUND_PROFILES.map(profile => (
+              <View key={profile.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderWidth: 1, borderColor: selectedId === profile.id ? colors.primary : colors.border, borderRadius: colors.radius, backgroundColor: selectedId === profile.id ? colors.primary + '12' : colors.secondary }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedId === profile.id }}
+                  testID={`weapon-sound-profile-${profile.id}`}
+                  onPress={() => { onSelect(profile.id); onClose(); }}
+                  style={{ flex: 1, gap: 3 }}
+                >
+                  <Text style={{ color: selectedId === profile.id ? colors.primary : colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{profile.label}</Text>
+                  <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10 }}>{profile.description}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Preview ${profile.label}`} onPress={() => preview(COMBAT_WEAPON_SOUND_ASSETS[profile.id])} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingVertical: 7, paddingHorizontal: 10 }}>
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>PREVIEW</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory }: {
   visible: boolean; onClose: () => void; onSave: (w: Weapon) => void;
   editWeapon?: Weapon | null;
@@ -296,6 +354,9 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
   const [showCustomModsManager, setShowCustomModsManager] = useState(false);
   const [tab, setTab] = useState<'basic' | 'advanced' | 'mods'>('basic');
   const [showPresets, setShowPresets] = useState(false);
+  const [combatSoundProfileId, setCombatSoundProfileId] = useState<CombatWeaponSoundProfileId>('lightPistol');
+  const [soundProfileManuallySelected, setSoundProfileManuallySelected] = useState(false);
+  const [showCombatSoundPicker, setShowCombatSoundPicker] = useState(false);
   const [areaAttackProfileId, setAreaAttackProfileId] = useState<string | undefined>();
   const [customAreaEffects, setCustomAreaEffects] = useState<CustomAreaEffect[]>([]);
   const [areaRangeUnit, setAreaRangeUnit] = useState<AreaRangeUnit>('hex');
@@ -308,6 +369,8 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
   const applyWeaponFields = (w: Weapon, nameOverride?: string) => {
     setName(nameOverride ?? w.name);
     setCategory(w.category);
+    setCombatSoundProfileId(w.combatSoundProfileId ?? getCombatWeaponSoundProfileId(w) ?? getDefaultCombatWeaponSoundProfileId(w.category));
+    setSoundProfileManuallySelected(!!w.combatSoundProfileId);
     setAreaAttackProfileId(w.areaAttackProfileId);
     setCustomAreaEffects((w.customAreaEffects ?? []).map(effect => ({ ...effect })));
     setAreaRangeUnit(w.areaRangeUnit ?? 'hex');
@@ -341,6 +404,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     setTab('basic');
     setShowPresets(false);
     setShowCustomModsManager(false);
+    setShowCombatSoundPicker(false);
     if (editWeapon) {
       applyWeaponFields(editWeapon);
     } else {
@@ -352,6 +416,8 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
       setHands(1); setCompatibleAmmo([]);
       setSelectedMods([]);
       setTagText('');
+      setCombatSoundProfileId(getDefaultCombatWeaponSoundProfileId(initialCategory ?? 'smallGuns'));
+      setSoundProfileManuallySelected(false);
       setAreaAttackProfileId(undefined);
       setCustomAreaEffects([]);
       setAreaRangeUnit('hex');
@@ -361,6 +427,19 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
   }, [visible, editWeapon, initialCategory]);
 
   const areaEffectErrors = validateCustomAreaEffects(customAreaEffects, areaRangeUnit);
+  const inferredCombatSoundProfileId = getCombatWeaponSoundProfileId({
+    id: editWeapon?.id ?? 'custom-sound-preview',
+    name: name.trim(),
+    category,
+    damageType,
+    tags: tagText.split(',').map(tag => tag.trim()).filter(Boolean),
+    combatSoundProfileId: undefined,
+    areaAttackProfileId,
+    hasBlastRadius: category === 'minesTraps' ? blastRadiusEnabled : undefined,
+  });
+  const currentCombatSoundProfileId = soundProfileManuallySelected
+    ? combatSoundProfileId
+    : inferredCombatSoundProfileId ?? getDefaultCombatWeaponSoundProfileId(category);
   const hasPresetBlastProfile = areaAttackProfileId === 't13_antipersonnel_mine'
     || areaAttackProfileId === 't45_se_antivehicle_mine';
   const blastProfileConfigured = !blastRadiusEnabled
@@ -474,6 +553,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     onSave({
       id: isEditing ? editWeapon!.id : genId(), name: name.trim(),
       category,
+      combatSoundProfileId: currentCombatSoundProfileId,
       areaAttackProfileId: category === 'minesTraps' ? areaAttackProfileId : undefined,
       customAreaEffects: category === 'minesTraps' && customAreaEffects.length ? customAreaEffects : undefined,
       areaRangeUnit: category === 'minesTraps' ? areaRangeUnit : undefined,
@@ -557,6 +637,21 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                   placeholder={category === 'minesTraps' ? 'Trap name*' : 'Weapon name*'} placeholderTextColor={colors.mutedForeground}
                   value={name} onChangeText={setName}
                 />
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>COMBAT SOUND PROFILE</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    testID="weapon-sound-profile-picker"
+                    onPress={() => setShowCombatSoundPicker(true)}
+                    style={{ minHeight: 44, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.secondary }}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{getCombatWeaponSoundProfile(currentCombatSoundProfileId)?.label ?? 'Select a sound'}</Text>
+                      <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10 }}>Burst shots use overlapping players so each shot can ring out.</Text>
+                    </View>
+                    <Feather name="chevron-right" size={16} color={colors.primary} />
+                  </TouchableOpacity>
+                </View>
                 <SelectableTagMenu
                   title="WEAPON TAGS"
                   buttonLabel="SELECT WEAPON TAGS"
@@ -573,7 +668,10 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>CATEGORY</Text>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                       {Object.entries(WEAPON_CATEGORIES).map(([label, val]) => (
-                        <TouchableOpacity key={val} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: colors.radius, backgroundColor: category === val ? colors.primary : colors.secondary, borderWidth: 1, borderColor: category === val ? colors.primary : colors.border }} onPress={() => setCategory(val)}>
+                        <TouchableOpacity key={val} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: colors.radius, backgroundColor: category === val ? colors.primary : colors.secondary, borderWidth: 1, borderColor: category === val ? colors.primary : colors.border }} onPress={() => {
+                          setCategory(val);
+                          if (!soundProfileManuallySelected) setCombatSoundProfileId(getDefaultCombatWeaponSoundProfileId(val));
+                        }}>
                           <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: category === val ? colors.primaryForeground : colors.foreground }}>{label}</Text>
                         </TouchableOpacity>
                       ))}
@@ -866,6 +964,15 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
             </TouchableOpacity>
           </View>
         </View>
+        <CombatWeaponSoundPicker
+          visible={showCombatSoundPicker}
+          selectedId={currentCombatSoundProfileId}
+          onClose={() => setShowCombatSoundPicker(false)}
+          onSelect={id => {
+            setCombatSoundProfileId(id);
+            setSoundProfileManuallySelected(true);
+          }}
+        />
       </View>
     </Modal>
   );

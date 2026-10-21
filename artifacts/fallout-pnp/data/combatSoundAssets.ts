@@ -1,0 +1,61 @@
+import type { CombatVoiceProfileId, CombatWeaponSoundProfileId } from '../context/types.ts';
+import type { CombatAttackSoundFamily } from './combatAttackSounds.ts';
+
+export const COMBAT_VOICE_SOUND_ASSETS: Record<CombatVoiceProfileId, { hit: number; down: number }> = {
+  humanMale: { hit: require('../assets/combat-generated/voice-human-male-hit.mp3'), down: require('../assets/combat-generated/voice-human-male-down.mp3') },
+  humanFemale: { hit: require('../assets/combat-generated/voice-human-female-hit.mp3'), down: require('../assets/combat-generated/voice-human-female-down.mp3') },
+  ghoulMale: { hit: require('../assets/combat-generated/voice-ghoul-male-hit.mp3'), down: require('../assets/combat-generated/voice-ghoul-male-down.mp3') },
+  ghoulFemale: { hit: require('../assets/combat-generated/voice-ghoul-female-hit.mp3'), down: require('../assets/combat-generated/voice-ghoul-female-down.mp3') },
+  superMutant: { hit: require('../assets/combat-generated/voice-super-mutant-hit.mp3'), down: require('../assets/combat-generated/voice-super-mutant-down.mp3') },
+  feralGhoul: { hit: require('../assets/combat-generated/voice-feral-ghoul-hit.mp3'), down: require('../assets/combat-generated/voice-feral-ghoul-down.mp3') },
+  deathclaw: { hit: require('../assets/combat-generated/voice-deathclaw-hit.mp3'), down: require('../assets/combat-generated/voice-deathclaw-down.mp3') },
+  genericBeast: { hit: require('../assets/combat-generated/voice-generic-beast-hit.mp3'), down: require('../assets/combat-generated/voice-generic-beast-down.mp3') },
+  dog: { hit: require('../assets/combat-generated/voice-dog-hit.mp3'), down: require('../assets/combat-generated/voice-dog-down.mp3') },
+  smallRobot: { hit: require('../assets/combat-generated/voice-small-robot-hit.mp3'), down: require('../assets/combat-generated/voice-small-robot-down.mp3') },
+  largeRobot: { hit: require('../assets/combat-generated/voice-large-robot-hit.mp3'), down: require('../assets/combat-generated/voice-large-robot-down.mp3') },
+};
+
+export const COMBAT_WEAPON_SOUND_ASSETS: Record<CombatWeaponSoundProfileId, number> = {
+  akRifle: require('../assets/combat-generated/weapon-ak-rifle.mp3'),
+  assaultRifle: require('../assets/combat-generated/weapon-assault-rifle.mp3'),
+  battleRifle: require('../assets/combat-generated/weapon-battle-rifle.mp3'),
+  huntingRifle: require('../assets/combat-generated/weapon-hunting-rifle.mp3'),
+  sniperRifle: require('../assets/combat-generated/weapon-sniper-rifle.mp3'),
+  lightPistol: require('../assets/combat-generated/weapon-light-pistol.mp3'),
+  heavyPistol: require('../assets/combat-generated/weapon-heavy-pistol.mp3'),
+  revolver: require('../assets/combat-generated/weapon-revolver.mp3'),
+  smg: require('../assets/combat-generated/weapon-smg.mp3'),
+  pumpShotgun: require('../assets/combat-generated/weapon-pump-shotgun.mp3'),
+  automaticShotgun: require('../assets/combat-generated/weapon-automatic-shotgun.mp3'),
+  heavyMachineGun: require('../assets/combat-generated/weapon-heavy-machine-gun.mp3'),
+  minigun: require('../assets/combat-generated/weapon-minigun.mp3'),
+  grenadeLauncher: require('../assets/combat-generated/weapon-grenade-launcher.mp3'),
+  mortar: require('../assets/combat-generated/weapon-mortar.mp3'),
+  rocketLauncher: require('../assets/combat-generated/weapon-rocket-launcher.mp3'),
+  flamethrower: require('../assets/combat-generated/weapon-flamethrower.mp3'),
+  laserPistol: require('../assets/combat-generated/weapon-laser-pistol.mp3'),
+  laserRifle: require('../assets/combat-generated/weapon-laser-rifle.mp3'),
+  plasmaPistol: require('../assets/combat-generated/weapon-plasma-pistol.mp3'),
+  plasmaRifle: require('../assets/combat-generated/weapon-plasma-rifle.mp3'),
+  pulseEnergy: require('../assets/combat-generated/weapon-pulse-energy.mp3'),
+  gaussEnergy: require('../assets/combat-generated/weapon-gauss-weapon.mp3'),
+  specialEnergy: require('../assets/combat-generated/weapon-special-energy.mp3'),
+  heavyEnergy: require('../assets/combat-generated/weapon-heavy-energy.mp3'),
+  primitiveProjectile: require('../assets/combat-generated/weapon-primitive-projectile.mp3'),
+  airGun: require('../assets/combat-generated/weapon-air-gun.mp3'),
+  waterJet: require('../assets/combat-generated/weapon-water-jet.mp3'),
+  blade: require('../assets/combat-blade-slice.wav'),
+  blunt: require('../assets/combat-blunt-hit.wav'),
+  laser: require('../assets/combat-energy-laser.wav'),
+  blast: require('../assets/combat-blast.wav'),
+  throw: require('../assets/combat-throw.wav'),
+};
+
+export const COMBAT_LEGACY_ATTACK_SOUND_ASSETS: Record<CombatAttackSoundFamily, number> = {
+  firearm: require('../assets/combat-firearm-shot.wav'),
+  blade: require('../assets/combat-blade-slice.wav'),
+  blunt: require('../assets/combat-blunt-hit.wav'),
+  laser: require('../assets/combat-energy-laser.wav'),
+  blast: require('../assets/combat-blast.wav'),
+  throw: require('../assets/combat-throw.wav'),
+};

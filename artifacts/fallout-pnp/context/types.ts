@@ -30,6 +30,19 @@ export const DAMAGE_TYPE_NAMES: Record<DamageType, string> = {
 };
 
 export type WeaponCategory = 'smallGuns' | 'bigGuns' | 'energyWeapons' | 'meleeWeapons' | 'unarmed' | 'throwing' | 'minesTraps' | 'natural';
+export type CombatVoiceProfileId =
+  | 'humanMale' | 'humanFemale' | 'ghoulMale' | 'ghoulFemale'
+  | 'superMutant' | 'feralGhoul' | 'deathclaw' | 'genericBeast' | 'dog'
+  | 'smallRobot' | 'largeRobot';
+export type CombatWeaponSoundProfileId =
+  | 'akRifle' | 'assaultRifle' | 'battleRifle' | 'huntingRifle' | 'sniperRifle'
+  | 'lightPistol' | 'heavyPistol' | 'revolver' | 'smg'
+  | 'pumpShotgun' | 'automaticShotgun' | 'heavyMachineGun' | 'minigun'
+  | 'grenadeLauncher' | 'mortar' | 'rocketLauncher' | 'flamethrower'
+  | 'laserPistol' | 'laserRifle' | 'plasmaPistol' | 'plasmaRifle'
+  | 'pulseEnergy' | 'gaussEnergy' | 'specialEnergy' | 'heavyEnergy'
+  | 'primitiveProjectile' | 'airGun' | 'waterJet'
+  | 'blade' | 'blunt' | 'laser' | 'blast' | 'throw';
 export interface WeaponAttackModes {
   single: boolean;
   targeted: boolean;
@@ -272,6 +285,8 @@ export interface Weapon {
   id: string;
   name: string;
   category: WeaponCategory;
+  /** Optional campaign-selected sound; built-in weapons use the curated profile resolver. */
+  combatSoundProfileId?: CombatWeaponSoundProfileId;
   damageType: DamageType;
   damageDieCount: number;
   damageDie: number;
@@ -678,6 +693,8 @@ export interface Character {
   type: CharacterType;
 
   race: RaceType;
+  /** Optional combat voice override; unset characters use their race/bestiary sound profile. */
+  combatSoundProfileId?: CombatVoiceProfileId;
   /** Selected campaign race profile when `race` is `customRace`. */
   customRaceId?: string;
   /** Snapshot keeps standalone character exports and orphaned profiles functional. */
