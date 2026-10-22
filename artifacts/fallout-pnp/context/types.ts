@@ -30,10 +30,19 @@ export const DAMAGE_TYPE_NAMES: Record<DamageType, string> = {
 };
 
 export type WeaponCategory = 'smallGuns' | 'bigGuns' | 'energyWeapons' | 'meleeWeapons' | 'unarmed' | 'throwing' | 'minesTraps' | 'natural';
-export type CombatVoiceProfileId =
+export type BuiltInCombatVoiceProfileId =
   | 'humanMale' | 'humanFemale' | 'ghoulMale' | 'ghoulFemale'
   | 'superMutant' | 'feralGhoul' | 'deathclaw' | 'genericBeast' | 'dog'
   | 'smallRobot' | 'largeRobot';
+/** Built-in voice IDs plus campaign-local custom profile IDs. */
+export type CombatVoiceProfileId = BuiltInCombatVoiceProfileId | (string & {});
+export interface CustomCombatVoiceProfile {
+  id: string;
+  label: string;
+  description: string;
+  hitAudioDataUri: string;
+  downAudioDataUri: string;
+}
 export type CombatWeaponSoundProfileId =
   | 'akRifle' | 'assaultRifle' | 'battleRifle' | 'huntingRifle' | 'sniperRifle'
   | 'lightPistol' | 'heavyPistol' | 'revolver' | 'smg'
@@ -889,6 +898,8 @@ export interface BestiaryTemplate {
   /** Explicit biological race for built-in templates where category is broader than race. */
   race?: RaceType;
   description?: string;
+  /** Optional campaign voice override; omitted profiles keep their existing inferred default. */
+  combatSoundProfileId?: CombatVoiceProfileId;
   isCustom?: boolean;
 
   special: SPECIALStats;

@@ -10,9 +10,11 @@ import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
-import { BestiaryTemplate, BestiaryCategory, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES } from '@/context/types';
+import { BestiaryTemplate, BestiaryCategory, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId } from '@/context/types';
 import { BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
 import { getBestiaryCombatSoundProfileId } from '@/data/combatSoundProfiles';
+import { getCombatVoiceProfile } from '@/data/combatSoundProfiles';
+import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
 import { calcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills } from '@/data/derived';
 import { RACES, getRaceById } from '@/data/races';
 import { computeCombinedProtection } from '@/data/armor';
@@ -249,12 +251,14 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
 }
 
 // ─── Custom NPC Form Modal ─────────────────────────────────────────────────────
-function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, allArmor }: {
+function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, allArmor, customVoiceProfiles, onSaveVoiceProfiles }: {
   visible: boolean; onClose: () => void;
   onSave: (t: BestiaryTemplate) => void;
   editTemplate?: BestiaryTemplate | null;
   allWeapons: import('@/context/types').Weapon[];
   allArmor: Armor[];
+  customVoiceProfiles: import('@/context/types').CustomCombatVoiceProfile[];
+  onSaveVoiceProfiles: (profiles: import('@/context/types').CustomCombatVoiceProfile[]) => void;
 }) {
   const colors = useColors();
   const [name, setName] = useState(editTemplate?.name ?? '');
@@ -277,6 +281,8 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
   const [showWeaponPicker, setShowWeaponPicker] = useState(false);
   const [showBodyPicker, setShowBodyPicker] = useState(false);
   const [showHelmetPicker, setShowHelmetPicker] = useState(false);
+  const [selectedSoundProfileId, setSelectedSoundProfileId] = useState<CombatVoiceProfileId | null>(editTemplate?.combatSoundProfileId ?? null);
+  const [showVoiceProfileModal, setShowVoiceProfileModal] = useState(false);
 
   const applyTemplateFields = (t: BestiaryTemplate, nameOverride?: string) => {
     setName(nameOverride ?? t.name);
@@ -293,6 +299,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
     setHelmetId(t.equippedHelmetId ?? '');
     setNaturalProtection(t.naturalProtection ? { ...t.naturalProtection } : { ...EMPTY_NATURAL_PROTECTION });
     setUsesDerivedArmorClass(t.usesDerivedArmorClass !== false);
+    setSelectedSoundProfileId(t.combatSoundProfileId ?? null);
   };
 
   React.useEffect(() => {
@@ -320,6 +327,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
       setHelmetId('');
       setNaturalProtection({ ...EMPTY_NATURAL_PROTECTION });
       setUsesDerivedArmorClass(true);
+      setSelectedSoundProfileId(null);
     }
   }, [visible]);
 
@@ -375,6 +383,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
       equippedBodyArmorId: bodyArmorId || undefined,
       equippedHelmetId: helmetId || undefined,
       naturalProtection: hasNaturalProtection ? naturalProtection : undefined,
+      combatSoundProfileId: selectedSoundProfileId ?? undefined,
       radiationResistance: radRes, gasResistance: 0, electricityResistance: 0,
       isCustom: editTemplate?.isCustom ?? true,
     };
@@ -382,6 +391,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
   };
 
   return (
+    <>
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'flex-end' }}>
         <View style={{ maxHeight: '95%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
@@ -437,6 +447,25 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
                   placeholder="Description (optional)" placeholderTextColor={colors.mutedForeground}
                   value={description} onChangeText={setDescription} multiline
                 />
+                <View style={{ gap: 7 }}>
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>COMBAT SOUND PROFILE</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    testID="bestiary-choose-sound-profile"
+                    onPress={() => setShowVoiceProfileModal(true)}
+                    style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}
+                  >
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
+                        {selectedSoundProfileId
+                          ? getCombatVoiceProfile(selectedSoundProfileId, customVoiceProfiles).label
+                          : `Automatic · ${getCombatVoiceProfile(getBestiaryCombatSoundProfileId({ name, category }), customVoiceProfiles).label}`}
+                      </Text>
+                      <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>Default assignment stays automatic unless you choose an override.</Text>
+                    </View>
+                    <Feather name="volume-2" size={16} color={colors.primary} />
+                  </TouchableOpacity>
+                </View>
                 {/* Category */}
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>CATEGORY</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -679,6 +708,15 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
         </View>
       </View>
     </Modal>
+    <CombatVoiceProfileModal
+      visible={showVoiceProfileModal}
+      selectedId={selectedSoundProfileId ?? getBestiaryCombatSoundProfileId({ name, category })}
+      customProfiles={customVoiceProfiles}
+      onSelect={setSelectedSoundProfileId}
+      onSaveProfiles={onSaveVoiceProfiles}
+      onClose={() => setShowVoiceProfileModal(false)}
+    />
+    </>
   );
 }
 
@@ -778,7 +816,7 @@ export default function BestiaryScreen() {
     removedBuiltInBestiaryTemplateIds, bestiaryPortraits, bestiaryPortraitSettings, setBestiaryPortrait,
     addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
     saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate,
-    allWeapons, allArmor,
+    allWeapons, allArmor, customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
   } = useApp();
 
   const [activeCategory, setActiveCategory] = useState<BestiaryCategory>('beast');
@@ -828,7 +866,7 @@ export default function BestiaryScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const char = {
       ...spawnBestiaryTemplate(template, allWeapons, spawnName, genId()),
-      combatSoundProfileId: getBestiaryCombatSoundProfileId(template),
+      combatSoundProfileId: getBestiaryCombatSoundProfileId(template, customCombatVoiceProfiles),
     };
     addCharacter(char);
     Alert.alert('Spawned!', `${spawnName} added to Characters.`);
@@ -1049,6 +1087,8 @@ export default function BestiaryScreen() {
         editTemplate={editingTemplate}
         allWeapons={allWeapons}
         allArmor={allArmor}
+        customVoiceProfiles={customCombatVoiceProfiles}
+        onSaveVoiceProfiles={saveCustomCombatVoiceProfiles}
       />
     </View>
   );

@@ -1,7 +1,14 @@
-import type { CombatVoiceProfileId, CombatWeaponSoundProfileId } from '../context/types.ts';
+import type {
+  BuiltInCombatVoiceProfileId,
+  CombatVoiceProfileId,
+  CombatWeaponSoundProfileId,
+  CustomCombatVoiceProfile,
+} from '../context/types.ts';
 import type { CombatAttackSoundFamily } from './combatAttackSounds.ts';
 
-export const COMBAT_VOICE_SOUND_ASSETS: Record<CombatVoiceProfileId, { hit: number; down: number }> = {
+export type CombatAudioSource = number | string;
+
+export const COMBAT_VOICE_SOUND_ASSETS: Record<BuiltInCombatVoiceProfileId, { hit: number; down: number }> = {
   humanMale: { hit: require('../assets/combat-generated/voice-human-male-hit.mp3'), down: require('../assets/combat-generated/voice-human-male-down.mp3') },
   humanFemale: { hit: require('../assets/combat-generated/voice-human-female-hit.mp3'), down: require('../assets/combat-generated/voice-human-female-down.mp3') },
   ghoulMale: { hit: require('../assets/combat-generated/voice-ghoul-male-hit.mp3'), down: require('../assets/combat-generated/voice-ghoul-male-down.mp3') },
@@ -14,6 +21,18 @@ export const COMBAT_VOICE_SOUND_ASSETS: Record<CombatVoiceProfileId, { hit: numb
   smallRobot: { hit: require('../assets/combat-generated/voice-small-robot-hit.mp3'), down: require('../assets/combat-generated/voice-small-robot-down.mp3') },
   largeRobot: { hit: require('../assets/combat-generated/voice-large-robot-hit.mp3'), down: require('../assets/combat-generated/voice-large-robot-down.mp3') },
 };
+
+export function getCombatVoiceSoundAssets(
+  profileId: CombatVoiceProfileId,
+  customProfiles: readonly CustomCombatVoiceProfile[] = [],
+): { hit: CombatAudioSource; down: CombatAudioSource } | undefined {
+  const builtIn = COMBAT_VOICE_SOUND_ASSETS[profileId as BuiltInCombatVoiceProfileId];
+  if (builtIn) return builtIn;
+  const custom = customProfiles.find(profile => profile.id === profileId);
+  return custom
+    ? { hit: custom.hitAudioDataUri, down: custom.downAudioDataUri }
+    : undefined;
+}
 
 export const COMBAT_WEAPON_SOUND_ASSETS: Record<CombatWeaponSoundProfileId, number> = {
   akRifle: require('../assets/combat-generated/weapon-ak-rifle.mp3'),

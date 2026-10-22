@@ -226,6 +226,13 @@ const state = {
 test('combat voice and custom weapon sound selections survive portable exports', () => {
   const voicedCharacter = { ...character, combatSoundProfileId: 'humanFemale' as const };
   const selectedWeapon = { ...customWeapon, combatSoundProfileId: 'akRifle' as const };
+  const customVoiceProfile = {
+    id: 'voice-raider',
+    label: 'Raider',
+    description: 'Custom campaign voice',
+    hitAudioDataUri: 'data:audio/mpeg;base64,AQID',
+    downAudioDataUri: 'data:audio/mpeg;base64,BAUG',
+  };
 
   const individual = createCharacterBundle(voicedCharacter, [selectedWeapon], [customArmor]);
   const parsedIndividual = parseIndividualFile(JSON.stringify(individual));
@@ -239,12 +246,14 @@ test('combat voice and custom weapon sound selections survive portable exports',
     ...state,
     characters: [voicedCharacter],
     customWeapons: [selectedWeapon],
+    customCombatVoiceProfiles: [customVoiceProfile],
   }, []);
   const parsedCampaign = parseCampaignFile(JSON.stringify(campaign));
   assert.equal(parsedCampaign.ok, true);
   if (parsedCampaign.ok && parsedCampaign.source === 'portable') {
     assert.equal(parsedCampaign.bundle.state.characters[0].combatSoundProfileId, 'humanFemale');
     assert.equal(parsedCampaign.bundle.state.customWeapons[0].combatSoundProfileId, 'akRifle');
+    assert.deepEqual(parsedCampaign.bundle.state.customCombatVoiceProfiles, [customVoiceProfile]);
   }
 });
 

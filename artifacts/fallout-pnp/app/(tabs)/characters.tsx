@@ -13,7 +13,6 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
 import {
   Character, CharacterType, RaceType, CustomRaceDefinition,
-  CombatVoiceProfileId,
   SkillType, SPECIALStats, Injury, NaturalProtection, DamageType, Weapon, Armor,
   COMBAT_SKILLS, SUPPORT_SKILLS, SKILL_LABELS,
   DAMAGE_TYPE_NAMES, EMPTY_NATURAL_PROTECTION, VehicleProfile,
@@ -32,11 +31,12 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import GasMaskIcon from '@/components/GasMaskIcon';
 import { CharacterInventoryPanel } from '@/components/CharacterInventoryPanel';
+import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
 import {
   getCombatCharacterSoundProfileId,
   getCombatVoiceProfile,
 } from '@/data/combatSoundProfiles';
-import { COMBAT_VOICE_SOUND_ASSETS } from '@/data/combatSoundAssets';
+import { getCombatVoiceSoundAssets } from '@/data/combatSoundAssets';
 import HPBar from '@/components/HPBar';
 import {
   calcMaxHP, calcNpcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills,
@@ -386,6 +386,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     allWeapons, allArmor, allAmmo, customConsumables, customPerks, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags,
+    customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
   } = useApp();
   const resolvePerkById = useCallback((perkId: string) => {
     const builtIn = getPerkById(perkId);
@@ -403,6 +404,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const [showBioEditor, setShowBioEditor] = useState(false);
   const [customRaceEditorVisible, setCustomRaceEditorVisible] = useState(false);
   const [customRaceEditorId, setCustomRaceEditorId] = useState<string | null>(null);
+  const [showVoiceProfileModal, setShowVoiceProfileModal] = useState(false);
 
   // Weapon/armor pickers
   const [showBodyPick, setShowBodyPick] = useState(false);
@@ -453,14 +455,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
   // ─── Derived computations ────────────────────────────────────────────────────
   const race = getCharacterRaceDefinition(char) ?? RACES[0];
-  const combatVoiceProfileId = getCombatCharacterSoundProfileId(char);
-  const combatVoiceProfile = getCombatVoiceProfile(combatVoiceProfileId);
-  const voiceProfileChoices: { id: CombatVoiceProfileId; label: string }[] =
-    char.race === 'human' && !/feral ghoul/i.test(char.name)
-      ? [{ id: 'humanMale', label: 'MALE' }, { id: 'humanFemale', label: 'FEMALE' }]
-      : char.race === 'ghoul' && !/feral ghoul/i.test(char.name)
-        ? [{ id: 'ghoulMale', label: 'MALE' }, { id: 'ghoulFemale', label: 'FEMALE' }]
-        : [];
+  const combatVoiceProfileId = getCombatCharacterSoundProfileId(char, customCombatVoiceProfiles);
+  const combatVoiceProfile = getCombatVoiceProfile(combatVoiceProfileId, customCombatVoiceProfiles);
+  const combatVoiceAssets = getCombatVoiceSoundAssets(combatVoiceProfileId, customCombatVoiceProfiles);
   const raceTagOptions = useMemo(
     () => getSelectableRaceTags(customRaces, campaignRaceTags, [], char.raceTags)
       .map(tag => ({ ...tag, appliesTo: 'both' as const })),
@@ -1420,38 +1417,31 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
                     Plays a hit sound when this character takes damage and a down sound when HP reaches zero.
                   </Text>
-                  {!!voiceProfileChoices.length && (
-                    <View style={{ flexDirection: 'row', gap: 7 }}>
-                      {voiceProfileChoices.map(choice => (
-                        <TouchableOpacity
-                          key={choice.id}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: combatVoiceProfileId === choice.id }}
-                          testID={`character-combat-voice-${choice.id}`}
-                          onPress={() => setChar(current => ({ ...current, combatSoundProfileId: choice.id }))}
-                          style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderWidth: 1, borderColor: combatVoiceProfileId === choice.id ? colors.primary : colors.border, borderRadius: colors.radius, backgroundColor: combatVoiceProfileId === choice.id ? colors.primary + '22' : colors.card }}
-                        >
-                          <Text style={{ color: combatVoiceProfileId === choice.id ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>{choice.label}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  )}
                   <View style={{ flexDirection: 'row', gap: 7 }}>
                     <TouchableOpacity
                       accessibilityRole="button"
+                      testID="character-choose-sound-profile"
+                      onPress={() => setShowVoiceProfileModal(true)}
+                      style={{ flex: 1.3, flexDirection: 'row', gap: 7, justifyContent: 'center', alignItems: 'center', paddingVertical: 9, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius, backgroundColor: colors.card }}
+                    >
+                      <Feather name="volume-2" size={13} color={colors.primary} />
+                      <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>CHOOSE SOUND PROFILE</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
                       testID="character-preview-hit-sound"
-                      onPress={() => { combatVoicePreviewPlayer.replace(COMBAT_VOICE_SOUND_ASSETS[combatVoiceProfileId].hit); combatVoicePreviewPlayer.play(); }}
+                      onPress={() => { if (combatVoiceAssets) { combatVoicePreviewPlayer.replace(combatVoiceAssets.hit); combatVoicePreviewPlayer.play(); } }}
                       style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}
                     >
-                      <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>PREVIEW HIT</Text>
+                      <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>HIT</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       accessibilityRole="button"
                       testID="character-preview-down-sound"
-                      onPress={() => { combatVoicePreviewPlayer.replace(COMBAT_VOICE_SOUND_ASSETS[combatVoiceProfileId].down); combatVoicePreviewPlayer.play(); }}
+                      onPress={() => { if (combatVoiceAssets) { combatVoicePreviewPlayer.replace(combatVoiceAssets.down); combatVoicePreviewPlayer.play(); } }}
                       style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}
                     >
-                      <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>PREVIEW DOWN</Text>
+                      <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>DOWN</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -2772,6 +2762,14 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       naturalWeapons={allWeapons.filter(weapon => weapon.category === 'natural')}
       onClose={() => { setCustomRaceEditorVisible(false); setCustomRaceEditorId(null); }}
       onSave={saveCustomRaceProfile}
+    />
+    <CombatVoiceProfileModal
+      visible={showVoiceProfileModal}
+      selectedId={combatVoiceProfileId}
+      customProfiles={customCombatVoiceProfiles}
+      onSelect={id => setChar(current => ({ ...current, combatSoundProfileId: id }))}
+      onSaveProfiles={saveCustomCombatVoiceProfiles}
+      onClose={() => setShowVoiceProfileModal(false)}
     />
     </>
   );

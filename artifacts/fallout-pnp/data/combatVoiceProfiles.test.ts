@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Character, CustomCombatVoiceProfile } from '../context/types.ts';
+import {
+  getCharacterHpSoundEvents,
+  isCustomCombatVoiceProfileCollection,
+} from './combatVoiceProfiles.ts';
+import { getBestiaryCombatSoundProfileId } from './combatSoundProfiles.ts';
+
+const character = (id: string, hp: number, extra: Partial<Character> = {}) => ({
+  id,
+  name: id,
+  type: 'npc',
+  race: 'human',
+  currentHp: hp,
+  ...extra,
+}) as Character;
+
+test('damage voice events belong to the damaged defender and down takes precedence at zero HP', () => {
+  const defender = character('defender', 0);
+  const vehicle = character('vehicle', 4, { vehicle: {} as Character['vehicle'] });
+  const events = getCharacterHpSoundEvents(
+    new Map([['attacker', 12], ['defender', 1], ['vehicle', 8]]),
+    [character('attacker', 12), defender, vehicle],
+  );
+  assert.deepEqual(events.map(event => ({ id: event.character.id, kind: event.kind })), [
+    { id: 'defender', kind: 'down' },
+  ]);
+});
+
+test('living damage plays hit, while healed, unchanged, and already-down characters are silent', () => {
+  const events = getCharacterHpSoundEvents(
+    new Map([['hit', 9], ['healed', 4], ['same', 3], ['already-down', 0]]),
+    [
+      character('hit', 8),
+      character('healed', 6),
+      character('same', 3),
+      character('already-down', -1),
+    ],
+  );
+  assert.deepEqual(events.map(event => ({ id: event.character.id, kind: event.kind })), [
+    { id: 'hit', kind: 'hit' },
+  ]);
+});
+
+test('voice profile validation accepts campaign audio and enforces unique IDs and size limits', () => {
+  const profile: CustomCombatVoiceProfile = {
+    id: 'voice_test',
+    label: 'Test voice',
+    description: 'Custom creature',
+    hitAudioDataUri: 'data:audio/mpeg;base64,AQID',
+    downAudioDataUri: 'data:audio/wav;base64,BAUG',
+  };
+  assert.equal(isCustomCombatVoiceProfileCollection([profile]), true);
+  assert.equal(isCustomCombatVoiceProfileCollection([profile, profile]), false);
+  assert.equal(isCustomCombatVoiceProfileCollection([{ ...profile, hitAudioDataUri: 'https://example.invalid/voice.mp3' }]), false);
+  assert.equal(isCustomCombatVoiceProfileCollection([{
+    ...profile,
+    hitAudioDataUri: `data:audio/mpeg;base64,${'A'.repeat(9 * 1024 * 1024)}`,
+  }]), false);
+});
+
+test('a Bestiary voice override takes precedence over its prior automatic profile', () => {
+  const customProfile: CustomCombatVoiceProfile = {
+    id: 'voice_custom_raider',
+    label: 'Raider grunt',
+    description: '',
+    hitAudioDataUri: 'data:audio/mpeg;base64,AQID',
+    downAudioDataUri: 'data:audio/mpeg;base64,BAUG',
+  };
+  assert.equal(getBestiaryCombatSoundProfileId({
+    name: 'Raider',
+    category: 'human',
+    combatSoundProfileId: customProfile.id,
+  }, [customProfile]), customProfile.id);
+});

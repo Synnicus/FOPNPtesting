@@ -3,6 +3,7 @@ import type {
   BestiaryTemplate,
   Character,
   CombatVoiceProfileId,
+  CustomCombatVoiceProfile,
   CombatWeaponSoundProfileId,
   RaceType,
   Weapon,
@@ -12,6 +13,7 @@ import type {
 export interface CombatVoiceSoundProfile {
   id: CombatVoiceProfileId;
   label: string;
+  description: string;
 }
 
 export interface CombatWeaponSoundProfile {
@@ -22,17 +24,17 @@ export interface CombatWeaponSoundProfile {
 }
 
 export const COMBAT_VOICE_PROFILES: readonly CombatVoiceSoundProfile[] = [
-  { id: 'humanMale', label: 'Human — male' },
-  { id: 'humanFemale', label: 'Human — female' },
-  { id: 'ghoulMale', label: 'Ghoul — male' },
-  { id: 'ghoulFemale', label: 'Ghoul — female' },
-  { id: 'superMutant', label: 'Super mutant' },
-  { id: 'feralGhoul', label: 'Feral ghoul' },
-  { id: 'deathclaw', label: 'Deathclaw' },
-  { id: 'genericBeast', label: 'Generic beast' },
-  { id: 'dog', label: 'Dog' },
-  { id: 'smallRobot', label: 'Small robot' },
-  { id: 'largeRobot', label: 'Large robot' },
+  { id: 'humanMale', label: 'Human — male', description: 'Human male hit groan and down yell.' },
+  { id: 'humanFemale', label: 'Human — female', description: 'Human female hit groan and down yell.' },
+  { id: 'ghoulMale', label: 'Ghoul — male', description: 'Raspy male voice with decayed vocal texture.' },
+  { id: 'ghoulFemale', label: 'Ghoul — female', description: 'Raspy female voice with decayed vocal texture.' },
+  { id: 'superMutant', label: 'Super mutant', description: 'Deep, strained, guttural grunt and down cry.' },
+  { id: 'feralGhoul', label: 'Feral ghoul', description: 'Short, harsh, breath-driven creature vocalizations.' },
+  { id: 'deathclaw', label: 'Deathclaw', description: 'Low, heavy reptilian growls and pain sounds.' },
+  { id: 'genericBeast', label: 'Generic beast', description: 'General animal hit and down vocalizations.' },
+  { id: 'dog', label: 'Dog', description: 'Canine hit yelp and defeated whimper.' },
+  { id: 'smallRobot', label: 'Small robot', description: 'Metallic impact and high electronic shutdown.' },
+  { id: 'largeRobot', label: 'Large robot', description: 'Heavy chassis impact and low electronic shutdown.' },
 ];
 
 export const COMBAT_WEAPON_SOUND_PROFILES: readonly CombatWeaponSoundProfile[] = [
@@ -165,14 +167,31 @@ function inferVoiceProfile(input: { name?: string; race?: RaceType; category?: B
   return 'genericBeast';
 }
 
-export function getCombatCharacterSoundProfileId(character: Pick<Character, 'name' | 'race' | 'combatSoundProfileId'>): CombatVoiceProfileId {
-  return character.combatSoundProfileId ?? inferVoiceProfile(character);
+export function getCombatCharacterSoundProfileId(
+  character: Pick<Character, 'name' | 'race' | 'combatSoundProfileId'>,
+  customProfiles: readonly CustomCombatVoiceProfile[] = [],
+): CombatVoiceProfileId {
+  const selectedId = character.combatSoundProfileId;
+  if (selectedId && (COMBAT_VOICE_PROFILES.some(profile => profile.id === selectedId)
+    || customProfiles.some(profile => profile.id === selectedId))) return selectedId;
+  return inferVoiceProfile(character);
 }
 
-export function getBestiaryCombatSoundProfileId(template: Pick<BestiaryTemplate, 'name' | 'race' | 'category'>): CombatVoiceProfileId {
+export function getBestiaryCombatSoundProfileId(
+  template: Pick<BestiaryTemplate, 'name' | 'race' | 'category' | 'combatSoundProfileId'>,
+  customProfiles: readonly CustomCombatVoiceProfile[] = [],
+): CombatVoiceProfileId {
+  const selectedId = template.combatSoundProfileId;
+  if (selectedId && (COMBAT_VOICE_PROFILES.some(profile => profile.id === selectedId)
+    || customProfiles.some(profile => profile.id === selectedId))) return selectedId;
   return inferVoiceProfile(template);
 }
 
-export function getCombatVoiceProfile(id: CombatVoiceProfileId): CombatVoiceSoundProfile {
-  return COMBAT_VOICE_PROFILES.find(profile => profile.id === id) ?? COMBAT_VOICE_PROFILES[0];
+export function getCombatVoiceProfile(
+  id: CombatVoiceProfileId,
+  customProfiles: readonly CustomCombatVoiceProfile[] = [],
+): CombatVoiceSoundProfile {
+  return COMBAT_VOICE_PROFILES.find(profile => profile.id === id)
+    ?? customProfiles.find(profile => profile.id === id)
+    ?? COMBAT_VOICE_PROFILES[0];
 }

@@ -86,9 +86,11 @@ import {
 } from '@/data/combatSoundProfiles';
 import {
   COMBAT_LEGACY_ATTACK_SOUND_ASSETS,
-  COMBAT_VOICE_SOUND_ASSETS,
   COMBAT_WEAPON_SOUND_ASSETS,
+  getCombatVoiceSoundAssets,
+  type CombatAudioSource,
 } from '@/data/combatSoundAssets';
+import { getCharacterHpSoundEvents } from '@/data/combatVoiceProfiles';
 import {
   getCombatOutcomeSoundKind,
   requestCombatOutcomeSound,
@@ -883,6 +885,7 @@ export default function CombatScreen() {
   const combatSfxPlayer15 = useAudioPlayer(null);
   const { characters, allWeapons, allArmor, allAmmo, customConsumables, customWeaponMods, customPerks, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
+    customCombatVoiceProfiles,
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     startCombat, endCombat, addInitiativeEntry, removeInitiativeEntry, moveInitiativeEntry, nextTurn, nextRound,
@@ -898,7 +901,7 @@ export default function CombatScreen() {
   const attackSoundSequenceIdRef = useRef(0);
   const attackSoundTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const combatSfxPlayerCursorRef = useRef(0);
-  const playCombatSfx = useCallback((source: number, volume = 0.48) => {
+  const playCombatSfx = useCallback((source: CombatAudioSource, volume = 0.48) => {
     if (!combatSoundsEnabledRef.current) return;
     const players = [
       combatSfxPlayer0, combatSfxPlayer1, combatSfxPlayer2, combatSfxPlayer3,
@@ -956,18 +959,16 @@ export default function CombatScreen() {
   const previousCharacterHpRef = useRef<Map<string, number> | null>(null);
   useEffect(() => {
     const previousHp = previousCharacterHpRef.current;
-    if (previousHp && combatActive) {
-      characters.forEach(character => {
-        if (character.vehicle) return;
-        const oldHp = previousHp.get(character.id);
-        if (oldHp === undefined || character.currentHp >= oldHp) return;
-        const profileId = getCombatCharacterSoundProfileId(character);
-        const profile = COMBAT_VOICE_SOUND_ASSETS[profileId];
-        playCombatSfx(character.currentHp <= 0 ? profile.down : profile.hit, 0.54);
+    if (previousHp) {
+      getCharacterHpSoundEvents(previousHp, characters).forEach(({ character, kind }) => {
+        const profileId = getCombatCharacterSoundProfileId(character, customCombatVoiceProfiles);
+        const sounds = getCombatVoiceSoundAssets(profileId, customCombatVoiceProfiles);
+        const source = sounds?.[kind];
+        if (source !== undefined) playCombatSfx(source, 0.54);
       });
     }
     previousCharacterHpRef.current = new Map(characters.map(character => [character.id, character.currentHp]));
-  }, [characters, combatActive, playCombatSfx]);
+  }, [characters, customCombatVoiceProfiles, playCombatSfx]);
   const lastAreaImpactRequestId = useRef(areaAttackReceipt?.requestId);
   useEffect(() => {
     if (!areaAttackReceipt || lastAreaImpactRequestId.current === areaAttackReceipt.requestId) return;

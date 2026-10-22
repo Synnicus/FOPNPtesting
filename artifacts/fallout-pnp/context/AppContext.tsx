@@ -6,7 +6,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignRuleTag, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignRuleTag, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -91,6 +91,7 @@ import {
 } from '@/data/radiation';
 import { normalizeKarmaFields } from '@/data/karma';
 import { normalizeFactionReputations } from '@/data/factionReputation';
+import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from '@/data/combatVoiceProfiles';
 import {
   applyVehicleBlastDamage,
   applyVehicleSystemDamage,
@@ -411,6 +412,7 @@ interface AppState extends CampaignOptions {
   vehicleCatalogPortraitSettings: Record<string, CatalogPortraitSettings>;
   customWeaponMods: CustomWeaponMod[];
   customPerks: CustomPerkDefinition[];
+  customCombatVoiceProfiles: CustomCombatVoiceProfile[];
   campaignRuleTags: CampaignRuleTag[];
   customRaces: CustomRaceDefinition[];
   campaignRaceTags: CampaignRaceTag[];
@@ -449,6 +451,7 @@ const CAMPAIGN_COLLECTIONS = [
   'builtInBestiaryOverrides',
   'customWeaponMods',
   'customPerks',
+  'customCombatVoiceProfiles',
   'campaignRuleTags',
   'customRaces',
   'campaignRaceTags',
@@ -575,6 +578,8 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     && (!Array.isArray(value.customWeaponMods) || !value.customWeaponMods.every(validateCustomWeaponMod))) return false;
   if (value.customPerks !== undefined
     && (!Array.isArray(value.customPerks) || !value.customPerks.every(validateCustomPerk))) return false;
+  if (value.customCombatVoiceProfiles !== undefined
+    && !isCustomCombatVoiceProfileCollection(value.customCombatVoiceProfiles)) return false;
   if (value.customConsumables !== undefined
     && (!Array.isArray(value.customConsumables)
       || !value.customConsumables.every(isCustomConsumableRecord)
@@ -806,6 +811,7 @@ function normalizePersistedState(parsed: AppState): AppState {
     customWeapons,
     customWeaponMods: (normalized.customWeaponMods ?? []).filter(validateCustomWeaponMod),
     customPerks: (normalized.customPerks ?? []).filter(validateCustomPerk),
+    customCombatVoiceProfiles: (normalized.customCombatVoiceProfiles ?? []).filter(isCustomCombatVoiceProfile),
     customRaces,
     campaignRaceTags,
     campaignRuleTags: (normalized.campaignRuleTags ?? []).filter(tag =>
@@ -969,6 +975,7 @@ interface AppContextValue extends AppState {
     customPerks: CustomPerkDefinition[];
     campaignRuleTags: CampaignRuleTag[];
   }) => void;
+  saveCustomCombatVoiceProfiles: (profiles: CustomCombatVoiceProfile[]) => void;
   saveCustomRaces: (races: CustomRaceDefinition[]) => void;
   saveCampaignRaceTags: (tags: CampaignRaceTag[]) => void;
 }
@@ -999,6 +1006,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   vehicleCatalogPortraitSettings: {},
   customWeaponMods: [],
   customPerks: [],
+  customCombatVoiceProfiles: [],
   campaignRuleTags: [],
   customRaces: [],
   campaignRaceTags: [],
@@ -2824,6 +2832,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       campaignRuleTags: rules.campaignRuleTags.filter(tag => !!tag.id && !!tag.label),
     }));
   }, []);
+  const saveCustomCombatVoiceProfiles = useCallback((profiles: CustomCombatVoiceProfile[]) => {
+    if (!isCustomCombatVoiceProfileCollection(profiles)) return;
+    setState(s => ({ ...s, customCombatVoiceProfiles: profiles.map(profile => ({ ...profile })) }));
+  }, []);
   const saveCustomRaces = useCallback((races: CustomRaceDefinition[]) => {
     const validRaces = races.filter(validateCustomRace);
     setState(s => {
@@ -3120,7 +3132,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
-      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomRaces, saveCampaignRaceTags,
+      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomRaces, saveCampaignRaceTags,
       updateTacticalBoard, moveTacticalToken,
       recordTacticalAttack,
     }}>

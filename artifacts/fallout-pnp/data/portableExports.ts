@@ -15,6 +15,7 @@ import type {
   CustomPerkDefinition,
   CustomWeaponMod,
   CustomConsumable,
+  CustomCombatVoiceProfile,
   CatalogPortraitSettings,
 } from '../context/types.ts';
 import { isKarmaLogEntry, MAX_KARMA, MIN_KARMA } from './karma.ts';
@@ -33,6 +34,7 @@ import {
 import { validateCustomPerk, validateCustomWeaponMod } from './customRules.ts';
 import { validateCustomRace } from './races.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
+import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from './combatVoiceProfiles.ts';
 import { AMMO_TYPES, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import {
   isCatalogImageDataUri,
@@ -63,6 +65,7 @@ export interface CampaignStateSnapshot {
   customAmmo?: AmmoType[];
   customWeaponMods?: CustomWeaponMod[];
   customPerks?: CustomPerkDefinition[];
+  customCombatVoiceProfiles?: CustomCombatVoiceProfile[];
   campaignRuleTags?: CampaignRuleTag[];
   customRaces?: CustomRaceDefinition[];
   campaignRaceTags?: CampaignRaceTag[];
@@ -573,10 +576,6 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
     && (value.portrait === undefined || typeof value.portrait === 'string');
 }
 
-const VALID_COMBAT_VOICE_PROFILE_IDS = new Set([
-  'humanMale', 'humanFemale', 'ghoulMale', 'ghoulFemale', 'superMutant',
-  'feralGhoul', 'deathclaw', 'genericBeast', 'dog', 'smallRobot', 'largeRobot',
-]);
 const VALID_COMBAT_WEAPON_SOUND_PROFILE_IDS = new Set([
   'akRifle', 'assaultRifle', 'battleRifle', 'huntingRifle', 'sniperRifle',
   'lightPistol', 'heavyPistol', 'revolver', 'smg', 'pumpShotgun', 'automaticShotgun',
@@ -602,7 +601,8 @@ function isCharacterRecord(value: unknown): value is Character {
     && typeof value.name === 'string'
     && (value.type === 'pc' || value.type === 'npc')
     && (value.combatSoundProfileId === undefined
-      || typeof value.combatSoundProfileId === 'string' && VALID_COMBAT_VOICE_PROFILE_IDS.has(value.combatSoundProfileId))
+      || typeof value.combatSoundProfileId === 'string'
+        && value.combatSoundProfileId.length > 0 && value.combatSoundProfileId.length <= 128)
     && (value.wearingGasMask === undefined || typeof value.wearingGasMask === 'boolean')
     && typeof value.race === 'string'
     && (value.customRaceId === undefined
@@ -728,6 +728,9 @@ export function isBestiaryTemplateRecord(value: unknown): value is BestiaryTempl
     && value.id.length > 0
     && typeof value.name === 'string'
     && typeof value.category === 'string'
+    && (value.combatSoundProfileId === undefined
+      || typeof value.combatSoundProfileId === 'string'
+        && value.combatSoundProfileId.length > 0 && value.combatSoundProfileId.length <= 128)
     && hasFiniteNumbers(value.special, SPECIAL_KEYS)
     && hasFiniteNumbers(value.skills, SKILL_KEYS)
     && (value.portrait === undefined || isCatalogImageDataUri(value.portrait))
@@ -795,6 +798,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.removedBuiltInBestiaryTemplateIds !== undefined && !isStringArray(value.removedBuiltInBestiaryTemplateIds))
     || (value.customWeaponMods !== undefined && !Array.isArray(value.customWeaponMods))
     || (value.customPerks !== undefined && !Array.isArray(value.customPerks))
+    || (value.customCombatVoiceProfiles !== undefined
+      && !isCustomCombatVoiceProfileCollection(value.customCombatVoiceProfiles))
     || (value.campaignRuleTags !== undefined && !Array.isArray(value.campaignRuleTags))
     || (value.customRaces !== undefined && !Array.isArray(value.customRaces))
     || (value.campaignRaceTags !== undefined && !Array.isArray(value.campaignRaceTags))
@@ -812,6 +817,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !((value.builtInBestiaryOverrides ?? []) as unknown[]).every(isBestiaryTemplateRecord)
     || !((value.customWeaponMods ?? []) as unknown[]).every(validateCustomWeaponMod)
     || !((value.customPerks ?? []) as unknown[]).every(validateCustomPerk)
+    || !((value.customCombatVoiceProfiles ?? []) as unknown[]).every(isCustomCombatVoiceProfile)
     || !((value.customRaces ?? []) as unknown[]).every(validateCustomRace)
     || !((value.campaignRaceTags ?? []) as unknown[]).every(tag => isRecord(tag)
       && typeof tag.id === 'string' && !!tag.id
@@ -837,6 +843,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && new Set(value.removedBuiltInBestiaryTemplateIds ?? []).size === (value.removedBuiltInBestiaryTemplateIds ?? []).length
     && hasUniqueIds((value.customWeaponMods ?? []) as CustomWeaponMod[])
     && hasUniqueIds((value.customPerks ?? []) as CustomPerkDefinition[])
+    && hasUniqueIds((value.customCombatVoiceProfiles ?? []) as CustomCombatVoiceProfile[])
     && hasUniqueIds((value.campaignRuleTags ?? []) as CampaignRuleTag[])
     && hasUniqueIds((value.customRaces ?? []) as CustomRaceDefinition[])
     && hasUniqueIds((value.campaignRaceTags ?? []) as CampaignRaceTag[])
