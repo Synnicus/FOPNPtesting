@@ -50,6 +50,12 @@ export const BUILT_IN_RULE_TAGS: CampaignRuleTag[] = [
   { id: 'heavy-weapon', label: 'Heavy Weapon', appliesTo: 'weapon' },
   { id: 'energy-pistol', label: 'Energy Pistol', appliesTo: 'weapon' },
   { id: 'energy-rifle', label: 'Energy Rifle', appliesTo: 'weapon' },
+  { id: 'ranged', label: 'Ranged', appliesTo: 'weapon' },
+  { id: 'one-handed', label: 'One-handed', appliesTo: 'weapon' },
+  { id: 'two-handed', label: 'Two-handed', appliesTo: 'weapon' },
+  { id: 'one-handed-ranged', label: 'One-handed Ranged', appliesTo: 'weapon' },
+  { id: 'fire-weapon', label: 'Fire Weapon', appliesTo: 'weapon' },
+  { id: 'claw', label: 'Claw', appliesTo: 'weapon' },
   { id: 'burst-capable', label: 'Burst-capable', appliesTo: 'weapon' },
   { id: 'explosive', label: 'Explosive', appliesTo: 'weapon' },
   { id: 'grenade', label: 'Grenade', appliesTo: 'weapon' },
@@ -132,6 +138,14 @@ export function getSelectablePerkStatuses(
   return [...statuses.values()];
 }
 
+export function inferWeaponHands(weapon: Weapon): 1 | 2 {
+  if (weapon.hands === 1 || weapon.hands === 2) return weapon.hands;
+  if (weapon.category === 'natural' || weapon.category === 'unarmed') return 1;
+  if (weapon.category === 'bigGuns') return 2;
+  if (weapon.minStr >= 6) return 2;
+  return 1;
+}
+
 export function inferWeaponTags(weapon: Weapon): string[] {
   const categoryTag: Record<Weapon['category'], string> = {
     unarmed: 'unarmed',
@@ -147,6 +161,13 @@ export function inferWeaponTags(weapon: Weapon): string[] {
   const name = weapon.name.toLowerCase();
   const id = weapon.id.toLowerCase();
   const category = weapon.category;
+  const authoredTags = new Set((weapon.tags ?? []).map(normalizeRuleTag));
+  const rangedByCategory = ['smallGuns', 'bigGuns', 'energyWeapons', 'throwing'].includes(category);
+  const isRangedWeapon = weapon.attackDelivery
+    ? weapon.attackDelivery === 'ranged'
+    : rangedByCategory || ['ranged', 'one-handed-ranged', 'small-guns', 'big-guns', 'energy-weapons', 'throwing']
+      .some(tag => authoredTags.has(tag));
+  const hands = inferWeaponHands(weapon);
 
   if (category === 'natural') tags.add('unarmed');
   if (category === 'bigGuns') tags.add('heavy-weapon');
@@ -156,6 +177,14 @@ export function inferWeaponTags(weapon: Weapon): string[] {
   if (category === 'unarmed') tags.add('unarmed');
   if (category === 'meleeWeapons') tags.add('melee-weapons');
   if (category === 'throwing') tags.add('throwing');
+  if (isRangedWeapon) tags.add('ranged');
+  if (hands === 1) tags.add('one-handed');
+  if (hands === 2) tags.add('two-handed');
+  if (isRangedWeapon && hands === 1) tags.add('one-handed-ranged');
+  if (weapon.damageType === 'fire') tags.add('fire-weapon');
+  if (category === 'natural' || category === 'unarmed' || category === 'meleeWeapons') {
+    if (/claw/.test(name) || /claw/.test(id)) tags.add('claw');
+  }
   if (category === 'minesTraps') {
     if (/mine/.test(id) || /\bmine\b/.test(name)) tags.add('mine');
     else tags.add('trap');

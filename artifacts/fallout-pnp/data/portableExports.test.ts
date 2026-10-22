@@ -10,6 +10,7 @@ import type {
   Character,
   CustomPerkDefinition,
   CustomRaceDefinition,
+  CustomToolProfile,
   CustomWeaponMod,
   VehicleProfile,
   Weapon,
@@ -535,6 +536,52 @@ test('portable campaigns preserve custom consumable catalog entries and reject m
     state: { ...bundle.state, customConsumables: [{ ...consumable, category: 'weapon' }] },
   };
   assert.equal(parseCampaignFile(JSON.stringify(malformed)).ok, false);
+});
+
+test('portable campaigns preserve custom tool effects and reject invalid skill rules', () => {
+  const tool: CustomToolProfile = {
+    id: 'custom-tool-field-kit',
+    name: 'Field Dressing Kit',
+    weight: 2,
+    description: 'A portable kit for treating injuries.',
+    behavior: { kind: 'automaticSuccess', skill: 'firstAid', usesPerItem: 3 },
+    isCustom: true,
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    customTools: [tool],
+    characters: [{
+      ...character,
+      inventoryItems: [{ category: 'tool', itemId: tool.id, quantity: 1, toolUsesRemaining: 2 }],
+    }],
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.source === 'portable') {
+    assert.deepEqual(parsed.bundle.state.customTools, [tool]);
+    assert.equal(parsed.bundle.state.characters[0].inventoryItems?.[0].toolUsesRemaining, 2);
+  }
+
+  const malformed = {
+    ...bundle,
+    state: {
+      ...bundle.state,
+      customTools: [{ ...tool, behavior: { kind: 'automaticSuccess', skill: 'unknown', usesPerItem: 3 } }],
+    },
+  };
+  assert.equal(parseCampaignFile(JSON.stringify(malformed)).ok, false);
+  const invalidCharges = {
+    ...bundle,
+    state: {
+      ...bundle.state,
+      characters: [{
+        ...character,
+        inventoryItems: [{ category: 'tool', itemId: tool.id, quantity: 1, toolUsesRemaining: -1 }],
+      }],
+    },
+  };
+  assert.equal(parseCampaignFile(JSON.stringify(invalidCharges)).ok, false);
 });
 
 test('portable campaign round-trips injury attribution, descriptions, and effects', () => {
@@ -1282,6 +1329,38 @@ test('damaged vehicle systems and repair results survive campaign JSON export an
   const imported = parsed.bundle.state.characters.find(value => value.id === spawned.id)!;
   assert.equal(imported.vehicle?.systems.find(system => system.id === 'engine')?.currentHp, 45);
   assert.equal(imported.vehicle?.repairHistory?.length, 1);
+  assert.deepEqual(imported.vehicle?.repairHistory?.[0], repair.record);
+});
+
+test('portable campaign validation preserves automatic repair-tool success records', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
+  assert.ok(base);
+  const engine = base.systems.find(system => system.kind === 'engine');
+  assert.ok(engine);
+  const damaged = applyVehicleSystemDamage(base, engine.id, 8);
+  const repair = resolveVehicleRepairAttempt(damaged, {
+    id: 'automatic-repair-roundtrip',
+    systemId: engine.id,
+    mechanicCharacterId: character.id,
+    mechanicName: character.name,
+    repairSkill: 0,
+    checkRoll: 0,
+    automaticSuccess: true,
+    automaticSuccessToolName: 'Repair Token',
+    repairDice: [3, 4, 5],
+    createdAt: '2026-10-22T12:00:00.000Z',
+  });
+  assert.ok(repair);
+
+  const spawned = spawnVehicleCharacter(base, 'vehicle-auto-repair-roundtrip');
+  const bundle = createCampaignBundle({
+    ...state,
+    characters: [{ ...spawned, vehicle: repair.vehicle }],
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.source !== 'portable') return;
+  const imported = parsed.bundle.state.characters.find(value => value.id === spawned.id)!;
   assert.deepEqual(imported.vehicle?.repairHistory?.[0], repair.record);
 });
 

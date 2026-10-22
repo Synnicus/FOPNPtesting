@@ -31,6 +31,7 @@ interface Props {
   defenderId: string | null;
   activeId: string | null;
   pathCells?: BoardCell[] | null;
+  pathColor?: string;
   impact?: BoardCell | null;
   rings?: BoardRing[];
   burstCells?: BoardCell[];
@@ -42,6 +43,7 @@ interface Props {
   dragEnabled: boolean;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
+  onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
   onFallback: (reason: string) => void;
 }
 
@@ -375,7 +377,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     if (cells?.length) addCells(runtime.content, cells, board.grid, tint, opacity);
   };
   chartCells(props.burstCells, color.destructive, 0.25);
-  chartCells(props.pathCells ?? undefined, color.primary, 0.3);
+  chartCells(props.pathCells ?? undefined, props.pathColor ?? color.primary, 0.38);
   for (const token of board.tokens) {
     const character = characters.find(item => item.id === token.characterId);
     if (!character || character.inStorage) continue;
@@ -682,7 +684,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId,
-    props.pathCells, props.impact, props.rings, props.burstCells, props.burstTargetIds, props.selectedObstacleId,
+    props.pathCells, props.pathColor, props.impact, props.rings, props.burstCells, props.burstTargetIds, props.selectedObstacleId,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
 
   useEffect(() => {
@@ -805,6 +807,18 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       gestureRef.current.touchCount = 0;
     },
   })).current;
+  const webHover = Platform.OS === 'web' ? {
+    onPointerMove: (event: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number } }) => {
+      const current = propsRef.current;
+      const runtime = runtimeRef.current;
+      if (!current.onHover || !runtime) return;
+      const x = event.nativeEvent.locationX ?? event.nativeEvent.offsetX;
+      const y = event.nativeEvent.locationY ?? event.nativeEvent.offsetY;
+      if (x === undefined || y === undefined) return;
+      const picked = pickAt(runtime, x, y, current.board);
+      current.onHover(picked.cell, picked.hit);
+    },
+  } : {};
 
   return (
     <View ref={viewRef} onLayout={onLayout} style={{ flex: 1, overflow: 'hidden', backgroundColor: colors.background }}>
@@ -813,6 +827,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         testID="tactical-3d-board-input"
         accessibilityLabel={tr('3D tactical board. Drag to {0}; pinch or use the mouse wheel to zoom.', props.panMode ? tr('Pan camera') : tr('Orbit camera'))}
         {...responder.panHandlers}
+        {...(webHover as object)}
         {...(Platform.OS === 'web' ? ({
           onWheel: (event: { deltaY: number }) => {
             if (!propsRef.current.cameraControlsEnabled) return;

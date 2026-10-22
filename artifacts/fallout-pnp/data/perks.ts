@@ -89,6 +89,8 @@ export interface Perk {
   /** Campaign race tags can grant or exclude custom racial perk eligibility. */
   requiresRaceTags?: string[];
   excludedRaceTags?: string[];
+  /** Combat effects activate only when any inferred/assigned weapon tag matches. */
+  weaponTags?: string[];
   // Combat effect (null = non-combat)
   combatEffect: PerkCombatEffect | null;
 }
@@ -161,6 +163,7 @@ export const PERKS: Perk[] = [
     description: 'You can make more hand-to-hand or melee attacks per combat turn. The AP cost to use a HtH or Melee attack is reduced by 1.',
     minLevel: 15, maxRanks: 1, minAGI: 6,
     requirements: { level: 15, stats: { agility: 6 } },
+    weaponTags: ['melee-weapons', 'unarmed', 'natural-attack'],
     combatEffect: { attackAPDiscount: 1, combatNote: 'Melee/HtH attacks −1 AP' },
   },
   {
@@ -168,6 +171,7 @@ export const PERKS: Perk[] = [
     description: 'A special technique lets you deal more damage with your fists and melee weapons. +2 Melee Damage per rank.',
     minLevel: 3, maxRanks: 3, minSTR: 6, minAGI: 6,
     requirements: { level: 3, stats: { strength: 6, agility: 6 } },
+    weaponTags: ['melee-weapons', 'unarmed', 'natural-attack'],
     combatEffect: { meleeDamageBonus: 2, combatNote: '+2 melee/unarmed damage per rank' },
   },
   {
@@ -183,6 +187,7 @@ export const PERKS: Perk[] = [
     minLevel: 6, maxRanks: 2, minAGI: 6, minLCK: 6,
     requirements: { level: 6, stats: { agility: 6, luck: 6 } },
     excludedRaces: ['deathclaw', 'dog'],
+    weaponTags: ['ranged'],
     combatEffect: { rangedDamageBonus: 2, combatNote: '+2 ranged damage per rank' },
   },
   {
@@ -191,6 +196,7 @@ export const PERKS: Perk[] = [
     minLevel: 15, maxRanks: 1, minPER: 6, minAGI: 7, minINT: 6,
     requirements: { level: 15, stats: { agility: 7, intelligence: 6, perception: 6 } },
     excludedRaces: ['deathclaw', 'dog'],
+    weaponTags: ['ranged'],
     combatEffect: { attackAPDiscount: 1, combatNote: 'Ranged attacks −1 AP' },
   },
   {
@@ -199,6 +205,7 @@ export const PERKS: Perk[] = [
     minLevel: 4, maxRanks: 1, minSTR: 7, minSkill: { skill: 'bigGuns', value: 80 },
     requirements: { level: 4, stats: { strength: 7 }, skills: { bigGuns: 80 } },
     excludedRaces: ['deathclaw', 'dog'],
+    weaponTags: ['big-guns'],
     combatEffect: { combatNote: 'Tripod to-hit bonus with big guns while standing' },
   },
   {
@@ -460,6 +467,7 @@ export const PERKS: Perk[] = [
     description: 'For determining the maximum range of thrown weapons only, this perk increases Strength by +2 for each rank.',
     minLevel: 6, maxRanks: 3,
     requirements: { level: 6 },
+    weaponTags: ['throwing'],
     combatEffect: { combatNote: '+2 effective STR for thrown-weapon range per rank' },
   },
   {
@@ -664,6 +672,7 @@ export const PERKS: Perk[] = [
     description: 'You do horrible things with fire. +5 points of damage with fire-based weapons such as flamethrowers, molotov cocktails, and napalm.',
     minLevel: 9, maxRanks: 1, minSkill: { skill: 'bigGuns', value: 75 },
     requirements: { level: 9, skills: { bigGuns: 75 } },
+    weaponTags: ['fire-weapon'],
     combatEffect: { fireWeaponDamageBonus: 5, combatNote: '+5 fire weapon damage' },
   },
   {
@@ -758,6 +767,7 @@ export const PERKS: Perk[] = [
     description: 'The slayer walks the earth! In HtH or melee combat, you do a critical hit with a successful roll against Luck.',
     minLevel: 24, maxRanks: 1, minSTR: 8, minAGI: 8, minSkill: { skill: 'unarmed', value: 80 },
     requirements: { level: 24, stats: { strength: 8, agility: 8 }, skills: { unarmed: 80 } },
+    weaponTags: ['melee-weapons', 'unarmed', 'natural-attack'],
     combatEffect: { allHitsAreCrits: true, combatNote: 'HtH/melee crit on successful Luck roll' },
   },
   {
@@ -780,6 +790,7 @@ export const PERKS: Perk[] = [
     description: 'When using a ranged weapon, you do a critical hit with a successful roll against Luck and this perk. Deathclaws and Dogs cannot choose this perk.',
     minLevel: 24, maxRanks: 1, minPER: 8, minAGI: 8, minSkill: { skill: 'smallGuns', value: 80 },
     requirements: { level: 24, stats: { agility: 8, perception: 8 }, skills: { smallGuns: 80 } },
+    weaponTags: ['ranged'],
     excludedRaces: ['deathclaw', 'dog'],
     combatEffect: { allHitsAreCrits: true, combatNote: 'Ranged crit on successful Luck roll' },
   },
@@ -804,6 +815,7 @@ export const PERKS: Perk[] = [
     minLevel: 4, maxRanks: 1, minSTR: 6,
     requiresRace: ['superMutant'],
     requirements: { level: 4, stats: { strength: 6 } },
+    weaponTags: ['burst-capable'],
     combatEffect: { combatNote: 'Burst attacks −1 AP' },
   },
   {
@@ -855,6 +867,7 @@ export const PERKS: Perk[] = [
     minLevel: 12, maxRanks: 1, minSTR: 6, minSkill: { skill: 'unarmed', value: 60 },
     requiresRace: ['deathclaw'],
     requirements: { level: 12, stats: { strength: 6 }, skills: { unarmed: 60 } },
+    weaponTags: ['unarmed'],
     combatEffect: { combatNote: 'Unarmed attacks carry Type B poison' },
   },
   {
@@ -901,6 +914,7 @@ export const PERKS: Perk[] = [
     description: 'Your skill with single-handed ranged weapons makes you deadly. One-handed ranged attacks are always critical hits.',
     minLevel: 12, maxRanks: 1, minAGI: 6,
     requirements: { level: 12, stats: { agility: 6 } },
+    weaponTags: ['one-handed-ranged'],
     combatEffect: { allHitsAreCrits: true, combatNote: 'One-handed ranged always crit' },
   },
   {
@@ -908,6 +922,7 @@ export const PERKS: Perk[] = [
     description: 'Your ranged attacks ignore up to 10 points of Damage Threshold per rank.',
     minLevel: 9, maxRanks: 2, minAGI: 7,
     requirements: { level: 9, stats: { agility: 7 } },
+    weaponTags: ['ranged'],
     combatEffect: { ignoreDT: 10, combatNote: 'Ignore up to 10 DT per rank (ranged)' },
   },
   {
@@ -960,6 +975,7 @@ export const PERKS: Perk[] = [
     minLevel: 9, maxRanks: 1,
     requiresRace: ['ghoul'],
     requirements: { level: 9 },
+    weaponTags: ['melee-weapons', 'unarmed', 'natural-attack'],
     combatEffect: { meleeDamageBonus: 4, attackAPDiscount: 1, combatNote: '+4 melee dmg, −1 AP melee (feral mode)' },
   },
   {
@@ -984,6 +1000,7 @@ export const PERKS: Perk[] = [
     minLevel: 3, maxRanks: 1,
     requiresRace: ['deathclaw'],
     requirements: { level: 3 },
+    weaponTags: ['claw'],
     combatEffect: { meleeDamageBonus: 6, armorClassBonus: 5, combatNote: '+6 melee dmg, +5 AC when HP < 50%' },
   },
 ];

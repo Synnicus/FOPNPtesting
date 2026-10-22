@@ -1,7 +1,113 @@
+import type { Character, CustomToolBehavior, CustomToolProfile, SkillType } from '../context/types.ts';
+import { SKILL_LABELS } from '../context/types.ts';
+
+export type { CustomToolBehavior, CustomToolProfile } from '../context/types.ts';
+
 export interface ToolProfile {
   id: string;
   name: string;
   weight?: number;
+  description?: string;
+  behavior?: CustomToolBehavior;
+  isCustom?: boolean;
+}
+
+const skillIds = Object.keys(SKILL_LABELS) as SkillType[];
+const isSkillType = (value: unknown): value is SkillType =>
+  typeof value === 'string' && skillIds.includes(value as SkillType);
+
+export function isCustomToolProfile(value: unknown): value is CustomToolProfile {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  if (typeof record.id !== 'string' || !record.id.trim() || record.id.length > 128
+    || typeof record.name !== 'string' || !record.name.trim() || record.name.trim().length > 120
+    || typeof record.weight !== 'number' || !Number.isFinite(record.weight) || record.weight < 0 || record.weight > 1_000_000
+    || typeof record.description !== 'string' || record.description.length > 4000
+    || record.isCustom !== true || !record.behavior || typeof record.behavior !== 'object'
+    || Array.isArray(record.behavior)) return false;
+
+  const behavior = record.behavior as Record<string, unknown>;
+  if (!isSkillType(behavior.skill)) return false;
+  if (behavior.kind === 'skillBonus') {
+    return typeof behavior.bonus === 'number'
+      && Number.isInteger(behavior.bonus)
+      && behavior.bonus >= 1
+      && behavior.bonus <= 100;
+  }
+  return behavior.kind === 'automaticSuccess'
+    && (behavior.usesPerItem === null
+      || (typeof behavior.usesPerItem === 'number'
+        && Number.isInteger(behavior.usesPerItem)
+        && behavior.usesPerItem >= 1
+        && behavior.usesPerItem <= 100_000));
+}
+
+export function validateCustomTool(
+  value: unknown,
+  catalog: readonly CustomToolProfile[] = [],
+): string[] {
+  if (!isCustomToolProfile(value)) {
+    return ['Enter a valid tool name, weight, skill, and effect configuration.'];
+  }
+  const errors: string[] = [];
+  const normalizedName = value.name.trim().toLocaleLowerCase();
+  if (BUILT_IN_TOOLS.some(item => item.name.trim().toLocaleLowerCase() === normalizedName)) {
+    errors.push('A built-in tool already uses this name.');
+  }
+  if (catalog.some(item => item.id !== value.id && item.name.trim().toLocaleLowerCase() === normalizedName)) {
+    errors.push('A custom tool with this name already exists.');
+  }
+  if (catalog.some(item => item.id === value.id)) {
+    errors.push('A custom tool with this id already exists.');
+  }
+  return errors;
+}
+
+export function sanitizeCustomTools(value: unknown): CustomToolProfile[] {
+  if (!Array.isArray(value)) return [];
+  const valid: CustomToolProfile[] = [];
+  for (const item of value) {
+    if (!isCustomToolProfile(item)) continue;
+    const candidate: CustomToolProfile = {
+      ...item,
+      id: item.id.trim(),
+      name: item.name.trim(),
+      description: item.description.trim(),
+      isCustom: true,
+      behavior: { ...item.behavior },
+    };
+    if (validateCustomTool(candidate, valid).length === 0) valid.push(candidate);
+  }
+  return valid;
+}
+
+/** Sum configured skill bonuses only from custom tools currently carried. */
+export function getCarriedToolSkillBonuses(
+  character: Pick<Character, 'inventoryItems'>,
+  tools: readonly ToolProfile[],
+): Partial<Record<SkillType, number>> {
+  const carried = new Set((character.inventoryItems ?? [])
+    .filter(item => item.category === 'tool' && item.quantity > 0)
+    .map(item => item.itemId));
+  const bonuses: Partial<Record<SkillType, number>> = {};
+  for (const tool of tools) {
+    if (!carried.has(tool.id) || tool.behavior?.kind !== 'skillBonus') continue;
+    bonuses[tool.behavior.skill] = (bonuses[tool.behavior.skill] ?? 0) + tool.behavior.bonus;
+  }
+  return bonuses;
+}
+
+export function applyCarriedToolSkillBonuses<T extends Partial<Record<SkillType, number>>>(
+  character: Pick<Character, 'inventoryItems'>,
+  skillValues: T,
+  tools: readonly ToolProfile[],
+): T {
+  const result = { ...skillValues } as T;
+  for (const [skill, bonus] of Object.entries(getCarriedToolSkillBonuses(character, tools))) {
+    const key = skill as SkillType;
+    (result as Partial<Record<SkillType, number>>)[key] = (result[key] ?? 0) + (bonus ?? 0);
+  }
+  return result;
 }
 
 /** Non-weapon, non-armor equipment listed in Part VI of the manual. */

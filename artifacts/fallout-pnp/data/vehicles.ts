@@ -481,6 +481,8 @@ export interface VehicleRepairAttemptInput {
   mechanicName: string;
   repairSkill: number;
   checkRoll: number;
+  automaticSuccess?: boolean;
+  automaticSuccessToolName?: string;
   repairDice: number[];
   createdAt: string;
 }
@@ -499,8 +501,10 @@ export function resolveVehicleRepairAttempt(
 
   const repairSkill = Math.max(0, Math.min(100, Math.floor(attempt.repairSkill)));
   const checkRoll = Math.floor(attempt.checkRoll);
-  if (!Number.isFinite(repairSkill) || !Number.isInteger(checkRoll) || checkRoll < 1 || checkRoll > 100) return null;
-  const succeeded = checkRoll <= repairSkill;
+  const automaticSuccess = attempt.automaticSuccess === true;
+  if (!Number.isFinite(repairSkill) || !Number.isInteger(checkRoll)
+    || (automaticSuccess ? checkRoll !== 0 : checkRoll < 1 || checkRoll > 100)) return null;
+  const succeeded = automaticSuccess || checkRoll <= repairSkill;
   const repairDice = succeeded ? [...attempt.repairDice] : [];
   if (succeeded && (repairDice.length !== 3 || repairDice.some(die => !Number.isInteger(die) || die < 1 || die > 10))) return null;
   const rolledRepairHp = succeeded ? repairDice.reduce((sum, die) => sum + die, 0) : 0;
@@ -515,6 +519,10 @@ export function resolveVehicleRepairAttempt(
     mechanicName: attempt.mechanicName,
     repairSkill,
     checkRoll,
+    ...(automaticSuccess ? {
+      automaticSuccess: true,
+      ...(attempt.automaticSuccessToolName ? { automaticSuccessToolName: attempt.automaticSuccessToolName } : {}),
+    } : {}),
     succeeded,
     repairDice,
     rolledRepairHp,

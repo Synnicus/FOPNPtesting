@@ -20,6 +20,8 @@ import AboutThisAppModal from '@/components/AboutThisAppModal';
 import { useApp } from '@/context/AppContext';
 import { useLocalization } from '@/context/LocalizationContext';
 import { useAppTour } from '@/context/AppTourContext';
+import { AppTourTarget } from '@/components/AppTourTarget';
+import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { APP_LANGUAGES, translateText } from '@/data/localization';
 import { useColors } from '@/hooks/useColors';
 
@@ -169,7 +171,7 @@ export default function MainMenuScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const { loaded, importCampaign, systemSoundsEnabled } = useApp();
   const { locale } = useLocalization();
-  const { startTour } = useAppTour();
+  const { startTour, completeAction } = useAppTour();
   const neonBuzzPlayer = useAudioPlayer(require('../assets/neon-flicker-buzz.mp3'));
   const menuButtonPlayer = useAudioPlayer(require('../assets/main-menu-button-press.mp3'));
   const continueButtonPlayer = useAudioPlayer(require('../assets/main-menu-continue.mp3'));
@@ -300,6 +302,7 @@ export default function MainMenuScreen() {
     if (ok) {
       setShowNewCampaign(false);
       router.push('/(tabs)');
+      completeAction('campaign-created');
     } else {
       const message = 'A new campaign could not be saved. Your current campaign was kept.';
       if (Platform.OS === 'web') window.alert(message);
@@ -402,7 +405,9 @@ export default function MainMenuScreen() {
 
           <View style={{ gap: 10 }}>
             <MenuButton label="Continue" icon="play" primary onPress={handleContinue} disabled={!loaded || isContinuePending} testID="continue-campaign" />
-            <MenuButton label="New Campaign" icon="file-plus" onPress={() => handleMainMenuAction(startNewCampaign)} disabled={!loaded || isContinuePending} testID="new-campaign" />
+            <AppTourTarget id="main.newCampaign" onTourPress={() => handleMainMenuAction(startNewCampaign)} style={{ width: '100%' }}>
+              <MenuButton label="New Campaign" icon="file-plus" onPress={() => handleMainMenuAction(startNewCampaign)} disabled={!loaded || isContinuePending} testID="new-campaign" />
+            </AppTourTarget>
             <MenuButton label="Load Campaign" icon="folder" onPress={() => handleMainMenuAction(() => setShowLibrary(true))} disabled={!loaded || isContinuePending} testID="open-campaign-library" />
             <MenuButton label="Options" icon="settings" onPress={() => handleMainMenuAction(() => setShowOptions(true))} disabled={!loaded || isContinuePending} testID="open-menu-options" />
             <MenuButton label="About This App" icon="info" onPress={() => handleMainMenuAction(() => setShowAbout(true))} testID="open-about-this-app" />
@@ -438,31 +443,33 @@ export default function MainMenuScreen() {
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.3, marginBottom: 7 }}>
               Campaign name
             </Text>
-            <TextInput
-              testID="new-campaign-name"
-              accessibilityLabel="Campaign name"
-              style={{
-                backgroundColor: colors.input,
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: colors.radius,
-                paddingHorizontal: 12,
-                paddingVertical: 11,
-                color: colors.foreground,
-                fontFamily: 'Inter_400Regular',
-                fontSize: 14,
-              }}
-              value={newCampaignName}
-              onChangeText={value => {
-                setNewCampaignName(value);
-                if (value.trim()) setNewCampaignNameError(false);
-              }}
-              placeholder="My Campaign"
-              placeholderTextColor={colors.mutedForeground}
-              maxLength={80}
-              autoCapitalize="sentences"
-              autoCorrect={false}
-            />
+            <AppTourTarget id="main.newCampaign.name" style={{ width: '100%' }}>
+              <TextInput
+                testID="new-campaign-name"
+                accessibilityLabel="Campaign name"
+                style={{
+                  backgroundColor: colors.input,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: colors.radius,
+                  paddingHorizontal: 12,
+                  paddingVertical: 11,
+                  color: colors.foreground,
+                  fontFamily: 'Inter_400Regular',
+                  fontSize: 14,
+                }}
+                value={newCampaignName}
+                onChangeText={value => {
+                  setNewCampaignName(value);
+                  if (value.trim()) setNewCampaignNameError(false);
+                }}
+                placeholder="My Campaign"
+                placeholderTextColor={colors.mutedForeground}
+                maxLength={80}
+                autoCapitalize="sentences"
+                autoCorrect={false}
+              />
+            </AppTourTarget>
             {newCampaignNameError && (
               <Text style={{ color: colors.destructive, fontSize: 11, marginTop: 6 }}>
                 Campaign name is required.
@@ -476,15 +483,18 @@ export default function MainMenuScreen() {
               >
                 <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                testID="new-campaign-confirm"
-                onPress={confirmNewCampaign}
-                style={{ paddingHorizontal: 14, paddingVertical: 11, borderRadius: colors.radius, backgroundColor: colors.destructive }}
-              >
-                <Text style={{ color: colors.destructiveForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>Start New Campaign</Text>
-              </TouchableOpacity>
+              <AppTourTarget id="main.newCampaign.confirm" onTourPress={confirmNewCampaign}>
+                <TouchableOpacity
+                  testID="new-campaign-confirm"
+                  onPress={confirmNewCampaign}
+                  style={{ paddingHorizontal: 14, paddingVertical: 11, borderRadius: colors.radius, backgroundColor: colors.destructive }}
+                >
+                  <Text style={{ color: colors.destructiveForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>Start New Campaign</Text>
+                </TouchableOpacity>
+              </AppTourTarget>
             </View>
           </View>
+          <AppTourGuideLayer layer="main-menu-modal" />
         </View>
       </Modal>
 

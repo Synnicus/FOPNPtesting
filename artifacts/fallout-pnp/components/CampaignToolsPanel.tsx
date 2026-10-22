@@ -10,11 +10,14 @@ import {
   LocalizedTouchableOpacity as TouchableOpacity,
 } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { AppTourTarget } from '@/components/AppTourTarget';
+import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import type { CampaignMap, CampaignTable, Character } from '@/context/types';
 import { exportCampaignMap, rollEncounterTable, rollLootTable, type CampaignTableRollResult } from '@/data/campaignTools';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateText } from '@/data/localization';
 import CampaignMapEditorModal from '@/components/CampaignMapEditorModal';
+import CampaignMapPngExporter from '@/components/CampaignMapPngExporter';
 
 type ToolTab = 'home' | 'loot' | 'encounters' | 'maps';
 
@@ -57,6 +60,8 @@ export default function CampaignToolsPanel({
   const [screen, setScreen] = useState<ToolTab>('home');
   const [mapEditorId, setMapEditorId] = useState<string | null>(null);
   const [newMapDraft, setNewMapDraft] = useState<CampaignMap | null>(null);
+  const [exportChoiceMap, setExportChoiceMap] = useState<CampaignMap | null>(null);
+  const [pngExportMap, setPngExportMap] = useState<CampaignMap | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -64,6 +69,8 @@ export default function CampaignToolsPanel({
     setEditingTableId(null);
     setMapEditorId(null);
     setNewMapDraft(null);
+    setExportChoiceMap(null);
+    setPngExportMap(null);
     setScreen('home');
   }, [visible]);
 
@@ -143,6 +150,52 @@ export default function CampaignToolsPanel({
         }
       },
     });
+  };
+
+  const downloadMapPng = async (filename: string, bytes: Uint8Array) => {
+    try {
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const objectUrl = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' }));
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = filename;
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        return;
+      }
+
+      const directory = new Directory(Paths.cache, 'campaign-map-exports');
+      directory.create({ idempotent: true, intermediates: true });
+      const file = new ExpoFile(directory, filename);
+      file.write(bytes);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, { mimeType: 'image/png', UTI: 'public.png' });
+      } else {
+        throw new Error('Sharing is unavailable on this device.');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The map PNG could not be saved.';
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.alert(message);
+      } else {
+        Alert.alert('Map export failed', message);
+      }
+    } finally {
+      setPngExportMap(null);
+    }
+  };
+
+  const requestMapExport = (map: CampaignMap) => setExportChoiceMap(map);
+  const choosePngExport = () => {
+    if (!exportChoiceMap) return;
+    setPngExportMap(exportChoiceMap);
+    setExportChoiceMap(null);
+  };
+  const chooseJsonExport = () => {
+    if (!exportChoiceMap) return;
+    const map = exportChoiceMap;
+    setExportChoiceMap(null);
+    void downloadMap(map);
   };
 
   const panelStyle = {
@@ -454,32 +507,38 @@ export default function CampaignToolsPanel({
   ) => {
     const tables = tablesFor(kind);
     return (
-      <TouchableOpacity
-        key={kind}
-        accessibilityRole="button"
-        onPress={() => setScreen(kind)}
-        style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
-        testID={`campaign-tool-section-${kind}`}
+      <AppTourTarget
+        id={`campaign-tools.${kind}`}
+        onTourPress={() => setScreen(kind)}
+        style={{ width: '100%' }}
       >
-        <View style={{
-          width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
-          borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
-        }}>
-          <Feather name={kind === 'loot' ? 'package' : 'shuffle'} size={19} color={colors.primary} />
-        </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
-            {title}
-          </Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
-            {tables.length} {tables.length === 1 ? 'table' : 'tables'}
-          </Text>
-          <Text numberOfLines={2} style={{ color: colors.mutedForeground, fontSize: 9 }}>
-            {perkTip}
-          </Text>
-        </View>
-        <Feather name="chevron-right" size={17} color={colors.primary} />
-      </TouchableOpacity>
+        <TouchableOpacity
+          key={kind}
+          accessibilityRole="button"
+          onPress={() => setScreen(kind)}
+          style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+          testID={`campaign-tool-section-${kind}`}
+        >
+          <View style={{
+            width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
+            borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+          }}>
+            <Feather name={kind === 'loot' ? 'package' : 'shuffle'} size={19} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
+              {title}
+            </Text>
+            <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+              {tables.length} {tables.length === 1 ? 'table' : 'tables'}
+            </Text>
+            <Text numberOfLines={2} style={{ color: colors.mutedForeground, fontSize: 9 }}>
+              {perkTip}
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={17} color={colors.primary} />
+        </TouchableOpacity>
+      </AppTourTarget>
     );
   };
 
@@ -567,11 +626,11 @@ export default function CampaignToolsPanel({
               style={[buttonStyle, { flex: 1 }]}
             >
               <Feather name="edit-2" size={14} color={colors.primary} />
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>EDIT MAP</Text>
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>VIEW / EDIT MAP</Text>
             </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => void downloadMap(map)} style={buttonStyle}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Export map" onPress={() => requestMapExport(map)} style={buttonStyle}>
               <Feather name="download" size={14} color={colors.primary} />
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>JSON</Text>
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>EXPORT</Text>
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -619,14 +678,16 @@ export default function CampaignToolsPanel({
           backgroundColor: colors.card,
         }}>
           {screen !== 'home' ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              onPress={() => setScreen('home')}
-              style={{ padding: 7, marginRight: 6 }}
-            >
-              <Feather name="arrow-left" size={19} color={colors.primary} />
-            </TouchableOpacity>
+            <AppTourTarget id="campaign-tools.back" onTourPress={() => setScreen('home')}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+                onPress={() => setScreen('home')}
+                style={{ padding: 7, marginRight: 6 }}
+              >
+                <Feather name="arrow-left" size={19} color={colors.primary} />
+              </TouchableOpacity>
+            </AppTourTarget>
           ) : null}
           <View style={{ flex: 1 }}>
             <Text accessibilityRole="header" style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 17, letterSpacing: 1.5 }}>
@@ -638,14 +699,16 @@ export default function CampaignToolsPanel({
               </Text>
             ) : null}
           </View>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Close Campaign Tool Chest"
-            onPress={onClose}
-            style={{ padding: 6 }}
-          >
-            <Feather name="x" size={22} color={colors.mutedForeground} />
-          </TouchableOpacity>
+          <AppTourTarget id="campaign-tools.close" onTourPress={onClose}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Close Campaign Tool Chest"
+              onPress={onClose}
+              style={{ padding: 6 }}
+            >
+              <Feather name="x" size={22} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </AppTourTarget>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 28, gap: 10 }}>
           {screen === 'home' ? (
@@ -666,12 +729,17 @@ export default function CampaignToolsPanel({
               {([
                 { kind: 'maps' as const, title: 'MAPS', count: campaignMaps.length, icon: 'map' as const },
               ]).map(item => (
-                <TouchableOpacity
+                <AppTourTarget
                   key={item.kind}
-                  accessibilityRole="button"
-                  onPress={() => setScreen(item.kind)}
-                  style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+                  id="campaign-tools.maps"
+                  onTourPress={() => setScreen(item.kind)}
+                  style={{ width: '100%' }}
                 >
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => setScreen(item.kind)}
+                    style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+                  >
                   <View style={{
                     width: 42, height: 42, borderRadius: 9, backgroundColor: colors.secondary,
                     borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
@@ -689,7 +757,8 @@ export default function CampaignToolsPanel({
                     </Text>
                   </View>
                   <Feather name="chevron-right" size={17} color={colors.primary} />
-                </TouchableOpacity>
+                  </TouchableOpacity>
+                </AppTourTarget>
               ))}
             </>
           ) : screen === 'loot' ? (
@@ -699,6 +768,7 @@ export default function CampaignToolsPanel({
           ) : renderMapsWorkspace()}
         </ScrollView>
       </View>
+      <AppTourGuideLayer layer="campaign-tool-chest-modal" />
     </Modal>
     {visible && mapBeingEdited ? (
       <CampaignMapEditorModal
@@ -719,9 +789,80 @@ export default function CampaignToolsPanel({
           });
           if (newMapDraft?.id === savedMap.id) setNewMapDraft(savedMap);
         }}
-        onExport={map => void downloadMap(map)}
+        onExport={requestMapExport}
       />
     ) : null}
+    {pngExportMap ? (
+      <CampaignMapPngExporter
+        map={pngExportMap}
+        colors={{ background: colors.background, foreground: colors.foreground, primary: colors.primary }}
+        onPngReady={downloadMapPng}
+        onError={message => {
+          if (Platform.OS === 'web' && typeof window !== 'undefined') window.alert(message);
+          else Alert.alert('Map export failed', message);
+          setPngExportMap(null);
+        }}
+      />
+    ) : null}
+    <Modal
+      visible={!!exportChoiceMap}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setExportChoiceMap(null)}
+    >
+      <View style={{
+        flex: 1, justifyContent: 'center', padding: 22, backgroundColor: 'rgba(0, 0, 0, 0.68)',
+      }}>
+        <View style={{
+          padding: 18, gap: 11, borderWidth: 1, borderColor: colors.border,
+          borderRadius: 14, backgroundColor: colors.card,
+        }}>
+          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 15, letterSpacing: 1 }}>
+            EXPORT MAP
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 18 }}>
+            Choose a full-quality image of the map or a portable campaign map file.
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={choosePngExport}
+            style={{
+              padding: 13, gap: 4, borderRadius: 9, borderWidth: 1,
+              borderColor: colors.primary, backgroundColor: colors.background,
+            }}
+          >
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+              FULL-QUALITY MAP PNG
+            </Text>
+            <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+              Includes the map image, markers, and location names.
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={chooseJsonExport}
+            style={{
+              padding: 13, gap: 4, borderRadius: 9, borderWidth: 1,
+              borderColor: colors.border, backgroundColor: colors.background,
+            }}
+          >
+            <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+              CAMPAIGN JSON FILE
+            </Text>
+            <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+              Portable map data with its embedded images and marker library.
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => setExportChoiceMap(null)}
+            style={{ alignItems: 'center', padding: 10 }}
+          >
+            <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>CANCEL</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
     </>
   );
 }

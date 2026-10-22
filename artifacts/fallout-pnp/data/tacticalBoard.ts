@@ -182,18 +182,49 @@ export function movementAP(character: Character, from: BoardCell, to: BoardCell,
   const multiplier = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
   return Math.ceil(cellDistance(from, to, board.grid) * board.metersPerCell * multiplier * board.movementTerrain);
 }
-export function planWalking(character: Character, token: BoardToken, cell: BoardCell, board: TacticalBoard, turn: string) {
-  if (character.vehicle || character.combatDevice || character.currentHp <= 0 || character.isKnockedOut) throw new Error('This combatant cannot walk.');
+export function walkingPathCells(from: BoardCell, to: BoardCell, grid: BoardGrid): BoardCell[] {
+  const steps = cellDistance(from, to, grid);
+  if (steps === 0) return [];
+  const result: BoardCell[] = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const q = from.q + (to.q - from.q) * t;
+    const r = from.r + (to.r - from.r) * t;
+    const next = grid === 'square'
+      ? { q: Math.round(q), r: Math.round(r) }
+      : pointCell(cellPoint({ q, r }, grid).x, cellPoint({ q, r }, grid).y, grid);
+    if (!result.length || result[result.length - 1].q !== next.q || result[result.length - 1].r !== next.r) result.push(next);
+  }
+  if (result.length && (result[result.length - 1].q !== to.q || result[result.length - 1].r !== to.r)) result.push(to);
+  return result;
+}
+export function previewWalking(character: Character, token: BoardToken, cell: BoardCell, board: TacticalBoard, turn: string) {
+  const cells = walkingPathCells(token, cell, board.grid);
+  const destination = { ...token, ...cell };
+  if (character.vehicle || character.combatDevice || character.currentHp <= 0 || character.isKnockedOut) {
+    return { cost: 0, token: destination, cells, error: 'This combatant cannot walk.' as string | null };
+  }
   const meters = cellDistance(token, cell, board.grid) * board.metersPerCell;
   const alreadyMoved = token.movementTurn === turn ? token.movedMeters ?? 0 : 0;
   const injury = computeInjuryEffects(character);
-  if (injury.oneHexPerRound && alreadyMoved + meters > 1) throw new Error('Both legs are crippled: maximum movement is one meter per turn.');
   const free = (character.perks?.find(p => p.perkId === 'bonus_move')?.rank ?? 0) * 2;
   const freeRemaining = Math.max(0, free - alreadyMoved);
   const rate = movementAP(character, { q: 0, r: 0 }, { q: 1, r: 0 }, { ...board, metersPerCell: 1 });
   const cost = Math.ceil(Math.max(0, meters - freeRemaining) * rate * injury.movementApMultiplier);
-  if (cost > character.currentAP) throw new Error(`Movement requires ${cost} AP; only ${character.currentAP} remain.`);
-  return { cost, token: { ...token, ...cell, movementTurn: turn, movedMeters: alreadyMoved + meters } };
+  const error = injury.oneHexPerRound && alreadyMoved + meters > 1
+    ? 'Both legs are crippled: maximum movement is one meter per turn.'
+    : cost > character.currentAP ? `Movement requires ${cost} AP; only ${character.currentAP} remain.` : null;
+  return {
+    cost,
+    token: { ...token, ...cell, movementTurn: turn, movedMeters: alreadyMoved + meters },
+    cells,
+    error,
+  };
+}
+export function planWalking(character: Character, token: BoardToken, cell: BoardCell, board: TacticalBoard, turn: string) {
+  const preview = previewWalking(character, token, cell, board, turn);
+  if (preview.error) throw new Error(preview.error);
+  return { cost: preview.cost, token: preview.token };
 }
 /** Printed pp.29–30: first hex narrow, then three hexes wide, NOT a widening triangle. */
 export function burstCorridor(source: BoardCell, target: BoardCell, grid: BoardGrid, rangeCells: number): BoardCell[] {

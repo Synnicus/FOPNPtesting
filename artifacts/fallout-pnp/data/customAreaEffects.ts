@@ -28,6 +28,27 @@ export const AREA_DAMAGE_TYPES: readonly CustomAreaDamageType[] = [
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+export interface CustomAreaEffectZone {
+  radius?: number;
+  effects: CustomAreaEffect[];
+}
+
+/** Present legacy flat effects as blast zones without changing their saved shape. */
+export function groupCustomAreaEffectsByRadius(effects: readonly CustomAreaEffect[]): CustomAreaEffectZone[] {
+  const grouped = new Map<string, CustomAreaEffectZone>();
+  effects.forEach(effect => {
+    const key = effect.radius === undefined ? 'missing-radius' : `radius-${effect.radius}`;
+    const zone = grouped.get(key) ?? { radius: effect.radius, effects: [] };
+    zone.effects.push(effect);
+    grouped.set(key, zone);
+  });
+  return [...grouped.values()].sort((a, b) => {
+    if (a.radius === undefined) return b.radius === undefined ? 0 : 1;
+    if (b.radius === undefined) return -1;
+    return a.radius - b.radius;
+  });
+}
+
 export function validateCustomAreaEffects(value: unknown, rangeUnit: unknown): string[] {
   if (rangeUnit !== 'hex' && rangeUnit !== 'm') return ['Area range unit must be hexes or meters.'];
   if (!Array.isArray(value)) return ['Area effects must be a list.'];

@@ -27,6 +27,7 @@ import {
   computeCustomWeaponModEffects,
 } from '@/data/customRules';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
+import { AppTourTarget } from '@/components/AppTourTarget';
 import { BUILT_IN_WEAPONS, WEAPON_CATEGORIES, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER, DAMAGE_TYPES, formatWeaponDamage, formatWeaponAP, formatWeaponCapacity, getWeaponAttackModes, getWeaponHands, weaponCategorySupportsAmmo } from '@/data/weapons';
 import { WEAPON_MOD_DEFS, computeModEffects, WeaponModDef, ModAppliesTo } from '@/data/mods';
 import { AMMO_TYPES, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, validateCustomAmmo, type AmmoDamageComponent, type AmmoType, type AmmoComponentType } from '@/data/ammo';
@@ -34,15 +35,16 @@ import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import { CONSUMABLE_CATEGORIES, validateCustomConsumable } from '@/data/consumables';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { AP_COSTS } from '@/data/apCosts';
-import { Weapon, WeaponCategory, Armor, DamageType, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, SPECIALStats, CharacterSkills, VehicleProfile, CustomConsumable, ConsumableCategory, CustomAreaEffect, AreaAttackKind, CustomAreaDamageType, AreaRangeUnit } from '@/context/types';
+import { Weapon, WeaponCategory, Armor, DamageType, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, SPECIALStats, CharacterSkills, VehicleProfile, CustomConsumable, ConsumableCategory, CustomToolProfile, SkillType, CustomAreaEffect, AreaAttackKind, CustomAreaDamageType, AreaRangeUnit, SKILL_LABELS as CHARACTER_SKILL_LABELS } from '@/context/types';
 import { VehicleFormModal } from '@/components/VehicleFormModal';
 import { CatalogImageEditor } from '@/components/CatalogImageEditor';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import { MouseDraggableFlatList } from '@/components/MouseDraggableFlatList';
-import { BUILT_IN_TOOLS } from '@/data/tools';
+import { BUILT_IN_TOOLS, validateCustomTool, type ToolProfile } from '@/data/tools';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import { SelectableTagMenu } from '@/components/SelectableTagMenu';
-import { AREA_ATTACK_KINDS, AREA_DAMAGE_TYPES, validateCustomAreaEffects } from '@/data/customAreaEffects';
+import { AREA_ATTACK_KINDS, AREA_DAMAGE_TYPES, groupCustomAreaEffectsByRadius, validateCustomAreaEffects } from '@/data/customAreaEffects';
+import type { CustomAreaEffectZone } from '@/data/customAreaEffects';
 import {
   resolveVehiclePerformance,
   spawnVehicleCharacter,
@@ -94,25 +96,51 @@ function CustomAreaEffectsEditor({
   effects,
   onChange,
   rangeUnit,
-  onRangeUnitChange,
 }: {
   effects: CustomAreaEffect[];
   onChange: (effects: CustomAreaEffect[]) => void;
   rangeUnit: AreaRangeUnit;
-  onRangeUnitChange: (unit: AreaRangeUnit) => void;
 }) {
   const colors = useColors();
   const update = (id: string, patch: Partial<CustomAreaEffect>) =>
     onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect));
-  const addEffect = () => onChange([...effects, {
-    id: genId(),
-    label: `Effect ${effects.length + 1}`,
-    kind: 'explosion',
-    damageType: 'normal',
-    damageDieCount: 1,
-    damageDie: 6,
-    damageBonus: 0,
-  }]);
+  const zones = groupCustomAreaEffectsByRadius(effects);
+  const addEffectToZone = (zone: CustomAreaEffectZone) => {
+    if (effects.length >= 8) return;
+    onChange([...effects, {
+      id: genId(),
+      label: `Effect ${effects.length + 1}`,
+      kind: 'explosion',
+      damageType: 'normal',
+      damageDieCount: 1,
+      damageDie: 6,
+      damageBonus: 0,
+      radius: zone.radius,
+    }]);
+  };
+  const addZone = () => {
+    if (effects.length >= 8) return;
+    const maximumRadius = Math.max(0, ...effects.map(effect => effect.radius ?? 0));
+    const radius = Math.min(100000, maximumRadius + 1);
+    onChange([...effects, {
+      id: genId(),
+      label: `Effect ${effects.length + 1}`,
+      kind: 'explosion',
+      damageType: 'normal',
+      damageDieCount: 1,
+      damageDie: 6,
+      damageBonus: 0,
+      radius,
+    }]);
+  };
+  const updateZoneRadius = (zone: CustomAreaEffectZone, radius?: number) => {
+    const zoneEffectIds = new Set(zone.effects.map(effect => effect.id));
+    onChange(effects.map(effect => zoneEffectIds.has(effect.id) ? { ...effect, radius } : effect));
+  };
+  const removeZone = (zone: CustomAreaEffectZone) => {
+    const zoneEffectIds = new Set(zone.effects.map(effect => effect.id));
+    onChange(effects.filter(effect => !zoneEffectIds.has(effect.id)));
+  };
   const numberInput = (value: number | undefined, placeholder: string, onValue: (value: number | undefined) => void) => (
     <TextInput
       value={value === undefined ? '' : String(value)}
@@ -136,7 +164,7 @@ function CustomAreaEffectsEditor({
   });
   const validationMessage = validateCustomAreaEffects(effects, rangeUnit)[0]
     ?? (effects.some(effect => effect.radius === undefined)
-      ? 'Set a maximum range for every effect before using this profile in combat.'
+      ? 'Set a radius for every blast zone before using this profile in combat.'
       : undefined);
 
   return (
@@ -144,82 +172,93 @@ function CustomAreaEffectsEditor({
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>AREA BLAST ZONES</Text>
-          <Text style={{ fontSize: 10, color: colors.mutedForeground }}>Set a maximum range for every effect. Use printed distances where available.</Text>
+          <Text style={{ fontSize: 10, color: colors.mutedForeground }}>Distances use hexes; 1 hex = 1 meter.</Text>
         </View>
         {effects.length < 8 && (
-          <TouchableOpacity onPress={addEffect} style={{ paddingHorizontal: 9, paddingVertical: 7, borderRadius: 5, borderWidth: 1, borderColor: colors.primary }}>
-            <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>+ EFFECT</Text>
+          <TouchableOpacity testID="custom-area-add-zone" onPress={addZone} style={{ paddingHorizontal: 9, paddingVertical: 7, borderRadius: 5, borderWidth: 1, borderColor: colors.primary }}>
+            <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>+ BLAST ZONE</Text>
           </TouchableOpacity>
         )}
       </View>
-      <View style={{ flexDirection: 'row', gap: 6 }}>
-        {(['hex', 'm'] as const).map(unit => (
-          <TouchableOpacity key={unit} onPress={() => onRangeUnitChange(unit)} style={{ ...chipStyle(rangeUnit === unit), flex: 1, alignItems: 'center' }}>
-            <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: rangeUnit === unit ? colors.primary : colors.foreground }}>{unit === 'hex' ? 'HEXES' : 'METERS'}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      {effects.map((effect, index) => (
-        <View key={effect.id} style={{ gap: 8, padding: 9, borderWidth: 1, borderColor: colors.border, borderRadius: 5 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-            <TextInput
-              value={effect.label}
-              onChangeText={label => update(effect.id, { label })}
-              placeholder={`Effect ${index + 1}`}
-              placeholderTextColor={colors.mutedForeground}
-              style={{ flex: 1, padding: 6, color: colors.foreground, borderBottomWidth: 1, borderBottomColor: colors.border }}
-            />
-            <TouchableOpacity onPress={() => onChange(effects.filter(item => item.id !== effect.id))} accessibilityLabel={`Remove ${effect.label}`}>
+      {zones.map((zone, zoneIndex) => (
+        <View key={zone.radius === undefined ? 'missing-radius' : `radius-${zone.radius}`} testID={`custom-area-zone-${zoneIndex}`} style={{ gap: 9, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 0.5 }}>BLAST ZONE</Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{zoneIndex + 1}</Text>
+            </View>
+            <TouchableOpacity testID={`custom-area-remove-zone-${zoneIndex}`} onPress={() => removeZone(zone)} accessibilityLabel={`Remove blast zone ${zoneIndex + 1}`}>
               <Feather name="trash-2" size={16} color={colors.destructive} />
             </TouchableOpacity>
           </View>
-          <Text style={{ fontSize: 9, color: colors.mutedForeground }}>EFFECT KIND</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-            {AREA_ATTACK_KINDS.map((kind: AreaAttackKind) => (
-              <TouchableOpacity key={kind} onPress={() => update(effect.id, { kind })} style={chipStyle(effect.kind === kind)}>
-                <Text style={{ fontSize: 9, color: effect.kind === kind ? colors.primary : colors.foreground }}>{kind.replace(/([A-Z])/g, ' $1')}</Text>
-              </TouchableOpacity>
-            ))}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 9, color: colors.mutedForeground }}>MAX RADIUS</Text>
+            {numberInput(zone.radius, 'Required', value => updateZoneRadius(zone, value))}
           </View>
-          <Text style={{ fontSize: 9, color: colors.mutedForeground }}>DAMAGE / EXPOSURE TYPE</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-            {AREA_DAMAGE_TYPES.map((type: CustomAreaDamageType) => (
-              <TouchableOpacity key={type} onPress={() => update(effect.id, { damageType: type })} style={chipStyle(effect.damageType === type)}>
-                <Text style={{ fontSize: 9, color: effect.damageType === type ? colors.primary : colors.foreground }}>{type}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            {[
-              { label: 'DICE', value: effect.damageDieCount, key: 'damageDieCount' as const },
-              { label: 'DIE', value: effect.damageDie, key: 'damageDie' as const },
-              { label: effect.damageType === 'radiation' ? 'EXPOSURE' : 'BONUS', value: effect.damageBonus, key: 'damageBonus' as const },
-            ].map(field => (
-              <View key={field.key} style={{ gap: 3, alignItems: 'center' }}>
-                <Text style={{ fontSize: 8, color: colors.mutedForeground }}>{field.label}</Text>
+          {zone.effects.map((effect, effectIndex) => (
+            <View key={effect.id} style={{ gap: 8, padding: 9, borderWidth: 1, borderColor: colors.border, borderRadius: 5, backgroundColor: colors.secondary }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                 <TextInput
-                  value={String(field.value)}
-                  onChangeText={text => {
-                    const parsed = Number.parseInt(text.replace(/[^0-9-]/g, ''), 10);
-                    update(effect.id, { [field.key]: Number.isFinite(parsed) ? parsed : 0 });
-                  }}
-                  keyboardType="numeric"
-                  style={{ width: 54, padding: 6, color: colors.foreground, borderWidth: 1, borderColor: colors.border, borderRadius: 5, textAlign: 'center' }}
+                  value={effect.label}
+                  onChangeText={label => update(effect.id, { label })}
+                  placeholder={`Effect ${effectIndex + 1}`}
+                  placeholderTextColor={colors.mutedForeground}
+                  style={{ flex: 1, padding: 6, color: colors.foreground, borderBottomWidth: 1, borderBottomColor: colors.border }}
                 />
+                <TouchableOpacity onPress={() => onChange(effects.filter(item => item.id !== effect.id))} accessibilityLabel={`Remove ${effect.label}`}>
+                  <Feather name="trash-2" size={16} color={colors.destructive} />
+                </TouchableOpacity>
               </View>
-            ))}
-            <View style={{ gap: 3, alignItems: 'center' }}>
-              <Text style={{ fontSize: 8, color: colors.mutedForeground }}>MIN DIST.</Text>
-              {numberInput(effect.minDistance, '0', value => update(effect.id, { minDistance: value }))}
+              <Text style={{ fontSize: 9, color: colors.mutedForeground }}>EFFECT KIND</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                {AREA_ATTACK_KINDS.map((kind: AreaAttackKind) => (
+                  <TouchableOpacity key={kind} onPress={() => update(effect.id, { kind })} style={chipStyle(effect.kind === kind)}>
+                    <Text style={{ fontSize: 9, color: effect.kind === kind ? colors.primary : colors.foreground }}>{kind.replace(/([A-Z])/g, ' $1')}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={{ fontSize: 9, color: colors.mutedForeground }}>DAMAGE / EXPOSURE TYPE</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                {AREA_DAMAGE_TYPES.map((type: CustomAreaDamageType) => (
+                  <TouchableOpacity key={type} onPress={() => update(effect.id, { damageType: type })} style={chipStyle(effect.damageType === type)}>
+                    <Text style={{ fontSize: 9, color: effect.damageType === type ? colors.primary : colors.foreground }}>{type}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                {[
+                  { label: 'DICE', value: effect.damageDieCount, key: 'damageDieCount' as const },
+                  { label: 'DIE', value: effect.damageDie, key: 'damageDie' as const },
+                  { label: effect.damageType === 'radiation' ? 'EXPOSURE' : 'BONUS', value: effect.damageBonus, key: 'damageBonus' as const },
+                ].map(field => (
+                  <View key={field.key} style={{ gap: 3, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 8, color: colors.mutedForeground }}>{field.label}</Text>
+                    <TextInput
+                      value={String(field.value)}
+                      onChangeText={text => {
+                        const parsed = Number.parseInt(text.replace(/[^0-9-]/g, ''), 10);
+                        update(effect.id, { [field.key]: Number.isFinite(parsed) ? parsed : 0 });
+                      }}
+                      keyboardType="numeric"
+                      style={{ width: 54, padding: 6, color: colors.foreground, borderWidth: 1, borderColor: colors.border, borderRadius: 5, textAlign: 'center' }}
+                    />
+                  </View>
+                ))}
+                <View style={{ gap: 3, alignItems: 'center' }}>
+                  <Text style={{ fontSize: 8, color: colors.mutedForeground }}>MIN DIST.</Text>
+                  {numberInput(effect.minDistance, '0', value => update(effect.id, { minDistance: value }))}
+                </View>
+              </View>
             </View>
-            <View style={{ gap: 3, alignItems: 'center' }}>
-              <Text style={{ fontSize: 8, color: colors.mutedForeground }}>MAX RANGE</Text>
-              {numberInput(effect.radius, 'Required', value => update(effect.id, { radius: value }))}
-            </View>
-          </View>
+          ))}
+          {effects.length < 8 && (
+            <TouchableOpacity testID={`custom-area-add-effect-${zoneIndex}`} onPress={() => addEffectToZone(zone)} style={{ alignItems: 'center', padding: 8, borderRadius: 5, borderWidth: 1, borderColor: colors.border }}>
+              <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>+ ADD EFFECT TO ZONE</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ))}
-      {effects.length === 0 && <Text style={{ fontSize: 10, color: colors.mutedForeground }}>No area effects configured.</Text>}
+      {effects.length === 0 && <Text style={{ fontSize: 10, color: colors.mutedForeground }}>No blast zones configured.</Text>}
       {validationMessage && <Text style={{ fontSize: 10, color: colors.destructive }}>{validationMessage}</Text>}
     </View>
   );
@@ -364,6 +403,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
   const [empEnabled, setEmpEnabled] = useState(false);
 
   const isEditing = !!editWeapon;
+  const isTrapForm = category === 'minesTraps';
   const isCreatingTrap = !isEditing && initialCategory === 'minesTraps';
 
   const applyWeaponFields = (w: Weapon, nameOverride?: string) => {
@@ -451,7 +491,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     if (value < 3) setCanBurst(false);
   };
   const isValid = name.trim().length > 0
-    && (canSingle || canTarget || (canBurst && burstLimit >= 3) || isDoubleShot)
+    && (isTrapForm || canSingle || canTarget || (canBurst && burstLimit >= 3) || isDoubleShot)
     && ((dieCount > 0 && dieSides > 0) || !!areaAttackProfileId || customAreaEffects.length > 0)
     && areaEffectErrors.length === 0
     && (category !== 'minesTraps' || blastProfileConfigured);
@@ -561,15 +601,22 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
       emp: category === 'minesTraps' && empEnabled ? true : undefined,
       damageType, damageDieCount: dieCount, damageDie: dieSides,
       damageBonus, skill: (category === 'minesTraps' ? 'traps' : category === 'meleeWeapons' ? 'meleeWeapons' : category === 'unarmed' || category === 'natural' ? 'unarmed' : category === 'throwing' ? 'throwing' : category) as Weapon['skill'],
-      burstLimit, isDoubleShot: isDoubleShot && canSingle, magazineSize,
-      weight: 0, minStr, rangeNormal, knockdownChance: 0,
-      apSingle: canSingle ? apSingle : null,
-      apTargeted: canTarget ? apTargeted : null,
-      apBurst: canBurst && burstLimit >= 3 ? apBurst : null,
-      attackModes: { single: canSingle, targeted: canTarget, burst: canBurst && burstLimit >= 3 },
+      burstLimit: isTrapForm ? 1 : burstLimit,
+      isDoubleShot: !isTrapForm && isDoubleShot && canSingle,
+      magazineSize: isTrapForm ? 0 : magazineSize,
+      weight: 0,
+      minStr: isTrapForm ? 1 : minStr,
+      rangeNormal: isTrapForm ? 0 : rangeNormal,
+      knockdownChance: 0,
+      apSingle: isTrapForm ? null : canSingle ? apSingle : null,
+      apTargeted: isTrapForm ? null : canTarget ? apTargeted : null,
+      apBurst: isTrapForm ? null : canBurst && burstLimit >= 3 ? apBurst : null,
+      attackModes: isTrapForm
+        ? { single: false, targeted: false, burst: false }
+        : { single: canSingle, targeted: canTarget, burst: canBurst && burstLimit >= 3 },
       hands,
-      compatibleAmmo: ammoCompatibleCategory && compatibleAmmo.length > 0 ? compatibleAmmo : undefined,
-      mods: selectedMods, isCustom: true, tags: parseRuleTagList(tagText),
+      compatibleAmmo: !isTrapForm && ammoCompatibleCategory && compatibleAmmo.length > 0 ? compatibleAmmo : undefined,
+      mods: isTrapForm ? [] : selectedMods, isCustom: true, tags: parseRuleTagList(tagText),
     });
     onClose();
   };
@@ -610,7 +657,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
             {showPresets && (
               <View style={{ maxHeight: 180, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
                 <ScrollView>
-                  {BUILT_IN_WEAPONS.filter(w => !isCreatingTrap || w.category === 'minesTraps').map(w => (
+                  {BUILT_IN_WEAPONS.filter(w => !isTrapForm || w.category === 'minesTraps').map(w => (
                     <TouchableOpacity key={w.id} style={{ paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }} onPress={() => copyFromPreset(w)}>
                       <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{w.name}</Text>
                       <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{formatWeaponDamage(w)} · {SKILL_LABELS[w.category] ?? w.category}</Text>
@@ -621,16 +668,18 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
             )}
           </View>
 
-          <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border }}>
-            {(['basic', 'advanced', 'mods'] as const).map(t => (
-              <TouchableOpacity key={t} style={{ flex: 1, paddingVertical: 12, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: tab === t ? colors.primary : 'transparent' }} onPress={() => setTab(t)}>
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: tab === t ? colors.primary : colors.mutedForeground, letterSpacing: 0.5 }}>{t.toUpperCase()}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          {!isTrapForm && (
+            <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              {(['basic', 'advanced', 'mods'] as const).map(t => (
+                <TouchableOpacity key={t} style={{ flex: 1, paddingVertical: 12, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: tab === t ? colors.primary : 'transparent' }} onPress={() => setTab(t)}>
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: tab === t ? colors.primary : colors.mutedForeground, letterSpacing: 0.5 }}>{t.toUpperCase()}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
 
           <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 100 }}>
-            {tab === 'basic' && (
+            {(isTrapForm || tab === 'basic') && (
               <>
                 <TextInput
                   style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: isValid ? colors.border : colors.destructive + '88', borderRadius: colors.radius, paddingHorizontal: 14, paddingVertical: 10, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 15 }}
@@ -652,6 +701,9 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                     <Feather name="chevron-right" size={16} color={colors.primary} />
                   </TouchableOpacity>
                 </View>
+                <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                  Weapon tags connect weapons to custom perk triggers and existing perk bonuses. Select all tags that apply.
+                </Text>
                 <SelectableTagMenu
                   title="WEAPON TAGS"
                   buttonLabel="SELECT WEAPON TAGS"
@@ -662,6 +714,18 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                   onToggle={toggleWeaponTag}
                   onAddCustomTag={addCustomWeaponTag}
                 />
+                {isTrapForm && (
+                  <>
+                    <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginTop: 6 }}>HANDS REQUIRED</Text>
+                    <View testID="custom-trap-hands-required" style={{ flexDirection: 'row', gap: 8 }}>
+                      {([1, 2] as const).map(h => (
+                        <TouchableOpacity key={h} style={{ flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: hands === h ? colors.primary : colors.secondary, borderWidth: 1, borderColor: hands === h ? colors.primary : colors.border }} onPress={() => setHands(h)}>
+                          <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: hands === h ? colors.primaryForeground : colors.mutedForeground }}>{h === 1 ? 'ONE-HANDED (1H)' : 'TWO-HANDED (2H)'}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                )}
                 {/* Category */}
                 {!isCreatingTrap && (
                   <>
@@ -670,6 +734,10 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                       {Object.entries(WEAPON_CATEGORIES).map(([label, val]) => (
                         <TouchableOpacity key={val} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: colors.radius, backgroundColor: category === val ? colors.primary : colors.secondary, borderWidth: 1, borderColor: category === val ? colors.primary : colors.border }} onPress={() => {
                           setCategory(val);
+                          if (val === 'minesTraps') {
+                            setTab('basic');
+                            setShowCustomModsManager(false);
+                          }
                           if (!soundProfileManuallySelected) setCombatSoundProfileId(getDefaultCombatWeaponSoundProfileId(val));
                         }}>
                           <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: category === val ? colors.primaryForeground : colors.foreground }}>{label}</Text>
@@ -678,68 +746,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                     </View>
                   </>
                 )}
-                {/* Damage type */}
-                {category === 'minesTraps' && (
-                  <View style={{ gap: 6 }}>
-                    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>Optional preset trap behavior. Choose Custom profile to define a new blast.</Text>
-                    {[undefined, 't13_antipersonnel_mine', 't45_se_antivehicle_mine'].map(id => (
-                      <TouchableOpacity key={id ?? 'custom'} onPress={() => {
-                        setAreaAttackProfileId(id);
-                        if (id) setCustomAreaEffects([]);
-                        setBlastRadiusEnabled(id === undefined
-                          || id === 't13_antipersonnel_mine'
-                          || id === 't45_se_antivehicle_mine');
-                      }} style={{ padding: 8, borderWidth: 1, borderColor: areaAttackProfileId === id ? colors.primary : colors.border }}>
-                        <Text style={{ color: colors.foreground }}>{id ? (BUILT_IN_WEAPONS.find(w => w.areaAttackProfileId === id)?.name ?? id) : 'Custom profile'}</Text>
-                      </TouchableOpacity>
-                    ))}
-                    <TouchableOpacity
-                      testID="custom-weapon-blast-radius-toggle"
-                      accessibilityRole="switch"
-                      accessibilityState={{ checked: blastRadiusEnabled }}
-                      onPress={() => {
-                        const enabled = !blastRadiusEnabled;
-                        setBlastRadiusEnabled(enabled);
-                      }}
-                      style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: blastRadiusEnabled ? colors.primary : colors.border, backgroundColor: blastRadiusEnabled ? colors.primary + '22' : colors.secondary }}
-                    >
-                      <Text style={{ fontFamily: 'Inter_700Bold', color: blastRadiusEnabled ? colors.primary : colors.foreground }}>
-                        BLAST RADIUS: {blastRadiusEnabled ? 'ON' : 'OFF'} {blastRadiusEnabled ? '⌃' : '⌄'}
-                      </Text>
-                    </TouchableOpacity>
-                    {blastRadiusEnabled && !areaAttackProfileId && (
-                      <CustomAreaEffectsEditor
-                        effects={customAreaEffects}
-                        onChange={effects => {
-                          setCustomAreaEffects(effects);
-                          if (effects.length) setAreaAttackProfileId(undefined);
-                        }}
-                        rangeUnit={areaRangeUnit}
-                        onRangeUnitChange={setAreaRangeUnit}
-                      />
-                    )}
-                    {blastRadiusEnabled && !blastProfileConfigured && (
-                      <Text style={{ fontSize: 10, color: colors.destructive }}>
-                        Select a preset blast or define a maximum range for every custom effect.
-                      </Text>
-                    )}
-                    <TouchableOpacity
-                      testID="custom-mine-emp-toggle"
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: empEnabled }}
-                      onPress={() => setEmpEnabled(enabled => !enabled)}
-                      style={{ padding: 11, borderWidth: 1, borderColor: empEnabled ? colors.primary : colors.border, backgroundColor: empEnabled ? colors.primary + '22' : colors.secondary, borderRadius: colors.radius }}
-                    >
-                      <Text style={{ fontFamily: 'Inter_700Bold', color: empEnabled ? colors.primary : colors.foreground }}>
-                        {empEnabled ? '✓ ' : ''}EMP ATTACK
-                      </Text>
-                    </TouchableOpacity>
-                    <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
-                      EMP affects electronic vehicle systems only; Structure, tires, and treads are unaffected.
-                    </Text>
-                  </View>
-                )}
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>DAMAGE TYPE</Text>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>DIRECT HIT DAMAGE TYPE</Text>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
                   {(Object.keys(DAMAGE_TYPES) as string[]).map(label => {
                     const val = DAMAGE_TYPES[label];
@@ -758,10 +765,66 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                 <NumStepper label="Number of dice" val={dieCount} min={1} max={10} set={setDieCount} />
                 <NumStepper label="Die sides" val={dieSides} min={2} max={12} set={setDieSides} />
                 <NumStepper label="Flat bonus" val={damageBonus} min={-20} max={50} set={setDamageBonus} />
+                {category === 'minesTraps' && (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>Optional preset trap behavior. Choose Custom profile to define a new blast.</Text>
+                    {[undefined, 't13_antipersonnel_mine', 't45_se_antivehicle_mine'].map(id => (
+                      <TouchableOpacity key={id ?? 'custom'} onPress={() => {
+                        setAreaAttackProfileId(id);
+                        if (id) setCustomAreaEffects([]);
+                        setBlastRadiusEnabled(id === undefined
+                          || id === 't13_antipersonnel_mine'
+                          || id === 't45_se_antivehicle_mine');
+                      }} style={{ padding: 8, borderWidth: 1, borderColor: areaAttackProfileId === id ? colors.primary : colors.border }}>
+                        <Text style={{ color: colors.foreground }}>{id ? (BUILT_IN_WEAPONS.find(w => w.areaAttackProfileId === id)?.name ?? id) : 'Custom profile'}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    <TouchableOpacity
+                      testID="custom-weapon-blast-radius-toggle"
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: blastRadiusEnabled }}
+                      onPress={() => setBlastRadiusEnabled(enabled => !enabled)}
+                      style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: blastRadiusEnabled ? colors.primary : colors.border, backgroundColor: blastRadiusEnabled ? colors.primary + '22' : colors.secondary }}
+                    >
+                      <Text style={{ fontFamily: 'Inter_700Bold', color: blastRadiusEnabled ? colors.primary : colors.foreground }}>
+                        BLAST RADIUS: {blastRadiusEnabled ? 'ON' : 'OFF'} {blastRadiusEnabled ? '⌃' : '⌄'}
+                      </Text>
+                    </TouchableOpacity>
+                    {blastRadiusEnabled && !areaAttackProfileId && (
+                      <CustomAreaEffectsEditor
+                        effects={customAreaEffects}
+                        onChange={effects => {
+                          setCustomAreaEffects(effects);
+                          if (effects.length) setAreaAttackProfileId(undefined);
+                        }}
+                        rangeUnit={areaRangeUnit}
+                      />
+                    )}
+                    {blastRadiusEnabled && !blastProfileConfigured && (
+                      <Text style={{ fontSize: 10, color: colors.destructive }}>
+                        Select a preset blast or set a radius for every blast zone.
+                      </Text>
+                    )}
+                    <TouchableOpacity
+                      testID="custom-mine-emp-toggle"
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: empEnabled }}
+                      onPress={() => setEmpEnabled(enabled => !enabled)}
+                      style={{ padding: 11, borderWidth: 1, borderColor: empEnabled ? colors.primary : colors.border, backgroundColor: empEnabled ? colors.primary + '22' : colors.secondary, borderRadius: colors.radius }}
+                    >
+                      <Text style={{ fontFamily: 'Inter_700Bold', color: empEnabled ? colors.primary : colors.foreground }}>
+                        {empEnabled ? '✓ ' : ''}EMP ATTACK
+                      </Text>
+                    </TouchableOpacity>
+                    <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
+                      EMP affects electronic vehicle systems only; Structure, tires, and treads are unaffected.
+                    </Text>
+                  </View>
+                )}
               </>
             )}
 
-            {tab === 'advanced' && (
+            {!isTrapForm && tab === 'advanced' && (
               <>
                 <NumStepper label="Magazine size (0 = unlimited / no ammo)" val={magazineSize} min={0} max={999} set={setMagazineSize} />
                 <NumStepper label="Burst limit (maximum shots; minimum 3)" val={burstLimit} min={1} max={20} set={updateBurstLimit} />
@@ -773,7 +836,6 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                 </View>
                 <NumStepper label="Min STR required" val={minStr} min={1} max={10} set={setMinStr} />
                 <NumStepper label="Range (squares)" val={rangeNormal} min={1} max={200} set={setRangeNormal} />
-
                 {/* Hands */}
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginTop: 6 }}>HANDS REQUIRED</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -783,7 +845,6 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                     </TouchableOpacity>
                   ))}
                 </View>
-
                 {/* Compatible ammo for guns and powered melee/unarmed weapons */}
                 {ammoCompatibleCategory && (
                   <>
@@ -816,7 +877,6 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                     </View>
                   </>
                 )}
-
                 {/* Available attack modes and their manual AP costs */}
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginTop: 6 }}>AVAILABLE ATTACKS & AP COSTS</Text>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -865,7 +925,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
               </>
             )}
 
-            {tab === 'mods' && (
+            {!isTrapForm && tab === 'mods' && (
               <>
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -1369,6 +1429,222 @@ function ConsumableFormModal({ visible, onClose, onSave, editConsumable, catalog
   );
 }
 
+function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
+  visible: boolean;
+  onClose: () => void;
+  onSave: (tool: CustomToolProfile) => void;
+  editTool?: CustomToolProfile | null;
+  catalog: readonly CustomToolProfile[];
+}) {
+  const colors = useColors();
+  const [name, setName] = useState('');
+  const [weight, setWeight] = useState(1);
+  const [description, setDescription] = useState('');
+  const [kind, setKind] = useState<'skillBonus' | 'automaticSuccess'>('skillBonus');
+  const [skill, setSkill] = useState<SkillType>('repair');
+  const [bonus, setBonus] = useState(10);
+  const [infiniteUses, setInfiniteUses] = useState(false);
+  const [usesPerItem, setUsesPerItem] = useState(1);
+
+  useEffect(() => {
+    if (!visible) return;
+    setName(editTool?.name ?? '');
+    setWeight(editTool?.weight ?? 1);
+    setDescription(editTool?.description ?? '');
+    const behavior = editTool?.behavior;
+    setKind(behavior?.kind ?? 'skillBonus');
+    setSkill(behavior?.skill ?? 'repair');
+    setBonus(behavior?.kind === 'skillBonus' ? behavior.bonus : 10);
+    setInfiniteUses(behavior?.kind === 'automaticSuccess' && behavior.usesPerItem === null);
+    setUsesPerItem(behavior?.kind === 'automaticSuccess' && behavior.usesPerItem !== null
+      ? behavior.usesPerItem : 1);
+  }, [visible, editTool]);
+
+  const candidate: CustomToolProfile = {
+    id: editTool?.id ?? '__new_custom_tool__',
+    name: name.trim(),
+    weight,
+    description: description.trim(),
+    behavior: kind === 'skillBonus'
+      ? { kind, skill, bonus }
+      : { kind, skill, usesPerItem: infiniteUses ? null : usesPerItem },
+    isCustom: true,
+  };
+  const errors = validateCustomTool(candidate, catalog.filter(item => item.id !== editTool?.id));
+  const isValid = name.trim().length > 0 && errors.length === 0;
+  const save = () => {
+    if (!isValid) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    onSave({ ...candidate, id: editTool?.id ?? genId() });
+    onClose();
+  };
+
+  const choiceStyle = (selected: boolean) => ({
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: colors.radius,
+    borderWidth: 1,
+    borderColor: selected ? colors.primary : colors.border,
+    backgroundColor: selected ? colors.primary + '22' : colors.secondary,
+  });
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.85)' }}>
+        <View style={{ maxHeight: '94%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+            <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
+              {editTool ? 'EDIT CUSTOM TOOL' : 'CREATE CUSTOM TOOL'}
+            </Text>
+            <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close custom tool editor">
+              <Feather name="x" size={22} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+            <TextInput
+              testID="custom-tool-name"
+              style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: name.trim() ? colors.border : colors.destructive + '88', borderRadius: colors.radius, padding: 12, color: colors.foreground }}
+              placeholder="Tool name*"
+              placeholderTextColor={colors.mutedForeground}
+              value={name}
+              onChangeText={setName}
+              maxLength={120}
+            />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1, gap: 5 }}>
+                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>WEIGHT (LB)</Text>
+                <TextInput
+                  testID="custom-tool-weight"
+                  keyboardType="decimal-pad"
+                  value={String(weight)}
+                  onChangeText={text => {
+                    const parsed = Number.parseFloat(text);
+                    setWeight(Number.isFinite(parsed) ? Math.max(0, Math.min(1_000_000, parsed)) : 0);
+                  }}
+                  style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.secondary }}
+                />
+              </View>
+              <View style={{ flex: 2, gap: 5 }}>
+                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>EFFECT</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {([
+                    ['skillBonus', 'BUFF WHILE CARRIED'],
+                    ['automaticSuccess', 'AUTO SUCCESS'],
+                  ] as const).map(([value, label]) => (
+                    <TouchableOpacity
+                      key={value}
+                      testID={`custom-tool-effect-${value}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: kind === value }}
+                      onPress={() => setKind(value)}
+                      style={{ ...choiceStyle(kind === value), flex: 1, alignItems: 'center' }}
+                    >
+                      <Text style={{ fontSize: 8, fontFamily: 'Inter_700Bold', color: kind === value ? colors.primary : colors.mutedForeground, textAlign: 'center' }}>{label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </View>
+            <View style={{ gap: 7 }}>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>
+                {kind === 'skillBonus' ? 'SKILL BUFF' : 'SKILL FOR AUTOMATIC SUCCESS'}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(Object.keys(CHARACTER_SKILL_LABELS) as SkillType[]).map(key => (
+                  <TouchableOpacity
+                    key={key}
+                    testID={`custom-tool-skill-${key}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: skill === key }}
+                    onPress={() => setSkill(key)}
+                    style={choiceStyle(skill === key)}
+                  >
+                    <Text style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: skill === key ? colors.primary : colors.mutedForeground }}>
+                      {CHARACTER_SKILL_LABELS[key].toUpperCase()}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+            {kind === 'skillBonus' ? (
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>BONUS WHILE CARRIED (%)</Text>
+                <TextInput
+                  testID="custom-tool-skill-bonus"
+                  keyboardType="number-pad"
+                  value={String(bonus)}
+                  onChangeText={text => {
+                    const parsed = Number.parseInt(text, 10);
+                    setBonus(Number.isFinite(parsed) ? Math.max(1, Math.min(100, parsed)) : 1);
+                  }}
+                  style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.secondary }}
+                />
+                <Text style={{ fontSize: 10, lineHeight: 15, color: colors.mutedForeground }}>
+                  This bonus applies only while the character carries at least one copy of this tool.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                <TouchableOpacity
+                  testID="custom-tool-infinite-uses"
+                  accessibilityRole="button"
+                  accessibilityState={{ checked: infiniteUses }}
+                  onPress={() => setInfiniteUses(value => !value)}
+                  style={{ ...choiceStyle(infiniteUses), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+                >
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: infiniteUses ? colors.primary : colors.mutedForeground }}>INFINITE USES</Text>
+                  <Feather name={infiniteUses ? 'check-square' : 'square'} size={15} color={infiniteUses ? colors.primary : colors.mutedForeground} />
+                </TouchableOpacity>
+                {!infiniteUses && (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>USES PER ITEM</Text>
+                    <TextInput
+                      testID="custom-tool-uses"
+                      keyboardType="number-pad"
+                      value={String(usesPerItem)}
+                      onChangeText={text => {
+                        const parsed = Number.parseInt(text, 10);
+                        setUsesPerItem(Number.isFinite(parsed) ? Math.max(1, Math.min(100_000, parsed)) : 1);
+                      }}
+                      style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.secondary }}
+                    />
+                    <Text style={{ fontSize: 10, lineHeight: 15, color: colors.mutedForeground }}>
+                      Each copy starts with this many uses. The inventory removes a copy when its uses run out.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+            <TextInput
+              testID="custom-tool-description"
+              style={{ minHeight: 72, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 11, color: colors.foreground, textAlignVertical: 'top' }}
+              multiline
+              placeholder="Description / GM notes (optional)"
+              placeholderTextColor={colors.mutedForeground}
+              value={description}
+              onChangeText={setDescription}
+              maxLength={4000}
+            />
+            {!isValid && errors[0] && <Text style={{ fontSize: 11, color: colors.destructive }}>{errors[0]}</Text>}
+          </ScrollView>
+          <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
+            <TouchableOpacity
+              testID="custom-tool-save"
+              disabled={!isValid}
+              onPress={save}
+              style={{ paddingVertical: 14, alignItems: 'center', borderRadius: colors.radius, backgroundColor: isValid ? colors.primary : colors.secondary, opacity: isValid ? 1 : 0.5 }}
+            >
+              <Text style={{ fontFamily: 'Inter_700Bold', color: isValid ? colors.primaryForeground : colors.mutedForeground }}>
+                {editTool ? 'SAVE CHANGES' : 'CREATE TOOL'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 // ─── Ammo Form Modal ──────────────────────────────────────────────────────────
 function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
   visible: boolean;
@@ -1509,7 +1785,10 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
             </TouchableOpacity>
 
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>DAMAGE / EXPOSURE COMPONENTS ({components.length}/3)</Text>
+              <View style={{ flexDirection: 'row', gap: 5 }}>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>DIRECT HIT DAMAGE / EXPOSURE COMPONENTS</Text>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>({components.length}/3)</Text>
+              </View>
               {components.length < 3 && <TouchableOpacity onPress={() => setComponents(current => [...current, newComponent(current.length)])}><Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>+ ADD</Text></TouchableOpacity>}
             </View>
             {components.map((component, index) => (
@@ -1572,12 +1851,11 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
                 effects={areaEffects}
                 onChange={setAreaEffects}
                 rangeUnit={areaRangeUnit}
-                onRangeUnitChange={setAreaRangeUnit}
               />
             )}
             {blastRadiusEnabled && !blastRadiusConfigured && (
               <Text style={{ fontSize: 10, color: colors.destructive }}>
-                Add at least one valid area effect and set a maximum range for each effect.
+                Add at least one blast zone and set its radius.
               </Text>
             )}
 
@@ -2062,11 +2340,52 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
 }
 
 // ─── Equipment Screen ─────────────────────────────────────────────────────────
+type EquipmentAllCustomFilterKey = 'ammo' | 'traps' | 'tools' | 'vehicles';
+
+function EquipmentAllCustomFilter({ kind, selected, onSelect }: {
+  kind: EquipmentAllCustomFilterKey;
+  selected: 'all' | 'custom';
+  onSelect: (filter: 'all' | 'custom') => void;
+}) {
+  const colors = useColors();
+  const labels: Record<EquipmentAllCustomFilterKey, string> = {
+    ammo: 'Ammunition',
+    traps: 'Trap',
+    tools: 'Tool',
+    vehicles: 'Vehicle',
+  };
+  return (
+    <ScrollableTabStrip
+      accessibilityLabel={`${labels[kind]} filters`}
+      colors={colors}
+      contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingVertical: 2 }}
+    >
+      {(['all', 'custom'] as const).map(filter => {
+        const active = selected === filter;
+        return (
+          <TouchableOpacity
+            key={filter}
+            testID={`equipment-${kind}-filter-${filter}`}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: colors.radius, backgroundColor: active ? colors.primary : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }}
+            onPress={() => onSelect(filter)}
+          >
+            <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: active ? colors.primaryForeground : colors.mutedForeground }}>
+              {filter === 'all' ? 'All' : 'Custom'}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </ScrollableTabStrip>
+  );
+}
+
 export default function EquipmentScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const {
-    customWeapons, customArmor, customAmmo, allAmmo, customConsumables, customVehicles, allVehicles,
+    customWeapons, customArmor, customAmmo, allAmmo, customConsumables, customTools, customVehicles, allVehicles,
     characters,
     vehicleCatalogPortraits, vehicleCatalogPortraitSettings, setVehicleCatalogPortrait,
     addCharacter,
@@ -2074,6 +2393,7 @@ export default function EquipmentScreen() {
     addCustomArmor, updateCustomArmor, deleteCustomArmor,
     addCustomAmmo, updateCustomAmmo, deleteCustomAmmo,
     addCustomConsumable, updateCustomConsumable, deleteCustomConsumable,
+    addCustomTool, updateCustomTool, deleteCustomTool,
     addCustomVehicle, updateCustomVehicle, deleteCustomVehicle,
   } = useApp();
   const [tab, setTab] = useState<'weapons' | 'traps' | 'armor' | 'ammo' | 'consumables' | 'tools' | 'vehicles'>('weapons');
@@ -2082,17 +2402,23 @@ export default function EquipmentScreen() {
   const [showArmorForm, setShowArmorForm] = useState(false);
   const [showAmmoForm, setShowAmmoForm] = useState(false);
   const [showConsumableForm, setShowConsumableForm] = useState(false);
+  const [showToolForm, setShowToolForm] = useState(false);
   const [showVehicleForm, setShowVehicleForm] = useState(false);
   const [vehicleDetails, setVehicleDetails] = useState<VehicleProfile | null>(null);
   const [editingWeapon, setEditingWeapon] = useState<Weapon | null>(null);
   const [editingArmor, setEditingArmor] = useState<Armor | null>(null);
   const [editingAmmo, setEditingAmmo] = useState<AmmoType | null>(null);
   const [editingConsumable, setEditingConsumable] = useState<CustomConsumable | null>(null);
+  const [editingTool, setEditingTool] = useState<CustomToolProfile | null>(null);
   const [editingVehicle, setEditingVehicle] = useState<VehicleProfile | null>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<WeaponCategory | 'all' | 'custom'>('all');
   const [armorFilter, setArmorFilter] = useState<'all' | 'custom'>('all');
+  const [ammoFilter, setAmmoFilter] = useState<'all' | 'custom'>('all');
   const [consumableFilter, setConsumableFilter] = useState<'all' | 'custom'>('all');
+  const [trapFilter, setTrapFilter] = useState<'all' | 'custom'>('all');
+  const [toolFilter, setToolFilter] = useState<'all' | 'custom'>('all');
+  const [vehicleFilter, setVehicleFilter] = useState<'all' | 'custom'>('all');
   const consumableRows: EquipmentConsumableRow[] = [
     ...CHEMS.map(chem => ({
       id: chem.id,
@@ -2166,6 +2492,7 @@ export default function EquipmentScreen() {
   const openNewArmor = () => { setEditingArmor(null); setShowArmorForm(true); };
   const openNewAmmo = () => { setEditingAmmo(null); setShowAmmoForm(true); };
   const openNewConsumable = () => { setEditingConsumable(null); setShowConsumableForm(true); };
+  const openNewTool = () => { setEditingTool(null); setShowToolForm(true); };
   const openNewVehicle = () => {
     setEditingVehicle({
       id: genId(), name: '', category: 'car', description: '', isCustom: true,
@@ -2182,6 +2509,7 @@ export default function EquipmentScreen() {
   const openEditArmor = (a: Armor) => { setEditingArmor(a); setShowArmorForm(true); };
   const openEditAmmo = (ammo: AmmoType) => { setEditingAmmo(ammo); setShowAmmoForm(true); };
   const openEditConsumable = (consumable: CustomConsumable) => { setEditingConsumable(consumable); setShowConsumableForm(true); };
+  const openEditTool = (tool: CustomToolProfile) => { setEditingTool(tool); setShowToolForm(true); };
   const openEditVehicle = (vehicle: VehicleProfile) => { setEditingVehicle(vehicle); setShowVehicleForm(true); };
   const spawnSelectedVehicle = () => {
     if (!selectedVehicle) return;
@@ -2267,27 +2595,35 @@ export default function EquipmentScreen() {
   );
   const filteredTraps = allWeapons.filter(w =>
     w.category === 'minesTraps'
+    && (trapFilter === 'all' || !!w.isCustom)
     && (!search || w.name.toLowerCase().includes(search.toLowerCase())));
   const filteredArmor = allArmor.filter(a =>
     (!search || a.name.toLowerCase().includes(search.toLowerCase()))
     && (armorFilter === 'all' || !!a.isCustom)
   );
-  const filteredAmmo = allAmmo.filter(ammo => !search || ammo.name.toLowerCase().includes(search.toLowerCase()));
+  const filteredAmmo = allAmmo.filter(ammo =>
+    (ammoFilter === 'all' || !!ammo.isCustom)
+    && (!search || ammo.name.toLowerCase().includes(search.toLowerCase())));
   const filteredConsumables = consumableRows.filter(consumable =>
     (consumableFilter === 'all' || consumable.isCustom)
     && (!search || `${consumable.name} ${consumable.category} ${consumable.description} ${consumable.effectText}`
       .toLowerCase().includes(search.toLowerCase())));
   const filteredVehicles = catalogVehicles.filter(vehicle =>
-    !search || `${vehicle.name} ${vehicle.description} ${vehicle.category} ${vehicle.mountedWeapons.join(' ')}`
-      .toLowerCase().includes(search.toLowerCase()));
-  const filteredTools = BUILT_IN_TOOLS.filter(item =>
-    !search || item.name.toLowerCase().includes(search.toLowerCase()));
+    (vehicleFilter === 'all' || !!vehicle.isCustom)
+    && (!search || `${vehicle.name} ${vehicle.description} ${vehicle.category} ${vehicle.mountedWeapons.join(' ')}`
+      .toLowerCase().includes(search.toLowerCase())));
+  const filteredTools: ToolProfile[] = [...BUILT_IN_TOOLS, ...customTools].filter(item =>
+    (toolFilter === 'all' || !!item.isCustom)
+    && (!search || `${item.name} ${item.description ?? ''} ${item.behavior?.kind === 'skillBonus'
+      ? CHARACTER_SKILL_LABELS[item.behavior.skill]
+      : item.behavior?.kind === 'automaticSuccess' ? CHARACTER_SKILL_LABELS[item.behavior.skill] : ''}`
+      .toLowerCase().includes(search.toLowerCase())));
   const equipmentTabs = [
     { key: 'weapons', label: `WEAPONS (${filteredWeapons.length})` },
-    { key: 'traps', label: `TRAPS (${filteredTraps.length})` },
     { key: 'armor', label: `ARMOR (${filteredArmor.length})` },
     { key: 'ammo', label: `AMMO (${filteredAmmo.length})` },
     { key: 'consumables', label: `CONSUMABLES (${filteredConsumables.length})` },
+    { key: 'traps', label: `TRAPS (${filteredTraps.length})` },
     { key: 'tools', label: `TOOLS (${filteredTools.length})` },
     { key: 'vehicles', label: `VEHICLES (${filteredVehicles.length})` },
   ] as const;
@@ -2298,7 +2634,7 @@ export default function EquipmentScreen() {
       <View style={{ padding: 16, gap: 10 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>EQUIPMENT</Text>
-          {tab !== 'tools' && <TouchableOpacity
+          <TouchableOpacity
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => {
               if (tab === 'weapons') openNewWeapon();
@@ -2306,14 +2642,15 @@ export default function EquipmentScreen() {
               else if (tab === 'armor') openNewArmor();
               else if (tab === 'ammo') openNewAmmo();
               else if (tab === 'consumables') openNewConsumable();
+              else if (tab === 'tools') openNewTool();
               else openNewVehicle();
             }}
           >
             <Feather name="plus" size={14} color={colors.primaryForeground} />
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>
-              {tab === 'weapons' ? 'CUSTOM WEAPON' : tab === 'traps' ? 'CUSTOM TRAP' : tab === 'armor' ? 'CUSTOM ARMOR' : tab === 'ammo' ? 'CUSTOM AMMO' : tab === 'consumables' ? 'CUSTOM CONSUMABLE' : 'CUSTOM VEHICLE'}
+              {tab === 'weapons' ? 'CUSTOM WEAPON' : tab === 'traps' ? 'CUSTOM TRAP' : tab === 'armor' ? 'CUSTOM ARMOR' : tab === 'ammo' ? 'CUSTOM AMMO' : tab === 'consumables' ? 'CUSTOM CONSUMABLE' : tab === 'tools' ? 'CUSTOM TOOL' : 'CUSTOM VEHICLE'}
             </Text>
-          </TouchableOpacity>}
+          </TouchableOpacity>
         </View>
 
         {/* Search */}
@@ -2330,18 +2667,23 @@ export default function EquipmentScreen() {
         {/* Tab bar */}
         <ScrollableTabStrip accessibilityLabel="Equipment categories" colors={colors} contentContainerStyle={{ flexDirection: 'row', gap: 8 }}>
           {equipmentTabs.map(item => (
-            <TouchableOpacity
+            <AppTourTarget
               key={item.key}
-              testID={`equipment-tab-${item.key}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: tab === item.key }}
-              style={{ flexShrink: 0, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: tab === item.key ? colors.primary : colors.secondary, borderWidth: 1, borderColor: tab === item.key ? colors.primary : colors.border }}
-              onPress={() => setTab(item.key)}
+              id={`equipment.tab.${item.key}`}
+              onTourPress={() => setTab(item.key)}
             >
-              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: tab === item.key ? colors.primaryForeground : colors.mutedForeground }}>
-                {item.label}
-              </Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                testID={`equipment-tab-${item.key}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected: tab === item.key }}
+                style={{ flexShrink: 0, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: tab === item.key ? colors.primary : colors.secondary, borderWidth: 1, borderColor: tab === item.key ? colors.primary : colors.border }}
+                onPress={() => setTab(item.key)}
+              >
+                <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: tab === item.key ? colors.primaryForeground : colors.mutedForeground }}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            </AppTourTarget>
           ))}
         </ScrollableTabStrip>
 
@@ -2410,6 +2752,18 @@ export default function EquipmentScreen() {
               );
             })}
           </ScrollableTabStrip>
+        )}
+        {tab === 'ammo' && (
+          <EquipmentAllCustomFilter kind="ammo" selected={ammoFilter} onSelect={setAmmoFilter} />
+        )}
+        {tab === 'traps' && (
+          <EquipmentAllCustomFilter kind="traps" selected={trapFilter} onSelect={setTrapFilter} />
+        )}
+        {tab === 'tools' && (
+          <EquipmentAllCustomFilter kind="tools" selected={toolFilter} onSelect={setToolFilter} />
+        )}
+        {tab === 'vehicles' && (
+          <EquipmentAllCustomFilter kind="vehicles" selected={vehicleFilter} onSelect={setVehicleFilter} />
         )}
       </View>
 
@@ -2512,17 +2866,36 @@ export default function EquipmentScreen() {
           contentContainerStyle={{ paddingTop: 2, paddingBottom: insets.bottom + 80 }}
           ListHeaderComponent={(
             <Text style={{ marginHorizontal: 16, marginBottom: 10, fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-              Manual equipment for inventory reference and weight tracking. These entries do not automate their printed use effects.
+              Pre-made tool effects are automated only where the manual states an exact rule. Custom tools can add a carried skill bonus or grant automatic skill success with tracked uses.
             </Text>
           )}
           renderItem={({ item }) => (
             <View style={{ marginHorizontal: 12, marginBottom: 7, padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, gap: 4 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <Text style={{ flex: 1, fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{item.name}</Text>
+                {item.isCustom && (
+                  <>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} onPress={() => openEditTool(item as CustomToolProfile)} style={{ padding: 5 }}>
+                      <Feather name="edit-2" size={14} color={colors.primary} />
+                    </TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`} onPress={() => confirmDelete(item.name, () => deleteCustomTool(item.id))} style={{ padding: 5 }}>
+                      <Feather name="trash-2" size={14} color={colors.destructive} />
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
                 <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
                   Manual weight: {item.weight === undefined ? 'not listed' : `${item.weight} lb`}
                 </Text>
+                {item.behavior?.kind === 'skillBonus' ? (
+                  <Text style={{ fontSize: 10, color: colors.primary }}>
+                    {CHARACTER_SKILL_LABELS[item.behavior.skill]} +{item.behavior.bonus}% while carried
+                  </Text>
+                ) : item.behavior?.kind === 'automaticSuccess' ? (
+                  <Text style={{ fontSize: 10, color: colors.primary }}>
+                    Automatic {CHARACTER_SKILL_LABELS[item.behavior.skill]} success · {item.behavior.usesPerItem === null ? 'infinite uses' : `${item.behavior.usesPerItem} uses per item`}
+                  </Text>
+                ) : null}
             </View>
           )}
         />
@@ -2588,6 +2961,17 @@ export default function EquipmentScreen() {
         onSave={consumable => {
           if (customConsumables.some(existing => existing.id === consumable.id)) updateCustomConsumable(consumable);
           else addCustomConsumable(consumable);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }}
+      />
+      <CustomToolFormModal
+        visible={showToolForm}
+        editTool={editingTool}
+        catalog={customTools}
+        onClose={() => { setShowToolForm(false); setEditingTool(null); }}
+        onSave={tool => {
+          if (customTools.some(existing => existing.id === tool.id)) updateCustomTool(tool);
+          else addCustomTool(tool);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }}
       />

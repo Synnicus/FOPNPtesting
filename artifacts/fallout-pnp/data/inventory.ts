@@ -4,6 +4,7 @@ import type {
   CharacterInventoryCategory,
   CharacterInventoryItem,
   CustomConsumable,
+  CustomToolProfile,
   Weapon,
 } from '../context/types.ts';
 import type { AmmoType } from './ammo.ts';
@@ -64,6 +65,40 @@ export function useCarriedInventoryItem(
   return consumeInventoryItem(items, category, itemId);
 }
 
+/**
+ * Resolve a custom automatic-success tool use. Finite-use charges are stored
+ * across the stack, and quantity follows the number of tools with charges left.
+ * Infinite-use tools still require the character to carry one.
+ */
+export function useCustomToolForAutomaticSuccess(
+  items: readonly CharacterInventoryItem[] | undefined,
+  tool: CustomToolProfile,
+): CharacterInventoryItem[] | null {
+  if (tool.behavior.kind !== 'automaticSuccess') return null;
+  const current = items ?? [];
+  const carried = current.find(item => item.category === 'tool' && item.itemId === tool.id);
+  if (!carried || carried.quantity < 1) return null;
+  if (tool.behavior.usesPerItem === null) return [...current];
+
+  const usesPerItem = tool.behavior.usesPerItem;
+  const maxUses = carried.quantity * usesPerItem;
+  const remainingUses = Math.min(
+    maxUses,
+    Number.isInteger(carried.toolUsesRemaining) && (carried.toolUsesRemaining ?? 0) >= 0
+      ? carried.toolUsesRemaining!
+      : maxUses,
+  );
+  if (remainingUses < 1) return null;
+  const nextUses = remainingUses - 1;
+  if (nextUses === 0) {
+    return current.filter(item => item !== carried);
+  }
+  const nextQuantity = Math.ceil(nextUses / usesPerItem);
+  return current.map(item => item === carried
+    ? { ...item, quantity: nextQuantity, toolUsesRemaining: nextUses }
+    : item);
+}
+
 function isFiniteNonNegative(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
@@ -85,6 +120,9 @@ export function normalizeInventoryItems(
         category: item.category!,
         itemId: item.itemId.trim(),
         quantity: Math.min(1_000_000, item.quantity!),
+        ...(Number.isInteger(item.toolUsesRemaining) && (item.toolUsesRemaining ?? -1) >= 0
+          ? { toolUsesRemaining: Math.min(1_000_000_000, item.toolUsesRemaining!) }
+          : {}),
         ...(isFiniteNonNegative(item.weightPerUnit) ? { weightPerUnit: item.weightPerUnit } : {}),
         ...(item.ammoWeightMode === 'round' || item.ammoWeightMode === 'box'
           ? { ammoWeightMode: item.ammoWeightMode }
@@ -96,9 +134,23 @@ export function normalizeInventoryItems(
       };
       const key = `${normalized.category}:${normalized.itemId}`;
       const previous = byKey.get(key);
-      byKey.set(key, previous
-        ? { ...previous, quantity: Math.min(1_000_000, previous.quantity + normalized.quantity) }
-        : normalized);
+      if (!previous) {
+        byKey.set(key, normalized);
+      } else {
+        const merged: CharacterInventoryItem = {
+          ...previous,
+          quantity: Math.min(1_000_000, previous.quantity + normalized.quantity),
+        };
+        if (previous.toolUsesRemaining !== undefined && normalized.toolUsesRemaining !== undefined) {
+          merged.toolUsesRemaining = Math.min(
+            1_000_000_000,
+            previous.toolUsesRemaining + normalized.toolUsesRemaining,
+          );
+        } else {
+          delete merged.toolUsesRemaining;
+        }
+        byKey.set(key, merged);
+      }
     }
   }
 

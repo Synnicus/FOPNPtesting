@@ -9,6 +9,9 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
+import { useAppTour } from '@/context/AppTourContext';
+import { AppTourTarget } from '@/components/AppTourTarget';
+import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
 import { BestiaryTemplate, BestiaryCategory, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId } from '@/context/types';
 import { BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
@@ -237,15 +240,18 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
             </View>
           )}
 
-          <TouchableOpacity
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: colors.radius, backgroundColor: colors.primary }}
-            onPress={() => { onSpawn(spawnName); setCustomName(''); onClose(); }}
-          >
-            <Feather name="plus-circle" size={16} color={colors.primaryForeground} />
-            <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primaryForeground }}>SPAWN TO CHARACTERS</Text>
-          </TouchableOpacity>
+          <AppTourTarget id="bestiary.spawn">
+            <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: colors.radius, backgroundColor: colors.primary }}
+              onPress={() => { onSpawn(spawnName); setCustomName(''); onClose(); }}
+            >
+              <Feather name="plus-circle" size={16} color={colors.primaryForeground} />
+              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primaryForeground }}>SPAWN TO CHARACTERS</Text>
+            </TouchableOpacity>
+          </AppTourTarget>
         </View>
       </View>
+      <AppTourGuideLayer layer="bestiary-spawn-modal" />
     </Modal>
   );
 }
@@ -829,6 +835,7 @@ export default function BestiaryScreen() {
     manualSearch?: string;
     manualAll?: string;
   }>();
+  const { completeAction } = useAppTour();
 
   useEffect(() => {
     if (!manualSearch && manualAll !== 'true') return;
@@ -869,6 +876,7 @@ export default function BestiaryScreen() {
       combatSoundProfileId: getBestiaryCombatSoundProfileId(template, customCombatVoiceProfiles),
     };
     addCharacter(char);
+    completeAction('npc-spawned');
     Alert.alert('Spawned!', `${spawnName} added to Characters.`);
   };
 

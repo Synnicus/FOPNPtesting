@@ -13,6 +13,7 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import { AppTourTarget } from '@/components/AppTourTarget';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { boardTokenFor, tokenDistance, burstCorridor, footprint } from '@/data/tacticalBoard';
 import { tr } from '@/components/tactical/i18n';
@@ -31,10 +32,10 @@ import { PERKS, getPerkById } from '@/data/perks';
 import { AP_COSTS } from '@/data/apCosts';
 import { isMeleeWeapon, isRangedWeapon, getWeaponHands, getWeaponAttackModes, getWeaponAreaAttack, compactWeaponCombatLabel, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER } from '@/data/weapons';
 import { computeModEffects } from '@/data/mods';
-import { computeCustomPerkEffects, computeCustomWeaponModEffects } from '@/data/customRules';
+import { computeCustomPerkEffects, computeCustomWeaponModEffects, weaponMatchesTags } from '@/data/customRules';
 import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
 import { getInventoryItemQuantity } from '@/data/inventory';
-import { BUILT_IN_TOOLS } from '@/data/tools';
+import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS } from '@/data/tools';
 import { makePoisonedEffect, poisonExposuresForAttack, resolvePoisonResistance, type PoisonResistanceResult } from '@/data/poisonEffects';
 import { ALCOHOL_CONSUMABLES, CHEMS, getChem } from '@/data/chems';
 import { CHEM_AP_COST, makeChemEffect, computeEffectModifiers, effectiveSpecial, computePerkStatBonuses } from '@/data/effects';
@@ -119,7 +120,7 @@ import {
   type AreaProfileRangeOverrides,
   type AreaResolution,
 } from '@/data/areaEffects';
-import { Character, Injury, Weapon, InitiativeEntry, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, NaturalProtection, EMPTY_NATURAL_PROTECTION, DamageType, PositionType, SkillType } from '@/context/types';
+import { Character, Injury, Weapon, InitiativeEntry, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, NaturalProtection, EMPTY_NATURAL_PROTECTION, DamageType, PositionType, SkillType, CustomToolProfile } from '@/context/types';
 import { createVehicleInitiativeEntry } from '@/data/initiativeSync';
 import { HEAL_FALLEN_AP_COST, HEAL_FALLEN_SKILLS, armorOnlyArmorClass, getHealFallenAPCost, getHealFallenSkillOptions, type CombatSkillResolutionMethod, type HealFallenSkill, type TimedCombatSkillAction } from '@/data/combatSkills';
 
@@ -321,6 +322,15 @@ function notify(title: string, message?: string) {
 }
 
 type CombatSkillKey = HealFallenSkill;
+function perkRankForWeapon(char: Character | null, perkId: string, weapon: Weapon | null): number {
+  const owned = char?.perks?.find(entry => entry.perkId === perkId);
+  if (!owned) return 0;
+  const perk = getPerkById(perkId);
+  if (!perk) return 0;
+  if (perk.weaponTags?.length && !weaponMatchesTags(weapon, perk.weaponTags)) return 0;
+  return owned.rank;
+}
+
 function computePerkBonuses(char: Character | null, weapon: Weapon | null, isRanged: boolean, target: Character | null = null): PerkBonus {
   const result: PerkBonus = {
     toHit: 0, damage: 0, damageMultiplier: 1, critChance: 0, critDamageMult: 1.0,
@@ -329,19 +339,24 @@ function computePerkBonuses(char: Character | null, weapon: Weapon | null, isRan
   };
   if (!char || !char.perks) return result;
   const livingTarget = !!target && !target.vehicle && target.race !== 'robot';
+  const perkRanged = weapon ? weaponMatchesTags(weapon, ['ranged']) : isRanged;
+  const perkMelee = weapon
+    ? weaponMatchesTags(weapon, ['melee-weapons', 'unarmed', 'natural-attack'])
+    : !isRanged;
 
   for (const cp of char.perks) {
     const perk = getPerkById(cp.perkId);
     if (!perk || !perk.combatEffect) continue;
+    if (perk.weaponTags?.length && !weaponMatchesTags(weapon, perk.weaponTags)) continue;
     const fx = perk.combatEffect;
     const rank = cp.rank;
 
     if (fx.toHitBonus) { result.toHit += fx.toHitBonus * rank; result.notes.push(`${perk.name}: +${fx.toHitBonus * rank}% to-hit`); }
-    if (isRanged) {
+    if (perkRanged) {
       if (fx.rangedToHitBonus) { result.toHit += fx.rangedToHitBonus * rank; result.notes.push(`${perk.name}: +${fx.rangedToHitBonus * rank}% ranged to-hit`); }
-      if (weapon?.skill === 'smallGuns' && fx.smallGunsToHitBonus) { result.toHit += fx.smallGunsToHitBonus * rank; result.notes.push(`${perk.name}: +${fx.smallGunsToHitBonus * rank}% Small Guns`); }
+      if (weaponMatchesTags(weapon, ['small-guns']) && fx.smallGunsToHitBonus) { result.toHit += fx.smallGunsToHitBonus * rank; result.notes.push(`${perk.name}: +${fx.smallGunsToHitBonus * rank}% Small Guns`); }
       if (fx.rangedDamageBonus) { result.damage += fx.rangedDamageBonus * rank; result.notes.push(`${perk.name}: +${fx.rangedDamageBonus * rank} ranged dmg`); }
-    } else {
+    } else if (perkMelee) {
       if (fx.meleeToHitBonus) { result.toHit += fx.meleeToHitBonus * rank; result.notes.push(`${perk.name}: +${fx.meleeToHitBonus * rank}% melee to-hit`); }
       // Bonus HtH Damage raises the Melee Damage (MD) stat itself — it is
       // counted inside the MD term of the damage sum, NOT here (would double).
@@ -353,10 +368,10 @@ function computePerkBonuses(char: Character | null, weapon: Weapon | null, isRan
     if (fx.ignoreDT) { result.ignoreDT += fx.ignoreDT * rank; result.notes.push(`${perk.name}: ignore ${fx.ignoreDT * rank} DT`); }
     if (fx.weaponStrReqReduction) { result.strReqReduction += fx.weaponStrReqReduction * rank; result.notes.push(`${perk.name}: weapon STR req −${fx.weaponStrReqReduction * rank}`); }
     // Pyromaniac / Demolition Expert: extra damage with fire / explosion weapons.
-    if (fx.fireWeaponDamageBonus && weapon?.damageType === 'fire') { result.damage += fx.fireWeaponDamageBonus * rank; result.notes.push(`${perk.name}: +${fx.fireWeaponDamageBonus * rank} fire dmg`); }
+    if (fx.fireWeaponDamageBonus && weaponMatchesTags(weapon, ['fire-weapon'])) { result.damage += fx.fireWeaponDamageBonus * rank; result.notes.push(`${perk.name}: +${fx.fireWeaponDamageBonus * rank} fire dmg`); }
     if (fx.explosionDamageBonus && weapon?.damageType === 'explosion') { result.damage += fx.explosionDamageBonus * rank; result.notes.push(`${perk.name}: +${fx.explosionDamageBonus * rank} explosion dmg`); }
     // Adrenaline Rush: +STR while below half HP → +melee damage (STR-derived).
-    if (fx.adrenalineRushActive && char.currentHp < char.maxHp / 2 && !isRanged) {
+    if (fx.adrenalineRushActive && char.currentHp < char.maxHp / 2 && perkMelee) {
       result.damage += fx.adrenalineStrBonus ?? 1;
       result.notes.push(`${perk.name}: +${fx.adrenalineStrBonus ?? 1} melee dmg (HP < 50%)`);
     }
@@ -368,21 +383,14 @@ function computePerkBonuses(char: Character | null, weapon: Weapon | null, isRan
       && char.race === 'deathclaw'
       && char.maxHp > 0
       && char.currentHp < char.maxHp / 2
-      && !isRanged
-      && /claw/i.test(weapon?.name ?? '')) {
+      && perkMelee
+      && weaponMatchesTags(weapon, ['claw'])) {
       result.damageMultiplier *= 1.5;
       result.notes.push('Deathclaw Rampage: claw damage ×1.5 (HP < 50%)');
     }
     if (fx.critChanceBonus) { result.critChance += fx.critChanceBonus * rank; }
     if (fx.critDamageMultiplier) { result.critDamageMult = Math.max(result.critDamageMult, fx.critDamageMultiplier); }
-    if (fx.attackAPDiscount) {
-      const appliesToWeapon = perk.id === 'bonus_hth_attacks'
-        ? !isRanged
-        : perk.id === 'bonus_rate_of_fire'
-          ? isRanged
-          : true;
-      if (appliesToWeapon) result.apDiscount += fx.attackAPDiscount * rank;
-    }
+    if (fx.attackAPDiscount) result.apDiscount += fx.attackAPDiscount * rank;
     if (perk.id === 'night_vision' && fx.combatNote) { result.lightReduction = 50; result.notes.push(`${perk.name}: dark-condition penalties halved`); }
     if (perk.id === 'night_person' && fx.combatNote) { result.lightReduction = Math.max(result.lightReduction, 50); result.notes.push(`${perk.name}: light penalties halved`); }
     if (perk.id === 'steady_arm' && fx.combatNote) { result.burstApDiscount += 1; result.notes.push(`${perk.name}: burst attacks −1 AP`); }
@@ -883,7 +891,7 @@ export default function CombatScreen() {
   const combatSfxPlayer13 = useAudioPlayer(null);
   const combatSfxPlayer14 = useAudioPlayer(null);
   const combatSfxPlayer15 = useAudioPlayer(null);
-  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customWeaponMods, customPerks, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
+  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
     customCombatVoiceProfiles,
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
@@ -1120,6 +1128,9 @@ export default function CombatScreen() {
   const pilotSheet = vehiclePilot ? resolveCombatSheet(
     vehiclePilot, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
   ) : null;
+  const pilotSkills = vehiclePilot && pilotSheet
+    ? applyCarriedToolSkillBonuses(vehiclePilot, pilotSheet.effectiveSkills, customTools)
+    : null;
   const selectedVehicleSystemId = selectedVehicleSystemSelection && defender
     && selectedVehicleSystemSelection.defenderId === defender.id
     ? selectedVehicleSystemSelection.systemId
@@ -1301,7 +1312,8 @@ export default function CombatScreen() {
   const combatSkillValues: Partial<Record<SkillType, number>> = attackActor && attackerSheet
     ? (['firstAid', 'doctor', 'science', 'repair'] as CombatSkillKey[]).reduce<Partial<Record<SkillType, number>>>((values, skill) => {
         const injuryDelta = computeInjurySkillPenalty(attackActor, skill);
-        values[skill] = Math.max(0, (attackerSheet.effectiveSkills[skill] ?? 0) + injuryDelta);
+         const carriedSkillValues = applyCarriedToolSkillBonuses(attackActor, attackerSheet.effectiveSkills, customTools);
+         values[skill] = Math.max(0, (carriedSkillValues[skill] ?? 0) + injuryDelta);
         return values;
       }, {})
     : {};
@@ -1311,7 +1323,8 @@ export default function CombatScreen() {
   const completionHealSkillValues: Partial<Record<SkillType, number>> = completionHealActor && completionHealSheet
     ? HEAL_FALLEN_SKILLS.reduce<Partial<Record<SkillType, number>>>((values, skill) => {
         const injuryDelta = computeInjurySkillPenalty(completionHealActor, skill);
-        values[skill] = Math.max(0, (completionHealSheet.effectiveSkills[skill] ?? 0) + injuryDelta);
+        const carriedSkillValues = applyCarriedToolSkillBonuses(completionHealActor, completionHealSheet.effectiveSkills, customTools);
+        values[skill] = Math.max(0, (carriedSkillValues[skill] ?? 0) + injuryDelta);
         return values;
       }, {})
     : {};
@@ -1344,7 +1357,9 @@ export default function CombatScreen() {
   const targetedBodyPart = vehicleTargeting ? null : TARGETED_OPTIONS[effTargetedIdx].bodyPart;
   // A vehicle attack always aims at a named system; human body-part penalties do not apply.
   const isAimed = vehicleTargeting || (targetedBodyPart !== null && !specialUnarmedAttack);
-  const effectiveAttackerSkills = attackerSheet?.effectiveSkills ?? null;
+  const effectiveAttackerSkills = attackActor && attackerSheet
+    ? applyCarriedToolSkillBonuses(attackActor, attackerSheet.effectiveSkills, customTools)
+    : null;
   const manualNaturalAttack = weapon
     ? attackActor?.naturalAttacks?.find(attack => attack.weaponId === weapon.id)
     : undefined;
@@ -1610,10 +1625,10 @@ export default function CombatScreen() {
   // Perks: Sniper (ranged) / Slayer (melee+unarmed) — on a successful hit, also
   // roll 1d10; if <= Luck the hit is critical. Whether that perk applies here:
   const attackerLuck = attackerEffSpecial?.luck ?? attackActor?.special?.luck ?? 5;
-  const sniperApplies = !!attacker && isRanged && hasPerk(attacker, 'sniper');
-  const slayerApplies = !!attacker && isMeleeOrUnarmed && hasPerk(attacker, 'slayer');
+  const sniperApplies = perkRankForWeapon(attacker, 'sniper', weapon) > 0;
+  const slayerApplies = perkRankForWeapon(attacker, 'slayer', weapon) > 0;
   // Gunslinger: one-handed ranged weapons crit on a successful Luck roll.
-  const gunslingerApplies = !!attacker && isRanged && weaponHands === 1 && hasPerk(attacker, 'gunslinger');
+  const gunslingerApplies = perkRankForWeapon(attacker, 'gunslinger', weapon) > 0;
   const luckPerkApplies = sniperApplies || slayerApplies || gunslingerApplies;
   const hasBetterCriticals = !!attackActor && hasPerk(attackActor, 'better_criticals');
 
@@ -2109,7 +2124,7 @@ export default function CombatScreen() {
     const raceMeleeBonus = isMeleeOrUnarmed && attacker
       ? (getCharacterRaceDefinition(attacker)?.bonusMeleeDamage ?? 0)
       : 0;
-    const hthPerkBonus = isMeleeOrUnarmed ? 2 * (attacker?.perks.find(p => p.perkId === 'bonus_hth_damage')?.rank ?? 0) : 0;
+    const hthPerkBonus = 2 * perkRankForWeapon(attacker, 'bonus_hth_damage', weapon);
     const traitMeleeBonus = isMeleeOrUnarmed && attacker ? (computeTraitEffects(attacker).meleeDamageBonus ?? 0) : 0;
     const meleeDmgBonus = isMeleeOrUnarmed && !manualNaturalAttack
       ? Math.max(0, (attackerSheet?.meleeDamage ?? 0) + raceMeleeBonus + hthPerkBonus + traitMeleeBonus)
@@ -2298,7 +2313,7 @@ export default function CombatScreen() {
       ? {
           ...weaponAreaAttack,
           ...(profileId ? { profileId } : {}),
-          ...(isVehicleCannonAreaAttack && defender ? { directHitTargetId: defender.id } : {}),
+          ...((isVehicleCannonAreaAttack || attacker?.combatDevice) && defender ? { directHitTargetId: defender.id } : {}),
           ...(attacker?.combatDevice ? { sourceDeviceId: attacker.id } : {}),
           ...(weapon.emp || loadedAmmo?.emp ? { emp: true } : {}),
           ...(defender?.vehicle && selectedVehicleSystem
@@ -2311,7 +2326,7 @@ export default function CombatScreen() {
       : {
           ...weaponAreaAttack,
           ...(profileId ? { profileId } : {}),
-          ...(isVehicleCannonAreaAttack && defender ? { directHitTargetId: defender.id } : {}),
+          ...((isVehicleCannonAreaAttack || attacker?.combatDevice) && defender ? { directHitTargetId: defender.id } : {}),
           ...(attacker?.combatDevice ? { sourceDeviceId: attacker.id } : {}),
           ...(weapon.emp || loadedAmmo?.emp ? { emp: true } : {}),
           ...(defender?.vehicle && selectedVehicleSystem
@@ -2993,18 +3008,6 @@ export default function CombatScreen() {
         {attacker.name} · Position: {(attacker.position ?? 'standing').toUpperCase()} · AP {Math.min(attacker.currentAP, attackerSheet?.maxAP ?? attacker.maxAP)}/{attackerSheet?.maxAP ?? attacker.maxAP}
       </Text>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        {(() => {
-          const pos = attacker.position ?? 'standing';
-          const moveCost = pos === 'standing' ? AP_COSTS.WALK_1 : pos === 'crouching' ? AP_COSTS.CROUCH_1 : AP_COSTS.PRONE_1;
-          return (
-            <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary, flexDirection: 'row', justifyContent: 'center', gap: 6 }} onPress={() => handleApAction(moveCost)}>
-              <Feather name="move" size={14} color={colors.primary} />
-              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary }}>MOVE 1 HEX ({moveCost} AP)</Text>
-            </TouchableOpacity>
-          );
-        })()}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         {(attacker.position ?? 'standing') === 'standing' && (
           <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => handleApAction(AP_COSTS.CHANGE_POSITION, 'crouching')}>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>CROUCH ({AP_COSTS.CHANGE_POSITION} AP)</Text>
@@ -3168,7 +3171,7 @@ export default function CombatScreen() {
     const raceMeleeBonus = isMelee && attacker
       ? (getCharacterRaceDefinition(attacker)?.bonusMeleeDamage ?? 0)
       : 0;
-    const hthPerkBonus = isMelee ? 2 * (attacker?.perks.find(p => p.perkId === 'bonus_hth_damage')?.rank ?? 0) : 0;
+    const hthPerkBonus = 2 * perkRankForWeapon(attacker, 'bonus_hth_damage', weapon);
     const traitMeleeBonus = isMelee && attacker ? (computeTraitEffects(attacker).meleeDamageBonus ?? 0) : 0;
     const meleeDmgBonus = isMelee
       ? Math.max(0, (attackerSheet?.meleeDamage ?? 0) + raceMeleeBonus + hthPerkBonus + traitMeleeBonus)
@@ -3307,9 +3310,16 @@ export default function CombatScreen() {
         )}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ flex: 1, fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>COMBAT CALCULATOR</Text>
-          {!showBoard && <TouchableOpacity testID="open-combat-visualizer" accessibilityLabel="Open combat visualizer" onPress={() => { setUseBoardRange(true); setShowBoard(true); }} style={{ padding: 10, marginHorizontal: 6, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
-            <Feather name="image" size={20} color={colors.primary} />
-          </TouchableOpacity>}
+          {!showBoard && (
+            <AppTourTarget
+              id="combat.openVisualizer"
+              onTourPress={() => { setUseBoardRange(true); setShowBoard(true); }}
+            >
+              <TouchableOpacity testID="open-combat-visualizer" accessibilityLabel="Open combat visualizer" onPress={() => { setUseBoardRange(true); setShowBoard(true); }} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginHorizontal: 6, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
+                <Feather name="image" size={32} color={colors.primary} />
+              </TouchableOpacity>
+            </AppTourTarget>
+          )}
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={combatActive ? `Round ${currentRound} tracker` : 'Initiative and round tracker'}
@@ -3690,7 +3700,7 @@ export default function CombatScreen() {
                             onPress={event => {
                               event.stopPropagation?.();
                               const chance = Math.max(0, Math.min(100,
-                                (pilotSheet.effectiveSkills.pilot ?? 0) + (attackerVehiclePerformance?.terrainPilotModifier ?? 0),
+                                (pilotSkills?.pilot ?? 0) + (attackerVehiclePerformance?.terrainPilotModifier ?? 0),
                               ));
                               const roll = Math.floor(Math.random() * 100) + 1;
                               setPilotRollResult(`${roll} vs ${chance}% — ${roll <= chance ? 'SUCCESS' : 'FAILURE'}`);
@@ -3701,7 +3711,7 @@ export default function CombatScreen() {
                             style={{ alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 5, marginTop: 3, borderRadius: 5, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.card, opacity: vehicleCanAttemptPilotCheck(attacker.vehicle) ? 1 : 0.5 }}
                           >
                             <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>
-                              {vehicleRequiresImmediatePilotCheck(attacker.vehicle) ? 'IMMEDIATE TIRE CHECK' : 'ROLL PILOT CHECK'} · {Math.max(0, Math.min(100, (pilotSheet.effectiveSkills.pilot ?? 0) + (attackerVehiclePerformance?.terrainPilotModifier ?? 0)))}%
+                              {vehicleRequiresImmediatePilotCheck(attacker.vehicle) ? 'IMMEDIATE TIRE CHECK' : 'ROLL PILOT CHECK'} · {Math.max(0, Math.min(100, (pilotSkills?.pilot ?? 0) + (attackerVehiclePerformance?.terrainPilotModifier ?? 0)))}%
                             </Text>
                           </TouchableOpacity>
                         ) : (
@@ -4047,26 +4057,28 @@ export default function CombatScreen() {
             </View>
           )}
 
-          {/* Mines and traps are triggered through their catalog area profile.
-              They must not use the normal percentile attack or weapon-dice
-              damage path.  AP setup/placement remains in the AP actions owned
-              by the combat screen, so this only opens the resolver modal. */}
+          {/* Placed mines and traps resolve through their saved blast-zone
+              profile, not through character actions. The selected defender is
+              the direct-hit point; other combatants are assigned to blast zones. */}
           {attacker?.combatDevice && (
-            <View style={{ gap: 8, padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: attacker.combatDevice.status === 'armed' ? colors.primary : colors.mutedForeground, backgroundColor: colors.secondary }}>
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.5 }}>{attacker.combatDevice.status === 'armed' ? 'ARMED MINE / TRAP' : 'SPENT MINE / TRAP'}</Text>
+            <View testID="device-blast-profile-manager" style={{ gap: 8, padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: attacker.combatDevice.status === 'armed' ? colors.primary : colors.mutedForeground, backgroundColor: colors.secondary }}>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.5 }}>BLAST PROFILE MANAGER · {attacker.combatDevice.status === 'armed' ? 'ARMED' : 'SPENT'}</Text>
               <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
-                Placed by {characters.find(character => character.id === attacker.combatDevice?.ownerCharacterId)?.name ?? 'the party'}.
-                {weaponAreaAttack ? ' Select the character who triggered it, then assign every combatant to a blast zone.' : ' This device has no automatic area profile; use GM adjudication.'}
+                {attacker.combatDevice.status === 'armed'
+                  ? weaponAreaAttack
+                    ? 'Select the defender who triggered the device, then assign active combatants to its configured blast zones. Only the selected defender is the direct-hit point.'
+                    : 'This device has no automatic blast profile; resolve it using GM adjudication.'
+                  : 'This mine or trap has already been triggered and cannot be used again.'}
               </Text>
               {attacker.combatDevice.status === 'armed' && (
                 <TouchableOpacity
-                  testID="trigger-placed-device"
+                  testID="open-device-blast-profile-manager"
                   disabled={!defender || !weaponAreaAttack}
                   onPress={openWeaponAreaAttack}
                   style={{ paddingVertical: 11, alignItems: 'center', borderRadius: colors.radius, backgroundColor: defender && weaponAreaAttack ? colors.destructive : colors.border, opacity: defender && weaponAreaAttack ? 1 : 0.55 }}
                 >
                   <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: defender && weaponAreaAttack ? '#fff' : colors.mutedForeground }}>
-                    {defender ? `TRIGGER ON ${defender.name.toUpperCase()}` : 'SELECT THE TRIGGERER'}
+                    {defender ? `ASSIGN BLAST ZONES · ${defender.name.toUpperCase()} IS DIRECT HIT` : 'SELECT THE DEFENDER'}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -4081,7 +4093,7 @@ export default function CombatScreen() {
             </View>
           )}
 
-          {canRoll && isMineTrap && usesAreaAttackProfile && (
+          {canRoll && isMineTrap && usesAreaAttackProfile && !attacker?.combatDevice && (
             <View style={{ gap: 6, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: weaponAreaAttack ? colors.primary : colors.destructive, backgroundColor: colors.secondary }}>
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.5 }}>MINE / TRAP TRIGGER</Text>
               <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
@@ -4103,7 +4115,7 @@ export default function CombatScreen() {
           )}
 
           {/* Spend AP — movement & position actions */}
-          {attacker && !attacker.vehicle && (
+          {attacker && !attacker.vehicle && !attacker.combatDevice && (
             <View style={{ gap: 8 }}>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -4642,7 +4654,7 @@ export default function CombatScreen() {
                 const raceMeleeBonus = isMelee && attacker
                   ? (getCharacterRaceDefinition(attacker)?.bonusMeleeDamage ?? 0)
                   : 0;
-                const hthPerkBonus = isMelee ? 2 * (attacker?.perks.find(p => p.perkId === 'bonus_hth_damage')?.rank ?? 0) : 0;
+                const hthPerkBonus = 2 * perkRankForWeapon(attacker, 'bonus_hth_damage', weapon);
                 const traitMeleeBonus = isMelee && attacker ? (computeTraitEffects(attacker).meleeDamageBonus ?? 0) : 0;
                 const meleeDmgBonus = isMelee
                   ? Math.max(0, (attackerSheet?.meleeDamage ?? 0) + raceMeleeBonus + hthPerkBonus + traitMeleeBonus)
@@ -5097,11 +5109,13 @@ export default function CombatScreen() {
         actor={completionHealAction ? completionHealActor : attacker}
         target={completionHealAction ? completionHealTarget : defender}
         effectiveSkills={completionHealAction ? completionHealSkillValues : combatSkillValues}
+        customTools={customTools}
         currentRound={currentRound}
         canStart={combatActive}
         completionAction={completionHealAction}
         onClose={() => { setShowCombatSkill(false); setCompletionHealActionId(null); }}
         onResolve={handleCombatSkillResolution}
+        onUseAutomaticSuccessTool={useCustomToolForAutomaticSuccess}
       />
       <AreaAttackModal
         visible={showAreaAttack}
@@ -6224,16 +6238,18 @@ type CombatSkillOutcome = 'success' | 'failure';
  * sheet deliberately owns only the GM-facing selection, timing, and roll UI so
  * all AP/AC/round effects remain atomic in shared combat state.
  */
-function CombatSkillModal({ visible, actor, target, effectiveSkills, currentRound, canStart, completionAction, onClose, onResolve }: {
+function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools, currentRound, canStart, completionAction, onClose, onResolve, onUseAutomaticSuccessTool }: {
   visible: boolean;
   actor: Character | null;
   target: Character | null;
   effectiveSkills: Partial<Record<SkillType, number>>;
+  customTools: readonly CustomToolProfile[];
   currentRound: number;
   canStart: boolean;
   completionAction?: TimedCombatSkillAction | null;
   onClose: () => void;
   onResolve: (request: CombatSkillRequest) => void;
+  onUseAutomaticSuccessTool: (characterId: string, toolId: string, skill: SkillType) => boolean;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -6244,6 +6260,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, currentRoun
   const [outcome, setOutcome] = useState<CombatSkillOutcome | null>(null);
   const [roll, setRoll] = useState<number | null>(null);
   const [confirmAllRemaining, setConfirmAllRemaining] = useState(false);
+  const [toolNotice, setToolNotice] = useState('');
 
   const isCompletion = !!completionAction;
   const isRobot = target?.race === 'robot';
@@ -6261,6 +6278,16 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, currentRoun
   });
   const selected = skillOptions.find(option => option.key === selectedSkill) ?? skillOptions[0];
   const effectiveValue = Math.max(0, effectiveSkills[selectedSkill] ?? 0);
+  const availableAutomaticTools = actor
+    ? customTools.filter(tool => {
+        if (tool.behavior.kind !== 'automaticSuccess' || tool.behavior.skill !== selectedSkill) return false;
+        const carried = actor.inventoryItems?.find(item => item.category === 'tool' && item.itemId === tool.id);
+        if (!carried || carried.quantity < 1) return false;
+        if (tool.behavior.usesPerItem === null) return true;
+        const uses = carried.toolUsesRemaining ?? carried.quantity * tool.behavior.usesPerItem;
+        return uses > 0;
+      })
+    : [];
   const requestedAP = Math.max(1, ap);
   const underfunded = !!actor && requestedAP > actor.currentAP;
   const completionRound = currentRound + Math.max(rounds - 1, underfunded ? 1 : 0);
@@ -6273,6 +6300,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, currentRoun
       setSelectedSkill(completionAction.skill);
       setOutcome(null);
       setRoll(null);
+      setToolNotice('');
     }
   }, [visible, completionAction?.id, completionAction?.skill]);
   const resolveSkill = (nextOutcome: CombatSkillOutcome, method: CombatSkillResolutionMethod, nextRoll?: number) => {
@@ -6293,6 +6321,16 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, currentRoun
   const rollSkill = () => {
     const result = Math.floor(Math.random() * 100) + 1;
     resolveSkill(result <= effectiveValue ? 'success' : 'failure', 'roll', result);
+  };
+  const useToolForAutomaticSuccess = (tool: CustomToolProfile) => {
+    if (!actor || !selected.valid || delayedHealStart || outcome || !canResolveOutcome
+      || tool.behavior.kind !== 'automaticSuccess') return;
+    if (!onUseAutomaticSuccessTool(actor.id, tool.id, selectedSkill)) {
+      setToolNotice('This tool is no longer available in the actor’s inventory.');
+      return;
+    }
+    setToolNotice('');
+    resolveSkill('success', 'automaticSuccess');
   };
   const submitGeneralSkill = () => {
     if (!actor || !generalLabel.trim()) return;
@@ -6332,6 +6370,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, currentRoun
     setOutcome(null);
     setRoll(null);
     setConfirmAllRemaining(false);
+    setToolNotice('');
   };
 
   return (
@@ -6446,6 +6485,34 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, currentRoun
                       <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.destructive }}>AUTOMATIC FAILURE</Text>
                     </TouchableOpacity>
                   </View>
+                  {availableAutomaticTools.length > 0 && (
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.8 }}>
+                        CARRIED TOOLS · AUTOMATIC SUCCESS
+                      </Text>
+                      {availableAutomaticTools.map(tool => {
+                        const carried = actor?.inventoryItems?.find(item => item.category === 'tool' && item.itemId === tool.id);
+                        const usesPerItem = tool.behavior.kind === 'automaticSuccess' ? tool.behavior.usesPerItem : null;
+                        const remainingUses = usesPerItem === null
+                          ? null
+                          : carried?.toolUsesRemaining ?? (carried?.quantity ?? 0) * usesPerItem;
+                        return (
+                          <TouchableOpacity
+                            key={tool.id}
+                            testID={`combat-skill-use-tool-${tool.id}`}
+                            disabled={!!outcome || !canResolveOutcome || delayedHealStart}
+                            onPress={() => useToolForAutomaticSuccess(tool)}
+                            style={{ paddingVertical: 9, paddingHorizontal: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '12', opacity: !outcome && canResolveOutcome && !delayedHealStart ? 1 : 0.45 }}
+                          >
+                            <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>
+                              USE {tool.name.toUpperCase()} · AUTO SUCCESS{remainingUses === null ? '' : ` · ${remainingUses} USES`}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                  {toolNotice ? <Text style={{ fontSize: 10, color: colors.destructive }}>{toolNotice}</Text> : null}
                   {outcome && (
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: outcome === 'success' ? colors.primary : colors.destructive }}>
                       {roll ? `Rolled ${roll}: ` : 'GM ruling: '}{outcome === 'success' ? 'SUCCESS' : 'FAILURE'}

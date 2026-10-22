@@ -28,6 +28,18 @@ test('equipment exposes a dedicated trap tab and profile-owned blast radius edit
   assert.match(equipment, /initialCategory=\{initialWeaponCategory\}/);
 });
 
+test('custom traps have one basic form with only hands selection from weapon configuration', () => {
+  const equipment = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
+  assert.match(equipment, /const isTrapForm = category === 'minesTraps'/);
+  assert.match(equipment, /!isTrapForm && \(\s*<View style=\{\{ flexDirection: 'row', borderBottomWidth: 1/);
+  assert.match(equipment, /\(isTrapForm \|\| tab === 'basic'\)/);
+  assert.match(equipment, /isTrapForm && \(\s*<>\s*<Text[^>]*>HANDS REQUIRED<\/Text>[\s\S]*?ONE-HANDED \(1H\)[\s\S]*?TWO-HANDED \(2H\)/);
+  assert.match(equipment, /!isTrapForm && tab === 'advanced'/);
+  assert.match(equipment, /!isTrapForm && tab === 'mods'/);
+  assert.match(equipment, /mods: isTrapForm \? \[\] : selectedMods/);
+  assert.match(equipment, /attackModes: isTrapForm\s*\? \{ single: false, targeted: false, burst: false \}/);
+});
+
 test('area profiles provide per-target blast zones and a single resolver payload', () => {
   assert.match(source, /profileParts = areaProfile\s*\?/);
   assert.match(source, /testID=\{`aoe-profile-\$\{part\.key\}`\}/);
@@ -49,6 +61,14 @@ test('legacy custom mines/traps keep their normal custom-dice path', () => {
   assert.match(source, /const usesAreaAttackProfile = !!weaponAreaAttack && !isVehicleCannonAreaAttack/);
   assert.match(source, /\{canConfigureAttack && !usesAreaAttackProfile && \(/);
   assert.doesNotMatch(source, /missing a catalog area profile yet/);
+});
+
+test('placed mine and trap attackers use the blast manager instead of character AP actions', () => {
+  assert.match(source, /testID="device-blast-profile-manager"/);
+  assert.match(source, /testID="open-device-blast-profile-manager"/);
+  assert.match(source, /Only the selected defender is the direct-hit point/);
+  assert.match(source, /attacker && !attacker\.vehicle && !attacker\.combatDevice/);
+  assert.match(source, /\(\(isVehicleCannonAreaAttack \|\| attacker\?\.combatDevice\) && defender \? \{ directHitTargetId: defender\.id \} : \{\}\)/);
 });
 
 test('vehicle target systems and modifiers appear before rolling is unlocked', () => {

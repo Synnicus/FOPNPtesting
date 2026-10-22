@@ -6,7 +6,7 @@ import {
   MINE_TRAP_PROFILES,
 } from './areaEffects.ts';
 import type { AreaAttack } from './areaEffects.ts';
-import { inferWeaponTags } from './customRules.ts';
+import { inferWeaponHands, inferWeaponTags } from './customRules.ts';
 
 export { MINE_TRAP_PROFILES } from './areaEffects.ts';
 
@@ -387,11 +387,7 @@ export function getWeaponAreaAttack(weapon: Weapon): AreaAttack | undefined {
  * otherwise inferred one-handed (natural/unarmed always one-handed).
  */
 export function getWeaponHands(w: Weapon): 1 | 2 {
-  if (w.hands === 1 || w.hands === 2) return w.hands;
-  if (w.category === 'natural' || w.category === 'unarmed') return 1;
-  if (w.category === 'bigGuns') return 2;
-  if (w.minStr >= 6) return 2;
-  return 1;
+  return inferWeaponHands(w);
 }
 
 /** Resolve explicit custom attack-mode flags, falling back to legacy AP fields. */

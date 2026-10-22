@@ -10,7 +10,9 @@ import * as Haptics from 'expo-haptics';
 import { useAudioPlayer } from 'expo-audio';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import CharacterSkillCheckModal, { type CharacterSkillCheckProfile } from '@/components/CharacterSkillCheckModal';
 import { useApp } from '@/context/AppContext';
+import { useAppTour } from '@/context/AppTourContext';
 import {
   Character, CharacterType, RaceType, CustomRaceDefinition,
   SkillType, SPECIALStats, Injury, NaturalProtection, DamageType, Weapon, Armor,
@@ -29,6 +31,8 @@ import FactionReputationTracker from '@/components/FactionReputationTracker';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
+import { AppTourTarget } from '@/components/AppTourTarget';
+import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import GasMaskIcon from '@/components/GasMaskIcon';
 import { CharacterInventoryPanel } from '@/components/CharacterInventoryPanel';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
@@ -56,7 +60,7 @@ import {
 import { breakTheRulesPendingAfterPurchase } from '@/data/breakTheRules';
 import { TRAITS, MAX_TRAITS, getTraitById, canTakeTrait, computeTraitEffects } from '@/data/traits';
 import { PREMADE_CHARACTERS, PremadeCharacter, createCharacterFromPremade } from '@/data/premades';
-import { INJURY_LOCATION_INFO, computeInjuryEffects, getEffectiveCripplingInjuries, getInjuryCauseText } from '@/data/injuries';
+import { INJURY_LOCATION_INFO, computeInjuryEffects, computeInjurySkillPenalty, getEffectiveCripplingInjuries, getInjuryCauseText } from '@/data/injuries';
 import { clearTemporaryEffectsFromActiveCharacters } from '@/data/statusEffects';
 import { CHEMS, getChem } from '@/data/chems';
 import { makeChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
@@ -68,7 +72,8 @@ import {
   getInventoryItemQuantity,
   normalizeCharacterInventory,
 } from '@/data/inventory';
-import { BUILT_IN_TOOLS } from '@/data/tools';
+import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolSkillBonuses } from '@/data/tools';
+import { clampSkillChance } from '@/data/skillChecks';
 import { computeModEffects } from '@/data/mods';
 import {
   applySkillPointOperation,
@@ -379,11 +384,12 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean;
 }) {
   const colors = useColors();
+  const { completeAction } = useAppTour();
   const combatVoicePreviewPlayer = useAudioPlayer(null);
   const insets = useSafeAreaInsets();
   const modalTopInset = Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
-    allWeapons, allArmor, allAmmo, customConsumables, customPerks, hardcoreRadiationRules,
+    allWeapons, allArmor, allAmmo, customConsumables, customTools, customPerks, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags,
     customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
@@ -439,6 +445,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       setCropDragging(false);
       setShowUnsavedChangesPrompt(false);
       setCustomRaceEditorVisible(false);
+      setShowCustomPerkManager(false);
       return;
     }
     const c = character ?? makeDefaultCharacter();
@@ -528,8 +535,13 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       const key = skill as keyof typeof result;
       result[key] += bonus ?? 0;
     }
+    const carriedToolBonuses = getCarriedToolSkillBonuses(char, customTools);
+    for (const [skill, bonus] of Object.entries(carriedToolBonuses)) {
+      const key = skill as keyof typeof result;
+      result[key] += bonus ?? 0;
+    }
     return result;
-  }, [armorSheet.effectiveSkills, char, allArmor, allWeapons, customPerks]);
+  }, [armorSheet.effectiveSkills, char, allArmor, allWeapons, customPerks, customTools]);
   const radiationEffect = useMemo(
     () => radiationSicknessEffect(char.accumulatedRadiation ?? 0, armorSheet.radiationSicknessImmune),
     [char.accumulatedRadiation, armorSheet.radiationSicknessImmune],
@@ -1095,7 +1107,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       weapons: allWeapons,
       armor: allArmor,
       ammo: allAmmo,
-      tools: BUILT_IN_TOOLS,
+      tools: [...BUILT_IN_TOOLS, ...customTools],
       consumables: customConsumables,
     });
     if (carried.totalWeight + weapon.weight > capacity) {
@@ -1110,7 +1122,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       inventoryWeaponCounts: { ...(normalized.inventoryWeaponCounts ?? {}), [weapon.id]: count + 1 },
     });
     setInventoryNotice('');
-  }, [char, armorSheet.carryWeight, allWeapons, allArmor, allAmmo, customConsumables]);
+  }, [char, armorSheet.carryWeight, allWeapons, allArmor, allAmmo, customConsumables, customTools]);
 
   const removeFromInventory = useCallback((id: string) => {
     setChar(prev => {
@@ -1181,6 +1193,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     setShowUnsavedChangesPrompt(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     onSave(recomputeDerived(char));
+    completeAction('character-saved');
   };
 
   const hasUnsavedChanges = hasUnsavedCharacterChanges(initialDraftRef.current, char);
@@ -1214,9 +1227,11 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
             {character ? 'EDIT CHARACTER' : 'NEW CHARACTER'}
           </Text>
-          <TouchableOpacity testID="character-save" onPress={handleSave} disabled={!isValid}>
-            <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: isValid ? colors.primary : colors.mutedForeground }}>SAVE</Text>
-          </TouchableOpacity>
+          <AppTourTarget id="character-editor.save" onTourPress={handleSave}>
+            <TouchableOpacity testID="character-save" onPress={handleSave} disabled={!isValid}>
+              <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: isValid ? colors.primary : colors.mutedForeground }}>SAVE</Text>
+            </TouchableOpacity>
+          </AppTourTarget>
         </View>
 
         {/* Tab bar */}
@@ -1317,11 +1332,13 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
               </View>
 
               {/* Name */}
-              <TextInput
-                style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: char.name.trim() ? colors.border : colors.destructive + '88', borderRadius: colors.radius, padding: 14, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 16 }}
-                placeholder="Character name*" placeholderTextColor={colors.mutedForeground} testID="character-name-input"
-                value={char.name} onChangeText={name => setChar(c => ({ ...c, name }))}
-              />
+              <AppTourTarget id="character-editor.name" style={{ width: '100%' }}>
+                <TextInput
+                  style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: char.name.trim() ? colors.border : colors.destructive + '88', borderRadius: colors.radius, padding: 14, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 16 }}
+                  placeholder="Character name*" placeholderTextColor={colors.mutedForeground} testID="character-name-input"
+                  value={char.name} onChangeText={name => setChar(c => ({ ...c, name }))}
+                />
+              </AppTourTarget>
 
               {/* Type */}
               <View>
@@ -1790,17 +1807,17 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
               <PointCounter label="PERK POINTS REMAINING" remaining={perkPointsRemaining} total={perkPointsAvailable} warn />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Each rank costs 1 perk point. Adding ranks and refunding a perk are separate actions; refunding removes every rank and returns every point spent on that perk.</Text>
               <TouchableOpacity
+                testID="character-open-custom-perk-manager"
                 accessibilityRole="button"
-                accessibilityState={{ expanded: showCustomPerkManager }}
-                onPress={() => setShowCustomPerkManager(value => !value)}
+                accessibilityLabel="Open custom perk manager"
+                onPress={() => setShowCustomPerkManager(true)}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '16' }}
               >
-                <Feather name={showCustomPerkManager ? 'minus-circle' : 'plus-circle'} size={15} color={colors.primary} />
+                <Feather name="plus-circle" size={15} color={colors.primary} />
                 <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>
-                  {showCustomPerkManager ? 'HIDE CUSTOM PERKS' : '+ CUSTOM PERK'}
+                  + CUSTOM PERK
                 </Text>
               </TouchableOpacity>
-              {showCustomPerkManager && <CustomRulesPanel section="perks" />}
               {char.breakTheRulesPending && (
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>
                   BREAK THE RULES READY — your next perk point may select any perk, regardless of requirements or race.
@@ -2224,6 +2241,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
               armor={allArmor}
               ammo={allAmmo}
               customConsumables={customConsumables}
+              customTools={customTools}
             />
           )}
 
@@ -2755,7 +2773,13 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           </View>
         )}
       </View>
+      <AppTourGuideLayer layer="character-editor-modal" />
     </Modal>
+    <CustomRulesPanel
+      section="perks"
+      visible={showCustomPerkManager}
+      onClose={() => setShowCustomPerkManager(false)}
+    />
     <CustomRaceEditorModal
       visible={customRaceEditorVisible}
       initial={customRaces.find(profile => profile.id === customRaceEditorId) ?? null}
@@ -2895,8 +2919,9 @@ type CharacterCardAction = 'heal' | 'storage' | 'copy' | 'moveUp' | 'moveDown';
 type PendingCharacterAction = { action: CharacterCardAction; characterId: string };
 
 // ─── Character Card ────────────────────────────────────────────────────────────
-function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, onEdit, onDelete, onClone, onBio, onToggleStorage, onResetHp, onMoveUp, onMoveDown, canMoveUp, canMoveDown, allWeapons, allArmor, onRepairPremadeGear, repairablePremadeWeaponIds }: {
+function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, onEdit, onSkillRoll, onDelete, onClone, onBio, onToggleStorage, onResetHp, onMoveUp, onMoveDown, canMoveUp, canMoveDown, allWeapons, allArmor, onRepairPremadeGear, repairablePremadeWeaponIds }: {
   character: Character; onEdit: () => void; onDelete: () => void; onClone: () => void;
+  onSkillRoll: () => void;
   hardcoreRadiationRules: boolean;
   mutantGhoulRadiationRules: boolean;
   ghoulRadiationHealingOption: GhoulRadiationHealingOption;
@@ -2949,8 +2974,24 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         {!character.portrait && <CharacterAvatar portrait={null} name={character.name} size={48} />}
         <View style={{ flex: 1 }}>
+          <View style={{ minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity
+              testID={`character-skill-open-${character.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Choose a skill check for ${character.name}`}
+              onPress={event => {
+                event.stopPropagation();
+                onSkillRoll();
+              }}
+              style={{ minHeight: 27, minWidth: 58, paddingHorizontal: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 5, borderWidth: 1, borderColor: colors.primary + '88', backgroundColor: colors.primary + '18' }}
+            >
+              <Feather name="activity" size={12} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.5 }}>SKILL</Text>
+            </TouchableOpacity>
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 58, height: 27 }} />
+          </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{character.name}</Text>
+            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{character.name}</Text>
             <View style={{ paddingHorizontal: 6, paddingVertical: 2, backgroundColor: character.type === 'pc' ? colors.primary + '33' : colors.destructive + '33', borderRadius: 4 }}>
               <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: character.type === 'pc' ? colors.primary : colors.destructive }}>{character.type.toUpperCase()}</Text>
             </View>
@@ -3103,7 +3144,7 @@ export default function CharactersScreen() {
   const insets = useSafeAreaInsets();
   const {
     characters, addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, healCharacter,
-    allWeapons, allArmor, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+    allWeapons, allArmor, customTools, useCustomToolForAutomaticSuccess, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     restorePremadeWeaponCondition,
   } = useApp();
   const [editingChar, setEditingChar] = useState<Character | null>(null);
@@ -3123,6 +3164,81 @@ export default function CharactersScreen() {
   const [premadeRepairPickerVisible, setPremadeRepairPickerVisible] = useState(false);
   const [premadeRepairWeaponId, setPremadeRepairWeaponId] = useState<string | null>(null);
   const [vehicleRepairCharacter, setVehicleRepairCharacter] = useState<Character | null>(null);
+  const [skillCheckSession, setSkillCheckSession] = useState<{
+    characterName: string;
+    profiles: CharacterSkillCheckProfile[];
+  } | null>(null);
+  const buildSkillCheckProfiles = (character: Character): CharacterSkillCheckProfile[] => {
+    const race = getCharacterRaceDefinition(character) ?? RACES[0];
+    const tagRules = calculateTagSkillRules(character.traits, undefined, character.perks);
+    const sheet = resolveArmorAwareSheet({
+      special: character.special,
+      skills: character.skills,
+      taggedSkills: [...character.taggedSkills, ...tagRules.freeTagSkills],
+      traits: character.traits,
+      perks: character.perks,
+      conditions: character.conditions,
+      effects: character.effects,
+      raceBounds: { min: race.specialMin, max: race.specialMax },
+      raceDefinition: race,
+      racialNaturalArmorClass: race.naturalACBonus,
+      naturalArmorClass: character.naturalProtection?.armorClass,
+      manualDerivedStats: character.manualDerivedStats,
+      usesDerivedArmorClass: character.usesDerivedArmorClass,
+      nightPersonPeriod: character.nightPersonPeriod,
+      tempAC: character.tempAC,
+      radiationResistance: character.radiationResistance,
+      gasResistance: character.gasResistance,
+      wearingGasMask: character.wearingGasMask,
+      poisonResistance: character.poisonResistance,
+      electricityResistance: character.electricityResistance,
+      accumulatedRadiation: character.accumulatedRadiation,
+      hardcoreRadiationRules,
+      raceId: character.race,
+      mutantGhoulRadiationRules,
+      ghoulRadiationHealingOption,
+      equippedBodyArmorId: character.equippedBodyArmorId,
+      equippedHelmetId: character.equippedHelmetId,
+      armorConditionStates: character.armorConditionStates,
+      allArmor,
+    });
+    const equippedArmor = allArmor.filter(armor =>
+      armor.id === character.equippedBodyArmorId || armor.id === character.equippedHelmetId);
+    const equippedWeapon = allWeapons.find(weapon => weapon.id === character.equippedWeaponId);
+    const customPerkBonuses = computeCustomPerkEffects(character, customPerks, {
+      weapon: equippedWeapon,
+      armor: equippedArmor,
+      mode: null,
+    }).skillBonuses;
+    const toolProfiles = [...BUILT_IN_TOOLS, ...customTools];
+    const carriedBonuses = getCarriedToolSkillBonuses(character, toolProfiles);
+    const carriedIds = new Set((character.inventoryItems ?? [])
+      .filter(item => item.category === 'tool' && item.quantity > 0)
+      .map(item => item.itemId));
+
+    return ALL_SKILLS.map(skill => {
+      const savedSkill = character.skills[skill] ?? 0;
+      const buildModifier = Math.floor((sheet.effectiveSkills[skill] ?? 0) - savedSkill);
+      const injuryPenalty = computeInjurySkillPenalty(character, skill);
+      const carriedToolBonus = carriedBonuses[skill] ?? 0;
+      const customPerkBonus = customPerkBonuses[skill] ?? 0;
+      const carriedToolDetails = toolProfiles
+        .filter(tool => carriedIds.has(tool.id)
+          && tool.behavior?.kind === 'skillBonus'
+          && tool.behavior.skill === skill)
+        .map(tool => `${tool.name} +${tool.behavior?.kind === 'skillBonus' ? tool.behavior.bonus : 0}%`);
+      return {
+        skill,
+        savedSkill,
+        buildModifier,
+        injuryPenalty,
+        carriedToolBonus,
+        carriedToolDetails,
+        customPerkBonus,
+        target: clampSkillChance((sheet.effectiveSkills[skill] ?? 0) + injuryPenalty + carriedToolBonus + customPerkBonus),
+      };
+    });
+  };
   const repairMechanics = useMemo(() => characters
     .filter(character => !character.inStorage && !character.vehicle && !character.combatDevice)
     .map(character => {
@@ -3165,13 +3281,15 @@ export default function CharactersScreen() {
         weapon: allWeapons.find(weapon => weapon.id === character.equippedWeaponId),
         armor: wornArmor,
       }).skillBonuses.repair ?? 0;
+      const carriedToolSkills = applyCarriedToolSkillBonuses(character, sheet.effectiveSkills, customTools);
       return {
         id: character.id,
         name: character.name,
-        repairSkill: Math.max(0, Math.min(100, Math.floor(sheet.effectiveSkills.repair + contextualSkillBonus))),
+        repairSkill: Math.max(0, Math.min(100, Math.floor((carriedToolSkills.repair ?? 0) + contextualSkillBonus))),
+        inventoryItems: character.inventoryItems,
       };
     }), [
-      characters, allWeapons, allArmor, customPerks,
+      characters, allWeapons, allArmor, customTools, customPerks,
       hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     ]);
   const premadeRepairCandidateWeaponIds = premadeRepairCharacter
@@ -3426,6 +3544,7 @@ export default function CharactersScreen() {
         character={item}
         allWeapons={allWeapons}
         allArmor={allArmor}
+        onSkillRoll={() => setSkillCheckSession({ characterName: item.name, profiles: buildSkillCheckProfiles(item) })}
         repairablePremadeWeaponIds={getLegacyPremadeRepairCandidateWeaponIds(item, PREMADE_WEAPON_IDS)}
         onRepairPremadeGear={() => {
           setPremadeRepairCharacter(item);
@@ -3458,10 +3577,12 @@ export default function CharactersScreen() {
               <Feather name="users" size={14} color={colors.primary} />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>PREMADE</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); }}>
-              <Feather name="plus" size={14} color={colors.primaryForeground} />
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>NEW CHARACTER</Text>
-            </TouchableOpacity>
+            <AppTourTarget id="characters.newCharacter" onTourPress={() => { setEditingChar(null); setShowForm(true); }}>
+              <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); }}>
+                <Feather name="plus" size={14} color={colors.primaryForeground} />
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>NEW CHARACTER</Text>
+              </TouchableOpacity>
+            </AppTourTarget>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, gap: 8 }}>
           <Feather name="search" size={16} color={colors.mutedForeground} />
@@ -3581,7 +3702,9 @@ export default function CharactersScreen() {
           ? characters.find(character => character.id === vehicleRepairCharacter.id)?.vehicle ?? vehicleRepairCharacter.vehicle ?? null
           : null}
         mechanics={repairMechanics}
+        customTools={customTools}
         onClose={() => setVehicleRepairCharacter(null)}
+        onUseAutomaticSuccessTool={useCustomToolForAutomaticSuccess}
         onApply={updatedVehicle => {
           const current = vehicleRepairCharacter
             ? characters.find(character => character.id === vehicleRepairCharacter.id) ?? vehicleRepairCharacter
@@ -3708,6 +3831,12 @@ export default function CharactersScreen() {
           }
           setDeleteTarget(null);
         }}
+      />
+      <CharacterSkillCheckModal
+        visible={skillCheckSession !== null}
+        characterName={skillCheckSession?.characterName ?? ''}
+        profiles={skillCheckSession?.profiles ?? []}
+        onClose={() => setSkillCheckSession(null)}
       />
     </View>
   );

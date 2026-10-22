@@ -19,6 +19,7 @@ import { useApp } from '@/context/AppContext';
 import CampaignLibraryModal from '@/components/CampaignLibraryModal';
 import CampaignOptionsModal from '@/components/CampaignOptionsModal';
 import CampaignToolsPanel from '@/components/CampaignToolsPanel';
+import { AppTourTarget } from '@/components/AppTourTarget';
 import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import {
@@ -829,7 +830,7 @@ export default function CampaignScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 8, marginBottom: 4 }}>
-          <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>CAMPAIGN</Text>
+          <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CAMPAIGN</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -853,18 +854,20 @@ export default function CampaignScreen() {
               <Feather name="settings" size={15} color={colors.primary} />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>OPTIONS</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Save Campaign"
-              testID="campaign-save-button"
-              onPress={() => setShowCampaignLibrary(true)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
-            >
-              <Feather name="save" size={14} color={colors.primary} />
-              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.7, textTransform: 'uppercase' }}>
-                Save Campaign
-              </Text>
-            </TouchableOpacity>
+            <AppTourTarget id="campaign.save" onTourPress={() => setShowCampaignLibrary(true)}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Save Campaign"
+                testID="campaign-save-button"
+                onPress={() => setShowCampaignLibrary(true)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
+              >
+                <Feather name="save" size={14} color={colors.primary} />
+                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.7, textTransform: 'uppercase' }}>
+                  Save Campaign
+                </Text>
+              </TouchableOpacity>
+            </AppTourTarget>
           </View>
         </View>
         <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, letterSpacing: 1, marginBottom: 20 }}>
@@ -895,29 +898,31 @@ export default function CampaignScreen() {
           </View>
         )}
 
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Open Campaign Tool Chest"
-          testID="campaign-tool-chest-open"
-          onPress={() => setShowCampaignToolChest(true)}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 9,
-            padding: 14,
-            marginBottom: 16,
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.primary + '77',
-            borderRadius: colors.radius,
-          }}
-        >
-          <Feather name="briefcase" size={17} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
-            CAMPAIGN TOOL CHEST
-          </Text>
-        </TouchableOpacity>
+        <AppTourTarget id="campaign.toolChest" onTourPress={() => setShowCampaignToolChest(true)} style={{ width: '100%' }}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Open Campaign Tool Chest"
+            testID="campaign-tool-chest-open"
+            onPress={() => setShowCampaignToolChest(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 9,
+              padding: 14,
+              marginBottom: 16,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.primary + '77',
+              borderRadius: colors.radius,
+            }}
+          >
+            <Feather name="briefcase" size={17} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1 }}>
+              CAMPAIGN TOOL CHEST
+            </Text>
+          </TouchableOpacity>
+        </AppTourTarget>
         <CampaignToolsPanel
           visible={showCampaignToolChest}
           onClose={() => setShowCampaignToolChest(false)}

@@ -3,7 +3,7 @@ import { Modal, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
-import type { VehicleProfile, VehicleRepairRecord } from '@/context/types';
+import type { CharacterInventoryItem, CustomToolProfile, SkillType, VehicleProfile, VehicleRepairRecord } from '@/context/types';
 import {
   resolveVehiclePerformance,
   resolveVehicleRepairAttempt,
@@ -14,14 +14,17 @@ export interface VehicleRepairMechanic {
   id: string;
   name: string;
   repairSkill: number;
+  inventoryItems?: CharacterInventoryItem[];
 }
 
 interface VehicleRepairModalProps {
   visible: boolean;
   vehicle: VehicleProfile | null;
   mechanics: VehicleRepairMechanic[];
+  customTools: readonly CustomToolProfile[];
   onClose: () => void;
   onApply: (vehicle: VehicleProfile, record: VehicleRepairRecord) => void;
+  onUseAutomaticSuccessTool: (characterId: string, toolId: string, skill: SkillType) => boolean;
 }
 
 function rollD10(): number {
@@ -29,7 +32,7 @@ function rollD10(): number {
 }
 
 export function VehicleRepairModal({
-  visible, vehicle, mechanics, onClose, onApply,
+  visible, vehicle, mechanics, customTools, onClose, onApply, onUseAutomaticSuccessTool,
 }: VehicleRepairModalProps) {
   const colors = useColors();
   const [selectedMechanicId, setSelectedMechanicId] = useState('');
@@ -41,6 +44,12 @@ export function VehicleRepairModal({
   );
   const selectedMechanic = mechanics.find(mechanic => mechanic.id === selectedMechanicId) ?? null;
   const selectedSystem = systems.find(system => system.id === selectedSystemId) ?? null;
+  const availableRepairTools = selectedMechanic
+    ? customTools.filter(tool => tool.behavior.kind === 'automaticSuccess'
+      && tool.behavior.skill === 'repair'
+      && selectedMechanic.inventoryItems?.some(item =>
+        item.category === 'tool' && item.itemId === tool.id && item.quantity > 0))
+    : [];
   const systemCanBeRepaired = (system: typeof systems[number]) =>
     system.currentHp > 0 && system.currentHp < system.maxHp;
 
@@ -53,11 +62,13 @@ export function VehicleRepairModal({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, vehicle?.id]);
 
-  const handleRepair = () => {
+  const handleRepair = (automaticTool?: CustomToolProfile) => {
     if (!vehicle || !selectedMechanic || !selectedSystem || !systemCanBeRepaired(selectedSystem)) return;
     const repairSkill = Math.max(0, Math.min(100, Math.floor(selectedMechanic.repairSkill)));
-    const checkRoll = Math.floor(Math.random() * 100) + 1;
-    const succeeded = checkRoll <= repairSkill;
+    const automaticSuccess = automaticTool?.behavior.kind === 'automaticSuccess'
+      && automaticTool.behavior.skill === 'repair';
+    const checkRoll = automaticSuccess ? 0 : Math.floor(Math.random() * 100) + 1;
+    const succeeded = automaticSuccess || checkRoll <= repairSkill;
     const repairDice = succeeded ? [rollD10(), rollD10(), rollD10()] : [];
     const result = resolveVehicleRepairAttempt(vehicle, {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
@@ -66,10 +77,16 @@ export function VehicleRepairModal({
       mechanicName: selectedMechanic.name,
       repairSkill,
       checkRoll,
+      ...(automaticSuccess ? {
+        automaticSuccess: true,
+        automaticSuccessToolName: automaticTool.name,
+      } : {}),
       repairDice,
       createdAt: new Date().toISOString(),
     });
     if (!result) return;
+    if (automaticSuccess
+      && !onUseAutomaticSuccessTool(selectedMechanic.id, automaticTool.id, 'repair')) return;
     setLatestAttempt(result.record);
     onApply(result.vehicle, result.record);
   };
@@ -159,11 +176,38 @@ export function VehicleRepairModal({
               testID="vehicle-repair-roll"
               accessibilityRole="button"
               disabled={!selectedMechanic || !selectedSystem || !systemCanBeRepaired(selectedSystem)}
-              onPress={handleRepair}
+              onPress={() => handleRepair()}
               style={{ paddingVertical: 11, alignItems: 'center', borderRadius: 7, backgroundColor: colors.primary, opacity: selectedMechanic && selectedSystem && systemCanBeRepaired(selectedSystem) ? 1 : 0.45 }}
             >
               <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>ROLL REPAIR</Text>
             </TouchableOpacity>
+            {availableRepairTools.length > 0 && (
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.8 }}>
+                  CARRIED TOOLS · AUTOMATIC REPAIR SUCCESS
+                </Text>
+                {availableRepairTools.map(tool => {
+                  const carried = selectedMechanic?.inventoryItems?.find(item => item.category === 'tool' && item.itemId === tool.id);
+                  const usesPerItem = tool.behavior.kind === 'automaticSuccess' ? tool.behavior.usesPerItem : null;
+                  const remaining = usesPerItem === null
+                    ? null
+                    : carried?.toolUsesRemaining ?? (carried?.quantity ?? 0) * usesPerItem;
+                  return (
+                    <TouchableOpacity
+                      key={tool.id}
+                      testID={`vehicle-repair-use-tool-${tool.id}`}
+                      accessibilityRole="button"
+                      onPress={() => handleRepair(tool)}
+                      style={{ paddingVertical: 9, paddingHorizontal: 10, borderRadius: 7, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '12' }}
+                    >
+                      <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>
+                        USE {tool.name.toUpperCase()} · AUTO SUCCESS{remaining === null ? '' : ` · ${remaining} USES`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
 
             {latestAttempt && (
               <View testID="vehicle-repair-result" style={{ padding: 10, borderRadius: 7, borderWidth: 1, borderColor: latestAttempt.succeeded ? colors.primary : colors.destructive, backgroundColor: colors.secondary, gap: 3 }}>
@@ -171,7 +215,9 @@ export function VehicleRepairModal({
                   {latestAttempt.succeeded ? 'SUCCESS' : 'FAILED'} · {latestAttempt.systemName}
                 </Text>
                 <Text style={{ fontSize: 11, color: colors.foreground }}>
-                  <Text>Repair check:</Text> {latestAttempt.checkRoll} vs {latestAttempt.repairSkill}%
+                  {latestAttempt.automaticSuccess
+                    ? `Automatic success${latestAttempt.automaticSuccessToolName ? ` via ${latestAttempt.automaticSuccessToolName}` : ''}`
+                    : `Repair check: ${latestAttempt.checkRoll} vs ${latestAttempt.repairSkill}%`}
                 </Text>
                 {latestAttempt.succeeded ? (
                   <Text style={{ fontSize: 11, color: colors.foreground }}>
@@ -192,7 +238,9 @@ export function VehicleRepairModal({
                       {record.succeeded ? 'SUCCESS' : 'FAILED'} · {record.systemName} · {record.mechanicName}
                     </Text>
                     <Text style={{ fontSize: 10, color: colors.foreground }}>
-                      <Text>Repair check:</Text> {record.checkRoll} vs {record.repairSkill}%
+                      {record.automaticSuccess
+                        ? `Automatic success${record.automaticSuccessToolName ? ` via ${record.automaticSuccessToolName}` : ''}`
+                        : `Repair check: ${record.checkRoll} vs ${record.repairSkill}%`}
                     </Text>
                     {record.succeeded ? (
                       <Text style={{ fontSize: 10, color: colors.foreground }}>

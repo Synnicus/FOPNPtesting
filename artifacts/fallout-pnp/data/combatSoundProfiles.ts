@@ -33,8 +33,8 @@ export const COMBAT_VOICE_PROFILES: readonly CombatVoiceSoundProfile[] = [
   { id: 'deathclaw', label: 'Deathclaw', description: 'Low, heavy reptilian growls and pain sounds.' },
   { id: 'genericBeast', label: 'Generic beast', description: 'General animal hit and down vocalizations.' },
   { id: 'dog', label: 'Dog', description: 'Canine hit yelp and defeated whimper.' },
-  { id: 'smallRobot', label: 'Small robot', description: 'Metallic impact and high electronic shutdown.' },
-  { id: 'largeRobot', label: 'Large robot', description: 'Heavy chassis impact and low electronic shutdown.' },
+  { id: 'smallRobot', label: 'Small robot', description: 'Sharp metal impact and angry high-pitched buzz; metallic crash with modem-like shutdown.' },
+  { id: 'largeRobot', label: 'Large robot', description: 'Solid metal impact followed by a deep robotic alert and low electronic shutdown.' },
 ];
 
 export const COMBAT_WEAPON_SOUND_PROFILES: readonly CombatWeaponSoundProfile[] = [

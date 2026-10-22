@@ -29,6 +29,7 @@ interface Props {
   defenderId: string | null;
   activeId: string | null;
   pathCells?: BoardCell[] | null;
+  pathColor?: string;
   impact?: BoardCell | null;
   rings?: BoardRing[];
   burstCells?: BoardCell[];
@@ -39,6 +40,7 @@ interface Props {
   centerRef: React.MutableRefObject<BoardCell>;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
+  onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
 }
 
 const hexPoints = (cx: number, cy: number, r = HEX_R) =>
@@ -306,6 +308,16 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       });
     },
   } : {};
+  const webHover = Platform.OS === 'web' ? {
+    onPointerMove: (e: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number } }) => {
+      if (!propsRef.current.onHover) return;
+      const px = e.nativeEvent.locationX ?? e.nativeEvent.offsetX;
+      const py = e.nativeEvent.locationY ?? e.nativeEvent.offsetY;
+      if (px === undefined || py === undefined) return;
+      const cell = toCell(px, py);
+      propsRef.current.onHover(cell, hitAt(cell, px, py));
+    },
+  } : {};
 
   return (
     <View onLayout={onLayout} style={[{ flex: 1, overflow: 'hidden', backgroundColor: c.background }, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]} {...(webWheel as object)}>
@@ -325,7 +337,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             );
           })}
           {(props.burstCells ?? []).map((cl, i) => shape(cl, c.destructive, c.destructive, `b${i}`, 0.22))}
-          {(props.pathCells ?? []).map((cl, i) => shape(cl, c.primary, c.primary, `pp${i}`, 0.3))}
+          {(props.pathCells ?? []).map((cl, i) => shape(cl, props.pathColor ?? c.primary, props.pathColor ?? c.primary, `pp${i}`, 0.38))}
           {visibleTokens(board, props.characters).map(renderToken)}
           {props.impact ? (() => {
             const p = cellPoint(props.impact, board.grid, CELL);
@@ -341,7 +353,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           {drag ? shape(drag.cell, c.primary, c.primary, 'drag', 0.5) : null}
         </G>
       </Svg>
-      <View {...responder.panHandlers} accessibilityLabel="Tactical board" testID="tactical-board-surface" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
+      <View {...responder.panHandlers} {...(webHover as object)} accessibilityLabel="Tactical board" testID="tactical-board-surface" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
     </View>
   );
 });

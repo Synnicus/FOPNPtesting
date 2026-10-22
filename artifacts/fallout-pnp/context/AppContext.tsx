@@ -6,7 +6,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignRuleTag, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignRuleTag, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -22,6 +22,7 @@ import { addArmorWear, normalizeArmorCondition, wornArmor } from '@/data/armorCo
 import { applyEquipmentDamage } from '@/data/equipmentDamage';
 import {
   getInventoryItemQuantity,
+  useCustomToolForAutomaticSuccess as consumeCustomToolCharge,
   useCarriedInventoryItem,
   normalizeCharacterInventory,
   provisionNpcAmmo,
@@ -115,6 +116,7 @@ import {
 } from '@/data/radioStations';
 import { validateCustomPerk, validateCustomWeaponMod } from '@/data/customRules';
 import { isCustomConsumableRecord, sanitizeCustomConsumables, validateCustomConsumable } from '@/data/consumables';
+import { isCustomToolProfile, sanitizeCustomTools, validateCustomTool } from '@/data/tools';
 import {
   isCatalogImageDataUri,
   normalizeCatalogPortraitMap,
@@ -402,6 +404,7 @@ interface AppState extends CampaignOptions {
   customArmor: Armor[];
   customAmmo: AmmoType[];
   customConsumables: CustomConsumable[];
+  customTools: CustomToolProfile[];
   customVehicles: VehicleProfile[];
   customBestiaryTemplates: BestiaryTemplate[];
   builtInBestiaryOverrides: BestiaryTemplate[];
@@ -446,6 +449,7 @@ const CAMPAIGN_COLLECTIONS = [
   'customArmor',
   'customAmmo',
   'customConsumables',
+  'customTools',
   'customVehicles',
   'customBestiaryTemplates',
   'builtInBestiaryOverrides',
@@ -542,6 +546,10 @@ function hasValidCharacterRecord(value: unknown): value is Character {
         && (typeof item.weightPerBox !== 'number' || !Number.isFinite(item.weightPerBox) || item.weightPerBox < 0)) return true;
       if (item.unitsPerBox !== undefined
         && (typeof item.unitsPerBox !== 'number' || !Number.isInteger(item.unitsPerBox) || item.unitsPerBox < 1)) return true;
+      if (item.toolUsesRemaining !== undefined
+        && (typeof item.toolUsesRemaining !== 'number' || !Number.isFinite(item.toolUsesRemaining)
+          || !Number.isInteger(item.toolUsesRemaining) || item.toolUsesRemaining < 0
+          || item.toolUsesRemaining > 1_000_000_000)) return true;
       return item.ammoWeightMode !== undefined && item.ammoWeightMode !== 'round' && item.ammoWeightMode !== 'box';
     }))) return false;
   if (character.npcAmmoProvisionedWeaponIds !== undefined
@@ -584,6 +592,10 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     && (!Array.isArray(value.customConsumables)
       || !value.customConsumables.every(isCustomConsumableRecord)
       || sanitizeCustomConsumables(value.customConsumables).length !== value.customConsumables.length)) return false;
+  if (value.customTools !== undefined
+    && (!Array.isArray(value.customTools)
+      || !value.customTools.every(isCustomToolProfile)
+      || sanitizeCustomTools(value.customTools).length !== value.customTools.length)) return false;
   if (value.customAmmo !== undefined
     && (!Array.isArray(value.customAmmo)
       || value.customAmmo.some(ammo => !isRecord(ammo) || ammo.isCustom !== true)
@@ -804,6 +816,7 @@ function normalizePersistedState(parsed: AppState): AppState {
       ? normalized.activeRadioStationId
       : DEFAULT_RADIO_STATION_ID,
     customConsumables: sanitizeCustomConsumables(normalized.customConsumables),
+    customTools: sanitizeCustomTools(normalized.customTools),
     areaProfileRangeOverrides: normalizeAreaProfileRangeOverrides(normalized.areaProfileRangeOverrides),
     hardcoreRadiationRules: normalized.hardcoreRadiationRules !== undefined
       ? normalized.hardcoreRadiationRules === true
@@ -924,6 +937,7 @@ interface AppContextValue extends AppState {
     effect?: ActiveEffect,
     conditionId?: string,
   ) => boolean;
+  useCustomToolForAutomaticSuccess: (characterId: string, toolId: string, skill: SkillType) => boolean;
 
   addInjury: (characterId: string, injury: Injury) => void;
   removeInjury: (characterId: string, injuryId: string) => void;
@@ -951,6 +965,9 @@ interface AppContextValue extends AppState {
   addCustomConsumable: (consumable: CustomConsumable) => void;
   updateCustomConsumable: (consumable: CustomConsumable) => void;
   deleteCustomConsumable: (id: string) => void;
+  addCustomTool: (tool: CustomToolProfile) => void;
+  updateCustomTool: (tool: CustomToolProfile) => void;
+  deleteCustomTool: (id: string) => void;
   addCustomVehicle: (vehicle: VehicleProfile) => void;
   updateCustomVehicle: (vehicle: VehicleProfile) => void;
   deleteCustomVehicle: (id: string) => void;
@@ -996,6 +1013,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   customArmor: [],
   customAmmo: [],
   customConsumables: [],
+  customTools: [],
   customVehicles: [],
   customBestiaryTemplates: [],
   builtInBestiaryOverrides: [],
@@ -2165,6 +2183,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return success;
   }, []);
 
+  const useCustomToolForAutomaticSuccess = useCallback((
+    characterId: string,
+    toolId: string,
+    skill: SkillType,
+  ): boolean => {
+    let used = false;
+    setState(s => {
+      const character = s.characters.find(candidate => candidate.id === characterId);
+      const tool = s.customTools.find(candidate => candidate.id === toolId);
+      if (!character || !tool || tool.behavior.kind !== 'automaticSuccess'
+        || tool.behavior.skill !== skill) return s;
+      const inventoryItems = consumeCustomToolCharge(character.inventoryItems, tool);
+      if (!inventoryItems) return s;
+      used = true;
+      return {
+        ...s,
+        characters: s.characters.map(candidate => candidate.id === characterId
+          ? { ...candidate, inventoryItems }
+          : candidate),
+      };
+    });
+    return used;
+  }, []);
+
   // A jam/miss FILLS one condition box (0 pristine … 10 jammed).
   const jamWeapon = useCallback((characterId: string, weaponId: string) => {
     setState(s => {
@@ -2694,6 +2736,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  // ─── Custom Tools ─────────────────────────────────────────────────────────
+  const addCustomTool = useCallback((tool: CustomToolProfile) => {
+    setState(s => {
+      const candidate = { ...tool, isCustom: true as const };
+      if (validateCustomTool(candidate, s.customTools).length > 0) return s;
+      return { ...s, customTools: [...s.customTools, candidate] };
+    });
+  }, []);
+  const updateCustomTool = useCallback((tool: CustomToolProfile) => {
+    setState(s => {
+      const candidate = { ...tool, isCustom: true as const };
+      const catalog = s.customTools.filter(existing => existing.id !== candidate.id);
+      if (validateCustomTool(candidate, catalog).length > 0) return s;
+      return {
+        ...s,
+        customTools: s.customTools.map(existing => existing.id === candidate.id ? candidate : existing),
+      };
+    });
+  }, []);
+  const deleteCustomTool = useCallback((id: string) => {
+    setState(s => ({ ...s, customTools: s.customTools.filter(tool => tool.id !== id) }));
+  }, []);
+
   const addCustomVehicle = useCallback((vehicle: VehicleProfile) => {
     setState(s => ({
       ...s,
@@ -3121,13 +3186,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition,
       restorePremadeWeaponCondition: restorePremadeWeaponConditionForCharacter,
       setAmmoType, equipWeapon, setActiveWeapon,
-          addEffect, removeEffect, applyChem, useInventoryItem,
+           addEffect, removeEffect, applyChem, useInventoryItem, useCustomToolForAutomaticSuccess,
       addInjury, removeInjury, toggleInjury,
       startCombat, endCombat, addInitiativeEntry, removeInitiativeEntry,
       updateInitiativeEntry, moveInitiativeEntry, nextTurn, nextRound, setActiveEntry,
       addCustomWeapon, updateCustomWeapon, deleteCustomWeapon, addCustomArmor, updateCustomArmor, deleteCustomArmor,
       addCustomAmmo, updateCustomAmmo, deleteCustomAmmo,
       addCustomConsumable, updateCustomConsumable, deleteCustomConsumable,
+       addCustomTool, updateCustomTool, deleteCustomTool,
       addCustomVehicle, updateCustomVehicle, deleteCustomVehicle,
       addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,

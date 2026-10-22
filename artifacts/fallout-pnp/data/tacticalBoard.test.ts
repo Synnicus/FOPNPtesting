@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
-  isBoardImage, isTacticalBoard, makeBoardToken, planDriving, planWalking, pointCell,
+  isBoardImage, isTacticalBoard, makeBoardToken, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
@@ -34,6 +34,20 @@ test('hex uses axial distance; square supports adjacent diagonal movement', () =
   assert.equal(cellDistance({ q: 0, r: 0 }, { q: 2, r: 2 }, 'hex'), 4);
   assert.equal(cellDistance({ q: 0, r: 0 }, { q: 2, r: 2 }, 'square'), 2);
 });
+test('movement preview paths stay adjacent and end at the hovered grid cell', () => {
+  for (const grid of ['hex', 'square'] as const) {
+    const start = { q: -2, r: 1 }, end = { q: 5, r: -3 };
+    const cells = walkingPathCells(start, end, grid);
+    assert.equal(cells.length, cellDistance(start, end, grid));
+    assert.deepEqual(cells.at(-1), end);
+    let prior = start;
+    for (const cell of cells) {
+      assert.equal(cellDistance(prior, cell, grid), 1);
+      prior = cell;
+    }
+  }
+  assert.deepEqual(walkingPathCells(token, token, 'hex'), []);
+});
 test('range measures nearest footprint cells and respects physical scale', () => {
   const big = { ...makeBoardToken('v', { q: 4, r: 0 }, true), width: 3, length: 1 };
   assert.equal(footprint(big, 'hex').length, 3);
@@ -52,6 +66,13 @@ test('walking charges AP for posture, terrain and meters, not displayed cells', 
   assert.equal(planWalking({ ...driver, position: 'prone' }, token, { q: 2, r: 0 }, board, '1:driver').cost, 8);
   assert.equal(planWalking(driver, token, { q: 1, r: 0 }, { ...board, metersPerCell: 5, movementTerrain: 2 }, '1:driver').cost, 10);
   assert.throws(() => planWalking({ ...driver, currentAP: 1 }, token, { q: 2, r: 0 }, board, '1:driver'), /AP/);
+});
+test('movement preview exposes AP cost and an unaffordable destination without mutating the token', () => {
+  const preview = previewWalking({ ...driver, currentAP: 2 }, token, { q: 4, r: 0 }, board, '1:driver');
+  assert.equal(preview.cost, 4);
+  assert.match(preview.error ?? '', /requires 4 AP/);
+  assert.deepEqual(token, makeBoardToken(driver.id, { q: 0, r: 0 }));
+  assert.deepEqual(preview.cells.at(-1), { q: 4, r: 0 });
 });
 test('Bonus Move free distance is consumed across moves, then restored on next turn', () => {
   const c = { ...driver, perks: [{ perkId: 'bonus_move', rank: 1 }] };

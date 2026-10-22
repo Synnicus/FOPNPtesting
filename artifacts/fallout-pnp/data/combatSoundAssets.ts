@@ -68,8 +68,8 @@ export const COMBAT_WEAPON_SOUND_ASSETS: Record<CombatWeaponSoundProfileId, numb
   unarmed: require('../assets/combat-generated/weapon-unarmed.mp3'),
   natural: require('../assets/combat-generated/weapon-natural.mp3'),
   laser: require('../assets/combat-generated/weapon-laser.mp3'),
-  blast: require('../assets/combat-blast.wav'),
-  throw: require('../assets/combat-throw.wav'),
+  blast: require('../assets/combat-generated/weapon-blast.mp3'),
+  throw: require('../assets/combat-generated/weapon-throw.mp3'),
 };
 
 export const COMBAT_LEGACY_ATTACK_SOUND_ASSETS: Record<CombatAttackSoundFamily, number> = {
@@ -77,6 +77,6 @@ export const COMBAT_LEGACY_ATTACK_SOUND_ASSETS: Record<CombatAttackSoundFamily, 
   blade: require('../assets/combat-generated/weapon-blade.mp3'),
   blunt: require('../assets/combat-generated/weapon-unarmed.mp3'),
   laser: require('../assets/combat-generated/weapon-laser.mp3'),
-  blast: require('../assets/combat-blast.wav'),
-  throw: require('../assets/combat-throw.wav'),
+  blast: require('../assets/combat-generated/weapon-blast.mp3'),
+  throw: require('../assets/combat-generated/weapon-throw.mp3'),
 };

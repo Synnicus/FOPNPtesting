@@ -15,6 +15,7 @@ import type {
   CustomPerkDefinition,
   CustomWeaponMod,
   CustomConsumable,
+  CustomToolProfile,
   CustomCombatVoiceProfile,
   CatalogPortraitSettings,
 } from '../context/types.ts';
@@ -34,6 +35,7 @@ import {
 import { validateCustomPerk, validateCustomWeaponMod } from './customRules.ts';
 import { validateCustomRace } from './races.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
+import { isCustomToolProfile } from './tools.ts';
 import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from './combatVoiceProfiles.ts';
 import { AMMO_TYPES, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import {
@@ -71,6 +73,7 @@ export interface CampaignStateSnapshot {
   campaignRaceTags?: CampaignRaceTag[];
   customVehicles?: VehicleProfile[];
   customConsumables?: CustomConsumable[];
+  customTools?: CustomToolProfile[];
   lootTables?: CampaignTable[];
   encounterTables?: CampaignTable[];
   campaignMaps?: CampaignMap[];
@@ -445,6 +448,10 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
       || (Array.isArray(value.customConsumables)
         && value.customConsumables.every(isCustomConsumableRecord)
         && hasUniqueIds(value.customConsumables as CustomConsumable[])))
+     && (value.customTools === undefined
+       || (Array.isArray(value.customTools)
+         && value.customTools.every(isCustomToolProfile)
+         && hasUniqueIds(value.customTools as CustomToolProfile[])))
     && (value.customVehicles === undefined
       || (Array.isArray(value.customVehicles) && value.customVehicles.every(isVehicleProfileRecord)))
     && (value.lootTables === undefined
@@ -537,7 +544,13 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
     && typeof record.systemId === 'string' && typeof record.systemName === 'string'
     && typeof record.mechanicCharacterId === 'string' && typeof record.mechanicName === 'string'
     && isFiniteNumber(record.repairSkill) && record.repairSkill >= 0 && record.repairSkill <= 100
-    && Number.isInteger(record.checkRoll) && isFiniteNumber(record.checkRoll) && record.checkRoll >= 1 && record.checkRoll <= 100
+    && Number.isInteger(record.checkRoll) && isFiniteNumber(record.checkRoll)
+    && (record.automaticSuccess === true
+      ? record.checkRoll === 0
+      : (record.automaticSuccess === undefined || record.automaticSuccess === false)
+        && record.checkRoll >= 1 && record.checkRoll <= 100)
+    && (record.automaticSuccessToolName === undefined
+      || typeof record.automaticSuccessToolName === 'string' && record.automaticSuccessToolName.length <= 120)
     && typeof record.succeeded === 'boolean'
     && Array.isArray(record.repairDice) && record.repairDice.every(die => Number.isInteger(die) && isFiniteNumber(die) && die >= 1 && die <= 10)
     && (record.succeeded ? record.repairDice.length === 3 : record.repairDice.length === 0)
@@ -670,6 +683,9 @@ function isCharacterRecord(value: unknown): value is Character {
         && (item.weightPerUnit === undefined || (isFiniteNumber(item.weightPerUnit) && item.weightPerUnit >= 0))
         && (item.weightPerBox === undefined || (isFiniteNumber(item.weightPerBox) && item.weightPerBox >= 0))
         && (item.unitsPerBox === undefined || (isFiniteNumber(item.unitsPerBox) && Number.isInteger(item.unitsPerBox) && item.unitsPerBox >= 1))
+        && (item.toolUsesRemaining === undefined
+          || (isFiniteNumber(item.toolUsesRemaining) && Number.isInteger(item.toolUsesRemaining)
+            && item.toolUsesRemaining >= 0 && item.toolUsesRemaining <= 1_000_000_000))
         && (item.ammoWeightMode === undefined || item.ammoWeightMode === 'round' || item.ammoWeightMode === 'box'))))
     && (value.npcAmmoProvisionedWeaponIds === undefined || isStringArray(value.npcAmmoProvisionedWeaponIds))
     && (value.areaEffects === undefined || Array.isArray(value.areaEffects));
@@ -784,6 +800,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !isCustomAmmoCatalog(value.customAmmo)
     || (value.customVehicles !== undefined && !Array.isArray(value.customVehicles))
     || (value.customConsumables !== undefined && !Array.isArray(value.customConsumables))
+    || (value.customTools !== undefined && !Array.isArray(value.customTools))
     || (value.lootTables !== undefined && !Array.isArray(value.lootTables))
     || (value.encounterTables !== undefined && !Array.isArray(value.encounterTables))
     || (value.campaignMaps !== undefined && !Array.isArray(value.campaignMaps))
@@ -809,6 +826,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !value.customArmor.every(isArmorRecord)
     || !((value.customVehicles ?? []) as unknown[]).every(isVehicleProfileRecord)
     || !((value.customConsumables ?? []) as unknown[]).every(isCustomConsumableRecord)
+    || !((value.customTools ?? []) as unknown[]).every(isCustomToolProfile)
     || !((value.lootTables ?? []) as unknown[]).every(validCampaignTable)
     || !((value.encounterTables ?? []) as unknown[]).every(validCampaignTable)
     || !((value.campaignMaps ?? []) as unknown[]).every(validCampaignMap)
@@ -834,6 +852,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && hasUniqueIds(value.customArmor)
     && hasUniqueIds((value.customVehicles ?? []) as VehicleProfile[])
     && hasUniqueIds((value.customConsumables ?? []) as CustomConsumable[])
+    && hasUniqueIds((value.customTools ?? []) as CustomToolProfile[])
     && hasUniqueIds((value.lootTables ?? []) as CampaignTable[])
     && hasUniqueIds((value.encounterTables ?? []) as CampaignTable[])
     && hasUniqueIds((value.campaignMaps ?? []) as CampaignMap[])

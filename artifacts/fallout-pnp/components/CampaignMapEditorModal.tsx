@@ -460,7 +460,7 @@ export default function CampaignMapEditorModal({
             }}
           />
           <TouchableOpacity
-            accessibilityLabel="JSON"
+            accessibilityLabel="Export map"
             onPress={() => {
               if (pendingLocation) setNotice('Confirm or cancel placement before saving.');
               else onExport(draft);

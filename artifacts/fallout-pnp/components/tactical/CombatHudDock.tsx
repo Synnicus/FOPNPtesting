@@ -36,6 +36,11 @@ interface CombatHudDockProps {
   targeting: boolean;
   canAttack: boolean;
   onTarget: () => void;
+  movementMode: boolean;
+  canMove: boolean;
+  movementPreviewAP: number | null;
+  movementPreviewInvalid: boolean;
+  onToggleMove: () => void;
   onAttack: () => void;
   onOpenActions: () => void;
   onEndTurn: () => void;
@@ -46,12 +51,14 @@ interface CombatHudDockProps {
 export default function CombatHudDock({
   attacker, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
   selectedFireMode, logEntries, compact, bottomInset, onSelectWeapon, onSelectFireMode,
-  targeting, canAttack, onTarget, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
+  targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
+  onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
 }: CombatHudDockProps) {
   const colors = useColors();
   const ap = Math.max(0, currentAP);
   const apLimit = Math.max(1, maxAP);
-  const apPercent = Math.min(100, Math.round((ap / apLimit) * 100));
+  const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
+  const apPercent = Math.min(100, Math.round((shownAP / apLimit) * 100));
 
   return (
     <View
@@ -111,17 +118,17 @@ export default function CombatHudDock({
         <View style={{ gap: 3 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
             <Text style={{ color: colors.mutedForeground, fontSize: compact ? 8 : 9, fontWeight: '800', letterSpacing: 1 }}>
-              {tr('AP REMAINING')}
+              {tr(movementPreviewAP === null ? 'AP REMAINING' : 'AP AFTER MOVE')}
             </Text>
             <Text
-              accessibilityLabel={tr('AP {0}/{1}', ap, maxAP)}
+              accessibilityLabel={tr('AP {0}/{1}', shownAP, maxAP)}
               style={{ color: colors.primary, fontSize: compact ? 10 : 12, fontWeight: '900', fontVariant: ['tabular-nums'] }}
             >
-              {tr('AP {0}/{1}', ap, maxAP)}
+              {tr('AP {0}/{1}', shownAP, maxAP)}
             </Text>
           </View>
           <View style={{ height: 5, overflow: 'hidden', borderRadius: 3, backgroundColor: colors.border }}>
-            <View style={{ width: `${apPercent}%`, height: '100%', backgroundColor: colors.primary }} />
+            <View style={{ width: `${apPercent}%`, height: '100%', backgroundColor: movementPreviewInvalid ? colors.destructive : colors.primary }} />
           </View>
         </View>
 
@@ -208,8 +215,8 @@ export default function CombatHudDock({
         })()}
       </View>
 
-      <View style={{ width: compact ? 108 : 166, flexDirection: 'row', gap: 4 }}>
-        <View style={{ flex: 1, gap: 4 }}>
+      <View style={{ width: compact ? 144 : 166, gap: 4 }}>
+        <View style={{ flexDirection: 'row', gap: 4 }}>
           <TouchableOpacity
             testID="combat-hud-target"
             accessibilityRole="button"
@@ -218,7 +225,8 @@ export default function CombatHudDock({
             onPress={onTarget}
             style={{
               flex: 1,
-              minHeight: 34,
+              minWidth: 0,
+              minHeight: 31,
               alignItems: 'center',
               justifyContent: 'center',
               gap: 2,
@@ -229,10 +237,38 @@ export default function CombatHudDock({
             }}
           >
             <Feather name="target" size={compact ? 12 : 15} color={targeting ? colors.primaryForeground : colors.primary} />
-            <Text style={{ color: targeting ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              <Text numberOfLines={1} style={{ color: targeting ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
               {tr('TARGET')}
             </Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            testID="combat-hud-move"
+            accessibilityRole="button"
+            accessibilityLabel={tr(movementMode ? 'Cancel movement' : 'Move selected attacker')}
+            accessibilityState={{ selected: movementMode, disabled: !canMove }}
+            disabled={!canMove}
+            onPress={onToggleMove}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 31,
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 2,
+              borderWidth: 1,
+              borderColor: movementMode ? colors.primary : colors.border,
+              borderRadius: 5,
+              backgroundColor: movementMode ? colors.primary : colors.background,
+              opacity: canMove ? 1 : 0.45,
+            }}
+          >
+            <Feather name="move" size={compact ? 12 : 15} color={movementMode ? colors.primaryForeground : colors.primary} />
+            <Text numberOfLines={1} style={{ color: movementMode ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              {tr('MOVE')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 4 }}>
           <TouchableOpacity
             testID="combat-hud-attack"
             accessibilityRole="button"
@@ -242,7 +278,8 @@ export default function CombatHudDock({
             onPress={onAttack}
             style={{
               flex: 1,
-              minHeight: 34,
+              minWidth: 0,
+              minHeight: 31,
               alignItems: 'center',
               justifyContent: 'center',
               gap: 2,
@@ -254,20 +291,19 @@ export default function CombatHudDock({
             }}
           >
             <Feather name="crosshair" size={compact ? 12 : 15} color={colors.primary} />
-            <Text style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+            <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
               {tr('ATTACK')}
             </Text>
           </TouchableOpacity>
-        </View>
-        <View style={{ flex: 1, gap: 4 }}>
-        <TouchableOpacity
+          <TouchableOpacity
           testID="combat-hud-open-actions"
           accessibilityRole="button"
           accessibilityLabel={tr('Open combat actions')}
           onPress={onOpenActions}
           style={{
             flex: 1,
-            minHeight: 34,
+            minWidth: 0,
+            minHeight: 31,
             alignItems: 'center',
             justifyContent: 'center',
             gap: 3,
@@ -278,10 +314,11 @@ export default function CombatHudDock({
           }}
         >
           <Feather name="menu" size={compact ? 15 : 18} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: compact ? 0.5 : 1 }}>
+          <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: compact ? 0.2 : 0.8 }}>
             {tr('ACTIONS')}
           </Text>
-        </TouchableOpacity>
+          </TouchableOpacity>
+        </View>
         <TouchableOpacity
           testID="combat-hud-end-turn"
           accessibilityRole="button"
@@ -290,8 +327,7 @@ export default function CombatHudDock({
           disabled={!canEndTurn}
           onPress={onEndTurn}
           style={{
-            flex: 1,
-            minHeight: 34,
+            minHeight: 31,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
@@ -308,7 +344,6 @@ export default function CombatHudDock({
             {tr(endTurnLabel)}
           </Text>
         </TouchableOpacity>
-        </View>
       </View>
     </View>
   );

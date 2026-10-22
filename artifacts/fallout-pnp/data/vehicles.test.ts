@@ -18,6 +18,7 @@ import {
   vehicleUpgradeEffects,
   useVehicleNozBooster,
   resolveVehicleCrewAssignments,
+  resolveVehicleRepairAttempt,
 } from './vehicles.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { getWeaponAreaAttack } from './weapons.ts';
@@ -41,6 +42,46 @@ test('vehicle hit systems are independent and structure HP backs the combatant H
   assert.equal(damaged.systems.find(system => system.id === 'tire-1')?.currentHp, 33);
   assert.equal(damaged.systems.find(system => system.id === 'tire-2')?.currentHp, 40);
   assert.equal(damaged.systems.find(system => system.kind === 'structure')?.currentHp, 300);
+});
+
+test('automatic-success repair tools bypass the check but still roll the repair amount', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
+  assert.ok(base);
+  const engine = base.systems.find(system => system.kind === 'engine');
+  assert.ok(engine);
+  const damaged = applyVehicleSystemDamage(base, engine.id, 8);
+  const result = resolveVehicleRepairAttempt(damaged, {
+    id: 'tool-repair-attempt',
+    systemId: engine.id,
+    mechanicCharacterId: 'mechanic-1',
+    mechanicName: 'Mechanic',
+    repairSkill: 0,
+    checkRoll: 0,
+    automaticSuccess: true,
+    automaticSuccessToolName: 'Repair Token',
+    repairDice: [3, 4, 5],
+    createdAt: '2026-10-22T12:00:00.000Z',
+  });
+
+  assert.ok(result);
+  assert.equal(result.record.succeeded, true);
+  assert.equal(result.record.automaticSuccess, true);
+  assert.equal(result.record.automaticSuccessToolName, 'Repair Token');
+  assert.equal(result.record.rolledRepairHp, 12);
+  assert.equal(
+    result.vehicle.systems.find(system => system.id === engine.id)?.currentHp,
+    Math.min(engine.maxHp, engine.currentHp - 8 + 12),
+  );
+  assert.equal(resolveVehicleRepairAttempt(damaged, {
+    id: 'invalid-ordinary-check',
+    systemId: engine.id,
+    mechanicCharacterId: 'mechanic-1',
+    mechanicName: 'Mechanic',
+    repairSkill: 100,
+    checkRoll: 0,
+    repairDice: [3, 4, 5],
+    createdAt: '2026-10-22T12:00:00.000Z',
+  }), null);
 });
 
 test('vehicle blasts damage Structure plus the chosen system, while EMP only damages electronics', () => {

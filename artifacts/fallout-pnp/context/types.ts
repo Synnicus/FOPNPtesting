@@ -187,6 +187,20 @@ export interface CustomConsumable {
   isCustom?: boolean;
 }
 
+export type CustomToolBehavior =
+  | { kind: 'skillBonus'; skill: SkillType; bonus: number }
+  | { kind: 'automaticSuccess'; skill: SkillType; usesPerItem: number | null };
+
+/** Campaign-made tool with a configured carried-skill or automatic-success effect. */
+export interface CustomToolProfile {
+  id: string;
+  name: string;
+  weight: number;
+  description: string;
+  behavior: CustomToolBehavior;
+  isCustom: true;
+}
+
 export interface CustomPerkDefinition {
   id: string;
   name: string;
@@ -584,6 +598,8 @@ export interface VehicleRepairRecord {
   mechanicName: string;
   repairSkill: number;
   checkRoll: number;
+  automaticSuccess?: boolean;
+  automaticSuccessToolName?: string;
   succeeded: boolean;
   repairDice: number[];
   rolledRepairHp: number;
@@ -685,6 +701,8 @@ export interface CharacterInventoryItem {
   category: CharacterInventoryCategory;
   itemId: string;
   quantity: number;
+  /** Remaining charges across this stack of finite-use custom tools. */
+  toolUsesRemaining?: number;
   /** Optional pounds per item, or pounds per round for ammunition. */
   weightPerUnit?: number;
   /** Ammunition can instead be weighed by box. */

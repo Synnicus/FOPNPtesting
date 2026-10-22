@@ -13,8 +13,10 @@ import type {
   CharacterInventoryCategory,
   CharacterInventoryItem,
   CustomConsumable,
+  CustomToolProfile,
   Weapon,
 } from '@/context/types';
+import { SKILL_LABELS } from '@/context/types';
 import type { AmmoType } from '@/data/ammo';
 import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import {
@@ -23,9 +25,10 @@ import {
   getInventoryItemQuantity,
   normalizeCharacterInventory,
   setInventoryItemQuantity,
+  useCustomToolForAutomaticSuccess,
   type InventoryCatalog,
 } from '@/data/inventory';
-import { BUILT_IN_TOOLS } from '@/data/tools';
+import { BUILT_IN_TOOLS, type ToolProfile } from '@/data/tools';
 
 type PickerCategory = 'weapon' | CharacterInventoryCategory;
 
@@ -37,6 +40,7 @@ interface Props {
   armor: readonly Armor[];
   ammo: readonly AmmoType[];
   customConsumables: readonly CustomConsumable[];
+  customTools: readonly CustomToolProfile[];
 }
 
 function weightLabel(weight: number | undefined): string {
@@ -51,6 +55,7 @@ export function CharacterInventoryPanel({
   armor,
   ammo,
   customConsumables,
+  customTools,
 }: Props) {
   const colors = useColors();
   const [picker, setPicker] = useState<PickerCategory | null>(null);
@@ -59,17 +64,21 @@ export function CharacterInventoryPanel({
     () => normalizeCharacterInventory(character),
     [character],
   );
+  const tools: ToolProfile[] = useMemo(
+    () => [...BUILT_IN_TOOLS, ...customTools],
+    [customTools],
+  );
   const catalog: InventoryCatalog = useMemo(() => ({
     weapons,
     armor,
     ammo,
-    tools: BUILT_IN_TOOLS,
+    tools,
     consumables: [
       ...CHEMS.map(chem => ({ id: chem.id })),
       ...ALCOHOL_CONSUMABLES.map(item => ({ id: item.id })),
       ...customConsumables,
     ],
-  }), [weapons, armor, ammo, customConsumables]);
+  }), [weapons, armor, ammo, tools, customConsumables]);
   const weight = calculateInventoryWeight(normalizedCharacter, catalog);
   const overweight = weight.totalWeight > carryCapacity;
   const rows = useMemo(() => {
@@ -84,21 +93,29 @@ export function CharacterInventoryPanel({
       return ammo.map(item => ({ id: item.id, name: item.name, detail: 'Add one round; set its weight below' }));
     }
     if (picker === 'tool') {
-      return BUILT_IN_TOOLS.map(item => ({ id: item.id, name: item.name, detail: item.weight === undefined ? 'Weight not listed' : `${item.weight} lb` }));
+      return tools.map(item => ({
+        id: item.id,
+        name: item.name,
+        detail: item.behavior?.kind === 'skillBonus'
+          ? `${item.weight ?? 'Weight not listed'} lb · ${SKILL_LABELS[item.behavior.skill]} +${item.behavior.bonus}%`
+          : item.behavior?.kind === 'automaticSuccess'
+            ? `${item.weight ?? 'Weight not listed'} lb · ${item.behavior.usesPerItem === null ? 'Infinite' : `${item.behavior.usesPerItem} uses`} · ${SKILL_LABELS[item.behavior.skill]}`
+            : item.weight === undefined ? 'Weight not listed' : `${item.weight} lb`,
+      }));
     }
     return [
       ...CHEMS.map(item => ({ id: item.id, name: item.name, detail: 'Chem · weight not listed' })),
       ...ALCOHOL_CONSUMABLES.map(item => ({ id: item.id, name: item.name, detail: 'Drink · weight not listed' })),
       ...customConsumables.map(item => ({ id: item.id, name: item.name, detail: 'Custom consumable · set weight below' })),
     ];
-  }, [picker, weapons, armor, ammo, customConsumables]);
+  }, [picker, weapons, armor, ammo, customConsumables, tools]);
 
   const knownWeightFor = (category: CharacterInventoryCategory, itemId: string) => {
     if (category === 'ammo') return 0;
     const saved = normalizedCharacter.inventoryItems?.find(item => item.category === category && item.itemId === itemId);
     if (saved?.weightPerUnit !== undefined) return saved.weightPerUnit;
     if (category === 'armor') return armor.find(item => item.id === itemId)?.weight;
-    if (category === 'tool') return BUILT_IN_TOOLS.find(item => item.id === itemId)?.weight;
+    if (category === 'tool') return tools.find(item => item.id === itemId)?.weight;
     return undefined;
   };
 
@@ -164,9 +181,18 @@ export function CharacterInventoryPanel({
       return;
     }
     const current = getInventoryItemQuantity(normalizedCharacter.inventoryItems, category, itemId);
+    const customTool = category === 'tool' ? customTools.find(tool => tool.id === itemId) : undefined;
+    const usesPerItem = customTool?.behavior.kind === 'automaticSuccess'
+      ? customTool.behavior.usesPerItem
+      : null;
+    const currentToolStack = category === 'tool'
+      ? normalizedCharacter.inventoryItems?.find(item => item.category === 'tool' && item.itemId === itemId)
+      : undefined;
     const defaultPatch: Partial<CharacterInventoryItem> = category === 'ammo'
       ? { ammoWeightMode: ammoStack?.ammoWeightMode ?? 'box' }
-      : {};
+      : typeof usesPerItem === 'number'
+        ? { toolUsesRemaining: (currentToolStack?.toolUsesRemaining ?? current * usesPerItem) + usesPerItem }
+        : {};
     const inventoryItems = setInventoryItemQuantity(
       normalizedCharacter.inventoryItems,
       category,
@@ -199,11 +225,24 @@ export function CharacterInventoryPanel({
         return;
       }
     }
+    const toolProfile = item.category === 'tool' ? tools.find(tool => tool.id === item.itemId) : undefined;
+    const usesPerItem = toolProfile?.behavior?.kind === 'automaticSuccess'
+      ? toolProfile.behavior.usesPerItem
+      : null;
+    const currentToolUses = typeof usesPerItem === 'number'
+      ? item.toolUsesRemaining ?? item.quantity * usesPerItem
+      : undefined;
+    const nextToolUses = typeof usesPerItem === 'number'
+      ? Math.max(0, Math.min(nextQuantity * usesPerItem, currentToolUses! + delta * usesPerItem))
+      : undefined;
     const inventoryItems = setInventoryItemQuantity(
       normalizedCharacter.inventoryItems,
       item.category,
       item.itemId,
       nextQuantity,
+      typeof nextToolUses === 'number' && nextQuantity > 0
+        ? { toolUsesRemaining: nextToolUses }
+        : {},
     );
     const removesWornMask = item.category === 'tool'
       && item.itemId === 'gas_mask'
@@ -239,11 +278,22 @@ export function CharacterInventoryPanel({
   const getItemName = (item: CharacterInventoryItem) => {
     if (item.category === 'armor') return armor.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
     if (item.category === 'ammo') return ammo.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
-    if (item.category === 'tool') return BUILT_IN_TOOLS.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
+    if (item.category === 'tool') return tools.find(entry => entry.id === item.itemId)?.name ?? item.itemId;
     return CHEMS.find(entry => entry.id === item.itemId)?.name
       ?? ALCOHOL_CONSUMABLES.find(entry => entry.id === item.itemId)?.name
       ?? customConsumables.find(entry => entry.id === item.itemId)?.name
       ?? item.itemId;
+  };
+  const useTool = (item: CharacterInventoryItem) => {
+    const tool = customTools.find(candidate => candidate.id === item.itemId);
+    if (!tool || tool.behavior.kind !== 'automaticSuccess') return;
+    const inventoryItems = useCustomToolForAutomaticSuccess(normalizedCharacter.inventoryItems, tool);
+    if (!inventoryItems) {
+      setNotice('No uses remain for this tool.');
+      return;
+    }
+    setCharacter({ ...normalizedCharacter, inventoryItems });
+    setNotice(`Automatic ${SKILL_LABELS[tool.behavior.skill]} success applied using ${tool.name}.`);
   };
   const getItemWeight = (item: CharacterInventoryItem) => {
     if (item.category === 'ammo') return getAmmoRoundWeight(item);
@@ -346,12 +396,29 @@ export function CharacterInventoryPanel({
                   : item.category === 'tool' && item.itemId === 'gas_mask' && normalizedCharacter.wearingGasMask;
                 const minimumQuantity = worn ? 1 : 0;
                 const totalWeight = unitWeight === undefined ? undefined : unitWeight * item.quantity;
+                const customTool = item.category === 'tool'
+                  ? customTools.find(tool => tool.id === item.itemId)
+                  : undefined;
+                const finiteUses = customTool?.behavior.kind === 'automaticSuccess'
+                  && customTool.behavior.usesPerItem !== null
+                  ? item.toolUsesRemaining ?? item.quantity * customTool.behavior.usesPerItem
+                  : undefined;
                 return (
                   <InventoryRow
                     key={`${item.category}:${item.itemId}`}
                     title={`${getItemName(item)}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`}
-                    subtitle={`${weightLabel(unitWeight)}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}${worn ? ' · WORN' : ''}`}
+                    subtitle={`${weightLabel(unitWeight)}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}${worn ? ' · WORN' : ''}${customTool?.behavior.kind === 'automaticSuccess' ? ` · ${finiteUses === undefined ? '∞' : finiteUses} USES LEFT` : ''}`}
                   >
+                    {customTool?.behavior.kind === 'automaticSuccess' && (
+                      <TouchableOpacity
+                        testID={`inventory-tool-use-${item.itemId}`}
+                        accessibilityRole="button"
+                        onPress={() => useTool(item)}
+                        style={{ paddingHorizontal: 8, paddingVertical: 6, borderRadius: 5, borderWidth: 1, borderColor: colors.primary }}
+                      >
+                        <Text style={{ fontSize: 8, fontFamily: 'Inter_700Bold', color: colors.primary }}>USE · {SKILL_LABELS[customTool.behavior.skill].toUpperCase()}</Text>
+                      </TouchableOpacity>
+                    )}
                     <QuantityControl
                       colors={colors}
                       onMinus={() => changeQuantity(item, -1)}

@@ -63,9 +63,23 @@ const character = {
 } as unknown as Character;
 
 test('weapon and armor tags infer common built-in classifications and preserve campaign tags', () => {
-  assert.deepEqual(inferWeaponTags(weapon), ['small-guns', 'burst-capable', 'rifle', 'assault-rifle']);
+  const inferred = inferWeaponTags(weapon);
+  assert.ok(inferred.includes('small-guns'));
+  assert.ok(inferred.includes('ranged'));
+  assert.ok(inferred.includes('burst-capable'));
+  assert.ok(inferred.includes('rifle'));
+  assert.ok(inferred.includes('assault-rifle'));
+  assert.ok(inferred.includes('one-handed-ranged'));
   assert.ok(inferArmorTags(armor).includes('power-armor'));
   assert.ok(inferArmorTags({ ...armor, tags: ['vault-tech'] }).includes('vault-tech'));
+});
+
+test('weapon classification emits tags used by conditional perk effects', () => {
+  const oneHandedRifle = inferWeaponTags({ ...weapon, hands: 1 });
+  assert.ok(oneHandedRifle.includes('one-handed-ranged'));
+  assert.ok(inferWeaponTags({ ...weapon, damageType: 'fire' }).includes('fire-weapon'));
+  assert.ok(inferWeaponTags({ ...weapon, category: 'natural', id: 'test_claw', name: 'Test Claw' }).includes('claw'));
+  assert.ok(inferWeaponTags({ ...weapon, category: 'meleeWeapons', tags: ['small-guns'] }).includes('ranged'));
 });
 
 test('weapon-tag selection includes built-in, campaign, and previously selected custom tags without armor-only tags', () => {

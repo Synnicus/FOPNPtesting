@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Modal, Platform, ScrollView, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
@@ -18,6 +20,7 @@ import type {
   RuleAttackMode,
   SkillType,
 } from '@/context/types';
+import { PERKS, type Perk } from '@/data/perks';
 import { getBuiltInRaceTagId, getSelectableRaceTags } from '@/data/races';
 import { TRAITS } from '@/data/traits';
 import {
@@ -312,8 +315,112 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
   );
 }
 
-export default function CustomRulesPanel({ section }: { section: Section }) {
+function PerkTemplatePicker({
+  visible, onClose, onSelect,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSelect: (perk: Perk) => void;
+}) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState('');
+  const filteredPerks = PERKS
+    .filter(perk => `${perk.name} ${perk.description} ${perk.category}`.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: colors.background }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card }}>
+          <TouchableOpacity
+            testID="custom-perk-template-picker-close"
+            accessibilityRole="button"
+            accessibilityLabel="Close perk templates"
+            onPress={onClose}
+            style={{ padding: 4, marginRight: 10 }}
+          >
+            <Feather name="x" size={22} color={colors.mutedForeground} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.5 }}>
+              PERK TEMPLATES
+            </Text>
+            <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
+              Select an existing perk to prefill a custom definition.
+            </Text>
+          </View>
+          <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>{filteredPerks.length}</Text>
+        </View>
+
+        <View style={{ flex: 1, padding: 14, gap: 10 }}>
+          <TextInput
+            testID="custom-perk-template-search"
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search existing perks"
+            placeholderTextColor={colors.mutedForeground}
+            accessibilityLabel="Search existing perks"
+            style={{
+              borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius,
+              paddingHorizontal: 11, paddingVertical: 10, color: colors.foreground,
+              backgroundColor: colors.card,
+            }}
+          />
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+            {filteredPerks.map(perk => (
+              <TouchableOpacity
+                key={perk.id}
+                testID={`custom-perk-template-${perk.id}`}
+                accessibilityRole="button"
+                onPress={() => onSelect(perk)}
+                style={{
+                  borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius,
+                  backgroundColor: colors.card, padding: 11, marginBottom: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={{ flex: 1, color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+                    {perk.name}
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 9, letterSpacing: 0.5 }}>
+                    {perk.category.toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={{ color: colors.foreground, fontSize: 10, marginTop: 5, lineHeight: 15 }}>
+                  {perk.description}
+                </Text>
+                <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 5 }}>
+                  LEVEL {perk.minLevel} · {perk.maxRanks} RANK(S)
+                </Text>
+              </TouchableOpacity>
+            ))}
+            {filteredPerks.length === 0 && (
+              <Text style={{ color: colors.mutedForeground, fontSize: 11, textAlign: 'center', padding: 24 }}>
+                No perks match this search.
+              </Text>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export default function CustomRulesPanel({
+  section, visible = false, onClose,
+}: {
+  section: Section;
+  visible?: boolean;
+  onClose?: () => void;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
   const {
     customWeaponMods, customPerks, campaignRuleTags, saveCustomRules,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
@@ -337,10 +444,12 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
   const [perkRaceTags, setPerkRaceTags] = useState<string[]>([]);
   const [perkRequiredRaceTags, setPerkRequiredRaceTags] = useState<string[]>([]);
   const [perkExcludedRaceTags, setPerkExcludedRaceTags] = useState<string[]>([]);
+  const [perkRequirements, setPerkRequirements] = useState<CustomPerkDefinition['requirements']>();
   const [perkTraits, setPerkTraits] = useState<string[]>([]);
   const [perkStatuses, setPerkStatuses] = useState<string[]>([]);
   const [perkModes, setPerkModes] = useState<RuleAttackMode[]>([]);
   const [perkEffects, setPerkEffects] = useState<CustomRuleEffect[]>([]);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const changeRules = (changes: Partial<{
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
@@ -438,12 +547,16 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
     setPerkLevel('1'); setPerkMaxRanks('1'); setPerkProgrammatic(true);
     setPerkWeaponTags([]); setPerkArmorTags([]); setPerkRaceTags([]);
     setPerkRequiredRaceTags([]); setPerkExcludedRaceTags([]); setPerkTraits([]);
-    setPerkStatuses([]); setPerkModes([]); setPerkEffects([]);
+    setPerkRequirements(undefined); setPerkStatuses([]); setPerkModes([]); setPerkEffects([]);
   };
   const editPerk = (perk: CustomPerkDefinition) => {
     setEditingPerkId(perk.id); setPerkName(perk.name); setPerkDescription(perk.description);
     setPerkCategory(perk.category); setPerkLevel(String(perk.minLevel)); setPerkMaxRanks(String(perk.maxRanks));
     setPerkProgrammatic(perk.programmatic);
+    setPerkRequirements(perk.requirements ? {
+      ...(perk.requirements.stats ? { stats: { ...perk.requirements.stats } } : {}),
+      ...(perk.requirements.skills ? { skills: { ...perk.requirements.skills } } : {}),
+    } : undefined);
     setPerkWeaponTags([...(perk.conditions?.weaponTags ?? [])]);
     setPerkArmorTags([...(perk.conditions?.armorTags ?? [])]);
     const legacyConditionRaceTags = (perk.conditions?.attackerRaces ?? [])
@@ -459,6 +572,59 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
     setPerkStatuses([...(perk.conditions?.statuses ?? [])]);
     setPerkModes(perk.conditions?.attackModes ?? []);
     setPerkEffects(perk.effects);
+  };
+  const usePerkTemplate = (template: Perk) => {
+    setEditingPerkId(null);
+    setPerkName(template.name);
+    setPerkDescription(template.description);
+    setPerkCategory(template.category);
+    setPerkLevel(String(template.minLevel));
+    setPerkMaxRanks(String(template.maxRanks));
+    setPerkProgrammatic(false);
+    setPerkEffects([]);
+
+    const stats: NonNullable<CustomPerkDefinition['requirements']>['stats'] = {
+      ...(template.requirements?.stats ?? {}),
+    };
+    const legacyStats = [
+      ['strength', template.minSTR],
+      ['perception', template.minPER],
+      ['endurance', template.minEND],
+      ['charisma', template.minCHA],
+      ['agility', template.minAGI],
+      ['intelligence', template.minINT],
+      ['luck', template.minLCK],
+    ] as const;
+    for (const [stat, value] of legacyStats) {
+      if (typeof value === 'number' && stats[stat] === undefined) stats[stat] = value;
+    }
+
+    const skills: NonNullable<CustomPerkDefinition['requirements']>['skills'] = {
+      ...(template.requirements?.skills ?? {}),
+    };
+    if (template.minSkill && SKILLS.includes(template.minSkill.skill as SkillType)) {
+      const skill = template.minSkill.skill as SkillType;
+      if (skills[skill] === undefined) skills[skill] = template.minSkill.value;
+    }
+    setPerkRequirements(
+      Object.keys(stats).length || Object.keys(skills).length ? { stats, skills } : undefined,
+    );
+
+    setPerkRequiredRaceTags([...new Set([
+      ...(template.requiresRace ?? []).map(getBuiltInRaceTagId).filter((tag): tag is string => !!tag),
+      ...(template.requiresRaceTags ?? []),
+    ])]);
+    setPerkExcludedRaceTags([...new Set([
+      ...(template.excludedRaces ?? []).map(getBuiltInRaceTagId).filter((tag): tag is string => !!tag),
+      ...(template.excludedRaceTags ?? []),
+    ])]);
+    setPerkWeaponTags([]);
+    setPerkArmorTags([]);
+    setPerkRaceTags([]);
+    setPerkTraits([]);
+    setPerkStatuses([]);
+    setPerkModes([]);
+    setShowTemplatePicker(false);
   };
   const savePerk = () => {
     if (!perkName.trim()) return;
@@ -478,6 +644,7 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
       category: perkCategory,
       minLevel: Math.max(1, Number(perkLevel) || 1),
       maxRanks: Math.max(1, Math.floor(Number(perkMaxRanks) || 1)),
+      ...(perkRequirements ? { requirements: perkRequirements } : {}),
       requiresRaceTags: perkRequiredRaceTags,
       excludedRaceTags: perkExcludedRaceTags,
       programmatic: perkProgrammatic,
@@ -493,9 +660,10 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
   const sectionStyle = {
     backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1,
     borderColor: colors.border, padding: 14, marginBottom: 14,
+    ...(section === 'perks' ? { flex: 1, marginBottom: 0 } : {}),
   } as const;
 
-  return (
+  const panel = (
     <View style={sectionStyle}>
       <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 2, marginBottom: 4 }}>
         {section === 'mods' ? 'CUSTOM WEAPON MODS' : 'CUSTOM PERKS'}
@@ -542,7 +710,11 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
       )}
 
       {tab === 'perks' && (
-        <ScrollView nestedScrollEnabled style={{ maxHeight: 720 }} keyboardShouldPersistTaps="handled">
+        <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+          <PanelButton label="START FROM EXISTING PERK TEMPLATE" onPress={() => setShowTemplatePicker(true)} />
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 10, lineHeight: 15 }}>
+            Templates copy the name, description, category, level/ranks, race eligibility, and supported SPECIAL/skill requirements. Built-in automatic mechanics are not translated into custom effects.
+          </Text>
           <Field label="PERK NAME" value={perkName} onChangeText={setPerkName} placeholder="Marksman" />
           <Field label="DESCRIPTION" value={perkDescription} onChangeText={setPerkDescription} placeholder="Describe the perk and its rules." multiline />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -602,6 +774,9 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
               ? current.filter(id => id !== traitId)
               : [...current, traitId])}
           />
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 6 }}>
+            Weapon tags connect weapons to custom perk triggers and existing perk bonuses. Select all tags that apply.
+          </Text>
           <SelectableTagMenu
             title="REQUIRES WIELDED WEAPON TAG (ANY MATCH)"
             buttonLabel="SELECT WEAPON TAGS"
@@ -667,5 +842,48 @@ export default function CustomRulesPanel({ section }: { section: Section }) {
         </ScrollView>
       )}
     </View>
+  );
+
+  if (section !== 'perks') return panel;
+
+  return (
+    <>
+      <Modal
+        visible={visible}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={onClose}
+      >
+        <View style={{ flex: 1, paddingTop: Math.max(insets.top, Platform.OS === 'web' ? 12 : 36), paddingBottom: insets.bottom, backgroundColor: colors.background }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card }}>
+            <TouchableOpacity
+              testID="custom-perk-manager-close"
+              accessibilityRole="button"
+              accessibilityLabel="Close custom perk manager"
+              onPress={onClose}
+              style={{ padding: 4, marginRight: 10 }}
+            >
+              <Feather name="x" size={22} color={colors.mutedForeground} />
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.5 }}>
+                CUSTOM PERK MANAGER
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
+                Create, edit, and manage campaign perks.
+              </Text>
+            </View>
+          </View>
+          <View style={{ flex: 1, padding: 12 }}>
+            {panel}
+          </View>
+        </View>
+      </Modal>
+      <PerkTemplatePicker
+        visible={showTemplatePicker}
+        onClose={() => setShowTemplatePicker(false)}
+        onSelect={usePerkTemplate}
+      />
+    </>
   );
 }
