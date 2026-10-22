@@ -363,7 +363,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               active={tab === x.t} onPress={() => openTab(x.t)} label="" />)}
             <Btn compact icon="plus" onPress={() => canvas.current?.zoomBy(1.25)} label="" />
             <Btn compact icon="minus" onPress={() => canvas.current?.zoomBy(0.8)} label="" />
-            <Btn compact icon="maximize" onPress={() => canvas.current?.fit()} label="" />
+            <Btn compact icon="maximize" a11y={tr('Fit battlefield view')} onPress={() => canvas.current?.fit()} label="" />
             <Btn compact icon="unlock" active={gm} onPress={() => setGm(!gm)} label="" />
           </View>
           {threeD ? (

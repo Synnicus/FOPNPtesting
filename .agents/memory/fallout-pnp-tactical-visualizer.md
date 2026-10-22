@@ -15,6 +15,12 @@ The optional 3D board is a second renderer of the same tactical state, available
 
 **How to apply:** Do not fork combat or movement state for 3D. Keep model uploads bounded and portable with campaign data, and leave the 2D board available.
 
+The exact north-up 90° view is a camera reset, not a manual orbit endpoint. The reset should frame the placed battlefield rather than the entire mostly-empty board. Uploaded map backgrounds should remain aligned with the 2D board, while decorative default terrain should not visually lock to the cell grid.
+
+**Why:** The user reported that orbiting to 90° locked the view and that fitting the full 80×60 board made the battle too small to see.
+
+**How to apply:** Keep free orbit short of the straight-down singular angle; reserve exact top-down orientation for the fit/reset control, and keep uploaded map imagery 1:1 with 2D placement.
+
 Vehicle paths can be declared on the driver's character turn or the vehicle's own turn, with no driving AP cost. Every vehicle gets a separate initiative entry after all characters; vehicle entries follow their assigned driver's initiative, with unassigned vehicles last. Ending a vehicle turn resolves only that vehicle's checked path. A moving vehicle without a path or a pending Pilot check blocks turn advancement. Vehicle entries have 0 AP and do not tick character statuses or temporary AC.
 
 **Why:** The user selected separate vehicle initiative entries at the end of the tracker, ordered by driver initiative, superseding the earlier round-end movement choice.

@@ -56,6 +56,23 @@ test('specialized ranged profiles cover energy, launchers, shotguns, and primiti
   }
 });
 
+test('unarmed and natural attacks have separate built-in sound profiles', () => {
+  const base = {
+    damageType: 'normal' as const,
+    tags: [] as string[],
+    areaAttackProfileId: undefined,
+    hasBlastRadius: false,
+  };
+  assert.equal(getCombatWeaponSoundProfileId({
+    ...base, id: 'custom-hands', name: 'Bare Hands', category: 'unarmed',
+  }), 'unarmed');
+  assert.equal(getCombatWeaponSoundProfileId({
+    ...base, id: 'custom-bite', name: 'Bite', category: 'natural',
+  }), 'natural');
+  assert.ok(getCombatWeaponSoundProfile('unarmed'));
+  assert.ok(getCombatWeaponSoundProfile('natural'));
+});
+
 test('Bestiary templates resolve to their race sound profile, including special creature types', () => {
   const byId = new Map(BUILT_IN_BESTIARY.map(template => [template.id, template]));
   const profileFor = (id: string) => {
@@ -77,7 +94,7 @@ test('human and ghoul voice variants are selectable and explicit character overr
   const profileIds = new Set(COMBAT_VOICE_PROFILES.map(profile => profile.id));
   const choices: CombatVoiceProfileId[] = ['humanMale', 'humanFemale', 'ghoulMale', 'ghoulFemale'];
   for (const id of choices) assert.ok(profileIds.has(id));
-  assert.equal(COMBAT_WEAPON_SOUND_PROFILES.length, 33);
+  assert.equal(COMBAT_WEAPON_SOUND_PROFILES.length, 35);
   const character = {
     name: 'Mara',
     race: 'human',

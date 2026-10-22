@@ -66,8 +66,10 @@ export const COMBAT_WEAPON_SOUND_PROFILES: readonly CombatWeaponSoundProfile[] =
   { id: 'primitiveProjectile', label: 'Bow / primitive projectile', description: 'Bows, crossbows, slings, blowguns, and spear guns', intervalMs: 440 },
   { id: 'airGun', label: 'Air gun', description: 'BB and air rifles', intervalMs: 380 },
   { id: 'waterJet', label: 'Water blaster', description: 'Water-jet toy weapons', intervalMs: 420 },
-  { id: 'blade', label: 'Blade / slicing', description: 'Built-in blade sound', intervalMs: 410 },
-  { id: 'blunt', label: 'Blunt / unarmed', description: 'Built-in blunt impact sound', intervalMs: 350 },
+  { id: 'blade', label: 'Blade / slicing', description: 'Cinematic steel slice and short contact ring', intervalMs: 410 },
+  { id: 'blunt', label: 'Blunt weapon', description: 'Weighty cinematic blunt impact', intervalMs: 350 },
+  { id: 'unarmed', label: 'Unarmed strike', description: 'Punch or kick with a close, heavy body impact', intervalMs: 350 },
+  { id: 'natural', label: 'Natural attack', description: 'Claw or bite impact with a textured organic thump', intervalMs: 380 },
   { id: 'laser', label: 'Generic energy beam', description: 'Built-in energy sound', intervalMs: 330 },
   { id: 'blast', label: 'Explosive impact', description: 'Built-in explosive sound', intervalMs: 700 },
   { id: 'throw', label: 'Thrown projectile', description: 'Built-in thrown-weapon sound', intervalMs: 460 },
@@ -82,8 +84,8 @@ export function getDefaultCombatWeaponSoundProfileId(category: WeaponCategory): 
     case 'bigGuns': return 'heavyMachineGun';
     case 'energyWeapons': return 'laserPistol';
     case 'meleeWeapons': return 'blade';
-    case 'unarmed':
-    case 'natural': return 'blunt';
+    case 'unarmed': return 'unarmed';
+    case 'natural': return 'natural';
     case 'throwing': return 'primitiveProjectile';
     case 'minesTraps': return 'blast';
     default: return 'lightPistol';
@@ -99,7 +101,9 @@ export function getCombatWeaponSoundProfileId(weapon: Pick<Weapon, 'id' | 'name'
 
   if (weapon.category === 'minesTraps' || weapon.hasBlastRadius) return 'blast';
   if (weapon.category === 'throwing') return /\b(?:knife|blade|sword|axe|shiv|spear)\b/i.test(name) ? 'blade' : 'throw';
-  if (weapon.category === 'meleeWeapons' || weapon.category === 'unarmed' || weapon.category === 'natural') {
+  if (weapon.category === 'unarmed') return 'unarmed';
+  if (weapon.category === 'natural') return 'natural';
+  if (weapon.category === 'meleeWeapons') {
     return /\b(?:blade|knife|sword|shiv|machete|cleaver|axe|spear|scalpel|ripper|chainsaw|shredder|lacerator|claw|mandible|thorn)\b/i.test(name)
       ? 'blade' : 'blunt';
   }

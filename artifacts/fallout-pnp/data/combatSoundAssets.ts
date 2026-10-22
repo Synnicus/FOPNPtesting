@@ -63,18 +63,20 @@ export const COMBAT_WEAPON_SOUND_ASSETS: Record<CombatWeaponSoundProfileId, numb
   primitiveProjectile: require('../assets/combat-generated/weapon-primitive-projectile.mp3'),
   airGun: require('../assets/combat-generated/weapon-air-gun.mp3'),
   waterJet: require('../assets/combat-generated/weapon-water-jet.mp3'),
-  blade: require('../assets/combat-blade-slice.wav'),
-  blunt: require('../assets/combat-blunt-hit.wav'),
-  laser: require('../assets/combat-energy-laser.wav'),
+  blade: require('../assets/combat-generated/weapon-blade.mp3'),
+  blunt: require('../assets/combat-generated/weapon-blunt.mp3'),
+  unarmed: require('../assets/combat-generated/weapon-unarmed.mp3'),
+  natural: require('../assets/combat-generated/weapon-natural.mp3'),
+  laser: require('../assets/combat-generated/weapon-laser.mp3'),
   blast: require('../assets/combat-blast.wav'),
   throw: require('../assets/combat-throw.wav'),
 };
 
 export const COMBAT_LEGACY_ATTACK_SOUND_ASSETS: Record<CombatAttackSoundFamily, number> = {
   firearm: require('../assets/combat-firearm-shot.wav'),
-  blade: require('../assets/combat-blade-slice.wav'),
-  blunt: require('../assets/combat-blunt-hit.wav'),
-  laser: require('../assets/combat-energy-laser.wav'),
+  blade: require('../assets/combat-generated/weapon-blade.mp3'),
+  blunt: require('../assets/combat-generated/weapon-unarmed.mp3'),
+  laser: require('../assets/combat-generated/weapon-laser.mp3'),
   blast: require('../assets/combat-blast.wav'),
   throw: require('../assets/combat-throw.wav'),
 };

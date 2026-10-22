@@ -16,7 +16,9 @@ import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
 import { localTextureUri } from './modelAssetPicker';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
-import { clampCameraPhi, fitCameraDistance, pinchCameraDistance } from './cameraMath';
+import {
+  clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, pinchCameraDistance, RESET_CAMERA_PHI,
+} from './cameraMath';
 
 const CELL = 1;
 const DEFAULT_TERRAIN = require('../../assets/images/combat-desert.jpg');
@@ -353,6 +355,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   floorMaterial.map?.dispose(); floorMaterial.map = null;
   const backgroundUri = board.backgroundDataUri ?? DEFAULT_TERRAIN;
   addTexture(runtime, backgroundUri, generation, texture => {
+    // Uploaded maps land exactly like they do on the 2D board. Default terrain
+    // repeats at a world scale with a fractional offset, not cell-by-cell.
+    const layout = floorTextureLayout(floorWidth, floorHeight, board.backgroundScale, !!board.backgroundDataUri);
+    texture.wrapS = layout.repeats ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.wrapT = layout.repeats ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.repeat.set(layout.repeatX, layout.repeatY);
+    texture.offset.set(layout.offsetX, layout.offsetY);
+    texture.needsUpdate = true;
     if (runtime.floor.material instanceof THREE.MeshStandardMaterial) {
       runtime.floor.material.map?.dispose();
       runtime.floor.material.map = texture;
@@ -555,19 +565,59 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
 
   const focusBoard = (fullBoard: boolean) => {
     const { board } = propsRef.current;
-    const focus = fullBoard
-      ? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 }
-      : board.tokens[0] ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
-    const point = cellPoint(focus, board.grid, CELL);
     const pose = poseRef.current;
-    pose.x = point.x; pose.z = point.y;
     if (fullBoard) {
+      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+      const halfCellX = 0.5;
+      const halfCellZ = board.grid === 'hex' ? 1 / Math.sqrt(3) : 0.5;
+      const includeBounds = (x: number, z: number, halfX: number, halfZ: number) => {
+        minX = Math.min(minX, x - halfX);
+        maxX = Math.max(maxX, x + halfX);
+        minZ = Math.min(minZ, z - halfZ);
+        maxZ = Math.max(maxZ, z + halfZ);
+      };
+      const visibleCharacterIds = new Set(propsRef.current.characters
+        .filter(character => !character.inStorage)
+        .map(character => character.id));
+      for (const token of board.tokens) {
+        if (!visibleCharacterIds.has(token.characterId)) continue;
+        for (const cell of footprint(token, board.grid)) {
+          const point = cellPoint(cell, board.grid, CELL);
+          includeBounds(point.x, point.y, halfCellX, halfCellZ);
+        }
+      }
+      for (const obstacle of board.obstacles) {
+        const point = cellPoint(obstacle, board.grid, CELL);
+        const angle = obstacle.facing * Math.PI / 180;
+        const halfWidth = obstacle.width / 2, halfLength = obstacle.length / 2;
+        includeBounds(
+          point.x, point.y,
+          Math.abs(Math.cos(angle)) * halfWidth + Math.abs(Math.sin(angle)) * halfLength,
+          Math.abs(Math.sin(angle)) * halfWidth + Math.abs(Math.cos(angle)) * halfLength,
+        );
+      }
+      const mapCenter = cellPoint(
+        { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 },
+        board.grid,
+        CELL,
+      );
+      const hasBattlefield = Number.isFinite(minX);
+      const centerX = hasBattlefield ? (minX + maxX) / 2 : mapCenter.x;
+      const centerZ = hasBattlefield ? (minZ + maxZ) / 2 : mapCenter.y;
+      const padding = hasBattlefield ? 3.5 : 0;
+      const areaWidth = hasBattlefield ? Math.max(8, maxX - minX + padding * 2) : 12;
+      const areaHeight = hasBattlefield ? Math.max(8, maxZ - minZ + padding * 2) : 12;
+      pose.x = centerX;
+      pose.z = centerZ;
       pose.theta = 0;
-      pose.phi = Math.PI / 2;
-      pose.distance = fitCameraDistance(
-        layoutRef.current.width, layoutRef.current.height, board.columns, board.rows, board.grid,
+      pose.phi = RESET_CAMERA_PHI;
+      pose.distance = fitCameraDistanceForArea(
+        layoutRef.current.width, layoutRef.current.height, areaWidth, areaHeight,
       );
     } else {
+      const focus = board.tokens[0] ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
+      const point = cellPoint(focus, board.grid, CELL);
+      pose.x = point.x; pose.z = point.y;
       pose.distance = board.tokens.length ? 18 : Math.max(board.columns, board.rows) * 0.62;
     }
   };
@@ -609,6 +659,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         lastFrame = time;
         const pose = poseRef.current;
         propsRef.current.centerRef.current = pointCell(pose.x, pose.z, propsRef.current.board.grid, CELL);
+        if (Math.abs(pose.phi - RESET_CAMERA_PHI) < 1e-6) camera.up.set(0, 0, -1);
+        else camera.up.set(0, 1, 0);
         const horizontal = pose.distance * Math.cos(pose.phi);
         camera.position.set(
           pose.x + horizontal * Math.sin(pose.theta),

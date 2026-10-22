@@ -582,7 +582,7 @@ const VALID_COMBAT_WEAPON_SOUND_PROFILE_IDS = new Set([
   'heavyMachineGun', 'minigun', 'grenadeLauncher', 'mortar', 'rocketLauncher',
   'flamethrower', 'laserPistol', 'laserRifle', 'plasmaPistol', 'plasmaRifle',
   'pulseEnergy', 'gaussEnergy', 'specialEnergy', 'heavyEnergy', 'primitiveProjectile',
-  'airGun', 'waterJet', 'blade', 'blunt', 'laser', 'blast', 'throw',
+  'airGun', 'waterJet', 'blade', 'blunt', 'unarmed', 'natural', 'laser', 'blast', 'throw',
 ]);
 
 function isCharacterRecord(value: unknown): value is Character {

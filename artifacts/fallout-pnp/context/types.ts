@@ -51,7 +51,7 @@ export type CombatWeaponSoundProfileId =
   | 'laserPistol' | 'laserRifle' | 'plasmaPistol' | 'plasmaRifle'
   | 'pulseEnergy' | 'gaussEnergy' | 'specialEnergy' | 'heavyEnergy'
   | 'primitiveProjectile' | 'airGun' | 'waterJet'
-  | 'blade' | 'blunt' | 'laser' | 'blast' | 'throw';
+  | 'blade' | 'blunt' | 'unarmed' | 'natural' | 'laser' | 'blast' | 'throw';
 export interface WeaponAttackModes {
   single: boolean;
   targeted: boolean;
