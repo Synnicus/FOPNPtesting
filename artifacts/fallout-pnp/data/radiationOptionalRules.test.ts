@@ -131,6 +131,59 @@ test('ghoul healing uses only newly accumulated radiation, carries remainders, a
   assert.equal(applyRadiationGain({ accumulatedRadiation: 0, currentHp: 4 }, 20, 10, null).currentHp, 4);
 });
 
+test('Ghoul healing options 2–4 keep HP capped while radiation and healing progress continue', () => {
+  const cases = [
+    {
+      option: 2 as const,
+      startHp: 9,
+      gains: [5, 15, 7],
+      expected: [
+        { accumulatedRadiation: 5, currentHp: 9, ghoulRadiationHealingRemainder: 5 },
+        { accumulatedRadiation: 20, currentHp: 10, ghoulRadiationHealingRemainder: 0 },
+        { accumulatedRadiation: 27, currentHp: 10, ghoulRadiationHealingRemainder: 7 },
+      ],
+    },
+    {
+      option: 3 as const,
+      startHp: 9,
+      gains: [2, 4, 2],
+      expected: [
+        { accumulatedRadiation: 2, currentHp: 9, ghoulRadiationHealingRemainder: 2 },
+        { accumulatedRadiation: 6, currentHp: 10, ghoulRadiationHealingRemainder: 0 },
+        { accumulatedRadiation: 8, currentHp: 10, ghoulRadiationHealingRemainder: 2 },
+      ],
+    },
+    {
+      option: 4 as const,
+      startHp: 8,
+      gains: [1, 2, 1],
+      expected: [
+        { accumulatedRadiation: 1, currentHp: 9, ghoulRadiationHealingRemainder: 0 },
+        { accumulatedRadiation: 3, currentHp: 10, ghoulRadiationHealingRemainder: 0 },
+        { accumulatedRadiation: 4, currentHp: 10, ghoulRadiationHealingRemainder: 0 },
+      ],
+    },
+  ] as const;
+
+  for (const { option, startHp, gains, expected } of cases) {
+    let state: Parameters<typeof applyRadiationGain>[0] = {
+      accumulatedRadiation: 0,
+      currentHp: startHp,
+      ghoulRadiationHealingRemainder: 0,
+    };
+    const divisor = ghoulRadiationHealingDivisor('ghoul', {
+      mutantGhoulRadiationRules: true,
+      ghoulRadiationHealingOption: option,
+    });
+    assert.ok(divisor);
+
+    for (let index = 0; index < gains.length; index += 1) {
+      state = applyRadiationGain(state, gains[index], 10, divisor);
+      assert.deepEqual(state, expected[index], `option ${option}, separate gain ${index + 1}`);
+    }
+  }
+});
+
 test('body armor and a compatible helmet reduce Ghoul radiation before healing options 2–4', () => {
   const body = {
     ...BUILT_IN_ARMOR.find(item => item.id === 'clothing')!,
