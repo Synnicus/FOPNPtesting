@@ -78,6 +78,7 @@ import {
   getCombatAttackSoundFamily,
   getCombatAttackSoundIntervalMs,
   getCombatAttackSoundShotCount,
+  getCombatWeaponSoundTail,
   type CombatAttackSoundFamily,
 } from '@/data/combatAttackSounds';
 import {
@@ -958,6 +959,14 @@ export default function CombatScreen() {
       playCombatSfx(source);
       if (shotIndex + 1 < safeShotCount) {
         attackSoundTimersRef.current.push(setTimeout(() => playShot(shotIndex + 1), intervalMs));
+      } else {
+        const tail = getCombatWeaponSoundTail(profile?.id);
+        if (tail) {
+          attackSoundTimersRef.current.push(setTimeout(() => {
+            if (sequenceId !== attackSoundSequenceIdRef.current || !combatSoundsEnabledRef.current) return;
+            playCombatSfx(COMBAT_WEAPON_SOUND_ASSETS[tail.profileId]);
+          }, tail.primaryClipDurationMs + tail.delayAfterPrimaryMs));
+        }
       }
     };
     playShot(0);

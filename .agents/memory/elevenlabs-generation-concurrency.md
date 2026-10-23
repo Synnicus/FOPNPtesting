@@ -1,10 +1,10 @@
 ---
-name: ElevenLabs generation concurrency
-description: Rate-limit guidance for generating combat sound effects through the connected ElevenLabs integration.
+name: ElevenLabs sound generation
+description: Use the connected ElevenLabs API for effects and keep generation concurrency within provider limits.
 ---
 
-Keep no more than four sound-generation requests in flight at once. Larger concurrent batches can receive HTTP 429 responses.
+Use the connected ElevenLabs API integration for sound effects instead of the generic media-generation callback, which may require a paid generation mode even when the user’s ElevenLabs connection is ready. Keep no more than four sound-generation requests in flight at once.
 
-**Why:** A six-request generation batch exceeded the integration's accepted concurrency; retrying only the failed clip succeeded.
+**Why:** The connected API successfully generated audio, while the generic generation callback required a paid mode; a six-request batch also exceeded the connection’s accepted concurrency and returned HTTP 429.
 
-**How to apply:** Batch large sound-generation jobs in groups of up to four concurrent requests, and retry only failed items with backoff.
+**How to apply:** For user-requested sound effects, call the ready ElevenLabs connector through its proxy; batch no more than four requests at a time and retry only failed items with backoff.

@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import {
   getCombatAttackSoundFamily,
   getCombatAttackSoundIntervalMs,
   getCombatAttackSoundShotCount,
+  getCombatWeaponSoundTail,
 } from './combatAttackSounds.ts';
 
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+const combatSoundAssets = readFileSync(new URL('./combatSoundAssets.ts', import.meta.url), 'utf8');
 
 test('attack sounds map explosive attacks, thrown items, and existing weapon families', () => {
   assert.equal(getCombatAttackSoundFamily({
@@ -72,6 +74,33 @@ test('sound spacing exceeds each short effect duration for clear sequential play
   assert.ok(getCombatAttackSoundIntervalMs('laser') > 290);
   assert.ok(getCombatAttackSoundIntervalMs('blast') > 640);
   assert.ok(getCombatAttackSoundIntervalMs('throw') > 420);
+});
+
+test('launcher and minigun profiles append one existing blast after the last clip and a 1.5s pause', () => {
+  assert.deepEqual(getCombatWeaponSoundTail('grenadeLauncher'), {
+    profileId: 'blast', primaryClipDurationMs: 1045, delayAfterPrimaryMs: 1500,
+  });
+  assert.deepEqual(getCombatWeaponSoundTail('mortar'), {
+    profileId: 'blast', primaryClipDurationMs: 1228, delayAfterPrimaryMs: 1500,
+  });
+  assert.deepEqual(getCombatWeaponSoundTail('minigun'), {
+    profileId: 'blast', primaryClipDurationMs: 836, delayAfterPrimaryMs: 1500,
+  });
+  assert.equal(getCombatWeaponSoundTail('assaultRifle'), undefined);
+  assert.match(combatScreen, /getCombatWeaponSoundTail\(profile\?\.id\)/);
+  assert.match(combatScreen, /tail\.primaryClipDurationMs \+ tail\.delayAfterPrimaryMs/);
+});
+
+test('new generated weapon clips are present and assigned to their profiles', () => {
+  const clips = [
+    ['weapon-blunt-v2.mp3', 'blunt'],
+    ['weapon-air-gun-v2.mp3', 'airGun'],
+    ['weapon-water-jet-v2-balanced.mp3', 'waterJet'],
+  ] as const;
+  for (const [filename, profileId] of clips) {
+    assert.ok(existsSync(new URL(`../assets/combat-generated/${filename}`, import.meta.url)), `${filename} exists`);
+    assert.match(combatSoundAssets, new RegExp(`${profileId}: require\\('../assets/combat-generated/${filename.replaceAll('.', '\\.')}'\\)`));
+  }
 });
 
 test('new attack cues are connected to audio players and still follow Combat Sounds', () => {
