@@ -159,6 +159,7 @@ export interface PortableVehicleBundle {
   version: typeof PORTABLE_EXPORT_VERSION;
   kind: 'vehicle';
   vehicle: VehicleProfile;
+  customWeapons: Weapon[];
   assets: VehiclePortraitAsset[];
 }
 
@@ -425,6 +426,7 @@ export function createEquipmentBundle(
 
 export function createVehicleBundle(
   vehicle: VehicleProfile,
+  customWeapons: readonly Weapon[] = [],
   asset?: VehiclePortraitAsset | null,
 ): PortableVehicleBundle {
   const validAsset = asset?.kind === 'vehicle-portrait'
@@ -433,11 +435,15 @@ export function createVehicleBundle(
     && decodedBase64Bytes(asset.base64) !== null
     ? asset
     : null;
+  const weaponIds = new Set((vehicle.weaponSlots ?? [])
+    .map(slot => slot.weaponId)
+    .filter((weaponId): weaponId is string => !!weaponId));
   return {
     format: PORTABLE_EXPORT_FORMAT,
     version: PORTABLE_EXPORT_VERSION,
     kind: 'vehicle',
     vehicle: vehicleForBundle(vehicle),
+    customWeapons: customWeapons.filter(weapon => weapon.isCustom && weaponIds.has(weapon.id)),
     assets: validAsset ? [validAsset] : [],
   };
 }
@@ -951,11 +957,16 @@ function isCompletePortableEquipmentBundle(value: unknown): value is PortableEqu
 }
 
 function isCompletePortableVehicleBundle(value: unknown): value is PortableVehicleBundle {
-  return isRecord(value)
-    && value.kind === 'vehicle'
-    && isVehicleProfileRecord(value.vehicle)
-    && value.vehicle.isCustom === true
-    && Array.isArray(value.assets);
+  if (!isRecord(value)
+    || value.kind !== 'vehicle'
+    || !isVehicleProfileRecord(value.vehicle)
+    || value.vehicle.isCustom !== true
+    || !Array.isArray(value.assets)) return false;
+  const customWeapons = value.customWeapons;
+  return (customWeapons === undefined
+      || Array.isArray(customWeapons)
+        && customWeapons.every(item => isWeaponRecord(item) && item.isCustom)
+        && hasUniqueIds(customWeapons));
 }
 
 function isPortablePortraitAsset(value: unknown): value is PortablePortraitAsset {
@@ -1057,16 +1068,22 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
   }
 
   if (parsed.kind === 'vehicle') {
-    if (!isCompletePortableVehicleBundle(parsed)) {
+    const sanitized = {
+      ...parsed,
+      customWeapons: Array.isArray(parsed.customWeapons)
+        ? parsed.customWeapons.map(sanitizeEquipmentTags)
+        : parsed.customWeapons,
+    };
+    if (!isCompletePortableVehicleBundle(sanitized)) {
       return { ok: false, error: 'The vehicle export is incomplete, damaged, or not a custom vehicle.' };
     }
     const validAssets: VehiclePortraitAsset[] = [];
     let ignoredAssets = 0;
-    for (const candidate of parsed.assets) {
+    for (const candidate of sanitized.assets) {
       if (
         !isPortablePortraitAsset(candidate)
         || candidate.kind !== 'vehicle-portrait'
-        || candidate.vehicleId !== parsed.vehicle.id
+        || candidate.vehicleId !== sanitized.vehicle.id
         || validAssets.length > 0
       ) {
         ignoredAssets += 1;
@@ -1082,7 +1099,8 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
         format: PORTABLE_EXPORT_FORMAT,
         version: PORTABLE_EXPORT_VERSION,
         kind: 'vehicle',
-        vehicle: vehicleForBundle(parsed.vehicle),
+        vehicle: vehicleForBundle(sanitized.vehicle),
+        customWeapons: sanitized.customWeapons ?? [],
         assets: validAssets,
       },
     };

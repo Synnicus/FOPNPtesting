@@ -1707,20 +1707,27 @@ test('custom vehicle profiles export as importable individual files with portrai
     portrait: 'file:///old-device/custom-vehicle.png',
     systems: BUILT_IN_VEHICLES[0].systems.map(system => ({ ...system })),
     weaponSlots: [
-      { id: 'front-cannon', name: 'Front Cannon', weaponId: 'custom-cannon', quantity: 1 },
+      { id: 'front-cannon', name: 'Front Cannon', weaponId: 'custom-rifle', quantity: 1 },
       { id: 'left-turret', name: 'Left Turret', weaponId: 'custom-turret', quantity: 2 },
       { id: 'right-turret', name: 'Right Turret', weaponId: 'custom-turret', quantity: 1 },
+      { id: 'built-in-mount', name: 'Built-in Mount', weaponId: 'built-in-mounted', quantity: 1 },
     ],
   };
-  const bundle = createVehicleBundle(
-    source,
-    vehiclePortraitAsset(source.id, 'image/png', 'AQID'),
-  );
+  const customTurret = { ...customWeapon, id: 'custom-turret', name: 'Custom Turret' };
+  const builtInMountedWeapon = { ...customWeapon, id: 'built-in-mounted', isCustom: false };
+  const bundle = createVehicleBundle(source, [
+    customWeapon,
+    customTurret,
+    unrelatedWeapon,
+    builtInMountedWeapon,
+  ], vehiclePortraitAsset(source.id, 'image/png', 'AQID'));
   assert.equal(bundle.vehicle.portrait, undefined);
+  assert.deepEqual(bundle.customWeapons.map(weapon => weapon.id), ['custom-rifle', 'custom-turret']);
 
   const parsed = parseIndividualFile(JSON.stringify(bundle));
   assert.equal(parsed.ok, true);
   if (!parsed.ok || parsed.kind !== 'vehicle') return;
+  assert.deepEqual(parsed.bundle.customWeapons.map(weapon => weapon.id), ['custom-rifle', 'custom-turret']);
   const restored = await restoreVehiclePortrait(
     parsed.bundle,
     async asset => `restored://${portraitOwnerId(asset)}`,
@@ -1759,13 +1766,51 @@ test('custom vehicle profiles export as importable individual files with portrai
   }
 
   const { weaponSlots: _weaponSlots, ...olderVehicle } = bundle.vehicle;
+  const { customWeapons: _customWeapons, ...olderBundle } = bundle;
   const olderFile = parseIndividualFile(JSON.stringify({
-    ...bundle,
+    ...olderBundle,
     vehicle: olderVehicle,
   }));
   assert.equal(olderFile.ok, true);
   if (olderFile.ok && olderFile.kind === 'vehicle') {
     assert.equal(olderFile.bundle.vehicle.weaponSlots, undefined);
+    assert.deepEqual(olderFile.bundle.customWeapons, []);
+  }
+});
+
+test('vehicle bundles omit unresolved and built-in-only mounted weapon references', () => {
+  const source: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'custom-vehicle-unresolved-mounts',
+    name: 'Custom Vehicle With Unresolved Mounts',
+    isCustom: true,
+    weaponSlots: [
+      { id: 'built-in-slot', name: 'Built-in', weaponId: 'built-in-mounted', quantity: 1 },
+      { id: 'unresolved-slot', name: 'Unresolved', weaponId: 'missing-custom-weapon', quantity: 2 },
+    ],
+  };
+  const builtInMountedWeapon = { ...customWeapon, id: 'built-in-mounted', isCustom: false };
+  const bundle = createVehicleBundle(source, [builtInMountedWeapon, unrelatedWeapon]);
+
+  assert.deepEqual(bundle.customWeapons, []);
+  const parsed = parseIndividualFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.kind === 'vehicle') assert.deepEqual(parsed.bundle.customWeapons, []);
+});
+
+test('legacy vehicle files without custom weapon definitions remain importable', () => {
+  const source: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'legacy-custom-vehicle-file',
+    name: 'Legacy Custom Vehicle',
+    isCustom: true,
+  };
+  const { customWeapons: _customWeapons, ...legacyBundle } = createVehicleBundle(source);
+
+  const parsed = parseIndividualFile(JSON.stringify(legacyBundle));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.kind === 'vehicle') {
+    assert.deepEqual(parsed.bundle.customWeapons, []);
   }
 });
 

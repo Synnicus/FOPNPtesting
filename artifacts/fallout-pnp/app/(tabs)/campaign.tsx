@@ -436,8 +436,16 @@ export default function CampaignScreen() {
         showStatus('error', `${vehicle.name} uses an ID reserved by a built-in vehicle and cannot be imported.`);
         return;
       }
+      const builtInWeaponConflicts = parsed.bundle.customWeapons.filter(item =>
+        allWeapons.some(existing => existing.id === item.id && !existing.isCustom));
+      if (builtInWeaponConflicts.length > 0) {
+        showStatus('error', `Cannot import because linked weapons use built-in IDs: ${builtInWeaponConflicts.map(item => item.name).join(', ')}.`);
+        return;
+      }
 
       const existing = customVehicles.find(candidate => candidate.id === vehicle.id);
+      const weaponConflicts = parsed.bundle.customWeapons.filter(item =>
+        customWeapons.some(current => current.id === item.id));
       let choice: 'replace' | 'keep' | 'cancel' = 'replace';
       if (existing) {
         choice = await requestConflictChoice(
@@ -446,10 +454,18 @@ export default function CampaignScreen() {
         );
       }
       if (choice === 'cancel') return;
-      if (choice === 'keep') {
+      if (existing && choice === 'keep') {
         showStatus('success', `Kept the existing vehicle. No changes were made.`);
         return;
       }
+      let weaponChoice: 'replace' | 'keep' | 'cancel' = 'replace';
+      if (weaponConflicts.length > 0) {
+        weaponChoice = await requestConflictChoice(
+          'Weapon IDs already exist',
+          `${weaponConflicts.map(item => `"${item.name}"`).join(', ')} ${weaponConflicts.length === 1 ? 'has' : 'have'} matching IDs. Replace matching weapons or keep the current versions?`,
+        );
+      }
+      if (weaponChoice === 'cancel') return;
 
       setBusyAction('import');
       let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
@@ -468,6 +484,11 @@ export default function CampaignScreen() {
 
         if (existing) updateCustomVehicle(importedVehicle);
         else addCustomVehicle(importedVehicle);
+        for (const weapon of parsed.bundle.customWeapons) {
+          const weaponExists = customWeapons.some(current => current.id === weapon.id);
+          if (weaponExists && weaponChoice === 'replace') updateCustomWeapon(weapon);
+          else if (!weaponExists) addCustomWeapon(weapon);
+        }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         const pictureNote = restored > 0
           ? ' Picture restored.'
@@ -477,7 +498,10 @@ export default function CampaignScreen() {
         const ignoredNote = parsed.ignoredAssets > 0
           ? ` Ignored ${parsed.ignoredAssets} invalid picture asset${parsed.ignoredAssets === 1 ? '' : 's'}.`
           : '';
-        showStatus('success', `${vehicle.name} was imported as a custom vehicle.${pictureNote}${ignoredNote}`);
+        const weaponNote = parsed.bundle.customWeapons.length > 0
+          ? ` Processed ${parsed.bundle.customWeapons.length} linked custom weapon${parsed.bundle.customWeapons.length === 1 ? '' : 's'}.`
+          : '';
+        showStatus('success', `${vehicle.name} was imported as a custom vehicle.${weaponNote}${pictureNote}${ignoredNote}`);
         setShowImportModal(false);
         setImportJson('');
       } catch {
@@ -720,7 +744,7 @@ export default function CampaignScreen() {
     try {
       const portrait = await readVehiclePortrait(vehicle);
       const asset = portrait?.kind === 'vehicle-portrait' ? portrait : null;
-      const bundle = createVehicleBundle(vehicle, asset);
+      const bundle = createVehicleBundle(vehicle, customWeapons, asset);
       const filename = sanitizeFilename(`fallout-vehicle-${vehicle.name}`);
       const saved = await saveJsonFile(JSON.stringify(bundle, null, 2), filename);
       const portraitNote = asset ? ' Picture included.' : vehicle.portrait ? ' Picture could not be read and was omitted.' : '';
