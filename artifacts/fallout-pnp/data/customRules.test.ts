@@ -528,6 +528,99 @@ test('race and trait requirements use the same evaluator for sheet and combat cu
   assert.equal(computeCustomPerkEffects({ ...halfMutant, traits: [] }, [perk], { weapon, armor: [armor], mode: 'single' }).toHit, 0);
 });
 
+test('combat perk race and trait requirements follow their owner, while defender race requirements follow the target', () => {
+  const attackerPerk: CustomPerkDefinition = {
+    id: 'combat-attacker-race-trait',
+    name: 'Mutant Night Hunter',
+    description: 'Requires the attacker’s own race and selected trait.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { attackerRaces: ['halfMutant'], attackerTraits: ['night_person'] },
+    effects: [{ id: 'attacker-bonus', kind: 'toHit', value: 2 }],
+  };
+  const defenderRacePerk: CustomPerkDefinition = {
+    id: 'combat-defender-race',
+    name: 'Human Target Specialist',
+    description: 'Only applies against a human defender.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: {
+      attackerRaces: ['halfMutant'],
+      attackerTraits: ['night_person'],
+      defenderRaces: ['human'],
+    },
+    effects: [{ id: 'defender-race-bonus', kind: 'toHit', value: 5 }],
+  };
+  const defenderPerk: CustomPerkDefinition = {
+    id: 'combat-defender-owner-race-trait',
+    name: 'Human Quick Shot',
+    description: 'Requires the defender’s own race and selected trait.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { attackerRaces: ['human'], attackerTraits: ['fast_shot'] },
+    effects: [{ id: 'defender-owner-bonus', kind: 'toHit', value: 3 }],
+  };
+  const definitions = [attackerPerk, defenderRacePerk, defenderPerk];
+  const attacker = {
+    ...character,
+    race: 'halfMutant',
+    traits: ['night_person'],
+    perks: [
+      { perkId: attackerPerk.id, rank: 1 },
+      { perkId: defenderRacePerk.id, rank: 1 },
+    ],
+  } as unknown as Character;
+  const defender = {
+    ...character,
+    id: 'defender',
+    race: 'human',
+    traits: ['fast_shot'],
+    perks: [{ perkId: defenderPerk.id, rank: 1 }],
+  } as unknown as Character;
+
+  const attackerEffects = (target: Character) => computeCustomPerkEffects(attacker, definitions, {
+    weapon,
+    armor: [armor],
+    mode: 'single',
+    defender: target,
+  }).toHit;
+  assert.equal(attackerEffects(defender), 7);
+
+  // The attacker's own race/trait perk remains active as the opposing character changes.
+  const otherRaceAndTraits: Character = { ...defender, race: 'superMutant', traits: ['fast_shot'] };
+  assert.equal(attackerEffects(otherRaceAndTraits), 2);
+  assert.equal(attackerEffects({ ...defender, traits: [] }), 7);
+  // Explicit defender-race conditions still use the actual target and reject a mismatch.
+  assert.equal(attackerEffects({ ...defender, race: 'superMutant' }), 2);
+
+  const defenderEffects = (opponent: Character) => computeCustomPerkEffects(defender, definitions, {
+    weapon,
+    armor: [armor],
+    mode: 'single',
+    defender: opponent,
+  }).toHit;
+  assert.equal(defenderEffects(attacker), 3);
+  assert.equal(defenderEffects({ ...attacker, race: 'superMutant', traits: [] }), 3);
+  assert.equal(computeCustomPerkEffects({ ...defender, race: 'ghoul' }, definitions, {
+    weapon,
+    armor: [armor],
+    mode: 'single',
+    defender,
+  }).toHit, 0);
+  assert.equal(computeCustomPerkEffects({ ...defender, traits: [] }, definitions, {
+    weapon,
+    armor: [armor],
+    mode: 'single',
+    defender,
+  }).toHit, 0);
+});
+
 test('custom perk effects honor conditions and ranks, with typed damage kept separate from radiation exposure', () => {
   const perk: CustomPerkDefinition = {
     id: 'custom-perk',
