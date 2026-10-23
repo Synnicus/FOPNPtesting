@@ -30,11 +30,12 @@ import {
   getSelectableChemTags,
   getSelectablePerkStatuses,
   getSelectableWeaponTags,
+  getCampaignRuleTagDisplayLabel,
   normalizeRuleTag,
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 
-type Section = 'mods' | 'perks' | 'statuses';
+type Section = 'mods' | 'perks' | 'statuses' | 'tags';
 
 const MOD_EFFECTS: { kind: CustomRuleEffectKind; label: string }[] = [
   { kind: 'toHit', label: 'To-hit' },
@@ -460,6 +461,9 @@ export default function CustomRulesPanel({
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [statusName, setStatusName] = useState('');
   const [statusDescription, setStatusDescription] = useState('');
+  const [editingRuleTagId, setEditingRuleTagId] = useState<string | null>(null);
+  const [ruleTagLabel, setRuleTagLabel] = useState('');
+  const [ruleTagError, setRuleTagError] = useState('');
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const changeRules = (changes: Partial<{
     customWeaponMods: CustomWeaponMod[];
@@ -483,6 +487,7 @@ export default function CustomRulesPanel({
     customRaces, campaignRaceTags, characters,
     [...perkRaceTags, ...perkRequiredRaceTags, ...perkExcludedRaceTags],
   ).map(tag => ({ ...tag, appliesTo: 'both' as const }));
+  const displayRuleTag = (tagId: string) => getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags);
 
   const toggleModWeaponTag = (tagId: string) => {
     setModAppliesToTags(current => current.includes(tagId)
@@ -506,16 +511,20 @@ export default function CustomRulesPanel({
       return;
     }
 
-    const existing = campaignRuleTags.find(tag => tag.id === tagId);
+    const existing = campaignRuleTags.find(tag =>
+      tag.id === tagId || normalizeRuleTag(tag.label) === tagId);
     const nextTags = existing
-      ? campaignRuleTags.map(tag => tag.id === tagId && tag.appliesTo === 'armor'
-        ? { ...tag, appliesTo: appliesTo === 'weapon' ? 'both' as const : appliesTo }
-        : tag.id === tagId && tag.appliesTo === 'weapon' && appliesTo === 'armor'
-          ? { ...tag, appliesTo: 'both' as const }
-        : tag)
+      ? campaignRuleTags.map(tag => tag.id !== existing.id ? tag : ({
+        ...tag,
+        retired: false,
+        appliesTo: tag.appliesTo === appliesTo || tag.appliesTo === 'both'
+          ? tag.appliesTo
+          : 'both',
+      }))
       : [...campaignRuleTags, { id: tagId, label, appliesTo }];
     changeRules({ campaignRuleTags: nextTags });
-    setSelected(current => current.includes(tagId) ? current : [...current, tagId]);
+    const selectedId = existing?.id ?? tagId;
+    setSelected(current => current.includes(selectedId) ? current : [...current, selectedId]);
   };
 
   const addCustomModWeaponTag = (label: string) => registerCampaignTag(label, 'weapon', setModAppliesToTags);
@@ -716,6 +725,34 @@ export default function CustomRulesPanel({
       : [...campaignStatuses, status]);
     resetStatus();
   };
+  const saveRuleTagLabel = () => {
+    if (!editingRuleTagId) return;
+    const label = ruleTagLabel.trim().slice(0, 80);
+    if (!label) {
+      setRuleTagError('Enter a tag label.');
+      return;
+    }
+    const labelId = normalizeRuleTag(label);
+    if (!labelId) {
+      setRuleTagError('Use at least one letter or number.');
+      return;
+    }
+    const duplicate = [
+      ...BUILT_IN_RULE_TAGS,
+      ...campaignRuleTags.filter(tag => tag.id !== editingRuleTagId),
+    ].some(tag => normalizeRuleTag(tag.label) === labelId);
+    if (duplicate) {
+      setRuleTagError('That label is already in use.');
+      return;
+    }
+    changeRules({
+      campaignRuleTags: campaignRuleTags.map(tag =>
+        tag.id === editingRuleTagId ? { ...tag, label } : tag),
+    });
+    setEditingRuleTagId(null);
+    setRuleTagLabel('');
+    setRuleTagError('');
+  };
 
   const sectionStyle = {
     backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1,
@@ -726,14 +763,16 @@ export default function CustomRulesPanel({
   const panel = (
     <View style={sectionStyle}>
       <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 2, marginBottom: 4 }}>
-        {section === 'mods' ? 'CUSTOM WEAPON MODS' : section === 'perks' ? 'CUSTOM PERKS' : 'CAMPAIGN STATUSES'}
+        {section === 'mods' ? 'CUSTOM WEAPON MODS' : section === 'perks' ? 'CUSTOM PERKS' : section === 'statuses' ? 'CAMPAIGN STATUSES' : 'CAMPAIGN EQUIPMENT TAGS'}
       </Text>
       <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 12 }}>
         {section === 'mods'
           ? 'Create direct weapon adjustments or description-only modifications.'
           : section === 'perks'
             ? 'Create perks with automatic effects or roleplay-only descriptions. Conditions are checked when the perk applies.'
-            : 'Define named campaign statuses for characters and custom perk conditions. Status definitions do not add automatic effects.'}
+          : section === 'statuses'
+            ? 'Define named campaign statuses for characters and custom perk conditions. Status definitions do not add automatic effects.'
+            : 'Review weapon and armor tag definitions. Renaming keeps existing references intact; retiring hides a tag from new selections but keeps current selections editable.'}
       </Text>
       {tab === 'mods' && (
         <ScrollView nestedScrollEnabled style={{ maxHeight: 620 }} keyboardShouldPersistTaps="handled">
@@ -765,7 +804,7 @@ export default function CustomRulesPanel({
               {!!mod.description && <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>{mod.description}</Text>}
               <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
                 {mod.programmatic && mod.effects.length ? 'AUTOMATIC EFFECTS' : 'Contextual description only'}
-                {(mod.appliesToTags?.length ?? 0) ? ` · Fits: ${mod.appliesToTags?.join(', ')}` : ' · Compatible with any weapon'}
+                {(mod.appliesToTags?.length ?? 0) ? ` · Fits: ${mod.appliesToTags?.map(displayRuleTag).join(', ')}` : ' · Compatible with any weapon'}
               </Text>
             </View>
           ))}
@@ -960,8 +999,8 @@ export default function CustomRulesPanel({
                 Level {perk.minLevel} · {perk.maxRanks} rank(s) · {perk.programmatic ? `${perk.effects.length} effect(s)` : 'roleplay only'}
                 {perk.requiresRaceTags?.length ? ` · for ${perk.requiresRaceTags.join('/')}` : ''}
                 {perk.excludedRaceTags?.length ? ` · excludes ${perk.excludedRaceTags.join('/')}` : ''}
-                {perk.conditions?.weaponTags?.length ? ` · wield ${perk.conditions.weaponTags.join('/')}` : ''}
-                {perk.conditions?.armorTags?.length ? ` · wear ${perk.conditions.armorTags.join('/')}` : ''}
+                {perk.conditions?.weaponTags?.length ? ` · wield ${perk.conditions.weaponTags.map(displayRuleTag).join('/')}` : ''}
+                {perk.conditions?.armorTags?.length ? ` · wear ${perk.conditions.armorTags.map(displayRuleTag).join('/')}` : ''}
                 {perk.conditions?.attackerRaceTags?.length ? ` · race ${perk.conditions.attackerRaceTags.join('/')}` : ''}
                 {perk.conditions?.attackerTraits?.length ? ` · trait ${perk.conditions.attackerTraits.join('/')}` : ''}
                 {perk.conditions?.statuses?.length ? ` · status ${perk.conditions.statuses.join('/')}` : ''}
@@ -1004,6 +1043,69 @@ export default function CustomRulesPanel({
           ))}
         </ScrollView>
       )}
+
+      {tab === 'tags' && (
+        <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 10, lineHeight: 15 }}>
+            Retired tags are hidden from new selections. Existing equipment, mod, and perk references keep their stable IDs and can still be removed from those editors.
+          </Text>
+          {!campaignRuleTags.length && (
+            <Text style={{ color: colors.mutedForeground, fontSize: 11, paddingVertical: 16 }}>
+              No campaign-defined equipment tags yet. Add one from a weapon, armor, mod, or perk editor.
+            </Text>
+          )}
+          {campaignRuleTags.map(tag => (
+            <View key={tag.id} testID={`campaign-rule-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
+              {editingRuleTagId === tag.id ? (
+                <>
+                  <Field label="TAG LABEL" value={ruleTagLabel} onChangeText={setRuleTagLabel} placeholder="Tag name" />
+                  {!!ruleTagError && (
+                    <Text testID="campaign-rule-tag-error" style={{ color: colors.destructive, fontSize: 10, marginBottom: 8 }}>
+                      {ruleTagError}
+                    </Text>
+                  )}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                    <PanelButton label="SAVE LABEL" onPress={saveRuleTagLabel} />
+                    <PanelButton label="CANCEL" onPress={() => { setEditingRuleTagId(null); setRuleTagLabel(''); setRuleTagError(''); }} />
+                  </View>
+                </>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: tag.retired ? colors.mutedForeground : colors.primary, fontFamily: 'Inter_700Bold' }}>
+                      {tag.label}{tag.retired ? ' · RETIRED' : ''}
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
+                      {tag.appliesTo === 'both' ? 'Weapon and armor' : tag.appliesTo === 'weapon' ? 'Weapon' : 'Armor'} · ID {tag.id}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Rename ${tag.label}`}
+                    testID={`campaign-rule-tag-rename-${tag.id}`}
+                      onPress={() => { setEditingRuleTagId(tag.id); setRuleTagLabel(tag.label); setRuleTagError(''); }}
+                  >
+                    <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>RENAME</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tag.retired ? 'Restore' : 'Retire'} ${tag.label}`}
+                    testID={`campaign-rule-tag-retire-${tag.id}`}
+                    onPress={() => changeRules({
+                      campaignRuleTags: campaignRuleTags.map(item =>
+                        item.id === tag.id ? { ...item, retired: !tag.retired } : item),
+                    })}
+                  >
+                    <Text style={{ color: tag.retired ? colors.primary : colors.destructive, paddingHorizontal: 5 }}>
+                      {tag.retired ? 'RESTORE' : 'RETIRE'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 
@@ -1030,10 +1132,14 @@ export default function CustomRulesPanel({
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.5 }}>
-                {section === 'perks' ? 'CUSTOM PERK MANAGER' : 'CAMPAIGN STATUS MANAGER'}
+                {section === 'perks' ? 'CUSTOM PERK MANAGER' : section === 'statuses' ? 'CAMPAIGN STATUS MANAGER' : 'CAMPAIGN EQUIPMENT TAG MANAGER'}
               </Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
-                {section === 'perks' ? 'Create, edit, and manage campaign perks.' : 'Add, rename, and remove campaign-specific statuses.'}
+                {section === 'perks'
+                  ? 'Create, edit, and manage campaign perks.'
+                  : section === 'statuses'
+                    ? 'Add, rename, and remove campaign-specific statuses.'
+                    : 'Rename or retire campaign weapon and armor tags.'}
               </Text>
             </View>
           </View>

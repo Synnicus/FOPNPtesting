@@ -80,7 +80,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
   };
   const campaignRuleTags: CampaignRuleTag[] = [
     { id: 'campaign-ranged', label: 'Campaign Ranged', appliesTo: 'weapon' },
-    { id: 'campaign-insulated', label: 'Campaign Insulated', appliesTo: 'armor' },
+    { id: 'campaign-insulated', label: 'Campaign Insulated', appliesTo: 'armor', retired: true },
   ];
   const customWeaponMod: CustomWeaponMod = {
     id: 'saved-custom-mod',

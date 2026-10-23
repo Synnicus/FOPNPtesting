@@ -612,7 +612,8 @@ function hasValidCampaignImport(value: unknown): value is AppState {
   if (value.campaignRuleTags !== undefined
     && (!Array.isArray(value.campaignRuleTags) || !value.campaignRuleTags.every(tag =>
       isRecord(tag) && typeof tag.id === 'string' && typeof tag.label === 'string'
-      && ['weapon', 'armor', 'both'].includes(tag.appliesTo as string)))) return false;
+      && ['weapon', 'armor', 'both'].includes(tag.appliesTo as string)
+      && (tag.retired === undefined || typeof tag.retired === 'boolean')))) return false;
   if (value.customRaces !== undefined
     && (!Array.isArray(value.customRaces) || !value.customRaces.every(validateCustomRace))) return false;
   if (value.campaignRaceTags !== undefined
@@ -843,7 +844,8 @@ function normalizePersistedState(parsed: AppState): AppState {
     campaignStatuses: (normalized.campaignStatuses ?? []).filter(isCampaignStatusDefinition),
     campaignRuleTags: (normalized.campaignRuleTags ?? []).filter(tag =>
       typeof tag?.id === 'string' && typeof tag.label === 'string'
-      && ['weapon', 'armor', 'both'].includes(tag.appliesTo)),
+      && ['weapon', 'armor', 'both'].includes(tag.appliesTo)
+      && (tag.retired === undefined || typeof tag.retired === 'boolean')),
     customVehicles: (parsed.customVehicles ?? []).map(vehicle => ({
       ...vehicle,
       ...(normalizeCatalogPortraitSettings(vehicle) ?? {}),
@@ -3052,7 +3054,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...s,
       customWeaponMods: rules.customWeaponMods.filter(validateCustomWeaponMod),
       customPerks: rules.customPerks.filter(validateCustomPerk),
-      campaignRuleTags: rules.campaignRuleTags.filter(tag => !!tag.id && !!tag.label),
+      campaignRuleTags: rules.campaignRuleTags.filter(tag =>
+        !!tag.id && !!tag.label && (tag.retired === undefined || typeof tag.retired === 'boolean')),
     }));
   }, []);
   const saveCustomCombatVoiceProfiles = useCallback((profiles: CustomCombatVoiceProfile[]) => {

@@ -30,7 +30,9 @@ test('custom weapon mods select registered and campaign weapon tags from a butto
 
 test('custom gear editors let campaign weapon and armor tags be assigned to gear', () => {
   assert.match(equipmentSource, /onAddCustomTag={addCustomWeaponTag}/);
-  assert.match(equipmentSource, /placeholder="Armor tags \(e\.g\. power-armor, radiation-suit\)"/);
+  assert.match(equipmentSource, /testID="custom-armor-tag-menu"/);
+  assert.match(equipmentSource, /getSelectableArmorTags\(campaignRuleTags, selectedArmorTagIds\)/);
+  assert.match(equipmentSource, /onAddCustomTag={addCustomArmorTag}/);
   assert.match(equipmentSource, /tags: parseRuleTagList\(tagText\)/);
 });
 
@@ -47,6 +49,16 @@ test('selectable tag menus expose tag buttons and custom tag creation inside the
   assert.match(tagMenuSource, /translateText\(tag\.label, locale\)/);
   assert.match(modPanelSource, /selectedTagIds=\{perkWeaponTags\}\s+searchable/);
   assert.match(modPanelSource, /selectedTagIds=\{perkArmorTags\}\s+searchable/);
+});
+
+test('campaign equipment tag manager supports stable-ID renames and explicit retirement', () => {
+  assert.match(equipmentSource, /testID="equipment-manage-campaign-tags"/);
+  assert.match(equipmentSource, /section="tags"/);
+  assert.match(modPanelSource, /CAMPAIGN EQUIPMENT TAG MANAGER/);
+  assert.match(modPanelSource, /campaignRuleTags\.map\(tag =>\s*tag\.id === editingRuleTagId \? \{ \.\.\.tag, label \}/);
+  assert.match(modPanelSource, /testID=\{`campaign-rule-tag-retire-\$\{tag\.id\}`\}/);
+  assert.match(modPanelSource, /tag\.retired \? 'RESTORE' : 'RETIRE'/);
+  assert.match(tagMenuSource, /tag\.retired \? ' · RETIRED' : ''/);
 });
 
 test('weapon and armor catalog filters include a final custom-only option', () => {

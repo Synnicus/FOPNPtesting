@@ -859,7 +859,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
       if (!isRecord(tag)) return false;
       return typeof tag.id === 'string' && typeof tag.label === 'string'
         && ['weapon', 'armor', 'both'].includes(tag.appliesTo as string)
-        && (tag.description === undefined || typeof tag.description === 'string');
+        && (tag.description === undefined || typeof tag.description === 'string')
+        && (tag.retired === undefined || typeof tag.retired === 'boolean');
     })
     || !value.initiativeEntries.every(isInitiativeRecord)) return false;
   return hasUniqueIds(value.characters)

@@ -14,6 +14,7 @@ import {
   computeCustomWeaponModEffects,
   customRuleConditionMatches,
   customPerkAsPerk,
+  getCampaignRuleTagDisplayLabel,
   getSelectableArmorTags,
   getSelectableChemTags,
   getSelectablePerkStatuses,
@@ -115,6 +116,34 @@ test('armor-tag selection includes built-in and campaign armor tags while preser
   assert.equal(byId.get('orphaned-armor-tag')?.label, 'orphaned-armor-tag');
 });
 
+test('retired equipment tags stay editable only where selected and retain their label', () => {
+  const retiredTag = { id: 'stable-pulse-tag', label: 'Pulse Weapon', appliesTo: 'weapon' as const, retired: true };
+  const available = getSelectableWeaponTags([retiredTag]);
+  assert.equal(available.some(tag => tag.id === retiredTag.id), false);
+
+  const selected = getSelectableWeaponTags([retiredTag], [retiredTag.id]);
+  assert.deepEqual(selected.find(tag => tag.id === retiredTag.id), retiredTag);
+  assert.deepEqual(
+    getSelectableWeaponTags([], ['orphaned-legacy-tag']).find(tag => tag.id === 'orphaned-legacy-tag'),
+    { id: 'orphaned-legacy-tag', label: 'orphaned-legacy-tag', appliesTo: 'weapon', retired: true },
+  );
+});
+
+test('campaign tag labels resolve through stable IDs after renaming or retirement', () => {
+  assert.equal(
+    getCampaignRuleTagDisplayLabel('stable-pulse-tag', [
+      { id: 'stable-pulse-tag', label: 'Renamed Pulse Weapon', appliesTo: 'weapon' },
+    ]),
+    'Renamed Pulse Weapon',
+  );
+  assert.equal(
+    getCampaignRuleTagDisplayLabel('stable-pulse-tag', [
+      { id: 'stable-pulse-tag', label: 'Renamed Pulse Weapon', appliesTo: 'weapon', retired: true },
+    ]),
+    'Renamed Pulse Weapon · RETIRED',
+  );
+});
+
 test('campaign weapon and armor tags connect custom gear to matching custom perk effects', () => {
   const campaignTags = [
     { id: 'campaign-pulse-weapon', label: 'Pulse Weapon', appliesTo: 'weapon' },
@@ -191,11 +220,11 @@ test('removing a campaign tag definition keeps already-selected weapon and armor
 
   assert.deepEqual(
     weaponOptions.find(tag => tag.id === removedWeaponTag),
-    { id: removedWeaponTag, label: removedWeaponTag, appliesTo: 'weapon' },
+    { id: removedWeaponTag, label: removedWeaponTag, appliesTo: 'weapon', retired: true },
   );
   assert.deepEqual(
     armorOptions.find(tag => tag.id === removedArmorTag),
-    { id: removedArmorTag, label: removedArmorTag, appliesTo: 'armor' },
+    { id: removedArmorTag, label: removedArmorTag, appliesTo: 'armor', retired: true },
   );
 });
 

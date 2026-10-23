@@ -39,4 +39,5 @@
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
 - [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.
 - [Campaign status definitions](fallout-pnp-campaign-statuses.md) — custom statuses are character-state labels and perk triggers, not automatic mechanics.
+- [Campaign equipment tags](fallout-pnp-campaign-rule-tags.md) — tag IDs are stable references; rename labels only and retire definitions as portable tombstones.
 - [Combat one-shot audio interruptions](fallout-pnp-audio-interruptions.md) — Expo Audio may resume interrupted players at OS audio-focus recovery; explicitly cancel one-shot sounds across app lifecycle transitions.

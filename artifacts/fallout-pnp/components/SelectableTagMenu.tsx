@@ -78,6 +78,7 @@ export function SelectableTagMenu({
               {index > 0 && <Text style={{ color: colors.mutedForeground, fontSize: 10 }}> · </Text>}
               <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
                 {options.find(tag => tag.id === tagId)?.label ?? tagId}
+                {options.find(tag => tag.id === tagId)?.retired ? ' · RETIRED' : ''}
               </Text>
             </React.Fragment>
           ))}
@@ -136,7 +137,7 @@ export function SelectableTagMenu({
                     }}
                   >
                     <Text style={{ color: isSelected ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>
-                      {tag.label}
+                      {tag.label}{tag.retired ? ' · RETIRED' : ''}
                     </Text>
                   </TouchableOpacity>
                 );

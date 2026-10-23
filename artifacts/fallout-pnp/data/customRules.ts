@@ -87,10 +87,12 @@ export function getSelectableWeaponTags(
     if (isWeaponTag(tag)) tags.set(tag.id, tag);
   }
   for (const tag of campaignTags) {
-    if (isWeaponTag(tag) && !tags.has(tag.id)) tags.set(tag.id, tag);
+    if (isWeaponTag(tag) && !tag.retired && !tags.has(tag.id)) tags.set(tag.id, tag);
   }
   for (const tagId of selectedTagIds) {
-    if (!tags.has(tagId)) tags.set(tagId, { id: tagId, label: tagId, appliesTo: 'weapon' });
+    if (tags.has(tagId)) continue;
+    const retired = campaignTags.find(tag => tag.id === tagId && isWeaponTag(tag));
+    tags.set(tagId, retired ?? { id: tagId, label: tagId, appliesTo: 'weapon', retired: true });
   }
 
   return [...tags.values()];
@@ -107,13 +109,27 @@ export function getSelectableArmorTags(
     if (isArmorTag(tag)) tags.set(tag.id, tag);
   }
   for (const tag of campaignTags) {
-    if (isArmorTag(tag) && !tags.has(tag.id)) tags.set(tag.id, tag);
+    if (isArmorTag(tag) && !tag.retired && !tags.has(tag.id)) tags.set(tag.id, tag);
   }
   for (const tagId of selectedTagIds) {
-    if (!tags.has(tagId)) tags.set(tagId, { id: tagId, label: tagId, appliesTo: 'armor' });
+    if (tags.has(tagId)) continue;
+    const retired = campaignTags.find(tag => tag.id === tagId && isArmorTag(tag));
+    tags.set(tagId, retired ?? { id: tagId, label: tagId, appliesTo: 'armor', retired: true });
   }
 
   return [...tags.values()];
+}
+
+export function getCampaignRuleTagDisplayLabel(
+  tagId: string,
+  campaignTags: readonly CampaignRuleTag[] = [],
+): string {
+  const builtIn = BUILT_IN_RULE_TAGS.find(tag => tag.id === tagId);
+  if (builtIn) return builtIn.label;
+
+  const campaignTag = campaignTags.find(tag => tag.id === tagId);
+  if (!campaignTag) return `${tagId} · RETIRED`;
+  return campaignTag.retired ? `${campaignTag.label} · RETIRED` : campaignTag.label;
 }
 
 export function normalizeRuleTag(value: string): string {

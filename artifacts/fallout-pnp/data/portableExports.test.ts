@@ -909,8 +909,8 @@ test('portable campaigns preserve custom equipment tags and keep imported items 
 
 test('portable campaigns preserve custom rule tag definitions and mod/perk references', () => {
   const campaignRuleTags: CampaignRuleTag[] = [
-    { id: 'campaign-ranged', label: 'Campaign Ranged', appliesTo: 'weapon' },
-    { id: 'campaign-insulated', label: 'Campaign Insulated', appliesTo: 'armor' },
+    { id: 'campaign-ranged', label: 'Renamed Campaign Ranged', appliesTo: 'weapon' },
+    { id: 'campaign-insulated', label: 'Campaign Insulated', appliesTo: 'armor', retired: true },
   ];
   const customWeaponMod: CustomWeaponMod = {
     id: 'campaign-scope',

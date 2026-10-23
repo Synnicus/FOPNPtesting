@@ -20,7 +20,9 @@ import {
 import { COMBAT_WEAPON_SOUND_ASSETS } from '@/data/combatSoundAssets';
 import {
   BUILT_IN_RULE_TAGS,
+  getSelectableArmorTags,
   getSelectableWeaponTags,
+  getCampaignRuleTagDisplayLabel,
   inferWeaponTags,
   normalizeRuleTag,
   parseRuleTagList,
@@ -561,16 +563,22 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
       }
       return;
     }
-    const existing = campaignRuleTags.find(tag => tag.id === tagId);
+    const existing = campaignRuleTags.find(tag =>
+      tag.id === tagId || normalizeRuleTag(tag.label) === tagId);
     const nextTags = existing
-      ? campaignRuleTags.map(tag => tag.id === tagId && tag.appliesTo === 'armor'
-        ? { ...tag, appliesTo: 'both' as const }
+      ? campaignRuleTags.map(tag => tag.id === existing.id
+        ? {
+          ...tag,
+          retired: false,
+          appliesTo: tag.appliesTo === 'weapon' || tag.appliesTo === 'both' ? tag.appliesTo : 'both' as const,
+        }
         : tag)
       : [...campaignRuleTags, { id: tagId, label, appliesTo: 'weapon' as const }];
     saveCustomRules({ customWeaponMods, customPerks, campaignRuleTags: nextTags });
+    const selectedId = existing?.id ?? tagId;
     setTagText(current => {
       const selected = parseRuleTagList(current);
-      return selected.includes(tagId) ? current : [...selected, tagId].join(', ');
+      return selected.includes(selectedId) ? current : [...selected, selectedId].join(', ');
     });
   };
 
@@ -1044,6 +1052,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
   editArmor?: Armor | null;
 }) {
   const colors = useColors();
+  const { campaignRuleTags, customWeaponMods, customPerks, saveCustomRules } = useApp();
   const [name, setName] = useState('');
   const [slot, setSlot] = useState<'body' | 'helmet'>('body');
   const [tagText, setTagText] = useState('');
@@ -1070,6 +1079,50 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
   const [showPresets, setShowPresets] = useState(false);
 
   const isEditing = !!editArmor;
+  const selectedArmorTagIds = parseRuleTagList(tagText);
+  const visibleArmorTags = getSelectableArmorTags(campaignRuleTags, selectedArmorTagIds);
+
+  const toggleArmorTag = (tagId: string) => {
+    setTagText(current => {
+      const selected = parseRuleTagList(current);
+      return (selected.includes(tagId)
+        ? selected.filter(id => id !== tagId)
+        : [...selected, tagId]).join(', ');
+    });
+  };
+
+  const addCustomArmorTag = (value: string) => {
+    const label = value.trim();
+    const tagId = normalizeRuleTag(label);
+    if (!tagId) return;
+    const builtIn = BUILT_IN_RULE_TAGS.find(tag => tag.id === tagId);
+    if (builtIn) {
+      if (builtIn.appliesTo === 'armor' || builtIn.appliesTo === 'both') {
+        setTagText(current => {
+          const selected = parseRuleTagList(current);
+          return selected.includes(tagId) ? current : [...selected, tagId].join(', ');
+        });
+      }
+      return;
+    }
+    const existing = campaignRuleTags.find(tag =>
+      tag.id === tagId || normalizeRuleTag(tag.label) === tagId);
+    const nextTags = existing
+      ? campaignRuleTags.map(tag => tag.id === existing.id
+        ? {
+          ...tag,
+          retired: false,
+          appliesTo: tag.appliesTo === 'armor' || tag.appliesTo === 'both' ? tag.appliesTo : 'both' as const,
+        }
+        : tag)
+      : [...campaignRuleTags, { id: tagId, label, appliesTo: 'armor' as const }];
+    saveCustomRules({ customWeaponMods, customPerks, campaignRuleTags: nextTags });
+    const selectedId = existing?.id ?? tagId;
+    setTagText(current => {
+      const selected = parseRuleTagList(current);
+      return selected.includes(selectedId) ? current : [...selected, selectedId].join(', ');
+    });
+  };
 
   const applyArmorFields = (a: Armor, nameOverride?: string) => {
     setName(nameOverride ?? a.name);
@@ -1207,12 +1260,16 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
                   placeholder="Armor name*" placeholderTextColor={colors.mutedForeground}
                   value={name} onChangeText={setName}
                 />
-                <TextInput
-                  style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 14, paddingVertical: 10, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 12 }}
-                  placeholder="Armor tags (e.g. power-armor, radiation-suit)"
-                  placeholderTextColor={colors.mutedForeground}
-                  value={tagText}
-                  onChangeText={setTagText}
+                <SelectableTagMenu
+                  title="ARMOR TAGS"
+                  buttonLabel="SELECT ARMOR TAGS"
+                  customTagButtonLabel="+ CUSTOM ARMOR TAG"
+                  testID="custom-armor-tag-menu"
+                  options={visibleArmorTags}
+                  selectedTagIds={selectedArmorTagIds}
+                  searchable
+                  onToggle={toggleArmorTag}
+                  onAddCustomTag={addCustomArmorTag}
                 />
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {(['body', 'helmet'] as const).map(s => (
@@ -2000,7 +2057,7 @@ function AmmoFormModal({ visible, onClose, onSave, editAmmo, catalog }: {
 // ─── Weapon Row ───────────────────────────────────────────────────────────────
 function WeaponRow({ weapon, onDelete, onEdit, onCopy }: { weapon: Weapon; onDelete?: () => void; onEdit?: () => void; onCopy?: () => void }) {
   const colors = useColors();
-  const { customWeaponMods } = useApp();
+  const { customWeaponMods, campaignRuleTags } = useApp();
   const modEffects = computeModEffects(weapon.mods);
   const modDefs = weapon.mods.map(id => WEAPON_MOD_DEFS.find(m => m.id === id)).filter((m): m is WeaponModDef => !!m);
   const customModDefs = weapon.mods.map(id => customWeaponMods.find(mod => mod.id === id)).filter((mod): mod is NonNullable<typeof mod> => !!mod);
@@ -2063,7 +2120,9 @@ function WeaponRow({ weapon, onDelete, onEdit, onCopy }: { weapon: Weapon; onDel
           </View>
         )}
         {!!weapon.tags?.length && (
-          <Text style={{ fontSize: 9, color: colors.mutedForeground, marginTop: 3 }}>Tags: {weapon.tags.join(', ')}</Text>
+          <Text style={{ fontSize: 9, color: colors.mutedForeground, marginTop: 3 }}>
+            Tags: {weapon.tags.map(tagId => getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags)).join(', ')}
+          </Text>
         )}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -2090,6 +2149,7 @@ function WeaponRow({ weapon, onDelete, onEdit, onCopy }: { weapon: Weapon; onDel
 // ─── Armor Row ────────────────────────────────────────────────────────────────
 function ArmorRow({ armor, onDelete, onEdit, onCopy }: { armor: Armor; onDelete?: () => void; onEdit?: () => void; onCopy?: () => void }) {
   const colors = useColors();
+  const { campaignRuleTags } = useApp();
   const dtTypes: (keyof Armor)[] = ['dtNormal', 'dtLaser', 'dtFire', 'dtPlasma', 'dtExplosion'];
   const drTypes: (keyof Armor)[] = ['drNormal', 'drLaser', 'drFire', 'drPlasma', 'drExplosion'];
   const typeLabels = ['N', 'L', 'F', 'P', 'E'];
@@ -2131,6 +2191,11 @@ function ArmorRow({ armor, onDelete, onEdit, onCopy }: { armor: Armor; onDelete?
           <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>No protection values</Text>
         )}
       </View>
+      {!!armor.tags?.length && (
+        <Text style={{ fontSize: 9, color: colors.mutedForeground, marginTop: 3 }}>
+          Tags: {armor.tags.map(tagId => getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags)).join(', ')}
+        </Text>
+      )}
       {effectSummary.length > 0 && (
         <View style={{ flexDirection: 'row', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
           {effectSummary.map(({ label, value }) => (
@@ -2511,6 +2576,7 @@ export default function EquipmentScreen() {
     addCustomVehicle, updateCustomVehicle, deleteCustomVehicle,
   } = useApp();
   const [tab, setTab] = useState<'weapons' | 'traps' | 'armor' | 'ammo' | 'consumables' | 'tools' | 'vehicles'>('weapons');
+  const [showRuleTagManager, setShowRuleTagManager] = useState(false);
   const [showWeaponForm, setShowWeaponForm] = useState(false);
   const [initialWeaponCategory, setInitialWeaponCategory] = useState<WeaponCategory | undefined>();
   const [showArmorForm, setShowArmorForm] = useState(false);
@@ -2777,6 +2843,16 @@ export default function EquipmentScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        <TouchableOpacity
+          testID="equipment-manage-campaign-tags"
+          accessibilityRole="button"
+          onPress={() => setShowRuleTagManager(true)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 11, paddingVertical: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}
+        >
+          <Feather name="tag" size={14} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>MANAGE CAMPAIGN TAGS</Text>
+        </TouchableOpacity>
 
         {/* Search */}
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, gap: 8 }}>
@@ -3143,6 +3219,11 @@ export default function EquipmentScreen() {
           setEditingVehicle(null);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }}
+      />
+      <CustomRulesPanel
+        section="tags"
+        visible={showRuleTagManager}
+        onClose={() => setShowRuleTagManager(false)}
       />
     </View>
   );

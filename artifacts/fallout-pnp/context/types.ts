@@ -99,6 +99,7 @@ export interface CampaignRuleTag {
   id: string;
   label: string;
   appliesTo: RuleTagAppliesTo;
+  retired?: boolean;
 }
 
 /** A campaign-owned tag that describes a custom racial identity. */
