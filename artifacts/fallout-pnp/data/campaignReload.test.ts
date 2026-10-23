@@ -37,6 +37,7 @@ import {
 import { requestCombatImpact, type CombatImpactPlayer } from './combatImpact.ts';
 import {
   createCampaignBundle,
+  parseCampaignFile,
   portraitAsset,
   restoreAndCommitCampaign,
 } from './portableExports.ts';
@@ -641,6 +642,100 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(imported, true);
         assert.deepEqual(currentCampaign().customAmmo, []);
         assert.deepEqual(JSON.parse(currentCampaign().exportCampaign()).customAmmo, []);
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('portable campaign import and reload preserve compatible custom ammo selections', async () => {
+      storage.clear();
+      campaign = undefined;
+      const ammoBow: Weapon = {
+        ...BUILT_IN_WEAPONS.find(weapon => weapon.id === 'wooden_bow')!,
+        id: 'campaign-custom-ammo-bow',
+        name: 'Campaign Custom Ammo Bow',
+        compatibleAmmo: [customEmpAmmo.id, 'arrow'],
+        isCustom: true,
+      };
+      const characterWithAmmo = (id: string, ammoTypeId?: string): Character => ({
+        ...legacyNpc,
+        id,
+        name: id,
+        type: 'pc',
+        equippedWeaponId: ammoBow.id,
+        inventoryWeaponIds: [ammoBow.id],
+        weaponAmmoStates: [{
+          weaponId: ammoBow.id,
+          currentAmmo: 1,
+          conditionBoxes: 0,
+          ...(ammoTypeId ? { ammoTypeId } : {}),
+        }],
+      });
+      const importedCharacters = [
+        characterWithAmmo('custom-ammo-selected', customEmpAmmo.id),
+        characterWithAmmo('custom-ammo-not-selected'),
+        characterWithAmmo('custom-ammo-incompatible', '10mm_ap'),
+        characterWithAmmo('custom-ammo-definition-missing', 'removed-custom-round'),
+      ];
+      const portableBundle = createCampaignBundle({
+        ...fixture,
+        characters: importedCharacters,
+        customWeapons: [ammoBow],
+        customAmmo: [customEmpAmmo],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsedPortable = parseCampaignFile(JSON.stringify(portableBundle));
+      assert.ok(parsedPortable.ok && parsedPortable.source === 'portable');
+      if (!parsedPortable.ok || parsedPortable.source !== 'portable') return;
+
+      try {
+        await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await currentCampaign().importCampaign(JSON.stringify(parsedPortable.bundle.state)),
+            { ok: true },
+            'portable campaign with a custom weapon and round imports',
+          );
+        });
+        const selectionFor = (character: Character) =>
+          character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.ammoTypeId;
+        const assertImportedSelections = (characters: readonly Character[], stage: string) => {
+          assert.equal(
+            selectionFor(characters.find(character => character.id === 'custom-ammo-selected')!),
+            customEmpAmmo.id,
+            `${stage}: compatible custom round remains selected`,
+          );
+          for (const id of [
+            'custom-ammo-not-selected',
+            'custom-ammo-incompatible',
+            'custom-ammo-definition-missing',
+          ]) {
+            assert.equal(
+              selectionFor(characters.find(character => character.id === id)!),
+              customEmpAmmo.id,
+              `${stage}: absent or incompatible selections fall back to the first compatible imported round`,
+            );
+          }
+        };
+
+        assertImportedSelections(currentCampaign().characters, 'import');
+        const exported = JSON.parse(currentCampaign().exportCampaign()) as {
+          characters: Character[];
+          customAmmo: AmmoType[];
+        };
+        assert.deepEqual(exported.customAmmo, [customEmpAmmo], 'custom round definition is saved with the campaign');
+        assertImportedSelections(exported.characters, 'saved export');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        const restored = await mount();
+        assertImportedSelections(restored.characters, 'reload');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

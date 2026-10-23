@@ -150,6 +150,62 @@ test('condition survives character/campaign bundles including unequipped custom 
   if (loaded.ok && loaded.source === 'portable') assert.deepEqual(loaded.bundle.state.characters[0].armorConditionStates, wornCharacter.armorConditionStates);
 });
 
+test('portable campaign round-trips a selected custom ammo id on its weapon', () => {
+  const customRound: AmmoType = {
+    id: 'campaign-custom-round',
+    name: 'Campaign Custom Round',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 1,
+    dmgDie: 6,
+    dmgBonus: 0,
+    volume: 0,
+    components: [{
+      id: 'damage',
+      label: 'Damage',
+      type: 'normal',
+      dmgDieCount: 1,
+      dmgDie: 6,
+      dmgBonus: 0,
+    }],
+    isCustom: true,
+  };
+  const ammoWeapon: Weapon = {
+    ...customWeapon,
+    compatibleAmmo: [customRound.id, 'arrow'],
+  };
+  const equippedCharacter: Character = {
+    ...character,
+    equippedWeaponId: ammoWeapon.id,
+    inventoryWeaponIds: [ammoWeapon.id],
+    weaponAmmoStates: [{
+      weaponId: ammoWeapon.id,
+      currentAmmo: 3,
+      conditionBoxes: 1,
+      ammoTypeId: customRound.id,
+    }],
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    characters: [equippedCharacter],
+    customWeapons: [ammoWeapon],
+    customAmmo: [customRound],
+  }, []);
+
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.source !== 'portable') {
+    assert.fail('Expected the campaign file to round-trip as a portable bundle.');
+  }
+  assert.deepEqual(parsed.bundle.state.customAmmo, [customRound]);
+  assert.deepEqual(
+    parsed.bundle.state.characters[0].weaponAmmoStates,
+    equippedCharacter.weaponAmmoStates,
+    'the chosen compatible custom ammo id stays in the weapon state',
+  );
+});
+
 test('custom race profiles and racial tags survive individual and campaign portable exports', () => {
   const five = { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 };
   const profile: CustomRaceDefinition = {
