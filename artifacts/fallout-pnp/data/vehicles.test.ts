@@ -22,6 +22,7 @@ import {
   useVehicleNozBooster,
   resolveVehicleCrewAssignments,
   resolveVehicleRepairAttempt,
+  vehicleCrashDamageDice,
 } from './vehicles.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { getWeaponAreaAttack } from './weapons.ts';
@@ -197,6 +198,15 @@ test('inoperative vehicle systems apply their manual movement and driving conseq
   const structureOut = damageSystem('structure');
   assert.equal(resolveVehiclePerformance(structureOut).topSpeedKph, base.topSpeedKph);
   assert.match(vehicleSystemEffectDescription(resolveVehiclePerformance(structureOut).systems.find(system => system.kind === 'structure')!) ?? '', /fall apart/);
+});
+
+test('crash damage uses one d10 per full 10 KPH for each occupant', () => {
+  assert.equal(vehicleCrashDamageDice(0), 0);
+  assert.equal(vehicleCrashDamageDice(9), 0);
+  assert.equal(vehicleCrashDamageDice(10), 1);
+  assert.equal(vehicleCrashDamageDice(29), 2);
+  assert.equal(vehicleCrashDamageDice(95), 9);
+  assert.equal(vehicleCrashDamageDice(-10), 0);
 });
 
 test('engine or tread damage stops a moving vehicle, but drive damage allows it to coast', () => {

@@ -99,6 +99,8 @@ import {
   applyVehicleSystemDamage,
   isVehicleSystemElectronic,
   resolveVehiclePerformance,
+  vehicleTreadsOperational,
+  type VehicleTreadCrashEvent,
 } from '@/data/vehicles';
 import { BUILT_IN_VEHICLES } from '@/data/vehicles';
 import {
@@ -869,6 +871,8 @@ function normalizePersistedState(parsed: AppState): AppState {
 }
 
 interface AppContextValue extends AppState {
+  pendingVehicleTreadCrashes: VehicleTreadCrashEvent[];
+  resolvePendingVehicleTreadCrash: (eventId: string) => void;
   updateTacticalBoard: (update: (board: TacticalBoard) => TacticalBoard) => void;
   moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean) => void;
   recordTacticalAttack: (actorId: string) => void;
@@ -1056,6 +1060,7 @@ const genId = () => Date.now().toString() + Math.random().toString(36).substr(2,
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, commitState] = useState<AppState>(defaultState);
   const latestState = useRef(state);
+  const [pendingVehicleTreadCrashes, setPendingVehicleTreadCrashes] = useState<VehicleTreadCrashEvent[]>([]);
   const [campaignSaveError, setCampaignSaveError] = useState(false);
   const [campaignSaveRetrying, setCampaignSaveRetrying] = useState(false);
   const saveAttemptRef = useRef(0);
@@ -1068,6 +1073,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const next = typeof update === 'function' ? update(latestState.current) : update;
     latestState.current = next;
     commitState(next);
+  }, []);
+  const resolvePendingVehicleTreadCrash = useCallback((eventId: string) => {
+    setPendingVehicleTreadCrashes(previous => previous.filter(event => event.id !== eventId));
+  }, []);
+  const collectNewTreadCrashEvents = useCallback((
+    before: AppState,
+    after: AppState,
+  ): VehicleTreadCrashEvent[] => {
+    if (!before.combatActive) return [];
+    return after.characters.flatMap(character => {
+      const prior = before.characters.find(candidate => candidate.id === character.id);
+      if (!prior?.vehicle || !character.vehicle
+        || !prior.vehicle.systems.some(system => system.kind === 'tread')
+        || !vehicleTreadsOperational(prior.vehicle)
+        || vehicleTreadsOperational(character.vehicle)) return [];
+      const token = before.tacticalBoard.tokens.find(candidate => candidate.characterId === character.id);
+      const wasMoving = prior.vehicle.inMotion;
+      const speedKph = !wasMoving ? 0 : token && token.speedKph > 0 ? token.speedKph : null;
+      return [{
+        id: genId(),
+        vehicleCharacterId: character.id,
+        vehicleName: character.name,
+        category: character.vehicle.category,
+        speedKph,
+        wasMoving,
+      }];
+    });
   }, []);
   const updateTacticalBoard = useCallback((update: (board: TacticalBoard) => TacticalBoard) => {
     const board = update(latestState.current.tacticalBoard);
@@ -1342,6 +1374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     empAttack = false,
     explosiveAttack = false,
   ) => {
+    const before = latestState.current;
     setState(s => {
       if (s.damageReceiptIds?.includes(requestId)) return s;
       const target = s.characters.find(character => character.id === characterId);
@@ -1399,7 +1432,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         damageReceiptIds: [...(s.damageReceiptIds ?? []), requestId].slice(-64),
       };
     });
-  }, []);
+    const events = collectNewTreadCrashEvents(before, latestState.current);
+    if (events.length) setPendingVehicleTreadCrashes(previous => [...previous, ...events]);
+  }, [collectNewTreadCrashEvents]);
 
   const healCharacter = useCallback((characterId: string, amount: number) => {
     setState(s => {
@@ -1639,6 +1674,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const applyAreaAttack = useCallback((attack: AreaAttack, characterIds: string[]): string => {
     const requestId = genId();
+    const before = latestState.current;
     // Generate all entropy and IDs before queueing. The updater below resolves
     // against its exact input state and remains deterministic if React replays it.
     const rolls = Object.fromEntries(characterIds.map(id => [id, {
@@ -1883,8 +1919,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
       return { ...s, characters, initiativeEntries, areaAttackReceipt: { requestId, results } };
     });
+    const events = collectNewTreadCrashEvents(before, latestState.current);
+    if (events.length) setPendingVehicleTreadCrashes(previous => [...previous, ...events]);
     return requestId;
-  }, []);
+  }, [collectNewTreadCrashEvents]);
 
   const markAreaEffectForRemoval = useCallback((characterId: string, effectId: string) => {
     setState(s => ({
@@ -3234,6 +3272,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppContext.Provider value={{
       ...state,
+      pendingVehicleTreadCrashes,
+      resolvePendingVehicleTreadCrash,
       loaded,
       campaignSaveError,
       campaignSaveRetrying,

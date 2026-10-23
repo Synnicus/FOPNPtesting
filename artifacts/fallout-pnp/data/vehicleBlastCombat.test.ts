@@ -8,6 +8,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
 import type { AreaAttack } from './areaEffects.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
+import { createVehicleInitiativeEntry } from './initiativeSync.ts';
+import { makeBoardToken } from './tacticalBoard.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
@@ -179,6 +181,52 @@ test('AppContext applies a selected vehicle blast once to Structure and both cho
     receipt = current().areaAttackReceipt!;
     assert.equal(receipt.results.find(result => result.targetId === vehicle.id)?.damage, 0);
     assert.deepEqual(updated.vehicle?.systems, beforeBlockedEmp.systems, 'EMP must not damage a non-electronic system or Structure');
+
+    const trackedVehicle = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm60a2')!,
+      'tread-crash-target',
+    );
+    const trackedTread = trackedVehicle.vehicle!.systems.find(system => system.kind === 'tread')!;
+    await act(async () => current().addCharacter(trackedVehicle));
+    await act(async () => {
+      current().startCombat([createVehicleInitiativeEntry(trackedVehicle)]);
+      current().updateTacticalBoard(board => ({
+        ...board,
+        tokens: [...board.tokens, { ...makeBoardToken(trackedVehicle.id, { q: 5, r: 5 }, true), speedKph: 37 }],
+      }));
+    });
+    await act(async () => {
+      current().applyCombatDamage('tread-crash-direct', trackedVehicle.id, 41, 1, undefined, trackedTread.id);
+    });
+    let crash = current().pendingVehicleTreadCrashes[0];
+    assert.equal(crash?.vehicleCharacterId, trackedVehicle.id);
+    assert.equal(crash?.speedKph, 37, 'the board speed is captured before the vehicle is stopped');
+    assert.equal(crash?.wasMoving, true);
+    await act(async () => current().resolvePendingVehicleTreadCrash(crash!.id));
+    assert.equal(current().pendingVehicleTreadCrashes.length, 0);
+
+    const areaTarget = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+      'tread-crash-area-target',
+    );
+    const areaTread = areaTarget.vehicle!.systems.find(system => system.kind === 'tread')!;
+    await act(async () => current().addCharacter(areaTarget));
+    await act(async () => {
+      current().applyAreaAttack({
+        ...assignedBlast,
+        profileId: 'tread-crash-area-test',
+        zones: [{
+          ...blastZone,
+          effects: [{ ...blastZone.effects[0], rawDamage: 500 }],
+        }],
+        targetZones: { [areaTarget.id]: blastZone.id },
+        vehicleSystemTargets: { [areaTarget.id]: areaTread.id },
+      }, [areaTarget.id]);
+    });
+    crash = current().pendingVehicleTreadCrashes[0];
+    assert.equal(crash?.vehicleCharacterId, areaTarget.id);
+    assert.equal(crash?.speedKph, null, 'missing board speed remains unknown and must be entered by the GM');
+    assert.equal(crash?.wasMoving, true);
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     hooks.deregister();

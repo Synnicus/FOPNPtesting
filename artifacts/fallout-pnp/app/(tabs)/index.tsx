@@ -67,6 +67,7 @@ import {
   vehicleUpgradePlayNotes,
   vehicleCanAttemptPilotCheck,
   vehicleCanStartMoving,
+  vehicleCrashDamageDice,
   vehicleMovementBlockReason,
   vehicleNozBoosterBlockReason,
   vehicleRequiresImmediatePilotCheck,
@@ -76,6 +77,7 @@ import {
   useVehicleNozBooster,
   PILOT_TERRAINS,
   vehiclePilotTerrainModifier,
+  type VehicleTreadCrashEvent,
 } from '@/data/vehicles';
 import {
   getCombatAttackSoundFamily,
@@ -899,6 +901,7 @@ export default function CombatScreen() {
   const combatSfxPlayer15 = useAudioPlayer(null);
   const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
+    pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash,
     customCombatVoiceProfiles,
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
@@ -5664,8 +5667,174 @@ export default function CombatScreen() {
         setShowAreaAttack(true);
       }}
     />}
+    <VehicleTreadCrashResolutionModal
+      event={pendingVehicleTreadCrashes[0] ?? null}
+      characters={characters}
+      onResolve={resolvePendingVehicleTreadCrash}
+    />
   </>;
 }
+
+function VehicleTreadCrashResolutionModal({ event, characters, onResolve }: {
+  event: VehicleTreadCrashEvent | null;
+  characters: Character[];
+  onResolve: (eventId: string) => void;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const [speedText, setSpeedText] = useState('');
+  const [occupantIds, setOccupantIds] = useState<string[]>([]);
+  const [restrainedIds, setRestrainedIds] = useState<string[]>([]);
+  const [damageRolls, setDamageRolls] = useState<Record<string, number[]> | null>(null);
+  const vehicleCharacter = event ? characters.find(character => character.id === event.vehicleCharacterId) : undefined;
+  const crewedElsewhere = new Set(characters.flatMap(character => character.vehicle && character.id !== event?.vehicleCharacterId
+    ? [character.vehicleCrew?.pilotCharacterId, character.vehicleCrew?.gunnerCharacterId].filter((id): id is string => !!id)
+    : []));
+  const eligibleOccupants = characters.filter(character =>
+    !character.vehicle && !character.inStorage && !character.combatDevice && !crewedElsewhere.has(character.id));
+  const occupants = eligibleOccupants.filter(character => occupantIds.includes(character.id));
+  const speed = /^\d+$/.test(speedText) ? Number(speedText) : null;
+  const validSpeed = speed !== null && Number.isInteger(speed) && speed <= 2000;
+  const dicePerOccupant = validSpeed ? vehicleCrashDamageDice(speed) : null;
+  const boat = event?.category === 'boat';
+
+  useEffect(() => {
+    if (!event) return;
+    setSpeedText(event.speedKph === null ? '' : String(event.speedKph));
+    const eligibleIds = new Set(eligibleOccupants.map(character => character.id));
+    const assignedIds = [
+      vehicleCharacter?.vehicleCrew?.pilotCharacterId,
+      vehicleCharacter?.vehicleCrew?.gunnerCharacterId,
+    ].filter((id): id is string => !!id && eligibleIds.has(id));
+    setOccupantIds([...new Set(assignedIds)]);
+    setRestrainedIds([]);
+    setDamageRolls(null);
+  }, [event?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const finish = () => { if (event) onResolve(event.id); };
+  const toggleId = (values: string[], id: string, update: (next: string[]) => void) => {
+    update(values.includes(id) ? values.filter(value => value !== id) : [...values, id]);
+    setDamageRolls(null);
+  };
+  const rollCrashDamage = () => {
+    if (!validSpeed || dicePerOccupant === null || !occupants.length || boat) return;
+    setDamageRolls(Object.fromEntries(occupants.map(occupant => [
+      occupant.id,
+      Array.from({ length: dicePerOccupant }, () => 1 + Math.floor(Math.random() * 10)),
+    ])));
+  };
+
+  return (
+    <Modal visible={!!event} transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.78)' }}>
+        <View style={{ maxHeight: '90%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 15, borderBottomWidth: 1, borderColor: colors.border }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.destructive, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.1 }}>TREAD FAILURE · OCCUPANT CRASH</Text>
+              {event && <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 3 }}>{event.vehicleName} · {event.wasMoving ? 'Moving before failure' : 'Stopped before failure'}</Text>}
+            </View>
+            <TouchableOpacity testID="tread-crash-close" accessibilityRole="button" accessibilityLabel="Close crash resolution" onPress={finish} style={{ padding: 6 }}>
+              <Feather name="x" size={20} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 18 }}>
+            <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_500Medium' }}>
+              Tread failure stops the vehicle; the manual treats it as a crash for everyone inside. Select its actual occupants. Assigned pilot and gunner are preselected; add passengers as needed.
+            </Text>
+            <View style={{ gap: 5 }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>SPEED BEFORE THE TREAD FAILED (KPH)</Text>
+              <TextInput
+                testID="tread-crash-speed"
+                value={speedText}
+                onChangeText={value => { setSpeedText(value); setDamageRolls(null); }}
+                keyboardType="number-pad"
+                placeholder="Enter current speed"
+                placeholderTextColor={colors.mutedForeground}
+                style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.foreground, borderRadius: colors.radius, padding: 10, fontFamily: 'Inter_500Medium', fontSize: 14 }}
+              />
+              {!validSpeed && <Text style={{ color: colors.destructive, fontSize: 10 }}>Enter the known speed at the moment of failure. Do not substitute the vehicle’s top speed.</Text>}
+              {validSpeed && <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>{boat ? 'Sea vehicles overturn instead of taking ordinary crash damage.' : `Manual crash damage: ${dicePerOccupant}d10 per selected occupant (one d10 per full 10 KPH).`}</Text>}
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>OCCUPANTS</Text>
+              {eligibleOccupants.map(character => {
+                const selected = occupantIds.includes(character.id);
+                const restrained = restrainedIds.includes(character.id);
+                return (
+                  <View key={character.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <TouchableOpacity
+                      testID={`tread-crash-occupant-${character.id}`}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => toggleId(occupantIds, character.id, setOccupantIds)}
+                      style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 9, borderRadius: colors.radius, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary + '18' : colors.background }}
+                    >
+                      <Feather name={selected ? 'check-square' : 'square'} size={16} color={selected ? colors.primary : colors.mutedForeground} />
+                      <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_600SemiBold' }}>{character.name}</Text>
+                    </TouchableOpacity>
+                    {selected && (
+                      <TouchableOpacity
+                        testID={`tread-crash-restraint-${character.id}`}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: restrained }}
+                        accessibilityLabel={`${character.name} restraint`}
+                        onPress={() => toggleId(restrainedIds, character.id, setRestrainedIds)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: restrained ? colors.primary : colors.border, backgroundColor: colors.background }}
+                      >
+                        <Feather name={restrained ? 'check-square' : 'square'} size={14} color={restrained ? colors.primary : colors.mutedForeground} />
+                        <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>RESTRAINED</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                );
+              })}
+              {eligibleOccupants.length === 0 && (
+                <Text style={{ color: colors.mutedForeground, fontSize: 11 }}>No eligible characters are available to select.</Text>
+              )}
+            </View>
+            {validSpeed && !boat && occupants.map(occupant => {
+              const breakChance = restrainedIds.includes(occupant.id) ? Math.ceil(speed! / 2) : speed!;
+              const rolls = damageRolls?.[occupant.id];
+              const total = rolls?.reduce((sum, value) => sum + value, 0);
+              return (
+                <View key={`crash-result-${occupant.id}`} style={{ padding: 10, gap: 4, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
+                  <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{occupant.name}{rolls ? ` · ${rolls.join(' + ') || 'no damage dice'} = ${total} crash damage` : ''}</Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>Broken-limb chance: {breakChance}%{restrainedIds.includes(occupant.id) ? ' (restrained)' : ''}. Head wound and unconsciousness: a roll of 5 or less; manual outcome is 10 HP and wakes after 15 rounds minus Endurance.</Text>
+                </View>
+              );
+            })}
+            {boat && <Text style={{ color: colors.primary, fontSize: 11 }}>Sea vehicles overturn rather than take ordinary crash damage; the GM adjudicates the overturn and its occupants.</Text>}
+            {!boat && damageRolls && (
+              <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                Apply the displayed damage on each character sheet. The manual does not specify which vehicle systems take crash damage, so distribute that damage by GM adjudication. Occupants need at least one full round to get out; three rounds with broken limbs unless helped.
+              </Text>
+            )}
+            {!boat && (
+              <TouchableOpacity
+                testID="tread-crash-roll-damage"
+                accessibilityRole="button"
+                disabled={!validSpeed || !occupants.length}
+                onPress={rollCrashDamage}
+                style={{ alignItems: 'center', padding: 12, borderRadius: colors.radius, backgroundColor: validSpeed && occupants.length ? colors.primary : colors.border, opacity: validSpeed && occupants.length ? 1 : 0.55 }}
+              >
+                <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>ROLL CRASH DAMAGE</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              testID="tread-crash-resolved"
+              accessibilityRole="button"
+              onPress={finish}
+              style={{ alignItems: 'center', padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
+            >
+              <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>CLOSE · RECORD OUTCOMES MANUALLY</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, onOutcome, onClose }: {
   visible: boolean;
   deviceName: string;

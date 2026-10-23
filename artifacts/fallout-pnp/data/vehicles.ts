@@ -2,6 +2,26 @@ import type {
   Character, DamageType, NaturalProtection, VehicleCategory, VehicleProfile, VehicleRepairRecord, VehicleSystem, VehicleWeaponSlot,
 } from '../context/types';
 
+export interface VehicleTreadCrashEvent {
+  id: string;
+  vehicleCharacterId: string;
+  vehicleName: string;
+  category: VehicleCategory;
+  speedKph: number | null;
+  wasMoving: boolean;
+}
+
+/** Number of d10 crash-damage dice per occupant: one for each full 10 KPH. */
+export function vehicleCrashDamageDice(speedKph: number): number {
+  return Number.isFinite(speedKph) ? Math.max(0, Math.floor(Math.max(0, speedKph) / 10)) : 0;
+}
+
+/** True only when every configured tread is still operational. */
+export function vehicleTreadsOperational(vehicle: VehicleProfile): boolean {
+  const treads = resolveVehiclePerformance(vehicle).systems.filter(system => system.kind === 'tread');
+  return treads.length > 0 && treads.every(system => vehicleSystemStatus(system) === 'operational');
+}
+
 const DR = (normal: number, laser: number, fire: number, plasma: number, explosion: number) => ({
   normal, laser, fire, plasma, explosion,
 });
