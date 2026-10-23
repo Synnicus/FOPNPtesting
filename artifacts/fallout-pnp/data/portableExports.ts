@@ -49,6 +49,10 @@ export const PORTABLE_EXPORT_VERSION = 1;
 export const MAX_PORTRAIT_BYTES = 5 * 1024 * 1024;
 export const MAX_CAMPAIGN_PORTRAIT_BYTES = 25 * 1024 * 1024;
 export const MAX_CAMPAIGN_FILE_CHARS = 40 * 1024 * 1024;
+
+export function campaignFileExceedsImportLimit(json: string): boolean {
+  return json.length > MAX_CAMPAIGN_FILE_CHARS;
+}
 const SUPPORTED_PORTRAIT_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -1081,7 +1085,7 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
 }
 
 export function parseCampaignFile(json: string): CampaignParseResult {
-  if (json.length > MAX_CAMPAIGN_FILE_CHARS) {
+  if (campaignFileExceedsImportLimit(json)) {
     return { ok: false, error: 'The campaign file is too large to import safely.' };
   }
   let parsed: unknown;

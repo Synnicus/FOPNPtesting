@@ -40,6 +40,8 @@ import {
   createCharacterBundle,
   createEquipmentBundle,
   createVehicleBundle,
+  campaignFileExceedsImportLimit,
+  MAX_CAMPAIGN_FILE_CHARS,
   parseCampaignFile,
   parseIndividualFile,
   portraitAsset,
@@ -223,6 +225,36 @@ const state = {
   combatActive: false,
   activeEntryId: null,
 };
+
+test('campaign exports at the import limit remain supported and larger exports are flagged', () => {
+  const map: CampaignMap = {
+    id: 'large-map',
+    name: 'Large map',
+    description: '',
+    imageDataUri: '',
+    locations: [],
+    party: [],
+  };
+  const bundle = createCampaignBundle({ ...state, campaignMaps: [map] }, []);
+  const emptyImageJson = JSON.stringify(bundle, null, 2);
+  const jsonAtSize = (size: number) => JSON.stringify({
+    ...bundle,
+    state: {
+      ...bundle.state,
+      campaignMaps: [{ ...map, imageDataUri: 'A'.repeat(size - emptyImageJson.length) }],
+    },
+  }, null, 2);
+
+  const nearLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS - 1);
+  const atLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS);
+  const beyondLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS + 1);
+  assert.equal(nearLimit.length, MAX_CAMPAIGN_FILE_CHARS - 1);
+  assert.equal(atLimit.length, MAX_CAMPAIGN_FILE_CHARS);
+  assert.equal(beyondLimit.length, MAX_CAMPAIGN_FILE_CHARS + 1);
+  assert.equal(campaignFileExceedsImportLimit(nearLimit), false);
+  assert.equal(campaignFileExceedsImportLimit(atLimit), false);
+  assert.equal(campaignFileExceedsImportLimit(beyondLimit), true);
+});
 
 test('combat voice and custom weapon sound selections survive portable exports', () => {
   const voicedCharacter = { ...character, combatSoundProfileId: 'humanFemale' as const };
