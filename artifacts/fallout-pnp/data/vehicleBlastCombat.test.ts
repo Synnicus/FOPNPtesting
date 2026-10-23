@@ -6,10 +6,18 @@ import { URL } from 'node:url';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
-import type { AreaAttack } from './areaEffects.ts';
+import {
+  areaDamageProfileToAttack,
+  buildAreaDamageZones,
+  createCustomAmmoAreaDamageProfiles,
+  createCustomWeaponAreaDamageProfiles,
+  type AreaAttack,
+} from './areaEffects.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
 import { makeBoardToken } from './tacticalBoard.ts';
+import type { AmmoType } from './ammo.ts';
+import type { Weapon } from '../context/types.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
@@ -227,6 +235,150 @@ test('AppContext applies a selected vehicle blast once to Structure and both cho
     assert.equal(crash?.vehicleCharacterId, areaTarget.id);
     assert.equal(crash?.speedKph, null, 'missing board speed remains unknown and must be entered by the GM');
     assert.equal(crash?.wasMoving, true);
+
+    const customBlastEffect = {
+      id: 'emp-pulse',
+      label: 'EMP pulse',
+      kind: 'explosion' as const,
+      damageType: 'explosion' as const,
+      damageDieCount: 1,
+      damageDie: 6,
+      damageBonus: 30,
+      radius: 0,
+    };
+    const customEmpAmmo: AmmoType = {
+      id: 'campaign-emp-ammo',
+      name: 'Campaign EMP Round',
+      value: 0,
+      acMod: 0,
+      drMod: 0,
+      dmgDieCount: 0,
+      dmgDie: 0,
+      dmgBonus: 0,
+      volume: 0,
+      components: [{
+        id: 'pulse-damage',
+        label: 'Pulse',
+        type: 'explosion',
+        dmgDieCount: 1,
+        dmgDie: 6,
+        dmgBonus: 30,
+      }],
+      areaEffects: [customBlastEffect],
+      hasBlastRadius: true,
+      emp: true,
+      isCustom: true,
+    };
+    const customEmpMine: Weapon = {
+      id: 'campaign-emp-mine',
+      name: 'Campaign EMP Mine',
+      category: 'minesTraps',
+      damageType: 'explosion',
+      damageDieCount: 1,
+      damageDie: 6,
+      damageBonus: 30,
+      skill: 'traps',
+      burstLimit: 1,
+      isDoubleShot: false,
+      magazineSize: 0,
+      weight: 0,
+      minStr: 0,
+      rangeNormal: 0,
+      knockdownChance: 0,
+      mods: [],
+      isCustom: true,
+      customAreaEffects: [customBlastEffect],
+      hasBlastRadius: true,
+      emp: true,
+    };
+    const campaign = JSON.parse(current().exportCampaign()) as Record<string, unknown>;
+    campaign.customAmmo = [customEmpAmmo];
+    campaign.customWeapons = [customEmpMine];
+    let importedCampaign = false;
+    await act(async () => {
+      importedCampaign = (await current().importCampaign(JSON.stringify(campaign))).ok;
+    });
+    assert.equal(importedCampaign, true, 'campaign containing custom EMP ammo and mine imports');
+
+    const importedAmmoProfile = createCustomAmmoAreaDamageProfiles(current().allAmmo)
+      .find(profile => profile.id === `custom-ammo:${customEmpAmmo.id}`);
+    const importedMineProfile = createCustomWeaponAreaDamageProfiles(current().allWeapons)
+      .find(profile => profile.id === `custom-weapon:${customEmpMine.id}`);
+    assert.ok(importedAmmoProfile, 'imported custom ammunition creates a combat profile');
+    assert.ok(importedMineProfile, 'imported custom mine creates a combat profile');
+    assert.equal(importedAmmoProfile.emp, true);
+    assert.equal(importedMineProfile.emp, true);
+
+    const importedTarget = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+      'imported-emp-target',
+    );
+    const empEngine = importedTarget.vehicle!.systems.find(system => system.kind === 'engine')!;
+    const empControls = importedTarget.vehicle!.systems.find(system => system.kind === 'controls')!;
+    const empStructure = importedTarget.vehicle!.systems.find(system => system.kind === 'structure')!;
+    const empTiresOrTreads = importedTarget.vehicle!.systems.filter(system =>
+      system.kind === 'tire' || system.kind === 'tread');
+    const currentEmpVehicle = () =>
+      current().characters.find(character => character.id === importedTarget.id)!.vehicle!;
+    const makeImportedEmpAttack = (profile: NonNullable<typeof importedAmmoProfile>, systemId: string): AreaAttack => {
+      const rawDamageByEffect = Object.fromEntries(
+        profile.effects.map(effect => [effect.id ?? 'main', 40]),
+      );
+      const zone = buildAreaDamageZones(profile, {}, rawDamageByEffect)
+        .find(candidate => candidate.minDistance === 0);
+      assert.ok(zone, `${profile.name} has a resolvable blast zone`);
+      return {
+        ...areaDamageProfileToAttack(profile),
+        rawDamage: 40,
+        zones: [zone],
+        targetZones: { [importedTarget.id]: zone.id },
+        vehicleSystemTargets: { [importedTarget.id]: systemId },
+      };
+    };
+    const assertOnlySelectedSystemChanged = (
+      before: typeof importedTarget.vehicle,
+      after: typeof importedTarget.vehicle,
+      selectedSystemId: string,
+      source: string,
+    ) => {
+      assert.ok(before && after);
+      const damageBySystem = before.systems.map(system => ({
+        id: system.id,
+        before: system.currentHp,
+        after: after.systems.find(candidate => candidate.id === system.id)?.currentHp,
+      }));
+      for (const system of damageBySystem) {
+        if (system.id === selectedSystemId) {
+          assert.ok(system.after! < system.before!, `${source}: selected system takes damage`);
+        } else {
+          assert.equal(system.after, system.before, `${source}: unrelated system ${system.id} remains unchanged`);
+        }
+      }
+      assert.equal(after.systems.find(system => system.id === empStructure.id)?.currentHp,
+        before.systems.find(system => system.id === empStructure.id)?.currentHp,
+        `${source}: Structure remains unchanged`);
+      for (const system of empTiresOrTreads) {
+        assert.equal(after.systems.find(candidate => candidate.id === system.id)?.currentHp, system.currentHp,
+          `${source}: ${system.name} remain unchanged`);
+      }
+    };
+
+    await act(async () => current().addCharacter(importedTarget));
+    for (const [source, profile, selectedSystem] of [
+      ['custom EMP ammunition', importedAmmoProfile, empEngine],
+      ['custom EMP mine', importedMineProfile, empControls],
+    ] as const) {
+      const before = currentEmpVehicle();
+      const attack = makeImportedEmpAttack(profile, selectedSystem.id);
+      await act(async () => {
+        current().applyAreaAttack(attack, [importedTarget.id]);
+      });
+      const after = currentEmpVehicle();
+      const receipt = current().areaAttackReceipt!;
+      assert.ok(receipt.results.find(result => result.targetId === importedTarget.id)!.damage > 0,
+        `${source}: the selected vehicle system receives resolved EMP damage`);
+      assertOnlySelectedSystemChanged(before, after, selectedSystem.id, source);
+    }
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     hooks.deregister();
