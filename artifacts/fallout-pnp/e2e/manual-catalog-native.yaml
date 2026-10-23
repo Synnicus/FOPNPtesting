@@ -59,3 +59,91 @@ appId: ${APP_ID}
     element: ${TEST_NAME}
     direction: UP
 - assertVisible: ${TEST_NAME}
+
+# Open the full weapons catalog from its Quick Rules link.
+- scrollUntilVisible:
+    element:
+      id: quick-rules-search
+    direction: DOWN
+- tapOn:
+    id: quick-rules-search
+- eraseText: 40
+- inputText: "weapon entries"
+- hideKeyboard
+- tapOn:
+    id: quick-rule-catalog-link-equipment-weapons-rules-1
+- assertVisible: "EQUIPMENT"
+- assertVisible:
+    id: equipment-tab-weapons
+- scrollUntilVisible:
+    element: "Colt 6520 10mm Pistol"
+    direction: DOWN
+- assertVisible: "Colt 6520 10mm Pistol"
+
+# Return to Quick Rules and open the matching ammunition tab.
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element:
+      id: quick-rules-search
+    direction: DOWN
+- tapOn:
+    id: quick-rules-search
+- eraseText: 40
+- inputText: "weapon entries"
+- hideKeyboard
+- tapOn:
+    id: quick-rule-catalog-link-equipment-weapons-rules-2
+- assertVisible: "EQUIPMENT"
+- assertVisible:
+    id: equipment-tab-ammo
+- scrollUntilVisible:
+    element: "10mm AP"
+    direction: DOWN
+- assertVisible: "10mm AP"
+
+# Open Armor from its Quick Rules link and verify armor entries are available.
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element:
+      id: quick-rules-search
+    direction: DOWN
+- tapOn:
+    id: quick-rules-search
+- eraseText: 40
+- inputText: "armor catalog"
+- hideKeyboard
+- tapOn:
+    id: quick-rule-catalog-link-equipment-armor-rules-1
+- assertVisible: "EQUIPMENT"
+- assertVisible:
+    id: equipment-tab-armor
+- scrollUntilVisible:
+    element: "Combat Armor"
+    direction: DOWN
+- assertVisible: "Combat Armor"
+
+# The All creatures shortcut must show entries beyond the default Beast category.
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element:
+      id: quick-rules-search
+    direction: DOWN
+- tapOn:
+    id: quick-rules-search
+- eraseText: 40
+- inputText: "creature catalog"
+- hideKeyboard
+- tapOn:
+    id: quick-rule-catalog-link-bestiary-catalog-link-1
+- assertVisible: "BESTIARY"
+- scrollUntilVisible:
+    element: "Protectron"
+    direction: DOWN
+- assertVisible: "Protectron"
+
+# Catalog navigation must not lose the active campaign character.
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: ${TEST_NAME}
+    direction: UP
+- assertVisible: ${TEST_NAME}
