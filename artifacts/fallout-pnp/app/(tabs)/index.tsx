@@ -22,7 +22,7 @@ import {
   TARGETED_CRIT_BONUS, TARGETED_CRIT_EFFECTS, CRITICAL_HIT_TABLE, CritTableEntry,
   CRITICAL_FAILURE_TABLE, CritFailTableEntry,
   baseCritChance as calcBaseCritChance, hasPerk, BodyPart, HELMET_HEAD_CRIT_REDUCTION,
-  applyHelmetHeadCritReduction, criticalFailureSelfDamage, vehicleCriticalEffects,
+  applyHelmetHeadCritReduction, criticalFailureSelfDamage, resolveVehicleCriticalHit,
 } from '@/data/criticals';
 import { computeInjuryEffects, computeInjurySkillPenalty, createCombatInjury } from '@/data/injuries';
 import {
@@ -2868,28 +2868,10 @@ export default function CombatScreen() {
     setShotDamages(null); setDamageApplied(false);
     const notes: string[] = [`${manual ? 'Manual pick' : 'Rolled'} ${entry.roll}: ${entry.title}`];
     if (defender.vehicle) {
-      const targetSystem = selectedVehicleDamageSystem
-        ?? defender.vehicle.systems.find(system => system.kind === 'structure')
-        ?? defender.vehicle.systems[0];
-      if (targetSystem) {
-        notes.push(`Critical target: ${targetSystem.name}.`);
-        const effects = vehicleCriticalEffects(entry);
-        if (effects.destroySelectedSystem && targetSystem.currentHp > 0) {
-          applyCombatDamage(
-            `vehicle-critical-${genId()}`,
-            defender.id,
-            targetSystem.currentHp,
-            1,
-            undefined,
-            targetSystem.id,
-            attacker?.id,
-          );
-          notes.push(`${targetSystem.name} destroyed by the critical hit; replacement is required.`);
-        } else if (effects.destroySelectedSystem) {
-          notes.push(`${targetSystem.name} is already destroyed and must be replaced.`);
-        } else if (effects.ignoreCharacterOnlyEffects) {
-          notes.push('Character-only injury or condition effects are not applied to vehicles.');
-        }
+      const resolution = resolveVehicleCriticalHit(defender, entry, selectedVehicleDamageSystem?.id);
+      if (resolution) {
+        if (resolution.character !== defender) updateCharacter(resolution.character);
+        notes.push(...resolution.notes);
       }
       setCritEffectNotes(notes);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -2909,7 +2891,7 @@ export default function CombatScreen() {
     if (entry.instantDeath) { applyDamage(defender.id, defender.currentHp); notes.push('INSTANT DEATH — HP set to 0'); }
     setCritEffectNotes(notes);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  }, [defender, selectedVehicleDamageSystem, attacker?.id, critTableEntry, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut, applyDamage, applyCombatDamage]);
+  }, [defender, selectedVehicleDamageSystem, critTableEntry, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut, applyDamage, updateCharacter]);
 
   // Roll on the non-aimed critical-hit table (1d10) and apply the result.
   const rollCritTable = useCallback(() => {

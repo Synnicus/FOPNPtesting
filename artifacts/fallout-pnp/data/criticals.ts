@@ -8,7 +8,8 @@
 // Better Criticals: non-fatal crits deal 150% damage (in addition to other
 // bonuses) and limb-damage chance +50%.
 
-import type { Character, Weapon } from '@/context/types';
+import type { Character, VehicleSystem, Weapon } from '@/context/types';
+import { applyVehicleSystemDamage, resolveVehiclePerformance } from './vehicles.ts';
 
 export type BodyPart = 'torso' | 'head' | 'eyes' | 'groin' | 'arms' | 'legs';
 
@@ -76,6 +77,64 @@ export function vehicleCriticalEffects(entry: CritTableEntry): {
     ignoreCharacterOnlyEffects: !!(
       entry.cripples || entry.blinds || entry.knockdown || entry.unconsciousTurns
     ),
+  };
+}
+
+export interface VehicleCriticalResolution {
+  character: Character;
+  targetSystem: VehicleSystem;
+  destroySelectedSystem: boolean;
+  ignoreCharacterOnlyEffects: boolean;
+  damageMultiplier?: number;
+  bypassesArmor?: boolean;
+  notes: string[];
+}
+
+/** Resolve a critical-table entry against the selected vehicle system. */
+export function resolveVehicleCriticalHit(
+  character: Character,
+  entry: CritTableEntry,
+  selectedSystemId?: string,
+): VehicleCriticalResolution | null {
+  const vehicle = character.vehicle;
+  if (!vehicle) return null;
+
+  const systems = resolveVehiclePerformance(vehicle).systems;
+  const targetSystem = systems.find(system => system.id === selectedSystemId)
+    ?? systems.find(system => system.kind === 'structure')
+    ?? systems[0];
+  if (!targetSystem) return null;
+
+  const effects = vehicleCriticalEffects(entry);
+  const notes = [`Critical target: ${targetSystem.name}.`];
+  let updatedVehicle = vehicle;
+  if (effects.destroySelectedSystem && targetSystem.currentHp > 0) {
+    updatedVehicle = applyVehicleSystemDamage(vehicle, targetSystem.id, targetSystem.currentHp);
+    notes.push(`${targetSystem.name} destroyed by the critical hit; replacement is required.`);
+  } else if (effects.destroySelectedSystem) {
+    notes.push(`${targetSystem.name} is already destroyed and must be replaced.`);
+  } else if (effects.ignoreCharacterOnlyEffects) {
+    notes.push('Character-only injury or condition effects are not applied to vehicles.');
+  }
+
+  const structure = updatedVehicle.systems.find(system => system.kind === 'structure')
+    ?? updatedVehicle.systems[0];
+  const updatedCharacter = updatedVehicle === vehicle
+    ? character
+    : {
+        ...character,
+        vehicle: updatedVehicle,
+        ...(structure ? { currentHp: structure.currentHp, maxHp: structure.maxHp } : {}),
+      };
+
+  return {
+    character: updatedCharacter,
+    targetSystem,
+    destroySelectedSystem: effects.destroySelectedSystem,
+    ignoreCharacterOnlyEffects: effects.ignoreCharacterOnlyEffects,
+    ...(entry.damageMultiplier !== undefined ? { damageMultiplier: entry.damageMultiplier } : {}),
+    ...(entry.bypassesArmor ? { bypassesArmor: true } : {}),
+    notes,
   };
 }
 

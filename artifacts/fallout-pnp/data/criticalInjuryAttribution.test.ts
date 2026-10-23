@@ -39,6 +39,23 @@ test('critical-table injuries use the same attacker-and-weapon attribution facto
   assert.match(criticalTableHandler, /addInjury\(defender\.id, makeInjury\('eyes', 'Blindness'\)\)/);
 });
 
+test('non-vehicle critical table results still apply the existing human effects', () => {
+  const criticalTableHandler = combatSource.slice(
+    combatSource.indexOf('const applyCritEntry = useCallback'),
+    combatSource.indexOf('// Roll on the non-aimed critical-hit table'),
+  );
+  const vehicleBranch = criticalTableHandler.indexOf('if (defender.vehicle)');
+  const humanEffects = criticalTableHandler.indexOf("if (entry.cripples === 'arm')");
+
+  assert.ok(vehicleBranch >= 0 && humanEffects > vehicleBranch);
+  assert.match(criticalTableHandler.slice(vehicleBranch, humanEffects), /return;/);
+  assert.match(criticalTableHandler.slice(humanEffects), /if \(entry\.cripples === 'leg'\)/);
+  assert.match(criticalTableHandler.slice(humanEffects), /if \(entry\.blinds\)/);
+  assert.match(criticalTableHandler.slice(humanEffects), /if \(entry\.knockdown\)/);
+  assert.match(criticalTableHandler.slice(humanEffects), /if \(entry\.unconsciousTurns\)/);
+  assert.match(criticalTableHandler.slice(humanEffects), /if \(entry\.instantDeath\) \{ applyDamage\(defender\.id, defender\.currentHp\)/);
+});
+
 test('manual injury descriptions remain as entered and do not display combat attribution', () => {
   assert.match(characterSource, /description: injDesc \|\| `crippled \$\{injLocation\}`/);
   assert.match(characterSource, /isActive: true, source: 'manual'/);

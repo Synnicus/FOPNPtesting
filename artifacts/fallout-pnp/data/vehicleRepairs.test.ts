@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CRITICAL_HIT_TABLE, vehicleCriticalEffects } from './criticals.ts';
+import { CRITICAL_HIT_TABLE, resolveVehicleCriticalHit } from './criticals.ts';
+import { resolveDamagePipeline, resolveDamageProtection } from './attackResolution.ts';
 import {
   applyVehicleSystemDamage,
   BUILT_IN_VEHICLES,
   resolveVehicleRepairAttempt,
+  spawnVehicleCharacter,
   VEHICLE_REPAIR_HOURS,
 } from './vehicles.ts';
 
@@ -83,22 +85,89 @@ test('destroyed or fully repaired vehicle sections cannot be repaired', () => {
   assert.equal(resolveVehicleRepairAttempt(destroyed, repairInput()), null);
 });
 
-test('vehicle critical resolution skips character injuries and destroys only the selected system on instant death', () => {
-  const crippledArm = CRITICAL_HIT_TABLE.find(entry => entry.roll === 1)!;
-  const unconscious = CRITICAL_HIT_TABLE.find(entry => entry.roll === 6)!;
-  const instantDeath = CRITICAL_HIT_TABLE.find(entry => entry.roll === 10)!;
-  const tripleDamage = CRITICAL_HIT_TABLE.find(entry => entry.roll === 3)!;
-  const armorBypass = CRITICAL_HIT_TABLE.find(entry => entry.roll === 7)!;
+test('vehicle critical resolution skips character-only effects but retains damage and armor-bypass rules', () => {
+  const defender = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'critical-defender');
 
-  assert.deepEqual(vehicleCriticalEffects(crippledArm), {
-    destroySelectedSystem: false,
-    ignoreCharacterOnlyEffects: true,
+  for (const roll of [1, 2, 6, 8, 9]) {
+    const entry = CRITICAL_HIT_TABLE.find(candidate => candidate.roll === roll)!;
+    const result = resolveVehicleCriticalHit(defender, entry, 'engine');
+    assert.ok(result);
+    assert.equal(result.ignoreCharacterOnlyEffects, true, entry.title);
+    assert.deepEqual(result.character.injuries, defender.injuries, entry.title);
+    assert.equal(result.character.position, defender.position, entry.title);
+    assert.equal(result.character.isKnockedOut, defender.isKnockedOut, entry.title);
+    assert.deepEqual(result.character.conditions, defender.conditions, entry.title);
+  }
+
+  const tripleDamage = resolveVehicleCriticalHit(
+    defender, CRITICAL_HIT_TABLE.find(entry => entry.roll === 3)!, 'engine',
+  );
+  assert.equal(tripleDamage?.damageMultiplier, 3);
+  const scaledDamage = resolveDamagePipeline({
+    initialDiceDamage: 10,
+    flatDamageBonus: 0,
+    criticalMultiplier: tripleDamage?.damageMultiplier ?? 1,
+    damageThreshold: 2,
+    damageResistance: 50,
   });
-  assert.equal(vehicleCriticalEffects(unconscious).ignoreCharacterOnlyEffects, true);
-  assert.deepEqual(vehicleCriticalEffects(instantDeath), {
-    destroySelectedSystem: true,
-    ignoreCharacterOnlyEffects: false,
-  });
-  assert.equal(tripleDamage.damageMultiplier, 3);
-  assert.equal(armorBypass.bypassesArmor, true);
+  assert.equal(scaledDamage.finalDamage, 14);
+
+  const armorBypass = resolveVehicleCriticalHit(
+    defender, CRITICAL_HIT_TABLE.find(entry => entry.roll === 7)!, 'engine',
+  );
+  assert.equal(armorBypass?.bypassesArmor, true);
+  assert.deepEqual(
+    resolveDamageProtection({
+      baseDT: 5,
+      baseDR: 50,
+      bypassesArmor: armorBypass?.bypassesArmor,
+    }),
+    {
+      baseDT: 5,
+      baseDR: 50,
+      ammoIgnoresDT: false,
+      ammoDRModifier: 0,
+      ignoredDT: 0,
+      defenderDRModifier: 0,
+      effectiveDT: 0,
+      effectiveDR: 0,
+      bypassesArmor: true,
+    },
+  );
+});
+
+test('vehicle instant death zeros only the selected system in the saved combatant', () => {
+  const defender = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'critical-instant-death');
+  const engineBefore = defender.vehicle!.systems.find(system => system.id === 'engine')!;
+  const nonTargetSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== engineBefore.id);
+  const instantDeath = CRITICAL_HIT_TABLE.find(entry => entry.roll === 10)!;
+  const result = resolveVehicleCriticalHit(defender, instantDeath, engineBefore.id);
+
+  assert.ok(result);
+  assert.notEqual(result.character, defender, 'the resolver returns an updated combatant to persist');
+  assert.equal(result.character.vehicle?.systems.find(system => system.id === engineBefore.id)?.currentHp, 0);
+  assert.deepEqual(
+    result.character.vehicle?.systems.filter(system => system.id !== engineBefore.id),
+    nonTargetSystemsBefore,
+  );
+  assert.equal(result.character.currentHp, defender.currentHp, 'destroying the engine does not destroy vehicle structure');
+  assert.equal(result.character.maxHp, defender.maxHp);
+  assert.match(result.notes.join(' '), /Engine destroyed by the critical hit/);
+
+  const structureResult = resolveVehicleCriticalHit(defender, instantDeath, 'structure');
+  assert.ok(structureResult);
+  assert.equal(structureResult.character.currentHp, 0);
+  assert.equal(structureResult.character.vehicle?.systems.find(system => system.id === 'structure')?.currentHp, 0);
+  assert.equal(
+    structureResult.character.vehicle?.systems.find(system => system.id === 'engine')?.currentHp,
+    defender.vehicle?.systems.find(system => system.id === 'engine')?.currentHp,
+  );
+});
+
+test('vehicle critical resolver leaves non-vehicle combatants for the human critical effects path', () => {
+  const vehicleCharacter = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'human-critical-defender');
+  const humanCharacter = { ...vehicleCharacter, vehicle: undefined, currentHp: 25 };
+  const instantDeath = CRITICAL_HIT_TABLE.find(entry => entry.roll === 10)!;
+
+  assert.equal(resolveVehicleCriticalHit(humanCharacter, instantDeath, 'engine'), null);
 });
