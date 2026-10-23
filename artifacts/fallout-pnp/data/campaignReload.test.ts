@@ -516,11 +516,12 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           campaignName: 'Audible campaign',
           combatSoundsEnabled: true,
         });
-        const calls = { seekTo: 0, play: 0 };
+        const calls = { seekTo: 0, play: 0, pause: 0 };
         const player: CombatImpactPlayer = {
           volume: 1,
           seekTo: async () => { calls.seekTo += 1; },
           play: () => { calls.play += 1; },
+          pause: () => { calls.pause += 1; },
         };
         const assertSelectedCampaignImpact = async (
           campaignJson: string,

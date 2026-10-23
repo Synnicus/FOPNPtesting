@@ -88,5 +88,5 @@ test('combat screen plays one gated outcome cue per resolved attack receipt', ()
   assert.match(combatScreen, /getCombatOutcomeSoundKind\(shotResults\)/);
   assert.match(combatScreen, /requestCombatOutcomeSound\(kind, combatOutcomeSoundPlayers, \(\) => combatSoundsEnabledRef\.current\)/);
   assert.match(combatScreen, /outcomeSoundReceiptRef\.current === receipt/);
-  assert.match(combatScreen, /requestCombatImpact\(combatImpactPlayer, \(\) => combatSoundsEnabledRef\.current\)/);
+  assert.match(combatScreen, /createCombatImpactPlayback\(combatImpactPlayer, \(\) => combatSoundsEnabledRef\.current\)/);
 });

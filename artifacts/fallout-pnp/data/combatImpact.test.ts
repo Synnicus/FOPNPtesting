@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import {
+  createCombatImpactPlayback,
   hasAreaCombatDamage,
   hasDirectCombatDamage,
   requestCombatImpact,
@@ -16,7 +17,7 @@ const campaignOptionsModal = readFileSync(
 );
 
 function createPlayer(seekTo: () => Promise<void> = () => Promise.resolve()) {
-  const calls = { seekTo: 0, play: 0 };
+  const calls = { seekTo: 0, play: 0, pause: 0 };
   const player: CombatImpactPlayer = {
     volume: 1,
     seekTo: async seconds => {
@@ -25,6 +26,7 @@ function createPlayer(seekTo: () => Promise<void> = () => Promise.resolve()) {
       await seekTo();
     },
     play: () => { calls.play += 1; },
+    pause: () => { calls.pause += 1; },
   };
   return { player, calls };
 }
@@ -49,13 +51,13 @@ test('disabled Combat Sounds skips audio work; enabled Combat Sounds plays one i
   const muted = createPlayer();
   requestCombatImpact(muted.player, () => false);
   await flushPromises();
-  assert.deepEqual(muted.calls, { seekTo: 0, play: 0 });
+  assert.deepEqual(muted.calls, { seekTo: 0, play: 0, pause: 0 });
 
   const enabled = createPlayer();
   requestCombatImpact(enabled.player, () => true);
   await flushPromises();
   assert.equal(enabled.player.volume, 0.55);
-  assert.deepEqual(enabled.calls, { seekTo: 1, play: 1 });
+  assert.deepEqual(enabled.calls, { seekTo: 1, play: 1, pause: 0 });
 });
 
 test('turning Combat Sounds off while the player seeks suppresses the pending impact', async () => {
@@ -68,7 +70,47 @@ test('turning Combat Sounds off while the player seeks suppresses the pending im
   resolveSeek();
   await flushPromises();
 
-  assert.deepEqual(calls, { seekTo: 1, play: 0 });
+  assert.deepEqual(calls, { seekTo: 1, play: 0, pause: 0 });
+});
+
+test('an interrupted seek is discarded and the next enabled impact plays once', async () => {
+  let resolveFirstSeek!: () => void;
+  let seekCount = 0;
+  const { player, calls } = createPlayer(() => {
+    seekCount += 1;
+    return seekCount === 1
+      ? new Promise<void>(resolve => { resolveFirstSeek = resolve; })
+      : Promise.resolve();
+  });
+  const playback = createCombatImpactPlayback(player, () => true);
+
+  playback.request();
+  playback.interrupt();
+  resolveFirstSeek();
+  await flushPromises();
+  assert.deepEqual(calls, { seekTo: 1, play: 0, pause: 1 });
+
+  playback.request();
+  await flushPromises();
+  assert.deepEqual(calls, { seekTo: 2, play: 1, pause: 1 });
+});
+
+test('an interrupted impact is stopped on return and disabled sounds stay muted', async () => {
+  let enabled = true;
+  const { player, calls } = createPlayer();
+  const playback = createCombatImpactPlayback(player, () => enabled);
+
+  playback.request();
+  await flushPromises();
+  assert.equal(calls.play, 1);
+
+  playback.interrupt();
+  playback.interrupt();
+  enabled = false;
+  playback.request();
+  await flushPromises();
+
+  assert.deepEqual(calls, { seekTo: 1, play: 1, pause: 2 });
 });
 
 test('combat impacts use only the saved Combat Sounds preference', async () => {
@@ -94,7 +136,9 @@ test('direct and area combat handlers request at most one impact for HP damage o
   assert.match(combatScreen, /if \(hasAreaCombatDamage\(areaAttackReceipt\.results\)\) playCombatImpact\(\)/);
   assert.match(combatScreen, /lastAreaImpactRequestId\.current === areaAttackReceipt\.requestId/);
   assert.match(combatScreen, /attackApplied\.current \|\|/);
-  assert.match(combatScreen, /requestCombatImpact\(combatImpactPlayer, \(\) => combatSoundsEnabledRef\.current\)/);
+  assert.match(combatScreen, /createCombatImpactPlayback\(combatImpactPlayer, \(\) => combatSoundsEnabledRef\.current\)/);
+  assert.match(combatScreen, /AppState\.addEventListener\('change', state =>/);
+  assert.match(combatScreen, /if \(wasInterrupted\) combatImpactPlayback\.interrupt\(\)/);
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-impact\.wav'\)\)/);
   assert.doesNotMatch(combatScreen, /systemSoundsEnabled|musicEnabled|musicVolume/);
 });

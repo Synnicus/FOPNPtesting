@@ -1,5 +1,5 @@
 import {
-  FlatList, Modal, Platform, ScrollView, View, useWindowDimensions,
+  AppState, FlatList, Modal, Platform, ScrollView, View, useWindowDimensions,
 } from 'react-native';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
 import { getActiveLocale, translateText } from '@/data/localization';
@@ -53,9 +53,9 @@ import { resolveArmorAwareSheet } from '@/data/armorEffects';
 import type { ResolvedArmorSheet } from '@/data/armorEffects';
 import { resolveDefenderHandWeapon } from '@/data/combatantEquipment';
 import {
+  createCombatImpactPlayback,
   hasAreaCombatDamage,
   hasDirectCombatDamage,
-  requestCombatImpact,
 } from '@/data/combatImpact';
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
 import {
@@ -105,7 +105,7 @@ import {
   formatRequirements as formatSpecialUnarmedRequirements,
   getSpecialUnarmedAttack,
 } from '@/data/specialUnarmedAttacks';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getBuiltInAreaDamageProfiles,
   createCustomAmmoAreaDamageProfiles,
@@ -904,6 +904,26 @@ export default function CombatScreen() {
   } = app;
   const combatSoundsEnabledRef = useRef(app.combatSoundsEnabled);
   combatSoundsEnabledRef.current = app.combatSoundsEnabled;
+  const combatImpactPlayback = useMemo(
+    () => createCombatImpactPlayback(combatImpactPlayer, () => combatSoundsEnabledRef.current),
+    [combatImpactPlayer],
+  );
+  useEffect(() => {
+    let wasInterrupted = false;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        wasInterrupted = true;
+        combatImpactPlayback.interrupt();
+        return;
+      }
+      if (wasInterrupted) combatImpactPlayback.interrupt();
+      wasInterrupted = false;
+    });
+    return () => {
+      subscription.remove();
+      combatImpactPlayback.interrupt();
+    };
+  }, [combatImpactPlayback]);
   const combatOutcomeSoundPlayers: CombatOutcomeSoundPlayers = {
     miss: combatMissPlayer,
     critical: combatCriticalHitPlayer,
@@ -933,8 +953,8 @@ export default function CombatScreen() {
     combatSfxPlayer12, combatSfxPlayer13, combatSfxPlayer14, combatSfxPlayer15,
   ]);
   const playCombatImpact = useCallback(() => {
-    requestCombatImpact(combatImpactPlayer, () => combatSoundsEnabledRef.current);
-  }, [combatImpactPlayer]);
+    combatImpactPlayback.request();
+  }, [combatImpactPlayback]);
   const playCombatAttackSounds = useCallback((
     family: CombatAttackSoundFamily | null,
     shotCount: number,
