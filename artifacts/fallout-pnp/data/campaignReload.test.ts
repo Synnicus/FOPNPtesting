@@ -35,6 +35,11 @@ import {
   EXPLOSIVE_AMMO_AREA_PROFILES,
 } from './areaEffects.ts';
 import { requestCombatImpact, type CombatImpactPlayer } from './combatImpact.ts';
+import {
+  createCampaignBundle,
+  portraitAsset,
+  restoreAndCommitCampaign,
+} from './portableExports.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -1075,7 +1080,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       try {
         const empty = await mount();
         assert.equal(empty.loaded, true);
-        const existingCampaign = JSON.stringify({ ...fixture, characters: [legacyNpc] });
+        const previousPortraitUri = 'file:///previous-campaign-portrait.png';
+        const previousCharacter = { ...legacyNpc, portrait: previousPortraitUri };
+        const usablePortraitFiles = new Set([previousPortraitUri]);
+        const existingCampaign = JSON.stringify({ ...fixture, characters: [previousCharacter] });
         await act(async () => {
           assert.deepEqual(await empty.importCampaign(existingCampaign), { ok: true }, 'existing campaign accepted');
         });
@@ -1088,18 +1096,44 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const storedBefore = storage.get(STORAGE_KEY);
         assert.ok(storedBefore, 'existing campaign persisted before replacement');
         const writesBefore = writes.length;
-        const replacementCampaign = JSON.stringify({ ...fixture, characters: [printedNpc] });
+        const importedPortrait = portraitAsset(printedNpc.id, 'image/png', 'AQID');
+        assert.ok(importedPortrait, 'the replacement bundle includes a valid portrait asset');
+        const replacementBundle = createCampaignBundle(
+          {
+            ...fixture,
+            characters: [printedNpc],
+            currentRound: 0,
+            combatActive: false,
+            activeEntryId: null,
+          },
+          [importedPortrait],
+        );
+        const importedPortraitUri = 'file:///campaign-import/portrait.png';
+        let failed: Awaited<ReturnType<typeof restoreAndCommitCampaign>> | undefined;
         rejectNextWrite = true;
-
         await act(async () => {
-          assert.deepEqual(
-            await current().importCampaign(replacementCampaign),
-            { ok: false, message: 'Campaign could not be saved. Your current campaign was kept.' },
-            'failed storage write rejects the import',
+          failed = await restoreAndCommitCampaign(
+            replacementBundle,
+            async () => {
+              usablePortraitFiles.add(importedPortraitUri);
+              return importedPortraitUri;
+            },
+            state => current().importCampaign(JSON.stringify(state)),
+            () => usablePortraitFiles.delete(importedPortraitUri),
           );
         });
+        assert.ok(failed, 'portrait restoration and replacement save completed');
+        assert.equal(failed.restoration.restored, 1, 'the replacement portrait is restored before saving');
+        assert.deepEqual(failed.result, {
+          ok: false,
+          message: 'Campaign could not be saved. Your current campaign was kept.',
+        }, 'the simulated replacement write fails');
+        assert.equal(usablePortraitFiles.has(importedPortraitUri), false, 'the failed import removes its newly restored portrait');
+        assert.equal(usablePortraitFiles.has(previousPortraitUri), true, 'the previous campaign portrait remains usable');
 
         assert.equal(current().exportCampaign(), liveBefore, 'failed import leaves live campaign unchanged');
+        assert.equal(JSON.parse(current().exportCampaign()).characters[0].portrait, previousPortraitUri,
+          'the previous campaign still references its portrait');
         assert.equal(storage.get(STORAGE_KEY), storedBefore, 'failed import leaves saved campaign unchanged');
         assert.equal(writes.length, writesBefore + 1, 'the import attempts one write and does not schedule another');
 
@@ -1108,6 +1142,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         campaign = undefined;
         const reloaded = await mount();
         assert.equal(reloaded.exportCampaign(), liveBefore, 'the prior saved campaign still reloads');
+        assert.equal(JSON.parse(reloaded.exportCampaign()).characters[0].portrait, previousPortraitUri,
+          'the reloaded campaign still references the usable previous portrait');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

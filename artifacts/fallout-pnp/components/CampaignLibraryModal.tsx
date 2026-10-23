@@ -25,8 +25,8 @@ import {
   parsePortraitDataUri,
   portraitAsset,
   portraitDataUri,
+  restoreAndCommitCampaign,
   vehiclePortraitAsset,
-  restoreCampaignPortraits,
   type CampaignStateSnapshot,
   type PortablePortraitAsset,
 } from '@/data/portableExports';
@@ -455,17 +455,26 @@ export default function CampaignLibraryModal({
           setStatus(parsed.error);
           return;
         }
-        let state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
+        let imported: Awaited<ReturnType<typeof importCampaign>>;
         if (parsed.source === 'portable') {
           importSession = createPortraitImportSession();
-          state = (await restoreCampaignPortraits(parsed.bundle, importSession.materialize)).state;
+          const outcome = await restoreAndCommitCampaign(
+            parsed.bundle,
+            importSession.materialize,
+            state => importCampaign(JSON.stringify({
+              ...state,
+              campaignName: record.name,
+            })),
+            importSession.cleanup,
+          );
+          imported = outcome.result;
+        } else {
+          imported = await importCampaign(JSON.stringify({
+            ...parsed.state,
+            campaignName: record.name,
+          }));
         }
-        const imported = await importCampaign(JSON.stringify({
-          ...state,
-          campaignName: record.name,
-        }));
         if (!imported.ok) {
-          importSession?.cleanup();
           setStatus(imported.message);
           return;
         }

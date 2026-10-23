@@ -1237,3 +1237,18 @@ export async function restoreCampaignPortraits(
     failed,
   };
 }
+
+export async function restoreAndCommitCampaign<T extends { ok: boolean }>(
+  bundle: PortableCampaignBundle,
+  materialize: (asset: PortablePortraitAsset) => Promise<string>,
+  commit: (state: CampaignStateSnapshot) => Promise<T>,
+  cleanup: () => void,
+): Promise<{
+  restoration: Awaited<ReturnType<typeof restoreCampaignPortraits>>;
+  result: T;
+}> {
+  const restoration = await restoreCampaignPortraits(bundle, materialize);
+  const result = await commit(restoration.state);
+  if (!result.ok) cleanup();
+  return { restoration, result };
+}
