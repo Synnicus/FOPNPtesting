@@ -611,6 +611,27 @@ test('custom perk one-time skill and SPECIAL grants are recorded per rank and re
   assert.equal(rankOneAgain.skills.smallGuns, original.skills.smallGuns);
   assert.equal(rankOneAgain.special.strength, 6);
   assert.equal(rankOneAgain.perks[0].appliedCustomPerkGrants?.length, 2);
+  assert.equal(computeCustomPerkEffects(rankOneAgain, [perk]).skillBonuses.smallGuns, 4);
+
+  const rankTwoRepurchased = syncCustomPerkOneTimeGrants(
+    { ...rankOneAgain, perks: [{ ...rankOneAgain.perks[0], rank: 2 }] },
+    perk,
+    1,
+    2,
+  );
+  assert.equal(rankTwoRepurchased.special.strength, 6); // The fixed rank-one grant is not duplicated.
+  assert.equal(rankTwoRepurchased.perks[0].appliedCustomPerkGrants?.length, 3);
+  assert.equal(computeCustomPerkEffects(rankTwoRepurchased, [perk]).skillBonuses.smallGuns, 8);
+
+  const rankOneAfterSecondRefund = syncCustomPerkOneTimeGrants(
+    rankTwoRepurchased,
+    perk,
+    2,
+    1,
+  );
+  assert.equal(rankOneAfterSecondRefund.special.strength, 6);
+  assert.equal(rankOneAfterSecondRefund.perks[0].appliedCustomPerkGrants?.length, 2);
+  assert.equal(computeCustomPerkEffects(rankOneAfterSecondRefund, [perk]).skillBonuses.smallGuns, 4);
 
   const characterWithLaterChanges = {
     ...rankOneAgain,
@@ -631,7 +652,19 @@ test('custom perk one-time skill and SPECIAL grants are recorded per rank and re
   assert.equal(computeCustomPerkEffects(restored, [perk]).skillBonuses.smallGuns, undefined);
   assert.deepEqual(reverseCustomPerkOneTimeGrants(restored, perk.id), restored);
 
-  const ongoing = computeCustomPerkEffects(rankOneAgain, [perk]);
+  const repurchasedAfterFullRefund = syncCustomPerkOneTimeGrants(
+    {
+      ...restored,
+      perks: [{ perkId: perk.id, rank: 1 }],
+    } as Character,
+    perk,
+    0,
+    1,
+  );
+  assert.equal(repurchasedAfterFullRefund.special.strength, 8); // The fixed grant is restored on top of the later +2 change.
+  assert.equal(repurchasedAfterFullRefund.perks[0].appliedCustomPerkGrants?.length, 2);
+
+  const ongoing = computeCustomPerkEffects(rankOneAfterSecondRefund, [perk]);
   assert.equal(ongoing.skillBonuses.smallGuns, 4); // One-time rank-1 grant; the ongoing modifier has another target.
   assert.equal(ongoing.skillBonuses.repair, 2);
   assert.equal(ongoing.specialBonuses.strength, undefined);

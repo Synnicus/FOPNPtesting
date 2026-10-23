@@ -425,6 +425,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const [onlyAvailablePerks, setOnlyAvailablePerks] = useState(false);
   const [showCustomPerkManager, setShowCustomPerkManager] = useState(false);
   const [perkRefundId, setPerkRefundId] = useState<string | null>(null);
+  const [perkRefundMode, setPerkRefundMode] = useState<'one' | 'all'>('all');
   const [tagPerkPickerId, setTagPerkPickerId] = useState<string | null>(null);
   const [mutatePerkPickerId, setMutatePerkPickerId] = useState<string | null>(null);
   const [mutateOldTraitId, setMutateOldTraitId] = useState<string | null>(null);
@@ -931,6 +932,38 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     if (!perkRefundId) return;
     setChar(prev => {
       const owned = prev.perks.find(perk => perk.perkId === perkRefundId);
+      if (!owned) return prev;
+
+      if (perkRefundMode === 'one' && owned.rank > 1) {
+        const targetRank = owned.rank - 1;
+        const updated = {
+          ...prev,
+          perks: prev.perks.map(perk => perk.perkId === perkRefundId
+            ? { ...perk, rank: targetRank }
+            : perk),
+        };
+        const customDefinition = customPerks.find(perk => perk.id === perkRefundId);
+        const withReversedGrants = customDefinition
+          ? syncCustomPerkOneTimeGrants(updated, customDefinition, owned.rank, targetRank)
+          : updated;
+        const oldSkillPointTotal = calculateRuleSkillPointsPerLevel(
+          permanentIntelligence(prev),
+          prev.traits,
+        ) * prev.level;
+        const newSkillPointTotal = calculateRuleSkillPointsPerLevel(
+          permanentIntelligence(withReversedGrants),
+          withReversedGrants.traits,
+        ) * withReversedGrants.level;
+        return recomputeDerived({
+          ...withReversedGrants,
+          unspentSkillPoints: reconcileUnspentSkillPoints(
+            prev.unspentSkillPoints,
+            oldSkillPointTotal,
+            newSkillPointTotal,
+          ),
+        });
+      }
+
       const refunded = refundPerk(prev.perks, perkRefundId);
       const withoutCustomGrants = reverseCustomPerkOneTimeGrants(prev, perkRefundId);
       let traits = prev.traits ?? [];
@@ -963,7 +996,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       });
     });
     setPerkRefundId(null);
-  }, [perkRefundId, recomputeDerived]);
+    setPerkRefundMode('all');
+  }, [perkRefundId, perkRefundMode, recomputeDerived, customPerks]);
 
   const pickPortrait = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -1809,7 +1843,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           {activeTab === 3 && (
             <>
               <PointCounter label="PERK POINTS REMAINING" remaining={perkPointsRemaining} total={perkPointsAvailable} warn />
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Each rank costs 1 perk point. Adding ranks and refunding a perk are separate actions; refunding removes every rank and returns every point spent on that perk.</Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Each rank costs 1 perk point. Use the minus button to refund one rank, or the refund button to remove every rank.</Text>
               <TouchableOpacity
                 testID="character-open-custom-perk-manager"
                 accessibilityRole="button"
@@ -1872,7 +1906,30 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                              <Feather name="plus-circle" size={18} color={perkPointsRemaining > 0 ? colors.primary : colors.mutedForeground} />
                            </TouchableOpacity>
                          )}
-                         <TouchableOpacity onPress={() => setPerkRefundId(cp.perkId)} style={{ padding: 4 }}>
+                         {cp.rank > 1 && (
+                           <TouchableOpacity
+                             testID={`character-refund-perk-rank-${cp.perkId}`}
+                             accessibilityRole="button"
+                             accessibilityLabel={`Refund one rank of ${perk.name}`}
+                             onPress={() => {
+                               setPerkRefundMode('one');
+                               setPerkRefundId(cp.perkId);
+                             }}
+                             style={{ padding: 4 }}
+                           >
+                             <Feather name="minus-circle" size={18} color={colors.destructive} />
+                           </TouchableOpacity>
+                         )}
+                         <TouchableOpacity
+                           testID={`character-refund-all-perk-ranks-${cp.perkId}`}
+                           accessibilityRole="button"
+                           accessibilityLabel={`Refund all ranks of ${perk.name}`}
+                           onPress={() => {
+                             setPerkRefundMode('all');
+                             setPerkRefundId(cp.perkId);
+                           }}
+                           style={{ padding: 4 }}
+                         >
                            <Feather name="rotate-ccw" size={18} color={colors.destructive} />
                          </TouchableOpacity>
                       </View>
@@ -2646,18 +2703,21 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
         <ConfirmModal
           visible={perkRefundId !== null}
-          title="REFUND PERK?"
+          title={perkRefundMode === 'one' ? 'REFUND ONE PERK RANK?' : 'REFUND PERK?'}
           message={(() => {
             const owned = char.perks.find(p => p.perkId === perkRefundId);
             const perk = perkRefundId ? resolvePerkById(perkRefundId) : undefined;
             const rank = owned?.rank ?? 0;
             const isSingular = rank === 1;
+            const perkName = translateText(perk?.name ?? 'this perk');
+            if (perkRefundMode === 'one' && rank > 1) {
+              return `Remove 1 rank of ${perkName} and refund 1 perk point?`;
+            }
             const rankLabel = translateText(isSingular ? 'rank' : 'ranks');
             const pointLabel = translateText(isSingular ? 'perk point' : 'perk points');
-            const perkName = translateText(perk?.name ?? 'this perk');
             return `Remove ${rank} ${rankLabel} of ${perkName} and refund ${rank} ${pointLabel}?`;
           })()}
-          confirmLabel="REFUND ALL"
+          confirmLabel={perkRefundMode === 'one' ? 'REFUND 1 RANK' : 'REFUND ALL'}
           onCancel={() => setPerkRefundId(null)}
           onConfirm={confirmPerkRefund}
         />
