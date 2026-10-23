@@ -260,6 +260,37 @@ export const VEHICLE_CATEGORIES: Record<VehicleCategory, string> = {
   artillery: 'Mobile artillery',
 };
 
+export interface PilotTerrain {
+  label: string;
+  modifier: number;
+  domain: 'ground' | 'water' | 'air';
+  rockiestGround?: boolean;
+  gmRuling?: boolean;
+}
+
+export const PILOT_TERRAINS: readonly PilotTerrain[] = [
+  { label: 'Unbroken road', modifier: 30, domain: 'ground' },
+  { label: 'Broken road', modifier: 15, domain: 'ground' },
+  { label: 'Bad road / open field', modifier: 0, domain: 'ground' },
+  { label: 'Scrub / debris', modifier: -5, domain: 'ground' },
+  { label: 'Obstacles / wet streets', modifier: -10, domain: 'ground' },
+  { label: 'Light forest / wet fields', modifier: -20, domain: 'ground' },
+  { label: 'Muddy ground', modifier: -25, domain: 'ground' },
+  { label: 'Drenched ground / wet sand', modifier: -30, domain: 'ground' },
+  { label: 'Rockiest ground', modifier: -30, domain: 'ground', rockiestGround: true, gmRuling: true },
+  { label: 'Calm seas', modifier: 20, domain: 'water' },
+  { label: 'Gentle waves', modifier: 0, domain: 'water' },
+  { label: 'Rolling waves', modifier: -5, domain: 'water' },
+  { label: 'Big waves', modifier: -15, domain: 'water' },
+  { label: 'Stormy waves', modifier: -25, domain: 'water' },
+  { label: 'Hurricane waves', modifier: -50, domain: 'water' },
+  { label: 'Calm air', modifier: 0, domain: 'air' },
+  { label: 'Gentle breeze', modifier: -5, domain: 'air' },
+  { label: 'Gusty winds', modifier: -10, domain: 'air' },
+  { label: 'Strong winds', modifier: -20, domain: 'air' },
+  { label: 'Stormy winds', modifier: -40, domain: 'air' },
+];
+
 export const VEHICLE_ENHANCEMENTS = [
   { id: 'slicks', name: 'Slicks', cost: 2000, description: 'Cars and motorcycles only: acceleration +10 KPH/round; top speed +20%; braking −10 KPH/round; turn radius +5 m; Pilot rolls −10%; tires have 5 HP each.' },
   { id: 'noz_booster', name: 'NOz Booster', cost: 5000, description: 'Requires Nitrous tanks. When used, reaches top speed in 1 round and deals 5 HP damage to the engine.' },
@@ -293,6 +324,19 @@ export function vehicleUpgradeEffects(vehicle: VehicleProfile): VehicleUpgradeEf
     fuelCellConverter: hasVehicleEnhancement(vehicle, 'fuel_cell_converter'),
     antigravPlates: hasVehicleEnhancement(vehicle, 'antigrav_plates') && vehicle.category !== 'boat',
   };
+}
+
+/** Combine the vehicle's Pilot adjustment with terrain, except Antigrav ignores ordinary ground penalties. */
+export function vehiclePilotTerrainModifier(vehicle: VehicleProfile, terrain: PilotTerrain): number {
+  const performance = resolveVehiclePerformance(vehicle);
+  const antigravPlates = vehicleUpgradeEffects(vehicle).antigravPlates;
+  const terrainModifier = antigravPlates
+    && terrain.domain === 'ground'
+    && !terrain.rockiestGround
+    && terrain.modifier < 0
+    ? 0
+    : terrain.modifier;
+  return performance.terrainPilotModifier + terrainModifier;
 }
 
 function multiplyCapacity(value: string, multiplier: number): string {

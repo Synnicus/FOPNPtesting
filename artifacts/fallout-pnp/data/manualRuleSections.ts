@@ -1,4 +1,5 @@
 import { QUICK_RULES, type QuickRule, type QuickRuleTable } from './quickRules.ts';
+import { PILOT_TERRAINS } from './vehicles.ts';
 
 export interface QuickRuleSubsection {
   id: string;
@@ -103,6 +104,11 @@ const terrainTable = table('Combat movement by terrain', ['AP multiplier'], [
   { label: 'Rough or wet ground', values: ['2×'] },
   { label: 'Torn or muddy ground; water (swimming)', values: ['3×'] },
 ]);
+
+const pilotTerrainTable = table('Pilot terrain modifiers', ['Pilot modifier'], PILOT_TERRAINS.map(terrain => ({
+  label: terrain.gmRuling ? `${terrain.label} (GM ruling)` : terrain.label,
+  values: [`${terrain.modifier > 0 ? '+' : ''}${terrain.modifier}%`],
+})));
 
 const lightingTable = table('To-hit light modifiers', ['Penalty'], [
   { label: 'Clear daylight / well-lit building', values: ['0%'] },
@@ -312,8 +318,9 @@ export const QUICK_RULE_SECTIONS: QuickRuleSection[] = [
           'Vehicle combat uses a Pilot roll for driving actions. Each vehicle has systems such as structure, engine, control, drive, and treads or tires; the vehicle entry supplies its system HP and protection.',
           'Attacking from a moving vehicle applies the manual’s to-hit penalty. Attacking while driving also affects the Pilot roll. A system losing more than two-thirds of its HP becomes inoperative; destruction has more severe effects.',
           'Terrain, weather, speed, acceleration, braking, turning, and attacking can modify Pilot rolls. Combine applicable modifiers; the manual’s terrain and action tables are on p. 38.',
+          'Combine the selected terrain modifier with the vehicle’s Pilot modifier. Antigrav Plates ignore negative ground-terrain modifiers except on rockiest ground; the app treats rockiest ground as the worst listed land penalty (−30%) by GM ruling.',
           'At the end of a round, vehicle movement in meters is current KPH × 2.78, rounded down. Consult the vehicle entry and the manual’s table for exact handling conditions.',
-        ], ['pilot roll', 'terrain modifiers', 'action modifiers', 'vehicle damage']),
+        ], ['pilot roll', 'terrain modifiers', 'action modifiers', 'vehicle damage'], [pilotTerrainTable]),
         rule('vehicle-crashes', 'Crashes and occupants', 'A failed Pilot roll can cause a crash; occupants take speed-based damage and may suffer broken limbs.', 'pp. 38–39', [
           'For each 10 KPH, rounded down, each occupant rolls one d10 damage. The vehicle also takes damage distributed among its systems. Sea vehicles overturn rather than taking ordinary crash damage.',
           'Each occupant has a broken-limb chance equal to vehicle speed in KPH; a restraint halves that chance, rounding up. A roll of 5 or less also causes a head wound and unconsciousness; the character is reduced to 10 HP and wakes after 15 rounds minus Endurance.',

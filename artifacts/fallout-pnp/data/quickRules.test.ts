@@ -48,6 +48,18 @@ test('manual reference follows the manual parts and major chapter hierarchy', ()
   }
 });
 
+test('vehicle Pilot reference includes the selectable terrain modifiers and rocky-ground exception', () => {
+  const vehicleRules = QUICK_RULE_SECTIONS
+    .find(section => section.id === 'the-game')
+    ?.subsections.find(child => child.id === 'vehicle-combat')?.rules ?? [];
+  const pilotRule = vehicleRules.find(item => item.id === 'vehicle-combat-rules');
+  assert.ok(pilotRule);
+  const terrainTable = pilotRule.tables?.find(table => table.title === 'Pilot terrain modifiers');
+  assert.ok(terrainTable);
+  assert.ok(terrainTable.rows.some(row => row.label === 'Rockiest ground (GM ruling)' && row.values.includes('-30%')));
+  assert.ok(pilotRule.details.some(detail => /GM ruling/.test(detail) && /Antigrav Plates/.test(detail)));
+});
+
 test('all reference topics have unique IDs, details, and printed-page citations', () => {
   const rules = allQuickRules();
   assert.ok(rules.length >= 35, `expected broad rules coverage, got ${rules.length} topics`);

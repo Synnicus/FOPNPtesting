@@ -1,5 +1,5 @@
 import type { Character, VehicleProfile } from '../context/types.ts';
-import { resolveVehiclePerformance, vehicleSystemStatus } from './vehicles.ts';
+import { PILOT_TERRAINS, resolveVehiclePerformance, vehicleSystemStatus } from './vehicles.ts';
 import { computeInjuryEffects } from './injuries.ts';
 
 export interface BoardCell { q: number; r: number }
@@ -257,17 +257,7 @@ export function burstCorridor(source: BoardCell, target: BoardCell, grid: BoardG
   }
   return result;
 }
-export const PILOT_TERRAINS = [
-  { label: 'Unbroken road', modifier: 30 }, { label: 'Broken road', modifier: 15 },
-  { label: 'Bad road / open field', modifier: 0 }, { label: 'Scrub / debris', modifier: -5 },
-  { label: 'Obstacles / wet streets', modifier: -10 }, { label: 'Light forest / wet fields', modifier: -20 },
-  { label: 'Muddy ground', modifier: -25 }, { label: 'Drenched ground / wet sand', modifier: -30 },
-  { label: 'Calm seas', modifier: 20 }, { label: 'Gentle waves', modifier: 0 },
-  { label: 'Rolling waves', modifier: -5 }, { label: 'Big waves', modifier: -15 },
-  { label: 'Stormy waves', modifier: -25 }, { label: 'Hurricane waves', modifier: -50 },
-  { label: 'Calm air', modifier: 0 }, { label: 'Gentle breeze', modifier: -5 },
-  { label: 'Gusty winds', modifier: -10 }, { label: 'Strong winds', modifier: -20 }, { label: 'Stormy winds', modifier: -40 },
-] as const;
+export { PILOT_TERRAINS };
 export interface DrivingInput {
   speedKph: number;
   maneuver: BoardPath['maneuver'];

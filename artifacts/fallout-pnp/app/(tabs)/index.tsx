@@ -73,6 +73,8 @@ import {
   vehicleWeaponSlotsFromNames,
   resolveVehicleCrewAssignments,
   useVehicleNozBooster,
+  PILOT_TERRAINS,
+  vehiclePilotTerrainModifier,
 } from '@/data/vehicles';
 import {
   getCombatAttackSoundFamily,
@@ -1023,6 +1025,7 @@ export default function CombatScreen() {
   } | null>(null);
   const [showVehicleSystemPicker, setShowVehicleSystemPicker] = useState(false);
   const [pilotRollResult, setPilotRollResult] = useState<string | null>(null);
+  const [showPilotTerrainPicker, setShowPilotTerrainPicker] = useState(false);
 
   // Dice (standard percentile)
   const [tensFace, setTensFace] = useState<number | null>(null);
@@ -3732,23 +3735,17 @@ export default function CombatScreen() {
                         {vehiclePilot && pilotSheet ? (
                           <TouchableOpacity
                             accessibilityRole="button"
-                            accessibilityHint={vehicleMovementBlockReason(attacker.vehicle) ?? undefined}
+                            accessibilityLabel="Choose terrain and roll vehicle Pilot check"
+                            accessibilityHint="Choose the current terrain before rolling the Pilot check."
                             disabled={!vehicleCanAttemptPilotCheck(attacker.vehicle)}
                             onPress={event => {
                               event.stopPropagation?.();
-                              const chance = Math.max(0, Math.min(100,
-                                (pilotSkills?.pilot ?? 0) + (attackerVehiclePerformance?.terrainPilotModifier ?? 0),
-                              ));
-                              const roll = Math.floor(Math.random() * 100) + 1;
-                              setPilotRollResult(`${roll} vs ${chance}% — ${roll <= chance ? 'SUCCESS' : 'FAILURE'}`);
-                              Haptics.notificationAsync(roll <= chance
-                                ? Haptics.NotificationFeedbackType.Success
-                                : Haptics.NotificationFeedbackType.Error);
+                              setShowPilotTerrainPicker(true);
                             }}
                             style={{ alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 5, marginTop: 3, borderRadius: 5, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.card, opacity: vehicleCanAttemptPilotCheck(attacker.vehicle) ? 1 : 0.5 }}
                           >
                             <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>
-                              {vehicleRequiresImmediatePilotCheck(attacker.vehicle) ? 'IMMEDIATE TIRE CHECK' : 'ROLL PILOT CHECK'} · {Math.max(0, Math.min(100, (pilotSkills?.pilot ?? 0) + (attackerVehiclePerformance?.terrainPilotModifier ?? 0)))}%
+                              {vehicleRequiresImmediatePilotCheck(attacker.vehicle) ? 'IMMEDIATE TIRE CHECK' : 'ROLL PILOT CHECK'} · {Math.max(0, Math.min(100, (pilotSkills?.pilot ?? 0) + (attackerVehiclePerformance?.terrainPilotModifier ?? 0)))}% + TERRAIN
                             </Text>
                           </TouchableOpacity>
                         ) : (
@@ -5310,6 +5307,41 @@ export default function CombatScreen() {
         appliedNotes={critFailNotes}
         onRoll={rollCritFailTable}
         onSelect={(entry) => applyCritFailEntry(entry, true)}
+      />
+      <OptionPickerModal
+        visible={showPilotTerrainPicker && !!attacker?.vehicle}
+        title="PILOT CHECK TERRAIN"
+        subtitle="Select the current terrain to apply its modifier to this check."
+        options={PILOT_TERRAINS.map((terrain, index) => {
+          const terrainModifier = vehiclePilotTerrainModifier(attacker!.vehicle!, terrain);
+          const antigravNegatesTerrainPenalty = vehicleUpgradeEffects(attacker!.vehicle!).antigravPlates
+            && terrain.domain === 'ground'
+            && !terrain.rockiestGround
+            && terrain.modifier < 0;
+          const modifierText = `${terrain.modifier > 0 ? '+' : ''}${terrain.modifier}%`;
+          return {
+            key: String(index),
+            label: translateText(terrain.label),
+            sublabel: antigravNegatesTerrainPenalty
+              ? `${modifierText} terrain · ignored by Antigrav Plates`
+              : `${modifierText} terrain · vehicle adjustment ${terrainModifier - terrain.modifier >= 0 ? '+' : ''}${terrainModifier - terrain.modifier}%`,
+            section: terrain.domain.toUpperCase(),
+          };
+        })}
+        onSelect={key => {
+          const terrain = PILOT_TERRAINS[Number(key)];
+          const vehicle = attacker?.vehicle;
+          if (!terrain || !vehicle) return;
+          const modifier = vehiclePilotTerrainModifier(vehicle, terrain);
+          const chance = Math.max(0, Math.min(100, (pilotSkills?.pilot ?? 0) + modifier));
+          const roll = Math.floor(Math.random() * 100) + 1;
+          setPilotRollResult(`${translateText(terrain.label)} · ${roll} vs ${chance}% — ${roll <= chance ? 'SUCCESS' : 'FAILURE'}`);
+          setShowPilotTerrainPicker(false);
+          Haptics.notificationAsync(roll <= chance
+            ? Haptics.NotificationFeedbackType.Success
+            : Haptics.NotificationFeedbackType.Error);
+        }}
+        onClose={() => setShowPilotTerrainPicker(false)}
       />
       {/* ─── Chem picker (TAKE CHEMS — AP charged on selection) ─── */}
       <OptionPickerModal

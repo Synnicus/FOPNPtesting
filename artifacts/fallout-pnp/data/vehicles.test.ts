@@ -15,6 +15,8 @@ import {
   vehicleProtectionForDamageType,
   vehicleSystemStatus,
   vehicleTargetToHitPenalty,
+  PILOT_TERRAINS,
+  vehiclePilotTerrainModifier,
   vehicleUpgradeEffects,
   useVehicleNozBooster,
   resolveVehicleCrewAssignments,
@@ -301,6 +303,29 @@ test('Slicks only affect cars and motorcycles, and antigrav gives no waterborne 
   const antigravBoat = { ...boat, enhancements: ['Antigrav Plates'] };
   assert.equal(vehicleUpgradeEffects(antigravBoat).antigravPlates, false);
   assert.equal(resolveVehiclePerformance(antigravBoat).topSpeedKph, boat.topSpeedKph);
+});
+
+test('vehicle Pilot checks combine terrain and vehicle modifiers, with Antigrav Plates excepting rockiest ground', () => {
+  const humvee = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
+  const car = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(humvee);
+  assert.ok(car);
+  const terrain = (label: string) => {
+    const entry = PILOT_TERRAINS.find(candidate => candidate.label === label);
+    assert.ok(entry, `missing Pilot terrain ${label}`);
+    return entry;
+  };
+
+  assert.equal(vehiclePilotTerrainModifier(humvee, terrain('Muddy ground')), -5);
+  assert.equal(vehiclePilotTerrainModifier(car, terrain('Muddy ground')), -25);
+
+  const antigrav = { ...car, enhancements: ['Antigrav Plates'] };
+  assert.equal(vehiclePilotTerrainModifier(antigrav, terrain('Muddy ground')), 0);
+  assert.equal(vehiclePilotTerrainModifier(antigrav, terrain('Unbroken road')), 30);
+  assert.equal(vehiclePilotTerrainModifier(antigrav, terrain('Rockiest ground')), -30);
+
+  const antigravBoat = { ...BUILT_IN_VEHICLES.find(vehicle => vehicle.category === 'boat')!, enhancements: ['Antigrav Plates'] };
+  assert.equal(vehiclePilotTerrainModifier(antigravBoat, terrain('Rolling waves')), -5);
 });
 
 test('NOz use damages the engine by 5 HP and becomes unavailable after engine destruction', () => {
