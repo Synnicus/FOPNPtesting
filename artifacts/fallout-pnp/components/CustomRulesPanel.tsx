@@ -11,6 +11,7 @@ import { useApp } from '@/context/AppContext';
 import { SelectableTagMenu } from '@/components/SelectableTagMenu';
 import type {
   CampaignRuleTag,
+  CampaignStatusDefinition,
   CustomPerkCategory,
   CustomPerkDefinition,
   CustomRuleEffect,
@@ -33,7 +34,7 @@ import {
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 
-type Section = 'mods' | 'perks';
+type Section = 'mods' | 'perks' | 'statuses';
 
 const MOD_EFFECTS: { kind: CustomRuleEffectKind; label: string }[] = [
   { kind: 'toHit', label: 'To-hit' },
@@ -425,6 +426,7 @@ export default function CustomRulesPanel({
   const {
     customWeaponMods, customPerks, campaignRuleTags, saveCustomRules,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
+    campaignStatuses, saveCampaignStatuses,
   } = useApp();
   const tab = section;
   const [editingModId, setEditingModId] = useState<string | null>(null);
@@ -455,6 +457,9 @@ export default function CustomRulesPanel({
   const [perkDefenderStatuses, setPerkDefenderStatuses] = useState<string[]>([]);
   const [perkDefenderChemTags, setPerkDefenderChemTags] = useState<string[]>([]);
   const [perkEffects, setPerkEffects] = useState<CustomRuleEffect[]>([]);
+  const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
+  const [statusName, setStatusName] = useState('');
+  const [statusDescription, setStatusDescription] = useState('');
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const changeRules = (changes: Partial<{
     customWeaponMods: CustomWeaponMod[];
@@ -469,8 +474,8 @@ export default function CustomRulesPanel({
   const visibleModWeaponTags = getSelectableWeaponTags(campaignRuleTags, modAppliesToTags);
   const visiblePerkWeaponTags = getSelectableWeaponTags(campaignRuleTags, perkWeaponTags);
   const visiblePerkArmorTags = getSelectableArmorTags(campaignRuleTags, perkArmorTags);
-  const visiblePerkStatuses = getSelectablePerkStatuses(perkStatuses);
-  const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses);
+  const visiblePerkStatuses = getSelectablePerkStatuses(perkStatuses, campaignStatuses);
+  const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses, campaignStatuses);
   const visibleDefenderChemTags = getSelectableChemTags(perkDefenderChemTags);
   const visibleDefenderWeaponTags = getSelectableWeaponTags(campaignRuleTags, perkDefenderWeaponTags);
   const visibleDefenderArmorTags = getSelectableArmorTags(campaignRuleTags, perkDefenderArmorTags);
@@ -685,22 +690,50 @@ export default function CustomRulesPanel({
       : [...customPerks, next] });
     resetPerk();
   };
+  const resetStatus = () => {
+    setEditingStatusId(null);
+    setStatusName('');
+    setStatusDescription('');
+  };
+  const editStatus = (status: CampaignStatusDefinition) => {
+    setEditingStatusId(status.id);
+    setStatusName(status.name);
+    setStatusDescription(status.description);
+  };
+  const saveStatus = () => {
+    const name = statusName.trim().slice(0, 80);
+    if (!name) return;
+    const duplicate = campaignStatuses.some(status =>
+      status.id !== editingStatusId && status.name.trim().toLowerCase() === name.toLowerCase());
+    if (duplicate) return;
+    const status: CampaignStatusDefinition = {
+      id: editingStatusId ?? id('custom-status'),
+      name,
+      description: statusDescription.trim().slice(0, 240),
+    };
+    saveCampaignStatuses(editingStatusId
+      ? campaignStatuses.map(existing => existing.id === editingStatusId ? status : existing)
+      : [...campaignStatuses, status]);
+    resetStatus();
+  };
 
   const sectionStyle = {
     backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1,
     borderColor: colors.border, padding: 14, marginBottom: 14,
-    ...(section === 'perks' ? { flex: 1, marginBottom: 0 } : {}),
+    ...(section !== 'mods' ? { flex: 1, marginBottom: 0 } : {}),
   } as const;
 
   const panel = (
     <View style={sectionStyle}>
       <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 2, marginBottom: 4 }}>
-        {section === 'mods' ? 'CUSTOM WEAPON MODS' : 'CUSTOM PERKS'}
+        {section === 'mods' ? 'CUSTOM WEAPON MODS' : section === 'perks' ? 'CUSTOM PERKS' : 'CAMPAIGN STATUSES'}
       </Text>
       <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 12 }}>
         {section === 'mods'
           ? 'Create direct weapon adjustments or description-only modifications.'
-          : 'Create perks with automatic effects or roleplay-only descriptions. Conditions are checked when the perk applies.'}
+          : section === 'perks'
+            ? 'Create perks with automatic effects or roleplay-only descriptions. Conditions are checked when the perk applies.'
+            : 'Define named campaign statuses for characters and custom perk conditions. Status definitions do not add automatic effects.'}
       </Text>
       {tab === 'mods' && (
         <ScrollView nestedScrollEnabled style={{ maxHeight: 620 }} keyboardShouldPersistTaps="handled">
@@ -942,10 +975,39 @@ export default function CustomRulesPanel({
           ))}
         </ScrollView>
       )}
+
+      {tab === 'statuses' && (
+        <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+          <Field label="STATUS NAME" value={statusName} onChangeText={setStatusName} placeholder="Marked by the Ash" />
+          <Field label="DESCRIPTION (OPTIONAL)" value={statusDescription} onChangeText={setStatusDescription} placeholder="A short note for the GM and players." multiline />
+          <PanelButton label={editingStatusId ? 'SAVE STATUS' : 'ADD STATUS'} onPress={saveStatus} />
+          {editingStatusId && <PanelButton label="CANCEL EDIT" onPress={resetStatus} />}
+          <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>SAVED CAMPAIGN STATUSES</Text>
+          {campaignStatuses.map(status => (
+            <View key={status.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>{status.name}</Text>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Rename ${status.name}`} onPress={() => editStatus(status)}>
+                  <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${status.name}`} onPress={() => {
+                  saveCampaignStatuses(campaignStatuses.filter(item => item.id !== status.id));
+                  if (editingStatusId === status.id) resetStatus();
+                }}>
+                  <Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>DELETE</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
+                {status.description || 'Campaign status · no automatic effects'}
+              </Text>
+            </View>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 
-  if (section !== 'perks') return panel;
+  if (section === 'mods') return panel;
 
   return (
     <>
@@ -968,10 +1030,10 @@ export default function CustomRulesPanel({
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.5 }}>
-                CUSTOM PERK MANAGER
+                {section === 'perks' ? 'CUSTOM PERK MANAGER' : 'CAMPAIGN STATUS MANAGER'}
               </Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
-                Create, edit, and manage campaign perks.
+                {section === 'perks' ? 'Create, edit, and manage campaign perks.' : 'Add, rename, and remove campaign-specific statuses.'}
               </Text>
             </View>
           </View>
@@ -980,11 +1042,13 @@ export default function CustomRulesPanel({
           </View>
         </View>
       </Modal>
-      <PerkTemplatePicker
-        visible={showTemplatePicker}
-        onClose={() => setShowTemplatePicker(false)}
-        onSelect={usePerkTemplate}
-      />
+      {section === 'perks' && (
+        <PerkTemplatePicker
+          visible={showTemplatePicker}
+          onClose={() => setShowTemplatePicker(false)}
+          onSelect={usePerkTemplate}
+        />
+      )}
     </>
   );
 }

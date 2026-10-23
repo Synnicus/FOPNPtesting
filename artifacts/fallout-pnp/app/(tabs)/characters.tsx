@@ -85,7 +85,7 @@ import {
 import { refundPerk } from '@/data/perkRefund';
 import { getCharacterPerkReminders } from '@/data/perkReminders';
 import { hasUnsavedCharacterChanges, snapshotCharacterDraft } from '@/data/characterDraft';
-import { CONDITION_DEFINITIONS, computeConditionModifiers, isHealingBlocked, resolveHpChange } from '@/data/conditions';
+import { computeConditionModifiers, getAllConditionDefinitions, isHealingBlocked, resolveHpChange } from '@/data/conditions';
 import { getLegacyPremadeRepairCandidateWeaponIds } from '@/data/condition';
 import {
   resolveVehiclePerformance,
@@ -526,7 +526,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const {
     allWeapons, allArmor, allAmmo, customConsumables, customTools, customPerks, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
-    customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags,
+    customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
     customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
   } = useApp();
   const resolvePerkById = useCallback((perkId: string) => {
@@ -558,6 +558,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   // Perks tab: only-show-available toggle
   const [onlyAvailablePerks, setOnlyAvailablePerks] = useState(false);
   const [showCustomPerkManager, setShowCustomPerkManager] = useState(false);
+  const [showCustomStatusManager, setShowCustomStatusManager] = useState(false);
   const [perkRefundId, setPerkRefundId] = useState<string | null>(null);
   const [perkRefundMode, setPerkRefundMode] = useState<'one' | 'all'>('all');
   const [tagPerkPickerId, setTagPerkPickerId] = useState<string | null>(null);
@@ -582,6 +583,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       setShowUnsavedChangesPrompt(false);
       setCustomRaceEditorVisible(false);
       setShowCustomPerkManager(false);
+      setShowCustomStatusManager(false);
       return;
     }
     const c = character ?? makeDefaultCharacter();
@@ -591,6 +593,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     setActiveTab(0);
     setPerkSearch('');
     setShowCustomPerkManager(false);
+    setShowCustomStatusManager(false);
     // Estimate pool from current SPECIAL sum
     const sum = Object.values(c.special).reduce((a, b) => a + b, 0);
     setSpecialPoolTotal(Math.max(40, sum));
@@ -598,6 +601,18 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
   // ─── Derived computations ────────────────────────────────────────────────────
   const race = getCharacterRaceDefinition(char) ?? RACES[0];
+  const conditionDefinitions = getAllConditionDefinitions(campaignStatuses);
+  for (const conditionId of char.conditions ?? []) {
+    if (!conditionDefinitions.some(condition => condition.id === conditionId)) {
+      conditionDefinitions.push({
+        id: conditionId,
+        name: conditionId,
+        description: 'Saved status without a current campaign definition.',
+        statMods: {},
+        blocksHealing: false,
+      });
+    }
+  }
   const combatVoiceProfileId = getCombatCharacterSoundProfileId(char, customCombatVoiceProfiles);
   const combatVoiceProfile = getCombatVoiceProfile(combatVoiceProfileId, customCombatVoiceProfiles);
   const combatVoiceAssets = getCombatVoiceSoundAssets(combatVoiceProfileId, customCombatVoiceProfiles);
@@ -1680,15 +1695,15 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   <TouchableOpacity testID="character-hp-decrease" style={{ width: 30, height: 30, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setChar(c => ({ ...c, currentHp: Math.max(0, c.currentHp - 1) }))}><Feather name="minus" size={14} color={colors.foreground} /></TouchableOpacity>
                   <Text style={{ fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.foreground, flex: 1, textAlign: 'center' }}>{char.currentHp} / {char.maxHp}</Text>
                   <TouchableOpacity
-                    disabled={isHealingBlocked(char)}
-                    style={{ width: 30, height: 30, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: isHealingBlocked(char) ? 0.35 : 1 }}
-                    onPress={() => setChar(c => ({ ...c, currentHp: resolveHpChange(c, 1) }))}
+                    disabled={isHealingBlocked(char, campaignStatuses)}
+                    style={{ width: 30, height: 30, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: isHealingBlocked(char, campaignStatuses) ? 0.35 : 1 }}
+                    onPress={() => setChar(c => ({ ...c, currentHp: resolveHpChange(c, 1, campaignStatuses) }))}
                   >
                     <Feather name="plus" size={14} color={colors.foreground} />
                   </TouchableOpacity>
                 </View>
                 <HPBar current={char.currentHp} max={char.maxHp} height={6} showText={false} />
-                {isHealingBlocked(char) && (
+                {isHealingBlocked(char, campaignStatuses) && (
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.destructive, textAlign: 'center' }}>HEALING BLOCKED BY WITHDRAWAL</Text>
                 )}
               </View>
@@ -2628,7 +2643,16 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   </View>
                 )}
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>CONDITIONS</Text>
-                {CONDITION_DEFINITIONS.map(condition => {
+                <TouchableOpacity
+                  testID="character-open-campaign-status-manager"
+                  accessibilityRole="button"
+                  accessibilityLabel="Manage campaign statuses"
+                  onPress={() => setShowCustomStatusManager(true)}
+                  style={{ alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '16' }}
+                >
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>MANAGE CAMPAIGN STATUSES</Text>
+                </TouchableOpacity>
+                {conditionDefinitions.map(condition => {
                   const active = (char.conditions ?? []).includes(condition.id);
                   return (
                     <TouchableOpacity
@@ -2650,7 +2674,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                         <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: active ? colors.destructive : colors.foreground }}>{condition.name}</Text>
                         <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: active ? colors.destructive : colors.mutedForeground }}>{active ? 'ACTIVE — REMOVE' : 'SET ACTIVE'}</Text>
                       </View>
-                      <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{condition.description}</Text>
+                      {!!condition.description && (
+                        <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{condition.description}</Text>
+                      )}
                     </TouchableOpacity>
                   );
                 })}
@@ -3029,6 +3055,11 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       section="perks"
       visible={showCustomPerkManager}
       onClose={() => setShowCustomPerkManager(false)}
+    />
+    <CustomRulesPanel
+      section="statuses"
+      visible={showCustomStatusManager}
+      onClose={() => setShowCustomStatusManager(false)}
     />
     <CustomRaceEditorModal
       visible={customRaceEditorVisible}

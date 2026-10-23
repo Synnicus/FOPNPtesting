@@ -38,4 +38,5 @@
 - [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — keep 2D/3D board geometry and map bounds aligned; vehicles remain last in driver order.
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
 - [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.
+- [Campaign status definitions](fallout-pnp-campaign-statuses.md) — custom statuses are character-state labels and perk triggers, not automatic mechanics.
 - [Combat one-shot audio interruptions](fallout-pnp-audio-interruptions.md) — Expo Audio may resume interrupted players at OS audio-focus recovery; explicitly cancel one-shot sounds across app lifecycle transitions.

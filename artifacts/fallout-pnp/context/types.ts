@@ -107,6 +107,13 @@ export interface CampaignRaceTag {
   label: string;
 }
 
+/** Named, campaign-specific character status used by perk conditions. */
+export interface CampaignStatusDefinition {
+  id: string;
+  name: string;
+  description: string;
+}
+
 /** Mechanical profile shared by built-in races and campaign-defined races. */
 export interface RaceProfile {
   id: string;

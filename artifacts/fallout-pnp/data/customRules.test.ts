@@ -399,6 +399,25 @@ test('perk status choices include supported conditions and preserve legacy saved
   ]);
 });
 
+test('custom campaign statuses can be selected by display name and match on their stable character ID', () => {
+  const customStatus = {
+    id: 'custom-status-marked',
+    name: 'Marked by the Ash',
+    description: '',
+  };
+  const statuses = new Map(getSelectablePerkStatuses(['old-status-id'], [customStatus])
+    .map(status => [status.id, status.label]));
+  assert.equal(statuses.get(customStatus.id), customStatus.name);
+  assert.equal(statuses.get('old-status-id'), 'old-status-id');
+  assert.equal(customRuleConditionMatches(
+    { ...character, conditions: [customStatus.id] },
+    weapon,
+    [armor],
+    'single',
+    { statuses: [customStatus.id] },
+  ), true);
+});
+
 test('combat status choices include position, unconsciousness, fire, and acid states', () => {
   const statuses = new Map(getSelectablePerkStatuses().map(status => [status.id, status.label]));
   assert.equal(statuses.get('prone'), 'Prone');

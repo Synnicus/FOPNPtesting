@@ -7,14 +7,14 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignRuleTag, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects } from '@/data/customRules';
-import { resolveHpChange } from '@/data/conditions';
+import { isCampaignStatusDefinition, resolveHpChange } from '@/data/conditions';
 import { getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace } from '@/data/races';
 import { resolveArmorAwareSheet, resolveGasExposureResistances } from '@/data/armorEffects';
 import { computeInjurySkillPenalty } from '@/data/injuries';
@@ -424,6 +424,7 @@ interface AppState extends CampaignOptions {
   customPerks: CustomPerkDefinition[];
   customCombatVoiceProfiles: CustomCombatVoiceProfile[];
   campaignRuleTags: CampaignRuleTag[];
+  campaignStatuses: CampaignStatusDefinition[];
   customRaces: CustomRaceDefinition[];
   campaignRaceTags: CampaignRaceTag[];
   lootTables: CampaignTable[];
@@ -464,6 +465,7 @@ const CAMPAIGN_COLLECTIONS = [
   'customPerks',
   'customCombatVoiceProfiles',
   'campaignRuleTags',
+  'campaignStatuses',
   'customRaces',
   'campaignRaceTags',
   'initiativeEntries',
@@ -617,6 +619,10 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     && (!Array.isArray(value.campaignRaceTags) || !value.campaignRaceTags.every(tag =>
       isRecord(tag) && typeof tag.id === 'string' && !!tag.id
       && typeof tag.label === 'string' && !!tag.label.trim()))) return false;
+  if (value.campaignStatuses !== undefined
+    && (!Array.isArray(value.campaignStatuses)
+      || !value.campaignStatuses.every(isCampaignStatusDefinition)
+      || new Set(value.campaignStatuses.map(status => status.id)).size !== value.campaignStatuses.length)) return false;
   if (value.builtInBestiaryOverrides !== undefined
     && (!Array.isArray(value.builtInBestiaryOverrides)
       || !value.builtInBestiaryOverrides.every(isBestiaryTemplateRecord))) return false;
@@ -834,6 +840,7 @@ function normalizePersistedState(parsed: AppState): AppState {
     customCombatVoiceProfiles: (normalized.customCombatVoiceProfiles ?? []).filter(isCustomCombatVoiceProfile),
     customRaces,
     campaignRaceTags,
+    campaignStatuses: (normalized.campaignStatuses ?? []).filter(isCampaignStatusDefinition),
     campaignRuleTags: (normalized.campaignRuleTags ?? []).filter(tag =>
       typeof tag?.id === 'string' && typeof tag.label === 'string'
       && ['weapon', 'armor', 'both'].includes(tag.appliesTo)),
@@ -1010,6 +1017,7 @@ interface AppContextValue extends AppState {
   saveCustomCombatVoiceProfiles: (profiles: CustomCombatVoiceProfile[]) => void;
   saveCustomRaces: (races: CustomRaceDefinition[]) => void;
   saveCampaignRaceTags: (tags: CampaignRaceTag[]) => void;
+  saveCampaignStatuses: (statuses: CampaignStatusDefinition[]) => void;
 }
 
 export type CampaignImportResult =
@@ -1047,6 +1055,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   campaignRuleTags: [],
   customRaces: [],
   campaignRaceTags: [],
+  campaignStatuses: [],
   lootTables: [],
   encounterTables: [],
   campaignMaps: [],
@@ -3120,6 +3129,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }).map(tag => ({ id: tag.id.trim(), label: tag.label.trim().slice(0, 80) }));
     setState(s => ({ ...s, campaignRaceTags: validTags }));
   }, []);
+  const saveCampaignStatuses = useCallback((statuses: CampaignStatusDefinition[]) => {
+    const seen = new Set<string>();
+    const validStatuses = statuses.filter(isCampaignStatusDefinition).filter(status => {
+      if (seen.has(status.id)) return false;
+      seen.add(status.id);
+      return true;
+    }).map(status => ({
+      id: status.id.trim().slice(0, 120),
+      name: status.name.trim().slice(0, 80),
+      description: status.description.trim().slice(0, 240),
+    })).filter(status => !!status.id && !!status.name);
+    setState(s => ({ ...s, campaignStatuses: validStatuses }));
+  }, []);
   const importCampaign = useCallback(async (json: string): Promise<CampaignImportResult> => {
     let parsed: unknown;
     try {
@@ -3383,7 +3405,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
-      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomRaces, saveCampaignRaceTags,
+      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses,
       updateTacticalBoard, moveTacticalToken,
       recordTacticalAttack,
     }}>

@@ -1,6 +1,7 @@
 import type {
   Armor,
   CampaignRuleTag,
+  CampaignStatusDefinition,
   Character,
   CustomPerkDefinition,
   CustomPerkGrant,
@@ -129,9 +130,11 @@ export function parseRuleTagList(value: string): string[] {
 
 export function getSelectablePerkStatuses(
   selectedStatuses: readonly string[] = [],
+  campaignStatuses: readonly CampaignStatusDefinition[] = [],
 ): { id: string; label: string }[] {
   const statuses = new Map<string, { id: string; label: string }>([
     ...CONDITION_DEFINITIONS.map(condition => [condition.id, { id: condition.id, label: condition.name }] as const),
+    ...campaignStatuses.map(status => [status.id, { id: status.id, label: status.name }] as const),
     ['standing', { id: 'standing', label: 'Standing' }],
     ['crouching', { id: 'crouching', label: 'Crouching' }],
     ['prone', { id: 'prone', label: 'Prone' }],

@@ -1,4 +1,4 @@
-import type { Character, SPECIALStats } from '../context/types.ts';
+import type { CampaignStatusDefinition, Character, SPECIALStats } from '../context/types.ts';
 
 export const CONDITION_IDS = {
   minorWithdrawal: 'minorWithdrawal',
@@ -10,7 +10,7 @@ export const CONDITION_IDS = {
 export type ConditionId = typeof CONDITION_IDS[keyof typeof CONDITION_IDS];
 
 export interface ConditionDefinition {
-  id: ConditionId;
+  id: string;
   name: string;
   description: string;
   statMods: Partial<SPECIALStats>;
@@ -52,6 +52,34 @@ export const CONDITION_DEFINITIONS: readonly ConditionDefinition[] = [
   },
 ] as const;
 
+export function isCampaignStatusDefinition(value: unknown): value is CampaignStatusDefinition {
+  if (!value || typeof value !== 'object') return false;
+  const status = value as Partial<CampaignStatusDefinition>;
+  const reservedIds = new Set([
+    ...Object.values(CONDITION_IDS),
+    'standing', 'crouching', 'prone', 'unconscious', 'on-fire', 'in-acid', 'poisoned',
+  ]);
+  return typeof status.id === 'string' && status.id.startsWith('custom-status-') && !reservedIds.has(status.id)
+    && typeof status.name === 'string' && !!status.name.trim()
+    && typeof status.description === 'string';
+}
+
+export function getAllConditionDefinitions(
+  campaignStatuses: readonly CampaignStatusDefinition[] = [],
+): ConditionDefinition[] {
+  return [
+    ...CONDITION_DEFINITIONS,
+    ...campaignStatuses.map(status => ({
+      id: status.id,
+      name: status.name,
+      description: status.description || 'Campaign-specific status. No automatic effects.',
+      statMods: {},
+      blocksHealing: false,
+      control: 'user-or-gm' as const,
+    })),
+  ];
+}
+
 export interface ConditionModifiers {
   statMods: Partial<SPECIALStats>;
   blocksHealing: boolean;
@@ -88,19 +116,23 @@ export function applyTemporaryDerivedDeltas(
   };
 }
 
-export function getConditionDefinition(id: string): ConditionDefinition | undefined {
-  return CONDITION_DEFINITIONS.find(condition => condition.id === id);
+export function getConditionDefinition(
+  id: string,
+  campaignStatuses: readonly CampaignStatusDefinition[] = [],
+): ConditionDefinition | undefined {
+  return getAllConditionDefinitions(campaignStatuses).find(condition => condition.id === id);
 }
 
 export function computeConditionModifiers(
   char: Pick<Character, 'conditions'>,
+  campaignStatuses: readonly CampaignStatusDefinition[] = [],
 ): ConditionModifiers {
   const statMods: Partial<SPECIALStats> = {};
   const active: ConditionDefinition[] = [];
   let blocksHealing = false;
 
   for (const id of char.conditions ?? []) {
-    const condition = getConditionDefinition(id);
+    const condition = getConditionDefinition(id, campaignStatuses);
     if (!condition) continue;
     active.push(condition);
     blocksHealing ||= condition.blocksHealing;
@@ -112,14 +144,18 @@ export function computeConditionModifiers(
   return { statMods, blocksHealing, active };
 }
 
-export function isHealingBlocked(char: Pick<Character, 'conditions'>): boolean {
-  return computeConditionModifiers(char).blocksHealing;
+export function isHealingBlocked(
+  char: Pick<Character, 'conditions'>,
+  campaignStatuses: readonly CampaignStatusDefinition[] = [],
+): boolean {
+  return computeConditionModifiers(char, campaignStatuses).blocksHealing;
 }
 
 export function resolveHpChange(
   char: Pick<Character, 'conditions' | 'currentHp' | 'maxHp'>,
   amount: number,
+  campaignStatuses: readonly CampaignStatusDefinition[] = [],
 ): number {
-  if (amount > 0 && isHealingBlocked(char)) return char.currentHp;
+  if (amount > 0 && isHealingBlocked(char, campaignStatuses)) return char.currentHp;
   return Math.max(0, Math.min(char.maxHp, char.currentHp + amount));
 }

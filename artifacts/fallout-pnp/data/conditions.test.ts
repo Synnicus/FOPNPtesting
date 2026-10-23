@@ -5,6 +5,8 @@ import {
   applyTemporaryDerivedDeltas,
   computeConditionModifiers,
   computeTemporaryDerivedDeltas,
+  getAllConditionDefinitions,
+  isCampaignStatusDefinition,
   isHealingBlocked,
   resolveHpChange,
 } from './conditions.ts';
@@ -53,6 +55,28 @@ test('healing is blocked but damage still applies and clamps', () => {
   assert.equal(resolveHpChange(char, 4), 5);
   assert.equal(resolveHpChange(char, -3), 2);
   assert.equal(resolveHpChange(char, -99), 0);
+});
+
+test('campaign statuses are visible by name but do not add unconfigured mechanical effects', () => {
+  const status = {
+    id: 'custom-status-marked',
+    name: 'Marked by the Ash',
+    description: 'A GM-tracked campaign status.',
+  };
+  const definitions = getAllConditionDefinitions([status]);
+  assert.equal(definitions.find(condition => condition.id === status.id)?.name, status.name);
+  assert.deepEqual(computeConditionModifiers({ conditions: [status.id] }, [status]), {
+    statMods: {},
+    blocksHealing: false,
+    active: [{
+      ...status,
+      statMods: {},
+      blocksHealing: false,
+      control: 'user-or-gm',
+    }],
+  });
+  assert.equal(isCampaignStatusDefinition(status), true);
+  assert.equal(isCampaignStatusDefinition({ ...status, id: CONDITION_IDS.drunk }), false);
 });
 
 test('working AGI and PER penalties propagate to AP, AC, and Sequence', () => {
