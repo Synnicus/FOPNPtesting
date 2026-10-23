@@ -280,6 +280,19 @@ const supplementalTranslations: Partial<Record<AppLocale, Record<string, string>
     'Vault Radio is unavailable. Check the connection and track files.': '避難所電台目前無法使用。請檢查網路連線和音樂檔案。',
   },
 };
+const injuryStateTranslations: Partial<Record<AppLocale, Record<string, string>>> = {
+  fr: { Healed: 'Guérie' },
+  it: { Healed: 'Guarita' },
+  de: { Healed: 'Geheilt' },
+  'es-ES': { Healed: 'Curada' },
+  'es-MX': { Healed: 'Curada' },
+  ja: { Healed: '治癒済み' },
+  pl: { Healed: 'Wyleczona' },
+  'pt-BR': { Healed: 'Curada' },
+  ru: { Healed: 'Зажившая' },
+  'zh-Hans': { Healed: '已愈合' },
+  'zh-Hant': { Healed: '已癒合' },
+};
 const campaignMenuTranslations: Partial<Record<AppLocale, Record<string, string>>> = {
   fr: {
     Continue: 'Continuer', 'Main Menu': 'Menu principal', 'New Campaign': 'Nouvelle campagne', 'Load Campaign': 'Charger une campagne',
@@ -748,6 +761,7 @@ export function translateText(value: string, locale: AppLocale = activeLocale): 
   const exactCandidates = [
     translations[locale]?.[key],
     supplementalTranslations[locale]?.[key],
+    injuryStateTranslations[locale]?.[key],
     campaignImportTranslations[locale]?.[key],
     campaignMenuTranslations[locale]?.[key],
     languageSettingsTranslations[locale]?.[key],

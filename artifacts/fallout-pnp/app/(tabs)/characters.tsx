@@ -2597,7 +2597,14 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                         {inj.isActive && <Feather name="check" size={12} color={colors.destructive} />}
                       </TouchableOpacity>
                       <View style={{ flex: 1, gap: 3 }}>
-                        <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: inj.isActive ? colors.destructive : colors.mutedForeground }}>{info?.label ?? inj.location} — {inj.severity}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                          <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: inj.isActive ? colors.destructive : colors.mutedForeground }}>{info?.label ?? inj.location} — {inj.severity}</Text>
+                          {!inj.isActive && (
+                            <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.success, backgroundColor: colors.success + '18', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 }}>
+                              {translateText('Healed')}
+                            </Text>
+                          )}
+                        </View>
                         <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{inj.description}</Text>
                         {causeText && (
                           <Text testID={`character-injury-cause-${inj.id}`} style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
