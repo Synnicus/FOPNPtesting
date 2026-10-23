@@ -1,24 +1,6 @@
-import type { CombatWeaponSoundProfileId, DamageType, WeaponCategory } from '../context/types.ts';
+import type { DamageType, WeaponCategory } from '../context/types.ts';
 
 export type CombatAttackSoundFamily = 'firearm' | 'blade' | 'blunt' | 'laser' | 'blast' | 'throw';
-
-export interface CombatWeaponSoundTail {
-  profileId: CombatWeaponSoundProfileId;
-  primaryClipDurationMs: number;
-  delayAfterPrimaryMs: number;
-}
-
-const WEAPON_SOUND_TAILS: Partial<Record<CombatWeaponSoundProfileId, CombatWeaponSoundTail>> = {
-  grenadeLauncher: { profileId: 'blast', primaryClipDurationMs: 1045, delayAfterPrimaryMs: 1500 },
-  mortar: { profileId: 'blast', primaryClipDurationMs: 1228, delayAfterPrimaryMs: 1500 },
-  minigun: { profileId: 'blast', primaryClipDurationMs: 836, delayAfterPrimaryMs: 1500 },
-};
-
-export function getCombatWeaponSoundTail(
-  profileId?: CombatWeaponSoundProfileId | null,
-): CombatWeaponSoundTail | undefined {
-  return profileId ? WEAPON_SOUND_TAILS[profileId] : undefined;
-}
 
 export interface CombatAttackSoundWeapon {
   category: WeaponCategory;

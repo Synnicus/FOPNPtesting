@@ -6,10 +6,10 @@ import {
   getCombatAttackSoundFamily,
   getCombatAttackSoundIntervalMs,
   getCombatAttackSoundShotCount,
-  getCombatWeaponSoundTail,
 } from './combatAttackSounds.ts';
 
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+const equipmentScreen = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
 const combatSoundAssets = readFileSync(new URL('./combatSoundAssets.ts', import.meta.url), 'utf8');
 
 test('attack sounds map explosive attacks, thrown items, and existing weapon families', () => {
@@ -76,19 +76,19 @@ test('sound spacing exceeds each short effect duration for clear sequential play
   assert.ok(getCombatAttackSoundIntervalMs('throw') > 420);
 });
 
-test('launcher and minigun profiles append one existing blast after the last clip and a 1.5s pause', () => {
-  assert.deepEqual(getCombatWeaponSoundTail('grenadeLauncher'), {
-    profileId: 'blast', primaryClipDurationMs: 1045, delayAfterPrimaryMs: 1500,
-  });
-  assert.deepEqual(getCombatWeaponSoundTail('mortar'), {
-    profileId: 'blast', primaryClipDurationMs: 1228, delayAfterPrimaryMs: 1500,
-  });
-  assert.deepEqual(getCombatWeaponSoundTail('minigun'), {
-    profileId: 'blast', primaryClipDurationMs: 836, delayAfterPrimaryMs: 1500,
-  });
-  assert.equal(getCombatWeaponSoundTail('assaultRifle'), undefined);
-  assert.match(combatScreen, /getCombatWeaponSoundTail\(profile\?\.id\)/);
-  assert.match(combatScreen, /tail\.primaryClipDurationMs \+ tail\.delayAfterPrimaryMs/);
+test('grenade launcher, mortar, and rocket launcher profiles use previewable clips with the existing blast appended', () => {
+  const launcherClips = [
+    ['weapon-grenade-launcher-with-impact.mp3', 'grenadeLauncher'],
+    ['weapon-mortar-with-impact.mp3', 'mortar'],
+    ['weapon-rocket-launcher-with-impact.mp3', 'rocketLauncher'],
+  ] as const;
+  for (const [filename, profileId] of launcherClips) {
+    assert.ok(existsSync(new URL(`../assets/combat-generated/${filename}`, import.meta.url)), `${filename} exists`);
+    assert.match(combatSoundAssets, new RegExp(`${profileId}: require\\('../assets/combat-generated/${filename.replaceAll('.', '\\.')}'\\)`));
+  }
+  assert.match(combatSoundAssets, /minigun: require\('\.\.\/assets\/combat-generated\/weapon-minigun\.mp3'\)/);
+  assert.match(equipmentScreen, /preview\(COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]\)/);
+  assert.match(combatScreen, /COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]/);
 });
 
 test('new generated weapon clips are present and assigned to their profiles', () => {
