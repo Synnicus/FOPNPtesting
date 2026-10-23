@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
+import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import type { CharacterInventoryItem, CustomToolProfile, SkillType, VehicleProfile, VehicleRepairRecord } from '@/context/types';
 import {
@@ -31,6 +31,12 @@ function rollD10(): number {
   return Math.floor(Math.random() * 10) + 1;
 }
 
+function parseBoundedInteger(value: string, min: number, max: number): number | null {
+  if (!/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= min && parsed <= max ? parsed : null;
+}
+
 export function VehicleRepairModal({
   visible, vehicle, mechanics, customTools, onClose, onApply, onUseAutomaticSuccessTool,
 }: VehicleRepairModalProps) {
@@ -38,12 +44,19 @@ export function VehicleRepairModal({
   const [selectedMechanicId, setSelectedMechanicId] = useState('');
   const [selectedSystemId, setSelectedSystemId] = useState('');
   const [latestAttempt, setLatestAttempt] = useState<VehicleRepairRecord | null>(null);
+  const [rollMode, setRollMode] = useState<'automatic' | 'manual'>('automatic');
+  const [manualCheckRoll, setManualCheckRoll] = useState('');
+  const [manualRepairDice, setManualRepairDice] = useState<[string, string, string]>(['', '', '']);
   const systems = useMemo(
     () => vehicle ? resolveVehiclePerformance(vehicle).systems : [],
     [vehicle],
   );
   const selectedMechanic = mechanics.find(mechanic => mechanic.id === selectedMechanicId) ?? null;
   const selectedSystem = systems.find(system => system.id === selectedSystemId) ?? null;
+  const parsedManualCheckRoll = parseBoundedInteger(manualCheckRoll, 1, 100);
+  const parsedManualRepairDice = manualRepairDice.map(value => parseBoundedInteger(value, 1, 10));
+  const manualRollIsValid = parsedManualCheckRoll !== null
+    && parsedManualRepairDice.every((value): value is number => value !== null);
   const availableRepairTools = selectedMechanic
     ? customTools.filter(tool => tool.behavior.kind === 'automaticSuccess'
       && tool.behavior.skill === 'repair'
@@ -58,18 +71,31 @@ export function VehicleRepairModal({
     setSelectedMechanicId(mechanics[0]?.id ?? '');
     setSelectedSystemId(systems.find(systemCanBeRepaired)?.id ?? '');
     setLatestAttempt(null);
+    setRollMode('automatic');
+    setManualCheckRoll('');
+    setManualRepairDice(['', '', '']);
   // Reset only when this modal opens or a different vehicle is selected.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, vehicle?.id]);
 
   const handleRepair = (automaticTool?: CustomToolProfile) => {
     if (!vehicle || !selectedMechanic || !selectedSystem || !systemCanBeRepaired(selectedSystem)) return;
+    if (!automaticTool && rollMode === 'manual' && !manualRollIsValid) return;
     const repairSkill = Math.max(0, Math.min(100, Math.floor(selectedMechanic.repairSkill)));
     const automaticSuccess = automaticTool?.behavior.kind === 'automaticSuccess'
       && automaticTool.behavior.skill === 'repair';
-    const checkRoll = automaticSuccess ? 0 : Math.floor(Math.random() * 100) + 1;
+    const manualRoll = !automaticTool && rollMode === 'manual';
+    const checkRoll = automaticSuccess
+      ? 0
+      : manualRoll
+        ? parsedManualCheckRoll!
+        : Math.floor(Math.random() * 100) + 1;
     const succeeded = automaticSuccess || checkRoll <= repairSkill;
-    const repairDice = succeeded ? [rollD10(), rollD10(), rollD10()] : [];
+    const repairDice = succeeded
+      ? manualRoll
+        ? parsedManualRepairDice as [number, number, number]
+        : [rollD10(), rollD10(), rollD10()]
+      : [];
     const result = resolveVehicleRepairAttempt(vehicle, {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
       systemId: selectedSystem.id,
@@ -112,6 +138,71 @@ export function VehicleRepairModal({
             <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground, lineHeight: 16 }}>
               {VEHICLE_REPAIR_HOURS} hours · Repair check · success restores 3d10 HP to one section.
             </Text>
+
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>REPAIR ROLL</Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {([
+                  { value: 'automatic', label: 'AUTO ROLL' },
+                  { value: 'manual', label: 'ENTER TABLE ROLL' },
+                ] as const).map(option => {
+                  const active = rollMode === option.value;
+                  return (
+                    <TouchableOpacity
+                      key={option.value}
+                      testID={`vehicle-repair-mode-${option.value}`}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setRollMode(option.value)}
+                      style={{ flex: 1, paddingVertical: 9, paddingHorizontal: 8, alignItems: 'center', borderRadius: 6, borderWidth: 1, borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.primary + '22' : colors.secondary }}
+                    >
+                      <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: active ? colors.primary : colors.foreground }}>{option.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {rollMode === 'manual' && (
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 10, color: colors.mutedForeground }}>Enter the d100 check and all three d10 results from the table.</Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ width: 72, gap: 4 }}>
+                      <Text style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>d100</Text>
+                      <TextInput
+                        testID="vehicle-repair-manual-check-roll"
+                        accessibilityLabel="Manual Repair d100 result"
+                        value={manualCheckRoll}
+                        onChangeText={setManualCheckRoll}
+                        keyboardType="number-pad"
+                        maxLength={3}
+                        placeholder="1–100"
+                        placeholderTextColor={colors.mutedForeground}
+                        style={{ color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: 6, padding: 8, textAlign: 'center' }}
+                      />
+                    </View>
+                    {manualRepairDice.map((die, index) => (
+                      <View key={index} style={{ width: 58, gap: 4 }}>
+                        <Text style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>d10 #{index + 1}</Text>
+                        <TextInput
+                          testID={`vehicle-repair-manual-d10-${index + 1}`}
+                          accessibilityLabel={`Manual Repair d10 result ${index + 1}`}
+                          value={die}
+                          onChangeText={value => setManualRepairDice(current => current.map((currentDie, currentIndex) =>
+                            currentIndex === index ? value : currentDie) as [string, string, string])}
+                          keyboardType="number-pad"
+                          maxLength={2}
+                          placeholder="1–10"
+                          placeholderTextColor={colors.mutedForeground}
+                          style={{ color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: 6, padding: 8, textAlign: 'center' }}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                  {!manualRollIsValid && (
+                    <Text style={{ fontSize: 10, color: colors.mutedForeground }}>Use a whole-number d100 from 1–100 and three whole-number d10 results from 1–10.</Text>
+                  )}
+                </View>
+              )}
+            </View>
 
             <View style={{ gap: 6 }}>
               <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>MECHANIC</Text>
@@ -175,11 +266,13 @@ export function VehicleRepairModal({
             <TouchableOpacity
               testID="vehicle-repair-roll"
               accessibilityRole="button"
-              disabled={!selectedMechanic || !selectedSystem || !systemCanBeRepaired(selectedSystem)}
+              disabled={!selectedMechanic || !selectedSystem || !systemCanBeRepaired(selectedSystem) || (rollMode === 'manual' && !manualRollIsValid)}
               onPress={() => handleRepair()}
-              style={{ paddingVertical: 11, alignItems: 'center', borderRadius: 7, backgroundColor: colors.primary, opacity: selectedMechanic && selectedSystem && systemCanBeRepaired(selectedSystem) ? 1 : 0.45 }}
+              style={{ paddingVertical: 11, alignItems: 'center', borderRadius: 7, backgroundColor: colors.primary, opacity: selectedMechanic && selectedSystem && systemCanBeRepaired(selectedSystem) && (rollMode !== 'manual' || manualRollIsValid) ? 1 : 0.45 }}
             >
-              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>ROLL REPAIR</Text>
+              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>
+                {rollMode === 'manual' ? 'SAVE TABLE ROLL' : 'ROLL REPAIR'}
+              </Text>
             </TouchableOpacity>
             {availableRepairTools.length > 0 && (
               <View style={{ gap: 6 }}>

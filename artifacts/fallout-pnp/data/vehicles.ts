@@ -570,7 +570,7 @@ export function resolveVehicleRepairAttempt(
   if (!resolvedSystem || resolvedSystem.currentHp <= 0 || resolvedSystem.currentHp >= resolvedSystem.maxHp) return null;
 
   const repairSkill = Math.max(0, Math.min(100, Math.floor(attempt.repairSkill)));
-  const checkRoll = Math.floor(attempt.checkRoll);
+  const checkRoll = attempt.checkRoll;
   const automaticSuccess = attempt.automaticSuccess === true;
   if (!Number.isFinite(repairSkill) || !Number.isInteger(checkRoll)
     || (automaticSuccess ? checkRoll !== 0 : checkRoll < 1 || checkRoll > 100)) return null;

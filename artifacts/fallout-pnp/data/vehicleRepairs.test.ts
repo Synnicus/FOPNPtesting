@@ -55,6 +55,27 @@ test('failed vehicle repair checks are logged without restoring HP', () => {
   assert.equal(result.vehicle.repairHistory?.[0]?.checkRoll, 80);
 });
 
+test('manual repair dice are applied and recorded without rerolling', () => {
+  const damaged = applyVehicleSystemDamage(BUILT_IN_VEHICLES[0], 'engine', 20);
+  const result = resolveVehicleRepairAttempt(damaged, repairInput({
+    checkRoll: 75,
+    repairDice: [2, 8, 10],
+  }));
+
+  assert.ok(result);
+  assert.equal(result.record.checkRoll, 75);
+  assert.deepEqual(result.record.repairDice, [2, 8, 10]);
+  assert.equal(result.record.rolledRepairHp, 20);
+  assert.deepEqual(result.vehicle.repairHistory?.[0]?.repairDice, [2, 8, 10]);
+});
+
+test('vehicle repair rejects fractional d100 checks and invalid successful d10 results', () => {
+  const damaged = applyVehicleSystemDamage(BUILT_IN_VEHICLES[0], 'engine', 20);
+
+  assert.equal(resolveVehicleRepairAttempt(damaged, repairInput({ checkRoll: 42.5 })), null);
+  assert.equal(resolveVehicleRepairAttempt(damaged, repairInput({ repairDice: [4, 5, 11] })), null);
+});
+
 test('destroyed or fully repaired vehicle sections cannot be repaired', () => {
   const vehicle = BUILT_IN_VEHICLES[0];
   assert.equal(resolveVehicleRepairAttempt(vehicle, repairInput()), null);
