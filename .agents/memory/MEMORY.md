@@ -34,5 +34,6 @@
 - [Catalog photo portability](fallout-pnp-catalog-images.md) — catalog images are user-supplied campaign data; embed validated image data in portable state so spawned entries survive campaign transfer.
 - [Expo web font loading](fallout-pnp-expo-web-font-fallback.md) — a pending font hook can leave the browser preview blank even when Metro is healthy; don't gate web rendering on fonts.
 - [Custom consumable mechanics](fallout-pnp-custom-consumables.md) — effect notes stay descriptive and GM-adjudicated until the user defines automated rules.
-- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — vehicles get separate last initiative entries in driver order; 2D-first and visual-only obstacles remain.
+- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — keep 2D/3D board geometry and map bounds aligned; vehicles remain last in driver order.
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
+- [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.

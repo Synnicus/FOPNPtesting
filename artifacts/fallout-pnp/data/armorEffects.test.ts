@@ -64,6 +64,39 @@ test('effective radiation resistance includes base, trait, resistance perks, act
   assert.equal(result.radiationResistance, 93);
 });
 
+test('carried tool defenses add exposure resistance without exceeding the cap', () => {
+  const result = resolveArmorAwareSheet({
+    special,
+    skills,
+    radiationResistance: 90,
+    gasResistance: 5,
+    electricityResistance: 10,
+    poisonResistance: 5,
+    carriedToolDefensiveBuffs: {
+      radiationResistance: 20,
+      gasResistance: 30,
+      electricityResistance: 40,
+      poisonResistance: 50,
+      damageThreshold: { normal: 2 },
+      damageResistance: { normal: 10 },
+    },
+    allArmor: [],
+  });
+
+  assert.equal(result.radiationResistance, 100);
+  assert.equal(result.gasResistance, 35);
+  assert.equal(result.electricityResistance, 50);
+  assert.equal(result.poisonResistance, 55);
+  assert.deepEqual(result.carriedToolDefensiveBuffs, {
+    radiationResistance: 20,
+    gasResistance: 30,
+    electricityResistance: 40,
+    poisonResistance: 50,
+    damageThreshold: { normal: 2 },
+    damageResistance: { normal: 10 },
+  });
+});
+
 test('resolver neither mutates stored objects nor bakes armor into an unequipped sheet', () => {
   const storedSpecial = { ...special };
   const storedSkills = { ...skills };

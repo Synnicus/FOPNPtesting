@@ -4,6 +4,8 @@ import type { CharacterInventoryItem, CustomToolProfile } from '../context/types
 import { normalizeInventoryItems, useCustomToolForAutomaticSuccess } from './inventory.ts';
 import {
   applyCarriedToolSkillBonuses,
+  addCarriedToolProtectionBonuses,
+  getCarriedToolDefensiveBuffs,
   getCarriedToolSkillBonuses,
   isCustomToolProfile,
   sanitizeCustomTools,
@@ -28,6 +30,20 @@ const chargedRepairTool: CustomToolProfile = {
   isCustom: true,
 };
 
+const fortifiedKit: CustomToolProfile = {
+  ...skillKit,
+  id: 'custom-tool-fortified-kit',
+  name: 'Fortified Field Kit',
+  defensiveBuffs: {
+    damageThreshold: { normal: 2, fire: 1 },
+    damageResistance: { laser: 15 },
+    radiationResistance: 20,
+    gasResistance: 25,
+    electricityResistance: 30,
+    poisonResistance: 35,
+  },
+};
+
 test('custom tools validate, reject duplicate catalog names, and sanitize imported entries', () => {
   assert.equal(isCustomToolProfile(skillKit), true);
   assert.deepEqual(validateCustomTool(skillKit), []);
@@ -46,6 +62,65 @@ test('carried custom tools apply their configured skill bonuses only while in in
     repair: 20,
   });
   assert.deepEqual(getCarriedToolSkillBonuses({ inventoryItems: [] }, [skillKit]), {});
+});
+
+test('custom tool defensive buffs validate, persist through sanitization, and resolve while carried', () => {
+  assert.equal(isCustomToolProfile(fortifiedKit), true);
+  assert.deepEqual(validateCustomTool(fortifiedKit), []);
+  assert.equal(isCustomToolProfile({
+    ...fortifiedKit,
+    defensiveBuffs: { damageResistance: { explosion: 101 } },
+  }), false);
+  assert.deepEqual(sanitizeCustomTools([fortifiedKit]), [fortifiedKit]);
+
+  const secondTool: CustomToolProfile = {
+    ...fortifiedKit,
+    id: 'custom-tool-second-protection',
+    name: 'Second Protection Tool',
+    defensiveBuffs: { damageThreshold: { normal: 3 }, radiationResistance: 5 },
+  };
+  assert.deepEqual(getCarriedToolDefensiveBuffs({
+    inventoryItems: [
+      { category: 'tool', itemId: fortifiedKit.id, quantity: 3 },
+      { category: 'tool', itemId: secondTool.id, quantity: 1 },
+    ],
+  }, [fortifiedKit, secondTool]), {
+    damageThreshold: { normal: 5, fire: 1 },
+    damageResistance: { laser: 15 },
+    radiationResistance: 25,
+    gasResistance: 25,
+    electricityResistance: 30,
+    poisonResistance: 35,
+  });
+  assert.deepEqual(getCarriedToolDefensiveBuffs({
+    inventoryItems: [{ category: 'tool', itemId: fortifiedKit.id, quantity: 0 }],
+  }, [fortifiedKit]), {
+    damageThreshold: {},
+    damageResistance: {},
+    radiationResistance: 0,
+    gasResistance: 0,
+    electricityResistance: 0,
+    poisonResistance: 0,
+  });
+});
+
+test('carried tool DT and DR add to the normal protection calculation', () => {
+  assert.deepEqual(
+    addCarriedToolProtectionBonuses(
+      { dt: 4, dr: 10 },
+      'normal',
+      fortifiedKit.defensiveBuffs,
+    ),
+    { dt: 6, dr: 10 },
+  );
+  assert.deepEqual(
+    addCarriedToolProtectionBonuses(
+      { dt: 4, dr: 10 },
+      'laser',
+      fortifiedKit.defensiveBuffs,
+    ),
+    { dt: 4, dr: 25 },
+  );
 });
 
 test('finite automatic-success charges decrement across a stack and remove depleted tools', () => {

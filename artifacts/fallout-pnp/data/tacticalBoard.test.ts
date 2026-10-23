@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
+  boardPlaneDimensions, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
   isBoardImage, isTacticalBoard, makeBoardToken, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
@@ -24,6 +24,13 @@ test('default board is valid, hex-based, and uses manual one-meter hexes', () =>
   assert.equal(board.grid, 'hex'); assert.equal(board.metersPerCell, 1);
   assert.ok(isTacticalBoard(board));
 });
+test('2D and 3D share the same board bounds for square and staggered hex layouts', () => {
+  assert.deepEqual(boardPlaneDimensions(80, 60, 'hex'), {
+    width: 80, height: 59 * Math.sqrt(3) / 2 + 1,
+  });
+  assert.deepEqual(boardPlaneDimensions(80, 60, 'square'), { width: 80, height: 60 });
+});
+
 test('pixel/grid transforms round-trip in every quadrant for both grids', () => {
   for (const grid of ['hex', 'square'] as const) for (let q = -7; q <= 7; q++) for (let r = -7; r <= 7; r++) {
     const p = cellPoint({ q, r }, grid, 37);

@@ -45,6 +45,8 @@ export interface ChemStage {
 export interface Chem {
   id: string;
   name: string;
+  /** Stable rule tags for custom perk conditions; profile ids are also exposed as chem:<id>. */
+  tags?: string[];
   value?: number;
   description: string;
   /** First stage = immediate effect; later stages = after-effects. */

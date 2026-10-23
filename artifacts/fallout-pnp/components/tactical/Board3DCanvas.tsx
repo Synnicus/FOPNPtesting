@@ -6,10 +6,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { isBoardModel } from '@/data/tacticalBoard';
+import { defaultRaceStandee } from '@/data/raceStandees';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
-  cellPoint, footprint, pointCell, type BoardCell, type BoardToken, type TacticalBoard,
+  boardPlaneDimensions, cellPoint, footprint, pointCell, type BoardCell, type BoardToken, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
@@ -17,7 +18,7 @@ import { localTextureUri } from './modelAssetPicker';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
 import {
-  clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, pinchCameraDistance, RESET_CAMERA_PHI,
+  clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, panCameraFocus, pinchCameraDistance, RESET_CAMERA_PHI,
 } from './cameraMath';
 
 const CELL = 1;
@@ -55,6 +56,7 @@ interface Runtime {
   camera: THREE.PerspectiveCamera;
   content: THREE.Group;
   floor: THREE.Mesh;
+  background: THREE.Mesh;
   size: { width: number; height: number };
   raf: number | null;
   running: boolean;
@@ -145,9 +147,10 @@ function addBoardGrid(parent: THREE.Group, board: TacticalBoard, color: string) 
       vertices.set([-0.5, 0.018, row - 0.5, board.columns - 0.5, 0.018, row - 0.5], offset); offset += 6;
     }
   } else {
-    const rowHeight = Math.sqrt(3) / 2, radius = 1 / Math.sqrt(3);
+    const radius = 1 / Math.sqrt(3);
     for (let row = 0; row < board.rows; row++) for (let column = 0; column < board.columns; column++) {
-      const cx = column + row / 2, cz = row * rowHeight;
+      const center = cellPoint({ q: column - Math.floor(row / 2), r: row }, 'hex', CELL);
+      const cx = center.x, cz = center.y;
       for (let edge = 0; edge < 3; edge++) {
         const a = (60 * edge - 30) * Math.PI / 180;
         const b = (60 * (edge + 1) - 30) * Math.PI / 180;
@@ -337,38 +340,44 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.interactive.length = 0;
   const { board, characters } = props;
   const maxR = Math.max(board.rows, board.columns);
-  const rowStep = board.grid === 'hex' ? Math.sqrt(3) / 2 : 1;
-  const width = board.columns + (board.grid === 'hex' ? Math.max(0, board.rows - 1) / 2 : 0);
-  const height = board.grid === 'hex' ? (board.rows - 1) * rowStep + 1 : board.rows;
+  const { width, height } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   runtime.scene.background = colorHex(color.background);
   runtime.scene.fog = new THREE.Fog(color.background, maxR * 0.4, maxR * 2.8);
 
-  const floorWidth = width * board.backgroundScale;
-  const floorHeight = height * board.backgroundScale;
-  const floorPositionX = -0.5 + floorWidth / 2;
-  const floorPositionZ = -0.5 + floorHeight / 2;
   runtime.floor.geometry.dispose();
-  runtime.floor.geometry = new THREE.PlaneGeometry(floorWidth, floorHeight);
-  runtime.floor.position.set(floorPositionX, 0, floorPositionZ);
+  runtime.floor.geometry = new THREE.PlaneGeometry(width, height);
+  runtime.floor.position.set(-0.5 + width / 2, -0.015, -0.5 + height / 2);
+  const imageScale = Math.max(0.1, board.backgroundScale);
+  const imageWidth = board.backgroundDataUri && imageScale < 1 ? width * imageScale : width;
+  const imageHeight = board.backgroundDataUri && imageScale < 1 ? height * imageScale : height;
+  runtime.background.geometry.dispose();
+  runtime.background.geometry = new THREE.PlaneGeometry(imageWidth, imageHeight);
+  runtime.background.position.set(-0.5 + imageWidth / 2, -0.006, -0.5 + imageHeight / 2);
   const floorMaterial = runtime.floor.material as THREE.MeshStandardMaterial;
+  floorMaterial.color.set(color.background);
+  floorMaterial.map?.dispose();
+  floorMaterial.map = null;
+  const backgroundMaterial = runtime.background.material as THREE.MeshBasicMaterial;
   // Keep uploaded map colors intact; tinting the texture by the dark UI card
   // color makes custom terrain nearly invisible in the 3D view.
-  floorMaterial.color.set(0xffffff);
-  floorMaterial.map?.dispose(); floorMaterial.map = null;
+  backgroundMaterial.color.set(0xffffff);
+  backgroundMaterial.map?.dispose();
+  backgroundMaterial.map = null;
   const backgroundUri = board.backgroundDataUri ?? DEFAULT_TERRAIN;
   addTexture(runtime, backgroundUri, generation, texture => {
-    // Uploaded maps land exactly like they do on the 2D board. Default terrain
-    // repeats at a world scale with a fractional offset, not cell-by-cell.
-    const layout = floorTextureLayout(floorWidth, floorHeight, board.backgroundScale, !!board.backgroundDataUri);
+    // Keep the image clipped to the same board bounds as the grid. Scaled-up
+    // custom maps crop inside those bounds; scaled-down maps leave the board
+    // color visible rather than creating a texture-only region without cells.
+    const layout = floorTextureLayout(width, height, board.backgroundScale, !!board.backgroundDataUri);
     texture.wrapS = layout.repeats ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     texture.wrapT = layout.repeats ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     texture.repeat.set(layout.repeatX, layout.repeatY);
     texture.offset.set(layout.offsetX, layout.offsetY);
     texture.needsUpdate = true;
-    if (runtime.floor.material instanceof THREE.MeshStandardMaterial) {
-      runtime.floor.material.map?.dispose();
-      runtime.floor.material.map = texture;
-      runtime.floor.material.needsUpdate = true;
+    if (runtime.background.material instanceof THREE.MeshBasicMaterial) {
+      runtime.background.material.map?.dispose();
+      runtime.background.material.map = texture;
+      runtime.background.material.needsUpdate = true;
     }
   });
 
@@ -435,7 +444,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       const fallback = () => makeFallbackStandee(tokenGroup, character, colorHex(color.primary), token);
       installModel(tokenGroup, token, generation, runtime, colorHex(color.primary), fallback);
     } else {
-      const imageUri = token.imageDataUri ?? (isVehicle ? undefined : character.portrait);
+      const imageUri = token.imageDataUri
+        ?? (isVehicle ? undefined : character.portrait ?? defaultRaceStandee(character.race));
       if (imageUri) {
         const source = imageUri;
         addTexture(runtime, source, generation, texture => {
@@ -646,8 +656,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
         new THREE.MeshStandardMaterial({ color: colorsRef.current.card, roughness: 1, metalness: 0 }));
       floor.rotation.x = -Math.PI / 2; floor.position.y = -0.015; scene.add(floor);
+      const background = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthWrite: false }));
+      background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
-        gl, renderer, scene, camera, content, floor, size, raf: null, running: true, generation: 0, interactive: [],
+        gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0, interactive: [],
       };
       runtimeRef.current = runtime;
       focusBoard(false);
@@ -710,7 +723,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     if (runtime.raf !== null) cancelAnimationFrame(runtime.raf);
     for (const child of runtime.content.children) disposeObject(child);
     runtime.floor.geometry.dispose();
+    runtime.background.geometry.dispose();
     (runtime.floor.material as THREE.Material).dispose();
+    (runtime.background.material as THREE.Material).dispose();
     runtime.renderer.dispose();
     runtimeRef.current = null;
   }, []);
@@ -851,9 +866,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
 });
 
 function panPose(pose: CameraPose, start: CameraPose, dx: number, dy: number, height: number) {
-  const amount = start.distance / Math.max(180, height) * 2;
-  pose.x = start.x - dx * amount * Math.cos(start.theta) + dy * amount * Math.sin(start.theta);
-  pose.z = start.z + dx * amount * Math.sin(start.theta) - dy * amount * Math.cos(start.theta);
+  const focus = panCameraFocus(start, dx, dy, height);
+  pose.x = focus.x;
+  pose.z = focus.z;
 }
 
 export default Board3DCanvas;

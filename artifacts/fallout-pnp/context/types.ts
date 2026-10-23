@@ -142,10 +142,18 @@ export interface CustomRuleCondition {
   weaponTags?: string[];
   armorTags?: string[];
   attackModes?: RuleAttackMode[];
+  /** Legacy actor-status conditions; retained for saved campaign compatibility. */
   statuses?: string[];
   attackerRaces?: RaceType[];
   attackerRaceTags?: string[];
   attackerTraits?: string[];
+  defenderRaces?: RaceType[];
+  defenderRaceTags?: string[];
+  defenderWeaponTags?: string[];
+  defenderArmorTags?: string[];
+  defenderStatuses?: string[];
+  /** Chem profile tags, including stable per-chem tags such as chem:jet. */
+  defenderChemTags?: string[];
 }
 
 export interface CustomRuleEffect {
@@ -191,6 +199,16 @@ export type CustomToolBehavior =
   | { kind: 'skillBonus'; skill: SkillType; bonus: number }
   | { kind: 'automaticSuccess'; skill: SkillType; usesPerItem: number | null };
 
+/** Defensive bonuses granted while at least one copy of a custom tool is carried. */
+export interface CustomToolDefensiveBuffs {
+  damageThreshold?: Partial<Record<DamageType, number>>;
+  damageResistance?: Partial<Record<DamageType, number>>;
+  radiationResistance?: number;
+  gasResistance?: number;
+  electricityResistance?: number;
+  poisonResistance?: number;
+}
+
 /** Campaign-made tool with a configured carried-skill or automatic-success effect. */
 export interface CustomToolProfile {
   id: string;
@@ -198,6 +216,7 @@ export interface CustomToolProfile {
   weight: number;
   description: string;
   behavior: CustomToolBehavior;
+  defensiveBuffs?: CustomToolDefensiveBuffs;
   isCustom: true;
 }
 
@@ -552,6 +571,8 @@ export interface ActiveEffect {
   kind: 'chem' | 'other';
   /** Chem id from data/chems.ts when kind === 'chem'. */
   chemId?: string;
+  /** Optional authored tags; chem effects also inherit tags from their profile. */
+  tags?: string[];
   /** Flavor-only poison marker; poison effects never supply combat modifiers. */
   poisonType?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
   /** Number of times this poison type has been applied to the character. */

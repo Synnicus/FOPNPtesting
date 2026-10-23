@@ -5,6 +5,7 @@ import {
   fitCameraDistance,
   fitCameraDistanceForArea,
   floorTextureLayout,
+  panCameraFocus,
   pinchCameraDistance,
   RESET_CAMERA_PHI,
 } from '../components/tactical/cameraMath.ts';
@@ -28,11 +29,30 @@ test('uploaded 3D map textures stay aligned, while default terrain repeats off t
   assert.deepEqual(floorTextureLayout(40, 30, 1, true), {
     repeatX: 1, repeatY: 1, offsetX: 0, offsetY: 0, repeats: false,
   });
+  assert.deepEqual(floorTextureLayout(40, 30, 2, true), {
+    repeatX: 0.5, repeatY: 0.5, offsetX: 0, offsetY: 0, repeats: false,
+  });
+  assert.deepEqual(floorTextureLayout(40, 30, 0.5, true), {
+    repeatX: 1, repeatY: 1, offsetX: 0, offsetY: 0, repeats: false,
+  });
   const terrain = floorTextureLayout(108, 52, 1, false);
   assert.equal(terrain.repeats, true);
   assert.notEqual(terrain.offsetX, 0);
   assert.notEqual(terrain.offsetY, 0);
   assert.equal(terrain.repeatX, 6);
+  assert.equal(floorTextureLayout(108, 52, 2, false).repeatX, 3);
+});
+
+test('3D panning follows the camera-facing board plane at tilted angles', () => {
+  const start = { theta: 0, phi: Math.PI / 2, distance: 20, x: 5, z: 7 };
+  const scale = (2 * start.distance * Math.tan(21 * Math.PI / 180) * 100) / 400;
+  const straight = panCameraFocus(start, 100, 100, 400);
+  assert.ok(Math.abs(straight.x - (start.x - scale)) < 1e-10);
+  assert.ok(Math.abs(straight.z - (start.z + scale)) < 1e-10);
+
+  const tilted = panCameraFocus({ ...start, theta: Math.PI / 2, phi: Math.PI / 4 }, 100, 100, 400);
+  assert.ok(Math.abs(tilted.z - (start.z + scale)) < 1e-10);
+  assert.ok(Math.abs(tilted.x - (start.x + scale / Math.sin(Math.PI / 4))) < 1e-10);
 });
 
 test('pinching in zooms toward the map and pinching out widens the view within camera limits', () => {

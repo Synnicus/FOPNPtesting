@@ -1,4 +1,4 @@
-import type { Character, CustomToolBehavior, CustomToolProfile, SkillType } from '../context/types.ts';
+import type { Character, CustomToolBehavior, CustomToolDefensiveBuffs, CustomToolProfile, DamageType, SkillType } from '../context/types.ts';
 import { SKILL_LABELS } from '../context/types.ts';
 
 export type { CustomToolBehavior, CustomToolProfile } from '../context/types.ts';
@@ -9,12 +9,42 @@ export interface ToolProfile {
   weight?: number;
   description?: string;
   behavior?: CustomToolBehavior;
+  defensiveBuffs?: CustomToolDefensiveBuffs;
   isCustom?: boolean;
 }
 
 const skillIds = Object.keys(SKILL_LABELS) as SkillType[];
+const damageTypes: DamageType[] = ['normal', 'laser', 'fire', 'plasma', 'explosion'];
 const isSkillType = (value: unknown): value is SkillType =>
   typeof value === 'string' && skillIds.includes(value as SkillType);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+function validDamageBonusMap(value: unknown, maximum: number): boolean {
+  return value === undefined || (
+    isRecord(value)
+    && Object.entries(value).every(([key, bonus]) =>
+      damageTypes.includes(key as DamageType)
+      && typeof bonus === 'number'
+      && Number.isInteger(bonus)
+      && bonus >= 0
+      && bonus <= maximum)
+  );
+}
+
+function isDefensiveBuffs(value: unknown): value is CustomToolDefensiveBuffs {
+  if (value === undefined) return true;
+  if (!isRecord(value)
+    || !validDamageBonusMap(value.damageThreshold, 1000)
+    || !validDamageBonusMap(value.damageResistance, 100)) return false;
+  return ['radiationResistance', 'gasResistance', 'electricityResistance', 'poisonResistance']
+    .every(key => value[key] === undefined || (
+      typeof value[key] === 'number'
+      && Number.isInteger(value[key])
+      && value[key] >= 0
+      && value[key] <= 100
+    ));
+}
 
 export function isCustomToolProfile(value: unknown): value is CustomToolProfile {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -24,7 +54,8 @@ export function isCustomToolProfile(value: unknown): value is CustomToolProfile 
     || typeof record.weight !== 'number' || !Number.isFinite(record.weight) || record.weight < 0 || record.weight > 1_000_000
     || typeof record.description !== 'string' || record.description.length > 4000
     || record.isCustom !== true || !record.behavior || typeof record.behavior !== 'object'
-    || Array.isArray(record.behavior)) return false;
+    || Array.isArray(record.behavior)
+    || !isDefensiveBuffs(record.defensiveBuffs)) return false;
 
   const behavior = record.behavior as Record<string, unknown>;
   if (!isSkillType(behavior.skill)) return false;
@@ -75,6 +106,15 @@ export function sanitizeCustomTools(value: unknown): CustomToolProfile[] {
       description: item.description.trim(),
       isCustom: true,
       behavior: { ...item.behavior },
+      ...(item.defensiveBuffs ? {
+        defensiveBuffs: {
+          ...item.defensiveBuffs,
+          damageThreshold: item.defensiveBuffs.damageThreshold
+            ? { ...item.defensiveBuffs.damageThreshold } : undefined,
+          damageResistance: item.defensiveBuffs.damageResistance
+            ? { ...item.defensiveBuffs.damageResistance } : undefined,
+        },
+      } : {}),
     };
     if (validateCustomTool(candidate, valid).length === 0) valid.push(candidate);
   }
@@ -95,6 +135,48 @@ export function getCarriedToolSkillBonuses(
     bonuses[tool.behavior.skill] = (bonuses[tool.behavior.skill] ?? 0) + tool.behavior.bonus;
   }
   return bonuses;
+}
+
+/** Sum defensive bonuses from tool profiles carried in a character's inventory. */
+export function getCarriedToolDefensiveBuffs(
+  character: Pick<Character, 'inventoryItems'>,
+  tools: readonly ToolProfile[],
+): CustomToolDefensiveBuffs {
+  const carried = new Set((character.inventoryItems ?? [])
+    .filter(item => item.category === 'tool' && item.quantity > 0)
+    .map(item => item.itemId));
+  const buffs: CustomToolDefensiveBuffs = {
+    damageThreshold: {},
+    damageResistance: {},
+    radiationResistance: 0,
+    gasResistance: 0,
+    electricityResistance: 0,
+    poisonResistance: 0,
+  };
+  for (const tool of tools) {
+    if (!carried.has(tool.id) || !tool.defensiveBuffs) continue;
+    for (const damageType of damageTypes) {
+      const dt = tool.defensiveBuffs.damageThreshold?.[damageType] ?? 0;
+      const dr = tool.defensiveBuffs.damageResistance?.[damageType] ?? 0;
+      if (dt) buffs.damageThreshold![damageType] = (buffs.damageThreshold![damageType] ?? 0) + dt;
+      if (dr) buffs.damageResistance![damageType] = (buffs.damageResistance![damageType] ?? 0) + dr;
+    }
+    for (const key of ['radiationResistance', 'gasResistance', 'electricityResistance', 'poisonResistance'] as const) {
+      buffs[key] = (buffs[key] ?? 0) + (tool.defensiveBuffs[key] ?? 0);
+    }
+  }
+  return buffs;
+}
+
+export function addCarriedToolProtectionBonuses(
+  protection: { dt: number; dr: number },
+  damageType: DamageType,
+  buffs?: CustomToolDefensiveBuffs,
+): { dt: number; dr: number } {
+  return {
+    dt: protection.dt + (buffs?.damageThreshold?.[damageType] ?? 0),
+    dr: protection.dr + (buffs?.damageResistance?.[damageType] ?? 0),
+  };
 }
 
 export function applyCarriedToolSkillBonuses<T extends Partial<Record<SkillType, number>>>(

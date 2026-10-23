@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Image, LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
+import { Image, type ImageSourcePropType, LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
 import type { PortraitFitMode, PortraitOffset } from '@/context/types';
 
 interface Props {
   uri?: string | null;
+  source?: ImageSourcePropType;
   fit?: PortraitFitMode;
   offset?: PortraitOffset;
   scrimColor: string;
@@ -13,6 +14,7 @@ interface Props {
 
 export function PortraitCardBackground({
   uri,
+  source,
   fit = 'cover',
   offset,
   scrimColor,
@@ -20,7 +22,9 @@ export function PortraitCardBackground({
   scrimOpacity = 0.68,
 }: Props) {
   const [frame, setFrame] = useState({ width: 0, height: 0 });
-  if (!uri) return null;
+  const imageSource = source ?? (uri ? { uri } : undefined);
+  const webImageUri = uri ?? (source ? Image.resolveAssetSource(source)?.uri : undefined);
+  if (!imageSource) return null;
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -50,9 +54,9 @@ export function PortraitCardBackground({
       onLayout={Platform.OS === 'web' ? undefined : onLayout}
       style={StyleSheet.absoluteFill}
     >
-      {Platform.OS === 'web' ? (
+      {Platform.OS === 'web' && webImageUri ? (
         <img
-          src={uri}
+          src={webImageUri}
           aria-hidden="true"
           style={{
             position: 'absolute',
@@ -65,7 +69,7 @@ export function PortraitCardBackground({
           } as any}
         />
       ) : (
-        <Image source={{ uri }} resizeMode={fit} style={nativeImageStyle} />
+        <Image source={imageSource} resizeMode={fit} style={nativeImageStyle} />
       )}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: `${scrimColor}${alpha}` }]} />
     </View>

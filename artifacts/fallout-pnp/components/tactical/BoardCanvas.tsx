@@ -7,7 +7,7 @@ import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import type { Character } from '@/context/types';
 import {
-  cellPoint, footprint, pointCell,
+  boardPlaneDimensions, cellPoint, footprint, pointCell,
   type BoardCell, type BoardToken, type TacticalBoard,
 } from '@/data/tacticalBoard';
 
@@ -52,9 +52,7 @@ const hexPoints = (cx: number, cy: number, r = HEX_R) =>
 const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(props, ref) {
   const c = useColors();
   const { board } = props;
-  const rowH = board.grid === 'hex' ? CELL * Math.sqrt(3) / 2 : CELL;
-  const boardW = (board.columns - 1) * CELL + CELL;
-  const boardH = (board.rows - 1) * rowH + CELL;
+  const { width: boardW, height: boardH } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
   const [drag, setDrag] = useState<{ id: string; cell: BoardCell } | null>(null);

@@ -35,7 +35,7 @@ import { computeModEffects } from '@/data/mods';
 import { computeCustomPerkEffects, computeCustomWeaponModEffects, weaponMatchesTags } from '@/data/customRules';
 import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
 import { getInventoryItemQuantity } from '@/data/inventory';
-import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS } from '@/data/tools';
+import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs } from '@/data/tools';
 import { makePoisonedEffect, poisonExposuresForAttack, resolvePoisonResistance, type PoisonResistanceResult } from '@/data/poisonEffects';
 import { ALCOHOL_CONSUMABLES, CHEMS, getChem } from '@/data/chems';
 import { CHEM_AP_COST, makeChemEffect, computeEffectModifiers, effectiveSpecial, computePerkStatBonuses } from '@/data/effects';
@@ -120,7 +120,7 @@ import {
   type AreaProfileRangeOverrides,
   type AreaResolution,
 } from '@/data/areaEffects';
-import { Character, Injury, Weapon, InitiativeEntry, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, NaturalProtection, EMPTY_NATURAL_PROTECTION, DamageType, PositionType, SkillType, CustomToolProfile } from '@/context/types';
+import { Character, Injury, Weapon, InitiativeEntry, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, NaturalProtection, EMPTY_NATURAL_PROTECTION, CustomToolDefensiveBuffs, DamageType, PositionType, SkillType, CustomToolProfile } from '@/context/types';
 import { createVehicleInitiativeEntry } from '@/data/initiativeSync';
 import { HEAL_FALLEN_AP_COST, HEAL_FALLEN_SKILLS, armorOnlyArmorClass, getHealFallenAPCost, getHealFallenSkillOptions, type CombatSkillResolutionMethod, type HealFallenSkill, type TimedCombatSkillAction } from '@/data/combatSkills';
 
@@ -131,6 +131,7 @@ function resolveCombatSheet(
   hardcoreRadiationRules = false,
   mutantGhoulRadiationRules = false,
   ghoulRadiationHealingOption: 1 | 2 | 3 | 4 = 1,
+  customTools: readonly CustomToolProfile[] = [],
 ): ResolvedArmorSheet {
   const race = getCharacterRaceDefinition(character);
   const sheet = resolveArmorAwareSheet({
@@ -154,6 +155,7 @@ function resolveCombatSheet(
     wearingGasMask: character.wearingGasMask,
     poisonResistance: character.poisonResistance,
     electricityResistance: character.electricityResistance,
+    carriedToolDefensiveBuffs: getCarriedToolDefensiveBuffs(character, customTools),
     accumulatedRadiation: character.accumulatedRadiation,
     hardcoreRadiationRules,
     raceId: character.race,
@@ -231,6 +233,7 @@ function combinedProtectionFor(
   helmet: { [k: string]: any } | null,
   natural: NaturalProtection | null | undefined,
   shield?: { [k: string]: number } | null,
+  carriedToolDefensiveBuffs?: CustomToolDefensiveBuffs,
 ): { dt: number; dr: number } {
   const cap = dmgType.charAt(0).toUpperCase() + dmgType.slice(1);
   const dtField = `dt${cap}`;
@@ -243,7 +246,7 @@ function combinedProtectionFor(
     + ((helmet?.[drField] as number) ?? 0)
     + ((natural?.[drField as keyof NaturalProtection] as number) ?? 0)
     + ((shield?.[drField] as number) ?? 0);
-  return { dt, dr };
+  return addCarriedToolProtectionBonuses({ dt, dr }, dmgType, carriedToolDefensiveBuffs);
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -1126,7 +1129,7 @@ export default function CombatScreen() {
   const { pilot: vehiclePilot, gunner: vehicleGunner } = resolveVehicleCrewAssignments(attacker, characters);
   const attackActor = attacker?.vehicle ? vehicleGunner : attacker;
   const pilotSheet = vehiclePilot ? resolveCombatSheet(
-    vehiclePilot, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+    vehiclePilot, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
   ) : null;
   const pilotSkills = vehiclePilot && pilotSheet
     ? applyCarriedToolSkillBonuses(vehiclePilot, pilotSheet.effectiveSkills, customTools)
@@ -1148,12 +1151,12 @@ export default function CombatScreen() {
   // This is the authoritative combat sheet: equipped armor is resolved before
   // skills, SPECIAL-derived values, AC, and elemental resistances are consumed.
   const attackerSheet = attackActor ? resolveCombatSheet(
-    attackActor, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+    attackActor, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
   ) : attacker ? resolveCombatSheet(
-    attacker, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+    attacker, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
   ) : null;
   const defenderSheet = defender ? resolveCombatSheet(
-    defender, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+    defender, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
   ) : null;
   // Empty hands still make a normal Unarmed attack. Treat them as the built-in
   // Fists and Feet profile without mutating the character's carried inventory.
@@ -1318,7 +1321,7 @@ export default function CombatScreen() {
       }, {})
     : {};
   const completionHealSheet = completionHealActor ? resolveCombatSheet(
-    completionHealActor, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+    completionHealActor, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
   ) : null;
   const completionHealSkillValues: Partial<Record<SkillType, number>> = completionHealActor && completionHealSheet
     ? HEAL_FALLEN_SKILLS.reduce<Partial<Record<SkillType, number>>>((values, skill) => {
@@ -1375,9 +1378,27 @@ export default function CombatScreen() {
   // Perk bonuses
   const attackRuleArmor = allArmor.filter(armor =>
     armor.id === attackActor?.equippedBodyArmorId || armor.id === attackActor?.equippedHelmetId);
+  const defenderRuleWeapon = defender?.equippedWeaponId
+    ? allWeapons.find(candidate => candidate.id === defender.equippedWeaponId) ?? null
+    : null;
+  const defenderWeaponIds = [
+    defender?.equippedWeaponId,
+    defender?.leftHandWeaponId,
+    defender?.rightHandWeaponId,
+    ...(defender?.vehicle
+      ? (defender.vehicle.weaponSlots ?? vehicleWeaponSlotsFromNames(defender.vehicle.mountedWeapons))
+          .map(slot => slot.weaponId)
+      : []),
+  ].filter((id): id is string => !!id);
+  const defenderRuleWeapons = Array.from(new Set(defenderWeaponIds))
+    .map(id => allWeapons.find(candidate => candidate.id === id))
+    .filter((candidate): candidate is Weapon => !!candidate);
+  const defenderRuleArmor = allArmor.filter(armor =>
+    armor.id === defender?.equippedBodyArmorId || armor.id === defender?.equippedHelmetId);
   const actionRuleMode = isBurst ? 'burst' : isAimed ? 'targeted' : 'single';
   const customAttackPerkEffects = computeCustomPerkEffects(attackActor, customPerks, {
     weapon, armor: attackRuleArmor, mode: actionRuleMode,
+    defender, defenderWeapon: defenderRuleWeapon, defenderWeapons: defenderRuleWeapons, defenderArmor: defenderRuleArmor,
   });
   const perkBonuses = computePerkBonuses(attackActor, weapon, isRanged, defender);
   perkBonuses.toHit += customAttackPerkEffects.toHit
@@ -1386,13 +1407,9 @@ export default function CombatScreen() {
   perkBonuses.apDiscount += customAttackPerkEffects.apDiscount;
   perkBonuses.ignoreDT += customAttackPerkEffects.ignoreDT + customModEffects.ignoreDT;
 
-  const defenderRuleWeapon = defender?.equippedWeaponId
-    ? allWeapons.find(candidate => candidate.id === defender.equippedWeaponId) ?? null
-    : null;
-  const defenderRuleArmor = allArmor.filter(armor =>
-    armor.id === defender?.equippedBodyArmorId || armor.id === defender?.equippedHelmetId);
   const customDefenderPerkEffects = computeCustomPerkEffects(defender, customPerks, {
-    weapon: defenderRuleWeapon, armor: defenderRuleArmor, mode: null,
+    weapon: defenderRuleWeapon, armor: defenderRuleArmor, mode: actionRuleMode,
+    defender, defenderWeapon: defenderRuleWeapon, defenderWeapons: defenderRuleWeapons, defenderArmor: defenderRuleArmor,
   });
 
   // Effective magazine size after mods (extended/drum magazines).
@@ -2110,7 +2127,7 @@ export default function CombatScreen() {
     if (!weapon || shotResults.length === 0) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     // Combined DT/DR from armor + defender natural protection.
-    const prot = combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot);
+    const prot = combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
     const damageResistanceCap = defender?.manualDerivedStats ? 100 : 90;
     const defenderDRModifier = defenderPerkDef.dr + (defenderEffectMods?.drMod ?? 0)
       + empShieldingResistance(defender, loadedAmmo, empAttack);
@@ -2226,7 +2243,7 @@ export default function CombatScreen() {
             criticalMultiplier: critMult,
             postProtectionMultiplier: traitEffects.damageMultiplier ?? 1,
             resolveProtection: damageType => {
-              const typedProtection = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot);
+              const typedProtection = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
               const typedDefenderPerks = computeDefensivePerkBonuses(defender, damageType, getPerkById);
               const resolved = resolveDamageProtection({
                 baseDT: typedProtection.dt,
@@ -2929,7 +2946,7 @@ export default function CombatScreen() {
         const selfBodyArmor = attackerSheet?.bodyArmor ?? null;
         const selfHelmet = attackerSheet?.helmet ?? null;
         const selfNatural = attacker.naturalProtection ?? getCharacterRaceDefinition(attacker)?.naturalProtection ?? null;
-        const sp = combinedProtectionFor(weapon.damageType, selfBodyArmor as any, selfHelmet as any, selfNatural, shieldFor(attacker).prot);
+        const sp = combinedProtectionFor(weapon.damageType, selfBodyArmor as any, selfHelmet as any, selfNatural, shieldFor(attacker).prot, attackerSheet?.carriedToolDefensiveBuffs);
         const finalSelf = applyProtection(half, sp.dt, sp.dr);
         applyDamage(attacker.id, finalSelf);
         notes.push(`Damaged self — ${finalSelf} damage (half of maximum ${maximumDamage} = ${half}, then DT ${sp.dt} / DR ${sp.dr}% applied)`);
@@ -2964,7 +2981,7 @@ export default function CombatScreen() {
   }, [applyCritFailEntry]);
 
   // Display-level DT/DR (before calculateDamage is called) — armor + natural protection
-  const displayProt = weapon ? combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot) : { dt: 0, dr: 0 };
+  const displayProt = weapon ? combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs) : { dt: 0, dr: 0 };
   const displayProtectionBreakdown = resolveDamageProtection({
     baseDT: displayProt.dt,
     baseDR: tightNutsAdjustedDR(displayProt.dr, weapon?.damageType ?? 'normal', defender, defenderNatural),
@@ -3157,7 +3174,7 @@ export default function CombatScreen() {
   const applyStreamlinedBurstDamage = () => {
     if (attackApplied.current || !weapon || !defender) return;
     attackApplied.current = true;
-    const burstProt = combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot);
+    const burstProt = combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
     const protection = resolveDamageProtection({
       baseDT: burstProt.dt,
       baseDR: burstProt.dr,
@@ -3194,7 +3211,7 @@ export default function CombatScreen() {
           rollDie,
           radiationResistance: defenderSheet?.radiationResistance ?? 0,
           resolveProtection: damageType => {
-            const typed = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot);
+            const typed = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
             const typedPerks = computeDefensivePerkBonuses(defender, damageType, getPerkById);
             const resolved = resolveDamageProtection({
               baseDT: typed.dt,
@@ -3428,7 +3445,7 @@ export default function CombatScreen() {
                   const rolls: Record<string, number> = {};
                   initiativeSetupCharacters.forEach(c => {
                     const seq = resolveCombatSheet(
-                      c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+                      c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
                     ).sequence;
                     rolls[c.id] = Math.floor(Math.random() * 10) + 1 + seq;
                   });
@@ -3440,7 +3457,7 @@ export default function CombatScreen() {
                 </TouchableOpacity>
                 {initiativeSetupCharacters.map(c => {
                   const sheet = resolveCombatSheet(
-                    c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+                    c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
                   );
                   return (
                   <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -3506,7 +3523,7 @@ export default function CombatScreen() {
                     const characterEntries: InitiativeEntry[] = initiativeSetupCharacters.map(c => {
                       // temp AC is turn-specific and starts separately at zero.
                       const sheet = resolveCombatSheet(
-                        c, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+                        c, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
                       );
                       return ({
                       id: `init-${c.id}`,
@@ -4640,7 +4657,7 @@ export default function CombatScreen() {
               <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary }} onPress={() => {
                 if (attackApplied.current) return;
                 attackApplied.current = true;
-                const burstProt = combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot);
+                const burstProt = combinedProtectionFor(weapon.damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
                 const protection = resolveDamageProtection({
                   baseDT: burstProt.dt,
                   baseDR: burstProt.dr,
@@ -4677,7 +4694,7 @@ export default function CombatScreen() {
                       rollDie,
                       radiationResistance: defenderSheet?.radiationResistance ?? 0,
                       resolveProtection: damageType => {
-                        const typed = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot);
+                        const typed = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
                         const typedPerks = computeDefensivePerkBonuses(defender, damageType, getPerkById);
                         const resolved = resolveDamageProtection({
                           baseDT: typed.dt,
@@ -5155,7 +5172,7 @@ export default function CombatScreen() {
         }
         // Snapshot resolved permanent armor AC; temp AC remains its own entry field.
         const sheet = resolveCombatSheet(
-          c, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+          c, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
         );
         addInitiativeEntry({
           id: `init-${c.id}-${genId()}`,
@@ -5215,7 +5232,7 @@ export default function CombatScreen() {
                     const target = activeCharacters.find(character => character.id === characterId);
                     if (!target) continue;
                     const targetSheet = resolveCombatSheet(
-                      target, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+                      target, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
                     );
                     const resistance = Math.max(0, Math.min(100, targetSheet.radiationResistance ?? 0));
                     adjustRadiation(target.id, Math.max(0, Math.round(10 * (1 - resistance / 100))));

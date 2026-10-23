@@ -15,6 +15,7 @@ import {
   customRuleConditionMatches,
   customPerkAsPerk,
   getSelectableArmorTags,
+  getSelectableChemTags,
   getSelectablePerkStatuses,
   getSelectableWeaponTags,
   inferArmorTags,
@@ -325,9 +326,96 @@ test('perk status choices include supported conditions and preserve legacy saved
     { id: 'drunk', label: 'Drunk' },
   ]);
   assert.deepEqual(statuses.slice(-2), [
-    { id: 'poisoned', label: 'poisoned' },
+    { id: 'poisoned', label: 'Poisoned' },
     { id: 'hidden', label: 'hidden' },
   ]);
+});
+
+test('combat status choices include position, unconsciousness, fire, and acid states', () => {
+  const statuses = new Map(getSelectablePerkStatuses().map(status => [status.id, status.label]));
+  assert.equal(statuses.get('prone'), 'Prone');
+  assert.equal(statuses.get('unconscious'), 'Unconscious');
+  assert.equal(statuses.get('on-fire'), 'On fire');
+  assert.equal(statuses.get('in-acid'), 'Covered in acid');
+});
+
+test('chem condition choices expose any-active-chem and stable per-chem tags', () => {
+  const tags = new Map(getSelectableChemTags().map(tag => [tag.id, tag.label]));
+  assert.equal(tags.get('chem'), 'Any active chem');
+  assert.equal(tags.get('chem-jet'), 'Jet');
+  assert.equal(tags.get('chem-rad-x'), 'Rad-X');
+});
+
+test('defender conditions match race, equipped weapon and armor, combat states, and active chem tags', () => {
+  const defender = {
+    ...character,
+    race: 'customRace',
+    customRaceId: 'synth',
+    raceTags: ['race-cybernetic'],
+    position: 'prone',
+    isKnockedOut: true,
+    effects: [{ id: 'jet-effect', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: true }],
+    areaEffects: [{ id: 'fire-effect', kind: 'fire', name: 'On Fire', damageDieCount: 1, damageDie: 6, damageBonus: 0, damageType: 'fire' }],
+  } as unknown as Character;
+  const condition = {
+    defenderRaceTags: ['race-cybernetic'],
+    defenderWeaponTags: ['assault-rifle'],
+    defenderArmorTags: ['power-armor'],
+    defenderStatuses: ['prone', 'unconscious', 'on-fire'],
+    defenderChemTags: ['chem-jet'],
+  };
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', condition, {
+    character: defender, weapon, armor: [armor],
+  }), true);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+    ...condition,
+    defenderRaceTags: ['race-ghoul'],
+  }, { character: defender, weapon, armor: [armor] }), false);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+    defenderStatuses: ['on-fire'],
+  }, { character: { ...defender, areaEffects: [] }, weapon, armor: [armor] }), false);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+    defenderChemTags: ['chem-jet'],
+  }, {
+    character: {
+      ...defender,
+      effects: [{ id: 'jet-effect', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: false }],
+    },
+    weapon,
+    armor: [armor],
+  }), false);
+
+  const perk = {
+    id: 'target-specific',
+    name: 'Target-Specific',
+    description: 'Only applies to a qualifying target.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderStatuses: ['on-fire'], defenderChemTags: ['chem-jet'] },
+    effects: [{ id: 'target-bonus', kind: 'toHit', value: 4 }],
+  } as CustomPerkDefinition;
+  const owner = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  assert.equal(computeCustomPerkEffects(owner, [perk], {
+    weapon,
+    armor: [armor],
+    mode: 'single',
+    defender,
+    defenderWeapon: weapon,
+    defenderArmor: [armor],
+  }).toHit, 4);
+  assert.equal(computeCustomPerkEffects(owner, [perk], {
+    weapon,
+    armor: [armor],
+    mode: 'single',
+    defender: { ...defender, areaEffects: [] },
+    defenderWeapon: weapon,
+    defenderArmor: [armor],
+  }).toHit, 0);
 });
 
 test('custom perk race conditions match exact races, including distinct Half-Mutant and Super Mutant values', () => {

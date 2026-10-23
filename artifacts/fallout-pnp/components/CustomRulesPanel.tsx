@@ -26,6 +26,7 @@ import { TRAITS } from '@/data/traits';
 import {
   BUILT_IN_RULE_TAGS,
   getSelectableArmorTags,
+  getSelectableChemTags,
   getSelectablePerkStatuses,
   getSelectableWeaponTags,
   normalizeRuleTag,
@@ -448,6 +449,11 @@ export default function CustomRulesPanel({
   const [perkTraits, setPerkTraits] = useState<string[]>([]);
   const [perkStatuses, setPerkStatuses] = useState<string[]>([]);
   const [perkModes, setPerkModes] = useState<RuleAttackMode[]>([]);
+  const [perkDefenderRaceTags, setPerkDefenderRaceTags] = useState<string[]>([]);
+  const [perkDefenderWeaponTags, setPerkDefenderWeaponTags] = useState<string[]>([]);
+  const [perkDefenderArmorTags, setPerkDefenderArmorTags] = useState<string[]>([]);
+  const [perkDefenderStatuses, setPerkDefenderStatuses] = useState<string[]>([]);
+  const [perkDefenderChemTags, setPerkDefenderChemTags] = useState<string[]>([]);
   const [perkEffects, setPerkEffects] = useState<CustomRuleEffect[]>([]);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const changeRules = (changes: Partial<{
@@ -464,6 +470,10 @@ export default function CustomRulesPanel({
   const visiblePerkWeaponTags = getSelectableWeaponTags(campaignRuleTags, perkWeaponTags);
   const visiblePerkArmorTags = getSelectableArmorTags(campaignRuleTags, perkArmorTags);
   const visiblePerkStatuses = getSelectablePerkStatuses(perkStatuses);
+  const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses);
+  const visibleDefenderChemTags = getSelectableChemTags(perkDefenderChemTags);
+  const visibleDefenderWeaponTags = getSelectableWeaponTags(campaignRuleTags, perkDefenderWeaponTags);
+  const visibleDefenderArmorTags = getSelectableArmorTags(campaignRuleTags, perkDefenderArmorTags);
   const visibleRaceTags = getSelectableRaceTags(
     customRaces, campaignRaceTags, characters,
     [...perkRaceTags, ...perkRequiredRaceTags, ...perkExcludedRaceTags],
@@ -548,6 +558,8 @@ export default function CustomRulesPanel({
     setPerkWeaponTags([]); setPerkArmorTags([]); setPerkRaceTags([]);
     setPerkRequiredRaceTags([]); setPerkExcludedRaceTags([]); setPerkTraits([]);
     setPerkRequirements(undefined); setPerkStatuses([]); setPerkModes([]); setPerkEffects([]);
+    setPerkDefenderRaceTags([]); setPerkDefenderWeaponTags([]); setPerkDefenderArmorTags([]);
+    setPerkDefenderStatuses([]); setPerkDefenderChemTags([]);
   };
   const editPerk = (perk: CustomPerkDefinition) => {
     setEditingPerkId(perk.id); setPerkName(perk.name); setPerkDescription(perk.description);
@@ -571,6 +583,11 @@ export default function CustomRulesPanel({
     setPerkTraits([...(perk.conditions?.attackerTraits ?? [])]);
     setPerkStatuses([...(perk.conditions?.statuses ?? [])]);
     setPerkModes(perk.conditions?.attackModes ?? []);
+    setPerkDefenderRaceTags([...(perk.conditions?.defenderRaceTags ?? [])]);
+    setPerkDefenderWeaponTags([...(perk.conditions?.defenderWeaponTags ?? [])]);
+    setPerkDefenderArmorTags([...(perk.conditions?.defenderArmorTags ?? [])]);
+    setPerkDefenderStatuses([...(perk.conditions?.defenderStatuses ?? [])]);
+    setPerkDefenderChemTags([...(perk.conditions?.defenderChemTags ?? [])]);
     setPerkEffects(perk.effects);
   };
   const usePerkTemplate = (template: Perk) => {
@@ -624,6 +641,11 @@ export default function CustomRulesPanel({
     setPerkTraits([]);
     setPerkStatuses([]);
     setPerkModes([]);
+    setPerkDefenderRaceTags([]);
+    setPerkDefenderWeaponTags([]);
+    setPerkDefenderArmorTags([]);
+    setPerkDefenderStatuses([]);
+    setPerkDefenderChemTags([]);
     setShowTemplatePicker(false);
   };
   const savePerk = () => {
@@ -632,9 +654,16 @@ export default function CustomRulesPanel({
     const armorTags = perkArmorTags;
     const statuses = perkStatuses;
     const conditions = weaponTags.length || armorTags.length || perkRaceTags.length || perkTraits.length || statuses.length || perkModes.length
+      || perkDefenderRaceTags.length || perkDefenderWeaponTags.length || perkDefenderArmorTags.length
+      || perkDefenderStatuses.length || perkDefenderChemTags.length
       ? {
         weaponTags, armorTags, attackerRaceTags: perkRaceTags, attackerTraits: perkTraits,
         statuses, attackModes: perkModes,
+        defenderRaceTags: perkDefenderRaceTags,
+        defenderWeaponTags: perkDefenderWeaponTags,
+        defenderArmorTags: perkDefenderArmorTags,
+        defenderStatuses: perkDefenderStatuses,
+        defenderChemTags: perkDefenderChemTags,
       }
       : undefined;
     const next: CustomPerkDefinition = {
@@ -726,7 +755,7 @@ export default function CustomRulesPanel({
           </View>
           <Choice label={`AUTOMATE EFFECTS: ${perkProgrammatic ? 'ON' : 'OFF (ROLEPLAY ONLY)'}`} selected={perkProgrammatic} onPress={() => setPerkProgrammatic(!perkProgrammatic)} />
           <Text style={{ color: colors.mutedForeground, fontSize: 10, marginVertical: 6 }}>
-            A perk activates when every selected condition group matches. Within each group, any selected value is enough. Built-in races and custom race profiles have stable, exact tags.
+            A perk activates when every selected condition group matches. Within each group, any selected value is enough. “Requires race tag” controls who may take the perk; attacker and defender conditions control when its effects apply.
           </Text>
           <SelectableTagMenu
             title="REQUIRES RACE TAG (ANY MATCH)"
@@ -802,7 +831,7 @@ export default function CustomRulesPanel({
             onAddCustomTag={addCustomPerkArmorTag}
           />
           <SelectableConditionMenu
-            title="REQUIRES STATUS (ANY MATCH)"
+            title="ATTACKER STATUS (ANY MATCH)"
             buttonLabel="SELECT STATUSES"
             testID="custom-perk-status-menu"
             options={visiblePerkStatuses}
@@ -815,6 +844,68 @@ export default function CustomRulesPanel({
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {ATTACK_MODES.map(mode => <Choice key={mode} label={mode.toUpperCase()} selected={perkModes.includes(mode)} onPress={() => setPerkModes(perkModes.includes(mode) ? perkModes.filter(item => item !== mode) : [...perkModes, mode])} />)}
           </View>
+          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1, marginTop: 8, marginBottom: 5 }}>
+            DEFENDER IS
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 6 }}>
+            These checks use the current target’s race, worn gear, position, active combat effects, and active chem profiles.
+          </Text>
+          <SelectableTagMenu
+            title="DEFENDER RACE TAG (ANY MATCH)"
+            buttonLabel="SELECT DEFENDER RACE TAGS"
+            customTagButtonLabel="+ CUSTOM RACE TAG"
+            testID="custom-perk-defender-race-tags"
+            options={visibleRaceTags}
+            selectedTagIds={perkDefenderRaceTags}
+            onToggle={tagId => setPerkDefenderRaceTags(current => current.includes(tagId)
+              ? current.filter(id => id !== tagId)
+              : [...current, tagId])}
+            onAddCustomTag={label => addCustomRaceTag(label, setPerkDefenderRaceTags)}
+          />
+          <SelectableTagMenu
+            title="DEFENDER WEAPON TAG (ANY MATCH)"
+            buttonLabel="SELECT DEFENDER WEAPON TAGS"
+            customTagButtonLabel="+ CUSTOM WEAPON TAG"
+            testID="custom-perk-defender-weapon-tags"
+            options={visibleDefenderWeaponTags}
+            selectedTagIds={perkDefenderWeaponTags}
+            onToggle={tagId => setPerkDefenderWeaponTags(current => current.includes(tagId)
+              ? current.filter(id => id !== tagId)
+              : [...current, tagId])}
+            onAddCustomTag={label => registerCampaignTag(label, 'weapon', setPerkDefenderWeaponTags)}
+          />
+          <SelectableTagMenu
+            title="DEFENDER ARMOR TAG (ANY MATCH)"
+            buttonLabel="SELECT DEFENDER ARMOR TAGS"
+            customTagButtonLabel="+ CUSTOM ARMOR TAG"
+            testID="custom-perk-defender-armor-tags"
+            options={visibleDefenderArmorTags}
+            selectedTagIds={perkDefenderArmorTags}
+            onToggle={tagId => setPerkDefenderArmorTags(current => current.includes(tagId)
+              ? current.filter(id => id !== tagId)
+              : [...current, tagId])}
+            onAddCustomTag={label => registerCampaignTag(label, 'armor', setPerkDefenderArmorTags)}
+          />
+          <SelectableConditionMenu
+            title="DEFENDER STATUS (ANY MATCH)"
+            buttonLabel="SELECT DEFENDER STATUSES"
+            testID="custom-perk-defender-status-menu"
+            options={visibleDefenderStatuses}
+            selectedIds={perkDefenderStatuses}
+            onToggle={statusId => setPerkDefenderStatuses(current => current.includes(statusId)
+              ? current.filter(id => id !== statusId)
+              : [...current, statusId])}
+          />
+          <SelectableConditionMenu
+            title="DEFENDER CHEM TAG (ANY MATCH)"
+            buttonLabel="SELECT DEFENDER CHEM TAGS"
+            testID="custom-perk-defender-chem-menu"
+            options={visibleDefenderChemTags}
+            selectedIds={perkDefenderChemTags}
+            onToggle={tagId => setPerkDefenderChemTags(current => current.includes(tagId)
+              ? current.filter(id => id !== tagId)
+              : [...current, tagId])}
+          />
           {perkProgrammatic && <EffectEditor available={PERK_EFFECTS} effects={perkEffects} setEffects={setPerkEffects} scaleByRank />}
           <PanelButton label={editingPerkId ? 'SAVE PERK' : 'CREATE PERK'} onPress={savePerk} />
           {editingPerkId && <PanelButton label="CANCEL EDIT" onPress={resetPerk} />}
@@ -836,6 +927,11 @@ export default function CustomRulesPanel({
                 {perk.conditions?.attackerRaceTags?.length ? ` · race ${perk.conditions.attackerRaceTags.join('/')}` : ''}
                 {perk.conditions?.attackerTraits?.length ? ` · trait ${perk.conditions.attackerTraits.join('/')}` : ''}
                 {perk.conditions?.statuses?.length ? ` · status ${perk.conditions.statuses.join('/')}` : ''}
+                {perk.conditions?.defenderRaceTags?.length ? ` · vs race ${perk.conditions.defenderRaceTags.join('/')}` : ''}
+                {perk.conditions?.defenderWeaponTags?.length ? ` · vs weapon ${perk.conditions.defenderWeaponTags.join('/')}` : ''}
+                {perk.conditions?.defenderArmorTags?.length ? ` · vs armor ${perk.conditions.defenderArmorTags.join('/')}` : ''}
+                {perk.conditions?.defenderStatuses?.length ? ` · vs status ${perk.conditions.defenderStatuses.join('/')}` : ''}
+                {perk.conditions?.defenderChemTags?.length ? ` · vs chem ${perk.conditions.defenderChemTags.join('/')}` : ''}
               </Text>
             </View>
           ))}

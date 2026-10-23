@@ -14,3 +14,17 @@ mtime_ms = 1792111741890
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/7b361924-11b1-4c96-9092-22f9a23de5af/20e93548-84bc-48f1-b227-b10bafd42ab1"
 storage_version_token = "1792112026186631"
 content_type = "audio/mpeg"
+
+[[outputs]]
+id = "5EcDIT60q4KX4z35sUVEP"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-generic-beast-hit.mp3"
+type = "audio"
+title = "Generic beast hurt sound"
+description = "New ElevenLabs-generated sharp, guttural growl and aggressive yelp used for the generic beast hit reaction."
+logical_id = "a5fec69f-7a44-4a9d-bbfc-823b893863f4"
+content_hash = "sha256:756b8c27da8b758387716bfb9155b112f836410e4926984fb0d0e21d9221353c"
+size = 17179
+mtime_ms = 1792709822121
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/a5fec69f-7a44-4a9d-bbfc-823b893863f4/a5949ae5-8c95-4847-8d50-26ab32512db3"
+storage_version_token = "1792709842256899"
+content_type = "audio/mpeg"

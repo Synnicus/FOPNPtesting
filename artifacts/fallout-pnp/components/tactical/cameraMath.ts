@@ -47,13 +47,34 @@ export function floorTextureLayout(
   backgroundScale: number,
   hasUploadedMap: boolean,
 ): { repeatX: number; repeatY: number; offsetX: number; offsetY: number; repeats: boolean } {
-  if (hasUploadedMap) return { repeatX: 1, repeatY: 1, offsetX: 0, offsetY: 0, repeats: false };
-  const tileSize = 18 * Math.max(0.1, backgroundScale);
+  const scale = Math.max(0.1, backgroundScale);
+  if (hasUploadedMap) {
+    const crop = scale > 1 ? 1 / scale : 1;
+    return { repeatX: crop, repeatY: crop, offsetX: 0, offsetY: 0, repeats: false };
+  }
+  const tileSize = 18 * scale;
   return {
     repeatX: floorWidth / tileSize,
     repeatY: floorHeight / tileSize,
     offsetX: 0.173,
     offsetY: 0.287,
     repeats: true,
+  };
+}
+
+export function panCameraFocus(
+  start: { theta: number; phi: number; distance: number; x: number; z: number },
+  dx: number,
+  dy: number,
+  viewportHeight: number,
+): { x: number; z: number } {
+  const worldPerPixel = (2 * Math.max(MIN_CAMERA_DISTANCE, start.distance)
+    * Math.tan(CAMERA_FOV_RADIANS / 2)) / Math.max(180, viewportHeight);
+  const sinPhi = Math.max(0.15, Math.sin(start.phi));
+  return {
+    x: start.x - dx * worldPerPixel * Math.cos(start.theta)
+      + dy * worldPerPixel * Math.sin(start.theta) / sinPhi,
+    z: start.z + dx * worldPerPixel * Math.sin(start.theta)
+      + dy * worldPerPixel * Math.cos(start.theta) / sinPhi,
   };
 }

@@ -21,6 +21,12 @@ The exact north-up 90° view is a camera reset, not a manual orbit endpoint. The
 
 **How to apply:** Keep free orbit short of the straight-down singular angle; reserve exact top-down orientation for the fit/reset control, and keep uploaded map imagery 1:1 with 2D placement.
 
+The 3D board must use the same staggered-row hex coordinates and board bounds as the 2D renderer. Clip map imagery to those playable bounds, and translate pan gestures onto the flat board plane using the camera angle and perspective.
+
+**Why:** Different hex row coordinates widened the 3D map independently of its grid, and direct screen-axis offsets lost alignment at tilted camera angles.
+
+**How to apply:** Share board dimensions between renderers; keep terrain scaling inside the board surface rather than enlarging the playable grid.
+
 Vehicle paths can be declared on the driver's character turn or the vehicle's own turn, with no driving AP cost. Every vehicle gets a separate initiative entry after all characters; vehicle entries follow their assigned driver's initiative, with unassigned vehicles last. Ending a vehicle turn resolves only that vehicle's checked path. A moving vehicle without a path or a pending Pilot check blocks turn advancement. Vehicle entries have 0 AP and do not tick character statuses or temporary AC.
 
 **Why:** The user selected separate vehicle initiative entries at the end of the tracker, ordered by driver initiative, superseding the earlier round-end movement choice.

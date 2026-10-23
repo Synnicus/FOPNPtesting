@@ -35,7 +35,7 @@ import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import { CONSUMABLE_CATEGORIES, validateCustomConsumable } from '@/data/consumables';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { AP_COSTS } from '@/data/apCosts';
-import { Weapon, WeaponCategory, Armor, DamageType, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, SPECIALStats, CharacterSkills, VehicleProfile, CustomConsumable, ConsumableCategory, CustomToolProfile, SkillType, CustomAreaEffect, AreaAttackKind, CustomAreaDamageType, AreaRangeUnit, SKILL_LABELS as CHARACTER_SKILL_LABELS } from '@/context/types';
+import { Weapon, WeaponCategory, Armor, DamageType, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, SPECIALStats, CharacterSkills, VehicleProfile, CustomConsumable, ConsumableCategory, CustomToolDefensiveBuffs, CustomToolProfile, SkillType, CustomAreaEffect, AreaAttackKind, CustomAreaDamageType, AreaRangeUnit, SKILL_LABELS as CHARACTER_SKILL_LABELS } from '@/context/types';
 import { VehicleFormModal } from '@/components/VehicleFormModal';
 import { CatalogImageEditor } from '@/components/CatalogImageEditor';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
@@ -1429,6 +1429,15 @@ function ConsumableFormModal({ visible, onClose, onSave, editConsumable, catalog
   );
 }
 
+function hasCustomToolDefensiveBuffs(value: CustomToolDefensiveBuffs): boolean {
+  return Object.values(value.damageThreshold ?? {}).some(amount => (amount ?? 0) > 0)
+    || Object.values(value.damageResistance ?? {}).some(amount => (amount ?? 0) > 0)
+    || (value.radiationResistance ?? 0) > 0
+    || (value.gasResistance ?? 0) > 0
+    || (value.electricityResistance ?? 0) > 0
+    || (value.poisonResistance ?? 0) > 0;
+}
+
 function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
   visible: boolean;
   onClose: () => void;
@@ -1445,6 +1454,26 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
   const [bonus, setBonus] = useState(10);
   const [infiniteUses, setInfiniteUses] = useState(false);
   const [usesPerItem, setUsesPerItem] = useState(1);
+  const [defensiveBuffs, setDefensiveBuffs] = useState<CustomToolDefensiveBuffs>({
+    damageThreshold: {},
+    damageResistance: {},
+    radiationResistance: 0,
+    gasResistance: 0,
+    electricityResistance: 0,
+    poisonResistance: 0,
+  });
+  const [showDefensiveBuffs, setShowDefensiveBuffs] = useState(false);
+
+  const updateResistanceBuff = (
+    key: 'radiationResistance' | 'gasResistance' | 'electricityResistance' | 'poisonResistance',
+    text: string,
+  ) => {
+    const parsed = Number.parseInt(text, 10);
+    setDefensiveBuffs(previous => ({
+      ...previous,
+      [key]: Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0,
+    }));
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -1458,6 +1487,17 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
     setInfiniteUses(behavior?.kind === 'automaticSuccess' && behavior.usesPerItem === null);
     setUsesPerItem(behavior?.kind === 'automaticSuccess' && behavior.usesPerItem !== null
       ? behavior.usesPerItem : 1);
+    const storedBuffs = editTool?.defensiveBuffs;
+    const nextBuffs: CustomToolDefensiveBuffs = {
+      damageThreshold: { ...storedBuffs?.damageThreshold },
+      damageResistance: { ...storedBuffs?.damageResistance },
+      radiationResistance: storedBuffs?.radiationResistance ?? 0,
+      gasResistance: storedBuffs?.gasResistance ?? 0,
+      electricityResistance: storedBuffs?.electricityResistance ?? 0,
+      poisonResistance: storedBuffs?.poisonResistance ?? 0,
+    };
+    setDefensiveBuffs(nextBuffs);
+    setShowDefensiveBuffs(hasCustomToolDefensiveBuffs(nextBuffs));
   }, [visible, editTool]);
 
   const candidate: CustomToolProfile = {
@@ -1468,6 +1508,7 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
     behavior: kind === 'skillBonus'
       ? { kind, skill, bonus }
       : { kind, skill, usesPerItem: infiniteUses ? null : usesPerItem },
+    ...(showDefensiveBuffs && hasCustomToolDefensiveBuffs(defensiveBuffs) ? { defensiveBuffs } : {}),
     isCustom: true,
   };
   const errors = validateCustomTool(candidate, catalog.filter(item => item.id !== editTool?.id));
@@ -1615,6 +1656,78 @@ function CustomToolFormModal({ visible, onClose, onSave, editTool, catalog }: {
                 )}
               </View>
             )}
+            <View style={{ gap: 8, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.card }}>
+              <TouchableOpacity
+                testID="custom-tool-defensive-buffs-toggle"
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showDefensiveBuffs }}
+                onPress={() => setShowDefensiveBuffs(value => !value)}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+              >
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>DEFENSIVE BUFFS (WHILE CARRIED)</Text>
+                  <Text style={{ fontSize: 9, lineHeight: 13, color: colors.mutedForeground }}>Optional protection while at least one copy is in the character’s inventory.</Text>
+                </View>
+                <Feather name={showDefensiveBuffs ? 'chevron-up' : 'chevron-down'} size={16} color={colors.primary} />
+              </TouchableOpacity>
+              {showDefensiveBuffs && (
+                <View style={{ gap: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border }}>
+                  <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>DAMAGE THRESHOLD / RESISTANCE</Text>
+                  {(Object.keys(DAMAGE_TYPE_NAMES) as DamageType[]).map(damageType => (
+                    <View key={damageType} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text style={{ width: 68, fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{DAMAGE_TYPE_NAMES[damageType].toUpperCase()}</Text>
+                      {([
+                        ['DT', 'damageThreshold', 1000],
+                        ['DR %', 'damageResistance', 100],
+                      ] as const).map(([label, field, maximum]) => (
+                        <View key={field} style={{ flex: 1, gap: 3 }}>
+                          <Text style={{ fontSize: 8, color: colors.mutedForeground }}>{label}</Text>
+                          <TextInput
+                            testID={`custom-tool-defense-${field}-${damageType}`}
+                            accessibilityLabel={`${DAMAGE_TYPE_NAMES[damageType]} ${label} bonus`}
+                            keyboardType="number-pad"
+                            value={String(defensiveBuffs[field]?.[damageType] ?? 0)}
+                            onChangeText={text => {
+                              const parsed = Number.parseInt(text, 10);
+                              const amount = Number.isFinite(parsed) ? Math.max(0, Math.min(maximum, parsed)) : 0;
+                              setDefensiveBuffs(previous => ({
+                                ...previous,
+                                [field]: { ...previous[field], [damageType]: amount },
+                              }));
+                            }}
+                            style={{ padding: 7, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.secondary, textAlign: 'center' }}
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                  <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginTop: 2 }}>EXPOSURE RESISTANCE (%)</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {([
+                      ['Radiation', 'radiationResistance'],
+                      ['Gas', 'gasResistance'],
+                      ['Electricity', 'electricityResistance'],
+                      ['Poison', 'poisonResistance'],
+                    ] as const).map(([label, key]) => (
+                      <View key={key} style={{ minWidth: '46%', flexGrow: 1, gap: 3 }}>
+                        <Text style={{ fontSize: 8, color: colors.mutedForeground }}>{label}</Text>
+                        <TextInput
+                          testID={`custom-tool-defense-${key}`}
+                          accessibilityLabel={`${label} resistance bonus`}
+                          keyboardType="number-pad"
+                          value={String(defensiveBuffs[key] ?? 0)}
+                          onChangeText={text => updateResistanceBuff(key, text)}
+                          style={{ padding: 7, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.secondary, textAlign: 'center' }}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                  <Text style={{ fontSize: 9, lineHeight: 14, color: colors.mutedForeground }}>
+                    DT and DR bonuses stack with armor and other carried tools. Exposure resistance applies to radiation, gas, electricity, and poison.
+                  </Text>
+                </View>
+              )}
+            </View>
             <TextInput
               testID="custom-tool-description"
               style={{ minHeight: 72, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 11, color: colors.foreground, textAlignVertical: 'top' }}

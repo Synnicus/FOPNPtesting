@@ -68,6 +68,19 @@ export const createTacticalBoard = (): TacticalBoard => ({
   version: 1, grid: 'hex', metersPerCell: 1, columns: 80, rows: 60,
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
 });
+/** Shared 2D/3D board bounds, including the hex row spacing used by cellPoint. */
+export function boardPlaneDimensions(
+  columns: number,
+  rows: number,
+  grid: BoardGrid,
+  cellSize = 1,
+): { width: number; height: number } {
+  const rowStep = grid === 'hex' ? Math.sqrt(3) / 2 : 1;
+  return {
+    width: columns * cellSize,
+    height: ((rows - 1) * rowStep + 1) * cellSize,
+  };
+}
 export function isBoardImage(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > MAX_BOARD_ASSET_LENGTH) return false;
   const match = value.match(/^data:image\/(png|jpeg|webp|gif);base64,([a-z0-9+/]+={0,2})$/i);

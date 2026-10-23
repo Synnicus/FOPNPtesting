@@ -2,7 +2,7 @@
  * Pure armor-effect aggregation and sheet resolver.  It deliberately has no
  * React, storage, or catalogue dependency: callers provide the armor list.
  */
-import type { Armor, ArmorEffects, CharacterSkills, ManualDerivedStats, RaceProfile, SPECIALStats } from '../context/types.ts';
+import type { Armor, ArmorEffects, CharacterSkills, CustomToolDefensiveBuffs, ManualDerivedStats, RaceProfile, SPECIALStats } from '../context/types.ts';
 import {
   applyImmediateTraitSpecial,
   applyNightPersonSpecial,
@@ -160,6 +160,7 @@ export interface ArmorResolverInput {
   wearingGasMask?: boolean;
   poisonResistance?: number;
   electricityResistance?: number;
+  carriedToolDefensiveBuffs?: CustomToolDefensiveBuffs;
   accumulatedRadiation?: number;
   hardcoreRadiationRules?: boolean;
   raceId?: string;
@@ -202,6 +203,7 @@ export interface ResolvedArmorSheet {
   poisonResistance: number;
   radiationResistance: number;
   electricityResistance: number;
+  carriedToolDefensiveBuffs: CustomToolDefensiveBuffs;
   ignoresLightPenalties: boolean;
   radiationSicknessImmune: boolean;
   ghoulRadiationHealingDivisor: number | null;
@@ -346,22 +348,35 @@ export function resolveArmorAwareSheet(input: ArmorResolverInput): ResolvedArmor
     criticalChance: Math.max(0, manual?.criticalChance ?? Math.floor(effectiveSpecial.luck / 2)),
     meleeDamage: Math.max(1, effectiveSpecial.strength - 5),
     carryWeight: calculateCarryWeight(effectiveSpecial.strength, input.traits),
+    carriedToolDefensiveBuffs: input.carriedToolDefensiveBuffs ?? {},
     gasResistance: clamp(
-      numeric(input.gasResistance) + armorEffects.gasResistance + (input.wearingGasMask ? 100 : 0),
+      numeric(input.gasResistance) + armorEffects.gasResistance + (input.wearingGasMask ? 100 : 0)
+        + numeric(input.carriedToolDefensiveBuffs?.gasResistance),
       0,
       100,
     ),
-    poisonResistance: clamp(basePoisonResistance + poisonEffectMod + armorEffects.poisonResistance, 0, 100),
+    poisonResistance: clamp(
+      basePoisonResistance + poisonEffectMod + armorEffects.poisonResistance
+        + numeric(input.carriedToolDefensiveBuffs?.poisonResistance),
+      0,
+      100,
+    ),
     radiationResistance: radiationResistanceLocked ? 100 : clamp(
       (ghoulHealingDivisor !== null ? 0 : baseRadiationResistance + fastMetabolismRacialRadiationModifier)
         + (hasTrait(input.traits, 'glowing_one') ? 50 : 0)
         + radEffectMod
         + armorEffects.radiationResistance
+        + numeric(input.carriedToolDefensiveBuffs?.radiationResistance)
         + perkRadiationResistanceBonus(input.perks),
       0,
       100,
     ),
-    electricityResistance: clamp(numeric(input.electricityResistance) + armorEffects.electricityResistance, 0, 100),
+    electricityResistance: clamp(
+      numeric(input.electricityResistance) + armorEffects.electricityResistance
+        + numeric(input.carriedToolDefensiveBuffs?.electricityResistance),
+      0,
+      100,
+    ),
     ignoresLightPenalties: Boolean(bodyArmor?.ignoresLightPenalties || helmet?.ignoresLightPenalties),
     radiationSicknessImmune,
     ghoulRadiationHealingDivisor: ghoulHealingDivisor,

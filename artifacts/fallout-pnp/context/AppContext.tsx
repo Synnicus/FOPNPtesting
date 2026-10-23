@@ -116,7 +116,7 @@ import {
 } from '@/data/radioStations';
 import { validateCustomPerk, validateCustomWeaponMod } from '@/data/customRules';
 import { isCustomConsumableRecord, sanitizeCustomConsumables, validateCustomConsumable } from '@/data/consumables';
-import { isCustomToolProfile, sanitizeCustomTools, validateCustomTool } from '@/data/tools';
+import { addCarriedToolProtectionBonuses, getCarriedToolDefensiveBuffs, isCustomToolProfile, sanitizeCustomTools, validateCustomTool } from '@/data/tools';
 import {
   isCatalogImageDataUri,
   normalizeCatalogPortraitMap,
@@ -209,6 +209,7 @@ function resolveCharacterArmorSheet(
   hardcoreRadiationRules = false,
   mutantGhoulRadiationRules = false,
   ghoulRadiationHealingOption: GhoulRadiationHealingOption = 1,
+  carriedToolDefensiveBuffs?: Parameters<typeof resolveArmorAwareSheet>[0]['carriedToolDefensiveBuffs'],
 ) {
   const race = getCharacterRaceDefinition(c);
   const sheet = resolveArmorAwareSheet({
@@ -232,6 +233,7 @@ function resolveCharacterArmorSheet(
     wearingGasMask: c.wearingGasMask,
     poisonResistance: c.poisonResistance,
     electricityResistance: c.electricityResistance,
+    carriedToolDefensiveBuffs,
     accumulatedRadiation: c.accumulatedRadiation,
     hardcoreRadiationRules,
     raceId: c.race,
@@ -1665,10 +1667,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const helmetGasActive = helmet?.id !== 'environmental_helmet'
           || body?.id === 'brotherhood_env_armor'
           || body?.id === 'brotherhood_env_armor_mk2';
+        const toolDefensiveBuffs = getCarriedToolDefensiveBuffs(c, s.customTools);
+        const protectionType = cap.toLowerCase() as 'normal' | 'laser' | 'fire' | 'plasma' | 'explosion';
         const gasResistance = resolveGasExposureResistances({
-          gasResistance: c.gasResistance,
-          gasResistanceInhaled: c.gasResistanceInhaled,
-          gasResistanceContact: c.gasResistanceContact,
+          gasResistance: (c.gasResistance ?? 0) + (toolDefensiveBuffs.gasResistance ?? 0),
+          gasResistanceInhaled: c.gasResistanceInhaled === undefined
+            ? undefined : c.gasResistanceInhaled + (toolDefensiveBuffs.gasResistance ?? 0),
+          gasResistanceContact: c.gasResistanceContact === undefined
+            ? undefined : c.gasResistanceContact + (toolDefensiveBuffs.gasResistance ?? 0),
           wearingGasMask: c.wearingGasMask,
           bodyArmor: body,
           helmet,
@@ -1681,6 +1687,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const dieRolls = [...fixed.componentRolls, fixed.endurance, fixed.unconscious];
         const armorSheet = resolveCharacterArmorSheet(
           c, armor, false, s.hardcoreRadiationRules, s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          toolDefensiveBuffs,
         );
         const protectionByType = (['normal', 'laser', 'fire', 'plasma', 'explosion'] as const).reduce((out, damageType) => {
           const typeCap = damageType.charAt(0).toUpperCase() + damageType.slice(1);
@@ -1694,7 +1701,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           const defensivePerks = computeDefensivePerkBonuses(c, damageType, getPerkById);
           const effectDR = computeEffectModifiers(c).drMod ?? 0;
-          out[damageType] = {
+          out[damageType] = addCarriedToolProtectionBonuses({
             dt: ((body?.[`dt${typeCap}` as keyof Armor] as number) ?? 0)
               + ((helmet?.[`dt${typeCap}` as keyof Armor] as number) ?? 0)
               + ((natural?.[`dt${typeCap}` as keyof typeof natural] as number) ?? 0)
@@ -1703,15 +1710,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               + ((helmet?.[`dr${typeCap}` as keyof Armor] as number) ?? 0)
               + ((natural?.[`dr${typeCap}` as keyof typeof natural] as number) ?? 0)
               + shieldDR + defensivePerks.dr + effectDR,
-          };
+          }, damageType, toolDefensiveBuffs);
           return out;
         }, {} as Record<'normal' | 'laser' | 'fire' | 'plasma' | 'explosion', { dt: number; dr: number }>);
+        const fallbackProtection = addCarriedToolProtectionBonuses({ dt, dr }, protectionType, toolDefensiveBuffs);
         const areaTarget = {
           id: c.id, name: c.name, endurance: armorSheet.effectiveSpecial.endurance,
           gasInhaledResistance: gasInhaled,
           gasContactResistance: gasContact,
-          electricityResistance: c.electricityResistance ?? 0,
-          dt, dr,
+          electricityResistance: armorSheet.electricityResistance,
+          dt: fallbackProtection.dt,
+          dr: Math.min(90, fallbackProtection.dr),
           radiationResistance: armorSheet.radiationResistance,
           protectionByType,
           damageResistanceCap: c.manualDerivedStats ? 100 : 90,

@@ -31,6 +31,7 @@ import FactionReputationTracker from '@/components/FactionReputationTracker';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
+import { defaultRaceCardBackground } from '@/data/raceStandees';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import GasMaskIcon from '@/components/GasMaskIcon';
@@ -72,7 +73,7 @@ import {
   getInventoryItemQuantity,
   normalizeCharacterInventory,
 } from '@/data/inventory';
-import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolSkillBonuses } from '@/data/tools';
+import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs, getCarriedToolSkillBonuses } from '@/data/tools';
 import { clampSkillChance } from '@/data/skillChecks';
 import { computeModEffects } from '@/data/mods';
 import {
@@ -503,18 +504,21 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     radiationResistance: char.radiationResistance, gasResistance: char.gasResistance,
     wearingGasMask: char.wearingGasMask,
     poisonResistance: char.poisonResistance, electricityResistance: char.electricityResistance,
+    carriedToolDefensiveBuffs: getCarriedToolDefensiveBuffs(char, customTools),
     accumulatedRadiation: char.accumulatedRadiation, hardcoreRadiationRules,
     raceId: char.race, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     equippedBodyArmorId: char.equippedBodyArmorId, equippedHelmetId: char.equippedHelmetId,
     armorConditionStates: char.armorConditionStates, allArmor,
   }), [
-    char, allArmor, race, tagRules.freeTagSkills, hardcoreRadiationRules,
+    char, allArmor, race, tagRules.freeTagSkills, customTools, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
   ]);
   const gasExposureResistances = resolveGasExposureResistances({
-    gasResistance: char.gasResistance,
-    gasResistanceInhaled: char.gasResistanceInhaled,
-    gasResistanceContact: char.gasResistanceContact,
+    gasResistance: (char.gasResistance ?? 0) + (armorSheet.carriedToolDefensiveBuffs.gasResistance ?? 0),
+    gasResistanceInhaled: char.gasResistanceInhaled === undefined
+      ? undefined : char.gasResistanceInhaled + (armorSheet.carriedToolDefensiveBuffs.gasResistance ?? 0),
+    gasResistanceContact: char.gasResistanceContact === undefined
+      ? undefined : char.gasResistanceContact + (armorSheet.carriedToolDefensiveBuffs.gasResistance ?? 0),
     wearingGasMask: char.wearingGasMask,
     bodyArmor: armorSheet.bodyArmor,
     helmet: armorSheet.helmet,
@@ -2472,6 +2476,31 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 </View>
               </View>
 
+              {(() => {
+                const combatStates = [
+                  ...(char.position === 'prone' ? ['PRONE'] : []),
+                  ...(char.position === 'crouching' ? ['CROUCHING'] : []),
+                  ...(char.isKnockedOut ? ['UNCONSCIOUS'] : []),
+                  ...(char.areaEffects ?? []).map(effect => effect.kind === 'fire'
+                    ? 'ON FIRE'
+                    : effect.kind === 'acid' ? 'COVERED IN ACID' : effect.name.toUpperCase()),
+                ];
+                if (!combatStates.length) return null;
+                return (
+                  <View style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '66', backgroundColor: colors.destructive + '10', gap: 6 }}>
+                    <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.destructive, letterSpacing: 1 }}>ACTIVE COMBAT STATES</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {combatStates.map((state, index) => (
+                        <View key={`${state}-${index}`} style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 5, borderWidth: 1, borderColor: colors.destructive + '66' }}>
+                          <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.destructive }}>{state}</Text>
+                        </View>
+                      ))}
+                    </View>
+                    <Text style={{ fontSize: 9, color: colors.mutedForeground }}>Tracked from combat position and ongoing effects.</Text>
+                  </View>
+                );
+              })()}
+
               {char.isKnockedOut && (
                 <View style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '88', backgroundColor: colors.destructive + '14', gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
@@ -2505,10 +2534,29 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 </View>
               )}
 
-              {(char.effects ?? []).length === 0 && !char.isKnockedOut && !radiationEffect ? (
+              {(char.effects ?? []).length === 0 && !(char.areaEffects ?? []).length && !char.isKnockedOut && !radiationEffect ? (
                 <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>No active effects. Add unconsciousness or a chem for out-of-combat use.</Text>
               ) : (
-                (char.effects ?? []).map(effect => {
+                <>
+                {(char.areaEffects ?? []).map(effect => (
+                  <View key={effect.id} style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '66', backgroundColor: colors.destructive + '10', gap: 5 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.destructive }}>{effect.name}</Text>
+                        <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
+                          {effect.damageDieCount}d{effect.damageDie}{effect.damageBonus ? ` + ${effect.damageBonus}` : ''} {effect.damageType} · ticks at end of turn
+                        </Text>
+                      </View>
+                      <TouchableOpacity accessibilityLabel={`Remove ${effect.name}`} onPress={() => setChar(current => ({
+                        ...current,
+                        areaEffects: (current.areaEffects ?? []).filter(item => item.id !== effect.id),
+                      }))} style={{ padding: 5 }}>
+                        <Feather name="x" size={16} color={colors.mutedForeground} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+                {(char.effects ?? []).map(effect => {
                   const chem = effect.chemId ? getChem(effect.chemId) : undefined;
                   const hasNext = chem ? chemHasNextStage(effect, chem) : false;
                   const statParts: string[] = [];
@@ -2552,7 +2600,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                       )}
                     </View>
                   );
-                })
+                })}
+                </>
               )}
             </>
           )}
@@ -2964,15 +3013,15 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
   ];
   return (
     <View style={{ gap: 6 }}>
-    <TouchableOpacity style={{ position: 'relative', overflow: 'hidden', backgroundColor: character.portrait ? 'transparent' : colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: character.type === 'pc' ? colors.primary + '44' : colors.destructive + '44', padding: 14, gap: 10 }} onPress={onEdit} activeOpacity={0.8}>
+    <TouchableOpacity style={{ position: 'relative', overflow: 'hidden', backgroundColor: 'transparent', borderRadius: colors.radius, borderWidth: 1, borderColor: character.type === 'pc' ? colors.primary + '44' : colors.destructive + '44', padding: 14, gap: 10 }} onPress={onEdit} activeOpacity={0.8}>
       <PortraitCardBackground
         uri={character.portrait}
+        source={character.portrait ? undefined : defaultRaceCardBackground(character.race)}
         fit={character.portraitFit ?? 'cover'}
         offset={character.portraitOffset}
         scrimColor={colors.card}
       />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        {!character.portrait && <CharacterAvatar portrait={null} name={character.name} size={48} />}
         <View style={{ flex: 1 }}>
           <View style={{ minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <TouchableOpacity

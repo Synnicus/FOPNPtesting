@@ -17,6 +17,7 @@ import { calcBaseSkills } from './derived.ts';
 import { rebaseSkillValue } from './skillAdvancement.ts';
 import { getCharacterRaceTagIds } from './races.ts';
 import { CONDITION_DEFINITIONS } from './conditions.ts';
+import { CHEMS } from './chems.ts';
 
 export const BUILT_IN_RULE_TAGS: CampaignRuleTag[] = [
   { id: 'unarmed', label: 'Unarmed', appliesTo: 'weapon' },
@@ -129,13 +130,71 @@ export function parseRuleTagList(value: string): string[] {
 export function getSelectablePerkStatuses(
   selectedStatuses: readonly string[] = [],
 ): { id: string; label: string }[] {
-  const statuses = new Map<string, { id: string; label: string }>(
-    CONDITION_DEFINITIONS.map(condition => [condition.id, { id: condition.id, label: condition.name }]),
-  );
+  const statuses = new Map<string, { id: string; label: string }>([
+    ...CONDITION_DEFINITIONS.map(condition => [condition.id, { id: condition.id, label: condition.name }] as const),
+    ['standing', { id: 'standing', label: 'Standing' }],
+    ['crouching', { id: 'crouching', label: 'Crouching' }],
+    ['prone', { id: 'prone', label: 'Prone' }],
+    ['unconscious', { id: 'unconscious', label: 'Unconscious' }],
+    ['on-fire', { id: 'on-fire', label: 'On fire' }],
+    ['in-acid', { id: 'in-acid', label: 'Covered in acid' }],
+    ['poisoned', { id: 'poisoned', label: 'Poisoned' }],
+  ]);
   for (const status of selectedStatuses) {
     if (status && !statuses.has(status)) statuses.set(status, { id: status, label: status });
   }
   return [...statuses.values()];
+}
+
+export function getSelectableChemTags(
+  selectedTags: readonly string[] = [],
+): { id: string; label: string }[] {
+  const tags = new Map<string, { id: string; label: string }>([
+    ['chem', { id: 'chem', label: 'Any active chem' }],
+  ]);
+  for (const chem of CHEMS) {
+    const chemTag = normalizeRuleTag(`chem-${chem.id}`);
+    tags.set(chemTag, { id: chemTag, label: chem.name });
+    for (const tag of chem.tags ?? []) {
+      const id = normalizeRuleTag(tag);
+      if (id && !tags.has(id)) tags.set(id, { id, label: tag });
+    }
+  }
+  for (const tag of selectedTags) {
+    if (tag && !tags.has(tag)) tags.set(tag, { id: tag, label: tag });
+  }
+  return [...tags.values()];
+}
+
+function characterRuleStatusTags(character: Character): Set<string> {
+  const tags = new Set((character.conditions ?? []).map(normalizeRuleTag));
+  if (character.position) tags.add(normalizeRuleTag(character.position));
+  if (character.isKnockedOut) tags.add('unconscious');
+  for (const effect of character.effects ?? []) {
+    if (!effect.isActive) continue;
+    if (effect.poisonType) tags.add('poisoned');
+    for (const tag of effect.tags ?? []) tags.add(normalizeRuleTag(tag));
+  }
+  for (const effect of character.areaEffects ?? []) {
+    if (effect.kind === 'fire') tags.add('on-fire');
+    if (effect.kind === 'acid') tags.add('in-acid');
+  }
+  return tags;
+}
+
+function characterChemTags(character: Character): Set<string> {
+  const tags = new Set<string>();
+  for (const effect of character.effects ?? []) {
+    if (!effect.isActive || effect.kind !== 'chem') continue;
+    tags.add('chem');
+    if (effect.chemId) {
+      tags.add(normalizeRuleTag(`chem-${effect.chemId}`));
+      const profile = CHEMS.find(chem => chem.id === effect.chemId);
+      for (const tag of profile?.tags ?? []) tags.add(normalizeRuleTag(tag));
+    }
+    for (const tag of effect.tags ?? []) tags.add(normalizeRuleTag(tag));
+  }
+  return tags;
 }
 
 export function inferWeaponHands(weapon: Weapon): 1 | 2 {
@@ -280,13 +339,19 @@ export function customRuleConditionMatches(
   wornArmor: Armor[],
   mode: RuleAttackMode | null,
   condition?: CustomRuleCondition,
+  defenderContext?: {
+    character: Character | null | undefined;
+    weapon?: Weapon | null;
+    weapons?: Weapon[];
+    armor?: Armor[];
+  },
 ): boolean {
   if (!condition) return true;
   if (!weaponMatchesTags(weapon, condition.weaponTags)) return false;
   if (!armorMatchesTags(wornArmor, condition.armorTags)) return false;
   if (condition.attackModes?.length && (!mode || !condition.attackModes.includes(mode))) return false;
   if (condition.statuses?.length) {
-    const active = new Set((character.conditions ?? []).map(normalizeRuleTag));
+    const active = characterRuleStatusTags(character);
     if (!condition.statuses.some(status => active.has(normalizeRuleTag(status)))) return false;
   }
   if (condition.attackerRaces?.length
@@ -298,6 +363,30 @@ export function customRuleConditionMatches(
   if (condition.attackerTraits?.length) {
     const traits = new Set(character.traits ?? []);
     if (!condition.attackerTraits.some(trait => traits.has(trait))) return false;
+  }
+  const defender = defenderContext?.character;
+  if (condition.defenderRaces?.length
+    && (!defender || !condition.defenderRaces.includes(defender.race))) return false;
+  if (condition.defenderRaceTags?.length) {
+    const raceTags = new Set(defender ? getCharacterRaceTagIds(defender) : []);
+    if (!condition.defenderRaceTags.some(tag => raceTags.has(tag))) return false;
+  }
+  if (condition.defenderWeaponTags?.length) {
+    const defenderWeapons = [
+      ...(defenderContext?.weapons ?? []),
+      ...(defenderContext?.weapon ? [defenderContext.weapon] : []),
+    ];
+    if (!defenderWeapons.some(candidate => weaponMatchesTags(candidate, condition.defenderWeaponTags))) return false;
+  }
+  if (condition.defenderArmorTags?.length
+    && !armorMatchesTags(defenderContext?.armor ?? [], condition.defenderArmorTags)) return false;
+  if (condition.defenderStatuses?.length) {
+    const active = new Set(defender ? characterRuleStatusTags(defender) : []);
+    if (!condition.defenderStatuses.some(status => active.has(normalizeRuleTag(status)))) return false;
+  }
+  if (condition.defenderChemTags?.length) {
+    const active = new Set(defender ? characterChemTags(defender) : []);
+    if (!condition.defenderChemTags.some(tag => active.has(normalizeRuleTag(tag)))) return false;
   }
   return true;
 }
@@ -466,7 +555,15 @@ export function reverseCustomPerkOneTimeGrants(character: Character, perkId: str
 export function computeCustomPerkEffects(
   character: Character | null | undefined,
   definitions: CustomPerkDefinition[],
-  context: { weapon?: Weapon | null; armor?: Armor[]; mode?: RuleAttackMode | null } = {},
+  context: {
+    weapon?: Weapon | null;
+    armor?: Armor[];
+    mode?: RuleAttackMode | null;
+    defender?: Character | null;
+    defenderWeapon?: Weapon | null;
+    defenderWeapons?: Weapon[];
+    defenderArmor?: Armor[];
+  } = {},
 ): CustomPerkTotals {
   const result: CustomPerkTotals = {
     toHit: 0, damage: 0, apDiscount: 0, range: 0, armorClass: 0, maxAP: 0, maxHP: 0,
@@ -486,6 +583,14 @@ export function computeCustomPerkEffects(
       || !customRuleConditionMatches(
         character, context.weapon, context.armor ?? [],
         context.mode === undefined ? 'single' : context.mode, perk.conditions,
+        context.defender
+          ? {
+            character: context.defender,
+            weapon: context.defenderWeapon,
+            weapons: context.defenderWeapons,
+            armor: context.defenderArmor,
+          }
+          : undefined,
       )) continue;
     for (const effect of perk.effects) {
       if (effect.application === 'oneTime') continue;
@@ -599,6 +704,12 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
     && isStringList(value.attackerRaces)
     && isStringList(value.attackerRaceTags)
     && isStringList(value.attackerTraits)
+    && isStringList(value.defenderRaces)
+    && isStringList(value.defenderRaceTags)
+    && isStringList(value.defenderWeaponTags)
+    && isStringList(value.defenderArmorTags)
+    && isStringList(value.defenderStatuses)
+    && isStringList(value.defenderChemTags)
     && (value.attackModes === undefined
       || Array.isArray(value.attackModes) && value.attackModes.every(mode => RULE_MODES.has(mode as RuleAttackMode)));
 }
