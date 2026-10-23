@@ -530,7 +530,7 @@ export interface Injury {
   skillPenalty: Partial<CharacterSkills>;
   movementPenalty: number;
   isActive: boolean;
-  /** Optional for injuries from older campaign exports that predate attribution. */
+  /** GM-editable cause; optional for legacy injuries without attribution. */
   source?: string;
 }
 

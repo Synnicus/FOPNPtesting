@@ -732,6 +732,41 @@ test('individual character exports preserve injury attribution, descriptions, ac
   }
 });
 
+test('individual character exports preserve a GM-corrected injury cause and omit a cleared cause', () => {
+  const injury = {
+    id: 'injury-character-corrected-cause',
+    location: 'rightArm' as const,
+    severity: 'broken' as const,
+    description: 'A raider shot the Courier in the right arm.',
+    toHitPenalty: -3,
+    skillPenalty: { smallGuns: -2 },
+    movementPenalty: -1,
+    isActive: true,
+    source: 'Corrected Raider with Service Rifle',
+  };
+  const editedExport = createCharacterBundle({ ...character, injuries: [injury] }, [], []);
+  const editedImport = parseIndividualFile(JSON.stringify(editedExport));
+
+  assert.equal(editedImport.ok, true);
+  if (editedImport.ok && editedImport.kind === 'character') {
+    assert.equal(editedImport.bundle.character.injuries[0].source, injury.source);
+    assert.equal(
+      getInjuryCauseText(editedImport.bundle.character.injuries[0].source),
+      'Caused by: Corrected Raider with Service Rifle',
+    );
+  }
+
+  const { source: _source, ...sourceLessInjury } = injury;
+  const clearedExport = createCharacterBundle({ ...character, injuries: [sourceLessInjury] }, [], []);
+  const clearedImport = parseIndividualFile(JSON.stringify(clearedExport));
+  assert.equal(clearedImport.ok, true);
+  if (clearedImport.ok && clearedImport.kind === 'character') {
+    const importedInjury = clearedImport.bundle.character.injuries[0];
+    assert.equal('source' in importedInjury, false);
+    assert.equal(getInjuryCauseText(importedInjury.source), null);
+  }
+});
+
 test('individual character imports accept older injuries without source attribution', () => {
   const { source: _source, ...olderInjury } = {
     id: 'injury-character-legacy',
