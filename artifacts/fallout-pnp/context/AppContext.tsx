@@ -44,6 +44,7 @@ import {
   advanceCombatSkillTurn,
   advanceKnockoutTimer,
   applyHealFallenOutcome,
+  applyRobotRepairHealing,
   armorOnlyArmorClass,
   canUseHealFallenSkill,
   cancelPendingActionsForRemovedCharacters,
@@ -55,6 +56,7 @@ import {
   type CombatSkillReceipt,
   type CompleteHealFallenRequest,
   type HealFallenRequest,
+  type RobotRepairHealingRequest,
   type TimedCombatSkillAction,
   type TimedSkillActionRequest,
 } from '@/data/combatSkills';
@@ -916,6 +918,8 @@ interface AppContextValue extends AppState {
   startTimedSkillAction: (request: TimedSkillActionRequest) => string;
   /** Atomically spends AP, resolves or queues a Heal Fallen action, and syncs initiative. */
   resolveHealFallen: (request: HealFallenRequest) => string;
+  /** Resolve the manual's one-hour robot Repair HP action without combat AP. */
+  resolveRobotRepairHealing: (request: RobotRepairHealingRequest) => string;
   /** Resolve a ready delayed Heal Fallen action without spending more AP. */
   completeHealFallen: (request: CompleteHealFallenRequest) => string;
   /** Cancel a ready delayed Heal Fallen action; AP already spent are never refunded. */
@@ -1565,6 +1569,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
         pendingCombatSkillActions: plan.completionRoundOffset ? [...s.pendingCombatSkillActions, action] : s.pendingCombatSkillActions,
         combatSkillReceipt: { requestId, kind: 'healFallen', status: plan.completionRoundOffset ? 'pending' : 'completed', actorId: actor.id, targetId: target.id, spentAP: plan.spentAP, completesOnRound, success: plan.completionRoundOffset ? undefined : resolution?.success },
+      };
+    });
+    return requestId;
+  }, []);
+
+  const resolveRobotRepairHealing = useCallback((request: RobotRepairHealingRequest): string => {
+    const requestId = genId();
+    setState(s => {
+      const actor = s.characters.find(c => c.id === request.actorId);
+      const target = s.characters.find(c => c.id === request.targetId);
+      const reject = (reason: string) => ({
+        ...s,
+        combatSkillReceipt: {
+          requestId, kind: 'robotRepair' as const, status: 'rejected' as const,
+          actorId: request.actorId, targetId: request.targetId, spentAP: 0, reason,
+        },
+      });
+      if (!actor || !target) return reject('The mechanic or robot was not found.');
+      if (actor.isKnockedOut) return reject('An unconscious mechanic cannot perform robot Repair.');
+      if (target.race !== 'robot') return reject('Robot Repair HP can only be used on a robot.');
+      if (target.currentHp >= target.maxHp) return reject('This robot already has maximum HP.');
+      const allArmor = [...BUILT_IN_ARMOR, ...s.customArmor];
+      const resolution = resolveCombatSkillOutcome(
+        request.resolution,
+        effectiveCombatSkillValue(
+          actor, 'repair', allArmor, s.hardcoreRadiationRules,
+          s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+        ),
+      );
+      if (!resolution) return reject('A d100 result from 1 to 100 is required for Roll d100.');
+      const repairDice = request.repairDice ?? [];
+      if (resolution.success && (
+        repairDice.length !== 2
+        || repairDice.some(die => !Number.isInteger(die) || die < 1 || die > 10)
+      )) {
+        return reject('A successful robot Repair requires two d10 results from 1 to 10.');
+      }
+      const outcome = applyRobotRepairHealing(target, resolution.success, repairDice);
+      const characters = outcome.applied
+        ? s.characters.map(character => character.id === target.id ? outcome.target : character)
+        : s.characters;
+      return {
+        ...s,
+        characters,
+        initiativeEntries: outcome.applied
+          ? syncCombatSkillInitiative(
+              s.initiativeEntries, characters, allArmor, s.hardcoreRadiationRules,
+              s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+            )
+          : s.initiativeEntries,
+        combatSkillReceipt: {
+          requestId,
+          kind: 'robotRepair',
+          status: 'completed',
+          actorId: actor.id,
+          targetId: target.id,
+          spentAP: 0,
+          success: resolution.success,
+          rolledHp: outcome.rolledHp,
+          restoredHp: outcome.restoredHp,
+          reason: resolution.success
+            ? `Repair succeeded: ${outcome.rolledHp} HP rolled, ${outcome.restoredHp} HP restored.`
+            : 'Repair check failed; no HP restored.',
+        },
       };
     });
     return requestId;
@@ -3294,7 +3362,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,
           setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled,
           saveRadioStations, selectRadioStation,
-        spendAP, restoreAP, startTimedSkillAction, resolveHealFallen, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,
+        spendAP, restoreAP, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,
       spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition,
       restorePremadeWeaponCondition: restorePremadeWeaponConditionForCharacter,
       setAmmoType, equipWeapon, setActiveWeapon,

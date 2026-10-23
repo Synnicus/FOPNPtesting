@@ -906,7 +906,7 @@ export default function CombatScreen() {
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     startCombat, endCombat, addInitiativeEntry, removeInitiativeEntry, moveInitiativeEntry, nextTurn, nextRound,
-    startTimedSkillAction, resolveHealFallen, completeHealFallen, cancelCombatSkillAction,
+    startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction,
   } = app;
   const combatSoundsEnabledRef = useRef(app.combatSoundsEnabled);
   combatSoundsEnabledRef.current = app.combatSoundsEnabled;
@@ -2658,6 +2658,14 @@ export default function CombatScreen() {
         resolution: { method: request.method, roll: request.roll },
       });
       setCompletionHealActionId(null);
+    } else if (request.action === 'robotRepair') {
+      if (!attacker || !defender || !request.method) return;
+      resolveRobotRepairHealing({
+        actorId: attacker.id,
+        targetId: defender.id,
+        resolution: { method: request.method, roll: request.roll },
+        repairDice: request.repairDice,
+      });
     } else if (!combatActive) {
       notify('Start Combat First', 'Combat-skill AP and timing can only be recorded while tracked combat is active.');
       return;
@@ -2683,7 +2691,7 @@ export default function CombatScreen() {
     }
     setShowCombatSkill(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  }, [attacker, defender, combatActive, startTimedSkillAction, resolveHealFallen, completeHealFallen]);
+  }, [attacker, defender, combatActive, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen]);
 
   const handleCancelCombatSkillAction = useCallback((action: TimedCombatSkillAction) => {
     const actorName = characters.find(character => character.id === action.actorId)?.name ?? 'this combatant';
@@ -6456,12 +6464,13 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
 }
 
 interface CombatSkillRequest {
-  action: 'general' | 'healFallen' | 'completeHealFallen';
+  action: 'general' | 'healFallen' | 'completeHealFallen' | 'robotRepair';
   actionId?: string;
   label?: string;
   skill?: CombatSkillKey;
   method?: CombatSkillResolutionMethod;
   roll?: number;
+  repairDice?: readonly [number, number];
   ap: number;
   rounds: number;
   spendAllRemaining?: boolean;
@@ -6497,6 +6506,9 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
   const [roll, setRoll] = useState<number | null>(null);
   const [confirmAllRemaining, setConfirmAllRemaining] = useState(false);
   const [toolNotice, setToolNotice] = useState('');
+  const [robotRepairOutcome, setRobotRepairOutcome] = useState<CombatSkillOutcome | null>(null);
+  const [robotRepairRoll, setRobotRepairRoll] = useState<number | null>(null);
+  const [robotRepairDice, setRobotRepairDice] = useState<readonly [number, number] | null>(null);
 
   const isCompletion = !!completionAction;
   const isRobot = target?.race === 'robot';
@@ -6532,6 +6544,11 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
   const delayedHealStart = !isCompletion && isUnconscious && healFallenUnderfunded;
   const canResolveOutcome = isCompletion || canStart;
   useEffect(() => {
+    if (visible) {
+      setRobotRepairOutcome(null);
+      setRobotRepairRoll(null);
+      setRobotRepairDice(null);
+    }
     if (visible && completionAction?.skill) {
       setSelectedSkill(completionAction.skill);
       setOutcome(null);
@@ -6539,6 +6556,24 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
       setToolNotice('');
     }
   }, [visible, completionAction?.id, completionAction?.skill]);
+  const resolveRobotRepair = (nextOutcome: CombatSkillOutcome, method: CombatSkillResolutionMethod, nextRoll?: number) => {
+    if (!actor || !target || target.race !== 'robot' || target.currentHp >= target.maxHp
+      || robotRepairOutcome || isCompletion) return;
+    const dice: readonly [number, number] | undefined = nextOutcome === 'success'
+      ? [Math.floor(Math.random() * 10) + 1, Math.floor(Math.random() * 10) + 1]
+      : undefined;
+    setRobotRepairOutcome(nextOutcome);
+    setRobotRepairRoll(nextRoll ?? null);
+    setRobotRepairDice(dice ?? null);
+    onResolve({
+      action: 'robotRepair',
+      method,
+      roll: nextRoll,
+      repairDice: dice,
+      ap: 0,
+      rounds: 1,
+    });
+  };
   const resolveSkill = (nextOutcome: CombatSkillOutcome, method: CombatSkillResolutionMethod, nextRoll?: number) => {
     if (!selected.valid || delayedHealStart || outcome || !canResolveOutcome || (isCompletion && completionAction?.skill !== selectedSkill)) return;
     setOutcome(nextOutcome);
@@ -6695,6 +6730,59 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
                     {!isCompletion && !canStart && (
                       <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.destructive }}>
                         Start tracked combat first. Heal Fallen AP and timing are only recorded in an active combat round.
+                      </Text>
+                    )}
+                  </View>
+                )}
+
+                {isRobot && target.currentHp < target.maxHp && !isCompletion && (
+                  <View testID="robot-repair-hp-action" style={{ gap: 8, padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '10' }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>REPAIR ROBOT HP</Text>
+                        <Text style={{ marginTop: 2, fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>One hour · successful Repair restores 2d10 HP, capped at {target.maxHp} HP. The manual allows two attempts per 24 hours; track uses as GM.</Text>
+                      </View>
+                      <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{target.currentHp}/{target.maxHp}</Text>
+                    </View>
+                    <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>
+                      {target.isKnockedOut ? 'Restores HP only; use Heal Fallen separately to revive this robot.' : 'This is separate from the 1-HP Heal Fallen action.'}
+                    </Text>
+                    <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>Mechanic’s Repair: {Math.max(0, effectiveSkills.repair ?? 0)}%</Text>
+                    <View style={{ flexDirection: 'row', gap: 7 }}>
+                      <TouchableOpacity
+                        testID="robot-repair-roll-d100"
+                        disabled={!actor || !!robotRepairOutcome}
+                        onPress={() => {
+                          const result = Math.floor(Math.random() * 100) + 1;
+                          resolveRobotRepair(result <= Math.max(0, effectiveSkills.repair ?? 0) ? 'success' : 'failure', 'roll', result);
+                        }}
+                        style={{ flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: !robotRepairOutcome ? colors.primary : colors.border, opacity: !robotRepairOutcome ? 1 : 0.5 }}
+                      >
+                        <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: !robotRepairOutcome ? colors.primaryForeground : colors.mutedForeground }}>ROLL d100 · REPAIR</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        testID="robot-repair-auto-success"
+                        disabled={!actor || !!robotRepairOutcome}
+                        onPress={() => resolveRobotRepair('success', 'automaticSuccess')}
+                        style={{ flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, opacity: !robotRepairOutcome ? 1 : 0.4 }}
+                      >
+                        <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>AUTO SUCCESS</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        testID="robot-repair-auto-failure"
+                        disabled={!actor || !!robotRepairOutcome}
+                        onPress={() => resolveRobotRepair('failure', 'automaticFailure')}
+                        style={{ flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive, opacity: !robotRepairOutcome ? 1 : 0.4 }}
+                      >
+                        <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.destructive }}>AUTO FAILURE</Text>
+                      </TouchableOpacity>
+                    </View>
+                    {robotRepairOutcome && (
+                      <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: robotRepairOutcome === 'success' ? colors.primary : colors.destructive }}>
+                        {robotRepairRoll ? `Repair check ${robotRepairRoll}: ` : 'GM ruling: '}
+                        {robotRepairOutcome === 'success'
+                          ? `SUCCESS · 2d10 ${robotRepairDice?.join(' + ')} = ${(robotRepairDice ?? [0, 0]).reduce((total, die) => total + die, 0)} HP`
+                          : 'FAILURE · no HP restored'}
                       </Text>
                     )}
                   </View>

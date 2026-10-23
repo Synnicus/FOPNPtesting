@@ -1518,7 +1518,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           race: 'robot',
           traits: hasTightNuts ? ['tight_nuts'] : [],
           currentHp: 0,
-          maxHp: 20,
+          maxHp: 40,
           currentAP: 0,
           position: 'prone',
           isKnockedOut: true,
@@ -1558,6 +1558,21 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           const healed = current().characters.find(character => character.id === target.id)!;
           assert.equal(healed.currentHp, (hasTightNuts ? 0.5 : 1) + 4,
             'ordinary healing is not reduced by Tight Nuts');
+
+          await change(() => current().resolveRobotRepairHealing({
+            actorId: healer.id,
+            targetId: target.id,
+            resolution: { method: 'automaticSuccess' },
+            repairDice: [8, 7],
+          }));
+          const repaired = current().characters.find(character => character.id === target.id)!;
+          const expectedRepairHp = hasTightNuts ? 7.5 : 15;
+          assert.equal(repaired.currentHp, healed.currentHp + expectedRepairHp);
+          assert.equal(current().combatSkillReceipt?.kind, 'robotRepair');
+          assert.equal(current().combatSkillReceipt?.success, true);
+          assert.equal(current().combatSkillReceipt?.rolledHp, 15);
+          assert.equal(current().combatSkillReceipt?.restoredHp, expectedRepairHp);
+          assert.equal(current().initiativeEntries.find(entry => entry.characterId === target.id)?.currentHp, repaired.currentHp);
         } finally {
           if (renderer) await change(() => renderer!.unmount());
           renderer = undefined;

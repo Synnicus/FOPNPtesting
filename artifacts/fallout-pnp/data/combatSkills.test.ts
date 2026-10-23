@@ -7,6 +7,7 @@ import {
   advanceKnockoutTimer,
   cancelPendingActionsForRemovedCharacters,
   armorOnlyArmorClass,
+  applyRobotRepairHealing,
   canUseHealFallenSkill,
   getHealFallenSkillOptions,
   getHealFallenAPCost,
@@ -58,6 +59,37 @@ test('Heal Fallen gates targets and medical skills by living versus robot type',
   assert.equal(canUseHealFallenSkill(robot, 'firstAid'), false);
   assert.equal(canUseHealFallenSkill(robot, 'science'), true);
   assert.deepEqual(getHealFallenSkillOptions(robot).filter(option => option.allowed).map(option => option.skill), ['science', 'repair']);
+});
+
+test('robot Repair HP restores 2d10 on success and caps recovery at maximum HP', () => {
+  const damaged = { race: 'robot' as const, currentHp: 12, maxHp: 30, traits: [] as string[] };
+  const repaired = applyRobotRepairHealing(damaged, true, [8, 7]);
+  assert.equal(repaired.applied, true);
+  assert.equal(repaired.rolledHp, 15);
+  assert.equal(repaired.restoredHp, 15);
+  assert.equal(repaired.target.currentHp, 27);
+
+  const nearMaximum = applyRobotRepairHealing({ ...damaged, currentHp: 28 }, true, [10, 10]);
+  assert.equal(nearMaximum.rolledHp, 20);
+  assert.equal(nearMaximum.restoredHp, 2);
+  assert.equal(nearMaximum.target.currentHp, 30);
+});
+
+test('failed, invalid, non-robot, and full-HP Repair checks do not restore HP', () => {
+  const robot = { race: 'robot' as const, currentHp: 10, maxHp: 30 };
+  assert.equal(applyRobotRepairHealing(robot, false, [10, 10]).applied, false);
+  assert.equal(applyRobotRepairHealing(robot, true, [0, 10]).applied, false);
+  assert.equal(applyRobotRepairHealing(robot, true, [10]).applied, false);
+  assert.equal(applyRobotRepairHealing({ ...robot, race: 'human' as const }, true, [5, 5]).applied, false);
+  assert.equal(applyRobotRepairHealing({ ...robot, currentHp: 30 }, true, [5, 5]).applied, false);
+});
+
+test('Tight Nuts halves only successful robot Repair recovery', () => {
+  const robot = { race: 'robot' as const, currentHp: 10, maxHp: 30, traits: ['tight_nuts'] };
+  const repaired = applyRobotRepairHealing(robot, true, [7, 4]);
+  assert.equal(repaired.rolledHp, 11);
+  assert.equal(repaired.restoredHp, 5.5);
+  assert.equal(repaired.target.currentHp, 15.5);
 });
 
 test('Heal Fallen AP planning covers funded and confirmed underfunded branches', () => {

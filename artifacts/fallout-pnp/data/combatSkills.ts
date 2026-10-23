@@ -1,4 +1,5 @@
 import type { Character, PositionType, RaceType, SkillType } from '../context/types.ts';
+import { applyTightNutsRepairHealing } from './traitRules.ts';
 
 /** The manual cost for helping an unconscious combatant (physical p. 27). */
 export const HEAL_FALLEN_AP_COST = 10;
@@ -65,6 +66,13 @@ export interface CompleteHealFallenRequest {
   actionId: string;
   resolution: CombatSkillResolutionInput;
 }
+export interface RobotRepairHealingRequest {
+  actorId: string;
+  targetId: string;
+  resolution: CombatSkillResolutionInput;
+  /** The manual's 2d10 repair roll, supplied explicitly for replay-safe updates. */
+  repairDice?: readonly [number, number];
+}
 
 export interface TimedCombatSkillAction {
   id: string;
@@ -90,7 +98,7 @@ export interface TimedCombatSkillAction {
 
 export interface CombatSkillReceipt {
   requestId: string;
-  kind: TimedCombatSkillAction['kind'];
+  kind: TimedCombatSkillAction['kind'] | 'robotRepair';
   status: 'rejected' | 'pending' | 'completed';
   actorId: string;
   targetId?: string;
@@ -98,6 +106,8 @@ export interface CombatSkillReceipt {
   completesOnRound?: number;
   success?: boolean;
   reason?: string;
+  rolledHp?: number;
+  restoredHp?: number;
 }
 
 type HealTarget = Pick<Character, 'race' | 'isKnockedOut'>;
@@ -331,6 +341,48 @@ export function applyHealFallenOutcome<T extends CombatSkillCombatant>(
     applied: true,
   };
 }
+
+export interface RobotRepairTarget {
+  race: RaceType;
+  currentHp: number;
+  maxHp: number;
+  traits?: readonly string[];
+}
+
+export interface RobotRepairHealingOutcome<T extends RobotRepairTarget> {
+  target: T;
+  applied: boolean;
+  rolledHp: number;
+  restoredHp: number;
+}
+
+/**
+ * Applies a successful robot Repair HP-restoration action (manual: 2d10),
+ * leaving HP at the character's maximum at most. Failure and invalid dice do
+ * not change the target.
+ */
+export function applyRobotRepairHealing<T extends RobotRepairTarget>(
+  target: T,
+  success: boolean,
+  repairDice: readonly number[] = [],
+): RobotRepairHealingOutcome<T> {
+  const validDice = repairDice.length === 2
+    && repairDice.every(die => Number.isInteger(die) && die >= 1 && die <= 10);
+  const rolledHp = validDice ? repairDice.reduce((total, die) => total + die, 0) : 0;
+  if (!success || target.race !== 'robot' || !validDice || target.currentHp >= target.maxHp) {
+    return { target, applied: false, rolledHp, restoredHp: 0 };
+  }
+  const recovery = applyTightNutsRepairHealing(rolledHp, target.race, target.traits);
+  const restoredHp = Math.max(0, Math.min(recovery, target.maxHp - target.currentHp));
+  if (restoredHp <= 0) return { target, applied: false, rolledHp, restoredHp: 0 };
+  return {
+    target: { ...target, currentHp: Math.min(target.maxHp, target.currentHp + restoredHp) },
+    applied: true,
+    rolledHp,
+    restoredHp,
+  };
+}
+
 
 /** Equipped armor's AC is deliberately all that survives a timed-skill penalty. */
 export function armorOnlyArmorClass(armorBonuses: readonly number[]): number {
