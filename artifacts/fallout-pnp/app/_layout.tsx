@@ -21,6 +21,7 @@ import { SystemSoundsProvider } from '@/context/SystemSoundsContext';
 import { VaultRadioProvider } from '@/context/VaultRadioContext';
 import { AppTourProvider } from '@/context/AppTourContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
+import CampaignSaveWarning from '@/components/CampaignSaveWarning';
 
 setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
 if (Platform.OS !== 'web') SplashScreen.preventAutoHideAsync();
@@ -30,6 +31,7 @@ const queryClient = new QueryClient();
 function RootLayoutNav() {
   return (
     <View style={{ flex: 1 }}>
+      <CampaignSaveWarning />
       <Stack screenOptions={{ headerBackTitle: 'Back' }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="main-menu" options={{ headerShown: false }} />

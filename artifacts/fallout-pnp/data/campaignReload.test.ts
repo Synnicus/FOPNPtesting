@@ -368,6 +368,33 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     assert.deepEqual(saved.characters[2].vehicle.mountedWeapons, ['Rheinmetall 120mm Gun', 'M2HB ×2']);
     assert.deepEqual(saved.characters[2].vehicleCrew, { pilotCharacterId: legacyNpc.id, gunnerCharacterId: printedNpc.id });
 
+    await t.test('ordinary campaign save failures are visible and retry saves the latest state', async () => {
+      storage.clear();
+      campaign = undefined;
+      await mount();
+      const current = () => {
+        assert.ok(campaign);
+        return campaign;
+      };
+      const storedBefore = storage.get(STORAGE_KEY);
+      assert.ok(storedBefore, 'the initial campaign save completed');
+      rejectNextWrite = true;
+      await act(async () => {
+        current().setHardcoreRadiationRules(true);
+        await Promise.resolve();
+      });
+      assert.equal(current().campaignSaveError, true, 'a rejected autosave is exposed to the app');
+      assert.equal(storage.get(STORAGE_KEY), storedBefore, 'a failed autosave does not replace the previous saved campaign');
+
+      await act(async () => {
+        assert.equal(await current().retryCampaignSave(), true, 'retry reports a successful write');
+      });
+      assert.equal(current().campaignSaveError, false, 'successful retry clears the warning');
+      assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).hardcoreRadiationRules, true, 'retry persists the latest campaign state');
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+    });
+
     await t.test('importCampaign preserves custom vehicle profiles through storage and remount', async () => {
       storage.clear();
       campaign = undefined;

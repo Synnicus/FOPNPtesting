@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { saveCampaignSnapshot } from '@/data/campaignPersistence';
 import {
   createTacticalBoard, isTacticalBoard, planWalking, boardTokenFor, footprint, makeBoardToken,
   resolveDrivingVehicleTurn, type TacticalBoard, type BoardCell,
@@ -872,6 +873,9 @@ interface AppContextValue extends AppState {
   moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean) => void;
   recordTacticalAttack: (actorId: string) => void;
   loaded: boolean;
+  campaignSaveError: boolean;
+  campaignSaveRetrying: boolean;
+  retryCampaignSave: () => Promise<boolean>;
   allWeapons: Weapon[];
   allArmor: Armor[];
   allAmmo: AmmoType[];
@@ -1052,6 +1056,10 @@ const genId = () => Date.now().toString() + Math.random().toString(36).substr(2,
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, commitState] = useState<AppState>(defaultState);
   const latestState = useRef(state);
+  const [campaignSaveError, setCampaignSaveError] = useState(false);
+  const [campaignSaveRetrying, setCampaignSaveRetrying] = useState(false);
+  const saveAttemptRef = useRef(0);
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   // Imperative combat actions return a success flag to their caller. React may
   // defer functional state updaters, so evaluate them against the latest queued
   // snapshot here, then let React render the result. This also keeps successive
@@ -1101,6 +1109,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const skipNextPersistRef = useRef<string | null>(null);
 
+  const persistCampaignSnapshot = useCallback((serialized: string) => {
+    const attempt = ++saveAttemptRef.current;
+    let saved = false;
+    const write = persistQueueRef.current.catch(() => {}).then(async () => {
+      saved = await saveCampaignSnapshot(AsyncStorage, STORAGE_KEY, serialized);
+    });
+    persistQueueRef.current = write;
+    return write.then(() => {
+      if (attempt === saveAttemptRef.current) {
+        setCampaignSaveError(!saved);
+        setCampaignSaveRetrying(false);
+      }
+      return saved;
+    });
+  }, []);
+
+  const retryCampaignSave = useCallback(() => {
+    setCampaignSaveRetrying(true);
+    return persistCampaignSnapshot(JSON.stringify(latestState.current));
+  }, [persistCampaignSnapshot]);
+
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY).then(raw => {
       if (raw) {
@@ -1121,8 +1150,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     skipNextPersistRef.current = null;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
-  }, [state, loaded]);
+    void persistCampaignSnapshot(serialized);
+  }, [state, loaded, persistCampaignSnapshot]);
 
   const activePortraitUris = state.characters
     .map(character => character.portrait)
@@ -3206,6 +3235,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider value={{
       ...state,
       loaded,
+      campaignSaveError,
+      campaignSaveRetrying,
+      retryCampaignSave,
       allWeapons, allArmor, allAmmo, allVehicles,
        addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
