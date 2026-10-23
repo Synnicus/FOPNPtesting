@@ -119,7 +119,11 @@ import {
   normalizeRadioStations,
   type RadioStation,
 } from '@/data/radioStations';
-import { validateCustomPerk, validateCustomWeaponMod } from '@/data/customRules';
+import {
+  snapshotSelectedRuleTagLabels,
+  validateCustomPerk,
+  validateCustomWeaponMod,
+} from '@/data/customRules';
 import { isCustomConsumableRecord, sanitizeCustomConsumables, validateCustomConsumable } from '@/data/consumables';
 import { addCarriedToolProtectionBonuses, getCarriedToolDefensiveBuffs, isCustomToolProfile, sanitizeCustomTools, validateCustomTool } from '@/data/tools';
 import {
@@ -3050,13 +3054,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     customPerks: CustomPerkDefinition[];
     campaignRuleTags: CampaignRuleTag[];
   }) => {
-    setState(s => ({
-      ...s,
-      customWeaponMods: rules.customWeaponMods.filter(validateCustomWeaponMod),
-      customPerks: rules.customPerks.filter(validateCustomPerk),
-      campaignRuleTags: rules.campaignRuleTags.filter(tag =>
-        !!tag.id && !!tag.label && (tag.retired === undefined || typeof tag.retired === 'boolean')),
-    }));
+    setState(s => {
+      const campaignRuleTags = rules.campaignRuleTags.filter(tag =>
+        !!tag.id && !!tag.label && (tag.retired === undefined || typeof tag.retired === 'boolean'));
+      const tagSets = [campaignRuleTags, s.campaignRuleTags ?? []];
+      const customWeaponMods = rules.customWeaponMods.map(mod => {
+        const labels = snapshotSelectedRuleTagLabels(
+          mod.appliesToTags, mod.appliesToTagLabels, ...tagSets,
+        );
+        const { appliesToTagLabels: _previousLabels, ...rest } = mod;
+        return { ...rest, ...(Object.keys(labels).length ? { appliesToTagLabels: labels } : {}) };
+      }).filter(validateCustomWeaponMod);
+      const customPerks = rules.customPerks.map(perk => {
+        if (!perk.conditions) return perk;
+        const conditions = { ...perk.conditions };
+        const weaponTagLabels = snapshotSelectedRuleTagLabels(
+          conditions.weaponTags, conditions.weaponTagLabels, ...tagSets,
+        );
+        const armorTagLabels = snapshotSelectedRuleTagLabels(
+          conditions.armorTags, conditions.armorTagLabels, ...tagSets,
+        );
+        const defenderWeaponTagLabels = snapshotSelectedRuleTagLabels(
+          conditions.defenderWeaponTags, conditions.defenderWeaponTagLabels, ...tagSets,
+        );
+        const defenderArmorTagLabels = snapshotSelectedRuleTagLabels(
+          conditions.defenderArmorTags, conditions.defenderArmorTagLabels, ...tagSets,
+        );
+        return {
+          ...perk,
+          conditions: {
+            ...conditions,
+            ...(Object.keys(weaponTagLabels).length ? { weaponTagLabels } : { weaponTagLabels: undefined }),
+            ...(Object.keys(armorTagLabels).length ? { armorTagLabels } : { armorTagLabels: undefined }),
+            ...(Object.keys(defenderWeaponTagLabels).length
+              ? { defenderWeaponTagLabels } : { defenderWeaponTagLabels: undefined }),
+            ...(Object.keys(defenderArmorTagLabels).length
+              ? { defenderArmorTagLabels } : { defenderArmorTagLabels: undefined }),
+          },
+        };
+      }).filter(validateCustomPerk);
+      return { ...s, customWeaponMods, customPerks, campaignRuleTags };
+    });
   }, []);
   const saveCustomCombatVoiceProfiles = useCallback((profiles: CustomCombatVoiceProfile[]) => {
     if (!isCustomCombatVoiceProfileCollection(profiles)) return;

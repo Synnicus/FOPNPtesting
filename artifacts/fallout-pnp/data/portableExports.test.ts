@@ -917,7 +917,11 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     name: 'Campaign Scope',
     description: 'A scope for campaign-specific ranged weapons.',
     programmatic: false,
-    appliesToTags: ['campaign-ranged'],
+    appliesToTags: ['campaign-ranged', 'missing-campaign-weapon'],
+    appliesToTagLabels: {
+      'campaign-ranged': 'Renamed Campaign Ranged',
+      'missing-campaign-weapon': 'Pulse Weapon',
+    },
     effects: [],
   };
   const customPerk: CustomPerkDefinition = {
@@ -929,7 +933,11 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     maxRanks: 1,
     conditions: {
       weaponTags: ['campaign-ranged'],
+      weaponTagLabels: { 'campaign-ranged': 'Renamed Campaign Ranged' },
       armorTags: ['campaign-insulated'],
+      armorTagLabels: { 'campaign-insulated': 'Campaign Insulated' },
+      defenderWeaponTags: ['missing-campaign-weapon'],
+      defenderWeaponTagLabels: { 'missing-campaign-weapon': 'Pulse Weapon' },
     },
     programmatic: false,
     effects: [],
@@ -947,6 +955,11 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
     assert.deepEqual(parsed.bundle.state.customWeaponMods, [customWeaponMod]);
     assert.deepEqual(parsed.bundle.state.customPerks, [customPerk]);
+    assert.equal(parsed.bundle.state.customWeaponMods?.[0].appliesToTagLabels?.['missing-campaign-weapon'], 'Pulse Weapon');
+    assert.equal(
+      parsed.bundle.state.customPerks?.[0].conditions?.defenderWeaponTagLabels?.['missing-campaign-weapon'],
+      'Pulse Weapon',
+    );
     assert.ok(parsed.bundle.state.campaignRuleTags?.some(tag =>
       tag.id === parsed.bundle.state.customWeaponMods?.[0].appliesToTags?.[0]));
     assert.ok(parsed.bundle.state.campaignRuleTags?.some(tag =>

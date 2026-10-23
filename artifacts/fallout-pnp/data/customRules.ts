@@ -79,6 +79,7 @@ export const BUILT_IN_RULE_TAGS: CampaignRuleTag[] = [
 export function getSelectableWeaponTags(
   campaignTags: readonly CampaignRuleTag[],
   selectedTagIds: readonly string[] = [],
+  retainedLabels: Readonly<Record<string, string>> = {},
 ): CampaignRuleTag[] {
   const tags = new Map<string, CampaignRuleTag>();
   const isWeaponTag = (tag: CampaignRuleTag) => tag.appliesTo === 'weapon' || tag.appliesTo === 'both';
@@ -92,7 +93,9 @@ export function getSelectableWeaponTags(
   for (const tagId of selectedTagIds) {
     if (tags.has(tagId)) continue;
     const retired = campaignTags.find(tag => tag.id === tagId && isWeaponTag(tag));
-    tags.set(tagId, retired ?? { id: tagId, label: tagId, appliesTo: 'weapon', retired: true });
+    tags.set(tagId, retired ?? {
+      id: tagId, label: retainedLabels[tagId] ?? tagId, appliesTo: 'weapon', retired: true,
+    });
   }
 
   return [...tags.values()];
@@ -101,6 +104,7 @@ export function getSelectableWeaponTags(
 export function getSelectableArmorTags(
   campaignTags: readonly CampaignRuleTag[],
   selectedTagIds: readonly string[] = [],
+  retainedLabels: Readonly<Record<string, string>> = {},
 ): CampaignRuleTag[] {
   const tags = new Map<string, CampaignRuleTag>();
   const isArmorTag = (tag: CampaignRuleTag) => tag.appliesTo === 'armor' || tag.appliesTo === 'both';
@@ -114,7 +118,9 @@ export function getSelectableArmorTags(
   for (const tagId of selectedTagIds) {
     if (tags.has(tagId)) continue;
     const retired = campaignTags.find(tag => tag.id === tagId && isArmorTag(tag));
-    tags.set(tagId, retired ?? { id: tagId, label: tagId, appliesTo: 'armor', retired: true });
+    tags.set(tagId, retired ?? {
+      id: tagId, label: retainedLabels[tagId] ?? tagId, appliesTo: 'armor', retired: true,
+    });
   }
 
   return [...tags.values()];
@@ -123,13 +129,46 @@ export function getSelectableArmorTags(
 export function getCampaignRuleTagDisplayLabel(
   tagId: string,
   campaignTags: readonly CampaignRuleTag[] = [],
+  retainedLabels: Readonly<Record<string, string>> = {},
 ): string {
   const builtIn = BUILT_IN_RULE_TAGS.find(tag => tag.id === tagId);
   if (builtIn) return builtIn.label;
 
   const campaignTag = campaignTags.find(tag => tag.id === tagId);
-  if (!campaignTag) return `${tagId} · RETIRED`;
+  if (!campaignTag) return `${retainedLabels[tagId] ?? tagId} · RETIRED`;
   return campaignTag.retired ? `${campaignTag.label} · RETIRED` : campaignTag.label;
+}
+
+/** Keep labels only for selected references, preferring live definitions over snapshots. */
+export function snapshotSelectedRuleTagLabels(
+  selectedTagIds: readonly string[] = [],
+  retainedLabels: Readonly<Record<string, string>> = {},
+  ...tagSets: readonly CampaignRuleTag[][]
+): Record<string, string> {
+  const labels: Record<string, string> = {};
+  for (const tagId of selectedTagIds) {
+    const label = tagSets.map(tags => tags.find(tag => tag.id === tagId)?.label)
+      .find((value): value is string => !!value?.trim()) ?? retainedLabels[tagId];
+    if (label?.trim()) labels[tagId] = label;
+  }
+  return labels;
+}
+
+/** Avoid assigning a new tag the identity of a missing, still-referenced tag. */
+export function getUniqueCampaignRuleTagId(
+  baseId: string,
+  campaignTags: readonly CampaignRuleTag[],
+  referencedTagIds: ReadonlySet<string>,
+): string {
+  const isInUse = (id: string) => campaignTags.some(tag => tag.id === id) || referencedTagIds.has(id);
+  if (!isInUse(baseId)) return baseId;
+  let suffix = 2;
+  let candidate = `${baseId}-custom-${suffix}`;
+  while (isInUse(candidate)) {
+    suffix += 1;
+    candidate = `${baseId}-custom-${suffix}`;
+  }
+  return candidate;
 }
 
 export function normalizeRuleTag(value: string): string {
@@ -702,6 +741,11 @@ function isStringList(value: unknown): value is string[] {
   return value === undefined || Array.isArray(value) && value.every(item => typeof item === 'string');
 }
 
+function isStringMap(value: unknown): value is Record<string, string> | undefined {
+  return value === undefined || isRecord(value)
+    && Object.entries(value).every(([key, item]) => !!key && typeof item === 'string' && !!item.trim());
+}
+
 function validRuleEffect(value: unknown, kinds: Set<string>): value is CustomRuleEffect {
   if (!isRecord(value) || typeof value.id !== 'string' || !value.id
     || typeof value.kind !== 'string' || !kinds.has(value.kind)
@@ -718,7 +762,9 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
   if (value === undefined) return true;
   if (!isRecord(value)) return false;
   return isStringList(value.weaponTags)
+    && isStringMap(value.weaponTagLabels)
     && isStringList(value.armorTags)
+    && isStringMap(value.armorTagLabels)
     && isStringList(value.statuses)
     && isStringList(value.attackerRaces)
     && isStringList(value.attackerRaceTags)
@@ -726,7 +772,9 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
     && isStringList(value.defenderRaces)
     && isStringList(value.defenderRaceTags)
     && isStringList(value.defenderWeaponTags)
+    && isStringMap(value.defenderWeaponTagLabels)
     && isStringList(value.defenderArmorTags)
+    && isStringMap(value.defenderArmorTagLabels)
     && isStringList(value.defenderStatuses)
     && isStringList(value.defenderChemTags)
     && (value.attackModes === undefined
@@ -739,6 +787,7 @@ export function validateCustomWeaponMod(value: unknown): value is CustomWeaponMo
     && typeof value.name === 'string' && value.name.trim().length > 0
     && typeof value.description === 'string' && typeof value.programmatic === 'boolean'
     && isStringList(value.appliesToTags)
+    && isStringMap(value.appliesToTagLabels)
     && Array.isArray(value.effects)
     && value.effects.every(effect => validRuleEffect(effect, WEAPON_MOD_EFFECTS)
       && effect.application !== 'oneTime');

@@ -11,20 +11,22 @@ const tagMenuSource = readFileSync(resolve(testDirectory, '../components/Selecta
 
 test('custom weapon mods select registered and campaign weapon tags from a button menu', () => {
   assert.match(modPanelSource, /testID="custom-mod-weapon-tag-menu-toggle"/);
-  assert.match(modPanelSource, /getSelectableWeaponTags\(campaignRuleTags, modAppliesToTags\)/);
+  assert.match(modPanelSource, /getSelectableWeaponTags\(campaignRuleTags, modAppliesToTags, modAppliesToTagLabels\)/);
   assert.match(modPanelSource, /selectedTagIds=\{modAppliesToTags\}/);
   assert.match(modPanelSource, /appliesToTags: modAppliesToTags/);
   assert.match(modPanelSource, /addCustomModWeaponTag/);
+  assert.match(modPanelSource, /getUniqueCampaignRuleTagId\(baseTagId, campaignRuleTags, referencedTagIds\)/);
   assert.match(modPanelSource, /custom-perk-weapon-tag-menu/);
   assert.match(modPanelSource, /custom-perk-armor-tag-menu/);
   assert.match(modPanelSource, /options=\{visiblePerkWeaponTags\}/);
   assert.match(modPanelSource, /selectedTagIds=\{perkWeaponTags\}/);
-  assert.match(modPanelSource, /getSelectableArmorTags\(campaignRuleTags, perkArmorTags\)/);
+  assert.match(modPanelSource, /getSelectableArmorTags\(campaignRuleTags, perkArmorTags, perkArmorTagLabels\)/);
   assert.match(modPanelSource, /options=\{visiblePerkArmorTags\}/);
   assert.match(modPanelSource, /selectedTagIds=\{perkArmorTags\}/);
   assert.match(modPanelSource, /onAddCustomTag={addCustomPerkWeaponTag}/);
   assert.match(modPanelSource, /onAddCustomTag={addCustomPerkArmorTag}/);
-  assert.match(modPanelSource, /weaponTags, armorTags/);
+  assert.match(modPanelSource, /weaponTags,\s+weaponTagLabels:/);
+  assert.match(modPanelSource, /armorTags,\s+armorTagLabels:/);
   assert.doesNotMatch(modPanelSource, /ELIGIBLE WEAPON TAGS \(COMMA-SEPARATED; BLANK = ANY\)/);
 });
 

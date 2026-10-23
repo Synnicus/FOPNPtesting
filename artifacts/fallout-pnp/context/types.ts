@@ -148,7 +148,10 @@ export interface CustomRaceDefinition extends RaceProfile {
  *  trait requirements match traits selected on the character. */
 export interface CustomRuleCondition {
   weaponTags?: string[];
+  /** Last-known labels for selected rule tags, retained after definitions are removed. */
+  weaponTagLabels?: Record<string, string>;
   armorTags?: string[];
+  armorTagLabels?: Record<string, string>;
   attackModes?: RuleAttackMode[];
   /** Legacy actor-status conditions; retained for saved campaign compatibility. */
   statuses?: string[];
@@ -158,7 +161,9 @@ export interface CustomRuleCondition {
   defenderRaces?: RaceType[];
   defenderRaceTags?: string[];
   defenderWeaponTags?: string[];
+  defenderWeaponTagLabels?: Record<string, string>;
   defenderArmorTags?: string[];
+  defenderArmorTagLabels?: Record<string, string>;
   defenderStatuses?: string[];
   /** Chem profile tags, including stable per-chem tags such as chem:jet. */
   defenderChemTags?: string[];
@@ -188,6 +193,8 @@ export interface CustomWeaponMod {
   /** False keeps this as a contextual/roleplay note with no automatic math. */
   programmatic: boolean;
   appliesToTags?: string[];
+  /** Last-known labels for selected rule tags, retained after definitions are removed. */
+  appliesToTagLabels?: Record<string, string>;
   effects: CustomRuleEffect[];
 }
 

@@ -15,6 +15,7 @@ import {
   customRuleConditionMatches,
   customPerkAsPerk,
   getCampaignRuleTagDisplayLabel,
+  getUniqueCampaignRuleTagId,
   getSelectableArmorTags,
   getSelectableChemTags,
   getSelectablePerkStatuses,
@@ -22,6 +23,7 @@ import {
   inferArmorTags,
   inferWeaponTags,
   reverseCustomPerkOneTimeGrants,
+  snapshotSelectedRuleTagLabels,
   syncCustomPerkOneTimeGrants,
   validateCustomPerk,
   validateCustomWeaponMod,
@@ -127,6 +129,36 @@ test('retired equipment tags stay editable only where selected and retain their 
     getSelectableWeaponTags([], ['orphaned-legacy-tag']).find(tag => tag.id === 'orphaned-legacy-tag'),
     { id: 'orphaned-legacy-tag', label: 'orphaned-legacy-tag', appliesTo: 'weapon', retired: true },
   );
+});
+
+test('removed tag references keep their label without making the retired tag available to new selections', () => {
+  const selected = getSelectableWeaponTags([], ['legacy-pulse'], { 'legacy-pulse': 'Pulse Weapon' });
+  assert.deepEqual(selected.find(tag => tag.id === 'legacy-pulse'), {
+    id: 'legacy-pulse', label: 'Pulse Weapon', appliesTo: 'weapon', retired: true,
+  });
+  assert.equal(getSelectableWeaponTags([], []).some(tag => tag.id === 'legacy-pulse'), false);
+  assert.equal(
+    getCampaignRuleTagDisplayLabel('legacy-pulse', [], { 'legacy-pulse': 'Pulse Weapon' }),
+    'Pulse Weapon · RETIRED',
+  );
+});
+
+test('tag label snapshots retain removed labels, update live labels, and drop deselected references', () => {
+  assert.deepEqual(
+    snapshotSelectedRuleTagLabels(
+      ['renamed-tag', 'removed-tag'],
+      { 'renamed-tag': 'Old label', 'removed-tag': 'Remembered label', 'unused-tag': 'Unused' },
+      [{ id: 'renamed-tag', label: 'Current label', appliesTo: 'weapon' }],
+      [{ id: 'removed-tag', label: 'Removed label', appliesTo: 'armor' }],
+    ),
+    { 'renamed-tag': 'Current label', 'removed-tag': 'Removed label' },
+  );
+});
+
+test('new tag IDs do not reuse the identity of missing references', () => {
+  const usedIds = new Set(['pulse-weapon', 'pulse-weapon-custom-2']);
+  assert.equal(getUniqueCampaignRuleTagId('pulse-weapon', [], usedIds), 'pulse-weapon-custom-3');
+  assert.equal(getUniqueCampaignRuleTagId('new-tag', [], usedIds), 'new-tag');
 });
 
 test('campaign tag labels resolve through stable IDs after renaming or retirement', () => {
