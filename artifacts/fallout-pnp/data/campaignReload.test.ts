@@ -15,6 +15,7 @@ import type {
   CustomWeaponMod,
   InitiativeEntry,
   Weapon,
+  VehicleProfile,
 } from '../context/types.ts';
 import type { AmmoType } from './ammo.ts';
 import { BUILT_IN_BESTIARY, MANUAL_BESTIARY, resolveBestiaryTemplates, spawnBestiaryTemplate } from './bestiary.ts';
@@ -361,6 +362,62 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     assert.deepEqual(saved.characters[2].vehicle.weaponSlots, vehicleSlots);
     assert.deepEqual(saved.characters[2].vehicle.mountedWeapons, ['Rheinmetall 120mm Gun', 'M2HB ×2']);
     assert.deepEqual(saved.characters[2].vehicleCrew, { pilotCharacterId: legacyNpc.id, gunnerCharacterId: printedNpc.id });
+
+    await t.test('importCampaign preserves custom vehicle profiles through storage and remount', async () => {
+      storage.clear();
+      campaign = undefined;
+      const baseVehicle = BUILT_IN_VEHICLES[0];
+      const customVehicle: VehicleProfile = {
+        ...baseVehicle,
+        id: 'campaign-custom-highwayman',
+        name: 'Campaign Highwayman',
+        isCustom: true,
+        systems: baseVehicle.systems.map(system => system.id === 'engine'
+          ? { ...system, currentHp: 17 }
+          : { ...system }),
+        mountedWeapons: ['Campaign turret', 'M2HB ×2'],
+        weaponSlots: [
+          { id: 'campaign-turret', name: 'Campaign turret', weaponId: 'campaign-turret', quantity: 1 },
+          { id: 'coax', name: 'M2HB', weaponId: 'm2hb', quantity: 2 },
+        ],
+        notes: ['Keep the reinforced canopy sealed during sandstorms.'],
+      };
+      const assertCustomVehicle = (
+        state: Pick<ReturnType<typeof useApp>, 'customVehicles'>,
+        stage: string,
+      ) => {
+        const imported = state.customVehicles.find(vehicle => vehicle.id === customVehicle.id);
+        assert.ok(imported, `${stage}: custom vehicle remains in catalog`);
+        assert.equal(imported.isCustom, true, `${stage}: custom vehicle classification`);
+        assert.equal(imported.systems.find(system => system.id === 'engine')?.currentHp, 17, `${stage}: engine condition`);
+        assert.deepEqual(imported.weaponSlots, customVehicle.weaponSlots, `${stage}: structured mounted weapons`);
+        assert.deepEqual(imported.mountedWeapons, customVehicle.mountedWeapons, `${stage}: mounted weapon names`);
+        assert.deepEqual(imported.notes, customVehicle.notes, `${stage}: vehicle notes`);
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify({ ...fixture, customVehicles: [customVehicle] })),
+            { ok: true },
+            'campaign containing a custom vehicle imports',
+          );
+        });
+        assertCustomVehicle(currentCampaign(), 'live imported state');
+        assertCustomVehicle(JSON.parse(storage.get(STORAGE_KEY)!), 'saved campaign storage');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        assertCustomVehicle(await mount(), 'remounted provider');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
 
     await t.test('automatic inventory use keeps reusable bags and commits item, AP, and chem effects together', async () => {
       storage.clear();
