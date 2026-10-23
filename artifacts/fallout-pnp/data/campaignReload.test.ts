@@ -33,6 +33,7 @@ import {
   createCustomAmmoAreaDamageProfiles,
   EXPLOSIVE_AMMO_AREA_PROFILES,
 } from './areaEffects.ts';
+import { requestCombatImpact, type CombatImpactPlayer } from './combatImpact.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -493,6 +494,55 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(imported, true);
         assert.deepEqual(currentCampaign().customAmmo, []);
         assert.deepEqual(JSON.parse(currentCampaign().exportCampaign()).customAmmo, []);
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('Combat Sounds follows the selected saved campaign', async () => {
+      storage.clear();
+      campaign = undefined;
+      try {
+        const empty = await mount();
+        const silentCampaign = JSON.stringify({
+          ...fixture,
+          campaignName: 'Silent campaign',
+          combatSoundsEnabled: false,
+        });
+        const audibleCampaign = JSON.stringify({
+          ...fixture,
+          campaignName: 'Audible campaign',
+          combatSoundsEnabled: true,
+        });
+        const calls = { seekTo: 0, play: 0 };
+        const player: CombatImpactPlayer = {
+          volume: 1,
+          seekTo: async () => { calls.seekTo += 1; },
+          play: () => { calls.play += 1; },
+        };
+        const assertSelectedCampaignImpact = async (
+          campaignJson: string,
+          expectedEnabled: boolean,
+          expectedPlays: number,
+        ) => {
+          await act(async () => {
+            assert.equal(await currentCampaign().importCampaign(campaignJson), true);
+          });
+          assert.equal(currentCampaign().combatSoundsEnabled, expectedEnabled);
+          requestCombatImpact(player, () => currentCampaign().combatSoundsEnabled);
+          await Promise.resolve();
+          await Promise.resolve();
+          assert.equal(calls.play, expectedPlays);
+        };
+
+        await assertSelectedCampaignImpact(silentCampaign, false, 0);
+        await assertSelectedCampaignImpact(audibleCampaign, true, 1);
+        await assertSelectedCampaignImpact(silentCampaign, false, 1);
+        assert.equal(calls.seekTo, 1, 'silent campaigns skip audio work');
+        assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatSoundsEnabled, false);
+        assert.equal(empty.loaded, true);
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
