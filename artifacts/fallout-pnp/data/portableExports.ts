@@ -590,13 +590,7 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
       && typeof system.kind === 'string' && isFiniteNumber(system.currentHp)
       && isFiniteNumber(system.maxHp) && system.maxHp > 0
       && system.currentHp >= 0 && system.currentHp <= system.maxHp)
-    && (value.weaponSlots === undefined || Array.isArray(value.weaponSlots)
-      && value.weaponSlots.every(slot => isRecord(slot)
-        && typeof slot.id === 'string' && slot.id.length > 0
-        && typeof slot.name === 'string'
-        && Number.isInteger(slot.quantity) && isFiniteNumber(slot.quantity)
-        && slot.quantity >= 1 && slot.quantity <= 99
-        && (slot.weaponId === undefined || typeof slot.weaponId === 'string')))
+    && (value.weaponSlots === undefined || isVehicleWeaponSlots(value.weaponSlots))
     && isStringArray(value.mountedWeapons)
     && isStringArray(value.enhancements)
     && (value.nitrousTanksAvailable === undefined || typeof value.nitrousTanksAvailable === 'boolean')
@@ -605,6 +599,19 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
     && typeof value.inMotion === 'boolean'
     && (value.repairHistory === undefined || Array.isArray(value.repairHistory) && value.repairHistory.every(isVehicleRepairRecord))
     && (value.portrait === undefined || typeof value.portrait === 'string');
+}
+
+function isVehicleWeaponSlots(value: unknown): value is NonNullable<VehicleProfile['weaponSlots']> {
+  if (!Array.isArray(value)
+    || !value.every(slot => isRecord(slot)
+      && typeof slot.id === 'string' && slot.id.length > 0
+      && typeof slot.name === 'string'
+      && Number.isInteger(slot.quantity) && isFiniteNumber(slot.quantity)
+      && slot.quantity >= 1 && slot.quantity <= 99
+      && (slot.weaponId === undefined || typeof slot.weaponId === 'string'))) {
+    return false;
+  }
+  return hasUniqueIds(value as { id: string }[]);
 }
 
 const VALID_COMBAT_WEAPON_SOUND_PROFILE_IDS = new Set([

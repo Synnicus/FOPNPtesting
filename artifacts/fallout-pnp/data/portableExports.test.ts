@@ -1735,6 +1735,29 @@ test('custom vehicle profiles export as importable individual files with portrai
     vehicle: { ...bundle.vehicle, isCustom: false },
   })).ok, false);
 
+  const duplicateMountIds = {
+    ...bundle,
+    vehicle: {
+      ...bundle.vehicle,
+      weaponSlots: [
+        { id: 'duplicate-slot', name: 'Front Cannon', weaponId: 'custom-cannon', quantity: 1 },
+        { id: 'duplicate-slot', name: 'Left Turret', weaponId: 'custom-turret', quantity: 2 },
+      ],
+    },
+  };
+  assert.equal(parseIndividualFile(JSON.stringify(duplicateMountIds)).ok, false);
+
+  for (const quantity of [0, 1.5, 100, '2', null]) {
+    const malformedQuantity = {
+      ...bundle,
+      vehicle: {
+        ...bundle.vehicle,
+        weaponSlots: [{ id: 'front-cannon', name: 'Front Cannon', quantity }],
+      },
+    };
+    assert.equal(parseIndividualFile(JSON.stringify(malformedQuantity)).ok, false, `quantity ${quantity}`);
+  }
+
   const { weaponSlots: _weaponSlots, ...olderVehicle } = bundle.vehicle;
   const olderFile = parseIndividualFile(JSON.stringify({
     ...bundle,
