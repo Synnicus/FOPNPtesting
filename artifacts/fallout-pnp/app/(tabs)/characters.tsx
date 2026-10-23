@@ -175,13 +175,14 @@ function PointCounter({ label, remaining, total, warn }: { label: string; remain
 // fires at 5 ops/sec until released. Timers are always cleaned up.
 // disabled: renders at reduced opacity and ignores all interactions.
 function HoldButton({
-  onAction, disabled, active = true, style, children,
+  onAction, disabled, active = true, style, children, testID,
 }: {
   onAction: () => void;
   disabled?: boolean;
   active?: boolean;
   style?: any;
   children: React.ReactNode;
+  testID?: string;
 }) {
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const repeatInterval = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -228,6 +229,7 @@ function HoldButton({
 
   return (
     <TouchableOpacity
+      testID={testID}
       style={[style, { opacity: disabled ? 0.3 : 1 }]}
       onPress={handlePress}
       onPressIn={handlePressIn}
@@ -1726,7 +1728,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                         <TouchableOpacity style={{ width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setSPECIAL(k, val - 1)}><Feather name="minus" size={16} color={colors.foreground} /></TouchableOpacity>
                         <Text testID={`character-special-${k}-effective`} style={{ fontSize: 26, fontFamily: 'Inter_700Bold', color: armorSheet.effectiveSpecial[k] >= 8 ? colors.primary : colors.foreground, width: 40, textAlign: 'center' }}>{armorSheet.effectiveSpecial[k]}</Text>
-                        <TouchableOpacity style={{ width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: specialRemaining <= 0 ? colors.mutedForeground : colors.border, alignItems: 'center', justifyContent: 'center', opacity: specialRemaining <= 0 ? 0.4 : 1 }} onPress={() => setSPECIAL(k, val + 1)} disabled={specialRemaining <= 0}><Feather name="plus" size={16} color={colors.foreground} /></TouchableOpacity>
+                        <TouchableOpacity testID={`character-special-${k}-increase`} style={{ width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: specialRemaining <= 0 ? colors.mutedForeground : colors.border, alignItems: 'center', justifyContent: 'center', opacity: specialRemaining <= 0 ? 0.4 : 1 }} onPress={() => setSPECIAL(k, val + 1)} disabled={specialRemaining <= 0}><Feather name="plus" size={16} color={colors.foreground} /></TouchableOpacity>
                       </View>
                     </View>
                   </View>
@@ -1817,15 +1819,17 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                             active={visible}
                             disabled={offset <= 0}
                             onAction={() => adjustSkill(sk, -1)}
+                            testID={`character-skill-${sk}-decrease`}
                             style={{ width: 26, height: 26, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}
                           >
                             <Feather name="minus" size={12} color={colors.foreground} />
                           </HoldButton>
-                          <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: isTagged ? colors.primary : displayTotal >= 75 ? colors.success : colors.foreground, minWidth: 48, textAlign: 'center' }}>{displayTotal}%</Text>
+                          <Text testID={`character-skill-${sk}-effective`} style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: isTagged ? colors.primary : displayTotal >= 75 ? colors.success : colors.foreground, minWidth: 48, textAlign: 'center' }}>{displayTotal}%</Text>
                           <HoldButton
                             active={visible}
                             disabled={char.unspentSkillPoints <= 0}
                             onAction={() => adjustSkill(sk, 1)}
+                            testID={`character-skill-${sk}-increase`}
                             style={{ width: 26, height: 26, borderRadius: 4, borderWidth: 1, borderColor: char.unspentSkillPoints <= 0 ? colors.mutedForeground : colors.border, alignItems: 'center', justifyContent: 'center' }}
                           >
                             <Feather name="plus" size={12} color={colors.foreground} />
@@ -1880,7 +1884,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     const perk = resolvePerkById(cp.perkId);
                     if (!perk) return null;
                     return (
-                      <View key={cp.perkId} style={{ flexDirection: 'row', alignItems: 'center', padding: 10, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary + '44', gap: 10 }}>
+                      <View key={cp.perkId} testID={`character-active-perk-${cp.perkId}`} style={{ flexDirection: 'row', alignItems: 'center', padding: 10, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary + '44', gap: 10 }}>
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{perk.name} <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Rank {cp.rank}/{perk.maxRanks}</Text></Text>
                           {perk.combatEffect?.combatNote && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.success }}>⚔ {perk.combatEffect.combatNote}</Text>}

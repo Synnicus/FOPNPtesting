@@ -81,3 +81,13 @@ pnpm --filter @workspace/fallout-pnp run test:native:campaign-options
 ```
 
 This test imports an older campaign fixture, changes the theme, System Sounds, and Radio independently, force-stops and relaunches the app, and checks all three choices. It then imports the older campaign again and verifies the Western theme and audio compatibility defaults. **Import replaces the active campaign**, so use a disposable campaign/device. The test must run on native; browser preview and source-level tests do not verify disk storage or app lifecycle behavior.
+
+# Native custom perk grant restart regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:custom-perk-grants
+```
+
+This flow imports a disposable campaign fixture containing a character with recorded one-time Small Guns and Strength grants, makes separate skill and SPECIAL edits, and cold-restarts the app. It then checks the saved values, removes the perk, and confirms only the two grant amounts are reversed. A second cold restart verifies the refund and unrelated edits remain saved. Campaign import replaces active campaign data, so use a disposable campaign/device. Source-level tests do not replace running this flow on a native device or simulator.

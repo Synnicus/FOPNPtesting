@@ -1,0 +1,94 @@
+# Run against an installed native build. This replaces the active campaign
+# with a small fixture, so use a disposable campaign/device.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${GRANT_CAMPAIGN_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- waitForAnimationToEnd
+
+# Make unrelated character edits after the one-time grants have been applied.
+- tapOn: "Characters"
+- tapOn: ${TEST_NAME}
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-strength-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-strength-increase
+- tapOn: "Skills"
+- scrollUntilVisible:
+    element:
+      id: character-skill-smallGuns-increase
+    direction: DOWN
+- tapOn:
+    id: character-skill-smallGuns-increase
+- tapOn:
+    id: character-save
+- waitForAnimationToEnd
+
+# The cold restart must restore rank and the grant source records. Refunding the
+# perk below proves the sources survived: the skill and SPECIAL totals must each
+# lose only the recorded grant, not the later character edits.
+- stopApp
+- launchApp
+- tapOn: "Characters"
+- tapOn: ${TEST_NAME}
+- tapOn: "SPECIAL"
+- assertVisible:
+    id: character-special-strength-effective
+    text: "7"
+- tapOn: "Skills"
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "36%"
+- tapOn: "Perks"
+- assertVisible:
+    id: character-active-perk-${PERK_ID}
+- assertVisible: "Rank 1/1"
+- tapOn:
+    id: character-refund-all-perk-ranks-${PERK_ID}
+- assertVisible: "REFUND PERK?"
+- tapOn: "REFUND ALL"
+- assertNotVisible:
+    id: character-active-perk-${PERK_ID}
+
+- tapOn: "SPECIAL"
+- assertVisible:
+    id: character-special-strength-effective
+    text: "6"
+- tapOn: "Skills"
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "26%"
+- tapOn:
+    id: character-save
+- waitForAnimationToEnd
+
+# Confirm the refund and unrelated edits themselves are durable after another
+# cold restart.
+- stopApp
+- launchApp
+- tapOn: "Characters"
+- tapOn: ${TEST_NAME}
+- tapOn: "Perks"
+- assertNotVisible:
+    id: character-active-perk-${PERK_ID}
+- tapOn: "SPECIAL"
+- assertVisible:
+    id: character-special-strength-effective
+    text: "6"
+- tapOn: "Skills"
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "26%"

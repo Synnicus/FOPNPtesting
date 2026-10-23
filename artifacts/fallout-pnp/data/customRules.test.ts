@@ -642,8 +642,14 @@ test('custom perk one-time skill and SPECIAL grants are recorded per rank and re
     },
     special: { ...rankOneAgain.special, strength: rankOneAgain.special.strength + 2 },
   };
+  const reopenedCharacter = JSON.parse(JSON.stringify(characterWithLaterChanges)) as Character;
+  assert.deepEqual(
+    reopenedCharacter.perks[0].appliedCustomPerkGrants,
+    rankOneAgain.perks[0].appliedCustomPerkGrants,
+    'both one-time grant sources survive character serialization',
+  );
   const restored = reverseCustomPerkOneTimeGrants(
-    JSON.parse(JSON.stringify(characterWithLaterChanges)) as Character,
+    reopenedCharacter,
     perk.id,
   );
   assert.equal(restored.skills.smallGuns, original.skills.smallGuns + 7);

@@ -1,0 +1,93 @@
+const characterName = process.argv[2] ?? 'Native custom perk grant regression';
+const strength = 6;
+const special = {
+  strength,
+  perception: 5,
+  endurance: 5,
+  charisma: 5,
+  intelligence: 5,
+  agility: 5,
+  luck: 5,
+};
+const skills = {
+  smallGuns: 25,
+  bigGuns: 10,
+  energyWeapons: 10,
+  meleeWeapons: 20,
+  unarmed: 20,
+  throwing: 20,
+  firstAid: 20,
+  doctor: 10,
+  sneak: 20,
+  lockpick: 20,
+  steal: 15,
+  traps: 20,
+  science: 20,
+  repair: 15,
+  speech: 25,
+  barter: 20,
+  gambling: 25,
+  outdoorsman: 20,
+  pilot: 20,
+};
+const perkId = process.argv[3] ?? `native-grant-${Date.now()}`;
+const skillGrantId = `${perkId}-small-guns`;
+const specialGrantId = `${perkId}-strength`;
+
+process.stdout.write(JSON.stringify({
+  campaignName: characterName,
+  characters: [{
+    id: `${perkId}-character`,
+    name: characterName,
+    type: 'pc',
+    race: 'human',
+    level: 3,
+    xp: 0,
+    karma: 0,
+    karmaLog: [],
+    factionReputations: [],
+    special,
+    maxHp: 36,
+    currentHp: 36,
+    armorClass: 5,
+    tempAC: 0,
+    maxAP: 7,
+    currentAP: 7,
+    sequence: 10,
+    position: 'standing',
+    skills,
+    taggedSkills: [],
+    unspentSkillPoints: 5,
+    perks: [{
+      perkId,
+      rank: 1,
+      takenAtLevel: 1,
+      appliedCustomPerkGrants: [
+        { effectId: skillGrantId, rank: 1, kind: 'skillBonus', skill: 'smallGuns', amount: 10 },
+        { effectId: specialGrantId, rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
+      ],
+    }],
+    radiationResistance: 0,
+    gasResistance: 0,
+    electricityResistance: 0,
+    accumulatedRadiation: 0,
+    weaponAmmoStates: [],
+    injuries: [],
+    isKnockedOut: false,
+    knockOutRoundsLeft: 0,
+    conditions: [],
+  }],
+  customPerks: [{
+    id: perkId,
+    name: `${characterName} Training`,
+    description: 'Native restart coverage for one-time skill and SPECIAL grants.',
+    category: 'utility',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    effects: [
+      { id: skillGrantId, kind: 'skillBonus', skill: 'smallGuns', value: 10, application: 'oneTime' },
+      { id: specialGrantId, kind: 'specialBonus', special: 'strength', value: 1, perRank: false, application: 'oneTime' },
+    ],
+  }],
+}));

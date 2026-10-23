@@ -40,6 +40,7 @@ import {
   portraitAsset,
   restoreAndCommitCampaign,
 } from './portableExports.ts';
+import { computeCustomPerkEffects, reverseCustomPerkOneTimeGrants } from './customRules.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -73,6 +74,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     programmatic: true,
     effects: [
       { id: 'repair-training', kind: 'skillBonus', skill: 'repair', value: 5, application: 'oneTime' },
+      { id: 'small-guns-training', kind: 'skillBonus', skill: 'smallGuns', value: 10, perRank: false, application: 'oneTime' },
+      { id: 'strength-training', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
     ],
   };
   const campaignRuleTags: CampaignRuleTag[] = [
@@ -93,8 +96,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     appliedCustomPerkGrants: [
       { effectId: 'repair-training', rank: 1, kind: 'skillBonus', skill: 'repair', amount: 5 },
       { effectId: 'repair-training', rank: 2, kind: 'skillBonus', skill: 'repair', amount: 5 },
+      { effectId: 'small-guns-training', rank: 1, kind: 'skillBonus', skill: 'smallGuns', amount: 10 },
+      { effectId: 'strength-training', rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
     ],
   }];
+  legacyNpc.special = { ...legacyNpc.special, strength: legacyNpc.special.strength + 1 };
   const printedNpc = spawnBestiaryTemplate(brahmin, BUILT_IN_WEAPONS, 'Printed Brahmin', 'printed-npc');
   delete printedNpc.usesDerivedArmorClass;
   const vehicleSpawn = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'persistent-vehicle');
@@ -321,8 +327,31 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.deepEqual(
         npc.perks[0].appliedCustomPerkGrants,
         legacyNpc.perks[0].appliedCustomPerkGrants,
-        `${reload}: custom perk source grants restored`,
+        `${reload}: one-time skill and SPECIAL grant sources restored`,
       );
+      const laterEdits = {
+        ...npc,
+        skills: { ...npc.skills, smallGuns: npc.skills.smallGuns + 3 },
+        special: { ...npc.special, strength: npc.special.strength + 2 },
+      };
+      assert.equal(computeCustomPerkEffects(npc, restored.customPerks).skillBonuses.smallGuns, 10);
+      const afterRefund = reverseCustomPerkOneTimeGrants(laterEdits, customPerk.id);
+      assert.equal(
+        afterRefund.skills.smallGuns,
+        npc.skills.smallGuns + 3,
+        `${reload}: refund preserves raw skill values and later edits`,
+      );
+      assert.equal(
+        computeCustomPerkEffects(afterRefund, restored.customPerks).skillBonuses.smallGuns,
+        undefined,
+        `${reload}: refund removes the persisted skill grant source`,
+      );
+      assert.equal(
+        afterRefund.special.strength,
+        npc.special.strength - 1 + 2,
+        `${reload}: refund removes only the persisted SPECIAL grant`,
+      );
+      assert.deepEqual(afterRefund.perks[0].appliedCustomPerkGrants, []);
       assert.equal(npc.bestiaryTemplateId, template.id);
       assert.equal(npc.usesDerivedArmorClass, true, `${reload}: NPC repaired`);
       const resolved = sheet(npc);
