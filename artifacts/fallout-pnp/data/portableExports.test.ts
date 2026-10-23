@@ -732,6 +732,31 @@ test('individual character exports preserve injury attribution, descriptions, ac
   }
 });
 
+test('individual character exports preserve healed injury history and attribution', () => {
+  const injury = {
+    id: 'injury-character-healed-export',
+    location: 'leftArm' as const,
+    severity: 'crippled' as const,
+    description: 'A raider broke the Courier’s left arm; it has since healed.',
+    toHitPenalty: -2,
+    skillPenalty: { smallGuns: -2 },
+    movementPenalty: 0,
+    isActive: false,
+    source: 'Raider with Hunting Rifle',
+  };
+  const exported = createCharacterBundle({ ...character, injuries: [injury] }, [], []);
+  const parsed = parseIndividualFile(JSON.stringify(exported));
+
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.kind === 'character') {
+    const importedInjury = parsed.bundle.character.injuries[0];
+    assert.deepEqual(importedInjury, injury);
+    assert.equal(importedInjury.isActive, false);
+    assert.equal(importedInjury.description, injury.description);
+    assert.equal(getInjuryCauseText(importedInjury.source), 'Caused by: Raider with Hunting Rifle');
+  }
+});
+
 test('individual character exports preserve a GM-corrected injury cause and omit a cleared cause', () => {
   const injury = {
     id: 'injury-character-corrected-cause',
