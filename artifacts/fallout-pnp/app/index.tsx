@@ -293,20 +293,19 @@ export default function MainMenuScreen() {
       setNewCampaignNameError(true);
       return;
     }
-    const ok = await importCampaign(JSON.stringify({
+    const result = await importCampaign(JSON.stringify({
       campaignName: name,
       characters: [],
       customWeapons: [],
       customArmor: [],
     }));
-    if (ok) {
+    if (result.ok) {
       setShowNewCampaign(false);
       router.push('/(tabs)');
       completeAction('campaign-created');
     } else {
-      const message = 'A new campaign could not be saved. Your current campaign was kept.';
-      if (Platform.OS === 'web') window.alert(message);
-      else LocalizedAlert.alert('Could not start a new campaign', message);
+      if (Platform.OS === 'web') window.alert(result.message);
+      else LocalizedAlert.alert('Could not start a new campaign', result.message);
     }
   };
 

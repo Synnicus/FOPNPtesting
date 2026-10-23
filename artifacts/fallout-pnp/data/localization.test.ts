@@ -473,6 +473,24 @@ test('translated interface fallbacks override English identity entries and match
   );
 });
 
+test('campaign import failure explanations are translated for every supported locale', () => {
+  const messages = [
+    'This file is not valid JSON.',
+    'This file is missing required campaign data.',
+    'This campaign file contains invalid data.',
+    'Campaign could not be saved. Your current campaign was kept.',
+  ];
+  for (const locale of localeIds) {
+    for (const message of messages) {
+      assert.notEqual(
+        runtimeTranslateText(message, locale),
+        message,
+        `${locale} translates campaign import failure message “${message}”`,
+      );
+    }
+  }
+});
+
 test('language setting copy is available for every locale without translating user-entered text', () => {
   const languageSettings = JSON.parse(
     readFileSync(new URL('language-settings.json', localeDirectory), 'utf8'),

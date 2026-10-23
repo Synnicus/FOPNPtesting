@@ -65,6 +65,74 @@ const translations: Partial<Record<AppLocale, Record<string, string>>> = {
   fr, it, de, 'es-ES': esES, 'es-MX': esMX, ja, pl, 'pt-BR': ptBR, ru,
   'zh-Hans': zhHans, 'zh-Hant': zhHant,
 };
+const campaignImportTranslations: Partial<Record<AppLocale, Record<string, string>>> = {
+  fr: {
+    'This file is not valid JSON.': 'Ce fichier n’est pas un JSON valide.',
+    'This file is missing required campaign data.': 'Il manque des données de campagne obligatoires dans ce fichier.',
+    'This campaign file contains invalid data.': 'Ce fichier de campagne contient des données invalides.',
+    'Campaign could not be saved. Your current campaign was kept.': 'La campagne n’a pas pu être enregistrée. Votre campagne actuelle a été conservée.',
+  },
+  it: {
+    'This file is not valid JSON.': 'Questo file non è un JSON valido.',
+    'This file is missing required campaign data.': 'In questo file mancano dati della campagna obbligatori.',
+    'This campaign file contains invalid data.': 'Questo file della campagna contiene dati non validi.',
+    'Campaign could not be saved. Your current campaign was kept.': 'Impossibile salvare la campagna. La campagna attuale è stata mantenuta.',
+  },
+  de: {
+    'This file is not valid JSON.': 'Diese Datei ist kein gültiges JSON.',
+    'This file is missing required campaign data.': 'In dieser Datei fehlen erforderliche Kampagnendaten.',
+    'This campaign file contains invalid data.': 'Diese Kampagnendatei enthält ungültige Daten.',
+    'Campaign could not be saved. Your current campaign was kept.': 'Die Kampagne konnte nicht gespeichert werden. Die aktuelle Kampagne bleibt erhalten.',
+  },
+  'es-ES': {
+    'This file is not valid JSON.': 'Este archivo no es un JSON válido.',
+    'This file is missing required campaign data.': 'A este archivo le faltan datos obligatorios de la campaña.',
+    'This campaign file contains invalid data.': 'Este archivo de campaña contiene datos no válidos.',
+    'Campaign could not be saved. Your current campaign was kept.': 'No se pudo guardar la campaña. Se conservó la campaña actual.',
+  },
+  'es-MX': {
+    'This file is not valid JSON.': 'Este archivo no es un JSON válido.',
+    'This file is missing required campaign data.': 'A este archivo le faltan datos obligatorios de la campaña.',
+    'This campaign file contains invalid data.': 'Este archivo de campaña contiene datos no válidos.',
+    'Campaign could not be saved. Your current campaign was kept.': 'No se pudo guardar la campaña. Se conservó la campaña actual.',
+  },
+  ja: {
+    'This file is not valid JSON.': 'このファイルは有効なJSONではありません。',
+    'This file is missing required campaign data.': 'このファイルには必要なキャンペーンデータがありません。',
+    'This campaign file contains invalid data.': 'このキャンペーンファイルには無効なデータが含まれています。',
+    'Campaign could not be saved. Your current campaign was kept.': 'キャンペーンを保存できませんでした。現在のキャンペーンは保持されています。',
+  },
+  pl: {
+    'This file is not valid JSON.': 'Ten plik nie zawiera prawidłowego JSON-a.',
+    'This file is missing required campaign data.': 'W tym pliku brakuje wymaganych danych kampanii.',
+    'This campaign file contains invalid data.': 'Ten plik kampanii zawiera nieprawidłowe dane.',
+    'Campaign could not be saved. Your current campaign was kept.': 'Nie udało się zapisać kampanii. Bieżąca kampania została zachowana.',
+  },
+  'pt-BR': {
+    'This file is not valid JSON.': 'Este arquivo não é um JSON válido.',
+    'This file is missing required campaign data.': 'Faltam dados obrigatórios da campanha neste arquivo.',
+    'This campaign file contains invalid data.': 'Este arquivo de campanha contém dados inválidos.',
+    'Campaign could not be saved. Your current campaign was kept.': 'Não foi possível salvar a campanha. A campanha atual foi mantida.',
+  },
+  ru: {
+    'This file is not valid JSON.': 'Этот файл не является допустимым JSON.',
+    'This file is missing required campaign data.': 'В этом файле отсутствуют обязательные данные кампании.',
+    'This campaign file contains invalid data.': 'Этот файл кампании содержит недопустимые данные.',
+    'Campaign could not be saved. Your current campaign was kept.': 'Не удалось сохранить кампанию. Текущая кампания сохранена.',
+  },
+  'zh-Hans': {
+    'This file is not valid JSON.': '该文件不是有效的 JSON。',
+    'This file is missing required campaign data.': '该文件缺少必需的战役数据。',
+    'This campaign file contains invalid data.': '该战役文件包含无效数据。',
+    'Campaign could not be saved. Your current campaign was kept.': '无法保存战役。已保留当前战役。',
+  },
+  'zh-Hant': {
+    'This file is not valid JSON.': '該檔案不是有效的 JSON。',
+    'This file is missing required campaign data.': '該檔案缺少必要的戰役資料。',
+    'This campaign file contains invalid data.': '該戰役檔案包含無效資料。',
+    'Campaign could not be saved. Your current campaign was kept.': '無法儲存戰役。已保留目前的戰役。',
+  },
+};
 const tacticalBoardBudgetTranslations: Partial<Record<AppLocale, Record<string, string>>> = {
   fr: { 'Board asset budget {0} / {1} MB': 'Ressources du plateau : {0} / {1} Mo' },
   it: { 'Board asset budget {0} / {1} MB': 'Risorse della plancia: {0} / {1} MB' },
@@ -680,6 +748,7 @@ export function translateText(value: string, locale: AppLocale = activeLocale): 
   const exactCandidates = [
     translations[locale]?.[key],
     supplementalTranslations[locale]?.[key],
+    campaignImportTranslations[locale]?.[key],
     campaignMenuTranslations[locale]?.[key],
     languageSettingsTranslations[locale]?.[key],
     uiSupplementalTranslations[locale]?.[key],

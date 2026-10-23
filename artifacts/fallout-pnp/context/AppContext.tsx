@@ -983,7 +983,7 @@ interface AppContextValue extends AppState {
   setVehicleCatalogPortrait: (id: string, selection: CatalogPortraitSelection) => void;
 
   exportCampaign: () => string;
-  importCampaign: (json: string) => Promise<boolean>;
+  importCampaign: (json: string) => Promise<CampaignImportResult>;
   saveCampaignTools: (tools: {
     lootTables: CampaignTable[];
     encounterTables: CampaignTable[];
@@ -998,6 +998,10 @@ interface AppContextValue extends AppState {
   saveCustomRaces: (races: CustomRaceDefinition[]) => void;
   saveCampaignRaceTags: (tags: CampaignRaceTag[]) => void;
 }
+
+export type CampaignImportResult =
+  | { ok: true }
+  | { ok: false; message: string };
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -2975,20 +2979,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }).map(tag => ({ id: tag.id.trim(), label: tag.label.trim().slice(0, 80) }));
     setState(s => ({ ...s, campaignRaceTags: validTags }));
   }, []);
-  const importCampaign = useCallback(async (json: string): Promise<boolean> => {
+  const importCampaign = useCallback(async (json: string): Promise<CampaignImportResult> => {
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(json);
-      if (!hasValidCampaignImport(parsed)) return false;
-      const importedState = {
+      parsed = JSON.parse(json);
+    } catch {
+      return { ok: false, message: 'This file is not valid JSON.' };
+    }
+    if (!isRecord(parsed) || !Array.isArray(parsed.characters)) {
+      return { ok: false, message: 'This file is missing required campaign data.' };
+    }
+    if (!hasValidCampaignImport(parsed)) {
+      return { ok: false, message: 'This campaign file contains invalid data.' };
+    }
+
+    let importedState: AppState;
+    let serialized: string;
+    try {
+      importedState = {
         ...defaultState,
         ...reconcileInitiativeCharacters(normalizePersistedState(parsed)),
       };
-      const serialized = JSON.stringify(importedState);
+      serialized = JSON.stringify(importedState);
+    } catch {
+      return { ok: false, message: 'This campaign file contains invalid data.' };
+    }
+    try {
       await AsyncStorage.setItem(STORAGE_KEY, serialized);
-      skipNextPersistRef.current = serialized;
-      setState(importedState);
-      return true;
-    } catch (_) { return false; }
+    } catch {
+      return { ok: false, message: 'Campaign could not be saved. Your current campaign was kept.' };
+    }
+    skipNextPersistRef.current = serialized;
+    setState(importedState);
+    return { ok: true };
   }, []);
 
   const adjustRadiation = useCallback((characterId: string, delta: number) => {

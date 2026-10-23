@@ -368,7 +368,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       try {
         await mount();
         await act(async () => {
-          assert.equal(await currentCampaign().importCampaign(JSON.stringify({
+          assert.equal((await currentCampaign().importCampaign(JSON.stringify({
             ...fixture,
             automaticInventoryTrackingEnabled: true,
             characters: [{
@@ -384,7 +384,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
               ],
             }],
             initiativeEntries: [],
-          })), true);
+          }))).ok, true);
         });
         const character = () => currentCampaign().characters.find(c => c.id === 'inventory-use-test')!;
         const quantity = (itemId: string) => character().inventoryItems?.find(item => item.itemId === itemId)?.quantity ?? 0;
@@ -439,11 +439,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const empty = await mount();
         let imported = false;
         await act(async () => {
-          imported = await empty.importCampaign(JSON.stringify({
+          imported = (await empty.importCampaign(JSON.stringify({
             ...fixture,
             customAmmo: [customEmpAmmo],
             customWeapons: [campaignEmpMine],
-          }));
+          }))).ok;
         });
         assert.equal(imported, true, 'campaign with custom EMP data imports');
         assert.equal(currentCampaign().customAmmo[0]?.emp, true);
@@ -489,7 +489,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const { customAmmo: _omitted, ...olderCampaign } = fixture;
         let imported = false;
         await act(async () => {
-          imported = await empty.importCampaign(JSON.stringify(olderCampaign));
+          imported = (await empty.importCampaign(JSON.stringify(olderCampaign))).ok;
         });
         assert.equal(imported, true);
         assert.deepEqual(currentCampaign().customAmmo, []);
@@ -529,7 +529,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           expectedPlays: number,
         ) => {
           await act(async () => {
-            assert.equal(await currentCampaign().importCampaign(campaignJson), true);
+            assert.deepEqual(await currentCampaign().importCampaign(campaignJson), { ok: true });
           });
           assert.equal(currentCampaign().combatSoundsEnabled, expectedEnabled);
           requestCombatImpact(player, () => currentCampaign().combatSoundsEnabled);
@@ -623,11 +623,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const empty = await mount();
         let imported = false;
         await act(async () => {
-          imported = await empty.importCampaign(JSON.stringify({
+          imported = (await empty.importCampaign(JSON.stringify({
             characters: [editedNpc, removedNpc],
             builtInBestiaryOverrides: [editedTemplate],
             removedBuiltInBestiaryTemplateIds: [removedTemplate.id],
-          }));
+          }))).ok;
         });
         assert.equal(imported, true, 'campaign with edited and removed built-in entries imports');
         assert.ok(campaign);
@@ -726,7 +726,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.deepEqual(empty.customBestiaryTemplates, []);
         const writesBeforeImport = writes.length;
         await act(async () => {
-          assert.equal(await empty.importCampaign(raw), true, 'legacy campaign import accepted');
+          assert.deepEqual(await empty.importCampaign(raw), { ok: true }, 'legacy campaign import accepted');
         });
         assert.ok(campaign);
         const assertRepaired = (
@@ -815,7 +815,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(empty.loaded, true);
         const writesBeforeImport = writes.length;
         await act(async () => {
-          assert.equal(await empty.importCampaign(fixedRaw), true, 'fixed-AC campaign import accepted');
+          assert.deepEqual(await empty.importCampaign(fixedRaw), { ok: true }, 'fixed-AC campaign import accepted');
         });
         assert.ok(campaign);
         const assertFixedArmor = (
@@ -936,7 +936,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(empty.loaded, true);
         const writesBeforeImport = writes.length;
         await act(async () => {
-          assert.equal(await empty.importCampaign(fixedRaw), true, 'fixed-AC custom armor campaign import accepted');
+          assert.deepEqual(await empty.importCampaign(fixedRaw), { ok: true }, 'fixed-AC custom armor campaign import accepted');
         });
         assert.ok(campaign);
         assertCustomArmorAC(campaign, 'imported state');
@@ -963,7 +963,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const empty = await mount();
         assert.equal(empty.loaded, true);
         await act(async () => {
-          assert.equal(await empty.importCampaign(raw), true, 'populated campaign import accepted');
+          assert.deepEqual(await empty.importCampaign(raw), { ok: true }, 'populated campaign import accepted');
         });
         const current = () => {
           assert.ok(campaign);
@@ -979,23 +979,27 @@ test('AppProvider campaign storage lifecycle', async (t) => {
 
         const malformedCharacter = { ...legacyNpc, conditions: {} };
         const incompleteCharacter = { id: 'incomplete-character', name: 'Incomplete Character' };
-        for (const [label, invalidJson] of [
-          ['malformed JSON', '{'],
+        for (const [label, invalidJson, expectedMessage] of [
+          ['malformed JSON', '{', 'This file is not valid JSON.'],
           ['missing characters array', JSON.stringify({
             customBestiaryTemplates: [],
             customWeapons: [],
             customArmor: [],
             customAmmo: [],
             initiativeEntries: [],
-          })],
-          ['null character record', JSON.stringify({ ...fixture, characters: [null] })],
-          ['incomplete character record', JSON.stringify({ ...fixture, characters: [incompleteCharacter] })],
-          ['malformed character collection', JSON.stringify({ ...fixture, characters: [malformedCharacter] })],
-          ['malformed top-level collection', JSON.stringify({ ...fixture, customWeapons: {} })],
-          ['non-record collection entry', JSON.stringify({ ...fixture, customArmor: [null] })],
+          }), 'This file is missing required campaign data.'],
+          ['null character record', JSON.stringify({ ...fixture, characters: [null] }), 'This campaign file contains invalid data.'],
+          ['incomplete character record', JSON.stringify({ ...fixture, characters: [incompleteCharacter] }), 'This campaign file contains invalid data.'],
+          ['malformed character collection', JSON.stringify({ ...fixture, characters: [malformedCharacter] }), 'This campaign file contains invalid data.'],
+          ['malformed top-level collection', JSON.stringify({ ...fixture, customWeapons: {} }), 'This campaign file contains invalid data.'],
+          ['non-record collection entry', JSON.stringify({ ...fixture, customArmor: [null] }), 'This campaign file contains invalid data.'],
         ] as const) {
           await act(async () => {
-            assert.equal(await current().importCampaign(invalidJson), false, `${label} rejected`);
+            assert.deepEqual(
+              await current().importCampaign(invalidJson),
+              { ok: false, message: expectedMessage },
+              `${label} rejected with a safe explanation`,
+            );
           });
           assert.equal(current().exportCampaign(), liveBefore, `${label} leaves live campaign unchanged`);
           assert.equal(storage.get(STORAGE_KEY), storedBefore, `${label} leaves saved campaign unchanged`);
@@ -1016,7 +1020,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(empty.loaded, true);
         const existingCampaign = JSON.stringify({ ...fixture, characters: [legacyNpc] });
         await act(async () => {
-          assert.equal(await empty.importCampaign(existingCampaign), true, 'existing campaign accepted');
+          assert.deepEqual(await empty.importCampaign(existingCampaign), { ok: true }, 'existing campaign accepted');
         });
         const current = () => {
           assert.ok(campaign);
@@ -1031,9 +1035,9 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         rejectNextWrite = true;
 
         await act(async () => {
-          assert.equal(
+          assert.deepEqual(
             await current().importCampaign(replacementCampaign),
-            false,
+            { ok: false, message: 'Campaign could not be saved. Your current campaign was kept.' },
             'failed storage write rejects the import',
           );
         });

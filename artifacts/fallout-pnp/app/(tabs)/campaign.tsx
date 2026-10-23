@@ -369,10 +369,10 @@ export default function CampaignScreen() {
         state = parsed.state;
       }
 
-      const ok = await importCampaign(JSON.stringify(state));
-      if (!ok) {
+      const result = await importCampaign(JSON.stringify(state));
+      if (!result.ok) {
         importSession?.cleanup();
-        showStatus('error', 'Campaign could not be loaded. Your current campaign was kept.');
+        showStatus('error', result.message);
         return;
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -703,9 +703,9 @@ export default function CampaignScreen() {
 
   const handleReset = () => {
     const doReset = async () => {
-      const saved = await importCampaign(JSON.stringify({ characters: [], customWeapons: [], customArmor: [] }));
-      if (saved) showStatus('success', 'Campaign cleared.');
-      else showStatus('error', 'Campaign could not be cleared. Your current campaign was kept.');
+      const result = await importCampaign(JSON.stringify({ characters: [], customWeapons: [], customArmor: [] }));
+      if (result.ok) showStatus('success', 'Campaign cleared.');
+      else showStatus('error', result.message);
     };
     if (Platform.OS === 'web') {
       if (confirm('Clear all campaign data? This cannot be undone.')) doReset();

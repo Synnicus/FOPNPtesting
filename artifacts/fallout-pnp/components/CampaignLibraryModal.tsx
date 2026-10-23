@@ -460,12 +460,13 @@ export default function CampaignLibraryModal({
           importSession = createPortraitImportSession();
           state = (await restoreCampaignPortraits(parsed.bundle, importSession.materialize)).state;
         }
-        if (!await importCampaign(JSON.stringify({
+        const imported = await importCampaign(JSON.stringify({
           ...state,
           campaignName: record.name,
-        }))) {
+        }));
+        if (!imported.ok) {
           importSession?.cleanup();
-          setStatus('Campaign could not be loaded. Your current campaign was kept.');
+          setStatus(imported.message);
           return;
         }
         setStatus('');
