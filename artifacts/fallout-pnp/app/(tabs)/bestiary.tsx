@@ -14,7 +14,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
 import { BestiaryTemplate, BestiaryCategory, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId } from '@/context/types';
-import { BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
+import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
 import { getBestiaryCombatSoundProfileId } from '@/data/combatSoundProfiles';
 import { getCombatVoiceProfile } from '@/data/combatSoundProfiles';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
@@ -857,17 +857,16 @@ export default function BestiaryScreen() {
   }, [manualAll, manualSearch]);
 
   // Combine built-in + custom templates
-  const allTemplates = resolveBestiaryTemplates(
-    BUILT_IN_BESTIARY,
-    builtInBestiaryOverrides,
-    removedBuiltInBestiaryTemplateIds,
-    customBestiaryTemplates,
-  ).map(template => ({
-    ...template,
-    portrait: bestiaryPortraits[template.id] ?? template.portrait,
-    portraitFit: bestiaryPortraitSettings[template.id]?.portraitFit ?? template.portraitFit,
-    portraitOffset: bestiaryPortraitSettings[template.id]?.portraitOffset ?? template.portraitOffset,
-  }));
+  const allTemplates = applyBestiaryCatalogPortraits(
+    resolveBestiaryTemplates(
+      BUILT_IN_BESTIARY,
+      builtInBestiaryOverrides,
+      removedBuiltInBestiaryTemplateIds,
+      customBestiaryTemplates,
+    ),
+    bestiaryPortraits,
+    bestiaryPortraitSettings,
+  );
   const currentDetailTemplate = detailTarget
     ? allTemplates.find(template => template.id === detailTarget.id) ?? detailTarget
     : null;

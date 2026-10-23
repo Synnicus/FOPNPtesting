@@ -18,7 +18,7 @@ import type {
   VehicleProfile,
 } from '../context/types.ts';
 import type { AmmoType } from './ammo.ts';
-import { BUILT_IN_BESTIARY, MANUAL_BESTIARY, resolveBestiaryTemplates, spawnBestiaryTemplate } from './bestiary.ts';
+import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, MANUAL_BESTIARY, resolveBestiaryTemplates, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_ARMOR } from './armor.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import {
@@ -132,6 +132,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
   const fixture = {
     characters: [legacyNpc, printedNpc, persistentVehicle],
     customBestiaryTemplates: [legacyTemplate],
+    bestiaryPortraits: { deathclaw: 'data:image/png;base64,AQID' },
+    bestiaryPortraitSettings: {
+      deathclaw: { portraitFit: 'contain' as const, portraitOffset: { x: 0.2, y: 0.8 } },
+    },
     customPerks: [customPerk],
     customWeaponMods: [customWeaponMod],
     campaignRuleTags,
@@ -322,6 +326,19 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.deepEqual(restored.customPerks[0]?.conditions, customPerk.conditions, `${reload}: perk weapon and armor conditions retained`);
       const template = restored.customBestiaryTemplates[0];
       assert.equal(template.usesDerivedArmorClass, true, `${reload}: template repaired`);
+      assert.equal(restored.bestiaryPortraits.deathclaw, fixture.bestiaryPortraits.deathclaw,
+        `${reload}: Bestiary portrait restored`);
+      const restoredDeathclaw = applyBestiaryCatalogPortraits(
+        resolveBestiaryTemplates(BUILT_IN_BESTIARY, restored.builtInBestiaryOverrides, restored.removedBuiltInBestiaryTemplateIds, restored.customBestiaryTemplates),
+        restored.bestiaryPortraits,
+        restored.bestiaryPortraitSettings,
+      ).find(item => item.id === 'deathclaw')!;
+      const spawnedDeathclaw = spawnBestiaryTemplate(restoredDeathclaw, BUILT_IN_WEAPONS, 'After reload', `${reload}-deathclaw`);
+      assert.equal(spawnedDeathclaw.portrait, fixture.bestiaryPortraits.deathclaw,
+        `${reload}: newly spawned NPC inherits the restored catalog portrait`);
+      assert.equal(spawnedDeathclaw.portraitFit, 'contain', `${reload}: portrait fit is restored for the new NPC`);
+      assert.deepEqual(spawnedDeathclaw.portraitOffset, { x: 0.2, y: 0.8 },
+        `${reload}: portrait framing is restored for the new NPC`);
       const npc = restored.characters.find(character => character.id === legacyNpc.id)!;
       assert.ok(npc, `${reload}: linked NPC restored`);
       assert.deepEqual(
@@ -385,6 +402,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       'ammo:51mm_explosive_mortar': { main: 999 },
     });
     assert.equal(saved.customBestiaryTemplates[0].usesDerivedArmorClass, true);
+    assert.deepEqual(saved.bestiaryPortraits, fixture.bestiaryPortraits);
+    assert.deepEqual(saved.bestiaryPortraitSettings, fixture.bestiaryPortraitSettings);
     assert.equal(saved.characters[0].usesDerivedArmorClass, true);
     assert.deepEqual(saved.characters[0].perks[0].appliedCustomPerkGrants, legacyNpc.perks[0].appliedCustomPerkGrants);
     assert.equal(saved.customPerks[0].effects[0].application, 'oneTime');

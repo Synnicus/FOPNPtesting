@@ -23,7 +23,7 @@ import {
   spawnVehicleCharacter,
 } from './vehicles.ts';
 import { computeCustomWeaponModEffects, customRuleConditionMatches } from './customRules.ts';
-import { BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
+import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import type { AmmoType } from './ammo.ts';
 import { getInjuryCauseText } from './injuries.ts';
@@ -1708,16 +1708,28 @@ test('portrait restoration runs sequentially to bound memory and filesystem pres
 
 test('catalog photos stay embedded in portable campaigns and reject external image URLs', () => {
   const portrait = 'data:image/png;base64,AQID';
+  const portraitSettings = { portraitFit: 'contain' as const, portraitOffset: { x: 0.2, y: 0.8 } };
   const bundle = createCampaignBundle({
     ...state,
     bestiaryPortraits: { giant_rat: portrait },
+    bestiaryPortraitSettings: { giant_rat: portraitSettings },
     vehicleCatalogPortraits: { humvee: portrait },
   }, []);
   const parsed = parseCampaignFile(JSON.stringify(bundle));
   assert.equal(parsed.ok, true);
   if (parsed.ok && parsed.source === 'portable') {
     assert.deepEqual(parsed.bundle.state.bestiaryPortraits, { giant_rat: portrait });
+    assert.deepEqual(parsed.bundle.state.bestiaryPortraitSettings, { giant_rat: portraitSettings });
     assert.deepEqual(parsed.bundle.state.vehicleCatalogPortraits, { humvee: portrait });
+    const importedTemplate = applyBestiaryCatalogPortraits(
+      BUILT_IN_BESTIARY,
+      parsed.bundle.state.bestiaryPortraits ?? {},
+      parsed.bundle.state.bestiaryPortraitSettings ?? {},
+    ).find(template => template.id === 'giant_rat')!;
+    const spawned = spawnBestiaryTemplate(importedTemplate, BUILT_IN_WEAPONS, 'Imported Giant Rat', 'imported-giant-rat');
+    assert.equal(spawned.portrait, portrait, 'newly spawned NPC uses the imported catalog portrait');
+    assert.equal(spawned.portraitFit, 'contain');
+    assert.deepEqual(spawned.portraitOffset, portraitSettings.portraitOffset);
   } else {
     assert.fail('Expected the exported campaign to be recognized as a portable bundle.');
   }

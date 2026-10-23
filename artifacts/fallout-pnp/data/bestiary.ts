@@ -2,6 +2,7 @@ import type {
   BestiaryAttack,
   BestiaryCategory,
   BestiaryTemplate,
+  CatalogPortraitSettings,
   Character,
   CharacterSkills,
   NaturalProtection,
@@ -369,6 +370,19 @@ export function resolveBestiaryTemplates(
         : template;
     });
   return [...builtIn, ...customTemplates];
+}
+
+export function applyBestiaryCatalogPortraits(
+  templates: readonly BestiaryTemplate[],
+  portraits: Readonly<Record<string, string>>,
+  portraitSettings: Readonly<Record<string, CatalogPortraitSettings>>,
+): BestiaryTemplate[] {
+  return templates.map(template => ({
+    ...template,
+    portrait: portraits[template.id] ?? template.portrait,
+    portraitFit: portraitSettings[template.id]?.portraitFit ?? template.portraitFit,
+    portraitOffset: portraitSettings[template.id]?.portraitOffset ?? template.portraitOffset,
+  }));
 }
 
 export function getBuiltInBestiaryRace(templateId: string): RaceType | undefined {
