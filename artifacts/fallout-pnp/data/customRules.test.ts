@@ -115,6 +115,74 @@ test('armor-tag selection includes built-in and campaign armor tags while preser
   assert.equal(byId.get('orphaned-armor-tag')?.label, 'orphaned-armor-tag');
 });
 
+test('campaign weapon and armor tags connect custom gear to matching custom perk effects', () => {
+  const campaignTags = [
+    { id: 'campaign-pulse-weapon', label: 'Pulse Weapon', appliesTo: 'weapon' },
+    { id: 'campaign-ceramic-armor', label: 'Ceramic Armor', appliesTo: 'armor' },
+  ] as const;
+  const weaponTagOptions = getSelectableWeaponTags(campaignTags);
+  const armorTagOptions = getSelectableArmorTags(campaignTags);
+  const weaponTag = weaponTagOptions.find(tag => tag.id === 'campaign-pulse-weapon');
+  const armorTag = armorTagOptions.find(tag => tag.id === 'campaign-ceramic-armor');
+
+  assert.deepEqual(weaponTag, campaignTags[0]);
+  assert.deepEqual(armorTag, campaignTags[1]);
+
+  const selectedWeaponTags = [weaponTag.id];
+  const selectedArmorTags = [armorTag.id];
+  const customWeapon: Weapon = {
+    ...weapon,
+    id: 'custom-pulse-carbine',
+    name: 'Pulse Carbine',
+    isCustom: true,
+    tags: selectedWeaponTags,
+  };
+  const untaggedCustomWeapon: Weapon = {
+    ...customWeapon,
+    id: 'custom-untagged-carbine',
+    name: 'Untagged Carbine',
+    tags: [],
+  };
+  const customArmor: Armor = {
+    ...armor,
+    id: 'custom-ceramic-vest',
+    name: 'Ceramic Vest',
+    isCustom: true,
+    tags: selectedArmorTags,
+  };
+  const untaggedCustomArmor: Armor = {
+    ...customArmor,
+    id: 'custom-untagged-vest',
+    name: 'Untagged Vest',
+    tags: [],
+  };
+  const perk: CustomPerkDefinition = {
+    id: 'campaign-gear-specialist',
+    name: 'Campaign Gear Specialist',
+    description: 'A bonus for campaign-specific gear.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: selectedWeaponTags, armorTags: selectedArmorTags },
+    effects: [{ id: 'campaign-gear-bonus', kind: 'toHit', value: 3 }],
+  };
+  const owner = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const perkToHit = (selectedWeapon: Weapon, selectedArmor: Armor) => computeCustomPerkEffects(
+    owner,
+    [perk],
+    { weapon: selectedWeapon, armor: [selectedArmor], mode: 'single' },
+  ).toHit;
+
+  assert.equal(perkToHit(customWeapon, customArmor), 3);
+  assert.equal(perkToHit(untaggedCustomWeapon, customArmor), 0);
+  assert.equal(perkToHit(customWeapon, untaggedCustomArmor), 0);
+  assert.equal(perkToHit(untaggedCustomWeapon, untaggedCustomArmor), 0);
+});
+
 test('removing a campaign tag definition keeps already-selected weapon and armor tags selectable', () => {
   const removedWeaponTag = 'retired-campaign-weapon-tag';
   const removedArmorTag = 'retired-campaign-armor-tag';

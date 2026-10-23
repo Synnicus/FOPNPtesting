@@ -22,8 +22,16 @@ test('custom weapon mods select registered and campaign weapon tags from a butto
   assert.match(modPanelSource, /getSelectableArmorTags\(campaignRuleTags, perkArmorTags\)/);
   assert.match(modPanelSource, /options=\{visiblePerkArmorTags\}/);
   assert.match(modPanelSource, /selectedTagIds=\{perkArmorTags\}/);
+  assert.match(modPanelSource, /onAddCustomTag={addCustomPerkWeaponTag}/);
+  assert.match(modPanelSource, /onAddCustomTag={addCustomPerkArmorTag}/);
   assert.match(modPanelSource, /weaponTags, armorTags/);
   assert.doesNotMatch(modPanelSource, /ELIGIBLE WEAPON TAGS \(COMMA-SEPARATED; BLANK = ANY\)/);
+});
+
+test('custom gear editors let campaign weapon and armor tags be assigned to gear', () => {
+  assert.match(equipmentSource, /onAddCustomTag={addCustomWeaponTag}/);
+  assert.match(equipmentSource, /placeholder="Armor tags \(e\.g\. power-armor, radiation-suit\)"/);
+  assert.match(equipmentSource, /tags: parseRuleTagList\(tagText\)/);
 });
 
 test('selectable tag menus expose tag buttons and custom tag creation inside the expanded menu', () => {
