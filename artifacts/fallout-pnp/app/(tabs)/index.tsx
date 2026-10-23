@@ -97,6 +97,7 @@ import {
   type CombatAudioSource,
 } from '@/data/combatSoundAssets';
 import { getCharacterHpSoundEvents } from '@/data/combatVoiceProfiles';
+import { submitAreaAttackOnce } from '@/data/areaAttackSubmission';
 import {
   getCombatOutcomeSoundKind,
   requestCombatOutcomeSound,
@@ -6434,7 +6435,6 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
                 <Text style={{ fontSize: 10, color: colors.mutedForeground }}>This profile can only affect robot or vehicle combatants.</Text>
               )}
               <TouchableOpacity testID="aoe-apply" disabled={(!initialAttack && !areaProfile) || applyTargetIds.length === 0 || applying || vehicleCannonMissingEffects || vehicleSystemTargetMissing || (areaProfile ? areaZones.length === 0 : false)} onPress={() => {
-                if (applyingRef.current) return;
                 if (vehicleSystemTargetMissing) {
                   notify('Choose Vehicle Systems', 'Select a system for each vehicle affected by the blast before applying damage.');
                   return;
@@ -6443,12 +6443,13 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
                   notify('GM Gas Choice Required', 'Select the canister exposure and enter its GM-determined damage first.');
                   return;
                 }
-                applyingRef.current = true;
-                setApplying(true);
-                const requestId = onApply({
-                  ...attackToApply,
-                }, applyTargetIds);
-                setPendingRequestId(requestId);
+                submitAreaAttackOnce(applyingRef, () => {
+                  setApplying(true);
+                  const requestId = onApply({
+                    ...attackToApply,
+                  }, applyTargetIds);
+                  setPendingRequestId(requestId);
+                });
               }} style={{ paddingVertical: 13, alignItems: 'center', borderRadius: colors.radius, backgroundColor: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? colors.destructive : colors.secondary, opacity: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? 1 : 0.5 }}>
                 <Text style={{ fontFamily: 'Inter_700Bold', color: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? '#fff' : colors.mutedForeground }}>{applying ? 'APPLYING…' : vehicleSystemTargetMissing ? 'CHOOSE VEHICLE SYSTEMS' : `APPLY TO ${applyTargetIds.length} TARGET${applyTargetIds.length === 1 ? '' : 'S'}`}</Text>
               </TouchableOpacity>

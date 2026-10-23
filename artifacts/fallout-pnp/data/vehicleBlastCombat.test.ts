@@ -13,6 +13,7 @@ import {
   createCustomWeaponAreaDamageProfiles,
   type AreaAttack,
 } from './areaEffects.ts';
+import { submitAreaAttackOnce } from './areaAttackSubmission.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
 import { makeBoardToken } from './tacticalBoard.ts';
@@ -32,6 +33,13 @@ test('combat area selection passes its zone and multiple vehicle systems to AppC
   assert.match(modal, /targetZones,/);
   assert.match(modal, /vehicleSystemTargets,/);
   assert.match(modal, /onApply\(\{\s*\.\.\.attackToApply,\s*\}, applyTargetIds\)/);
+  assert.match(modal, /submitAreaAttackOnce\(applyingRef,\s*\(\) => \{/);
+  const summaryStart = modal.indexOf('{summary ? (');
+  const summaryEnd = modal.indexOf(') : (', summaryStart);
+  assert.ok(summaryStart >= 0 && summaryEnd > summaryStart, 'the result summary has a distinct render branch');
+  const summaryView = modal.slice(summaryStart, summaryEnd);
+  assert.match(modal, /summary \? 'Applied once\. Closing this summary will not apply it again\.'/);
+  assert.doesNotMatch(summaryView, /aoe-apply|onApply\(/, 'the summary only reports results and cannot submit another blast');
 });
 
 test('AppContext applies a direct-hit vehicle blast once to Structure and both chosen systems, preserving EMP rules', async () => {
@@ -145,9 +153,17 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     };
 
     await act(async () => current().addCharacter(vehicle));
+    const blastSubmission = { current: false };
+    let submittedBlastRequests = 0;
     await act(async () => {
-      current().applyAreaAttack(assignedBlast, [vehicle.id]);
+      for (let tap = 0; tap < 3; tap++) {
+        submitAreaAttackOnce(blastSubmission, () => {
+          submittedBlastRequests++;
+          current().applyAreaAttack(assignedBlast, [vehicle.id]);
+        });
+      }
     });
+    assert.equal(submittedBlastRequests, 1, 'rapid apply taps submit one combat request');
 
     let updated = current().characters.find(character => character.id === vehicle.id)!;
     let receipt = current().areaAttackReceipt!;
