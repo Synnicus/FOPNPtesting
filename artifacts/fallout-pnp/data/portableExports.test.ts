@@ -22,7 +22,7 @@ import {
   resolveVehicleCrewAssignments,
   spawnVehicleCharacter,
 } from './vehicles.ts';
-import { customRuleConditionMatches } from './customRules.ts';
+import { computeCustomWeaponModEffects, customRuleConditionMatches } from './customRules.ts';
 import { BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import type { AmmoType } from './ammo.ts';
@@ -954,6 +954,57 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     assert.ok(parsed.bundle.state.campaignRuleTags?.some(tag =>
       tag.id === parsed.bundle.state.customPerks?.[0].conditions?.armorTags?.[0]));
   }
+});
+
+test('portable campaign imports keep custom weapon mods active for custom and inferred weapon tags', () => {
+  const taggedWeapon: Weapon = {
+    ...customWeapon,
+    tags: ['vault-tech'],
+    mods: ['vault-tech-mod', 'small-guns-mod'],
+  };
+  const campaignRuleTags: CampaignRuleTag[] = [
+    { id: 'vault-tech', label: 'Vault Tech', appliesTo: 'weapon' },
+  ];
+  const customTagMod: CustomWeaponMod = {
+    id: 'vault-tech-mod',
+    name: 'Vault-Tec Calibrator',
+    description: 'A campaign-specific weapon upgrade.',
+    programmatic: true,
+    appliesToTags: ['vault-tech'],
+    effects: [{ id: 'custom-hit', kind: 'toHit', value: 4 }],
+  };
+  const inferredTagMod: CustomWeaponMod = {
+    id: 'small-guns-mod',
+    name: 'Rifle Tuning',
+    description: 'A mod for weapons classified as small guns.',
+    programmatic: true,
+    appliesToTags: ['small-guns'],
+    effects: [{ id: 'inferred-range', kind: 'range', value: 3 }],
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    customWeapons: [taggedWeapon],
+    customWeaponMods: [customTagMod, inferredTagMod],
+    campaignRuleTags,
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.source !== 'portable') return;
+
+  const importedWeapon = parsed.bundle.state.customWeapons[0];
+  const importedMods = parsed.bundle.state.customWeaponMods ?? [];
+  assert.deepEqual(importedWeapon.tags, ['vault-tech']);
+  assert.deepEqual(importedWeapon.mods, ['vault-tech-mod', 'small-guns-mod']);
+  assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
+  assert.equal(importedWeapon.tags?.includes('small-guns'), false, 'small-guns is inferred from the weapon category');
+
+  assert.equal(computeCustomWeaponModEffects(
+    importedWeapon.mods, importedMods, importedWeapon,
+  ).toHit, 4, 'the imported custom tag still enables its mod effect');
+  assert.equal(computeCustomWeaponModEffects(
+    importedWeapon.mods, importedMods, importedWeapon,
+  ).range, 3, 'the inferred built-in weapon tag still enables its mod effect');
 });
 
 test('malformed equipment tags are discarded without rejecting the rest of an imported campaign', () => {
