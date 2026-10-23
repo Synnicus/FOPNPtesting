@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Modal, Platform, ScrollView, Share, View } from 'react-native';
+import { Image, Modal, Platform, ScrollView, Share, View, useWindowDimensions } from 'react-native';
 import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Feather } from '@expo/vector-icons';
@@ -53,6 +53,8 @@ export default function CampaignToolsPanel({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const isNarrowScreen = windowWidth < 400;
   const modalTopInset = Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
   const [editingTableId, setEditingTableId] = useState<string | null>(null);
@@ -227,6 +229,12 @@ export default function CampaignToolsPanel({
     backgroundColor: colors.secondary,
     paddingHorizontal: 10,
     paddingVertical: 9,
+    minHeight: 44,
+    flexWrap: 'wrap' as const,
+  };
+  const buttonTextStyle = {
+    flexShrink: 1,
+    textAlign: 'center' as const,
   };
 
   const rollTable = (table: CampaignTable, kind: 'loot' | 'encounters') => {
@@ -408,7 +416,7 @@ export default function CampaignToolsPanel({
         style={buttonStyle}
       >
         <Feather name="plus" size={15} color={colors.primary} />
-        <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }}>ADD TABLE ENTRY</Text>
+        <Text style={[{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }, buttonTextStyle]}>ADD TABLE ENTRY</Text>
       </TouchableOpacity>
     </View>
   );
@@ -448,7 +456,7 @@ export default function CampaignToolsPanel({
               style={[buttonStyle, { flex: 1, opacity: table.entries.length ? 1 : 0.45 }]}
             >
               <Feather name="shuffle" size={14} color={colors.primary} />
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>ROLL</Text>
+              <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>ROLL</Text>
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -456,7 +464,7 @@ export default function CampaignToolsPanel({
               style={[buttonStyle, { flex: 1 }]}
             >
               <Feather name="edit-2" size={14} color={colors.primary} />
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>EDIT</Text>
+              <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>EDIT</Text>
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -472,7 +480,7 @@ export default function CampaignToolsPanel({
           <>
             {renderTableEditor(table, kind)}
             <TouchableOpacity accessibilityRole="button" onPress={() => setEditingTableId(null)} style={buttonStyle}>
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>DONE EDITING</Text>
+              <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>DONE EDITING</Text>
             </TouchableOpacity>
           </>
         ) : null}
@@ -532,7 +540,7 @@ export default function CampaignToolsPanel({
             <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
               {tables.length} {tables.length === 1 ? 'table' : 'tables'}
             </Text>
-            <Text numberOfLines={2} style={{ color: colors.mutedForeground, fontSize: 9 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
               {perkTip}
             </Text>
           </View>
@@ -556,7 +564,7 @@ export default function CampaignToolsPanel({
         </View>
         <TouchableOpacity accessibilityRole="button" onPress={() => addTable(kind)} style={buttonStyle}>
           <Feather name="plus" size={15} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+          <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>
             {kind === 'loot' ? 'ADD LOOT TABLE' : 'ADD ENCOUNTER TABLE'}
           </Text>
         </TouchableOpacity>
@@ -597,7 +605,7 @@ export default function CampaignToolsPanel({
       </View>
       <TouchableOpacity accessibilityRole="button" onPress={addMap} style={buttonStyle}>
         <Feather name="plus" size={15} color={colors.primary} />
-        <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>ADD MAP</Text>
+        <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>ADD MAP</Text>
       </TouchableOpacity>
       {campaignMaps.map(map => (
         <View key={map.id} style={panelStyle}>
@@ -619,28 +627,60 @@ export default function CampaignToolsPanel({
               </Text>
             </View>
           </View>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => setMapEditorId(map.id)}
-              style={[buttonStyle, { flex: 1 }]}
-            >
-              <Feather name="edit-2" size={14} color={colors.primary} />
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>VIEW / EDIT MAP</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Export map" onPress={() => requestMapExport(map)} style={buttonStyle}>
-              <Feather name="download" size={14} color={colors.primary} />
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>EXPORT</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={`Delete ${map.name}`}
-              onPress={() => deleteMap(map)}
-              style={buttonStyle}
-            >
-              <Feather name="trash-2" size={14} color={colors.destructive} />
-            </TouchableOpacity>
-          </View>
+          {isNarrowScreen ? (
+            <View style={{ gap: 6 }}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setMapEditorId(map.id)}
+                style={[buttonStyle, { width: '100%' }]}
+              >
+                <Feather name="edit-2" size={14} color={colors.primary} />
+                <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>VIEW / EDIT MAP</Text>
+              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Export map"
+                  onPress={() => requestMapExport(map)}
+                  style={[buttonStyle, { flex: 1 }]}
+                >
+                  <Feather name="download" size={14} color={colors.primary} />
+                  <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>EXPORT</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${map.name}`}
+                  onPress={() => deleteMap(map)}
+                  style={[buttonStyle, { width: 48 }]}
+                >
+                  <Feather name="trash-2" size={14} color={colors.destructive} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setMapEditorId(map.id)}
+                style={[buttonStyle, { flex: 1 }]}
+              >
+                <Feather name="edit-2" size={14} color={colors.primary} />
+                <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>VIEW / EDIT MAP</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Export map" onPress={() => requestMapExport(map)} style={buttonStyle}>
+                <Feather name="download" size={14} color={colors.primary} />
+                <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>EXPORT</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${map.name}`}
+                onPress={() => deleteMap(map)}
+                style={buttonStyle}
+              >
+                <Feather name="trash-2" size={14} color={colors.destructive} />
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       ))}
       {campaignMaps.length === 0 ? (

@@ -370,6 +370,19 @@ test('Campaign Tool Chest headings, controls, prompts, and placeholders are tran
   }
 });
 
+test('Campaign Tool Chest keeps long localized labels and hints readable on narrow screens', () => {
+  const panelStart = campaignToolChestRenderedSource.indexOf('export default function CampaignToolsPanel');
+  const sectionStart = campaignToolChestRenderedSource.indexOf('const renderTableSection', panelStart);
+  const workspaceStart = campaignToolChestRenderedSource.indexOf('const renderTableWorkspace', sectionStart);
+  const sectionSource = campaignToolChestRenderedSource.slice(sectionStart, workspaceStart);
+
+  assert.ok(panelStart >= 0, 'Campaign Tool Chest panel source is available');
+  assert.match(campaignToolChestRenderedSource, /minHeight: 44/, 'buttons retain a comfortable tap target');
+  assert.match(campaignToolChestRenderedSource, /flexShrink: 1/, 'button labels can wrap instead of clipping');
+  assert.match(campaignToolChestRenderedSource, /windowWidth < 400/, 'map actions use a narrow-screen layout');
+  assert.doesNotMatch(sectionSource, /numberOfLines/, 'translated category hints are not line-clamped');
+});
+
 test('faction reputation UI, threshold guide, and every automated title are translated in every locale', () => {
   const required = [
     'Karma & Reputation',
