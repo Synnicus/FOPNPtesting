@@ -22,12 +22,43 @@ export interface CampaignMapExportFile {
   json: string;
 }
 
+export type CampaignMapImportResult =
+  | { ok: true; map: CampaignMap }
+  | { ok: false; reason: 'file-too-large' | 'invalid-json' | 'unsupported-format' | 'unsupported-version' | 'invalid-map' };
+
+const MAX_CAMPAIGN_MAP_IMPORT_JSON_LENGTH =
+  MAX_CAMPAIGN_MAP_IMAGE_URI_LENGTH
+  + MAX_CAMPAIGN_MAP_MARKER_ICONS * MAX_CAMPAIGN_MAP_MARKER_ICON_URI_LENGTH
+  + 1_000_000;
+
 export function createCampaignMapExport(map: CampaignMap): CampaignMapExportFile {
   const filename = `${map.name.trim().replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '') || 'campaign-map'}.json`;
   return {
     filename,
     json: JSON.stringify({ format: 'fallout-pnp-map', version: 1, map }, null, 2),
   };
+}
+
+export function parseCampaignMapImport(json: string): CampaignMapImportResult {
+  if (json.length > MAX_CAMPAIGN_MAP_IMPORT_JSON_LENGTH) return { ok: false, reason: 'file-too-large' };
+
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return { ok: false, reason: 'invalid-json' };
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, reason: 'unsupported-format' };
+  }
+
+  const file = value as Record<string, unknown>;
+  if (file.format !== 'fallout-pnp-map') return { ok: false, reason: 'unsupported-format' };
+  if (file.version !== 1) return { ok: false, reason: 'unsupported-version' };
+  if (!validCampaignMap(file.map)) return { ok: false, reason: 'invalid-map' };
+
+  const map = normalizeCampaignMap(file.map);
+  return map ? { ok: true, map } : { ok: false, reason: 'invalid-map' };
 }
 
 export async function exportCampaignMap(

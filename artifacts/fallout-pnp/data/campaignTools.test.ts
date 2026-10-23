@@ -5,6 +5,7 @@ import {
   exportCampaignMap,
   normalizeCampaignMap,
   normalizeCampaignTable,
+  parseCampaignMapImport,
   rollEncounterTable,
   rollLootTable,
   validCampaignMap,
@@ -150,6 +151,57 @@ test('map JSON export includes image data, locations, and party positions', () =
   assert.equal(parsed.format, 'fallout-pnp-map');
   assert.equal(parsed.version, 1);
   assert.deepEqual(parsed.map, map);
+});
+
+test('map JSON import preserves embedded images, locations, and party positions', () => {
+  const map = {
+    id: 'map-1',
+    name: 'Junction',
+    description: 'A marked route',
+    tintMarkersToTheme: true,
+    imageDataUri: 'data:image/png;base64,aGVsbG8=',
+    imageWidth: 1600,
+    imageHeight: 900,
+    markerIcons: [{
+      id: 'marker-custom-vault',
+      name: 'Custom Vault',
+      imageDataUri: 'data:image/webp;base64,aWNvbg==',
+    }],
+    locations: [{
+      id: 'gate',
+      name: 'North Gate',
+      description: 'Main entrance',
+      iconId: 'marker-custom-vault',
+      x: 0.25,
+      y: 0.7,
+    }],
+    party: [{ characterId: 'character-1', x: 0.4, y: 0.6 }],
+  };
+  const imported = parseCampaignMapImport(createCampaignMapExport(map).json);
+
+  assert.deepEqual(imported, { ok: true, map });
+});
+
+test('map JSON import rejects malformed files, unsupported versions, and invalid map records', () => {
+  assert.deepEqual(parseCampaignMapImport('{'), { ok: false, reason: 'invalid-json' });
+  assert.deepEqual(parseCampaignMapImport(JSON.stringify({ format: 'other', version: 1, map: {} })), {
+    ok: false,
+    reason: 'unsupported-format',
+  });
+  assert.deepEqual(parseCampaignMapImport(JSON.stringify({ format: 'fallout-pnp-map', version: 2, map: {} })), {
+    ok: false,
+    reason: 'unsupported-version',
+  });
+  assert.deepEqual(parseCampaignMapImport(JSON.stringify({
+    format: 'fallout-pnp-map',
+    version: 1,
+    map: {
+      id: 'invalid',
+      name: 'Invalid positions',
+      locations: [{ id: 'outside', name: 'Outside', x: 2, y: 0 }],
+      party: [],
+    },
+  })), { ok: false, reason: 'invalid-map' });
 });
 
 test('map export dispatches to browser download on web and native sharing elsewhere', async () => {

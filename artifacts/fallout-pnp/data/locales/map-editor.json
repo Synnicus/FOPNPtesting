@@ -11,11 +11,18 @@
     "Map background",
     "New location",
     "Remove location",
-    "Upload custom maps, place and edit locations, and export each built map as a JSON file.",
+    "Upload custom maps, place and edit locations, and import or export maps as JSON files.",
     "No maps yet. Add one to upload a map and mark locations.",
     "{0} locations", "Party",
     "Match marker colors to UI theme",
-    "PNG icons with transparency and built-in icons use the active theme accent. JPEG, WEBP, and non-transparent PNGs keep their original colors."
+    "PNG icons with transparency and built-in icons use the active theme accent. JPEG, WEBP, and non-transparent PNGs keep their original colors.",
+    "IMPORT MAP JSON",
+    "Map import failed",
+    "This map file is too large to import.",
+    "This file is not a Fallout PnP map export.",
+    "This map file uses an unsupported format version.",
+    "The map contains invalid image, marker, or position data.",
+    "The selected file could not be opened."
   ],
   "fr": [
     "MODIFIER UN LIEU", "CONFIRMER LE PLACEMENT",
@@ -24,10 +31,17 @@
     "Confirmez ou annulez le placement avant d’enregistrer.",
     "Confirmez ou annulez le placement avant de changer d’outil.",
     "Déplacement de la carte verrouillé", "Description du lieu", "Fond de carte", "Nouveau lieu", "Supprimer le lieu",
-    "Importez vos cartes, placez et modifiez des lieux, puis exportez chaque carte au format JSON.",
+    "Importez vos cartes, placez et modifiez des lieux, puis importez ou exportez vos cartes au format JSON.",
     "Aucune carte. Ajoutez-en une pour importer une image et marquer des lieux.", "{0} lieux", "Groupe",
     "Adapter les couleurs des marqueurs au thème",
-    "Les PNG avec transparence et les icônes intégrées utilisent la couleur du thème actif. Les JPEG, WEBP et PNG opaques gardent leurs couleurs d’origine."
+    "Les PNG avec transparence et les icônes intégrées utilisent la couleur du thème actif. Les JPEG, WEBP et PNG opaques gardent leurs couleurs d’origine.",
+    "IMPORTER UN FICHIER JSON",
+    "Échec de l’importation de la carte",
+    "Ce fichier de carte est trop volumineux pour être importé.",
+    "Ce fichier n’est pas un export de carte Fallout PnP.",
+    "Ce fichier de carte utilise une version de format non prise en charge.",
+    "La carte contient des images, des marqueurs ou des positions invalides.",
+    "Impossible d’ouvrir le fichier sélectionné."
   ],
   "it": [
     "MODIFICA LUOGO", "CONFERMA POSIZIONE",
@@ -36,10 +50,17 @@
     "Conferma o annulla la posizione prima di salvare.",
     "Conferma o annulla la posizione prima di cambiare strumento.",
     "Spostamento mappa bloccato", "Descrizione del luogo", "Sfondo mappa", "Nuovo luogo", "Rimuovi luogo",
-    "Carica mappe personalizzate, posiziona e modifica luoghi ed esporta ogni mappa come file JSON.",
+    "Carica mappe personalizzate, posiziona e modifica luoghi e importa o esporta mappe come file JSON.",
     "Nessuna mappa. Aggiungine una per caricare un’immagine e segnare luoghi.", "{0} luoghi", "Gruppo",
     "Adatta i colori dei segnaposto al tema",
-    "I PNG con trasparenza e le icone integrate usano il colore del tema attivo. JPEG, WEBP e PNG opachi mantengono i colori originali."
+    "I PNG con trasparenza e le icone integrate usano il colore del tema attivo. JPEG, WEBP e PNG opachi mantengono i colori originali.",
+    "IMPORTA MAPPA JSON",
+    "Importazione della mappa non riuscita",
+    "Il file della mappa è troppo grande per essere importato.",
+    "Questo file non è un’esportazione di mappa Fallout PnP.",
+    "Il file della mappa usa una versione del formato non supportata.",
+    "La mappa contiene immagini, segnaposto o posizioni non validi.",
+    "Impossibile aprire il file selezionato."
   ],
   "de": [
     "ORT BEARBEITEN", "PLATZIERUNG BESTÄTIGEN",
@@ -48,10 +69,17 @@
     "Bestätige oder verwirf die Platzierung vor dem Speichern.",
     "Bestätige oder verwirf die Platzierung vor dem Werkzeugwechsel.",
     "Kartenverschiebung gesperrt", "Ortsbeschreibung", "Kartenhintergrund", "Neuer Ort", "Ort entfernen",
-    "Lade eigene Karten hoch, platziere und bearbeite Orte und exportiere jede Karte als JSON-Datei.",
+    "Lade eigene Karten hoch, platziere und bearbeite Orte und importiere oder exportiere Karten als JSON-Dateien.",
     "Noch keine Karten. Füge eine hinzu, um ein Bild hochzuladen und Orte zu markieren.", "{0} Orte", "Gruppe",
     "Markierungsfarben an das Design anpassen",
-    "Transparente PNGs und integrierte Symbole verwenden die aktuelle Akzentfarbe. JPEG, WEBP und undurchsichtige PNGs behalten ihre Originalfarben."
+    "Transparente PNGs und integrierte Symbole verwenden die aktuelle Akzentfarbe. JPEG, WEBP und undurchsichtige PNGs behalten ihre Originalfarben.",
+    "KARTE ALS JSON IMPORTIEREN",
+    "Kartenimport fehlgeschlagen",
+    "Diese Kartendatei ist zu groß für den Import.",
+    "Diese Datei ist kein Fallout-PnP-Kartenexport.",
+    "Diese Kartendatei verwendet eine nicht unterstützte Formatversion.",
+    "Die Karte enthält ungültige Bilder, Markierungen oder Positionen.",
+    "Die ausgewählte Datei konnte nicht geöffnet werden."
   ],
   "es-ES": [
     "EDITAR UBICACIÓN", "CONFIRMAR POSICIÓN",
@@ -60,10 +88,17 @@
     "Confirma o cancela la posición antes de guardar.",
     "Confirma o cancela la posición antes de cambiar de herramienta.",
     "Desplazamiento del mapa bloqueado", "Descripción del lugar", "Fondo del mapa", "Nueva ubicación", "Eliminar ubicación",
-    "Sube mapas personalizados, coloca y edita ubicaciones y exporta cada mapa como archivo JSON.",
+    "Sube mapas personalizados, coloca y edita ubicaciones e importa o exporta mapas como archivos JSON.",
     "Aún no hay mapas. Añade uno para subir una imagen y marcar ubicaciones.", "{0} ubicaciones", "Grupo",
     "Adaptar los marcadores al tema de la interfaz",
-    "Los PNG con transparencia y los iconos integrados usan el color del tema activo. Los JPEG, WEBP y los PNG opacos conservan sus colores originales."
+    "Los PNG con transparencia y los iconos integrados usan el color del tema activo. Los JPEG, WEBP y los PNG opacos conservan sus colores originales.",
+    "IMPORTAR MAPA JSON",
+    "No se pudo importar el mapa",
+    "Este archivo de mapa es demasiado grande para importarlo.",
+    "Este archivo no es una exportación de mapa de Fallout PnP.",
+    "Este archivo de mapa usa una versión de formato no compatible.",
+    "El mapa contiene imágenes, marcadores o posiciones no válidos.",
+    "No se pudo abrir el archivo seleccionado."
   ],
   "es-MX": [
     "EDITAR UBICACIÓN", "CONFIRMAR POSICIÓN",
@@ -72,10 +107,17 @@
     "Confirma o cancela la posición antes de guardar.",
     "Confirma o cancela la posición antes de cambiar de herramienta.",
     "Desplazamiento del mapa bloqueado", "Descripción del lugar", "Fondo del mapa", "Nueva ubicación", "Eliminar ubicación",
-    "Carga mapas personalizados, coloca y edita ubicaciones y exporta cada mapa como archivo JSON.",
+    "Carga mapas personalizados, coloca y edita ubicaciones e importa o exporta mapas como archivos JSON.",
     "Todavía no hay mapas. Agrega uno para cargar una imagen y marcar ubicaciones.", "{0} ubicaciones", "Grupo",
     "Adaptar los marcadores al tema de la interfaz",
-    "Los PNG con transparencia y los iconos integrados usan el color del tema activo. Los JPEG, WEBP y los PNG opacos conservan sus colores originales."
+    "Los PNG con transparencia y los iconos integrados usan el color del tema activo. Los JPEG, WEBP y los PNG opacos conservan sus colores originales.",
+    "IMPORTAR MAPA JSON",
+    "No se pudo importar el mapa",
+    "Este archivo de mapa es demasiado grande para importarlo.",
+    "Este archivo no es una exportación de mapa de Fallout PnP.",
+    "Este archivo de mapa usa una versión de formato no compatible.",
+    "El mapa contiene imágenes, marcadores o posiciones no válidos.",
+    "No se pudo abrir el archivo seleccionado."
   ],
   "ja": [
     "場所を編集", "配置を確定",
@@ -84,10 +126,17 @@
     "保存する前に配置を確定またはキャンセルしてください。",
     "ツールを切り替える前に配置を確定またはキャンセルしてください。",
     "地図の移動はロックされています", "場所の説明", "地図の背景", "新しい場所", "場所を削除",
-    "独自の地図をアップロードして場所を配置・編集し、各地図をJSONファイルに書き出せます。",
+    "独自の地図をアップロードして場所を配置・編集し、地図をJSONファイルとしてインポートまたは書き出せます。",
     "地図はまだありません。地図を追加し、画像をアップロードして場所を記録できます。", "場所：{0}", "パーティー",
     "マーカーの色をUIテーマに合わせる",
-    "透明PNGと組み込みアイコンは現在のテーマ色になります。JPEG、WEBP、透明でないPNGは元の色を保ちます。"
+    "透明PNGと組み込みアイコンは現在のテーマ色になります。JPEG、WEBP、透明でないPNGは元の色を保ちます。",
+    "マップJSONをインポート",
+    "マップをインポートできませんでした",
+    "このマップファイルは大きすぎてインポートできません。",
+    "このファイルはFallout PnPのマップエクスポートではありません。",
+    "このマップファイルの形式バージョンには対応していません。",
+    "マップに無効な画像、マーカー、または位置データが含まれています。",
+    "選択したファイルを開けませんでした。"
   ],
   "pl": [
     "EDYTUJ LOKACJĘ", "POTWIERDŹ POŁOŻENIE",
@@ -96,10 +145,17 @@
     "Potwierdź lub anuluj położenie przed zapisem.",
     "Potwierdź lub anuluj położenie przed zmianą narzędzia.",
     "Przesuwanie mapy zablokowane", "Opis lokacji", "Tło mapy", "Nowa lokacja", "Usuń lokację",
-    "Przesyłaj własne mapy, umieszczaj i edytuj lokacje oraz eksportuj każdą mapę jako plik JSON.",
+    "Przesyłaj własne mapy, umieszczaj i edytuj lokacje oraz importuj i eksportuj mapy jako pliki JSON.",
     "Brak map. Dodaj mapę, aby przesłać obraz i oznaczyć lokacje.", "Lokacje: {0}", "Drużyna",
     "Dopasuj kolory znaczników do motywu",
-    "Przezroczyste pliki PNG i wbudowane ikony używają aktywnego koloru motywu. JPEG, WEBP i nieprzezroczyste PNG zachowują oryginalne kolory."
+    "Przezroczyste pliki PNG i wbudowane ikony używają aktywnego koloru motywu. JPEG, WEBP i nieprzezroczyste PNG zachowują oryginalne kolory.",
+    "IMPORTUJ MAPĘ JSON",
+    "Nie udało się zaimportować mapy",
+    "Ten plik mapy jest zbyt duży, aby go zaimportować.",
+    "Ten plik nie jest eksportem mapy Fallout PnP.",
+    "Ten plik mapy używa nieobsługiwanej wersji formatu.",
+    "Mapa zawiera nieprawidłowe obrazy, znaczniki lub pozycje.",
+    "Nie udało się otworzyć wybranego pliku."
   ],
   "pt-BR": [
     "EDITAR LOCAL", "CONFIRMAR POSIÇÃO",
@@ -108,10 +164,17 @@
     "Confirme ou cancele a posição antes de salvar.",
     "Confirme ou cancele a posição antes de trocar de ferramenta.",
     "Movimentação do mapa bloqueada", "Descrição do local", "Fundo do mapa", "Novo local", "Remover local",
-    "Envie mapas personalizados, posicione e edite locais e exporte cada mapa como arquivo JSON.",
+    "Envie mapas personalizados, posicione e edite locais e importe ou exporte mapas como arquivos JSON.",
     "Nenhum mapa ainda. Adicione um para enviar uma imagem e marcar locais.", "{0} locais", "Grupo",
     "Combinar as cores dos marcadores com o tema",
-    "PNGs com transparência e ícones integrados usam a cor de destaque do tema ativo. JPEGs, WEBP e PNGs opacos mantêm as cores originais."
+    "PNGs com transparência e ícones integrados usam a cor de destaque do tema ativo. JPEGs, WEBP e PNGs opacos mantêm as cores originais.",
+    "IMPORTAR MAPA JSON",
+    "Falha ao importar o mapa",
+    "Este arquivo de mapa é grande demais para importar.",
+    "Este arquivo não é uma exportação de mapa do Fallout PnP.",
+    "Este arquivo de mapa usa uma versão de formato não compatível.",
+    "O mapa contém imagens, marcadores ou posições inválidos.",
+    "Não foi possível abrir o arquivo selecionado."
   ],
   "ru": [
     "ИЗМЕНИТЬ МЕСТО", "ПОДТВЕРДИТЬ РАЗМЕЩЕНИЕ",
@@ -120,29 +183,50 @@
     "Подтвердите или отмените размещение перед сохранением.",
     "Подтвердите или отмените размещение перед сменой инструмента.",
     "Перемещение карты заблокировано", "Описание места", "Фон карты", "Новое место", "Удалить место",
-    "Загружайте свои карты, размещайте и редактируйте места, экспортируйте каждую карту в файл JSON.",
+    "Загружайте свои карты, размещайте и редактируйте места, импортируйте и экспортируйте карты в файлы JSON.",
     "Карт пока нет. Добавьте карту, чтобы загрузить изображение и отметить места.", "Мест: {0}", "Группа",
     "Подстроить цвет маркеров под тему",
-    "PNG с прозрачностью и встроенные значки используют цвет активной темы. JPEG, WEBP и непрозрачные PNG сохраняют исходные цвета."
+    "PNG с прозрачностью и встроенные значки используют цвет активной темы. JPEG, WEBP и непрозрачные PNG сохраняют исходные цвета.",
+    "ИМПОРТИРОВАТЬ КАРТУ JSON",
+    "Не удалось импортировать карту",
+    "Этот файл карты слишком велик для импорта.",
+    "Этот файл не является экспортом карты Fallout PnP.",
+    "Этот файл карты использует неподдерживаемую версию формата.",
+    "Карта содержит недопустимые изображения, маркеры или координаты.",
+    "Не удалось открыть выбранный файл."
   ],
   "zh-Hans": [
     "编辑地点", "确认放置",
     "拖动标记，然后确认放置。", "选择地点标记以编辑或删除。",
     "请先确认或取消放置，再保存。", "请先确认或取消放置，再切换工具。",
     "地图平移已锁定", "地点描述", "地图背景", "新地点", "删除地点",
-    "上传自定义地图，放置和编辑地点，并将每张地图导出为JSON文件。",
+    "上传自定义地图，放置和编辑地点，并以JSON文件导入或导出地图。",
     "暂无地图。添加地图即可上传图片并标记地点。", "{0}个地点", "队伍",
     "让标记颜色匹配界面主题",
-    "带透明背景的PNG和内置图标使用当前主题强调色。JPEG、WEBP及不透明PNG保留原有颜色。"
+    "带透明背景的PNG和内置图标使用当前主题强调色。JPEG、WEBP及不透明PNG保留原有颜色。",
+    "导入地图JSON",
+    "地图导入失败",
+    "此地图文件过大，无法导入。",
+    "此文件不是Fallout PnP地图导出文件。",
+    "此地图文件使用了不受支持的格式版本。",
+    "地图包含无效的图像、标记或位置数据。",
+    "无法打开所选文件。"
   ],
   "zh-Hant": [
     "編輯地點", "確認放置",
     "拖曳標記，然後確認放置。", "選取地點標記以編輯或刪除。",
     "請先確認或取消放置，再儲存。", "請先確認或取消放置，再切換工具。",
     "地圖平移已鎖定", "地點描述", "地圖背景", "新地點", "刪除地點",
-    "上傳自訂地圖，放置和編輯地點，並將每張地圖匯出為JSON檔案。",
+    "上傳自訂地圖，放置和編輯地點，並以JSON檔案匯入或匯出地圖。",
     "尚無地圖。新增地圖即可上傳圖片並標記地點。", "{0}個地點", "隊伍",
     "讓標記顏色符合介面主題",
-    "帶透明背景的PNG和內建圖示使用目前主題強調色。JPEG、WEBP及不透明PNG保留原有顏色。"
+    "帶透明背景的PNG和內建圖示使用目前主題強調色。JPEG、WEBP及不透明PNG保留原有顏色。",
+    "匯入地圖JSON",
+    "地圖匯入失敗",
+    "此地圖檔案過大，無法匯入。",
+    "此檔案不是Fallout PnP地圖匯出檔。",
+    "此地圖檔案使用了不支援的格式版本。",
+    "地圖包含無效的圖像、標記或位置資料。",
+    "無法開啟所選檔案。"
   ]
 }

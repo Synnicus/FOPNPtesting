@@ -13,7 +13,13 @@ import { useColors } from '@/hooks/useColors';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import type { CampaignMap, CampaignTable, Character } from '@/context/types';
-import { exportCampaignMap, rollEncounterTable, rollLootTable, type CampaignTableRollResult } from '@/data/campaignTools';
+import {
+  exportCampaignMap,
+  parseCampaignMapImport,
+  rollEncounterTable,
+  rollLootTable,
+  type CampaignTableRollResult,
+} from '@/data/campaignTools';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateText } from '@/data/localization';
 import CampaignMapEditorModal from '@/components/CampaignMapEditorModal';
@@ -128,6 +134,67 @@ export default function CampaignToolsPanel({
     setNewMapDraft(created);
     setMapEditorId(created.id);
     setScreen('maps');
+  };
+
+  const showMapImportError = (message: string) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.alert(`${translateText('Map import failed')}\n\n${translateText(message)}`);
+    } else {
+      Alert.alert(translateText('Map import failed'), translateText(message));
+    }
+  };
+
+  const importMapJson = (json: string) => {
+    const result = parseCampaignMapImport(json);
+    if (!result.ok) {
+      const message = result.reason === 'file-too-large'
+        ? 'This map file is too large to import.'
+        : result.reason === 'invalid-json'
+          ? 'This file is not valid JSON.'
+          : result.reason === 'unsupported-format'
+            ? 'This file is not a Fallout PnP map export.'
+            : result.reason === 'unsupported-version'
+              ? 'This map file uses an unsupported format version.'
+              : 'The map contains invalid image, marker, or position data.';
+      showMapImportError(message);
+      return;
+    }
+
+    const importedMap = campaignMaps.some(map => map.id === result.map.id)
+      ? { ...result.map, id: id() }
+      : result.map;
+    onChange({
+      lootTables,
+      encounterTables,
+      campaignMaps: [...campaignMaps, importedMap],
+    });
+  };
+
+  const importMap = async () => {
+    try {
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,application/json';
+        input.onchange = async () => {
+          try {
+            const file = input.files?.[0];
+            if (file) importMapJson(await file.text());
+          } catch {
+            showMapImportError('The selected file could not be opened.');
+          }
+        };
+        input.click();
+        return;
+      }
+
+      const picked = await ExpoFile.pickFileAsync(undefined, 'application/json');
+      const file = Array.isArray(picked) ? picked[0] : picked;
+      if (file) importMapJson(await file.text());
+    } catch (error) {
+      if (error instanceof Error && /cancel/i.test(error.message)) return;
+      showMapImportError('The selected file could not be opened.');
+    }
   };
 
   const downloadMap = async (map: CampaignMap) => {
@@ -600,13 +667,27 @@ export default function CampaignToolsPanel({
     <View style={{ gap: 10 }} testID="campaign-tool-workspace-maps">
       <View style={panelStyle}>
         <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10, lineHeight: 15 }}>
-          Upload custom maps, place and edit locations, and export each built map as a JSON file.
+          {translateText('Upload custom maps, place and edit locations, and import or export maps as JSON files.')}
         </Text>
       </View>
-      <TouchableOpacity accessibilityRole="button" onPress={addMap} style={buttonStyle}>
-        <Feather name="plus" size={15} color={colors.primary} />
-        <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>ADD MAP</Text>
-      </TouchableOpacity>
+      <View style={{ flexDirection: isNarrowScreen ? 'column' : 'row', gap: 6 }}>
+        <TouchableOpacity accessibilityRole="button" onPress={addMap} style={[buttonStyle, { flex: 1 }]}>
+          <Feather name="plus" size={15} color={colors.primary} />
+          <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>ADD MAP</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Import map JSON"
+          testID="campaign-map-import"
+          onPress={() => void importMap()}
+          style={[buttonStyle, { flex: 1 }]}
+        >
+          <Feather name="upload" size={15} color={colors.primary} />
+          <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>
+            {translateText('IMPORT MAP JSON')}
+          </Text>
+        </TouchableOpacity>
+      </View>
       {campaignMaps.map(map => (
         <View key={map.id} style={panelStyle}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
