@@ -7,6 +7,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
 import type {
+  Armor,
   BestiaryTemplate,
   CampaignRuleTag,
   Character,
@@ -277,7 +278,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.ok(campaign);
       return campaign;
     };
-    const sheet = (character: Character) => resolveArmorAwareSheet({
+    const sheet = (character: Character, customArmor: Armor[] = []) => resolveArmorAwareSheet({
       special: character.special,
       skills: character.skills,
       manualDerivedStats: character.manualDerivedStats,
@@ -285,7 +286,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       naturalArmorClass: character.naturalProtection?.armorClass,
       equippedBodyArmorId: character.equippedBodyArmorId,
       equippedHelmetId: character.equippedHelmetId,
-      allArmor: BUILT_IN_ARMOR,
+      allArmor: [...BUILT_IN_ARMOR, ...customArmor],
     });
     // Prove the fixture would reproduce the reported inflated total without repair.
     assert.equal(sheet(legacyNpc).armorClass, 67);
@@ -807,6 +808,96 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const readsBeforeReload = reads.length;
         assertFixedArmor(await mount(), 'imported save reload');
         assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY], 'fresh provider reads imported save');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
+    await t.test('importCampaign retains custom armor AC bonuses on a linked fixed-AC NPC', async () => {
+      storage.clear();
+      campaign = undefined;
+      const customBodyArmor: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'campaign-fixed-body-armor',
+        name: 'Campaign Reinforced Coat',
+        acBonus: 19,
+        isCustom: true,
+      };
+      const customHelmet: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'metal_helmet')!,
+        id: 'campaign-fixed-helmet',
+        name: 'Campaign Guard Helmet',
+        acBonus: 4,
+        isCustom: true,
+      };
+      const fixedTemplate: BestiaryTemplate = {
+        ...legacyTemplate,
+        id: 'campaign-fixed-custom-armor-template',
+        name: 'Fixed Custom-Armor NPC',
+        equippedBodyArmorId: customBodyArmor.id,
+        equippedHelmetId: customHelmet.id,
+        usesDerivedArmorClass: false,
+      };
+      const fixedNpc: Character = {
+        ...spawnBestiaryTemplate(fixedTemplate, BUILT_IN_WEAPONS, fixedTemplate.name, 'campaign-fixed-custom-armor-npc'),
+        equippedBodyArmorId: customBodyArmor.id,
+        equippedHelmetId: customHelmet.id,
+        usesDerivedArmorClass: false,
+      };
+      const fixedCampaign = {
+        characters: [fixedNpc],
+        customBestiaryTemplates: [fixedTemplate],
+        customWeapons: [],
+        customArmor: [customBodyArmor, customHelmet],
+        customAmmo: [],
+        initiativeEntries: [],
+      };
+      const fixedRaw = JSON.stringify(fixedCampaign);
+
+      const assertCustomArmorAC = (
+        state: Pick<ReturnType<typeof useApp>, 'characters' | 'customBestiaryTemplates' | 'customArmor'>,
+        stage: string,
+      ) => {
+        assert.equal(state.customArmor.length, 2, `${stage}: custom armor catalog restored`);
+        assert.equal(state.customArmor.find(armor => armor.id === customBodyArmor.id)?.acBonus, 19, `${stage}: custom body armor bonus retained`);
+        assert.equal(state.customArmor.find(armor => armor.id === customHelmet.id)?.acBonus, 4, `${stage}: custom helmet bonus retained`);
+        const template = state.customBestiaryTemplates.find(item => item.id === fixedTemplate.id)!;
+        assert.ok(template, `${stage}: linked custom template restored`);
+        assert.equal(template.usesDerivedArmorClass, false, `${stage}: template fixed-AC policy retained`);
+        const npc = state.characters.find(character => character.id === fixedNpc.id)!;
+        assert.ok(npc, `${stage}: linked NPC restored`);
+        assert.equal(npc.bestiaryTemplateId, template.id, `${stage}: NPC remains linked to its template`);
+        assert.equal(npc.usesDerivedArmorClass, false, `${stage}: NPC fixed-AC policy retained`);
+        assert.equal(npc.manualDerivedStats?.armorClass, 36, `${stage}: manual AC retained`);
+        assert.equal(npc.equippedBodyArmorId, customBodyArmor.id, `${stage}: custom body armor remains equipped`);
+        assert.equal(npc.equippedHelmetId, customHelmet.id, `${stage}: custom helmet remains equipped`);
+        const resolved = sheet(npc, state.customArmor);
+        assert.equal(resolved.armorClass, 59, `${stage}: manual AC and custom equipment bonuses all contribute`);
+        assert.equal(resolved.armorClassBreakdown.agility, 5, stage);
+        assert.equal(resolved.armorClassBreakdown.manual, 31, stage);
+        assert.equal(resolved.armorClassBreakdown.bodyArmor, 19, stage);
+        assert.equal(resolved.armorClassBreakdown.helmet, 4, stage);
+      };
+
+      try {
+        const empty = await mount();
+        assert.equal(empty.loaded, true);
+        const writesBeforeImport = writes.length;
+        await act(async () => {
+          assert.equal(await empty.importCampaign(fixedRaw), true, 'fixed-AC custom armor campaign import accepted');
+        });
+        assert.ok(campaign);
+        assertCustomArmorAC(campaign, 'imported state');
+        assert.deepEqual(writes.slice(writesBeforeImport), [STORAGE_KEY], 'imported custom armor campaign is saved back');
+        assertCustomArmorAC(JSON.parse(storage.get(STORAGE_KEY)!), 'saved import');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const readsBeforeReload = reads.length;
+        assertCustomArmorAC(await mount(), 'imported save reload');
+        assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY], 'fresh provider reads the imported custom armor save');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
