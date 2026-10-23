@@ -615,6 +615,68 @@ test('race and trait requirements use the same evaluator for sheet and combat cu
   assert.equal(computeCustomPerkEffects({ ...halfMutant, traits: [] }, [perk], { weapon, armor: [armor], mode: 'single' }).toHit, 0);
 });
 
+test('status-based custom perk bonuses update consistently in character-sheet and combat calculations', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'status-bonus-perk',
+    name: 'Status Hunter',
+    description: 'A bonus while poisoned or hidden.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { statuses: ['poisoned', 'hidden'] },
+    effects: [
+      { id: 'skill-bonus', kind: 'skillBonus', skill: 'smallGuns', value: 10 },
+      { id: 'to-hit-bonus', kind: 'toHit', value: 2 },
+    ],
+  };
+  const owner = {
+    ...character,
+    conditions: [],
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const calculate = (current: Character) => {
+    // The character sheet applies custom skillBonuses; combat adds that same
+    // selected-weapon skill bonus alongside the custom to-hit effect.
+    const sheet = computeCustomPerkEffects(current, [perk], { weapon, armor: [armor], mode: 'single' });
+    const combat = computeCustomPerkEffects(current, [perk], { weapon, armor: [armor], mode: 'single' });
+    const sheetBonus = sheet.skillBonuses.smallGuns ?? 0;
+    const combatSkillBonus = combat.skillBonuses[weapon.skill] ?? 0;
+    return {
+      sheetBonus,
+      combatSkillBonus,
+      combatToHit: combat.toHit + combatSkillBonus,
+    };
+  };
+
+  assert.deepEqual(calculate(owner), { sheetBonus: 0, combatSkillBonus: 0, combatToHit: 0 });
+
+  const poisoned = { ...owner, conditions: ['poisoned'] } as Character;
+  assert.deepEqual(calculate(poisoned), { sheetBonus: 10, combatSkillBonus: 10, combatToHit: 12 });
+  assert.deepEqual(calculate({ ...poisoned, conditions: [] }), {
+    sheetBonus: 0,
+    combatSkillBonus: 0,
+    combatToHit: 0,
+  });
+
+  const poisonedAndHidden = { ...owner, conditions: ['poisoned', 'hidden'] } as Character;
+  assert.deepEqual(calculate(poisonedAndHidden), {
+    sheetBonus: 10,
+    combatSkillBonus: 10,
+    combatToHit: 12,
+  });
+  assert.deepEqual(calculate({ ...poisonedAndHidden, conditions: ['hidden'] }), {
+    sheetBonus: 10,
+    combatSkillBonus: 10,
+    combatToHit: 12,
+  });
+  assert.deepEqual(calculate({ ...poisonedAndHidden, conditions: [] }), {
+    sheetBonus: 0,
+    combatSkillBonus: 0,
+    combatToHit: 0,
+  });
+});
+
 test('combat perk race and trait requirements follow their owner, while defender race requirements follow the target', () => {
   const attackerPerk: CustomPerkDefinition = {
     id: 'combat-attacker-race-trait',
