@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { URL } from 'node:url';
+import { computeInjuryEffects, getEffectiveCripplingInjuries } from './injuries.ts';
+
+const characterSource = readFileSync(new URL('../app/(tabs)/characters.tsx', import.meta.url), 'utf8');
+const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+
+const special = {
+  strength: 5,
+  perception: 5,
+  endurance: 5,
+  charisma: 5,
+  intelligence: 5,
+  agility: 6,
+  luck: 5,
+};
+
+const injury = (location: 'eyes' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg') => ({
+  id: location,
+  location,
+  severity: 'crippled' as const,
+  description: `crippled ${location}`,
+  toHitPenalty: 0,
+  skillPenalty: {},
+  movementPenalty: 0,
+  isActive: true,
+});
+
+const injuries = [
+  injury('leftArm'),
+  injury('rightArm'),
+  injury('leftLeg'),
+  injury('rightLeg'),
+  injury('eyes'),
+];
+
+test('Rabid limb injuries stay out of character-editor hand restrictions and displayed effects', () => {
+  const character = { special, traits: ['rabid'], injuries };
+  const effectiveInjuries = getEffectiveCripplingInjuries(character);
+  const effects = computeInjuryEffects(character);
+
+  assert.deepEqual(effectiveInjuries.map(({ location }) => location), ['eyes']);
+  assert.equal(effects.crippledArms, 0);
+  assert.equal(effects.crippledLegs, 0);
+  assert.equal(effects.effectiveAgility, special.agility);
+  assert.equal(effects.cannotUseWeapons, false);
+  assert.equal(effects.cannotUseTwoHanded, false);
+  assert.equal(effects.movementApMultiplier, 1);
+  assert.equal(effects.oneHexPerRound, false);
+  assert.deepEqual(effects.notes, ['Blind: PE 1, attacks at total-darkness penalty']);
+
+  const armStatus = characterSource.slice(
+    characterSource.indexOf('const armStatus = useMemo'),
+    characterSource.indexOf('// Is a weapon legal for a given hand'),
+  );
+  assert.match(armStatus, /getEffectiveCripplingInjuries\(char\)/);
+  assert.match(armStatus, /crippling\.some\(i => i\.location === 'leftArm'\)/);
+  assert.match(armStatus, /crippling\.some\(i => i\.location === 'rightArm'\)/);
+  assert.match(armStatus, /\[char\.injuries, char\.traits\]/);
+
+  const weaponPicker = characterSource.slice(
+    characterSource.indexOf('{/* Hand picker:'),
+    characterSource.indexOf('{/* Equipment selection modals */', characterSource.indexOf('{/* Hand picker:')),
+  );
+  assert.match(weaponPicker, /weaponLegalForHand\(w, handPick\)/);
+  assert.match(weaponPicker, /onSelect=\{w => \{ if \(handPick\) equipHand\(handPick, w\); \}\}/);
+
+  const injurySummary = characterSource.slice(
+    characterSource.indexOf('{/* Computed mechanical effects (auto-applied in combat) */'),
+    characterSource.indexOf('<View style={{ borderTopWidth: 1', characterSource.indexOf('{/* Computed mechanical effects (auto-applied in combat) */')),
+  );
+  assert.match(injurySummary, /computeInjuryEffects\(char\)/);
+  assert.match(injurySummary, /eff\.notes\.map/);
+  assert.match(injurySummary, /eff\.effectiveAgility/);
+});
+
+test('combat uses shared injury results for Rabid attacks, defender stats, and blindness penalties', () => {
+  const character = { special, traits: ['rabid'], injuries };
+  const effects = computeInjuryEffects(character);
+
+  assert.equal(effects.cannotUseWeapons, false);
+  assert.equal(effects.cannotUseTwoHanded, false);
+  assert.equal(effects.effectiveAgility, special.agility);
+  assert.equal(effects.blind, true);
+  assert.equal(effects.effectivePerception, 1);
+
+  assert.match(combatSource, /const attackerInjury = attackActor \? computeInjuryEffects\(attackActor\) : null/);
+  assert.match(combatSource, /const defenderInjury = defender \? computeInjuryEffects\(defender\) : null/);
+  assert.match(combatSource, /const cannotUseWeapons = !!attackerInjury\?\.cannotUseWeapons/);
+  assert.match(combatSource, /const twoHandedBlocked = !!attackerInjury\?\.cannotUseTwoHanded/);
+  assert.match(combatSource, /const attackBlocked = critFailPending \|\| cannotUseWeapons \|\| twoHandedBlocked/);
+  assert.match(combatSource, /disabled=\{!canRoll \|\| attackBlocked\}/);
+  assert.match(combatSource, /const injuredAgi = defenderInjury\?\.effectiveAgility/);
+  assert.match(combatSource, /const blindDarknessPenalty = attackerInjury\?\.blind \? TOTAL_DARKNESS_PENALTY : 0/);
+  assert.match(combatSource, /const rawLightPenalty = Math\.max\(lightPenalty, blindDarknessPenalty\)/);
+  assert.match(combatSource, /Math\.round\(rawLightPenalty \* \(1 - perkBonuses\.lightReduction \/ 100\)\)/);
+});
+
+test('non-Rabid characters retain normal arm, leg, and weapon restrictions in both screens', () => {
+  const character = { special, traits: [], injuries };
+  const effects = computeInjuryEffects(character);
+  const effectiveInjuries = getEffectiveCripplingInjuries(character);
+
+  assert.equal(effectiveInjuries.length, 5);
+  assert.equal(effects.crippledArms, 2);
+  assert.equal(effects.crippledLegs, 2);
+  assert.equal(effects.effectiveAgility, 1);
+  assert.equal(effects.cannotUseWeapons, true);
+  assert.equal(effects.cannotUseTwoHanded, true);
+  assert.equal(effects.oneHexPerRound, true);
+  assert.ok(effects.notes.includes('Both arms crippled: cannot use weapons'));
+
+  const editorRestrictions = characterSource.slice(
+    characterSource.indexOf('// Is a weapon legal for a given hand'),
+    characterSource.indexOf('// Sync equippedWeaponId to primary'),
+  );
+  assert.match(editorRestrictions, /if \(bothCrippled\) return false/);
+  assert.match(editorRestrictions, /const thisArmCrippled = hand === 'left' \? armStatus\.left : armStatus\.right/);
+});
