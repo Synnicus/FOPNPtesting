@@ -1369,6 +1369,61 @@ test('individual equipment files accept only structurally valid custom equipment
   });
 });
 
+test('standalone character and equipment imports preserve valid weapon and armor tags', () => {
+  const taggedWeapon = { ...customWeapon, tags: ['campaign-weapon', 'two-handed'] };
+  const taggedArmor = { ...customArmor, tags: ['campaign-armor', 'reinforced'] };
+  const characterBundle = createCharacterBundle(character, [taggedWeapon], [taggedArmor]);
+  const parsedCharacter = parseIndividualFile(JSON.stringify(characterBundle));
+
+  assert.equal(parsedCharacter.ok, true);
+  if (parsedCharacter.ok && parsedCharacter.kind === 'character') {
+    assert.deepEqual(parsedCharacter.bundle.customWeapons[0].tags, taggedWeapon.tags);
+    assert.deepEqual(parsedCharacter.bundle.customArmor[0].tags, taggedArmor.tags);
+  }
+
+  for (const [equipmentType, item, expectedTags] of [
+    ['weapon', taggedWeapon, taggedWeapon.tags],
+    ['armor', taggedArmor, taggedArmor.tags],
+  ] as const) {
+    const parsedEquipment = parseIndividualFile(JSON.stringify(
+      createEquipmentBundle(equipmentType, item as unknown as Weapon | Armor),
+    ));
+    assert.equal(parsedEquipment.ok, true);
+    if (parsedEquipment.ok && parsedEquipment.kind === 'equipment') {
+      assert.deepEqual(parsedEquipment.bundle.item.tags, expectedTags);
+    }
+  }
+});
+
+test('malformed standalone equipment tags are filtered or omitted without rejecting the file', () => {
+  const exported = createCharacterBundle(character, [customWeapon], [customArmor]);
+  const malformedCharacterBundle = {
+    ...exported,
+    customWeapons: [{ ...customWeapon, tags: ['kept', 42, null] }],
+    customArmor: [{ ...customArmor, tags: { invalid: true } }],
+  };
+  const parsedCharacter = parseIndividualFile(JSON.stringify(malformedCharacterBundle));
+
+  assert.equal(parsedCharacter.ok, true);
+  if (parsedCharacter.ok && parsedCharacter.kind === 'character') {
+    assert.deepEqual(parsedCharacter.bundle.customWeapons[0].tags, ['kept']);
+    assert.equal('tags' in parsedCharacter.bundle.customArmor[0], false);
+  }
+
+  for (const [equipmentType, item, expectedTags] of [
+    ['weapon', { ...customWeapon, tags: ['kept', false] }, ['kept']],
+    ['armor', { ...customArmor, tags: null }, undefined],
+  ] as const) {
+    const parsedEquipment = parseIndividualFile(JSON.stringify(
+      createEquipmentBundle(equipmentType, item as unknown as Weapon | Armor),
+    ));
+    assert.equal(parsedEquipment.ok, true);
+    if (parsedEquipment.ok && parsedEquipment.kind === 'equipment') {
+      assert.deepEqual(parsedEquipment.bundle.item.tags, expectedTags);
+    }
+  }
+});
+
 test('damaged individual character files are rejected before any portrait materialization', () => {
   const exported = createCharacterBundle(character, [customWeapon], [customArmor], null);
   const parsed = parseIndividualFile(JSON.stringify({

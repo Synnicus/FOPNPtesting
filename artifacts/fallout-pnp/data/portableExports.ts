@@ -980,16 +980,25 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
   }
 
   if (parsed.kind === 'character') {
-    if (!isCompletePortableCharacterBundle(parsed)) {
+    const sanitized = {
+      ...parsed,
+      customWeapons: Array.isArray(parsed.customWeapons)
+        ? parsed.customWeapons.map(sanitizeEquipmentTags)
+        : parsed.customWeapons,
+      customArmor: Array.isArray(parsed.customArmor)
+        ? parsed.customArmor.map(sanitizeEquipmentTags)
+        : parsed.customArmor,
+    };
+    if (!isCompletePortableCharacterBundle(sanitized)) {
       return { ok: false, error: 'The character export is incomplete or damaged.' };
     }
     const validAssets: PortablePortraitAsset[] = [];
     let ignoredAssets = 0;
-    for (const candidate of parsed.assets) {
+    for (const candidate of sanitized.assets) {
       if (
         !isPortablePortraitAsset(candidate)
         || candidate.kind !== 'character-portrait'
-        || candidate.characterId !== parsed.character.id
+        || candidate.characterId !== sanitized.character.id
         || validAssets.length > 0
       ) {
         ignoredAssets += 1;
@@ -1005,17 +1014,21 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
         format: PORTABLE_EXPORT_FORMAT,
         version: PORTABLE_EXPORT_VERSION,
         kind: 'character',
-        character: characterForBundle(parsed.character),
-        customWeapons: parsed.customWeapons,
-        customArmor: parsed.customArmor,
-        campaignRaceTags: parsed.campaignRaceTags ?? [],
+        character: characterForBundle(sanitized.character),
+        customWeapons: sanitized.customWeapons,
+        customArmor: sanitized.customArmor,
+        campaignRaceTags: sanitized.campaignRaceTags ?? [],
         assets: validAssets,
       },
     };
   }
 
   if (parsed.kind === 'equipment') {
-    if (!isCompletePortableEquipmentBundle(parsed)) {
+    const sanitized = {
+      ...parsed,
+      item: sanitizeEquipmentTags(parsed.item),
+    };
+    if (!isCompletePortableEquipmentBundle(sanitized)) {
       return { ok: false, error: 'The equipment export is incomplete, damaged, or not custom equipment.' };
     }
     return {
@@ -1025,8 +1038,8 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
         format: PORTABLE_EXPORT_FORMAT,
         version: PORTABLE_EXPORT_VERSION,
         kind: 'equipment',
-        equipmentType: parsed.equipmentType,
-        item: parsed.item,
+        equipmentType: sanitized.equipmentType,
+        item: sanitized.item,
       },
     };
   }
