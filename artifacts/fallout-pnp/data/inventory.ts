@@ -7,7 +7,7 @@ import type {
   CustomToolProfile,
   Weapon,
 } from '../context/types.ts';
-import type { AmmoType } from './ammo.ts';
+import { sanitizeAmmoWeightProfiles, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
 import { resolveEquippedAmmoTypeId } from './ammo.ts';
 import { getWeaponAttackModes } from './weapons.ts';
 import type { ToolProfile } from './tools.ts';
@@ -198,10 +198,51 @@ export function normalizeCharacterInventory(character: Character): Character {
   };
 }
 
+/**
+ * Promote legacy per-character ammo settings to campaign profiles. An existing
+ * profile wins; otherwise the first configured stack in campaign character
+ * order wins. Ammo weight fields are removed from stacks after migration.
+ */
+export function migrateAmmoWeightProfiles(
+  characters: readonly Character[],
+  existingProfiles: unknown,
+): { characters: Character[]; profiles: Record<string, AmmoWeightProfile> } {
+  const profiles = sanitizeAmmoWeightProfiles(existingProfiles);
+  const migratedCharacters = characters.map(character => ({
+    ...character,
+    inventoryItems: (character.inventoryItems ?? []).map(item => {
+      if (item.category !== 'ammo') return item;
+      if (!profiles[item.itemId]) {
+        const hasRoundWeight = isFiniteNonNegative(item.weightPerUnit);
+        const hasBoxWeight = isFiniteNonNegative(item.weightPerBox)
+          && Number.isInteger(item.unitsPerBox)
+          && (item.unitsPerBox ?? 0) > 0;
+        if (hasRoundWeight || hasBoxWeight) {
+          const mode = item.ammoWeightMode
+            ?? (hasRoundWeight && !hasBoxWeight ? 'round' : 'box');
+          profiles[item.itemId] = {
+            mode,
+            ...(hasRoundWeight ? { weightPerRound: item.weightPerUnit } : {}),
+            ...(isFiniteNonNegative(item.weightPerBox) ? { weightPerBox: item.weightPerBox } : {}),
+            ...(Number.isInteger(item.unitsPerBox) && (item.unitsPerBox ?? 0) > 0
+              ? { roundsPerBox: item.unitsPerBox }
+              : {}),
+          };
+        }
+      }
+      const { weightPerUnit: _weightPerUnit, ammoWeightMode: _ammoWeightMode,
+        weightPerBox: _weightPerBox, unitsPerBox: _unitsPerBox, ...roundStack } = item;
+      return roundStack;
+    }),
+  }));
+  return { characters: migratedCharacters, profiles };
+}
+
 export interface InventoryCatalog {
   weapons: readonly Weapon[];
   armor: readonly Armor[];
   ammo: readonly AmmoType[];
+  ammoWeightProfiles?: Readonly<Record<string, AmmoWeightProfile>>;
   tools: readonly ToolProfile[];
   consumables?: readonly { id: string; weight?: number }[];
 }
@@ -211,8 +252,21 @@ export interface InventoryWeightSummary {
   unknownWeightCount: number;
 }
 
-export function getAmmoRoundWeight(item: CharacterInventoryItem): number | undefined {
+export function getAmmoRoundWeight(
+  item: CharacterInventoryItem,
+  profile?: AmmoWeightProfile,
+): number | undefined {
   if (item.category !== 'ammo') return undefined;
+  if (profile) {
+    if (profile.mode === 'round') {
+      return isFiniteNonNegative(profile.weightPerRound) ? profile.weightPerRound : undefined;
+    }
+    return isFiniteNonNegative(profile.weightPerBox)
+      && Number.isInteger(profile.roundsPerBox)
+      && (profile.roundsPerBox ?? 0) > 0
+      ? profile.weightPerBox! / profile.roundsPerBox!
+      : undefined;
+  }
   if (item.ammoWeightMode === 'round') {
     return isFiniteNonNegative(item.weightPerUnit) ? item.weightPerUnit : undefined;
   }
@@ -254,7 +308,7 @@ export function calculateInventoryWeight(
   for (const item of character.inventoryItems ?? []) {
     let unitWeight: number | undefined = item.weightPerUnit;
     if (item.category === 'ammo') {
-      unitWeight = getAmmoRoundWeight(item);
+      unitWeight = getAmmoRoundWeight(item, catalog.ammoWeightProfiles?.[item.itemId]);
     } else if (!Number.isFinite(unitWeight)) {
       if (item.category === 'armor') unitWeight = catalog.armor.find(entry => entry.id === item.itemId)?.weight;
       if (item.category === 'tool') unitWeight = catalog.tools.find(entry => entry.id === item.itemId)?.weight;
@@ -304,7 +358,6 @@ export function provisionNpcAmmo(
       'ammo',
       ammoId,
       currentRounds + targetRounds,
-      { ammoWeightMode: inventoryItems.find(item => item.category === 'ammo' && item.itemId === ammoId)?.ammoWeightMode ?? 'box' },
     );
     provisioned.add(weaponId);
     didChange = true;

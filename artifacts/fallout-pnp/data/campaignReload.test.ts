@@ -580,6 +580,62 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('legacy ammo weights migrate to one campaign profile and survive reload', async () => {
+      storage.clear();
+      campaign = undefined;
+      try {
+        await mount();
+        const ammoId = '5mm';
+        const importedCharacters: Character[] = [
+          {
+            ...legacyNpc,
+            id: 'legacy-ammo-first',
+            inventoryItems: [{
+              category: 'ammo',
+              itemId: ammoId,
+              quantity: 40,
+              ammoWeightMode: 'box',
+              weightPerBox: 10,
+              unitsPerBox: 20,
+            }],
+          },
+          {
+            ...printedNpc,
+            id: 'legacy-ammo-second',
+            inventoryItems: [{
+              category: 'ammo',
+              itemId: ammoId,
+              quantity: 25,
+              ammoWeightMode: 'round',
+              weightPerUnit: 0.75,
+            }],
+          },
+        ];
+        await act(async () => {
+          assert.equal((await currentCampaign().importCampaign(JSON.stringify({
+            ...fixture,
+            characters: importedCharacters,
+            initiativeEntries: [],
+          }))).ok, true);
+        });
+        const expectedProfile = { mode: 'box', weightPerBox: 10, roundsPerBox: 20 };
+        assert.deepEqual(currentCampaign().ammoWeightProfiles[ammoId], expectedProfile);
+        assert.ok(currentCampaign().characters.every(character =>
+          !('ammoWeightMode' in character.inventoryItems![0])
+            && !('weightPerBox' in character.inventoryItems![0])
+            && !('weightPerUnit' in character.inventoryItems![0])));
+        assert.deepEqual(JSON.parse(currentCampaign().exportCampaign()).ammoWeightProfiles[ammoId], expectedProfile);
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        assert.deepEqual((await mount()).ammoWeightProfiles[ammoId], expectedProfile);
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
     await t.test('campaign import and reload preserve custom EMP ammunition and mine settings', async () => {
       storage.clear();
       campaign = undefined;

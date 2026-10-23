@@ -37,7 +37,7 @@ import { validateCustomRace } from './races.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
 import { isCustomToolProfile } from './tools.ts';
 import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from './combatVoiceProfiles.ts';
-import { AMMO_TYPES, validateCustomAmmo, type AmmoType } from './ammo.ts';
+import { AMMO_TYPES, sanitizeAmmoWeightProfiles, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
 import {
   isCatalogImageDataUri,
   normalizeCatalogPortraitMap,
@@ -69,6 +69,7 @@ export interface CampaignStateSnapshot {
   customWeapons: Weapon[];
   customArmor: Armor[];
   customAmmo?: AmmoType[];
+  ammoWeightProfiles?: Record<string, AmmoWeightProfile>;
   customWeaponMods?: CustomWeaponMod[];
   customPerks?: CustomPerkDefinition[];
   customCombatVoiceProfiles?: CustomCombatVoiceProfile[];
@@ -456,6 +457,9 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
       || (Array.isArray(character.injuries)
         && character.injuries.every(injury => isRecord(injury) && isSkillPenalty(injury.skillPenalty))))
     && (value.tacticalBoard === undefined || isTacticalBoard(value.tacticalBoard))
+    && (value.ammoWeightProfiles === undefined
+      || isRecord(value.ammoWeightProfiles)
+        && Object.keys(sanitizeAmmoWeightProfiles(value.ammoWeightProfiles)).length === Object.keys(value.ammoWeightProfiles).length)
     && Array.isArray(value.customWeapons ?? [])
     && Array.isArray(value.customArmor ?? [])
     && isCustomAmmoCatalog(value.customAmmo)
@@ -830,6 +834,9 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !Array.isArray(value.customWeapons)
     || !Array.isArray(value.customArmor)
     || !isCustomAmmoCatalog(value.customAmmo)
+    || (value.ammoWeightProfiles !== undefined
+      && (!isRecord(value.ammoWeightProfiles)
+        || Object.keys(sanitizeAmmoWeightProfiles(value.ammoWeightProfiles)).length !== Object.keys(value.ammoWeightProfiles).length))
     || (value.customVehicles !== undefined && !Array.isArray(value.customVehicles))
     || (value.customConsumables !== undefined && !Array.isArray(value.customConsumables))
     || (value.customTools !== undefined && !Array.isArray(value.customTools))

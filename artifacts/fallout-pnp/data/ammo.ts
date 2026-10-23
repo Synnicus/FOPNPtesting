@@ -54,6 +54,36 @@ export interface AmmoType {
   isCustom?: boolean;
 }
 
+export interface AmmoWeightProfile {
+  mode: 'round' | 'box';
+  weightPerRound?: number;
+  weightPerBox?: number;
+  roundsPerBox?: number;
+}
+
+export function sanitizeAmmoWeightProfiles(value: unknown): Record<string, AmmoWeightProfile> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const profiles: Record<string, AmmoWeightProfile> = {};
+  for (const [ammoId, raw] of Object.entries(value)) {
+    if (!ammoId || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const profile = raw as Partial<AmmoWeightProfile>;
+    if (profile.mode !== 'round' && profile.mode !== 'box') continue;
+    if (profile.weightPerRound !== undefined
+      && (typeof profile.weightPerRound !== 'number' || !Number.isFinite(profile.weightPerRound) || profile.weightPerRound < 0)) continue;
+    if (profile.weightPerBox !== undefined
+      && (typeof profile.weightPerBox !== 'number' || !Number.isFinite(profile.weightPerBox) || profile.weightPerBox < 0)) continue;
+    if (profile.roundsPerBox !== undefined
+      && (typeof profile.roundsPerBox !== 'number' || !Number.isInteger(profile.roundsPerBox) || profile.roundsPerBox < 1 || profile.roundsPerBox > 1_000_000)) continue;
+    profiles[ammoId] = {
+      mode: profile.mode,
+      ...(profile.weightPerRound !== undefined ? { weightPerRound: profile.weightPerRound } : {}),
+      ...(profile.weightPerBox !== undefined ? { weightPerBox: profile.weightPerBox } : {}),
+      ...(profile.roundsPerBox !== undefined ? { roundsPerBox: profile.roundsPerBox } : {}),
+    };
+  }
+  return profiles;
+}
+
 export interface WeaponAmmoDamageProfile {
   weaponDiceCount: number;
   weaponDie: number;

@@ -524,7 +524,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const insets = useSafeAreaInsets();
   const modalTopInset = Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
-    allWeapons, allArmor, allAmmo, customConsumables, customTools, customPerks, hardcoreRadiationRules,
+    allWeapons, allArmor, allAmmo, ammoWeightProfiles, setAmmoWeightProfile,
+    customConsumables, customTools, customPerks, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
     customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
@@ -1300,6 +1301,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       weapons: allWeapons,
       armor: allArmor,
       ammo: allAmmo,
+      ammoWeightProfiles,
       tools: [...BUILT_IN_TOOLS, ...customTools],
       consumables: customConsumables,
     });
@@ -1315,7 +1317,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       inventoryWeaponCounts: { ...(normalized.inventoryWeaponCounts ?? {}), [weapon.id]: count + 1 },
     });
     setInventoryNotice('');
-  }, [char, armorSheet.carryWeight, allWeapons, allArmor, allAmmo, customConsumables, customTools]);
+  }, [char, armorSheet.carryWeight, allWeapons, allArmor, allAmmo, ammoWeightProfiles, customConsumables, customTools]);
 
   const removeFromInventory = useCallback((id: string) => {
     setChar(prev => {
@@ -2478,6 +2480,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
               weapons={allWeapons}
               armor={allArmor}
               ammo={allAmmo}
+              ammoWeightProfiles={ammoWeightProfiles}
+              setAmmoWeightProfile={setAmmoWeightProfile}
               customConsumables={customConsumables}
               customTools={customTools}
             />
@@ -3511,7 +3515,7 @@ export default function CharactersScreen() {
   const insets = useSafeAreaInsets();
   const {
     characters, addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, healCharacter,
-    allWeapons, allArmor, customTools, useCustomToolForAutomaticSuccess, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
+    allWeapons, allArmor, ammoWeightProfiles, customTools, useCustomToolForAutomaticSuccess, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     restorePremadeWeaponCondition, customRaces, saveCustomRaces,
   } = useApp();
   const [editingChar, setEditingChar] = useState<Character | null>(null);

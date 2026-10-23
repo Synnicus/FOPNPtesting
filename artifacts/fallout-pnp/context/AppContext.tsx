@@ -27,6 +27,7 @@ import {
   useCarriedInventoryItem,
   normalizeCharacterInventory,
   provisionNpcAmmo,
+  migrateAmmoWeightProfiles,
   setInventoryItemQuantity,
 } from '@/data/inventory';
 import {
@@ -81,7 +82,7 @@ import {
 } from '@/data/areaEffects';
 import { consolidatePoisonedEffects } from '@/data/poisonEffects';
 import { clearUnconsciousness, setUnconsciousness } from '@/data/unconsciousness';
-import { AMMO_TYPES, filterCompatibleAmmoIds, resolveEquippedAmmoTypeId, sanitizeCustomAmmoCatalog, validateCustomAmmo, type AmmoType } from '@/data/ammo';
+import { AMMO_TYPES, filterCompatibleAmmoIds, resolveEquippedAmmoTypeId, sanitizeAmmoWeightProfiles, sanitizeCustomAmmoCatalog, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from '@/data/ammo';
 import { sanitizeCustomAreaEffects } from '@/data/customAreaEffects';
 import {
   planPortraitImportCleanup,
@@ -414,6 +415,7 @@ interface AppState extends CampaignOptions {
   customWeapons: Weapon[];
   customArmor: Armor[];
   customAmmo: AmmoType[];
+  ammoWeightProfiles: Record<string, AmmoWeightProfile>;
   customConsumables: CustomConsumable[];
   customTools: CustomToolProfile[];
   customVehicles: VehicleProfile[];
@@ -613,6 +615,9 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     && (!Array.isArray(value.customAmmo)
       || value.customAmmo.some(ammo => !isRecord(ammo) || ammo.isCustom !== true)
       || sanitizeCustomAmmoCatalog(value.customAmmo).length !== value.customAmmo.length)) return false;
+  if (value.ammoWeightProfiles !== undefined
+    && (!isRecord(value.ammoWeightProfiles)
+      || Object.keys(sanitizeAmmoWeightProfiles(value.ammoWeightProfiles)).length !== Object.keys(value.ammoWeightProfiles).length)) return false;
   if (value.campaignRuleTags !== undefined
     && (!Array.isArray(value.campaignRuleTags) || !value.campaignRuleTags.every(tag =>
       isRecord(tag) && typeof tag.id === 'string' && typeof tag.label === 'string'
@@ -805,7 +810,16 @@ function normalizeCustomAmmo(parsed: AppState): AppState {
 }
 
 function normalizePersistedState(parsed: AppState): AppState {
-  const normalized = normalizeCustomAmmo(normalizeArmorEffectsData(migrateConditionSemantics(parsed)));
+  let normalized = normalizeCustomAmmo(normalizeArmorEffectsData(migrateConditionSemantics(parsed)));
+  const ammoWeightMigration = migrateAmmoWeightProfiles(
+    normalized.characters ?? [],
+    normalized.ammoWeightProfiles,
+  );
+  normalized = {
+    ...normalized,
+    characters: ammoWeightMigration.characters,
+    ammoWeightProfiles: ammoWeightMigration.profiles,
+  };
   const { fallout3RadiationDebuffs: legacyRadiationRules, ...currentState } = normalized;
   const allAmmo = [...AMMO_TYPES, ...(normalized.customAmmo ?? [])];
   const customWeapons = (normalized.customWeapons ?? []).map(weapon => ({
@@ -914,6 +928,7 @@ interface AppContextValue extends AppState {
   setHardcoreRadiationRules: (enabled: boolean) => void;
   setMissingExplosiveBlastZoneHouseRule: (enabled: boolean) => void;
   setAutomaticInventoryTrackingEnabled: (enabled: boolean) => void;
+  setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => void;
   setAreaProfileRangeOverride: (profileId: string, effectId: string, range: number) => void;
   setMutantGhoulRadiationRules: (enabled: boolean) => void;
   setGhoulRadiationHealingOption: (option: GhoulRadiationHealingOption) => void;
@@ -1045,6 +1060,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   customWeapons: [],
   customArmor: [],
   customAmmo: [],
+  ammoWeightProfiles: {},
   customConsumables: [],
   customTools: [],
   customVehicles: [],
@@ -3408,6 +3424,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const setAmmoWeightProfile = useCallback((ammoId: string, profile: AmmoWeightProfile) => {
+    if (!ammoId) return;
+    const sanitized = sanitizeAmmoWeightProfiles({ [ammoId]: profile })[ammoId];
+    if (!sanitized) return;
+    setState(s => ({
+      ...s,
+      ammoWeightProfiles: { ...s.ammoWeightProfiles, [ammoId]: sanitized },
+    }));
+  }, []);
+
   const allWeapons = [...BUILT_IN_WEAPONS, ...state.customWeapons];
   const allArmor = [...BUILT_IN_ARMOR, ...state.customArmor];
   const allAmmo = [...AMMO_TYPES, ...state.customAmmo];
@@ -3425,7 +3451,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       allWeapons, allArmor, allAmmo, allVehicles,
        addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
-        setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride,
+        setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,
           setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled,

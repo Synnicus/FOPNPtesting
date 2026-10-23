@@ -1312,6 +1312,22 @@ test('older raw and portable campaigns without radiation settings remain default
   }
 });
 
+test('campaign ammo weight profiles survive portable export and invalid profiles are rejected', () => {
+  const profiles = {
+    'shared-ammo': { mode: 'box' as const, weightPerBox: 8, roundsPerBox: 40 },
+  };
+  const bundle = createCampaignBundle({ ...state, ammoWeightProfiles: profiles }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (parsed.source !== 'portable') assert.fail('Expected a portable campaign');
+  assert.deepEqual(parsed.bundle.state.ammoWeightProfiles, profiles);
+
+  assert.deepEqual(parseCampaignFile(JSON.stringify({
+    ...bundle,
+    state: { ...bundle.state, ammoWeightProfiles: { 'shared-ammo': { mode: 'box', weightPerBox: -1 } } },
+  })), { ok: false, error: 'The campaign export is incomplete or damaged.' });
+});
+
 test('radiation settings do not bypass malformed portable campaign validation', () => {
   for (const hardcoreRadiationRules of [true, false]) {
     const bundle = createCampaignBundle({ ...state, hardcoreRadiationRules }, []);

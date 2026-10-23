@@ -6,7 +6,9 @@ import {
   calculateInventoryWeight,
   consumeInventoryItem,
   useCarriedInventoryItem,
+  getAmmoRoundWeight,
   getInventoryItemQuantity,
+  migrateAmmoWeightProfiles,
   normalizeCharacterInventory,
   provisionNpcAmmo,
 } from './inventory.ts';
@@ -93,6 +95,53 @@ test('uses round weights directly and reports unknown weights without inventing 
 
   assert.ok(Math.abs(summary.totalWeight - 1.2) < 1e-9);
   assert.equal(summary.unknownWeightCount, 1);
+});
+
+test('campaign ammo profiles apply consistently and override legacy stack values', () => {
+  const characters = [
+    {
+      inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 30, ammoWeightMode: 'box', weightPerBox: 6, unitsPerBox: 20 }],
+    },
+    {
+      inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 10, ammoWeightMode: 'round', weightPerUnit: 2 }],
+    },
+  ] as Character[];
+  const migrated = migrateAmmoWeightProfiles(characters, {
+    [ammo.id]: { mode: 'round', weightPerRound: 0.25 },
+  });
+
+  assert.deepEqual(migrated.profiles[ammo.id], { mode: 'round', weightPerRound: 0.25 });
+  assert.equal('weightPerBox' in migrated.characters[0].inventoryItems![0], false);
+  for (const character of migrated.characters) {
+    const summary = calculateInventoryWeight(character, {
+      weapons: [],
+      armor: [],
+      ammo: [ammo],
+      ammoWeightProfiles: migrated.profiles,
+      tools: BUILT_IN_TOOLS,
+    });
+    assert.equal(summary.totalWeight, character.inventoryItems![0].quantity * 0.25);
+  }
+});
+
+test('legacy ammo weights migrate once using campaign character order', () => {
+  const characters = [
+    { inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 4 }] },
+    { inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 30, ammoWeightMode: 'box', weightPerBox: 6, unitsPerBox: 20 }] },
+    { inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 10, ammoWeightMode: 'round', weightPerUnit: 2 }] },
+  ] as Character[];
+  const migrated = migrateAmmoWeightProfiles(characters, undefined);
+
+  assert.deepEqual(migrated.profiles[ammo.id], {
+    mode: 'box',
+    weightPerBox: 6,
+    roundsPerBox: 20,
+  });
+  assert.ok(migrated.characters.every(character =>
+    !('ammoWeightMode' in character.inventoryItems![0])
+      && !('weightPerBox' in character.inventoryItems![0])
+      && !('weightPerUnit' in character.inventoryItems![0])));
+  assert.equal(getAmmoRoundWeight(migrated.characters[2].inventoryItems![0], migrated.profiles[ammo.id]), 0.3);
 });
 
 test('provisions NPCs for ten turns at their strongest legal fire mode only once', () => {
