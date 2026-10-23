@@ -34,7 +34,7 @@ test('combat area selection passes its zone and multiple vehicle systems to AppC
   assert.match(modal, /onApply\(\{\s*\.\.\.attackToApply,\s*\}, applyTargetIds\)/);
 });
 
-test('AppContext applies a selected vehicle blast once to Structure and both chosen systems, preserving EMP rules', async () => {
+test('AppContext applies a direct-hit vehicle blast once to Structure and both chosen systems, preserving EMP rules', async () => {
   const storageUrl = 'test:vehicle-blast-storage';
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -141,6 +141,7 @@ test('AppContext applies a selected vehicle blast once to Structure and both cho
       zones: [blastZone],
       targetZones: { [vehicle.id]: blastZone.id },
       vehicleSystemTargets: { [vehicle.id]: [engine.id, tire.id] },
+      directHitTargetId: vehicle.id,
     };
 
     await act(async () => current().addCharacter(vehicle));
@@ -152,7 +153,9 @@ test('AppContext applies a selected vehicle blast once to Structure and both cho
     let receipt = current().areaAttackReceipt!;
     const blastDamage = receipt.results.find(result => result.targetId === vehicle.id)!.damage;
     assert.ok(blastDamage > 0, 'the selected blast zone should resolve positive damage');
-    assert.equal(receipt.results.find(result => result.targetId === vehicle.id)?.zoneId, blastZone.id);
+    const directHitResult = receipt.results.find(result => result.targetId === vehicle.id)!;
+    assert.equal(directHitResult.zoneId, blastZone.id);
+    assert.equal(directHitResult.directHit, true, 'the cannon target remains identified as the blast impact point');
     assert.equal(updated.vehicle?.systems.find(system => system.id === structure.id)?.currentHp, structure.currentHp - blastDamage);
     assert.equal(updated.vehicle?.systems.find(system => system.id === engine.id)?.currentHp, engine.currentHp - blastDamage);
     assert.equal(updated.vehicle?.systems.find(system => system.id === tire.id)?.currentHp, tire.currentHp - blastDamage);
