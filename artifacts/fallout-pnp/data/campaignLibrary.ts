@@ -1,31 +1,51 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
+import {
+  deleteNativeCampaign,
+  isSavedCampaignRecord,
+  recoverNativeCampaigns,
+  saveNativeCampaign,
+  type CampaignArchiveFiles,
+  type SavedCampaignRecord,
+} from './nativeCampaignLibrary.ts';
+
+export type { SavedCampaignRecord } from './nativeCampaignLibrary.ts';
 
 const WEB_DATABASE_NAME = 'fallout-pnp-campaign-library';
 const WEB_OBJECT_STORE = 'campaigns';
 const LIBRARY_FOLDER = 'fallout-pnp-campaigns';
 
-export interface SavedCampaignRecord {
-  id: string;
-  name: string;
-  description: string;
-  updatedAt: number;
-  campaignJson: string;
-}
-
-function isSavedCampaignRecord(value: unknown): value is SavedCampaignRecord {
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Partial<SavedCampaignRecord>;
-  return typeof record.id === 'string'
-    && typeof record.name === 'string'
-    && typeof record.description === 'string'
-    && typeof record.updatedAt === 'number'
-    && Number.isFinite(record.updatedAt)
-    && typeof record.campaignJson === 'string';
-}
-
 function campaignDirectory() {
   return new Directory(Paths.document, LIBRARY_FOLDER);
+}
+
+function nativeFiles(): CampaignArchiveFiles {
+  const directory = campaignDirectory();
+  const file = (name: string) => new File(directory, name);
+  return {
+    names: () => directory.exists
+      ? directory.list().filter(entry => entry instanceof File).map(entry => entry.name)
+      : [],
+    read: name => {
+      const entry = file(name);
+      return entry.exists ? entry.textSync() : null;
+    },
+    write: (name, text) => {
+      directory.create({ intermediates: true, idempotent: true });
+      const entry = file(name);
+      entry.create({ overwrite: true });
+      entry.write(text);
+    },
+    move: (from, to) => file(from).move(file(to)),
+    remove: name => {
+      const entry = file(name);
+      if (entry.exists) entry.delete();
+    },
+  };
+}
+
+export async function recoverSavedCampaigns(): Promise<void> {
+  if (Platform.OS !== 'web') recoverNativeCampaigns(nativeFiles());
 }
 
 function openWebDatabase(): Promise<IDBDatabase> {
@@ -74,19 +94,7 @@ export async function listSavedCampaigns(): Promise<SavedCampaignRecord[]> {
     return readWebCampaigns();
   }
 
-  const directory = campaignDirectory();
-  if (!directory.exists) return [];
-  const records: SavedCampaignRecord[] = [];
-  for (const entry of directory.list()) {
-    if (!(entry instanceof File) || !entry.name.endsWith('.json')) continue;
-    try {
-      const value: unknown = JSON.parse(await entry.text());
-      if (isSavedCampaignRecord(value)) records.push(value);
-    } catch {
-      // Keep unreadable files on disk so a later recovery or export remains possible.
-    }
-  }
-  return records.sort((a, b) => b.updatedAt - a.updatedAt);
+  return recoverNativeCampaigns(nativeFiles());
 }
 
 export async function saveCampaignRecord(record: SavedCampaignRecord): Promise<void> {
@@ -104,11 +112,7 @@ export async function saveCampaignRecord(record: SavedCampaignRecord): Promise<v
     return;
   }
 
-  const directory = campaignDirectory();
-  directory.create({ intermediates: true, idempotent: true });
-  const file = new File(directory, `${record.id}.json`);
-  file.create({ intermediates: true, overwrite: true });
-  file.write(JSON.stringify(record));
+  saveNativeCampaign(nativeFiles(), record);
 }
 
 export async function deleteCampaignRecord(id: string): Promise<void> {
@@ -124,6 +128,5 @@ export async function deleteCampaignRecord(id: string): Promise<void> {
     return;
   }
 
-  const file = new File(campaignDirectory(), `${id}.json`);
-  if (file.exists) file.delete();
+  deleteNativeCampaign(nativeFiles(), id);
 }

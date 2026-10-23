@@ -26,3 +26,9 @@ The user subsequently requested a simple "Party" location-marker icon using the 
 **Why:** The user wants a party symbol without bringing back the removed placement system.
 
 **How to apply:** Offer Party alongside ordinary location icons; keep legacy character-linked party positions hidden and preserved.
+
+Interrupted library overwrites should favor the last confirmed save, not simply whichever archive has the newest timestamp.
+
+**Why:** A fully written candidate is still unconfirmed until replacement commits. Recovering it ahead of the previous valid save would make a reported failure silently replace the user's campaign.
+
+**How to apply:** Preserve rollback semantics when changing native storage or moving its I/O off the JS thread; serialize recovery and mutation so cleanup cannot race an in-progress save.

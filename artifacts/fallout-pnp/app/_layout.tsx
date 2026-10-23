@@ -22,6 +22,7 @@ import { VaultRadioProvider } from '@/context/VaultRadioContext';
 import { AppTourProvider } from '@/context/AppTourContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
+import { recoverSavedCampaigns } from '@/data/campaignLibrary';
 
 setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
 if (Platform.OS !== 'web') SplashScreen.preventAutoHideAsync();
@@ -43,6 +44,14 @@ function RootLayoutNav() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    void recoverSavedCampaigns().catch(error => {
+      // Keep files untouched on I/O failure; opening the library retries and
+      // displays its existing read-error message.
+      console.warn('Campaign library recovery could not finish.', error);
+    });
+  }, []);
+
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
