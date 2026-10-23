@@ -265,6 +265,27 @@ export function getCharacterRaceDefinition(
   return getRaceById(character.race);
 }
 
+/** Keep a retired profile's definition embedded on characters that still use it. */
+export function preserveRemovedCustomRaceProfiles(
+  characters: readonly Character[],
+  previousProfiles: readonly CustomRaceDefinition[],
+  nextProfiles: readonly CustomRaceDefinition[],
+): Character[] {
+  const nextIds = new Set(nextProfiles.map(profile => profile.id));
+  const previousById = new Map(previousProfiles.map(profile => [profile.id, profile]));
+  return characters.map(character => {
+    if (character.race !== 'customRace' || !character.customRaceId || nextIds.has(character.customRaceId)) {
+      return character;
+    }
+    const snapshot = character.customRaceProfile?.id === character.customRaceId
+      ? character.customRaceProfile
+      : previousById.get(character.customRaceId);
+    return snapshot && character.customRaceProfile !== snapshot
+      ? { ...character, customRaceProfile: snapshot }
+      : character;
+  });
+}
+
 export function getCharacterRaceTagIds(
   character: Pick<Character, 'race' | 'customRaceId' | 'customRaceProfile' | 'raceTags'>,
 ): string[] {

@@ -15,7 +15,7 @@ import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, mig
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects } from '@/data/customRules';
 import { resolveHpChange } from '@/data/conditions';
-import { getCharacterRaceDefinition, validateCustomRace } from '@/data/races';
+import { getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace } from '@/data/races';
 import { resolveArmorAwareSheet, resolveGasExposureResistances } from '@/data/armorEffects';
 import { computeInjurySkillPenalty } from '@/data/injuries';
 import { applyTightNutsRepairHealing } from '@/data/traitRules';
@@ -3055,10 +3055,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => {
       const byId = new Map(validRaces.map(race => [race.id, race]));
       const knownWeaponIds = new Set([...BUILT_IN_WEAPONS, ...s.customWeapons].map(weapon => weapon.id));
+      const charactersWithRaceSnapshots = preserveRemovedCustomRaceProfiles(
+        s.characters,
+        s.customRaces,
+        validRaces,
+      );
       return {
         ...s,
         customRaces: validRaces,
-        characters: s.characters.map(character => {
+        characters: charactersWithRaceSnapshots.map(character => {
           if (character.race !== 'customRace' || !character.customRaceId) return character;
           const updatedProfile = byId.get(character.customRaceId);
           if (!updatedProfile) return character;

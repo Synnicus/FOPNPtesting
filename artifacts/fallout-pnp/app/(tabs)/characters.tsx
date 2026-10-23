@@ -382,6 +382,138 @@ function ConfirmModal({ visible, title, message, confirmLabel, cancelLabel, conf
   );
 }
 
+function CustomRaceProfilesModal({ visible, profiles, characters, naturalWeapons, onSaveProfiles, onClose }: {
+  visible: boolean;
+  profiles: CustomRaceDefinition[];
+  characters: Character[];
+  naturalWeapons: Weapon[];
+  onSaveProfiles: (profiles: CustomRaceDefinition[]) => void;
+  onClose: () => void;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const [editorVisible, setEditorVisible] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<CustomRaceDefinition | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CustomRaceDefinition | null>(null);
+
+  const openEditor = (profile: CustomRaceDefinition | null) => {
+    setEditingProfile(profile);
+    setEditorVisible(true);
+  };
+  const saveProfile = (profile: CustomRaceDefinition) => {
+    const updatedProfiles = profiles.some(saved => saved.id === profile.id)
+      ? profiles.map(saved => saved.id === profile.id ? profile : saved)
+      : [...profiles, profile];
+    onSaveProfiles(updatedProfiles);
+    setEditorVisible(false);
+    setEditingProfile(null);
+  };
+  const charactersUsingProfile = (profile: CustomRaceDefinition) => characters.filter(character =>
+    character.race === 'customRace'
+      && (character.customRaceId === profile.id || character.customRaceProfile?.id === profile.id)).length;
+
+  return (
+    <>
+      <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+        <View style={{ flex: 1, paddingTop: Platform.OS === 'web' ? 67 : insets.top, backgroundColor: colors.background }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderBottomWidth: 1, borderColor: colors.border }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.primary, fontSize: 17, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 }}>CUSTOM RACE PROFILES</Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 11, marginTop: 4 }}>Saved profiles are available when creating any character.</Text>
+            </View>
+            <TouchableOpacity testID="custom-race-profiles-close" accessibilityRole="button" accessibilityLabel="Close race profiles" onPress={onClose} style={{ padding: 8 }}>
+              <Feather name="x" size={21} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+
+          {profiles.length === 0 ? (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 28 }}>
+              <Feather name="users" size={38} color={colors.mutedForeground} />
+              <Text style={{ color: colors.foreground, fontSize: 15, fontFamily: 'Inter_700Bold', textAlign: 'center' }}>No saved race profiles</Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 12, textAlign: 'center', lineHeight: 18 }}>Create a profile here to reuse its SPECIAL limits, defenses, progression, and natural weapons for new characters.</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={profiles}
+              keyExtractor={profile => profile.id}
+              contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 28 }}
+              renderItem={({ item: profile }) => {
+                const usageCount = charactersUsingProfile(profile);
+                return (
+                  <View testID={`custom-race-profile-${profile.id}`} style={{ padding: 13, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.card, gap: 7 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text style={{ flex: 1, color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 14 }}>{profile.name}</Text>
+                      <TouchableOpacity
+                        testID={`custom-race-profile-edit-${profile.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${profile.name}`}
+                        onPress={() => openEditor(profile)}
+                        style={{ padding: 8 }}
+                      >
+                        <Feather name="edit-2" size={17} color={colors.primary} />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        testID={`custom-race-profile-delete-${profile.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${profile.name}`}
+                        onPress={() => setDeleteTarget(profile)}
+                        style={{ padding: 8 }}
+                      >
+                        <Feather name="trash-2" size={17} color={colors.destructive} />
+                      </TouchableOpacity>
+                    </View>
+                    {profile.description ? (
+                      <Text style={{ color: colors.mutedForeground, fontSize: 11, lineHeight: 16 }}>{profile.description}</Text>
+                    ) : null}
+                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                      {usageCount === 1 ? 'Used by 1 character' : `Used by ${usageCount} characters`}
+                    </Text>
+                  </View>
+                );
+              }}
+            />
+          )}
+
+          <View style={{ padding: 14, paddingBottom: 14 + insets.bottom + (Platform.OS === 'web' ? 34 : 0), borderTopWidth: 1, borderColor: colors.border }}>
+            <TouchableOpacity
+              testID="custom-race-profile-create"
+              accessibilityRole="button"
+              onPress={() => openEditor(null)}
+              style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 13, backgroundColor: colors.primary, borderRadius: colors.radius }}
+            >
+              <Feather name="plus" size={16} color={colors.primaryForeground} />
+              <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 0.8 }}>CREATE RACE PROFILE</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <CustomRaceEditorModal
+        visible={editorVisible}
+        initial={editingProfile}
+        naturalWeapons={naturalWeapons}
+        onClose={() => { setEditorVisible(false); setEditingProfile(null); }}
+        onSave={saveProfile}
+      />
+      <ConfirmModal
+        visible={deleteTarget !== null}
+        title="REMOVE SAVED RACE PROFILE?"
+        message={deleteTarget
+          ? `Remove ${deleteTarget.name} from saved profiles? ${charactersUsingProfile(deleteTarget)} existing character${charactersUsingProfile(deleteTarget) === 1 ? '' : 's'} will keep its saved profile snapshot, including race stats, defenses, progression, tags, and natural weapons. New characters will no longer be able to select this profile.`
+          : ''}
+        confirmLabel="REMOVE PROFILE"
+        cancelLabel="KEEP PROFILE"
+        testIDPrefix="custom-race-profile-remove"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) onSaveProfiles(profiles.filter(profile => profile.id !== deleteTarget.id));
+          setDeleteTarget(null);
+        }}
+      />
+    </>
+  );
+}
+
 // ─── Character Form Modal ─────────────────────────────────────────────────────
 function CharacterFormModal({ character, onSave, onClose, visible }: {
   character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean;
@@ -470,9 +602,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const combatVoiceProfile = getCombatVoiceProfile(combatVoiceProfileId, customCombatVoiceProfiles);
   const combatVoiceAssets = getCombatVoiceSoundAssets(combatVoiceProfileId, customCombatVoiceProfiles);
   const raceTagOptions = useMemo(
-    () => getSelectableRaceTags(customRaces, campaignRaceTags, [], char.raceTags)
+    () => getSelectableRaceTags(customRaces, campaignRaceTags, [char], char.raceTags)
       .map(tag => ({ ...tag, appliesTo: 'both' as const })),
-    [customRaces, campaignRaceTags, char.raceTags],
+    [customRaces, campaignRaceTags, char, char.raceTags],
   );
   const baseSkills = useMemo(() => calcBaseSkills(char.special), [char.special]);
   // Purchases are stored against saved SPECIAL.  Rebase them for display only;
@@ -1409,11 +1541,16 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 {char.race === 'customRace' && (
                   <View style={{ marginTop: 10, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.card }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1, marginBottom: 6 }}>CUSTOM RACE PROFILE</Text>
+                    {char.customRaceProfile && !customRaces.some(profile => profile.id === char.customRaceProfile?.id) && (
+                      <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 7 }}>
+                        {char.customRaceProfile.name} is retired from saved profiles. This character keeps its saved profile snapshot.
+                      </Text>
+                    )}
                     {customRaces.length === 0 && (
                       <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 7 }}>Create a profile to set this race’s SPECIAL limits, resistances, natural protection, and progression.</Text>
                     )}
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 7 }}>
-                      {customRaces.map(profile => {
+                      {[...customRaces, ...(char.customRaceProfile && !customRaces.some(profile => profile.id === char.customRaceProfile?.id) ? [char.customRaceProfile] : [])].map(profile => {
                         const selected = char.customRaceId === profile.id;
                         return (
                           <TouchableOpacity
@@ -2895,7 +3032,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     />
     <CustomRaceEditorModal
       visible={customRaceEditorVisible}
-      initial={customRaces.find(profile => profile.id === customRaceEditorId) ?? null}
+      initial={customRaces.find(profile => profile.id === customRaceEditorId)
+        ?? (char.customRaceId === customRaceEditorId ? char.customRaceProfile : null)}
       naturalWeapons={allWeapons.filter(weapon => weapon.category === 'natural')}
       onClose={() => { setCustomRaceEditorVisible(false); setCustomRaceEditorId(null); }}
       onSave={saveCustomRaceProfile}
@@ -3258,11 +3396,12 @@ export default function CharactersScreen() {
   const {
     characters, addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, healCharacter,
     allWeapons, allArmor, customTools, useCustomToolForAutomaticSuccess, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
-    restorePremadeWeaponCondition,
+    restorePremadeWeaponCondition, customRaces, saveCustomRaces,
   } = useApp();
   const [editingChar, setEditingChar] = useState<Character | null>(null);
   const [editingVehicleCharacter, setEditingVehicleCharacter] = useState<Character | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [showRaceProfiles, setShowRaceProfiles] = useState(false);
   const [search, setSearch] = useState('');
   const [showPremades, setShowPremades] = useState(false);
   const [bioChar, setBioChar] = useState<Character | null>(null);
@@ -3686,7 +3825,17 @@ export default function CharactersScreen() {
       {/* Header */}
       <View style={{ padding: 16, gap: 10 }}>
         <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CHARACTERS</Text>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <TouchableOpacity
+              testID="characters-race-profiles-open"
+              accessibilityRole="button"
+              accessibilityLabel="Manage custom race profiles"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66' }}
+              onPress={() => setShowRaceProfiles(true)}
+            >
+              <Feather name="users" size={14} color={colors.primary} />
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.7 }}>RACE PROFILES</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66' }} onPress={() => setShowPremades(true)}>
               <Feather name="users" size={14} color={colors.primary} />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>PREMADE</Text>
@@ -3766,6 +3915,14 @@ export default function CharactersScreen() {
         character={editingChar}
         onSave={handleSave}
         onClose={() => { setShowForm(false); setEditingChar(null); }}
+      />
+      <CustomRaceProfilesModal
+        visible={showRaceProfiles}
+        profiles={customRaces}
+        characters={characters}
+        naturalWeapons={allWeapons.filter(weapon => weapon.category === 'natural')}
+        onSaveProfiles={saveCustomRaces}
+        onClose={() => setShowRaceProfiles(false)}
       />
       <VehicleFormModal
         visible={editingVehicleCharacter !== null}

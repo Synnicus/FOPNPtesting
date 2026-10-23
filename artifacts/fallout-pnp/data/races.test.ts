@@ -8,6 +8,7 @@ import {
   getCharacterRaceTagIds,
   getCustomRaceProfileTagId,
   getSelectableRaceTags,
+  preserveRemovedCustomRaceProfiles,
   validateCustomRace,
 } from './races.ts';
 
@@ -83,6 +84,35 @@ test('race tag menu combines built-ins, profiles, campaign tags, and selected le
   const importedProfileTag = getSelectableRaceTags([], [], [importedCharacter])
     .find(tag => tag.id === getCustomRaceProfileTagId(synthProfile.id));
   assert.equal(importedProfileTag?.label, 'Synth');
+});
+
+test('retiring a profile keeps its definition and race tag available on existing characters', () => {
+  const legacyCharacter = {
+    id: 'legacy-character',
+    race: 'customRace',
+    customRaceId: synthProfile.id,
+    raceTags: ['race-cybernetic'],
+  } as unknown as Character;
+  const existingCharacter = {
+    ...legacyCharacter,
+    id: 'existing-character',
+    customRaceProfile: synthProfile,
+  };
+  const retired = preserveRemovedCustomRaceProfiles(
+    [legacyCharacter, existingCharacter],
+    [synthProfile],
+    [],
+  );
+
+  for (const character of retired) {
+    assert.equal(getCharacterRaceDefinition(character)?.name, 'Synth');
+    assert.ok(getCharacterRaceTagIds(character).includes(getCustomRaceProfileTagId(synthProfile.id)));
+    const profileTag = getSelectableRaceTags([], [], [character])
+      .find(tag => tag.id === getCustomRaceProfileTagId(synthProfile.id));
+    assert.equal(profileTag?.label, 'Synth');
+  }
+  assert.equal(retired[0].customRaceProfile?.naturalDR, synthProfile.naturalDR);
+  assert.equal(retired[1].customRaceProfile, synthProfile);
 });
 
 test('custom race profiles validate their ranges and protection parameters', () => {
