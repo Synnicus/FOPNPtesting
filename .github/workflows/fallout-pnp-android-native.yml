@@ -100,3 +100,4 @@ jobs:
             export PATH="$HOME/.maestro/bin:$PATH"
             maestro --version
             pnpm --filter @workspace/fallout-pnp run test:native:hardcore-radiation
+            pnpm --filter @workspace/fallout-pnp run test:native:combatant-cards

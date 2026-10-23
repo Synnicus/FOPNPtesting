@@ -274,7 +274,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                 </View>
 
                 {sectionTitle('IDENTITY')}
-                <TextInput value={draft.name} onChangeText={value => setDraft(current => current ? { ...current, name: value } : current)} placeholder="Vehicle name" placeholderTextColor={colors.mutedForeground} style={textInputStyle(colors)} />
+                <TextInput testID="vehicle-name-input" value={draft.name} onChangeText={value => setDraft(current => current ? { ...current, name: value } : current)} placeholder="Vehicle name" placeholderTextColor={colors.mutedForeground} style={textInputStyle(colors)} />
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {(Object.keys(VEHICLE_CATEGORIES) as VehicleCategory[]).map(category => (
                     <TouchableOpacity key={category} onPress={() => {
@@ -336,6 +336,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                     <TextInput value={system.name} onChangeText={value => patchSystem(system.id, { name: value })} style={[textInputStyle(colors), { flex: 1 }]} />
                     <View style={{ width: 72, gap: 2 }}>{label('KIND')}
                       <TouchableOpacity
+                        testID={`vehicle-system-kind-${system.id}`}
                         accessibilityRole="button"
                         accessibilityLabel={`System type ${system.kind}; tap to change`}
                         onPress={() => {
@@ -348,7 +349,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                       </TouchableOpacity>
                     </View>
                     <View style={{ width: 60, gap: 2 }}>{label('CURRENT')}
-                      <TextInput value={String(system.currentHp)} onChangeText={value => patchSystem(system.id, { currentHp: Number(value) || 0 })} keyboardType="numeric" style={textInputStyle(colors)} />
+                      <TextInput testID={`vehicle-system-current-${system.id}`} value={String(system.currentHp)} onChangeText={value => patchSystem(system.id, { currentHp: Number(value) || 0 })} keyboardType="numeric" style={textInputStyle(colors)} />
                     </View>
                     <View style={{ width: 60, gap: 2 }}>{label('MAX')}
                       <TextInput value={String(system.maxHp)} onChangeText={value => patchSystem(system.id, { maxHp: Number(value) || 1 })} keyboardType="numeric" style={textInputStyle(colors)} />
@@ -462,6 +463,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                         {[{ id: '', name: 'Unassigned' }, ...crewCandidates.map(character => ({ id: character.id, name: character.name }))].map(candidate => (
                           <TouchableOpacity
                             key={`pilot-${candidate.id || 'none'}`}
+                            testID={`vehicle-crew-pilot-${candidate.name}`}
                             onPress={() => setPilotCharacterId(candidate.id)}
                             style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: pilotCharacterId === candidate.id ? colors.primary : colors.border, backgroundColor: pilotCharacterId === candidate.id ? colors.primary : colors.secondary }}
                           >
@@ -498,6 +500,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                   const available = enhancement.id !== 'slicks' || draft.category === 'car' || draft.category === 'motorcycle';
                   return (
                     <TouchableOpacity
+                      testID={`vehicle-enhancement-${enhancement.id}`}
                       key={enhancement.id}
                       disabled={!available && !selected}
                       accessibilityRole="checkbox"
@@ -523,6 +526,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                 })}
                 {enhancementsText.split('\n').some(value => value.trim().toLowerCase() === 'noz booster' || value.trim().toLowerCase() === 'noz_booster') && (
                   <TouchableOpacity
+                    testID="vehicle-nitrous-tanks-available"
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: draft.nitrousTanksAvailable === true }}
                     accessibilityLabel="Nitrous tanks installed and available"
@@ -540,14 +544,14 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                     </View>
                   </TouchableOpacity>
                 )}
-                <TextInput value={enhancementsText} onChangeText={setEnhancementsText} multiline placeholder="Installed enhancements — one per line" placeholderTextColor={colors.mutedForeground} style={[textInputStyle(colors), { minHeight: 54, textAlignVertical: 'top' }]} />
+                <TextInput testID="vehicle-enhancements-input" value={enhancementsText} onChangeText={setEnhancementsText} multiline placeholder="Installed enhancements — one per line" placeholderTextColor={colors.mutedForeground} style={[textInputStyle(colors), { minHeight: 54, textAlignVertical: 'top' }]} />
                 <TextInput value={notesText} onChangeText={setNotesText} multiline placeholder="Manual notes — one per line" placeholderTextColor={colors.mutedForeground} style={[textInputStyle(colors), { minHeight: 64, textAlignVertical: 'top' }]} />
               </ScrollView>
               <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingVertical: 8, borderTopWidth: 1, borderColor: colors.border }}>
                 <TouchableOpacity onPress={onClose} style={{ flex: 1, alignItems: 'center', padding: 12, borderRadius: 7, backgroundColor: colors.secondary }}>
                   <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>CANCEL</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={save} disabled={!draft.name.trim() || !draft.systems.length} style={{ flex: 1, alignItems: 'center', padding: 12, borderRadius: 7, backgroundColor: colors.primary, opacity: draft.name.trim() && draft.systems.length ? 1 : 0.5 }}>
+                <TouchableOpacity testID="vehicle-form-save" onPress={save} disabled={!draft.name.trim() || !draft.systems.length} style={{ flex: 1, alignItems: 'center', padding: 12, borderRadius: 7, backgroundColor: colors.primary, opacity: draft.name.trim() && draft.systems.length ? 1 : 0.5 }}>
                   <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>SAVE VEHICLE</Text>
                 </TouchableOpacity>
               </View>

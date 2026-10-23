@@ -52,7 +52,7 @@ pnpm --filter @workspace/fallout-pnp run test:native:injury-attribution
 
 The flow creates a uniquely identified portable character export, imports it through the JSON paste screen, opens the imported character's Effects tab, and checks the attacker-and-weapon cause line. The same imported character includes a source-less legacy injury, for which the cause-line test ID must not appear. It deletes only the temporary character afterward. This requires a native device or simulator; source-level formatter checks do not verify the rendered character screen.
 
-# Native combatant picker regression
+# Native combatant picker and vehicle damage regression
 
 Run against an installed, launchable Android or iOS build using:
 
@@ -60,7 +60,7 @@ Run against an installed, launchable Android or iOS build using:
 pnpm --filter @workspace/fallout-pnp run test:native:combatant-cards
 ```
 
-This flow creates four uniquely named characters, chooses different attacker and defender characters, replaces each role, and clears each role while asserting the opposite card stays unchanged. It also verifies that selecting a previously used attacker does not restore an old defender after both roles are cleared. The flow removes only the four test characters before exiting. It must run against an installed native build; source checks and a browser preview do not verify native picker interaction.
+This flow creates four uniquely named characters, chooses different attacker and defender characters, replaces each role, and clears each role while asserting the opposite card stays unchanged. It also verifies that selecting a previously used attacker does not restore an old defender after both roles are cleared. Then it creates a temporary driver, spawns a Corvega from Equipment, assigns the driver and NOz, and exercises engine, controls, drive, tire, and tread failures through the vehicle editor while combat remains native. It checks whether Pilot and NOz actions are enabled, shows the relevant system/movement warning, and confirms that stopped vehicles lose the moving-target penalty while a moving vehicle retains −10%. Only the test characters and spawned vehicle are removed. Run against an installed native build; source checks and browser previews do not verify native interaction.
 
 # Native manual catalog navigation regression
 

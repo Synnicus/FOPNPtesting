@@ -2293,6 +2293,7 @@ function VehicleRow({ vehicle, onView, onCopy, onEdit, onDelete }: {
         scrimColor={colors.card}
       />
       <TouchableOpacity
+        testID={`vehicle-catalog-open-${vehicle.id}`}
         onPress={onView}
         accessibilityRole="button"
         accessibilityLabel={`View ${vehicle.name} stats and spawn`}
@@ -2441,7 +2442,7 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
             <TouchableOpacity onPress={onCopy} style={{ paddingHorizontal: 12, justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
               <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>CUSTOMIZE COPY</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={onSpawn} style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 12, borderRadius: colors.radius, backgroundColor: colors.primary }}>
+            <TouchableOpacity testID="vehicle-catalog-spawn" onPress={onSpawn} style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 12, borderRadius: colors.radius, backgroundColor: colors.primary }}>
               <Feather name="plus" size={15} color={colors.primaryForeground} />
               <Text style={{ color: colors.primaryForeground, fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.8 }}>SPAWN</Text>
             </TouchableOpacity>
@@ -2781,6 +2782,7 @@ export default function EquipmentScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, gap: 8 }}>
           <Feather name="search" size={16} color={colors.mutedForeground} />
           <TextInput
+            testID="equipment-search-input"
             style={{ flex: 1, paddingVertical: 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
             placeholder="Search…" placeholderTextColor={colors.mutedForeground}
             value={search} onChangeText={setSearch}

@@ -3729,7 +3729,7 @@ export default function CombatScreen() {
                           </Text>
                         )}
                         {vehicleSystemLimitations(attacker.vehicle).map(({ system, effect }) => (
-                          <Text key={`attacker-vehicle-limit-${system.id}`} style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: colors.destructive }}>
+                          <Text testID={`combat-attacker-vehicle-limitation-${system.id}`} key={`attacker-vehicle-limit-${system.id}`} style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: colors.destructive }}>
                             {system.name}: {effect}
                           </Text>
                         ))}
@@ -3738,6 +3738,7 @@ export default function CombatScreen() {
                         </Text>
                         {vehiclePilot && pilotSheet ? (
                           <TouchableOpacity
+                            testID="combat-attacker-pilot-check"
                             accessibilityRole="button"
                             accessibilityLabel="Choose terrain and roll vehicle Pilot check"
                             accessibilityHint="Choose the current terrain before rolling the Pilot check."
@@ -3760,7 +3761,7 @@ export default function CombatScreen() {
                           </Text>
                         )}
                         {!vehicleCanAttemptPilotCheck(attacker.vehicle) && !!vehicleMovementBlockReason(attacker.vehicle) && (
-                          <Text style={{ fontSize: 9, color: colors.destructive }}>{vehicleMovementBlockReason(attacker.vehicle)}</Text>
+                          <Text testID="combat-attacker-vehicle-block-reason" style={{ fontSize: 9, color: colors.destructive }}>{vehicleMovementBlockReason(attacker.vehicle)}</Text>
                         )}
                         {pilotRollResult && <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: pilotRollResult.includes('SUCCESS') ? '#4a8c3f' : colors.destructive }}>Pilot: {pilotRollResult}</Text>}
                         {vehicleUpgradePlayNotes(attacker.vehicle).map((note, index) => (
@@ -3773,6 +3774,7 @@ export default function CombatScreen() {
                           return (
                             <View style={{ gap: 3, alignSelf: 'flex-start' }}>
                               <TouchableOpacity
+                                testID="combat-attacker-noz-boost"
                                 accessibilityRole="button"
                                 accessibilityLabel="Use NOz booster; reach top speed in one round and damage the engine by five hit points"
                                 accessibilityHint={boosterBlockReason ?? undefined}
@@ -3795,7 +3797,7 @@ export default function CombatScreen() {
                                 {!engine ? ' · no engine system' : engine.currentHp <= 0 ? ' · unavailable while destroyed' : ''}
                                 {attacker.vehicle!.nitrousTanksAvailable !== true ? ' · Nitrous tanks unavailable' : ''}
                               </Text>
-                              {!canUseBooster && !!boosterBlockReason && <Text style={{ fontSize: 8, color: colors.destructive }}>{boosterBlockReason}</Text>}
+                              {!canUseBooster && !!boosterBlockReason && <Text testID="combat-attacker-noz-block-reason" style={{ fontSize: 8, color: colors.destructive }}>{boosterBlockReason}</Text>}
                             </View>
                           );
                         })()}
@@ -3867,7 +3869,7 @@ export default function CombatScreen() {
                     {defender.combatDefenseSuppressed && <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.destructive }}>ARMOR-ONLY AC · AGI, PERKS & UNUSED AP SUPPRESSED</Text>}
                     {defender.vehicle ? (
                       <>
-                        <Text style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>
+                        <Text testID="combat-defender-vehicle-movement-status" style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>
                           VEHICLE · Structure {defender.currentHp}/{defender.maxHp} HP · {defenderVehicleIsMoving ? 'Moving (−10% to hit)' : 'Stopped'}
                         </Text>
                         {defenderVehiclePerformance && (
@@ -4482,6 +4484,7 @@ export default function CombatScreen() {
                 {defender?.vehicle && (
                   <>
                     <TouchableOpacity
+                      testID="vehicle-moving-target-toggle"
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: defenderVehicleIsMoving, disabled: !defenderVehicleIsMoving && !vehicleCanStartMoving(defender.vehicle) }}
                       disabled={!defenderVehicleIsMoving && !vehicleCanStartMoving(defender.vehicle)}
@@ -4497,7 +4500,7 @@ export default function CombatScreen() {
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>Vehicle is Moving?</Text>
-                        <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                        <Text testID="vehicle-moving-target-penalty" style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
                           {defenderVehicleIsMoving ? '−10% chance to hit' : '0% stationary penalty'}
                         </Text>
                       </View>

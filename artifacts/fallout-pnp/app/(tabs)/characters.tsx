@@ -3514,6 +3514,7 @@ export default function CharactersScreen() {
       const structure = performance.systems.find(system => system.kind === 'structure') ?? performance.systems[0];
       return (
         <TouchableOpacity
+          testID={`vehicle-character-card-${item.vehicle.id}`}
           key={item.id}
           activeOpacity={0.92}
           onPress={() => setEditingVehicleCharacter(item)}
@@ -3580,7 +3581,7 @@ export default function CharactersScreen() {
             <TouchableOpacity onPress={event => { event.stopPropagation(); askForCharacterAction('storage', item); }} accessibilityRole="button" accessibilityLabel={`${item.inStorage ? 'Restore' : 'Store'} ${item.name}`}>
               <Feather name={item.inStorage ? 'corner-up-left' : 'archive'} size={16} color={colors.primary} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={event => { event.stopPropagation(); setDeleteTarget(item); }} accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`}>
+            <TouchableOpacity testID={`vehicle-character-delete-${item.vehicle.id}`} onPress={event => { event.stopPropagation(); setDeleteTarget(item); }} accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`}>
               <Feather name="trash-2" size={16} color={colors.destructive} />
             </TouchableOpacity>
           </View>

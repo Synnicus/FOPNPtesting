@@ -165,3 +165,398 @@ appId: ${APP_ID}
 - tapOn:
     id: character-delete-confirmation-confirm
 - assertNotVisible: "${TEST_NAME}-A"
+
+# Spawn and damage one vehicle through the native campaign and combat screens.
+- tapOn: "Characters"
+- tapOn: "NEW"
+- tapOn:
+    id: character-name-input
+- inputText: "${TEST_NAME}-Driver"
+- hideKeyboard
+- tapOn:
+    id: character-save
+
+- tapOn: "Equipment"
+- scrollUntilVisible:
+    element:
+      id: equipment-tab-vehicles
+    direction: RIGHT
+- tapOn:
+    id: equipment-tab-vehicles
+- tapOn:
+    id: equipment-search-input
+- inputText: "Corvega"
+- hideKeyboard
+- tapOn:
+    id: vehicle-catalog-open-corvega_highwayman
+- tapOn:
+    id: vehicle-catalog-spawn
+
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- tapOn:
+    id: vehicle-name-input
+- eraseText: 40
+- inputText: "${TEST_NAME}-Vehicle"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: vehicle-crew-pilot-${TEST_NAME}-Driver
+    direction: DOWN
+- tapOn:
+    id: vehicle-crew-pilot-${TEST_NAME}-Driver
+- scrollUntilVisible:
+    element:
+      id: vehicle-enhancement-noz_booster
+    direction: DOWN
+- tapOn:
+    id: vehicle-enhancement-noz_booster
+- scrollUntilVisible:
+    element:
+      id: vehicle-nitrous-tanks-available
+    direction: DOWN
+- tapOn:
+    id: vehicle-nitrous-tanks-available
+- tapOn:
+    id: vehicle-form-save
+
+# Engine failure stops movement, blocks Pilot and NOz, and removes the moving-target penalty.
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-engine
+- assertVisible: "Engine: Vehicle coasts to a halt; it cannot be driven. System is destroyed and must be replaced."
+- assertVisible:
+    id: combat-attacker-vehicle-block-reason
+- assertVisible: "Engine inoperative: vehicle cannot move."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Stopped"
+- assertVisible: "Engine inoperative: vehicle cannot move."
+
+# Controls failure independently disables the Pilot check and NOz.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
+- inputText: "50"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-controls
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-controls
+- eraseText: 8
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-controls
+- assertVisible: "Controls: Driver cannot steer or control speed. System is destroyed and must be replaced."
+- assertVisible: "Controls inoperative: driver cannot steer or control speed."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+
+# Drive failure allows a Pilot check while preventing acceleration and NOz use.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-controls
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-controls
+- eraseText: 8
+- inputText: "40"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-drive
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-drive
+- eraseText: 8
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- tapOn:
+    id: combat-attacker-pilot-check
+- assertVisible: "PILOT CHECK TERRAIN"
+- tapOn: "Unbroken road"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-drive
+- assertVisible: "Drive system: Engine still runs, but the vehicle cannot accelerate and begins to coast. System is destroyed and must be replaced."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Moving (−10% to hit)"
+
+# Tire failure keeps the Pilot check available, marks it immediate, and retains −10%.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-drive
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-drive
+- eraseText: 8
+- inputText: "40"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-tire-1
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-tire-1
+- eraseText: 8
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible: "IMMEDIATE TIRE CHECK"
+- tapOn:
+    id: combat-attacker-pilot-check
+- assertVisible: "PILOT CHECK TERRAIN"
+- tapOn: "Unbroken road"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-tire-1
+- assertVisible: "Tire 1: An immediate Pilot roll is required to avoid a crash; top speed is reduced to 25% of normal. System is destroyed and must be replaced."
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Moving (−10% to hit)"
+
+# Convert one tire to a tread on the spawned profile to exercise tread-specific behavior.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-tire-1
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-tire-1
+- eraseText: 8
+- inputText: "10"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-kind-tire-1
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-kind-tire-1
+- assertVisible: "tread"
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-tire-1
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-tire-1
+- eraseText: 8
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-tire-1
+- assertVisible: "Tire 1: Vehicle stops immediately; treat this as a crash for everyone inside. System is destroyed and must be replaced."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Stopped"
+
+# Remove only this test's spawned vehicle and driver.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-delete-corvega_highwayman
+- tapOn:
+    id: character-delete-confirmation-confirm
+- scrollUntilVisible:
+    element: "Delete ${TEST_NAME}-Driver"
+    direction: DOWN
+- tapOn: "Delete ${TEST_NAME}-Driver"
+- tapOn:
+    id: character-delete-confirmation-confirm
+- assertNotVisible: "${TEST_NAME}-Vehicle"
+- assertNotVisible: "${TEST_NAME}-Driver"

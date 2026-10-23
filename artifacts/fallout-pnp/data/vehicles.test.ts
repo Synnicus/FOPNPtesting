@@ -200,6 +200,58 @@ test('inoperative vehicle systems apply their manual movement and driving conseq
   assert.match(vehicleSystemEffectDescription(resolveVehiclePerformance(structureOut).systems.find(system => system.kind === 'structure')!) ?? '', /fall apart/);
 });
 
+test('damaged vehicle systems gate Pilot and NOz actions without hiding moving-target penalties', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const withNoz = { ...base, enhancements: ['NOz Booster'], nitrousTanksAvailable: true };
+  const damageSystem = (vehicle: typeof withNoz, kind: 'engine' | 'controls' | 'drive' | 'tire') => ({
+    ...vehicle,
+    systems: vehicle.systems.map(system => system.kind === kind
+      ? { ...system, currentHp: 0 }
+      : system),
+  });
+
+  const engineOut = damageSystem(withNoz, 'engine');
+  assert.equal(vehicleCanStartMoving(engineOut), false);
+  assert.equal(vehicleCanAttemptPilotCheck(engineOut), false);
+  assert.match(vehicleNozBoosterBlockReason(engineOut) ?? '', /Engine inoperative/);
+  assert.equal(resolveVehiclePerformance(engineOut).inMotion, false);
+  assert.equal(vehicleTargetToHitPenalty(engineOut), 0);
+
+  const controlsOut = damageSystem(withNoz, 'controls');
+  assert.equal(vehicleCanStartMoving(controlsOut), false);
+  assert.equal(vehicleCanAttemptPilotCheck(controlsOut), false);
+  assert.match(vehicleNozBoosterBlockReason(controlsOut) ?? '', /Controls inoperative/);
+
+  const driveOut = damageSystem(withNoz, 'drive');
+  assert.equal(vehicleCanStartMoving(driveOut), false);
+  assert.equal(vehicleCanAttemptPilotCheck(driveOut), true);
+  assert.match(vehicleNozBoosterBlockReason(driveOut) ?? '', /Drive system inoperative/);
+  assert.equal(resolveVehiclePerformance(driveOut).inMotion, true);
+  assert.equal(vehicleTargetToHitPenalty(driveOut), -10);
+
+  const tireOut = damageSystem(withNoz, 'tire');
+  assert.equal(vehicleRequiresImmediatePilotCheck(tireOut), true);
+  assert.equal(vehicleCanAttemptPilotCheck(tireOut), true);
+  assert.equal(vehicleNozBoosterBlockReason(tireOut), null);
+  assert.equal(vehicleTargetToHitPenalty(tireOut), -10);
+
+  const trackedBase = BUILT_IN_VEHICLES.find(vehicle => vehicle.systems.some(system => system.kind === 'tread'));
+  assert.ok(trackedBase);
+  const trackedWithNoz = { ...trackedBase, enhancements: ['NOz Booster'], nitrousTanksAvailable: true };
+  const treadOut = {
+    ...trackedWithNoz,
+    systems: trackedWithNoz.systems.map(system => system.kind === 'tread'
+      ? { ...system, currentHp: 0 }
+      : system),
+  };
+  assert.equal(vehicleCanStartMoving(treadOut), false);
+  assert.equal(vehicleCanAttemptPilotCheck(treadOut), false);
+  assert.match(vehicleNozBoosterBlockReason(treadOut) ?? '', /Treads inoperative/);
+  assert.equal(resolveVehiclePerformance(treadOut).inMotion, false);
+  assert.equal(vehicleTargetToHitPenalty(treadOut), 0);
+});
+
 test('crash damage uses one d10 per full 10 KPH for each occupant', () => {
   assert.equal(vehicleCrashDamageDice(0), 0);
   assert.equal(vehicleCrashDamageDice(9), 0);
