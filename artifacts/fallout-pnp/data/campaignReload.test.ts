@@ -386,11 +386,21 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.equal(current().campaignSaveError, true, 'a rejected autosave is exposed to the app');
       assert.equal(storage.get(STORAGE_KEY), storedBefore, 'a failed autosave does not replace the previous saved campaign');
 
+      rejectNextWrite = true;
+      await act(async () => {
+        current().setMutantGhoulRadiationRules(true);
+        await Promise.resolve();
+      });
+      assert.equal(current().campaignSaveError, true, 'a newer edit remains unsaved while storage continues to reject writes');
+      assert.equal(storage.get(STORAGE_KEY), storedBefore, 'repeated failures keep the last confirmed campaign intact');
+
       await act(async () => {
         assert.equal(await current().retryCampaignSave(), true, 'retry reports a successful write');
       });
       assert.equal(current().campaignSaveError, false, 'successful retry clears the warning');
-      assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).hardcoreRadiationRules, true, 'retry persists the latest campaign state');
+      const savedAfterRetry = JSON.parse(storage.get(STORAGE_KEY)!);
+      assert.equal(savedAfterRetry.hardcoreRadiationRules, true, 'retry persists the original pending campaign change');
+      assert.equal(savedAfterRetry.mutantGhoulRadiationRules, true, 'retry includes newer changes made after the first failed save');
       await act(async () => renderer!.unmount());
       renderer = undefined;
     });
