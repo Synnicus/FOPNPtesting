@@ -713,6 +713,7 @@ export default function CustomRulesPanel({
             testID="custom-mod-weapon-tag-menu-toggle"
             options={visibleModWeaponTags}
             selectedTagIds={modAppliesToTags}
+            searchable
             onToggle={toggleModWeaponTag}
             onAddCustomTag={addCustomModWeaponTag}
           />
@@ -813,6 +814,7 @@ export default function CustomRulesPanel({
             testID="custom-perk-weapon-tag-menu"
             options={visiblePerkWeaponTags}
             selectedTagIds={perkWeaponTags}
+            searchable
             onToggle={tagId => setPerkWeaponTags(current => current.includes(tagId)
               ? current.filter(id => id !== tagId)
               : [...current, tagId])}
@@ -825,6 +827,7 @@ export default function CustomRulesPanel({
             testID="custom-perk-armor-tag-menu"
             options={visiblePerkArmorTags}
             selectedTagIds={perkArmorTags}
+            searchable
             onToggle={tagId => setPerkArmorTags(current => current.includes(tagId)
               ? current.filter(id => id !== tagId)
               : [...current, tagId])}
@@ -869,6 +872,7 @@ export default function CustomRulesPanel({
             testID="custom-perk-defender-weapon-tags"
             options={visibleDefenderWeaponTags}
             selectedTagIds={perkDefenderWeaponTags}
+            searchable
             onToggle={tagId => setPerkDefenderWeaponTags(current => current.includes(tagId)
               ? current.filter(id => id !== tagId)
               : [...current, tagId])}
@@ -881,6 +885,7 @@ export default function CustomRulesPanel({
             testID="custom-perk-defender-armor-tags"
             options={visibleDefenderArmorTags}
             selectedTagIds={perkDefenderArmorTags}
+            searchable
             onToggle={tagId => setPerkDefenderArmorTags(current => current.includes(tagId)
               ? current.filter(id => id !== tagId)
               : [...current, tagId])}

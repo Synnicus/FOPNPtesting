@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { useLocalization } from '@/context/LocalizationContext';
 import {
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
   LocalizedTouchableOpacity as TouchableOpacity,
 } from '@/components/LocalizedText';
 import type { CampaignRuleTag } from '@/context/types';
+import { translateText } from '@/data/localization';
 import { useColors } from '@/hooks/useColors';
 
 export function SelectableTagMenu({
@@ -17,6 +19,7 @@ export function SelectableTagMenu({
   selectedTagIds,
   onToggle,
   onAddCustomTag,
+  searchable = false,
 }: {
   title: string;
   buttonLabel: string;
@@ -26,12 +29,23 @@ export function SelectableTagMenu({
   selectedTagIds: readonly string[];
   onToggle: (tagId: string) => void;
   onAddCustomTag: (label: string) => void;
+  searchable?: boolean;
 }) {
   const colors = useColors();
+  const { locale } = useLocalization();
   const [expanded, setExpanded] = useState(false);
   const [showCustomTagInput, setShowCustomTagInput] = useState(false);
   const [customTagLabel, setCustomTagLabel] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const selected = new Set(selectedTagIds);
+  const normalizedQuery = normalizeSearch(searchQuery, locale);
+  const visibleOptions = searchable && normalizedQuery
+    ? options.filter(tag => [
+      translateText(tag.label, locale),
+      tag.label,
+      tag.id,
+    ].some(value => normalizeSearch(value, locale).includes(normalizedQuery)))
+    : options;
 
   const addCustomTag = () => {
     onAddCustomTag(customTagLabel);
@@ -71,9 +85,40 @@ export function SelectableTagMenu({
       )}
       {expanded && (
         <View style={{ marginTop: 7, padding: 8, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.background }}>
+          {searchable && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 7 }}>
+              <View style={{ flex: 1 }}>
+                <TextInput
+                  testID={`${testID}-search`}
+                  accessibilityLabel="Search tags"
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="SEARCH TAGS"
+                  placeholderTextColor={colors.mutedForeground}
+                  returnKeyType="search"
+                  style={{
+                    borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius,
+                    paddingHorizontal: 9, paddingVertical: 8, color: colors.foreground,
+                    backgroundColor: colors.secondary, minHeight: 38,
+                  }}
+                />
+              </View>
+              {!!searchQuery && (
+                <TouchableOpacity
+                  testID={`${testID}-clear-search`}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear tag search"
+                  onPress={() => setSearchQuery('')}
+                  style={{ paddingHorizontal: 9, paddingVertical: 9, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}
+                >
+                  <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>CLEAR SEARCH</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
           <ScrollView nestedScrollEnabled style={{ maxHeight: 190 }} keyboardShouldPersistTaps="handled">
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {options.map(tag => {
+              {visibleOptions.map(tag => {
                 const isSelected = selected.has(tag.id);
                 return (
                   <TouchableOpacity
@@ -96,6 +141,11 @@ export function SelectableTagMenu({
                   </TouchableOpacity>
                 );
               })}
+              {searchable && normalizedQuery && visibleOptions.length === 0 && (
+                <Text testID={`${testID}-empty`} style={{ color: colors.mutedForeground, fontSize: 11, marginBottom: 8 }}>
+                  NO TAGS FOUND
+                </Text>
+              )}
               <TouchableOpacity
                 testID={`${testID}-add-custom`}
                 accessibilityRole="button"
@@ -146,4 +196,12 @@ export function SelectableTagMenu({
       )}
     </View>
   );
+}
+
+function normalizeSearch(value: string, locale: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase(locale)
+    .trim();
 }

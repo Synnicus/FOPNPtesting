@@ -36,10 +36,17 @@ test('custom gear editors let campaign weapon and armor tags be assigned to gear
 
 test('selectable tag menus expose tag buttons and custom tag creation inside the expanded menu', () => {
   assert.match(tagMenuSource, /accessibilityState=\{\{ expanded \}\}/);
-  assert.match(tagMenuSource, /options\.map\(tag =>/);
+  assert.match(tagMenuSource, /visibleOptions\.map\(tag =>/);
   assert.match(tagMenuSource, /onPress=\{\(\) => onToggle\(tag\.id\)\}/);
   assert.match(tagMenuSource, /customTagButtonLabel/);
   assert.match(tagMenuSource, /onAddCustomTag\(customTagLabel\)/);
+  assert.match(tagMenuSource, /placeholder="SEARCH TAGS"/);
+  assert.match(tagMenuSource, /onPress=\{\(\) => setSearchQuery\(''\)\}/);
+  assert.match(tagMenuSource, /NO TAGS FOUND/);
+  assert.match(tagMenuSource, /searchable && normalizedQuery && visibleOptions\.length === 0/);
+  assert.match(tagMenuSource, /translateText\(tag\.label, locale\)/);
+  assert.match(modPanelSource, /selectedTagIds=\{perkWeaponTags\}\s+searchable/);
+  assert.match(modPanelSource, /selectedTagIds=\{perkArmorTags\}\s+searchable/);
 });
 
 test('weapon and armor catalog filters include a final custom-only option', () => {
