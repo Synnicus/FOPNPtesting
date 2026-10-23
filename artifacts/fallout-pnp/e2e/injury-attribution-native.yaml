@@ -12,6 +12,11 @@ appId: ${APP_ID}
     id: campaign-import-json-submit
 - assertVisible: "${TEST_NAME} was imported."
 
+# Confirm the imported injury sources survive a cold app restart and storage reload.
+- stopApp
+- launchApp:
+    clearState: false
+
 - tapOn: "Characters"
 - scrollUntilVisible:
     element: "${TEST_NAME}"

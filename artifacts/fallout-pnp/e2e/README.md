@@ -50,7 +50,7 @@ Run against an installed, launchable Android or iOS build using:
 pnpm --filter @workspace/fallout-pnp run test:native:injury-attribution
 ```
 
-The flow creates a uniquely identified portable character export, imports it through the JSON paste screen, opens the imported character's Effects tab, and checks the attacker-and-weapon cause line. The same imported character includes a source-less legacy injury, for which the cause-line test ID must not appear. It deletes only the temporary character afterward. This requires a native device or simulator; source-level formatter checks do not verify the rendered character screen.
+The flow creates a uniquely identified portable character export, imports it through the JSON paste screen, cold-restarts the app, then opens the imported character's Effects tab and checks the attacker-and-weapon cause line. The same imported character includes a source-less legacy injury, for which the cause-line test ID must remain absent after the restart. It deletes only the temporary character afterward. This requires a native device or simulator; source-level formatter checks do not verify native storage persistence.
 
 # Native combatant picker and vehicle damage regression
 
