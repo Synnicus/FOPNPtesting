@@ -37,6 +37,17 @@ appId: ${APP_ID}
     element: ${TEST_NAME}
     direction: UP
 - assertVisible: ${TEST_NAME}
+- tapOn: "Equipment"
+- assertVisible:
+    id: equipment-tab-weapons
+- assertVisible:
+    id: equipment-weapon-filter-all
+- scrollUntilVisible:
+    element: "Colt 6520 10mm Pistol"
+    direction: DOWN
+- assertVisible: "Colt 6520 10mm Pistol"
+- assertNotVisible: "Bullhorn Trap"
+- tapOn: "Campaign"
 
 # Open a named creature search from the manual, not from the Bestiary tab itself.
 - scrollUntilVisible:
@@ -52,6 +63,12 @@ appId: ${APP_ID}
     id: quick-rule-catalog-link-race-overview-1
 - assertVisible: "BESTIARY"
 - assertVisible: "Deathclaw"
+- tapOn: "Campaign"
+- tapOn: "Bestiary"
+- scrollUntilVisible:
+    element: "Giant Rat"
+    direction: DOWN
+- assertVisible: "Giant Rat"
 
 # Returning again confirms the same campaign and character remain available.
 - tapOn: "Campaign"

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   Image, Modal, Platform, ScrollView, View,
 } from 'react-native';
@@ -831,15 +831,25 @@ export default function BestiaryScreen() {
   const [editingTemplate, setEditingTemplate] = useState<BestiaryTemplate | null>(null);
   const [search, setSearch] = useState('');
   const [showAllCategories, setShowAllCategories] = useState(false);
+  const manualFiltersApplied = useRef(false);
   const { manualSearch, manualAll } = useLocalSearchParams<{
     manualSearch?: string;
     manualAll?: string;
   }>();
   const { completeAction } = useAppTour();
 
+  useFocusEffect(useCallback(() => () => {
+    if (!manualFiltersApplied.current) return;
+
+    manualFiltersApplied.current = false;
+    setSearch('');
+    setShowAllCategories(false);
+  }, []));
+
   useEffect(() => {
     if (!manualSearch && manualAll !== 'true') return;
 
+    manualFiltersApplied.current = true;
     const nextSearch = typeof manualSearch === 'string' ? manualSearch : '';
     setSearch(nextSearch);
     setShowAllCategories(!nextSearch && manualAll === 'true');

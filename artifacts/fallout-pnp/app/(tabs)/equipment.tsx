@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   Image, Modal, Platform, ScrollView, View,
 } from 'react-native';
@@ -2526,6 +2526,7 @@ export default function EquipmentScreen() {
   const [editingVehicle, setEditingVehicle] = useState<VehicleProfile | null>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<WeaponCategory | 'all' | 'custom'>('all');
+  const manualFiltersApplied = useRef(false);
   const [armorFilter, setArmorFilter] = useState<'all' | 'custom'>('all');
   const [ammoFilter, setAmmoFilter] = useState<'all' | 'custom'>('all');
   const [consumableFilter, setConsumableFilter] = useState<'all' | 'custom'>('all');
@@ -2580,10 +2581,20 @@ export default function EquipmentScreen() {
     manualSearch?: string;
   }>();
 
+  useFocusEffect(useCallback(() => () => {
+    if (!manualFiltersApplied.current) return;
+
+    manualFiltersApplied.current = false;
+    setSearch('');
+    setCategoryFilter('all');
+    setTab('weapons');
+  }, []));
+
   useEffect(() => {
     if (!manualTab) return;
 
     if (manualTab === 'weapons' || manualTab === 'traps' || manualTab === 'armor' || manualTab === 'ammo' || manualTab === 'consumables' || manualTab === 'tools') {
+      manualFiltersApplied.current = true;
       const weaponTrapsLink = manualTab === 'weapons' && manualCategory === 'minesTraps';
       setTab(weaponTrapsLink ? 'traps' : manualTab);
       setSearch(typeof manualSearch === 'string' ? manualSearch : '');
