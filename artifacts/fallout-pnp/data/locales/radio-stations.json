@@ -44,7 +44,10 @@
     "Remove this custom station?": "Supprimer cette station personnalisée ?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Cela supprime la station et les données de sa liste de lecture de cette campagne. Les fichiers audio ne sont pas supprimés.",
     "Radio volume": "Volume de la radio",
-    "Set the radio volume.": "Régler le volume de la radio."
+    "Set the radio volume.": "Régler le volume de la radio.",
+    "Combat sound volume": "Volume des sons de combat",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Régler le volume des sons de combat indépendamment des sons système et de la radio de l’Abri.",
+    "Plays attack, impact, miss, and critical cues.": "Joue les sons d’attaque, d’impact, d’échec et de coup critique."
   },
   "it": {
     "Enable Radio": "Attiva radio",
@@ -91,7 +94,10 @@
     "Remove this custom station?": "Rimuovere questa stazione personalizzata?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "La stazione e i dati della playlist verranno rimossi da questa campagna. I file audio non verranno eliminati.",
     "Radio volume": "Volume radio",
-    "Set the radio volume.": "Imposta il volume della radio."
+    "Set the radio volume.": "Imposta il volume della radio.",
+    "Combat sound volume": "Volume dei suoni di combattimento",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Regola il volume dei segnali di combattimento indipendentemente dai suoni di sistema e dalla radio del Vault.",
+    "Plays attack, impact, miss, and critical cues.": "Riproduce i segnali di attacco, impatto, mancato colpo e colpo critico."
   },
   "de": {
     "Enable Radio": "Radio aktivieren",
@@ -138,7 +144,10 @@
     "Remove this custom station?": "Diesen benutzerdefinierten Sender entfernen?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Der Sender und seine Playlist-Daten werden aus dieser Kampagne entfernt. Audiodateien werden nicht gelöscht.",
     "Radio volume": "Radiolautstärke",
-    "Set the radio volume.": "Radiolautstärke einstellen."
+    "Set the radio volume.": "Radiolautstärke einstellen.",
+    "Combat sound volume": "Lautstärke der Kampfgeräusche",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Lege die Lautstärke von Kampfgeräuschen unabhängig von Systemsounds und Vault-Radio fest.",
+    "Plays attack, impact, miss, and critical cues.": "Spielt Angriffs-, Treffer-, Fehlschlag- und kritische Treffergeräusche ab."
   },
   "es-ES": {
     "Enable Radio": "Activar radio",
@@ -185,7 +194,10 @@
     "Remove this custom station?": "¿Eliminar esta emisora personalizada?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Se eliminarán la emisora y los datos de su lista de reproducción de esta campaña. Los archivos de audio no se eliminarán.",
     "Radio volume": "Volumen de la radio",
-    "Set the radio volume.": "Ajusta el volumen de la radio."
+    "Set the radio volume.": "Ajusta el volumen de la radio.",
+    "Combat sound volume": "Volumen de sonidos de combate",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Ajusta el volumen de los sonidos de combate independientemente de los sonidos del sistema y de la radio del Refugio.",
+    "Plays attack, impact, miss, and critical cues.": "Reproduce sonidos de ataque, impacto, fallo y golpe crítico."
   },
   "es-MX": {
     "Enable Radio": "Activar radio",
@@ -232,7 +244,10 @@
     "Remove this custom station?": "¿Quitar esta estación personalizada?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Se quitarán la estación y los datos de su lista de reproducción de esta campaña. Los archivos de audio no se eliminarán.",
     "Radio volume": "Volumen de la radio",
-    "Set the radio volume.": "Ajusta el volumen de la radio."
+    "Set the radio volume.": "Ajusta el volumen de la radio.",
+    "Combat sound volume": "Volumen de sonidos de combate",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Ajusta el volumen de los sonidos de combate independientemente de los sonidos del sistema y de la radio del Refugio.",
+    "Plays attack, impact, miss, and critical cues.": "Reproduce sonidos de ataque, impacto, fallo y golpe crítico."
   },
   "ja": {
     "Enable Radio": "ラジオを有効にする",
@@ -279,7 +294,10 @@
     "Remove this custom station?": "このカスタムラジオ局を削除しますか？",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "このキャンペーンからラジオ局とプレイリスト情報を削除します。音声ファイルは削除されません。",
     "Radio volume": "ラジオ音量",
-    "Set the radio volume.": "ラジオの音量を設定します。"
+    "Set the radio volume.": "ラジオの音量を設定します。",
+    "Combat sound volume": "戦闘サウンド音量",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "システム音やVaultラジオとは別に戦闘音の音量を設定します。",
+    "Plays attack, impact, miss, and critical cues.": "攻撃、命中、ミス、クリティカルの効果音を再生します。"
   },
   "pl": {
     "Enable Radio": "Włącz radio",
@@ -326,7 +344,10 @@
     "Remove this custom station?": "Usunąć tę niestandardową stację?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Stacja i dane jej playlisty zostaną usunięte z tej kampanii. Pliki audio nie zostaną skasowane.",
     "Radio volume": "Głośność radia",
-    "Set the radio volume.": "Ustaw głośność radia."
+    "Set the radio volume.": "Ustaw głośność radia.",
+    "Combat sound volume": "Głośność dźwięków walki",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Ustaw głośność dźwięków walki niezależnie od dźwięków systemowych i radia Krypty.",
+    "Plays attack, impact, miss, and critical cues.": "Odtwarza dźwięki ataku, trafienia, pudła i trafienia krytycznego."
   },
   "pt-BR": {
     "Enable Radio": "Ativar rádio",
@@ -373,7 +394,10 @@
     "Remove this custom station?": "Remover esta estação personalizada?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "A estação e os dados da playlist serão removidos desta campanha. Os arquivos de áudio não serão excluídos.",
     "Radio volume": "Volume do rádio",
-    "Set the radio volume.": "Ajustar o volume do rádio."
+    "Set the radio volume.": "Ajustar o volume do rádio.",
+    "Combat sound volume": "Volume dos sons de combate",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Defina o volume dos sons de combate independentemente dos sons do sistema e da Rádio do Refúgio.",
+    "Plays attack, impact, miss, and critical cues.": "Reproduz sons de ataque, impacto, erro e acerto crítico."
   },
   "ru": {
     "Enable Radio": "Включить радио",
@@ -420,7 +444,10 @@
     "Remove this custom station?": "Удалить эту пользовательскую станцию?",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "Станция и данные её плейлиста будут удалены из кампании. Аудиофайлы останутся.",
     "Radio volume": "Громкость радио",
-    "Set the radio volume.": "Настроить громкость радио."
+    "Set the radio volume.": "Настроить громкость радио.",
+    "Combat sound volume": "Громкость боевых звуков",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "Настройте громкость боевых звуков отдельно от системных звуков и радио Убежища.",
+    "Plays attack, impact, miss, and critical cues.": "Воспроизводит звуки атаки, попадания, промаха и критического попадания."
   },
   "zh-Hans": {
     "Enable Radio": "启用电台",
@@ -467,7 +494,10 @@
     "Remove this custom station?": "要删除此自定义电台吗？",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "此操作会从战役中删除电台及其播放列表数据，但不会删除音频文件。",
     "Radio volume": "电台音量",
-    "Set the radio volume.": "调整电台音量。"
+    "Set the radio volume.": "调整电台音量。",
+    "Combat sound volume": "战斗音效音量",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "单独设置战斗音效音量，不影响系统音效和避难所电台。",
+    "Plays attack, impact, miss, and critical cues.": "播放攻击、命中、未命中和暴击音效。"
   },
   "zh-Hant": {
     "Enable Radio": "啟用電台",
@@ -514,6 +544,9 @@
     "Remove this custom station?": "要移除此自訂電台嗎？",
     "This removes the station and its playlist data from this campaign. Audio files are not deleted.": "此操作會從戰役中移除電台及其播放清單資料，但不會刪除音訊檔案。",
     "Radio volume": "電台音量",
-    "Set the radio volume.": "調整電台音量。"
+    "Set the radio volume.": "調整電台音量。",
+    "Combat sound volume": "戰鬥音效音量",
+    "Set the volume of combat cues independently of system sounds and Vault Radio.": "單獨設定戰鬥音效音量，不影響系統音效和避難所電台。",
+    "Plays attack, impact, miss, and critical cues.": "播放攻擊、命中、未命中和暴擊音效。"
   }
 }

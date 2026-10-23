@@ -70,6 +70,27 @@ test('each outcome cue is silent when Combat Sounds is off and plays only its ow
   }
 });
 
+test('miss and critical cue volume follows the combat volume setting', async () => {
+  for (const kind of ['miss', 'critical'] as const) {
+    const { players } = createPlayers();
+    requestCombatOutcomeSound(kind, players, () => true, () => 0.25);
+    await flushPromises();
+    assert.equal(players[kind].volume, 0.15);
+  }
+});
+
+test('outcome playback uses the latest combat volume after its seek completes', async () => {
+  let resolveSeek!: () => void;
+  let volume = 0.2;
+  const { players } = createPlayers();
+  players.miss.seekTo = async () => new Promise<void>(resolve => { resolveSeek = resolve; });
+  requestCombatOutcomeSound('miss', players, () => true, () => volume);
+  volume = 0.7;
+  resolveSeek();
+  await flushPromises();
+  assert.equal(players.miss.volume, 0.6 * 0.7);
+});
+
 test('turning Combat Sounds off while an outcome cue is seeking suppresses playback', async () => {
   let resolveSeek!: () => void;
   let enabled = true;
@@ -86,7 +107,7 @@ test('combat screen plays one gated outcome cue per resolved attack receipt', ()
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-miss\.wav'\)\)/);
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-critical-hit\.wav'\)\)/);
   assert.match(combatScreen, /getCombatOutcomeSoundKind\(shotResults\)/);
-  assert.match(combatScreen, /requestCombatOutcomeSound\(kind, combatOutcomeSoundPlayers, \(\) => combatSoundsEnabledRef\.current\)/);
+  assert.match(combatScreen, /requestCombatOutcomeSound\([\s\S]*?combatOutcomeSoundPlayers,[\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatSoundsVolumeRef\.current/);
   assert.match(combatScreen, /outcomeSoundReceiptRef\.current === receipt/);
-  assert.match(combatScreen, /createCombatImpactPlayback\(combatImpactPlayer, \(\) => combatSoundsEnabledRef\.current\)/);
+  assert.match(combatScreen, /createCombatImpactPlayback\([\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatSoundsVolumeRef\.current/);
 });

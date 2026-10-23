@@ -100,6 +100,7 @@ export interface CampaignStateSnapshot {
   visualTheme?: CampaignVisualTheme;
   systemSoundsEnabled?: boolean;
   combatSoundsEnabled?: boolean;
+  combatSoundsVolume?: number;
   musicEnabled?: boolean;
   musicVolume?: number;
   /** Legacy import alias retained so older campaign files remain compatible. */
@@ -467,6 +468,8 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
     && (value.visualTheme === undefined || value.visualTheme === 'western' || value.visualTheme === 'eastern')
     && (value.systemSoundsEnabled === undefined || typeof value.systemSoundsEnabled === 'boolean')
     && (value.combatSoundsEnabled === undefined || typeof value.combatSoundsEnabled === 'boolean')
+    && (value.combatSoundsVolume === undefined
+      || (typeof value.combatSoundsVolume === 'number' && Number.isFinite(value.combatSoundsVolume) && value.combatSoundsVolume >= 0 && value.combatSoundsVolume <= 1))
     && (value.musicEnabled === undefined || typeof value.musicEnabled === 'boolean')
     && (value.musicVolume === undefined
       || (typeof value.musicVolume === 'number' && Number.isFinite(value.musicVolume) && value.musicVolume >= 0 && value.musicVolume <= 1))
@@ -885,6 +888,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && (value.visualTheme === undefined || value.visualTheme === 'western' || value.visualTheme === 'eastern')
     && (value.systemSoundsEnabled === undefined || typeof value.systemSoundsEnabled === 'boolean')
     && (value.combatSoundsEnabled === undefined || typeof value.combatSoundsEnabled === 'boolean')
+    && (value.combatSoundsVolume === undefined
+      || (typeof value.combatSoundsVolume === 'number' && Number.isFinite(value.combatSoundsVolume) && value.combatSoundsVolume >= 0 && value.combatSoundsVolume <= 1))
     && (value.musicEnabled === undefined || typeof value.musicEnabled === 'boolean')
     && (value.musicVolume === undefined
       || (typeof value.musicVolume === 'number' && Number.isFinite(value.musicVolume) && value.musicVolume >= 0 && value.musicVolume <= 1))

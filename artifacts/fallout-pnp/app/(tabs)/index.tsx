@@ -910,8 +910,14 @@ export default function CombatScreen() {
   } = app;
   const combatSoundsEnabledRef = useRef(app.combatSoundsEnabled);
   combatSoundsEnabledRef.current = app.combatSoundsEnabled;
+  const combatSoundsVolumeRef = useRef(app.combatSoundsVolume);
+  combatSoundsVolumeRef.current = app.combatSoundsVolume;
   const combatImpactPlayback = useMemo(
-    () => createCombatImpactPlayback(combatImpactPlayer, () => combatSoundsEnabledRef.current),
+    () => createCombatImpactPlayback(
+      combatImpactPlayer,
+      () => combatSoundsEnabledRef.current,
+      () => combatSoundsVolumeRef.current,
+    ),
     [combatImpactPlayer],
   );
   useEffect(() => {
@@ -949,7 +955,7 @@ export default function CombatScreen() {
     const player = players[combatSfxPlayerCursorRef.current % players.length];
     if (!player) return;
     combatSfxPlayerCursorRef.current += 1;
-    player.volume = volume;
+    player.volume = volume * combatSoundsVolumeRef.current;
     player.replace(source);
     player.play();
   }, [
@@ -1769,7 +1775,12 @@ export default function CombatScreen() {
       ? (streamlinedDice.some(die => die > 0 && die <= streamlinedHitThreshold) ? null : 'miss')
       : getCombatOutcomeSoundKind(shotResults);
     if (kind) {
-      requestCombatOutcomeSound(kind, combatOutcomeSoundPlayers, () => combatSoundsEnabledRef.current);
+      requestCombatOutcomeSound(
+        kind,
+        combatOutcomeSoundPlayers,
+        () => combatSoundsEnabledRef.current,
+        () => combatSoundsVolumeRef.current,
+      );
     }
   }, [
     attackResolved,

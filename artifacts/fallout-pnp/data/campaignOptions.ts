@@ -9,6 +9,7 @@ export interface CampaignOptions {
   visualTheme: CampaignVisualTheme;
   systemSoundsEnabled: boolean;
   combatSoundsEnabled: boolean;
+  combatSoundsVolume: number;
   musicEnabled: boolean;
   musicVolume: number;
   /** Give built-in explosive ammo without manual blast zones a temporary 5m radius. */
@@ -23,6 +24,8 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   visualTheme: 'western',
   systemSoundsEnabled: true,
   combatSoundsEnabled: true,
+  // Preserve the previous fixed playback levels until a player adjusts this multiplier.
+  combatSoundsVolume: 1,
   musicEnabled: false,
   musicVolume: 0.5,
   missingExplosiveBlastZoneHouseRule: false,
@@ -39,6 +42,10 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     && Number.isFinite(options.musicVolume)
     && options.musicVolume >= 0
     && options.musicVolume <= 1;
+  const hasValidCombatSoundsVolume = typeof options.combatSoundsVolume === 'number'
+    && Number.isFinite(options.combatSoundsVolume)
+    && options.combatSoundsVolume >= 0
+    && options.combatSoundsVolume <= 1;
   return {
     visualTheme: options.visualTheme === 'eastern' ? 'eastern' : 'western',
     systemSoundsEnabled: typeof options.systemSoundsEnabled === 'boolean'
@@ -47,6 +54,9 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     combatSoundsEnabled: typeof options.combatSoundsEnabled === 'boolean'
       ? options.combatSoundsEnabled
       : DEFAULT_CAMPAIGN_OPTIONS.combatSoundsEnabled,
+    combatSoundsVolume: hasValidCombatSoundsVolume
+      ? options.combatSoundsVolume as number
+      : DEFAULT_CAMPAIGN_OPTIONS.combatSoundsVolume,
     // Older versions exposed a placeholder Music toggle but had no playback.
     // Its old default was on, so treat states without a saved volume as legacy
     // and keep Vault Radio off after upgrading.

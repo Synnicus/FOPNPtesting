@@ -108,6 +108,7 @@ test('new attack cues are connected to audio players and still follow Combat Sou
   assert.match(combatScreen, /COMBAT_LEGACY_ATTACK_SOUND_ASSETS\[family\]/);
   assert.match(combatScreen, /COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]/);
   assert.match(combatScreen, /if \(!combatSoundsEnabledRef\.current\) return/);
+  assert.match(combatScreen, /player\.volume = volume \* combatSoundsVolumeRef\.current/);
   assert.match(combatScreen, /player\.replace\(source\)/);
   assert.match(combatScreen, /sequenceId !== attackSoundSequenceIdRef\.current/);
 });

@@ -905,6 +905,7 @@ interface AppContextValue extends AppState {
   setVisualTheme: (theme: CampaignVisualTheme) => void;
   setSystemSoundsEnabled: (enabled: boolean) => void;
   setCombatSoundsEnabled: (enabled: boolean) => void;
+  setCombatSoundsVolume: (volume: number) => void;
   setMusicEnabled: (enabled: boolean) => void;
   setMusicVolume: (volume: number) => void;
   saveRadioStations: (stations: RadioStation[]) => void;
@@ -3201,6 +3202,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, combatSoundsEnabled }));
   }, []);
 
+  const setCombatSoundsVolume = useCallback((combatSoundsVolume: number) => {
+    const normalizedVolume = Number.isFinite(combatSoundsVolume)
+      ? Math.max(0, Math.min(1, combatSoundsVolume))
+      : DEFAULT_CAMPAIGN_OPTIONS.combatSoundsVolume;
+    setState(s => ({ ...s, combatSoundsVolume: normalizedVolume }));
+  }, []);
+
   const setMusicEnabled = useCallback((musicEnabled: boolean) => {
     setState(s => ({ ...s, musicEnabled }));
   }, []);
@@ -3283,7 +3291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
-          setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setMusicEnabled, setMusicVolume,
+          setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,
           setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled,
           saveRadioStations, selectRadioStation,
         spendAP, restoreAP, startTimedSkillAction, resolveHealFallen, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,

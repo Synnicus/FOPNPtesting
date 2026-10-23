@@ -15,12 +15,14 @@ test('campaign options preserve explicit preferences and normalize invalid value
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
     combatSoundsEnabled: false,
+    combatSoundsVolume: 0.35,
     musicEnabled: false,
     musicVolume: 0.35,
   }), {
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
     combatSoundsEnabled: false,
+    combatSoundsVolume: 0.35,
     musicEnabled: false,
     musicVolume: 0.35,
     missingExplosiveBlastZoneHouseRule: false,
@@ -32,8 +34,17 @@ test('campaign options preserve explicit preferences and normalize invalid value
     visualTheme: 'unknown',
     systemSoundsEnabled: 'off',
     combatSoundsEnabled: 'off',
+    combatSoundsVolume: 2,
     musicEnabled: null,
   }), DEFAULT_CAMPAIGN_OPTIONS);
+});
+
+test('combat sound volume defaults safely and accepts only values from zero through one', () => {
+  assert.equal(normalizeCampaignOptions({}).combatSoundsVolume, 1);
+  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: 0 }).combatSoundsVolume, 0);
+  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: 1 }).combatSoundsVolume, 1);
+  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: -0.1 }).combatSoundsVolume, 1);
+  assert.equal(normalizeCampaignOptions({ combatSoundsVolume: Number.NaN }).combatSoundsVolume, 1);
 });
 
 test('legacy music placeholder is migrated to disabled Vault Radio with a safe volume', () => {

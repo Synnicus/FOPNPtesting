@@ -609,11 +609,13 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           ...fixture,
           campaignName: 'Silent campaign',
           combatSoundsEnabled: false,
+          combatSoundsVolume: 0.2,
         });
         const audibleCampaign = JSON.stringify({
           ...fixture,
           campaignName: 'Audible campaign',
           combatSoundsEnabled: true,
+          combatSoundsVolume: 0.8,
         });
         const calls = { seekTo: 0, play: 0, pause: 0 };
         const player: CombatImpactPlayer = {
@@ -631,10 +633,16 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             assert.deepEqual(await currentCampaign().importCampaign(campaignJson), { ok: true });
           });
           assert.equal(currentCampaign().combatSoundsEnabled, expectedEnabled);
-          requestCombatImpact(player, () => currentCampaign().combatSoundsEnabled);
+          assert.equal(currentCampaign().combatSoundsVolume, expectedEnabled ? 0.8 : 0.2);
+          requestCombatImpact(
+            player,
+            () => currentCampaign().combatSoundsEnabled,
+            () => currentCampaign().combatSoundsVolume,
+          );
           await Promise.resolve();
           await Promise.resolve();
           assert.equal(calls.play, expectedPlays);
+          if (expectedEnabled) assert.equal(player.volume, 0.55 * currentCampaign().combatSoundsVolume);
         };
 
         await assertSelectedCampaignImpact(silentCampaign, false, 0);
@@ -642,6 +650,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await assertSelectedCampaignImpact(silentCampaign, false, 1);
         assert.equal(calls.seekTo, 1, 'silent campaigns skip audio work');
         assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatSoundsEnabled, false);
+        assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatSoundsVolume, 0.2);
         assert.equal(empty.loaded, true);
       } finally {
         if (renderer) await act(async () => renderer!.unmount());

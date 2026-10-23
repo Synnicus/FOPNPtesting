@@ -462,7 +462,7 @@ function PreferenceSliderRow({
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={label}
-        accessibilityHint="Swipe up or down to adjust the music volume."
+        accessibilityHint="Swipe up or down to adjust the volume."
         accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent}%` }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={event => {
@@ -718,6 +718,8 @@ export default function CampaignOptionsModal({
     setSystemSoundsEnabled,
     combatSoundsEnabled,
     setCombatSoundsEnabled,
+    combatSoundsVolume,
+    setCombatSoundsVolume,
     musicEnabled,
     setMusicEnabled,
     musicVolume,
@@ -1072,10 +1074,17 @@ export default function CampaignOptionsModal({
             />
             <PreferenceSwitchRow
               label="Combat Sounds"
-              description="Plays a brief impact when attack damage is applied."
+              description="Plays attack, impact, miss, and critical cues."
               value={combatSoundsEnabled}
               onValueChange={setCombatSoundsEnabled}
               testID="combat-sounds-toggle"
+            />
+            <PreferenceSliderRow
+              label="Combat sound volume"
+              description="Set the volume of combat cues independently of system sounds and Vault Radio."
+              value={combatSoundsVolume}
+              onValueChange={setCombatSoundsVolume}
+              testID="combat-sounds-volume"
             />
             <PreferenceSwitchRow
               label="Enable Radio"

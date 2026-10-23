@@ -28,14 +28,17 @@ export function requestCombatOutcomeSound(
   kind: CombatOutcomeSoundKind,
   players: CombatOutcomeSoundPlayers,
   isCombatSoundsEnabled: () => boolean,
+  getCombatSoundsVolume: () => number = () => 1,
 ): void {
   if (!isCombatSoundsEnabled()) return;
 
   const player = players[kind];
-  player.volume = 0.6;
   void player.seekTo(0)
     .then(() => {
-      if (isCombatSoundsEnabled()) player.play();
+      if (!isCombatSoundsEnabled()) return;
+      const volume = getCombatSoundsVolume();
+      player.volume = 0.6 * (Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0);
+      player.play();
     })
     .catch(() => {});
 }

@@ -26,25 +26,32 @@ export function hasAreaCombatDamage(results: readonly CombatImpactResult[]): boo
 export function requestCombatImpact(
   player: CombatImpactPlayer,
   isCombatSoundsEnabled: () => boolean,
+  getCombatSoundsVolume: () => number = () => 1,
 ): void {
-  createCombatImpactPlayback(player, isCombatSoundsEnabled).request();
+  createCombatImpactPlayback(player, isCombatSoundsEnabled, getCombatSoundsVolume).request();
 }
 
 export function createCombatImpactPlayback(
   player: CombatImpactPlayer,
   isCombatSoundsEnabled: () => boolean,
+  getCombatSoundsVolume: () => number = () => 1,
 ): CombatImpactPlayback {
   let requestId = 0;
+  const combatVolume = () => {
+    const volume = getCombatSoundsVolume();
+    return Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0;
+  };
 
   return {
     request() {
       const currentRequestId = ++requestId;
       if (!isCombatSoundsEnabled()) return;
 
-      player.volume = 0.55;
       void player.seekTo(0)
         .then(() => {
-          if (currentRequestId === requestId && isCombatSoundsEnabled()) player.play();
+          if (currentRequestId !== requestId || !isCombatSoundsEnabled()) return;
+          player.volume = 0.55 * combatVolume();
+          player.play();
         })
         .catch(() => {});
     },

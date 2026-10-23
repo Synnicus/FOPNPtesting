@@ -50,3 +50,15 @@ test('library overwrite and reusable-item text is translated across all supporte
     for (const key of keys) assert.ok(translations[locale]?.[key]?.trim(), `${locale}: ${key}`);
   }
 });
+
+test('combat volume controls have translations across all supported languages', () => {
+  const translations = JSON.parse(read('./locales/radio-stations.json')) as Record<string, Record<string, string>>;
+  const keys = [
+    'Combat sound volume',
+    'Set the volume of combat cues independently of system sounds and Vault Radio.',
+    'Plays attack, impact, miss, and critical cues.',
+  ];
+  for (const locale of ['fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant']) {
+    for (const key of keys) assert.ok(translations[locale]?.[key]?.trim(), `${locale}: ${key}`);
+  }
+});

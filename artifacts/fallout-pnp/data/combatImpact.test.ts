@@ -60,6 +60,27 @@ test('disabled Combat Sounds skips audio work; enabled Combat Sounds plays one i
   assert.deepEqual(enabled.calls, { seekTo: 1, play: 1, pause: 0 });
 });
 
+test('combat volume scales impacts from silent to full volume', async () => {
+  for (const volume of [0, 0.4, 1]) {
+    const { player, calls } = createPlayer();
+    requestCombatImpact(player, () => true, () => volume);
+    await flushPromises();
+    assert.equal(player.volume, 0.55 * volume);
+    assert.equal(calls.play, 1);
+  }
+});
+
+test('impact playback uses the latest combat volume after its seek completes', async () => {
+  let resolveSeek!: () => void;
+  let volume = 0.2;
+  const { player } = createPlayer(() => new Promise<void>(resolve => { resolveSeek = resolve; }));
+  requestCombatImpact(player, () => true, () => volume);
+  volume = 0.7;
+  resolveSeek();
+  await flushPromises();
+  assert.equal(player.volume, 0.55 * 0.7);
+});
+
 test('turning Combat Sounds off while the player seeks suppresses the pending impact', async () => {
   let resolveSeek!: () => void;
   let enabled = true;
@@ -136,7 +157,7 @@ test('direct and area combat handlers request at most one impact for HP damage o
   assert.match(combatScreen, /if \(hasAreaCombatDamage\(areaAttackReceipt\.results\)\) playCombatImpact\(\)/);
   assert.match(combatScreen, /lastAreaImpactRequestId\.current === areaAttackReceipt\.requestId/);
   assert.match(combatScreen, /attackApplied\.current \|\|/);
-  assert.match(combatScreen, /createCombatImpactPlayback\(combatImpactPlayer, \(\) => combatSoundsEnabledRef\.current\)/);
+  assert.match(combatScreen, /createCombatImpactPlayback\([\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatSoundsVolumeRef\.current/);
   assert.match(combatScreen, /AppState\.addEventListener\('change', state =>/);
   assert.match(combatScreen, /if \(wasInterrupted\) combatImpactPlayback\.interrupt\(\)/);
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-impact\.wav'\)\)/);
@@ -146,6 +167,7 @@ test('direct and area combat handlers request at most one impact for HP damage o
 test('audio options keep sound toggles independent and separate radio playback from station selection', () => {
   assert.match(campaignOptionsModal, /label="System sounds"[\s\S]*?value=\{systemSoundsEnabled\}[\s\S]*?onValueChange=\{setSystemSoundsEnabled\}/);
   assert.match(campaignOptionsModal, /label="Combat Sounds"[\s\S]*?value=\{combatSoundsEnabled\}[\s\S]*?onValueChange=\{setCombatSoundsEnabled\}/);
+  assert.match(campaignOptionsModal, /label="Combat sound volume"[\s\S]*?value=\{combatSoundsVolume\}[\s\S]*?onValueChange=\{setCombatSoundsVolume\}[\s\S]*?testID="combat-sounds-volume"/);
   assert.match(campaignOptionsModal, /<PreferenceSwitchRow[\s\S]*?label="Enable Radio"[\s\S]*?value=\{musicEnabled\}[\s\S]*?onValueChange=\{setMusicEnabled\}/);
   assert.match(campaignOptionsModal, /testID="radio-station-change"[\s\S]*?onPress=\{\(\) => setShowRadioStations\(true\)\}/);
   assert.match(campaignOptionsModal, /<RadioStationsModal[\s\S]*?visible=\{showRadioStations\}/);
