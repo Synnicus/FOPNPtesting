@@ -592,6 +592,7 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
         && (slot.weaponId === undefined || typeof slot.weaponId === 'string')))
     && isStringArray(value.mountedWeapons)
     && isStringArray(value.enhancements)
+    && (value.nitrousTanksAvailable === undefined || typeof value.nitrousTanksAvailable === 'boolean')
     && isStringArray(value.notes)
     && isFiniteNumber(value.terrainPilotModifier)
     && typeof value.inMotion === 'boolean'

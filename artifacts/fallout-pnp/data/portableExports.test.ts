@@ -1447,6 +1447,7 @@ test('portable campaigns preserve deployed vehicle mounts, duplicate quantities,
     id: 'custom-abrams',
     name: 'Custom Abrams',
     isCustom: true,
+    nitrousTanksAvailable: true,
     weaponSlots: [
       { id: 'main-gun', name: 'Rheinmetall 120mm Gun', weaponId: 'rheinmetall_120mm_gun', quantity: 1 },
       { id: 'coax', name: 'M2HB', weaponId: 'm2hb', quantity: 2 },
@@ -1470,9 +1471,11 @@ test('portable campaigns preserve deployed vehicle mounts, duplicate quantities,
   const importedVehicle = parsed.bundle.state.characters.find(candidate => candidate.id === deployedVehicle.id)!;
   assert.deepEqual(importedVehicle.vehicle?.weaponSlots, mountedVehicle.weaponSlots);
   assert.deepEqual(importedVehicle.vehicle?.mountedWeapons, mountedVehicle.mountedWeapons);
+  assert.equal(importedVehicle.vehicle?.nitrousTanksAvailable, true);
   assert.deepEqual(importedVehicle.vehicleCrew, deployedVehicle.vehicleCrew);
   assert.deepEqual(parsed.bundle.state.customVehicles?.[0].weaponSlots, mountedVehicle.weaponSlots);
   assert.deepEqual(parsed.bundle.state.customVehicles?.[0].mountedWeapons, mountedVehicle.mountedWeapons);
+  assert.equal(parsed.bundle.state.customVehicles?.[0].nitrousTanksAvailable, true);
   const resolvedCrew = resolveVehicleCrewAssignments(importedVehicle, parsed.bundle.state.characters);
   assert.equal(resolvedCrew.pilot?.id, activePilot.id);
   assert.equal(resolvedCrew.gunner, null, 'stored gunner reference remains harmless after import');

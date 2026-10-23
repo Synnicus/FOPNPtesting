@@ -521,6 +521,25 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                     </TouchableOpacity>
                   );
                 })}
+                {enhancementsText.split('\n').some(value => value.trim().toLowerCase() === 'noz booster' || value.trim().toLowerCase() === 'noz_booster') && (
+                  <TouchableOpacity
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: draft.nitrousTanksAvailable === true }}
+                    accessibilityLabel="Nitrous tanks installed and available"
+                    onPress={() => setDraft(current => current
+                      ? { ...current, nitrousTanksAvailable: current.nitrousTanksAvailable !== true }
+                      : current)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 9, borderRadius: 6, borderWidth: 1, borderColor: draft.nitrousTanksAvailable === true ? colors.primary : colors.border, backgroundColor: draft.nitrousTanksAvailable === true ? colors.primary + '18' : colors.secondary }}
+                  >
+                    <Feather name={draft.nitrousTanksAvailable === true ? 'check-square' : 'square'} size={15} color={draft.nitrousTanksAvailable === true ? colors.primary : colors.mutedForeground} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>NITROUS TANKS INSTALLED AND AVAILABLE</Text>
+                      <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 9 }}>
+                        Required to use the NOz Booster.
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
                 <TextInput value={enhancementsText} onChangeText={setEnhancementsText} multiline placeholder="Installed enhancements — one per line" placeholderTextColor={colors.mutedForeground} style={[textInputStyle(colors), { minHeight: 54, textAlignVertical: 'top' }]} />
                 <TextInput value={notesText} onChangeText={setNotesText} multiline placeholder="Manual notes — one per line" placeholderTextColor={colors.mutedForeground} style={[textInputStyle(colors), { minHeight: 64, textAlignVertical: 'top' }]} />
               </ScrollView>

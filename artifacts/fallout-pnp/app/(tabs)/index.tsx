@@ -68,6 +68,7 @@ import {
   vehicleCanAttemptPilotCheck,
   vehicleCanStartMoving,
   vehicleMovementBlockReason,
+  vehicleNozBoosterBlockReason,
   vehicleRequiresImmediatePilotCheck,
   vehicleSystemLimitations,
   vehicleWeaponSlotsFromNames,
@@ -3764,8 +3765,8 @@ export default function CombatScreen() {
                         ))}
                         {vehicleUpgradeEffects(attacker.vehicle).nozBooster && (() => {
                           const engine = attacker.vehicle!.systems.find(system => system.kind === 'engine');
-                          const canUseBooster = !!engine && engine.currentHp > 0 && vehicleCanStartMoving(attacker.vehicle!);
-                          const boosterBlockReason = vehicleMovementBlockReason(attacker.vehicle!);
+                          const boosterBlockReason = vehicleNozBoosterBlockReason(attacker.vehicle!);
+                          const canUseBooster = !!engine && engine.currentHp > 0 && !boosterBlockReason && vehicleCanStartMoving(attacker.vehicle!);
                           return (
                             <View style={{ gap: 3, alignSelf: 'flex-start' }}>
                               <TouchableOpacity
@@ -3789,6 +3790,7 @@ export default function CombatScreen() {
                               <Text style={{ fontSize: 8, color: canUseBooster ? colors.mutedForeground : colors.destructive }}>
                                 Engine {engine?.currentHp ?? 0}/{engine?.maxHp ?? 0} HP
                                 {!engine ? ' · no engine system' : engine.currentHp <= 0 ? ' · unavailable while destroyed' : ''}
+                                {attacker.vehicle!.nitrousTanksAvailable !== true ? ' · Nitrous tanks unavailable' : ''}
                               </Text>
                               {!canUseBooster && !!boosterBlockReason && <Text style={{ fontSize: 8, color: colors.destructive }}>{boosterBlockReason}</Text>}
                             </View>

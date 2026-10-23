@@ -683,6 +683,8 @@ export interface VehicleProfile {
   /** Structured mount assignments; optional for compatibility with older campaigns. */
   weaponSlots?: VehicleWeaponSlot[];
   enhancements: string[];
+  /** Whether Nitrous tanks are installed and available for a NOz Booster. */
+  nitrousTanksAvailable?: boolean;
   notes: string[];
   terrainPilotModifier: number;
   inMotion: boolean;

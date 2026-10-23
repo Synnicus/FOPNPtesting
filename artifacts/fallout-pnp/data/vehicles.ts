@@ -481,6 +481,12 @@ export function vehicleMovementBlockReason(vehicle: VehicleProfile): string | nu
   return null;
 }
 
+export function vehicleNozBoosterBlockReason(vehicle: VehicleProfile): string | null {
+  if (!vehicleUpgradeEffects(vehicle).nozBooster) return 'NOz Booster is not installed.';
+  if (vehicle.nitrousTanksAvailable !== true) return 'Nitrous tanks are unavailable.';
+  return vehicleMovementBlockReason(vehicle);
+}
+
 /** Tires require an immediate Pilot check; other driving checks need working controls. */
 export function vehicleCanAttemptPilotCheck(vehicle: VehicleProfile): boolean {
   return vehicleRequiresImmediatePilotCheck(vehicle) || (
@@ -495,7 +501,7 @@ export function vehicleRequiresImmediatePilotCheck(vehicle: VehicleProfile): boo
 
 /** Apply one NOz use, including the manual's 5 HP engine cost. */
 export function useVehicleNozBooster(vehicle: VehicleProfile): VehicleProfile | null {
-  if (!vehicleUpgradeEffects(vehicle).nozBooster || !vehicleCanStartMoving(vehicle)) return null;
+  if (vehicleNozBoosterBlockReason(vehicle) || !vehicleCanStartMoving(vehicle)) return null;
   const engine = vehicle.systems.find(system => system.kind === 'engine');
   if (!engine || engine.currentHp <= 0) return null;
   return applyVehicleSystemDamage(vehicle, engine.id, 5);

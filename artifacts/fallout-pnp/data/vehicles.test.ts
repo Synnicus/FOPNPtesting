@@ -15,6 +15,7 @@ import {
   vehicleProtectionForDamageType,
   vehicleSystemStatus,
   vehicleTargetToHitPenalty,
+  vehicleNozBoosterBlockReason,
   PILOT_TERRAINS,
   vehiclePilotTerrainModifier,
   vehicleUpgradeEffects,
@@ -328,24 +329,29 @@ test('vehicle Pilot checks combine terrain and vehicle modifiers, with Antigrav 
   assert.equal(vehiclePilotTerrainModifier(antigravBoat, terrain('Rolling waves')), -5);
 });
 
-test('NOz use damages the engine by 5 HP and becomes unavailable after engine destruction', () => {
+test('NOz requires available Nitrous tanks and damages the engine by 5 HP per use', () => {
   const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
   assert.ok(base);
   const withBooster = { ...base, enhancements: ['NOz Booster'] };
-  const used = useVehicleNozBooster(withBooster);
+  assert.equal(vehicleNozBoosterBlockReason(withBooster), 'Nitrous tanks are unavailable.');
+  assert.equal(useVehicleNozBooster(withBooster), null);
+  const withTanks = { ...withBooster, nitrousTanksAvailable: true };
+  assert.equal(vehicleNozBoosterBlockReason(withTanks), null);
+  const used = useVehicleNozBooster(withTanks);
   assert.ok(used);
   assert.equal(used.systems.find(system => system.kind === 'engine')?.currentHp, 45);
-  assert.equal(withBooster.systems.find(system => system.kind === 'engine')?.currentHp, 50);
+  assert.equal(withTanks.systems.find(system => system.kind === 'engine')?.currentHp, 50);
   assert.equal(useVehicleNozBooster({
-    ...withBooster,
-    systems: withBooster.systems.map(system => system.kind === 'engine' ? { ...system, currentHp: 0 } : system),
+    ...withTanks,
+    systems: withTanks.systems.map(system => system.kind === 'engine' ? { ...system, currentHp: 0 } : system),
   }), null);
   assert.equal(useVehicleNozBooster(base), null);
-  const controls = withBooster.systems.find(system => system.kind === 'controls');
+  assert.equal(vehicleNozBoosterBlockReason(base), 'NOz Booster is not installed.');
+  const controls = withTanks.systems.find(system => system.kind === 'controls');
   assert.ok(controls);
   assert.equal(useVehicleNozBooster({
-    ...withBooster,
-    systems: withBooster.systems.map(system => system.id === controls.id ? { ...system, currentHp: 0 } : system),
+    ...withTanks,
+    systems: withTanks.systems.map(system => system.id === controls.id ? { ...system, currentHp: 0 } : system),
   }), null);
 });
 
