@@ -754,6 +754,81 @@ test('portable campaign imports reject malformed injury attribution', () => {
   assert.equal(parseCampaignFile(JSON.stringify(malformed)).ok, false);
 });
 
+test('character and campaign imports reject malformed injury skill penalties', () => {
+  const injury = {
+    id: 'injury-skill-penalty',
+    location: 'leftArm' as const,
+    severity: 'crippled' as const,
+    description: 'The left arm is crippled.',
+    toHitPenalty: -2,
+    skillPenalty: { smallGuns: -2 },
+    movementPenalty: 0,
+    isActive: true,
+  };
+  const individual = createCharacterBundle({ ...character, injuries: [injury] }, [], []);
+  const portableCampaign = createCampaignBundle({
+    ...state,
+    characters: [{ ...character, injuries: [injury] }],
+  }, []);
+  const legacyCampaign = {
+    ...state,
+    characters: [{ ...character, injuries: [injury] }],
+  };
+  const malformedPenalties: unknown[] = [
+    { unknownSkill: -1 },
+    { smallGuns: 'bad' },
+    { smallGuns: null },
+    [],
+    null,
+  ];
+
+  assert.equal(parseIndividualFile(JSON.stringify(individual)).ok, true);
+  assert.equal(parseCampaignFile(JSON.stringify(portableCampaign)).ok, true);
+  assert.equal(parseCampaignFile(JSON.stringify(legacyCampaign)).ok, true);
+
+  for (const skillPenalty of malformedPenalties) {
+    const malformedIndividual = {
+      ...individual,
+      character: {
+        ...individual.character,
+        injuries: [{ ...injury, skillPenalty }],
+      },
+    };
+    const malformedPortableCampaign = {
+      ...portableCampaign,
+      state: {
+        ...portableCampaign.state,
+        characters: [{
+          ...portableCampaign.state.characters[0],
+          injuries: [{ ...injury, skillPenalty }],
+        }],
+      },
+    };
+    const malformedLegacyCampaign = {
+      ...legacyCampaign,
+      characters: [{
+        ...legacyCampaign.characters[0],
+        injuries: [{ ...injury, skillPenalty }],
+      }],
+    };
+
+    assert.equal(parseIndividualFile(JSON.stringify(malformedIndividual)).ok, false);
+    assert.equal(parseCampaignFile(JSON.stringify(malformedPortableCampaign)).ok, false);
+    assert.equal(parseCampaignFile(JSON.stringify(malformedLegacyCampaign)).ok, false);
+  }
+
+  const overflowPenalty = (json: string) => json.replace('"smallGuns":-2', '"smallGuns":1e400');
+  const overflowIndividual = overflowPenalty(JSON.stringify(individual));
+  const overflowPortableCampaign = overflowPenalty(JSON.stringify(portableCampaign));
+  const overflowLegacyCampaign = overflowPenalty(JSON.stringify(legacyCampaign));
+  assert.notEqual(overflowIndividual, JSON.stringify(individual));
+  assert.notEqual(overflowPortableCampaign, JSON.stringify(portableCampaign));
+  assert.notEqual(overflowLegacyCampaign, JSON.stringify(legacyCampaign));
+  assert.equal(parseIndividualFile(overflowIndividual).ok, false);
+  assert.equal(parseCampaignFile(overflowPortableCampaign).ok, false);
+  assert.equal(parseCampaignFile(overflowLegacyCampaign).ok, false);
+});
+
 test('portable campaign exports round-trip theme, audio, and mutant radiation preferences', () => {
   const radioStations = [{
     id: 'custom-station',

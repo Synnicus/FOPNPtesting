@@ -440,6 +440,10 @@ export function createVehicleBundle(
 function isCampaignState(value: unknown): value is CampaignStateSnapshot {
   if (!isRecord(value)) return false;
   return Array.isArray(value.characters)
+    && value.characters.every(character => !isRecord(character)
+      || character.injuries === undefined
+      || (Array.isArray(character.injuries)
+        && character.injuries.every(injury => isRecord(injury) && isSkillPenalty(injury.skillPenalty))))
     && (value.tacticalBoard === undefined || isTacticalBoard(value.tacticalBoard))
     && Array.isArray(value.customWeapons ?? [])
     && Array.isArray(value.customArmor ?? [])
@@ -504,6 +508,12 @@ function hasFiniteNumbers(value: unknown, keys: readonly string[]): boolean {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
+function isSkillPenalty(value: unknown): boolean {
+  return isRecord(value)
+    && Object.entries(value).every(([skill, penalty]) =>
+      SKILL_KEYS.includes(skill as typeof SKILL_KEYS[number]) && isFiniteNumber(penalty));
 }
 
 function hasValidKarmaData(value: Record<string, unknown>): boolean {
@@ -659,6 +669,7 @@ function isCharacterRecord(value: unknown): value is Character {
       && typeof injury.severity === 'string'
       && typeof injury.description === 'string'
       && isFiniteNumber(injury.toHitPenalty)
+      && isSkillPenalty(injury.skillPenalty)
       && isFiniteNumber(injury.movementPenalty)
       && (injury.source === undefined || typeof injury.source === 'string')
       && typeof injury.isActive === 'boolean')
