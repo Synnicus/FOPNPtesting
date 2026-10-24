@@ -122,6 +122,33 @@ appId: ${APP_ID}
 - tapOn:
     text: "Delete Karma log entry: Protected the settlement"
 - assertVisible: "Delete this Karma history entry?"
+- tapOn: "Cancel"
+- assertVisible: "KARMA HISTORY (3)"
+- scrollUntilVisible:
+    element:
+      id: karma-summary
+    direction: UP
+- assertVisible: "+1000"
+- scrollUntilVisible:
+    element: "Helped a settlement"
+    direction: DOWN
+- assertVisible: "+300"
+- assertVisible: "Helped a settlement"
+- scrollUntilVisible:
+    element: "Returned stolen supplies"
+    direction: DOWN
+- assertVisible: "-50"
+- assertVisible: "Returned stolen supplies"
+- scrollUntilVisible:
+    element: "Protected the settlement"
+    direction: DOWN
+- assertVisible: "+750"
+- assertVisible: "Protected the settlement"
+
+# Confirmed deletion still removes the selected entry.
+- tapOn:
+    text: "Delete Karma log entry: Protected the settlement"
+- assertVisible: "Delete this Karma history entry?"
 - tapOn: "Delete"
 - assertVisible: "KARMA HISTORY (2)"
 - assertNotVisible: "Protected the settlement"
