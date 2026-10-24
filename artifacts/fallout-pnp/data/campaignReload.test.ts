@@ -1000,6 +1000,75 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('reload preserves manual NPC armor and combat stats without template provenance', async () => {
+      const manualNpc: Character = {
+        ...legacyNpc,
+        id: 'manually-authored-npc',
+        name: 'Manually Authored NPC',
+        manualDerivedStats: {
+          armorClass: 36,
+          maxAP: 9,
+          sequence: 17,
+          criticalChance: 11,
+          baseMaxHp: 83,
+        },
+      };
+      delete manualNpc.bestiaryTemplateId;
+      delete manualNpc.usesDerivedArmorClass;
+      assert.equal(manualNpc.type, 'npc');
+      const originalSheet = sheet(manualNpc);
+      assert.equal(originalSheet.armorClass, 67, 'manual AC and equipped armor both contribute');
+      assert.equal(originalSheet.maxAP, 9);
+      assert.equal(originalSheet.sequence, 17);
+      assert.equal(originalSheet.criticalChance, 11);
+      const manualRaw = JSON.stringify({
+        ...fixture,
+        characters: [manualNpc],
+        customBestiaryTemplates: [],
+      });
+      assert.equal(manualRaw.includes('bestiaryTemplateId'), false, 'fixture has no template provenance');
+      assert.equal(manualRaw.includes('usesDerivedArmorClass'), false, 'fixture has no AC policy');
+      storage.clear();
+      storage.set(STORAGE_KEY, manualRaw);
+      campaign = undefined;
+      const assertManualNpc = (
+        state: Pick<ReturnType<typeof useApp>, 'characters' | 'customBestiaryTemplates'>,
+        stage: string,
+      ) => {
+        assert.deepEqual(state.customBestiaryTemplates, [], `${stage}: no source template`);
+        assert.equal(state.characters.length, 1, stage);
+        const npc = state.characters[0];
+        assert.equal(npc.id, manualNpc.id, stage);
+        assert.equal(npc.type, 'npc', stage);
+        assert.equal(npc.bestiaryTemplateId, undefined, `${stage}: no provenance invented`);
+        assert.equal(npc.usesDerivedArmorClass, undefined, `${stage}: not opted into derived AC`);
+        assert.deepEqual(npc.manualDerivedStats, manualNpc.manualDerivedStats, `${stage}: all manual stats retained`);
+        for (const key of [
+          'equippedBodyArmorId', 'equippedHelmetId', 'equippedWeaponId',
+          'rightHandWeaponId', 'leftHandWeaponId', 'inventoryWeaponIds',
+        ] as const) {
+          assert.deepEqual(npc[key], manualNpc[key], `${stage}: ${key} retained`);
+        }
+        assert.deepEqual(sheet(npc), originalSheet, `${stage}: resolved combat stats unchanged`);
+      };
+      try {
+        for (const stage of ['manual NPC load', 'manual NPC saved-state reload']) {
+          const readsBefore = reads.length;
+          const writesBefore = writes.length;
+          assertManualNpc(await mount(), stage);
+          assert.deepEqual(reads.slice(readsBefore), [STORAGE_KEY], `${stage}: provider reads saved campaign`);
+          assert.deepEqual(writes.slice(writesBefore), [STORAGE_KEY], `${stage}: provider saves campaign`);
+          assertManualNpc(JSON.parse(storage.get(STORAGE_KEY)!), `${stage}: saved state`);
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+          campaign = undefined;
+        }
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
     await t.test('reload repairs legacy NPC armor after its custom template is deleted', async () => {
       const orphanNpc: Character = {
         ...legacyNpc,
