@@ -114,6 +114,65 @@ test('streamlined combat rolls only each launcher and selected projectile profil
   }
 });
 
+test('flamethrower damage comes only from the selected fuel pack', () => {
+  const weapon = weaponById('flamer');
+  assert.deepEqual(
+    [weapon.damageDieCount, weapon.damageDie, weapon.damageBonus],
+    [0, 0, 0],
+    'the manual lists variable flamethrower damage and assigns no damage contribution to the weapon itself',
+  );
+
+  const fueledCases = [
+    ['flamer_fire_pack', 3, 8, 0, 24],
+    ['flamer_plasma_pack', 5, 10, 40, 90],
+  ] as const;
+
+  for (const [ammoId, diceCount, die, bonus, expectedDamage] of fueledCases) {
+    const ammo = AMMO_TYPES.find(candidate => candidate.id === ammoId);
+    assert.ok(ammo, `missing built-in fuel pack ${ammoId}`);
+    const rolledSides: number[] = [];
+    const result = rollWeaponAmmoDamage(weapon, ammo, sides => {
+      rolledSides.push(sides);
+      return sides;
+    });
+
+    assert.deepEqual(result.profile, {
+      weaponDiceCount: 0,
+      weaponDie: 0,
+      weaponBonus: 0,
+      ammoDiceCount: diceCount,
+      ammoDie: die,
+      ammoBonus: bonus,
+    }, `${weapon.name} + ${ammo.name} uses the printed fuel damage only`);
+    assert.deepEqual(rolledSides, Array(diceCount).fill(die), `${weapon.name} rolls only ${ammo.name} damage dice`);
+    assert.equal(result.totalDamage, expectedDamage, `${weapon.name} + ${ammo.name} damage`);
+  }
+
+  const poisonPack = AMMO_TYPES.find(candidate => candidate.id === 'flamer_poison_gas_pack');
+  assert.ok(poisonPack);
+  const poisonRoll = rollWeaponAmmoDamage(weapon, poisonPack, () => {
+    assert.fail('the poison-only fuel pack has no direct damage dice');
+  });
+  assert.deepEqual(poisonRoll.profile, {
+    weaponDiceCount: 0,
+    weaponDie: 0,
+    weaponBonus: 0,
+    ammoDiceCount: 0,
+    ammoDie: 0,
+    ammoBonus: 0,
+  });
+  assert.equal(poisonRoll.totalDamage, 0, 'poison fuel adds no direct damage');
+  assert.deepEqual(getAmmoReferenceEffects(poisonPack), {
+    damage: 'No direct damage',
+    acModifier: 0,
+    drModifier: 0,
+    ignoresDT: false,
+    notes: 'Poison Type F to all non-protected critters in 4 hexes of stream.',
+    poisonType: 'F',
+    poisonEffect: 'Type F — victim goes into shock ~1 hour after contact, coma 1d10 days; roll EN each day untreated or die.',
+  });
+});
+
 test('double-shot profiles multiply weapon and legacy ammunition dice without changing a single shot', () => {
   const weapon = weaponById('punch_gun');
   const ammo = AMMO_TYPES.find(candidate => candidate.id === '12ga_buckshot');
