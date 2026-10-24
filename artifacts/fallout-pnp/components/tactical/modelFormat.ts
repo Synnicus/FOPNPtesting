@@ -4,6 +4,14 @@ import {
 } from '../../data/tacticalBoard.ts';
 
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+export const MAX_BOARD_MODEL_TEXTURE_BYTES = 512 * 1024;
+export const MAX_BOARD_MODEL_TEXTURE_DIMENSION = 1024;
+export const MAX_BOARD_MODEL_TEXTURES = 4;
+
+export interface GlbTextureReport {
+  supportedTextureCount: number;
+  omittedTextureCount: number;
+}
 
 export type ModelFormatErrorCode =
   | 'size-limit' | 'invalid-base64' | 'invalid-glb' | 'unsupported-glb'
@@ -97,6 +105,147 @@ function glbTriangleCount(json: Record<string, any>): number {
   return count;
 }
 
+const TEXTURE_SLOTS = [
+  ['pbrMetallicRoughness', 'baseColorTexture'],
+  ['pbrMetallicRoughness', 'metallicRoughnessTexture'],
+  [null, 'normalTexture'],
+  [null, 'occlusionTexture'],
+  [null, 'emissiveTexture'],
+] as const;
+
+function imageBytes(image: Record<string, any>, bin: Uint8Array | undefined, bufferViews: any[]): Uint8Array | null {
+  if (typeof image.uri === 'string') {
+    const match = image.uri.match(/^data:(image\/(?:png|jpeg));base64,([a-z0-9+/]+={0,2})$/i);
+    if (!match || (image.mimeType && match[1].toLowerCase() !== String(image.mimeType).toLowerCase())) return null;
+    try { return base64ToBytes(match[2]); } catch { return null; }
+  }
+  if (!bin || !Number.isInteger(image.bufferView) || image.bufferView < 0) return null;
+  const view = bufferViews[image.bufferView];
+  if (!view || (view.buffer ?? 0) !== 0 || !Number.isInteger(view.byteOffset ?? 0)
+    || !Number.isInteger(view.byteLength) || view.byteOffset < 0 || view.byteLength < 1
+    || view.byteOffset + view.byteLength > bin.length) return null;
+  return bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+}
+
+function imageDimensions(bytes: Uint8Array, mimeType: string): { width: number; height: number } | null {
+  if (mimeType === 'image/png') {
+    if (bytes.length < 24 || textFromBytes(bytes.subarray(0, 8)) !== '\x89PNG\r\n\x1a\n'
+      || textFromBytes(bytes.subarray(12, 16)) !== 'IHDR') return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16, false), height: view.getUint32(20, false) };
+  }
+  if (mimeType !== 'image/jpeg' || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  const frameMarkers = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+  let cursor = 2;
+  while (cursor + 3 < bytes.length) {
+    if (bytes[cursor] !== 0xff) return null;
+    while (cursor < bytes.length && bytes[cursor] === 0xff) cursor++;
+    if (cursor >= bytes.length) return null;
+    const marker = bytes[cursor++];
+    if (marker === 0xd9 || marker === 0xda) return null;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (cursor + 2 > bytes.length) return null;
+    const length = (bytes[cursor] << 8) | bytes[cursor + 1];
+    if (length < 2 || cursor + length > bytes.length) return null;
+    if (frameMarkers.has(marker)) {
+      if (length < 7) return null;
+      return { height: (bytes[cursor + 3] << 8) | bytes[cursor + 4], width: (bytes[cursor + 5] << 8) | bytes[cursor + 6] };
+    }
+    cursor += length;
+  }
+  return null;
+}
+
+function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefined) {
+  const images = Array.isArray(value.images) ? value.images : [];
+  const textures = Array.isArray(value.textures) ? value.textures : [];
+  const bufferViews = Array.isArray(value.bufferViews) ? value.bufferViews : [];
+  const referenced = new Set<number>();
+  let omittedTextureCount = 0;
+
+  for (const material of Array.isArray(value.materials) ? value.materials : []) {
+    for (const [parentKey, slotKey] of TEXTURE_SLOTS) {
+      const parent = parentKey ? material[parentKey] : material;
+      const textureInfo = parent?.[slotKey];
+      if (textureInfo === undefined) continue;
+      const textureIndex = textureInfo?.index;
+      if (!Number.isInteger(textureIndex) || textureIndex < 0 || textureIndex >= textures.length) {
+        delete parent[slotKey];
+        omittedTextureCount++;
+      } else referenced.add(textureIndex);
+    }
+  }
+
+  const textureIndexMap = new Map<number, number>();
+  const imageIndexMap = new Map<number, number>();
+  const safeTextures: any[] = [];
+  const safeImages: any[] = [];
+  for (const oldTextureIndex of referenced) {
+    const texture = textures[oldTextureIndex];
+    const imageIndex = texture?.source;
+    const image = Number.isInteger(imageIndex) && imageIndex >= 0 ? images[imageIndex] : undefined;
+    const hasUnsupportedExtension = !!texture?.extensions && Object.keys(texture.extensions).length > 0;
+    const payload = image ? imageBytes(image, bin, bufferViews) : null;
+    const mimeType = image?.mimeType?.toLowerCase()
+      ?? (typeof image?.uri === 'string' ? image.uri.match(/^data:(image\/(?:png|jpeg));/i)?.[1].toLowerCase() : undefined);
+    const dimensions = payload && mimeType ? imageDimensions(payload, mimeType) : null;
+    const imageSupported = !!payload && payload.length <= MAX_BOARD_MODEL_TEXTURE_BYTES
+      && (mimeType === 'image/png' || mimeType === 'image/jpeg')
+      && !!dimensions && dimensions.width > 0 && dimensions.height > 0
+      && dimensions.width <= MAX_BOARD_MODEL_TEXTURE_DIMENSION
+      && dimensions.height <= MAX_BOARD_MODEL_TEXTURE_DIMENSION;
+    const imageAlreadyKept = imageIndexMap.has(imageIndex);
+    if (hasUnsupportedExtension || !imageSupported || (!imageAlreadyKept && safeImages.length >= MAX_BOARD_MODEL_TEXTURES)) {
+      omittedTextureCount++;
+      continue;
+    }
+
+    let mappedImageIndex = imageIndexMap.get(imageIndex);
+    if (mappedImageIndex === undefined) {
+      mappedImageIndex = safeImages.length;
+      imageIndexMap.set(imageIndex, mappedImageIndex);
+      const safeImage = { ...image };
+      if (typeof safeImage.uri !== 'string' && payload && mimeType) {
+        safeImage.uri = `data:${mimeType};base64,${bytesToBase64(payload)}`;
+        delete safeImage.bufferView;
+      }
+      safeImages.push(safeImage);
+    }
+    const safeTexture = { ...texture, source: mappedImageIndex };
+    if (!Number.isInteger(safeTexture.sampler) || safeTexture.sampler < 0
+      || safeTexture.sampler >= (Array.isArray(value.samplers) ? value.samplers.length : 0)) {
+      delete safeTexture.sampler;
+    }
+    textureIndexMap.set(oldTextureIndex, safeTextures.length);
+    safeTextures.push(safeTexture);
+  }
+
+  for (const material of Array.isArray(value.materials) ? value.materials : []) {
+    for (const [parentKey, slotKey] of TEXTURE_SLOTS) {
+      const parent = parentKey ? material[parentKey] : material;
+      const textureInfo = parent?.[slotKey];
+      if (!textureInfo) continue;
+      const mappedIndex = textureIndexMap.get(textureInfo.index);
+      if (mappedIndex === undefined) delete parent[slotKey];
+      else textureInfo.index = mappedIndex;
+    }
+  }
+
+  value.images = safeImages;
+  value.textures = safeTextures;
+  if (!safeImages.length) delete value.images;
+  if (!safeTextures.length) delete value.textures;
+  return {
+    supportedTextureCount: safeImages.length,
+    omittedTextureCount,
+  } satisfies GlbTextureReport;
+}
+
+export function inspectGlbTextures(bytes: Uint8Array): GlbTextureReport {
+  const { value, bin } = parseGlb(bytes);
+  return prepareGlbTextures(value, bin);
+}
+
 export function validateModelBytes(bytes: Uint8Array, format: 'glb' | 'stl'): void {
   if (!bytes.length || bytes.length > MAX_BOARD_MODEL_BYTES) throw new ModelFormatError('size-limit');
   if (format === 'stl') {
@@ -123,6 +272,14 @@ export function validateModelBytes(bytes: Uint8Array, format: 'glb' | 'stl'): vo
   }
   if (!Array.isArray(value.buffers) || value.buffers.length !== 1 || value.buffers[0].uri
     || !bin || !Number.isInteger(value.buffers[0].byteLength) || value.buffers[0].byteLength > bin.length
+    || (value.images !== undefined && !Array.isArray(value.images))
+    || (value.textures !== undefined && !Array.isArray(value.textures))
+    || (value.bufferViews !== undefined && (!Array.isArray(value.bufferViews)
+      || value.bufferViews.some((entry: unknown) => !entry || typeof entry !== 'object' || Array.isArray(entry))))
+    || (value.materials !== undefined && (!Array.isArray(value.materials)
+      || value.materials.some((entry: unknown) => !entry || typeof entry !== 'object' || Array.isArray(entry))))
+    || (value.images ?? []).some((entry: unknown) => !entry || typeof entry !== 'object' || Array.isArray(entry))
+    || (value.textures ?? []).some((entry: unknown) => !entry || typeof entry !== 'object' || Array.isArray(entry))
     || (value.images ?? []).some((image: { uri?: string }) => image.uri && !image.uri.startsWith('data:'))) {
     throw new ModelFormatError('unsupported-glb');
   }
@@ -133,15 +290,10 @@ export function validateModelBytes(bytes: Uint8Array, format: 'glb' | 'stl'): vo
 
 export function sanitizedGlbArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const { value, bin } = parseGlb(bytes);
+  prepareGlbTextures(value, bin);
   for (const material of value.materials ?? []) {
-    delete material.normalTexture;
-    delete material.occlusionTexture;
-    delete material.emissiveTexture;
     delete material.extensions;
-    const pbr = material.pbrMetallicRoughness;
-    if (pbr) { delete pbr.baseColorTexture; delete pbr.metallicRoughnessTexture; }
   }
-  delete value.images; delete value.textures; delete value.samplers;
   delete value.extensionsUsed; delete value.extensionsRequired;
   const rawJson = new TextEncoder().encode(JSON.stringify(value));
   const jsonLength = Math.ceil(rawJson.length / 4) * 4;

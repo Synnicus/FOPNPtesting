@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   base64ToBytes,
   bytesToBase64,
+  inspectGlbTextures,
   ModelFormatError,
   sanitizedGlbArrayBuffer,
   validateModelBytes,
@@ -62,15 +63,79 @@ test('accepts valid ASCII STL but rejects incomplete triangle data', () => {
     error instanceof ModelFormatError && error.code === 'invalid-stl');
 });
 
-test('validates embedded glTF 2.0 and strips embedded texture bytes before rendering', () => {
-  const bytes = makeGlb(smallGlbJson());
+test('retains supported embedded artwork textures in the sanitized GLB', () => {
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png.set([0x49, 0x48, 0x44, 0x52], 12);
+  new DataView(png.buffer).setUint32(16, 1, false);
+  new DataView(png.buffer).setUint32(20, 1, false);
+  const json = {
+    ...smallGlbJson(),
+    buffers: [{ byteLength: png.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: png.length }],
+    images: [{ bufferView: 0, mimeType: 'image/png' }],
+  };
+  const bytes = makeGlb(json, png);
   assert.doesNotThrow(() => validateModelBytes(bytes, 'glb'));
+  assert.deepEqual(inspectGlbTextures(bytes), { supportedTextureCount: 1, omittedTextureCount: 0 });
   const sanitized = new Uint8Array(sanitizedGlbArrayBuffer(bytes));
   const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
-  assert.equal(json.asset.version, '2.0');
-  assert.equal(json.materials[0].pbrMetallicRoughness.baseColorTexture, undefined);
-  assert.equal(json.images, undefined);
+  const sanitizedJson = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
+  assert.equal(sanitizedJson.asset.version, '2.0');
+  assert.deepEqual(sanitizedJson.materials[0].pbrMetallicRoughness.baseColorTexture, { index: 0 });
+  assert.deepEqual(sanitizedJson.images, [{
+    mimeType: 'image/png',
+    uri: `data:image/png;base64,${bytesToBase64(png)}`,
+  }]);
+  assert.deepEqual(sanitizedJson.textures, [{ source: 0 }]);
+
+  const dataUriGlb = makeGlb({
+    ...smallGlbJson(),
+    images: [{ uri: `data:image/png;base64,${bytesToBase64(png)}` }],
+  });
+  assert.deepEqual(inspectGlbTextures(dataUriGlb), { supportedTextureCount: 1, omittedTextureCount: 0 });
+});
+
+test('omits oversized, oversized-dimension, unsupported, and excessive texture payloads', () => {
+  const png = (width: number, height: number, length = 24) => {
+    const bytes = new Uint8Array(length);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+    new DataView(bytes.buffer).setUint32(16, width, false);
+    new DataView(bytes.buffer).setUint32(20, height, false);
+    return bytes;
+  };
+  const imageBytes = [
+    png(1, 1),
+    png(1025, 1),
+    png(1, 1, 512 * 1024 + 1),
+    new Uint8Array([1, 2, 3, 4]),
+    png(1, 1),
+    png(1, 1),
+    png(1, 1),
+    png(1, 1),
+  ];
+  const json = {
+    ...smallGlbJson(),
+    buffers: [{ byteLength: imageBytes.reduce((sum, bytes) => sum + bytes.length, 0) }],
+    bufferViews: imageBytes.map((bytes, index) => ({
+      buffer: 0,
+      byteOffset: imageBytes.slice(0, index).reduce((sum, prior) => sum + prior.length, 0),
+      byteLength: bytes.length,
+    })),
+    images: imageBytes.map((_, index) => ({ bufferView: index, mimeType: index === 3 ? 'image/webp' : 'image/png' })),
+    textures: imageBytes.map((_, source) => ({ source })),
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } },
+      ...imageBytes.slice(1).map((_, index) => ({ pbrMetallicRoughness: { baseColorTexture: { index: index + 1 } } }))],
+  };
+  const bytes = makeGlb(json, Uint8Array.from(imageBytes.flatMap(value => [...value])));
+  assert.deepEqual(inspectGlbTextures(bytes), { supportedTextureCount: 4, omittedTextureCount: 4 });
+  const sanitized = new Uint8Array(sanitizedGlbArrayBuffer(bytes));
+  const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
+  const sanitizedJson = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
+  assert.equal(sanitizedJson.images.length, 4);
+  assert.equal(sanitizedJson.materials[0].pbrMetallicRoughness.baseColorTexture.index, 0);
+  assert.equal(sanitizedJson.materials[1].pbrMetallicRoughness.baseColorTexture, undefined);
 });
 
 test('rejects external glTF resources, malformed headers, and models above the mobile budget', () => {

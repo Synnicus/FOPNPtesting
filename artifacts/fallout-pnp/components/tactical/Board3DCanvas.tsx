@@ -296,6 +296,28 @@ function fitModel(model: THREE.Object3D, token: BoardToken) {
   model.position.y = -bounds.min.y * scale;
 }
 
+class EmbeddedGlbTextureLoader extends THREE.Loader {
+  load(
+    uri: string,
+    onLoad?: (texture: THREE.Texture) => void,
+    onProgress?: (event: ProgressEvent) => void,
+    onError?: (error: unknown) => void,
+  ): THREE.Texture {
+    const texture = new THREE.Texture();
+    void localTextureUri(uri).then(localUri => {
+      new TextureLoader(this.manager).load(localUri, loaded => {
+        texture.image = loaded.image;
+        if ((loaded as THREE.Texture & { isDataTexture?: boolean }).isDataTexture) {
+          (texture as THREE.Texture & { isDataTexture?: boolean }).isDataTexture = true;
+        }
+        texture.needsUpdate = true;
+        onLoad?.(texture);
+      }, onProgress, onError);
+    }).catch(error => onError?.(error));
+    return texture;
+  }
+}
+
 function installModel(parent: THREE.Group, token: BoardToken, generation: number, runtime: Runtime, tint: THREE.Color, fallback: () => void) {
   if (!token.modelDataUri || !token.modelFormat) return fallback();
   try {
@@ -312,7 +334,11 @@ function installModel(parent: THREE.Group, token: BoardToken, generation: number
       parent.add(mesh);
       return;
     }
-    const loader = new GLTFLoader();
+    const manager = new THREE.LoadingManager();
+    if (Platform.OS !== 'web') {
+      manager.addHandler(/^data:image\/(?:png|jpeg);base64,/i, new EmbeddedGlbTextureLoader(manager));
+    }
+    const loader = new GLTFLoader(manager);
     loader.parse(sanitizedGlbArrayBuffer(bytes), '', gltf => {
       const model = gltf.scene;
       model.traverse(node => {
@@ -321,10 +347,7 @@ function installModel(parent: THREE.Group, token: BoardToken, generation: number
           mesh.castShadow = false; mesh.receiveShadow = false;
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const material of materials) {
-            const textured = material as THREE.MeshStandardMaterial;
-            if (textured.map) { textured.map.dispose(); textured.map = null; }
-            if (textured.normalMap) { textured.normalMap.dispose(); textured.normalMap = null; }
-            textured.needsUpdate = true;
+            material.needsUpdate = true;
           }
         }
       });

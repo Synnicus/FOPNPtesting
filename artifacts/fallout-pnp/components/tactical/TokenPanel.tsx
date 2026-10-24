@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
@@ -11,6 +11,7 @@ import { pickBoardImage } from './boardAssets';
 import { boardAssetTotal } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
 import { MAX_BOARD_TOTAL_ASSETS } from '@/data/tacticalBoard';
+import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
 
 const HEX_DIRS: BoardCell[] = [{ q: 1, r: 0 }, { q: -1, r: 0 }, { q: 0, r: 1 }, { q: 0, r: -1 }, { q: 1, r: -1 }, { q: -1, r: 1 }];
 const SQ_DIRS: BoardCell[] = [{ q: 1, r: 0 }, { q: -1, r: 0 }, { q: 0, r: 1 }, { q: 0, r: -1 }];
@@ -27,6 +28,17 @@ export default function TokenPanel(props: {
   const c = useColors();
   const { token, board } = props;
   const [msg, setMsg] = useState('');
+  const textureNotice = useMemo(() => {
+    if (!token?.modelDataUri || token.modelFormat !== 'glb') return '';
+    try {
+      const report = inspectGlbTextures(decodeModelDataUri(token.modelDataUri));
+      return report.omittedTextureCount
+        ? tr('This model has {0} unsupported or oversized texture(s). They were omitted from 3D; the 2D image standee fallback remains available.', report.omittedTextureCount)
+        : '';
+    } catch {
+      return '';
+    }
+  }, [token?.modelDataUri, token?.modelFormat]);
   if (!token) return <Section title="TOKEN"><Note>Tap a token on the board, or add one from the Spawn tab.</Note></Section>;
   const ch = props.characters.find(x => x.id === token.characterId);
   const actor = props.characters.find(x => x.id === props.actorId);
@@ -128,7 +140,8 @@ export default function TokenPanel(props: {
           : veh
             ? 'Vehicle standees are separate from the vehicle catalog photo. Transparent PNG and GIF are supported.'
             : 'Board framing never changes the character-sheet portrait.'}</Note>
-        {token.modelDataUri ? <Note>{tr('GLB material colors are kept; embedded textures are omitted. Limit: 1.5 MB and 25,000 triangles.')}</Note> : null}
+        {token.modelDataUri ? <Note>{tr('GLB models retain up to four embedded PNG/JPEG textures (512 KB each, 1024 px maximum per side). Unsupported textures are omitted; the 2D image standee fallback remains available.')}</Note> : null}
+        {textureNotice ? <Note tone="warn">{textureNotice}</Note> : null}
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
       </>}

@@ -51,6 +51,8 @@ import {
   type PortablePortraitAsset,
   vehiclePortraitAsset,
 } from './portableExports.ts';
+import { createTacticalBoard } from './tacticalBoard.ts';
+import { bytesToBase64 } from '../components/tactical/modelFormat.ts';
 
 const portraitOwnerId = (asset: PortablePortraitAsset) =>
   asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
@@ -281,6 +283,58 @@ const state = {
   combatActive: false,
   activeEntryId: null,
 };
+
+test('portable campaign export and import preserve textured board model bytes', () => {
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png.set([0x49, 0x48, 0x44, 0x52], 12);
+  new DataView(png.buffer).setUint32(16, 1, false);
+  new DataView(png.buffer).setUint32(20, 1, false);
+  const glbJson = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 36 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 12 },
+      { buffer: 0, byteOffset: 12, byteLength: png.length },
+    ],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    images: [{ bufferView: 1, mimeType: 'image/png' }],
+    textures: [{ source: 0 }],
+  };
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(glbJson));
+  const jsonLength = Math.ceil(jsonBytes.length / 4) * 4;
+  const binary = new Uint8Array(36);
+  binary.set(png, 12);
+  const glbLength = 12 + 8 + jsonLength + 8 + binary.length;
+  const glb = new Uint8Array(glbLength);
+  const view = new DataView(glb.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, glbLength, true);
+  view.setUint32(12, jsonLength, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  glb.fill(0x20, 20, 20 + jsonLength);
+  glb.set(jsonBytes, 20);
+  const binaryOffset = 20 + jsonLength;
+  view.setUint32(binaryOffset, binary.length, true);
+  view.setUint32(binaryOffset + 4, 0x004e4942, true);
+  glb.set(binary, binaryOffset + 8);
+
+  const board = createTacticalBoard();
+  const modelDataUri = `data:model/gltf-binary;base64,${bytesToBase64(glb)}`;
+  board.tokens.push({
+    characterId: 'textured-mini', q: 2, r: 3, width: 1, length: 1, facing: 0, speedKph: 0,
+    modelDataUri, modelFormat: 'glb', modelName: 'painted mini',
+  });
+  const bundle = createCampaignBundle({ ...state, tacticalBoard: board }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (parsed.source !== 'portable') assert.fail('Expected a portable campaign');
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelDataUri, modelDataUri);
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelFormat, 'glb');
+});
 
 test('campaign exports at the import limit remain supported and larger exports are flagged', () => {
   const map: CampaignMap = {
