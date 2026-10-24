@@ -15,6 +15,7 @@ import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, mig
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects } from '@/data/customRules';
 import { isCampaignStatusDefinition, resolveHpChange } from '@/data/conditions';
+import { spendLoadedAmmo } from '@/data/ammo';
 import { getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace } from '@/data/races';
 import { resolveArmorAwareSheet, resolveGasExposureResistances } from '@/data/armorEffects';
 import { computeInjurySkillPenalty } from '@/data/injuries';
@@ -2093,10 +2094,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!weapon || weapon.magazineSize === 0) { success = true; return s; }
       const existing = char.weaponAmmoStates.find(a => a.weaponId === weaponId);
       const current = existing ? existing.currentAmmo : effectiveMagazineSize(weapon, s.customWeaponMods);
-      if (current < shots) { success = false; return s; }
+      const remainingAmmo = spendLoadedAmmo(current, shots);
+      if (remainingAmmo === null) { success = false; return s; }
       success = true;
       const newStates: WeaponAmmoState[] = char.weaponAmmoStates.filter(a => a.weaponId !== weaponId);
-       newStates.push({ weaponId, currentAmmo: current - shots, conditionBoxes: clampConditionBoxes(existing?.conditionBoxes ?? 0), ammoTypeId: resolveEquippedAmmoTypeId(weapon, existing?.ammoTypeId, [...AMMO_TYPES, ...s.customAmmo]) });
+      newStates.push({ weaponId, currentAmmo: remainingAmmo, conditionBoxes: clampConditionBoxes(existing?.conditionBoxes ?? 0), ammoTypeId: resolveEquippedAmmoTypeId(weapon, existing?.ammoTypeId, [...AMMO_TYPES, ...s.customAmmo]) });
       return { ...s, characters: s.characters.map(c => c.id === characterId ? { ...c, weaponAmmoStates: newStates } : c) };
     });
     return success;

@@ -33,7 +33,7 @@ import { AP_COSTS } from '@/data/apCosts';
 import { isMeleeWeapon, isRangedWeapon, getWeaponHands, getWeaponAttackModes, getWeaponAreaAttack, compactWeaponCombatLabel, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER } from '@/data/weapons';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomPerkEffects, computeCustomWeaponModEffects, weaponMatchesTags } from '@/data/customRules';
-import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, rollWeaponAmmoDamage, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
+import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, getAttackAmmoCost, rollWeaponAmmoDamage, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
 import { getInventoryItemQuantity } from '@/data/inventory';
 import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs } from '@/data/tools';
 import { makePoisonedEffect, poisonExposuresForAttack, resolvePoisonResistance, type PoisonResistanceResult } from '@/data/poisonEffects';
@@ -1654,6 +1654,7 @@ export default function CombatScreen() {
     else setBurstShots(3);
   }, [weapon?.id, weapon?.burstLimit, weaponCanBurst, weaponCanTarget, forceTargetedMode, fastShotApplies]);
   const effectiveBurstShots = burstFollowup?.remaining ?? (doubleShotActive ? 1 : (isBurst && weaponCanBurst ? burstShots : 1));
+  const attackAmmoCost = getAttackAmmoCost(isBurst, doubleShotActive, effectiveBurstShots);
   const burstPenalties = Array.from({ length: effectiveBurstShots }, (_, i) => i === 0 ? 0 : -i * 10);
   const shotChances = burstPenalties.map(p => computeCtH(p));
 
@@ -1910,8 +1911,9 @@ export default function CombatScreen() {
       ]);
       return;
     }
-    if (!burstFollowup && isBurst && weapon && weapon.magazineSize > 0 && currentAmmo < effectiveBurstShots) {
-      notify('Not Enough Ammo', `Burst needs ${effectiveBurstShots} rounds; only ${currentAmmo} loaded.`); return;
+    if (!burstFollowup && weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
+      const attackMode = isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack';
+      notify('Not Enough Ammo', `${attackMode} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded.`); return;
     }
     if (burstFollowup) { followupUsedRef.current = true; setBurstFollowup({ ...burstFollowup, used: true }); }
     const skillIsTagged = !burstFollowup && !!attacker && !!weapon && (
@@ -1958,7 +1960,7 @@ export default function CombatScreen() {
 
     // Spend ammo
     if (!burstFollowup && attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, isBurst ? effectiveBurstShots : 1);
+      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
 
     // ─── Manual critical check ──────────────────────────────────────────────────
@@ -1999,7 +2001,7 @@ export default function CombatScreen() {
     setTimeout(() => setRolling(false), 350);
   }, [weaponBroken, hasAmmo, attacker, weapon, shotChances, totalCritChance, isAimed, targetedBodyPart,
       luckPerkApplies, attackerLuck, spendAmmo, spendAP, reloadWeapon, playCombatAttackSounds,
-      isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo]);
+      isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost]);
 
   const resolveDivineFavorChoice = useCallback((useFavor: boolean) => {
     const pending = divineFavorRoll;
@@ -2064,6 +2066,10 @@ export default function CombatScreen() {
       notify('Empty Magazine', 'No ammo remaining. Reload first!');
       return;
     }
+    if (weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
+      notify('Not Enough Ammo', `Double-shot needs ${attackAmmoCost} rounds; only ${currentAmmo} loaded.`);
+      return;
+    }
     if (attackActor) app.recordTacticalAttack(attackActor.id);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setTensFace(null);
@@ -2086,9 +2092,9 @@ export default function CombatScreen() {
     setCritFailNotes([]);
     setApSpent(false);
     if (attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, 1);
+      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo]);
+  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo]);
 
   const confirmManualCritical = useCallback((outcome: 'hit' | 'fail') => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2099,6 +2105,10 @@ export default function CombatScreen() {
     }
     if (!hasAmmo) {
       notify('Empty Magazine', 'No ammo remaining. Reload first!');
+      return;
+    }
+    if (weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
+      notify('Not Enough Ammo', `Double-shot needs ${attackAmmoCost} rounds; only ${currentAmmo} loaded.`);
       return;
     }
     if (attackActor) app.recordTacticalAttack(attackActor.id);
@@ -2129,9 +2139,9 @@ export default function CombatScreen() {
     setCritFailNotes([]);
     setApSpent(false);
     if (attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, 1);
+      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo]);
+  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo]);
 
   const rollStreamlined = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2144,8 +2154,9 @@ export default function CombatScreen() {
       notify('Empty Magazine', 'No ammo remaining. Reload first!');
       return;
     }
-    if (!burstFollowup && weapon && weapon.magazineSize > 0 && currentAmmo < effectiveBurstShots) {
-      notify('Not Enough Ammo', `Burst needs ${burstShots} rounds; only ${currentAmmo} loaded. Reload or reduce the burst.`);
+    if (!burstFollowup && weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
+      const attackMode = isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack';
+      notify('Not Enough Ammo', `${attackMode} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded. Reload or reduce the burst.`);
       return;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -2163,10 +2174,10 @@ export default function CombatScreen() {
     setStreamlinedDmgResult(null);
     setShotDamages(null); setDamageApplied(false); setApSpent(false);
     if (!burstFollowup && attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, effectiveBurstShots);
+      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
   }, [weaponBroken, hasAmmo, attacker, weapon, burstShots, spendAmmo, currentAmmo,
-    playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots]);
+    playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots, attackAmmoCost, isBurst, doubleShotActive]);
 
   const calculateDamage = useCallback(() => {
     if (!weapon || shotResults.length === 0) return;

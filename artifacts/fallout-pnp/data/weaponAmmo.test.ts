@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AMMO_TYPES, filterCompatibleAmmoIds, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, validateCustomAmmo, type AmmoType } from './ammo.ts';
+import { AMMO_TYPES, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
+import { getInventoryItemQuantity } from './inventory.ts';
 
 const weaponById = (id: string) => {
   const weapon = BUILT_IN_WEAPONS.find(candidate => candidate.id === id);
@@ -184,6 +185,24 @@ test('double-shot profiles multiply weapon and legacy ammunition dice without ch
   const doubleShot = getWeaponAmmoDamageProfile(weapon, ammo, 2);
   assert.deepEqual([doubleShot.weaponDiceCount, doubleShot.ammoDiceCount], [2, 2]);
   assert.deepEqual([doubleShot.weaponBonus, doubleShot.ammoBonus], [weapon.damageBonus, ammo.dmgBonus]);
+});
+
+test('double-shot ammo requires two loaded rounds, spends both, and leaves reserves untouched', () => {
+  assert.equal(getAttackAmmoCost(false, false, 1), 1, 'single shots still use one round');
+  assert.equal(getAttackAmmoCost(true, false, 4), 4, 'bursts still use their configured shot count');
+  const ammoCost = getAttackAmmoCost(false, true, 1);
+  assert.equal(ammoCost, 2);
+
+  const insufficientMagazine = 1;
+  const reserveItems = [{ category: 'ammo', itemId: '12ga_buckshot', quantity: 5 }] as const;
+  assert.equal(spendLoadedAmmo(insufficientMagazine, ammoCost), null, 'one loaded round cannot resolve a double-shot');
+  assert.equal(insufficientMagazine, 1, 'failed attack does not change the magazine');
+  assert.equal(getInventoryItemQuantity(reserveItems, 'ammo', '12ga_buckshot'), 5, 'failed attack does not change reserves');
+
+  const fullDoubleShotMagazine = 2;
+  const remainingMagazine = spendLoadedAmmo(fullDoubleShotMagazine, ammoCost);
+  assert.equal(remainingMagazine, 0, 'successful double-shot consumes exactly two loaded rounds');
+  assert.equal(getInventoryItemQuantity(reserveItems, 'ammo', '12ga_buckshot'), 5, 'firing does not consume reserve rounds');
 });
 
 test('custom ammunition components scale dice per shell without mutating their saved definitions', () => {

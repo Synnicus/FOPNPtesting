@@ -9,6 +9,7 @@ import ts from 'typescript';
 import { DEFAULT_SKILLS, type Character, type InitiativeEntry } from '../context/types.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
+import { getInventoryItemQuantity } from './inventory.ts';
 import {
   boardTokenFor, createTacticalBoard, makeBoardToken, planDriving, resolveDrivingVehicleTurn,
 } from './tacticalBoard.ts';
@@ -49,6 +50,14 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     portrait: png, equippedWeaponId: 'minigun', rightHandWeaponId: 'minigun',
     inventoryWeaponIds: ['minigun'],
     weaponAmmoStates: [{ weaponId: 'minigun', currentAmmo: 120, conditionBoxes: 0, ammoTypeId: '5mm' }],
+  });
+  const shortDoubleShot = combatant(`${id}-short-double-shot`, `${id} Short Double Shot`, {
+    weaponAmmoStates: [{ weaponId: 'winchester_sawed_off_shotgun', currentAmmo: 1, conditionBoxes: 0, ammoTypeId: '12ga_buckshot' }],
+    inventoryItems: [{ category: 'ammo', itemId: '12ga_buckshot', quantity: 5 }],
+  });
+  const loadedDoubleShot = combatant(`${id}-loaded-double-shot`, `${id} Loaded Double Shot`, {
+    weaponAmmoStates: [{ weaponId: 'winchester_sawed_off_shotgun', currentAmmo: 2, conditionBoxes: 0, ammoTypeId: '12ga_buckshot' }],
+    inventoryItems: [{ category: 'ammo', itemId: '12ga_buckshot', quantity: 5 }],
   });
   const pilotOne = combatant(`${id}-pilot-one`, `${id} Pilot One`, { currentAP: 1 });
   const pilotTwo = combatant(`${id}-pilot-two`, `${id} Pilot Two`, { currentAP: 2 });
@@ -120,7 +129,7 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
 
   try {
     await mount();
-    await change(() => [runner, pilotOne, pilotTwo, gunner, target, vehicleOne, vehicleTwo].forEach(character => current().addCharacter(character)));
+    await change(() => [runner, shortDoubleShot, loadedDoubleShot, pilotOne, pilotTwo, gunner, target, vehicleOne, vehicleTwo].forEach(character => current().addCharacter(character)));
     await change(() => current().updateTacticalBoard(board => ({
       ...board,
       backgroundDataUri: png,
@@ -156,6 +165,20 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     await change(() => { current().spendAP(runner.id, 2); current().spendAmmo(runner.id, 'minigun', 10); });
     assert.equal(current().characters.find(character => character.id === runner.id)?.currentAP, 4);
     assert.equal(current().characters.find(character => character.id === runner.id)?.weaponAmmoStates.find(state => state.weaponId === 'minigun')?.currentAmmo, 110);
+
+    let shortDoubleShotSpent = true;
+    await change(() => { shortDoubleShotSpent = current().spendAmmo(shortDoubleShot.id, 'winchester_sawed_off_shotgun', 2); });
+    assert.equal(shortDoubleShotSpent, false, 'a double-shot is rejected when only one shell is loaded');
+    const shortDoubleShotAfter = current().characters.find(character => character.id === shortDoubleShot.id)!;
+    assert.equal(shortDoubleShotAfter.weaponAmmoStates.find(state => state.weaponId === 'winchester_sawed_off_shotgun')?.currentAmmo, 1);
+    assert.equal(getInventoryItemQuantity(shortDoubleShotAfter.inventoryItems, 'ammo', '12ga_buckshot'), 5);
+
+    let loadedDoubleShotSpent = false;
+    await change(() => { loadedDoubleShotSpent = current().spendAmmo(loadedDoubleShot.id, 'winchester_sawed_off_shotgun', 2); });
+    assert.equal(loadedDoubleShotSpent, true);
+    const loadedDoubleShotAfter = current().characters.find(character => character.id === loadedDoubleShot.id)!;
+    assert.equal(loadedDoubleShotAfter.weaponAmmoStates.find(state => state.weaponId === 'winchester_sawed_off_shotgun')?.currentAmmo, 0);
+    assert.equal(getInventoryItemQuantity(loadedDoubleShotAfter.inventoryItems, 'ammo', '12ga_buckshot'), 5);
 
     // Both cars queue before their turns. A pending Pilot check blocks only the active vehicle.
     const driveInput = { speedKph: 10, maneuver: 'straight' as const, pilotSkill: 75, terrainModifier: 0, weatherModifier: 0, night: false, driverAttacked: false, round: 1 };

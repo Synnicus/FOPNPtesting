@@ -93,6 +93,23 @@ export interface WeaponAmmoDamageProfile {
   ammoBonus: number;
 }
 
+/** Return how many loaded rounds an attack mode consumes. */
+export function getAttackAmmoCost(
+  isBurst: boolean,
+  isDoubleShot: boolean,
+  burstShots: number,
+): number {
+  return isBurst ? burstShots : isDoubleShot ? 2 : 1;
+}
+
+/** Return the remaining loaded rounds, or null when the magazine is short. */
+export function spendLoadedAmmo(currentRounds: number, roundsToSpend: number): number | null {
+  if (!Number.isInteger(currentRounds) || currentRounds < 0
+    || !Number.isInteger(roundsToSpend) || roundsToSpend < 0
+    || currentRounds < roundsToSpend) return null;
+  return currentRounds - roundsToSpend;
+}
+
 /** Scale custom ammunition dice without mutating the saved ammunition profile. */
 export function scaleAmmoDamageComponents(
   components: readonly AmmoDamageComponent[],
