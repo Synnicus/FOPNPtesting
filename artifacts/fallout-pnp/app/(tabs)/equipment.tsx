@@ -33,6 +33,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { BUILT_IN_WEAPONS, WEAPON_CATEGORIES, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER, DAMAGE_TYPES, formatWeaponDamage, formatWeaponAP, formatWeaponCapacity, getWeaponAttackModes, getWeaponHands, weaponCategorySupportsAmmo } from '@/data/weapons';
 import { WEAPON_MOD_DEFS, computeModEffects, WeaponModDef, ModAppliesTo } from '@/data/mods';
 import { AMMO_TYPES, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, validateCustomAmmo, type AmmoDamageComponent, type AmmoType, type AmmoComponentType } from '@/data/ammo';
+import { requestCustomAmmoDeletionConfirmation } from '@/data/ammoDeletionConfirmation';
 import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import { CONSUMABLE_CATEGORIES, validateCustomConsumable } from '@/data/consumables';
 import { BUILT_IN_ARMOR } from '@/data/armor';
@@ -2771,14 +2772,16 @@ export default function EquipmentScreen() {
       ? `Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard ${usage.reserveRounds} carried reserve rounds. Continue?`
       : 'Deleting this round will remove it from any custom weapons that list it as compatible and reset any saved character ammo selections that use it. Continue?';
     const onDelete = () => deleteCustomAmmo(ammo.id);
-    if (Platform.OS === 'web') {
-      if (localizedConfirm('Delete', message)) onDelete();
-      return;
-    }
-    Alert.alert('Delete', message, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: onDelete },
-    ]);
+    requestCustomAmmoDeletionConfirmation({
+      platform: Platform.OS === 'web' ? 'web' : 'native',
+      title: 'Delete',
+      message,
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Delete',
+      confirmWeb: localizedConfirm,
+      showNativeAlert: (title, alertMessage, buttons) => Alert.alert(title, alertMessage, buttons),
+      onConfirm: onDelete,
+    });
   };
 
   const filteredWeapons = allWeapons.filter(w =>

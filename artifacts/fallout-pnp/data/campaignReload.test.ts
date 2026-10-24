@@ -18,6 +18,7 @@ import type {
   VehicleProfile,
 } from '../context/types.ts';
 import type { AmmoType } from './ammo.ts';
+import { requestCustomAmmoDeletionConfirmation, type AmmoDeletionAlertButton } from './ammoDeletionConfirmation.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, MANUAL_BESTIARY, resolveBestiaryTemplates, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_ARMOR } from './armor.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
@@ -722,6 +723,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         type: 'pc',
         equippedWeaponId: ammoBow.id,
         inventoryWeaponIds: [ammoBow.id],
+        inventoryItems: [
+          ...(legacyNpc.inventoryItems ?? []),
+          { category: 'ammo', itemId: customEmpAmmo.id, quantity: 6 },
+        ],
         weaponAmmoStates: [{
           weaponId: ammoBow.id,
           currentAmmo: 1,
@@ -792,6 +797,50 @@ test('AppProvider campaign storage lifecycle', async (t) => {
 
         const restored = await mount();
         assertImportedSelections(restored.characters, 'reload');
+
+        const referencedAmmoCampaignState = () => ({
+          customAmmo: currentCampaign().customAmmo,
+          customWeapons: currentCampaign().customWeapons,
+          characters: currentCampaign().characters.map(character => ({
+            id: character.id,
+            weaponAmmoStates: character.weaponAmmoStates,
+            inventoryItems: character.inventoryItems,
+          })),
+        });
+        const beforeCancel = referencedAmmoCampaignState();
+        let nativeButtons: AmmoDeletionAlertButton[] = [];
+        const requestDelete = (platform: 'web' | 'native') => requestCustomAmmoDeletionConfirmation({
+          platform,
+          title: 'Delete',
+          message: 'Deleting this round will update campaign equipment. Continue?',
+          cancelLabel: 'Cancel',
+          confirmLabel: 'Delete',
+          confirmWeb: () => false,
+          showNativeAlert: (_title, _message, buttons) => { nativeButtons = buttons; },
+          onConfirm: () => currentCampaign().deleteCustomAmmo(customEmpAmmo.id),
+        });
+
+        await act(async () => requestDelete('web'));
+        assert.deepEqual(referencedAmmoCampaignState(), beforeCancel,
+          'canceling the web confirmation preserves the catalog, compatibility, reserves, and saved selections');
+
+        await act(async () => requestDelete('native'));
+        assert.equal(nativeButtons[0]?.text, 'Cancel');
+        nativeButtons[0]?.onPress?.();
+        assert.deepEqual(referencedAmmoCampaignState(), beforeCancel,
+          'canceling the native alert preserves the catalog, compatibility, reserves, and saved selections');
+
+        await act(async () => nativeButtons[1]?.onPress?.());
+        assert.equal(currentCampaign().customAmmo.some(ammo => ammo.id === customEmpAmmo.id), false,
+          'confirming deletion removes the custom ammo definition');
+        assert.equal(currentCampaign().customWeapons[0]?.compatibleAmmo?.includes(customEmpAmmo.id), false,
+          'confirming deletion removes the round from custom weapon compatibility');
+        for (const character of currentCampaign().characters) {
+          assert.equal(character.weaponAmmoStates.some(state => state.ammoTypeId === customEmpAmmo.id), false,
+            `${character.name}: confirming deletion clears the saved ammo selection`);
+          assert.equal(character.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === customEmpAmmo.id), false,
+            `${character.name}: confirming deletion discards the reserve rounds`);
+        }
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
