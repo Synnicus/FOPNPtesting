@@ -1161,6 +1161,7 @@ export default function CombatScreen() {
   const defender = characters.find(c => c.id === defenderId) ?? null;
   const attackerVehiclePerformance = attacker?.vehicle ? resolveVehiclePerformance(attacker.vehicle) : null;
   const defenderVehiclePerformance = defender?.vehicle ? resolveVehiclePerformance(defender.vehicle) : null;
+  const pilotTerrainVehicle = attacker?.vehicle ?? null;
   const defenderVehicleIsMoving = defenderVehiclePerformance?.inMotion ?? false;
   const { pilot: vehiclePilot, gunner: vehicleGunner } = resolveVehicleCrewAssignments(attacker, characters);
   const attackActor = attacker?.vehicle ? vehicleGunner : attacker;
@@ -5321,12 +5322,12 @@ export default function CombatScreen() {
         onSelect={(entry) => applyCritFailEntry(entry, true)}
       />
       <OptionPickerModal
-        visible={showPilotTerrainPicker && !!attacker?.vehicle}
+        visible={showPilotTerrainPicker && !!pilotTerrainVehicle}
         title="PILOT CHECK TERRAIN"
         subtitle="Select the current terrain to apply its modifier to this check."
-        options={PILOT_TERRAINS.map((terrain, index) => {
-          const terrainModifier = vehiclePilotTerrainModifier(attacker!.vehicle!, terrain);
-          const antigravNegatesTerrainPenalty = vehicleUpgradeEffects(attacker!.vehicle!).antigravPlates
+        options={pilotTerrainVehicle ? PILOT_TERRAINS.map((terrain, index) => {
+          const terrainModifier = vehiclePilotTerrainModifier(pilotTerrainVehicle, terrain);
+          const antigravNegatesTerrainPenalty = vehicleUpgradeEffects(pilotTerrainVehicle).antigravPlates
             && terrain.domain === 'ground'
             && !terrain.rockiestGround
             && terrain.modifier < 0;
@@ -5339,7 +5340,7 @@ export default function CombatScreen() {
               : `${modifierText} terrain · vehicle adjustment ${terrainModifier - terrain.modifier >= 0 ? '+' : ''}${terrainModifier - terrain.modifier}%`,
             section: terrain.domain.toUpperCase(),
           };
-        })}
+        }) : []}
         onSelect={key => {
           const terrain = PILOT_TERRAINS[Number(key)];
           const vehicle = attacker?.vehicle;
