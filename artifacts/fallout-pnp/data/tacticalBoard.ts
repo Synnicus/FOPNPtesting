@@ -45,6 +45,18 @@ export interface BoardObstacle extends BoardCell {
   width: number;
   length: number;
   facing: number;
+  /** Optional local cell offsets from the obstacle anchor; omitted means the rectangular width/length footprint. */
+  occupiedCells?: BoardCell[];
+  /** All obstacle rules are opt-in so legacy sticker records remain visual only. */
+  blocksMovement?: boolean;
+  blocksSight?: boolean;
+  providesCover?: boolean;
+}
+export interface BoardSightline {
+  cells: BoardCell[];
+  clear: boolean;
+  blockingObstacleIds: string[];
+  coverObstacleIds: string[];
 }
 export interface TacticalBoard {
   version: 1;
@@ -135,7 +147,13 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && (t.path.driverAttackPenalty === undefined || typeof t.path.driverAttackPenalty === 'boolean')
       && (t.path.roll === undefined || (Number.isInteger(t.path.roll) && finite(t.path.roll, 1, 100)))
       && Array.isArray(t.path.cells) && t.path.cells.length > 0 && t.path.cells.length <= 1024 && t.path.cells.every(cellValid))))) return false;
-  if (!b.obstacles.every(o => o && shape(o) && isBoardImage(o.imageDataUri) && typeof o.id === 'string' && typeof o.name === 'string')) return false;
+  if (!b.obstacles.every(o => o && shape(o) && isBoardImage(o.imageDataUri) && typeof o.id === 'string' && typeof o.name === 'string'
+    && (o.occupiedCells === undefined || (Array.isArray(o.occupiedCells) && o.occupiedCells.length > 0
+      && o.occupiedCells.length <= 100 && o.occupiedCells.every(cellValid)
+      && new Set(o.occupiedCells.map(c => `${c.q}:${c.r}`)).size === o.occupiedCells.length))
+    && (o.blocksMovement === undefined || typeof o.blocksMovement === 'boolean')
+    && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
+    && (o.providesCover === undefined || typeof o.providesCover === 'boolean'))) return false;
   if (new Set(b.tokens.map(t => t.characterId)).size !== b.tokens.length || new Set(b.obstacles.map(o => o.id)).size !== b.obstacles.length) return false;
   return (b.backgroundDataUri?.length ?? 0) + [...b.tokens, ...b.obstacles].reduce((n, t) =>
     n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0)
@@ -183,6 +201,104 @@ export function footprint(token: BoardToken, grid: BoardGrid): BoardCell[] {
   }
   return result;
 }
+function rotateOffset(offset: BoardCell, facing: number, grid: BoardGrid): BoardCell {
+  const p = cellPoint(offset, grid);
+  const angle = facing * Math.PI / 180;
+  return pointCell(p.x * Math.cos(angle) - p.y * Math.sin(angle), p.x * Math.sin(angle) + p.y * Math.cos(angle), grid);
+}
+/** Resolve authored local cells (or the backwards-compatible rectangle) to board cells. */
+export function obstacleOccupiedCells(obstacle: BoardObstacle, grid: BoardGrid): BoardCell[] {
+  if (!obstacle.occupiedCells) return footprint(obstacle as unknown as BoardToken, grid);
+  const result: BoardCell[] = [];
+  for (const local of obstacle.occupiedCells) {
+    const offset = rotateOffset(local, obstacle.facing, grid);
+    const cell = { q: obstacle.q + offset.q, r: obstacle.r + offset.r };
+    if (!result.some(other => other.q === cell.q && other.r === cell.r)) result.push(cell);
+  }
+  return result;
+}
+function sameCell(a: BoardCell, b: BoardCell) { return a.q === b.q && a.r === b.r; }
+function cellKey(cell: BoardCell) { return `${cell.q}:${cell.r}`; }
+/** Return the first movement-blocking obstacle crossed by the token's rotated footprint. */
+export function movementObstacleOnPath(
+  token: BoardToken,
+  cells: readonly BoardCell[],
+  board: TacticalBoard,
+  finalFacing = token.facing,
+): BoardObstacle | undefined {
+  const obstacles = board.obstacles.filter(obstacle => obstacle.blocksMovement === true);
+  if (!obstacles.length) return undefined;
+  const occupied = new Map<string, BoardObstacle>();
+  for (const obstacle of obstacles) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+    occupied.set(cellKey(cell), obstacle);
+  }
+  const facingDelta = ((finalFacing - token.facing + 540) % 360) - 180;
+  for (let index = 0; index < cells.length; index++) {
+    const ratio = (index + 1) / cells.length;
+    const position = cells[index];
+    const candidate = {
+      ...token,
+      ...position,
+      facing: token.facing + facingDelta * ratio,
+    };
+    for (const cell of footprint(candidate, board.grid)) {
+      const obstacle = occupied.get(cellKey(cell));
+      if (obstacle) return obstacle;
+    }
+  }
+  return undefined;
+}
+/** Trace a center-to-center ray at quarter-cell intervals, then quantize using the board grid. */
+export function sightlineCells(from: BoardCell, to: BoardCell, board: TacticalBoard): BoardCell[] {
+  const a = cellPoint(from, board.grid, board.metersPerCell);
+  const b = cellPoint(to, board.grid, board.metersPerCell);
+  const span = Math.hypot(b.x - a.x, b.y - a.y);
+  const samples = Math.min(4096, Math.max(1, Math.ceil(span / board.metersPerCell * 4)));
+  const cells: BoardCell[] = [];
+  for (let index = 0; index <= samples; index++) {
+    const t = index / samples;
+    const cell = pointCell(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, board.grid, board.metersPerCell);
+    if (!cells.some(other => sameCell(other, cell))) cells.push(cell);
+  }
+  if (!cells.length || !sameCell(cells[0], from)) cells.unshift(from);
+  if (!sameCell(cells[cells.length - 1], to)) cells.push(to);
+  return cells;
+}
+/** Choose the shortest clear footprint-to-footprint ray; if none is clear, return a blocked preview. */
+export function boardSightline(source: BoardToken, target: BoardToken, board: TacticalBoard): BoardSightline {
+  const sourceCells = footprint(source, board.grid);
+  const targetCells = footprint(target, board.grid);
+  const candidates = sourceCells.flatMap(from => targetCells.map(to => ({
+    from, to, distance: cellDistance(from, to, board.grid),
+  }))).sort((a, b) => a.distance - b.distance);
+  const blockers = board.obstacles.filter(obstacle => obstacle.blocksSight === true);
+  const cover = board.obstacles.filter(obstacle => obstacle.providesCover === true);
+  const blockerCells = new Map<string, BoardObstacle>();
+  for (const obstacle of blockers) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) blockerCells.set(cellKey(cell), obstacle);
+  const coverCells = new Map<string, BoardObstacle>();
+  for (const obstacle of cover) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) coverCells.set(cellKey(cell), obstacle);
+  let blockedBest: { cells: BoardCell[]; hits: Set<string> } | undefined;
+  for (const candidate of candidates) {
+    const cells = sightlineCells(candidate.from, candidate.to, board);
+    const interior = cells.slice(1, -1);
+    const hits = new Set(interior.map(cell => blockerCells.get(cellKey(cell))?.id).filter((id): id is string => !!id));
+    if (!hits.size) {
+      const coverIds = new Set(interior.map(cell => coverCells.get(cellKey(cell))?.id).filter((id): id is string => !!id));
+      for (const cell of targetCells) {
+        const coverObstacle = coverCells.get(cellKey(cell));
+        if (coverObstacle) coverIds.add(coverObstacle.id);
+      }
+      return { cells, clear: true, blockingObstacleIds: [], coverObstacleIds: [...coverIds] };
+    }
+    if (!blockedBest || hits.size < blockedBest.hits.size) blockedBest = { cells, hits };
+  }
+  return {
+    cells: blockedBest?.cells ?? [],
+    clear: !blockedBest,
+    blockingObstacleIds: [...(blockedBest?.hits ?? [])],
+    coverObstacleIds: [],
+  };
+}
 export function tokenDistance(a: BoardToken, b: BoardToken, board: TacticalBoard): number {
   return Math.min(...footprint(a, board.grid).flatMap(c => footprint(b, board.grid).map(d => cellDistance(c, d, board.grid)))) * board.metersPerCell;
 }
@@ -224,7 +340,10 @@ export function previewWalking(character: Character, token: BoardToken, cell: Bo
   const freeRemaining = Math.max(0, free - alreadyMoved);
   const rate = movementAP(character, { q: 0, r: 0 }, { q: 1, r: 0 }, { ...board, metersPerCell: 1 });
   const cost = Math.ceil(Math.max(0, meters - freeRemaining) * rate * injury.movementApMultiplier);
-  const error = injury.oneHexPerRound && alreadyMoved + meters > 1
+  const blockingObstacle = movementObstacleOnPath(token, cells, board);
+  const error = blockingObstacle
+    ? `Movement is blocked by ${blockingObstacle.name}.`
+    : injury.oneHexPerRound && alreadyMoved + meters > 1
     ? 'Both legs are crippled: maximum movement is one meter per turn.'
     : cost > character.currentAP ? `Movement requires ${cost} AP; only ${character.currentAP} remain.` : null;
   return {
@@ -352,6 +471,10 @@ export function resolveDrivingVehicleTurn(
   }
   const end = path.cells.at(-1);
   if (!end) throw new Error('This vehicle path has no destination.');
+  if (path.check === 'success') {
+    const obstacle = movementObstacleOnPath(token, path.cells, board, path.facing);
+    if (obstacle) throw new Error(`Vehicle path is blocked by ${obstacle.name}.`);
+  }
   return {
     ...board,
     tokens: board.tokens.map(t => t.characterId !== characterId ? t : path.check === 'success'

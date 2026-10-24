@@ -15,7 +15,7 @@ import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
-import { boardTokenFor, tokenDistance, burstCorridor, footprint } from '@/data/tacticalBoard';
+import { boardSightline, boardTokenFor, tokenDistance, burstCorridor, footprint } from '@/data/tacticalBoard';
 import { tr } from '@/components/tactical/i18n';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import {
@@ -1486,6 +1486,7 @@ export default function CombatScreen() {
   const effectiveRange = weapon ? weapon.rangeNormal + modBonuses.range + customAttackPerkEffects.range : 0;
   const boardSource = attacker ? boardTokenFor(attacker.id, app.tacticalBoard, characters) : undefined;
   const boardTarget = defender ? boardTokenFor(defender.id, app.tacticalBoard, characters) : undefined;
+  const boardLine = boardSource && boardTarget ? boardSightline(boardSource, boardTarget, app.tacticalBoard) : undefined;
   const boardDistance = useBoardRange && boardSource && boardTarget
     ? tokenDistance(boardSource, boardTarget, app.tacticalBoard) : null;
   const perceptionRange = Math.max(1, 2 * (attackerInjury?.blind ? 1 : attackerEffSpecial?.perception ?? 5) - 1);
@@ -1505,6 +1506,8 @@ export default function CombatScreen() {
       }) : [];
   const boardAttackBlock = useBoardRange && (!boardSource || !boardTarget)
     ? 'Place both combatants on the board or turn off board distance.'
+    : boardLine && !boardLine.clear
+      ? `Line of sight is blocked by ${boardLine.blockingObstacleIds.map(id => app.tacticalBoard.obstacles.find(obstacle => obstacle.id === id)?.name ?? id).join(', ')}.`
     : boardDistance !== null && isMeleeOrUnarmed && boardDistance > Math.max(1, effectiveRange)
       ? 'Target is outside melee reach. Move closer before attacking.'
       : !burstFollowup && nearerBurstTargets.length ? `Burst fire must target the nearest combatant in its corridor: ${nearerBurstTargets.sort((a, b) => tokenDistance(boardSource!, boardTokenFor(a.id, app.tacticalBoard, characters)!, app.tacticalBoard) - tokenDistance(boardSource!, boardTokenFor(b.id, app.tacticalBoard, characters)!, app.tacticalBoard))[0].name}.` : null;
@@ -4479,7 +4482,7 @@ export default function CombatScreen() {
                   </TouchableOpacity>
                 </View>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>COVER</Text><Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>% of body concealed</Text></View>
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>COVER</Text><Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{boardLine?.coverObstacleIds.length ? 'Marked board cover on line · adjust this value manually' : '% of body concealed'}</Text></View>
                   <Stepper value={coverPenalty} step={5} min={0} max={100} onChange={setCoverPenalty} formatValue={v => v === 0 ? '0%' : `−${v}%`} />
                 </View>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

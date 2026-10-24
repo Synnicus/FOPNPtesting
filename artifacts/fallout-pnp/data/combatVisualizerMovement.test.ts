@@ -20,11 +20,25 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
 });
 
 test('obstacle placement has its own toolbar panel directly after combatant placement', () => {
-  const placeIndex = visualizer.indexOf("{ t: 'place', icon: 'user-plus', label: 'PLACE COMBATANT' }");
-  const obstacleIndex = visualizer.indexOf("{ t: 'obstacles', icon: 'image', label: 'OBSTACLE STICKERS' }");
-  assert.ok(placeIndex >= 0 && obstacleIndex > placeIndex);
+  assert.match(visualizer, /icon="shield" a11y=\{tr\('OBSTACLES'\)\} active=\{tab === 'obstacles'\}/);
+  assert.doesNotMatch(visualizer, /t: 'obstacles'.*OBSTACLE STICKERS/);
   assert.match(visualizer, /<ObstaclePanel board=/);
-  assert.doesNotMatch(settings, /OBSTACLE STICKERS|UPLOAD OBSTACLE/);
+  assert.match(visualizer, /onPress=\{\(\) => openTab\('obstacles'\)\}/);
+  assert.doesNotMatch(settings, /OBSTACLE|UPLOAD IMAGE/);
+});
+
+test('obstacle rules default off, expose independent movement, sight, cover, and custom-cell controls', () => {
+  const obstaclePanel = readFileSync(resolve(testDirectory, '../components/tactical/ObstaclePanel.tsx'), 'utf8');
+  const tacticalBoard = readFileSync(resolve(testDirectory, './tacticalBoard.ts'), 'utf8');
+  assert.match(obstaclePanel, /blocksMovement: false, blocksSight: false, providesCover: false/);
+  assert.match(obstaclePanel, /BLOCK MOVEMENT/);
+  assert.match(obstaclePanel, /BLOCK SIGHT/);
+  assert.match(obstaclePanel, /MARK AS COVER/);
+  assert.match(obstaclePanel, /EDIT OCCUPIED CELLS/);
+  assert.match(tacticalBoard, /boardSightline/);
+  assert.match(tacticalBoard, /movementObstacleOnPath/);
+  assert.match(mainScreen, /Line of sight is blocked by/);
+  assert.match(mainScreen, /Marked board cover on line · adjust this value manually/);
 });
 
 test('regular movement is no longer in the simplified Actions popup, but remains in the full calculator', () => {

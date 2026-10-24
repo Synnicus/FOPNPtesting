@@ -3,11 +3,11 @@ name: Tactical combat visualizer rules
 description: User-confirmed visualizer scope, burst shape and vehicle timing.
 ---
 
-Build playable 2D combat and vehicle movement first. Obstacles are visual only; do not infer blocking, cover, line of sight or pathfinding from uploaded images.
+Obstacle art never implies mechanics. Every obstacle remains visual-only unless the GM explicitly enables its occupied geometry and separate movement, sight, or cover flags. Movement and sight blocks are enforced; cover is advisory and uses the existing calculator adjustment.
 
-**Why:** The user explicitly selected a 2D-first build and deferred automatic obstacle effects.
+**Why:** The user confirmed opt-in authored geometry, enforced movement/sight blockers, and manual GM adjustment for marked cover.
 
-**How to apply:** Keep later 3D/standee rendering and automatic obstruction separate from the present rules engine.
+**How to apply:** Never infer collision from image pixels. Preserve missing flags as false for old campaigns, render authored cells consistently in 2D/3D, and route cover through the calculator instead of adding a second to-hit rule.
 
 The optional 3D board is a second renderer of the same tactical state, available on phones and web. Keep orbit, pan and zoom controls, support transparent image standees plus GLB/STL models, and retain a 2D fallback. Board-only assets must not overwrite character portraits.
 

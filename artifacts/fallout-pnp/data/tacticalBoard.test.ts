@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  boardPlaneDimensions, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
-  isBoardImage, isTacticalBoard, makeBoardToken, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
+  boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
+  isBoardImage, isTacticalBoard, makeBoardToken, movementObstacleOnPath, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
@@ -81,6 +81,54 @@ test('movement preview exposes AP cost and an unaffordable destination without m
   assert.deepEqual(token, makeBoardToken(driver.id, { q: 0, r: 0 }));
   assert.deepEqual(preview.cells.at(-1), { q: 4, r: 0 });
 });
+test('obstacles stay visual-only by default and movement blocking uses the selected grid geometry', () => {
+  const wall = { id: 'wall', name: 'Wall', q: 2, r: 0, width: 1, length: 1, facing: 0, imageDataUri: png };
+  for (const grid of ['hex', 'square'] as const) {
+    const b = { ...board, grid, obstacles: [{ ...wall, blocksMovement: true }] };
+    const path = walkingPathCells({ q: 0, r: 0 }, { q: 4, r: 0 }, grid);
+    assert.equal(movementObstacleOnPath(token, path, b)?.id, 'wall');
+    const preview = previewWalking(driver, token, { q: 4, r: 0 }, b, '1:driver');
+    assert.match(preview.error ?? '', /blocked by Wall/);
+    assert.equal(movementObstacleOnPath(token, path, { ...b, obstacles: [wall] }), undefined,
+      'missing legacy rule flags remain visual-only');
+  }
+});
+test('obstacle geometry supports explicit rotated occupied cells and rejects invalid definitions', () => {
+  const custom = {
+    id: 'custom', name: 'L wall', q: 8, r: 9, width: 3, length: 3, facing: 90, imageDataUri: png,
+    occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }],
+  };
+  assert.deepEqual(obstacleOccupiedCells(custom, 'square'), [{ q: 8, r: 9 }, { q: 8, r: 10 }, { q: 7, r: 10 }]);
+  assert.equal(isTacticalBoard({ ...board, obstacles: [custom] }), true);
+  assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, occupiedCells: [] }] }), false);
+  assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, blocksSight: 'yes' }] }), false);
+});
+test('sight lines honor blocking, cover remains advisory, and unflagged images do not block', () => {
+  const source = makeBoardToken('source', { q: 0, r: 2 });
+  const target = makeBoardToken('target', { q: 6, r: 2 });
+  const wall = { id: 'wall', name: 'Junk fence', q: 3, r: 2, width: 1, length: 1, facing: 0, imageDataUri: png };
+  const b = { ...board, grid: 'square' as const, obstacles: [{ ...wall, blocksSight: true }] };
+  assert.equal(boardSightline(source, target, b).clear, false);
+  assert.deepEqual(boardSightline(source, target, b).blockingObstacleIds, ['wall']);
+  const coverOnly = { ...wall, blocksSight: false, providesCover: true };
+  const result = boardSightline(source, target, { ...b, obstacles: [coverOnly] });
+  assert.equal(result.clear, true);
+  assert.deepEqual(result.coverObstacleIds, ['wall']);
+  assert.equal(boardSightline(source, target, { ...b, obstacles: [wall] }).cells.length > 2, true);
+  assert.equal(boardSightline(source, target, { ...b, obstacles: [wall] }).clear, true,
+    'legacy obstacles without rules remain visual-only');
+});
+test('rotated multi-cell vehicle footprints participate in sightline and driving obstruction checks', () => {
+  const vehicleToken = { ...makeBoardToken('vehicle', { q: 2, r: 2 }, true), width: 3, length: 1, facing: 90 };
+  const target = makeBoardToken('target', { q: 8, r: 2 });
+  const cells = footprint(vehicleToken, 'square');
+  assert.equal(cells.length, 3);
+  const sight = boardSightline(vehicleToken, target, { ...board, grid: 'square', obstacles: [] });
+  assert.equal(sight.clear, true);
+  const wall = { id: 'wall', name: 'Wall', q: 6, r: 2, width: 1, length: 1, facing: 0, imageDataUri: png, blocksMovement: true };
+  const path = [{ q: 4, r: 2 }, { q: 5, r: 2 }, { q: 6, r: 2 }];
+  assert.equal(movementObstacleOnPath(vehicleToken, path, { ...board, grid: 'square', obstacles: [wall] })?.id, 'wall');
+});
 test('Bonus Move free distance is consumed across moves, then restored on next turn', () => {
   const c = { ...driver, perks: [{ perkId: 'bonus_move', rank: 1 }] };
   const first = planWalking(c, token, { q: 2, r: 0 }, board, '1:driver');
@@ -153,6 +201,13 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
   assert.equal(done.tokens[1].q, 5); assert.equal(done.tokens[1].speedKph, 0);
   assert.deepEqual(resolveDrivingVehicleTurn(done, 'v2', 1), done);
 });
+test('a queued vehicle path is rejected if a movement-blocking obstacle is added before resolution', () => {
+  const vt = makeBoardToken('v', token, true);
+  const path = planDriving(vt, vehicle, input, board);
+  const wall = { id: 'wall', name: 'Junk fence', q: 5, r: 0, width: 1, length: 1, facing: 0, imageDataUri: png, blocksMovement: true };
+  const blocked = { ...board, obstacles: [wall], tokens: [{ ...vt, path: { ...path, check: 'success' as const } }] };
+  assert.throws(() => resolveDrivingVehicleTurn(blocked, 'v', 1), /path is blocked by Junk fence/);
+});
 test('moving vehicles cannot skip a new round’s path, and damage invalidates unsafe plans', () => {
   const vc = spawnVehicleCharacter(vehicle, 'v');
   const vt = { ...makeBoardToken(vc.id, token, true), speedKph: 10 };
@@ -188,4 +243,10 @@ test('campaign JSON round-trips board skins, terrain, obstacles, queued paths an
   invalid.state.tacticalBoard!.tokens[0].imageDataUri = 'file:///another-device.png';
   assert.equal(parseCampaignFile(JSON.stringify(invalid)).ok, false);
   assert.equal(parseCampaignFile(JSON.stringify({ ...state, tacticalBoard: undefined })).ok, true);
+  const legacy = structuredClone(bundle);
+  delete legacy.state.tacticalBoard!.obstacles[0].blocksMovement;
+  delete legacy.state.tacticalBoard!.obstacles[0].blocksSight;
+  delete legacy.state.tacticalBoard!.obstacles[0].providesCover;
+  delete legacy.state.tacticalBoard!.obstacles[0].occupiedCells;
+  assert.equal(parseCampaignFile(JSON.stringify(legacy)).ok, true, 'old sticker obstacles remain loadable');
 });

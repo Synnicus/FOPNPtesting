@@ -7,7 +7,7 @@ import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import type { Character } from '@/context/types';
 import {
-  boardPlaneDimensions, cellPoint, footprint, pointCell,
+  boardPlaneDimensions, cellPoint, footprint, obstacleOccupiedCells, pointCell,
   type BoardCell, type BoardToken, type TacticalBoard,
 } from '@/data/tacticalBoard';
 
@@ -30,6 +30,8 @@ interface Props {
   activeId: string | null;
   pathCells?: BoardCell[] | null;
   pathColor?: string;
+  sightlineCells?: BoardCell[] | null;
+  sightlineColor?: string;
   impact?: BoardCell | null;
   rings?: BoardRing[];
   burstCells?: BoardCell[];
@@ -111,7 +113,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const inFp = (t: BoardToken) => footprint(t, b.grid).some(f => f.q === cell.q && f.r === cell.r);
     const t = [...vis].reverse().find(inFp);
     if (t) return { kind: 'token', id: t.characterId };
-    const o = [...b.obstacles].reverse().find(ob => inFp(ob as unknown as BoardToken));
+    const o = [...b.obstacles].reverse().find(ob => obstacleOccupiedCells(ob, b.grid).some(f => f.q === cell.q && f.r === cell.r));
     return o ? { kind: 'obstacle', id: o.id } : null;
   };
 
@@ -329,11 +331,28 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               <G key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`}>
                 <SvgImage href={o.imageDataUri} x={(-Math.floor(o.width / 2) - 0.5) * CELL} y={(-Math.floor(o.length / 2) - 0.5) * CELL}
                   width={o.width * CELL} height={o.length * CELL} preserveAspectRatio="xMidYMid meet" />
-                {props.selectedObstacleId === o.id ? <Rect x={(-Math.floor(o.width / 2) - 0.5) * CELL} y={(-Math.floor(o.length / 2) - 0.5) * CELL}
-                  width={o.width * CELL} height={o.length * CELL} fill="none" stroke={c.primary} strokeWidth={1.5} strokeDasharray="4 3" /> : null}
               </G>
             );
           })}
+          {board.obstacles.flatMap(o => {
+            const fill = o.blocksMovement ? c.destructive : o.blocksSight ? c.primary : o.providesCover ? c.text : null;
+            if (!fill) return [];
+            return obstacleOccupiedCells(o, board.grid).map((cell, index) =>
+              shape(cell, fill, fill, `obstacle-rule-${o.id}-${index}`, 0.2));
+          })}
+          {props.selectedObstacleId ? (() => {
+            const selected = board.obstacles.find(obstacle => obstacle.id === props.selectedObstacleId);
+            return selected ? obstacleOccupiedCells(selected, board.grid).map((cell, index) =>
+              shape(cell, 'none', c.primary, `obstacle-selected-${selected.id}-${index}`, 0)) : null;
+          })() : null}
+          {props.sightlineCells && props.sightlineCells.length > 1 ? (
+            <Path d={props.sightlineCells.map((cell, index) => {
+              const point = cellPoint(cell, board.grid, CELL);
+              return `${index ? 'L' : 'M'}${point.x} ${point.y}`;
+            }).join(' ')}
+              stroke={props.sightlineColor ?? c.primary} strokeWidth={2.5 / Math.max(0.6, view.z)}
+              strokeDasharray="5 4" fill="none" />
+          ) : null}
           {(props.burstCells ?? []).map((cl, i) => shape(cl, c.destructive, c.destructive, `b${i}`, 0.22))}
           {(props.pathCells ?? []).map((cl, i) => shape(cl, props.pathColor ?? c.primary, props.pathColor ?? c.primary, `pp${i}`, 0.38))}
           {visibleTokens(board, props.characters).map(renderToken)}

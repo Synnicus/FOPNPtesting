@@ -9,7 +9,7 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useApp } from '@/context/AppContext';
 import type { AreaDamageProfile } from '@/data/areaEffects';
 import {
-  boardTokenFor, burstCorridor, cellDistance, footprint, makeBoardToken, previewWalking, tokenDistance, walkingPathCells,
+  boardSightline, boardTokenFor, burstCorridor, cellDistance, footprint, makeBoardToken, movementObstacleOnPath, previewWalking, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { vehicleBoardFootprint } from '@/data/vehicles';
@@ -78,6 +78,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [calc, setCalc] = useState(false);
   const [notice, setNotice] = useState('');
   const [pathCells, setPathCells] = useState<BoardCell[] | null>(null);
+  const [pathBlocked, setPathBlocked] = useState(false);
   const [blastId, setBlastId] = useState<string | null>(null);
   const [editVehicleId, setEditVehicleId] = useState<string | null>(null);
   const [impact, setImpact] = useState<BoardCell | null>(null);
@@ -101,10 +102,15 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const move = (id: string, cell: BoardCell) => {
     if (pendingPlacement && pendingPlacement.characterId !== id) return false;
     if (pendingPlacement?.characterId === id) {
+      const blocker = movementObstacleOnPath(pendingPlacement, [cell], board);
+      if (blocker) { setNotice(`Placement is blocked by ${blocker.name}.`); return false; }
       setPendingPlacement(current => current ? { ...current, q: cell.q, r: cell.r } : current);
       return true;
     }
     try {
+      const token = board.tokens.find(item => item.characterId === id);
+      const blocker = token && movementObstacleOnPath(token, walkingPathCells(token, cell, board.grid), board);
+      if (blocker) { setNotice(`Movement is blocked by ${blocker.name}.`); return false; }
       if (isVehicle(id)) {
         if (!gm) { setNotice('Vehicles move by queued driving paths. Turn on GM placement to reposition freely.'); return false; }
         patch(id, cell);
@@ -139,8 +145,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       && chars.some(character => character.id === other.characterId && !character.inStorage && character.currentHp > 0)
       && footprint(other, board.grid).some(cell => footprint(destinationToken, board.grid)
         .some(destination => cell.q === destination.q && cell.r === destination.r)));
+    const cells = walkingPathCells(movementToken, movementTarget, board.grid);
+    const blockingObstacle = movementObstacleOnPath(movementToken, cells, board);
     if (gm) {
-      return { cost: 0, cells: walkingPathCells(movementToken, movementTarget, board.grid), error: null as string | null };
+      return { cost: 0, cells, error: blockingObstacle ? `Movement is blocked by ${blockingObstacle.name}.` : null as string | null };
     }
     const preview = previewWalking(
       { ...movementActor, currentAP: hudCurrentAP },
@@ -156,6 +164,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (occupied) error = 'Another living combatant occupies that destination.';
     return { cost: preview.cost, cells: preview.cells, error };
   }, [movementMode, movementActor, movementToken, movementTarget, gm, board, chars, hudCurrentAP, app.currentRound, activeTurnEntry]);
+  const sightline = useMemo(
+    () => aTok && dTok ? boardSightline(aTok, dTok, board) : null,
+    [aTok, dTok, board],
+  );
   const renderedBoard = useMemo<TacticalBoard>(() => {
     if (!pendingPlacement) return board;
     return {
@@ -200,6 +212,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const onTap = (cell: BoardCell, hit: BoardHit | null) => {
     if (pendingPlacement) {
       if (hit && !(hit.kind === 'token' && hit.id === pendingPlacement.characterId)) return;
+      const blocker = movementObstacleOnPath(pendingPlacement, [cell], board);
+      if (blocker) { setNotice(`Placement is blocked by ${blocker.name}.`); return; }
       setPendingPlacement(current => current ? { ...current, q: cell.q, r: cell.r } : current);
       setNotice('');
       return;
@@ -302,6 +316,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const confirmPlacement = () => {
     if (!pendingPlacement) return;
+    const blocker = movementObstacleOnPath(pendingPlacement, [pendingPlacement], board);
+    if (blocker) { setNotice(`Placement is blocked by ${blocker.name}.`); return; }
     try {
       app.updateTacticalBoard(current => {
         const exists = current.tokens.some(token => token.characterId === pendingPlacement.characterId);
@@ -328,7 +344,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     { t: 'drive', icon: 'navigation', label: 'DRIVE' },
     { t: 'blast', icon: 'target', label: 'BLAST' },
     { t: 'place', icon: 'user-plus', label: 'PLACE COMBATANT' },
-    { t: 'obstacles', icon: 'image', label: 'OBSTACLE STICKERS' },
     { t: 'spawn', icon: 'plus-circle', label: 'SPAWN' },
     { t: 'settings', icon: 'sliders', label: 'GRID' },
   ];
@@ -417,26 +432,30 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           {threeD ? (
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               activeId={activeId} pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
-              pathColor={movementMode ? '#39c96a' : undefined} impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
+              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}
+              sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
+              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
               onDrop={(id, cell) => {
                 setSelectedId(id);
-                if (pendingPlacement?.characterId === id) setPendingPlacement(current => current ? { ...current, q: cell.q, r: cell.r } : current);
+                if (pendingPlacement?.characterId === id) move(id, cell);
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
               }}
               onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }} />
           ) : (
             <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               activeId={activeId} pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
-              pathColor={movementMode ? '#39c96a' : undefined} impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
+              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}
+              sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
+              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
               dragEnabled={tokenDragEnabled} cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
               onDrop={(id, cell) => {
                 setSelectedId(id);
-                if (pendingPlacement?.characterId === id) setPendingPlacement(current => current ? { ...current, q: cell.q, r: cell.r } : current);
+                if (pendingPlacement?.characterId === id) move(id, cell);
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
               }} />
           )}
@@ -459,6 +478,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </AppTourTarget>
               ) : button;
             })}
+            <Btn compact icon="shield" a11y={tr('OBSTACLES')} active={tab === 'obstacles'} label=""
+              onPress={() => openTab('obstacles')} />
             <Btn compact icon="plus" onPress={() => canvas.current?.zoomBy(1.25)} label="" />
             <Btn compact icon="minus" onPress={() => canvas.current?.zoomBy(0.8)} label="" />
             <Btn compact icon="maximize" a11y={tr('Fit battlefield view')} onPress={() => canvas.current?.fit()} label="" />
@@ -477,6 +498,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             {burst ? <Note tone={nearest && nearest.characterId !== dTok?.characterId ? 'warn' : 'info'}>
               {nearest ? tr('Burst corridor: {0} in line. Nearest: {1}.', burst.inside.length, nameOf(nearest.characterId)) : 'Burst corridor has no targets.'}
             </Note> : null}
+            {sightline && !sightline.clear ? <Note tone="error">{tr('Line of sight is blocked by {0}.', sightline.blockingObstacleIds.map(id => board.obstacles.find(obstacle => obstacle.id === id)?.name ?? id).join(', '))}</Note> : null}
+            {sightline?.coverObstacleIds.length ? <Note tone="warn">{tr('Line crosses marked cover. Adjust cover manually in the calculator if appropriate.')}</Note> : null}
             {err ? <Note tone="error">{err}</Note> : null}
           </View>
         </View>
@@ -514,7 +537,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   openAttack={() => setPopup('attack')} assignCrew={assignCrew} /> : null}
                {tab === 'token' && chars.find(ch => ch.id === selectedId)?.vehicle ? <Btn icon="edit" label="EDIT VEHICLE / WEAPONS" onPress={() => setEditVehicleId(selectedId)} /> : null}
               {tab === 'drive' ? <DrivingPanel board={board} characters={chars} token={sel && isVehicle(sel.characterId) ? sel : undefined} round={app.currentRound}
-                 onPreview={setPathCells} update={update} error={app.tacticalError}
+                  onPreview={(cells, blocked) => { setPathCells(cells); setPathBlocked(!!blocked); }} update={update} error={app.tacticalError}
                 combatActive={app.initiativeEntries.length > 0} activeActorId={activeId} gm={gm}
                 effectivePilot={ch => effectivePilotSkill(ch, { allArmor: app.allArmor, hardcoreRadiationRules: app.hardcoreRadiationRules, mutantGhoulRadiationRules: app.mutantGhoulRadiationRules, ghoulRadiationHealingOption: app.ghoulRadiationHealingOption })} /> : null}
               {tab === 'blast' ? (

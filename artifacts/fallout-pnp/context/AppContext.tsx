@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { saveCampaignSnapshot } from '@/data/campaignPersistence';
 import {
   createTacticalBoard, isTacticalBoard, planWalking, boardTokenFor, footprint, makeBoardToken,
-  resolveDrivingVehicleTurn, type TacticalBoard, type BoardCell,
+  movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, type TacticalBoard, type BoardCell,
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
@@ -1162,6 +1162,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!token || !character || boardTokenFor(characterId, s.tacticalBoard, s.characters)?.characterId !== characterId) throw new Error('Disembark this crew member before moving them independently.');
     if (!gm && (!s.combatActive || !s.initiativeEntries.some(e => e.id === s.activeEntryId && e.characterId === characterId))) throw new Error('Rules-based movement requires this character’s active turn.');
     const destination = { ...token, ...cell };
+    const blockingObstacle = movementObstacleOnPath(token, walkingPathCells(token, cell, s.tacticalBoard.grid), s.tacticalBoard);
+    if (blockingObstacle) throw new Error(`Movement is blocked by ${blockingObstacle.name}.`);
     if (!gm && s.tacticalBoard.tokens.some(other => other.characterId !== characterId
       && s.characters.some(c => c.id === other.characterId && !c.inStorage && c.currentHp > 0)
       && footprint(other, s.tacticalBoard.grid).some(c => footprint(destination, s.tacticalBoard.grid).some(d => c.q === d.q && c.r === d.r)))) throw new Error('Another living combatant occupies that destination.');

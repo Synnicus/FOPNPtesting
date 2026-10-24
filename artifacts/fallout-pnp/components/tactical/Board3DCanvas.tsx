@@ -10,7 +10,7 @@ import { defaultRaceStandee } from '@/data/raceStandees';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
-  boardPlaneDimensions, cellPoint, footprint, pointCell, type BoardCell, type BoardToken, type TacticalBoard,
+  boardPlaneDimensions, cellPoint, footprint, obstacleOccupiedCells, pointCell, type BoardCell, type BoardToken, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
@@ -33,6 +33,8 @@ interface Props {
   activeId: string | null;
   pathCells?: BoardCell[] | null;
   pathColor?: string;
+  sightlineCells?: BoardCell[] | null;
+  sightlineColor?: string;
   impact?: BoardCell | null;
   rings?: BoardRing[];
   burstCells?: BoardCell[];
@@ -387,6 +389,24 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   };
   chartCells(props.burstCells, color.destructive, 0.25);
   chartCells(props.pathCells ?? undefined, props.pathColor ?? color.primary, 0.38);
+  for (const obstacle of board.obstacles) {
+    const cells = obstacleOccupiedCells(obstacle, board.grid);
+    if (obstacle.blocksMovement) addCells(runtime.content, cells, board.grid, color.destructive, 0.2);
+    else if (obstacle.blocksSight) addCells(runtime.content, cells, board.grid, color.primary, 0.2);
+    else if (obstacle.providesCover) addCells(runtime.content, cells, board.grid, color.text, 0.16);
+  }
+  if (props.sightlineCells && props.sightlineCells.length > 1) {
+    const points = props.sightlineCells.map(cell => {
+      const point = cellPoint(cell, board.grid, CELL);
+      return new THREE.Vector3(point.x, 0.11, point.y);
+    });
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const sightline = new THREE.Line(geometry, new THREE.LineDashedMaterial({
+      color: props.sightlineColor ?? color.primary, dashSize: 0.3, gapSize: 0.2, transparent: true, opacity: 0.95,
+    }));
+    sightline.computeLineDistances();
+    runtime.content.add(sightline);
+  }
   for (const token of board.tokens) {
     const character = characters.find(item => item.id === token.characterId);
     if (!character || character.inStorage) continue;
@@ -514,9 +534,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     hit.userData.boardHit = { kind: 'obstacle', id: obstacle.id } satisfies BoardHit;
     obstacleGroup.add(hit); runtime.content.add(obstacleGroup); runtime.interactive.push(obstacleGroup);
     if (props.selectedObstacleId === obstacle.id) {
-      const wire = new THREE.Mesh(new THREE.PlaneGeometry(obstacle.width, obstacle.length),
-        new THREE.MeshBasicMaterial({ color: color.primary, wireframe: true, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
-      wire.rotation.x = -Math.PI / 2; wire.position.y = 0.08; obstacleGroup.add(wire);
+      addCells(runtime.content, obstacleOccupiedCells(obstacle, board.grid), board.grid, color.primary, 0.3);
     }
   }
 
@@ -599,14 +617,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         }
       }
       for (const obstacle of board.obstacles) {
-        const point = cellPoint(obstacle, board.grid, CELL);
-        const angle = obstacle.facing * Math.PI / 180;
-        const halfWidth = obstacle.width / 2, halfLength = obstacle.length / 2;
-        includeBounds(
-          point.x, point.y,
-          Math.abs(Math.cos(angle)) * halfWidth + Math.abs(Math.sin(angle)) * halfLength,
-          Math.abs(Math.sin(angle)) * halfWidth + Math.abs(Math.cos(angle)) * halfLength,
-        );
+        for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+          const point = cellPoint(cell, board.grid, CELL);
+          includeBounds(point.x, point.y, halfCellX, halfCellZ);
+        }
       }
       const mapCenter = cellPoint(
         { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 },
@@ -697,7 +711,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId,
-    props.pathCells, props.pathColor, props.impact, props.rings, props.burstCells, props.burstTargetIds, props.selectedObstacleId,
+    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.impact, props.rings, props.burstCells, props.burstTargetIds, props.selectedObstacleId,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
 
   useEffect(() => {

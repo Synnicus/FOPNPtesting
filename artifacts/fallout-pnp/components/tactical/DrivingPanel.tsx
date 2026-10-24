@@ -3,14 +3,14 @@ import { View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import type { Character } from '@/context/types';
-import { PILOT_TERRAINS, planDriving, type BoardCell, type BoardPath, type BoardToken, type TacticalBoard } from '@/data/tacticalBoard';
+import { PILOT_TERRAINS, movementObstacleOnPath, planDriving, type BoardCell, type BoardPath, type BoardToken, type TacticalBoard } from '@/data/tacticalBoard';
 import { tr } from './i18n';
 import { translateText } from '@/data/localization';
 import { Btn, Label, Note, NumInput, Row, Section } from './ui';
 
 export default function DrivingPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; token: BoardToken | undefined; round: number;
-  onPreview: (cells: BoardCell[] | null) => void;
+  onPreview: (cells: BoardCell[] | null, blocked?: boolean) => void;
   update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
   error: string | null; effectivePilot: (c: Character) => number;
   combatActive: boolean; activeActorId: string | null; gm: boolean;
@@ -40,13 +40,15 @@ export default function DrivingPanel(props: {
     if (sheetError) return { path: null as BoardPath | null, error: null as string | null };
     if (!token || !veh?.vehicle) return { path: null as BoardPath | null, error: null as string | null };
     try {
-      return { path: planDriving(token, veh.vehicle, { speedKph: speed, maneuver, pilotSkill: skill, terrainModifier: PILOT_TERRAINS[terrain].modifier, weatherModifier: weather, night, driverAttacked: attacked, round }, board), error: null };
+      const path = planDriving(token, veh.vehicle, { speedKph: speed, maneuver, pilotSkill: skill, terrainModifier: PILOT_TERRAINS[terrain].modifier, weatherModifier: weather, night, driverAttacked: attacked, round }, board);
+      const obstruction = movementObstacleOnPath(token, path.cells, board, path.facing);
+      return { path, error: obstruction ? `Vehicle path is blocked by ${obstruction.name}.` : null };
     } catch (e) { return { path: null, error: e instanceof Error ? e.message : 'Invalid driving plan.' }; }
   }, [sheetError, token, veh, speed, maneuver, skill, terrain, weather, night, attacked, round, board]);
   const queued = token?.path?.round === round ? token.path : undefined;
   const planCells = plan.path?.cells ?? null;
-  useEffect(() => { props.onPreview(queued ? null : planCells); }, [planCells, queued]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => props.onPreview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { props.onPreview(queued ? null : planCells, !queued && !!plan.error); }, [planCells, queued, plan.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => props.onPreview(null, false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!token || !veh?.vehicle) return <Section title="DRIVING"><Note>Select a vehicle token on the board to plan its path.</Note></Section>;
   const crashDice = Math.floor((queued?.speedKph ?? 0) / 10);
@@ -88,7 +90,7 @@ export default function DrivingPanel(props: {
           <Note>{tr('Preview: {0} cells, final facing {1} degrees. Pilot target {2} or lower on d100.', plan.path.cells.length, plan.path.facing, target ?? 0)}</Note>
         ) : null}
         <Row>
-          <Btn icon="flag" label="QUEUE PATH" disabled={!plan.path || moved || !!queued || !!sheetError || turnBlocked} onPress={() => plan.path && queuePath(plan.path)} />
+          <Btn icon="flag" label="QUEUE PATH" disabled={!plan.path || !!plan.error || moved || !!queued || !!sheetError || turnBlocked} onPress={() => plan.path && !plan.error && queuePath(plan.path)} />
           {queued ? <Btn icon="trash-2" danger label="CANCEL QUEUED PATH" onPress={() => patch(undefined)} /> : null}
         </Row>
       </Section>
