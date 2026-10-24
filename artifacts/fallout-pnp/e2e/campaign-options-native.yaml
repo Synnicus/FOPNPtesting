@@ -65,10 +65,24 @@ appId: ${APP_ID}
 - tapOn:
     id: radio-toggle
 - waitForAnimationToEnd
+- tapOn:
+    id: radio-station-change
+- tapOn:
+    id: radio-station-play-restart-check-radio
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: radio-volume
+    direction: DOWN
+- tapOn:
+    id: radio-volume
+    point: "75%,50%"
+- assertVisible: "Radio volume: 75%"
 - tapOn: "Close campaign options"
 - waitForAnimationToEnd
 
-# A full stop and relaunch must restore all three campaign preferences.
+# A full stop and relaunch must restore the custom station, radio volume, and
+# the other campaign preferences.
 - stopApp
 - launchApp
 - tapOn: "Campaign"
@@ -98,6 +112,20 @@ appId: ${APP_ID}
 - assertVisible:
     id: radio-toggle
     checked: true
+- scrollUntilVisible:
+    element:
+      id: radio-volume-value
+    direction: DOWN
+- assertVisible: "Radio volume: 75%"
+- tapOn:
+    id: radio-station-change
+- assertVisible:
+    id: radio-station-name-restart-check-radio
+- assertVisible:
+    id: radio-station-status-restart-check-radio
+- assertVisible: "Currently playing"
+- tapOn:
+    id: radio-stations-close
 - tapOn: "Close campaign options"
 
 # Re-importing the older campaign must restore its Western compatibility theme

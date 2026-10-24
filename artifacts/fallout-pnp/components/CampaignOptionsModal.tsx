@@ -450,7 +450,11 @@ function PreferenceSliderRow({
         <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: palette.foreground }}>
           {label}
         </Text>
-        <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: palette.primary, minWidth: 38, textAlign: 'right' }}>
+        <Text
+          testID={testID === 'radio-volume' ? 'radio-volume-value' : undefined}
+          accessibilityLabel={testID === 'radio-volume' ? `${label}: ${percent}%` : undefined}
+          style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: palette.primary, minWidth: 38, textAlign: 'right' }}
+        >
           {percent}%
         </Text>
       </View>

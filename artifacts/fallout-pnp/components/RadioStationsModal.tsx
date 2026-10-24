@@ -287,13 +287,18 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                     accessibilityRole="button"
                     accessibilityLabel="Select station"
                     accessibilityHint="Starts this station and closes the station list."
+                    accessibilityState={{ selected: isPlaying }}
                     testID={`radio-station-play-${station.id}`}
                     disabled={isTrackListLoading}
                     onPress={() => selectStation(station)}
                     style={{ flex: 1, minWidth: 0, padding: 13, gap: 5, opacity: isTrackListLoading ? 0.55 : 1 }}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, fontFamily: 'Inter_700Bold', color: palette.foreground }}>
+                      <Text
+                        testID={`radio-station-name-${station.id}`}
+                        numberOfLines={1}
+                        style={{ flex: 1, fontSize: 14, fontFamily: 'Inter_700Bold', color: palette.foreground }}
+                      >
                         {station.name}
                       </Text>
                       {isPlaying && <Feather name="volume-2" size={15} color={palette.primary} />}
@@ -303,7 +308,10 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                         {station.description}
                       </Text>
                     )}
-                    <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: isPlaying ? palette.primary : palette.mutedForeground }}>
+                    <Text
+                      testID={`radio-station-status-${station.id}`}
+                      style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: isPlaying ? palette.primary : palette.mutedForeground }}
+                    >
                       {isPlaying ? 'Currently playing' : 'Songs available'}
                     </Text>
                     {!isPlaying && (
