@@ -3,12 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { isRadioStationRecord } from './radioStations.ts';
+import { parseCampaignFile } from './portableExports.ts';
 
 const nativeFlowSource = readFileSync(
   new URL('../e2e/campaign-options-native.yaml', import.meta.url).pathname,
   'utf8',
 );
 const fixturePath = new URL('../e2e/create-legacy-campaign-fixture.mjs', import.meta.url).pathname;
+const portableFixturePath = new URL('../e2e/create-portable-options-fixture.mjs', import.meta.url).pathname;
 
 test('native campaign-options restart flow restores a chosen station and radio volume', () => {
   const beforeRestart = nativeFlowSource.split('- stopApp')[0];
@@ -37,4 +39,41 @@ test('legacy campaign-options fixture includes a selectable non-default radio st
   assert.ok(fixture.radioStations.some(station =>
     isRadioStationRecord(station) && station.id === 'restart-check-radio' && station.songs.length > 0,
   ));
+});
+
+test('portable campaign-options native flow imports a portrait and reapplies saved preferences after restart', () => {
+  const beforeRestart = nativeFlowSource.split('# The imported preferences must remain selected')[0] ?? '';
+  const afterRestart = nativeFlowSource.split('# The imported preferences must remain selected')[1] ?? '';
+  assert.match(beforeRestart, /PORTABLE_CAMPAIGN_JSON/);
+  assert.match(beforeRestart, /Restored 1 portrait/);
+  assert.match(beforeRestart, /theme-option-eastern[\s\S]*?checked: true/);
+  assert.match(beforeRestart, /system-sounds-toggle[\s\S]*?checked: false/);
+  assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: false/);
+  assert.match(beforeRestart, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
+  assert.match(afterRestart, /- stopApp[\s\S]*?- launchApp:[\s\S]*?clearState: false/);
+  assert.match(afterRestart, /theme-option-eastern[\s\S]*?checked: true/);
+  assert.match(afterRestart, /system-sounds-toggle[\s\S]*?checked: false/);
+  assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: false/);
+  assert.match(afterRestart, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
+
+  const fixtureJson = execFileSync(
+    process.execPath,
+    [
+      '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
+      '--experimental-strip-types',
+      portableFixturePath,
+      'portrait-options-test',
+      'Portable options test',
+    ],
+    { encoding: 'utf8' },
+  );
+  const parsed = parseCampaignFile(fixtureJson);
+  assert.ok(parsed.ok && parsed.source === 'portable');
+  if (!parsed.ok || parsed.source !== 'portable') return;
+  assert.equal(parsed.bundle.assets.length, 1);
+  assert.equal(parsed.bundle.assets[0].kind, 'character-portrait');
+  assert.equal(parsed.bundle.state.visualTheme, 'eastern');
+  assert.equal(parsed.bundle.state.systemSoundsEnabled, false);
+  assert.equal(parsed.bundle.state.combatSoundsEnabled, false);
+  assert.equal(parsed.bundle.state.combatSoundsVolume, 0.35);
 });

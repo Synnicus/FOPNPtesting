@@ -82,7 +82,7 @@ Run against an installed, launchable Android or iOS build using:
 pnpm --filter @workspace/fallout-pnp run test:native:campaign-options
 ```
 
-This test imports an older campaign fixture, changes the theme, System Sounds, and Radio independently, force-stops and relaunches the app, and checks all three choices. It then imports the older campaign again and verifies the Western theme and audio compatibility defaults. **Import replaces the active campaign**, so use a disposable campaign/device. The test must run on native; browser preview and source-level tests do not verify disk storage or app lifecycle behavior.
+This test imports an older campaign fixture, changes the theme, System Sounds, and Radio independently, force-stops and relaunches the app, and checks all three choices. It then imports the older campaign again and verifies the Western theme and audio compatibility defaults. Finally, it imports a portable campaign with an embedded character portrait and non-default theme, System Sounds, Combat Sounds, and combat-volume choices; it checks the portrait restoration message and all four preferences immediately and after another cold restart. **Import replaces the active campaign**, so use a disposable campaign/device. The test must run on native; browser preview and source-level tests do not verify disk storage or app lifecycle behavior.
 
 # Native custom perk grant restart regression
 
