@@ -257,6 +257,8 @@ function SelectionModal<T>({ visible, onClose, onSelect, items, keyFn, renderIte
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const desktopWeb = Platform.OS === 'web' && windowWidth >= 900;
 
   // Build flat row list, optionally with group headers
   const rows = useMemo((): SelectionModalRow<T>[] => {
@@ -294,8 +296,8 @@ function SelectionModal<T>({ visible, onClose, onSelect, items, keyFn, renderIte
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.8)' }}>
-        <View style={{ height: '100%', paddingTop: insets.top, backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }}>
+      <View style={{ flex: 1, justifyContent: desktopWeb ? 'center' : 'flex-end', alignItems: 'center', padding: desktopWeb ? 24 : 0, backgroundColor: 'rgba(0,0,0,0.8)' }}>
+        <View style={{ width: '100%', maxWidth: desktopWeb ? 760 : undefined, height: desktopWeb ? '86%' : '100%', paddingTop: desktopWeb ? 0 : insets.top, backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderRadius: desktopWeb ? 16 : 0, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>{title}</Text>
             <TouchableOpacity onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
@@ -519,6 +521,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean;
 }) {
   const colors = useColors();
+  const { width: windowWidth } = useWindowDimensions();
   const { completeAction } = useAppTour();
   const combatVoicePreviewPlayer = useAudioPlayer(null);
   const insets = useSafeAreaInsets();
@@ -1462,7 +1465,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
         <KeyboardAwareScrollViewCompat
           style={{ flex: 1 }}
-          contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 100, width: '100%', maxWidth: 820, alignSelf: 'center' }}
+          contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 100, width: '100%', maxWidth: Platform.OS === 'web' && windowWidth >= 900 ? 1240 : 820, alignSelf: 'center' }}
           keyboardShouldPersistTaps="handled"
           scrollEnabled={!cropDragging}
         >

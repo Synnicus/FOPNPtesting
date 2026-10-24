@@ -169,6 +169,7 @@ export default function MainMenuScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
+  const desktopWeb = Platform.OS === 'web' && windowWidth >= 900;
   const { loaded, importCampaign, systemSoundsEnabled } = useApp();
   const { locale } = useLocalization();
   const { startTour, completeAction } = useAppTour();
@@ -351,11 +352,12 @@ export default function MainMenuScreen() {
         }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={{ width: '100%', maxWidth: 440, alignSelf: 'center', gap: 20 }}>
+        <View style={{ width: '100%', maxWidth: desktopWeb ? 1080 : 440, alignSelf: 'center', gap: desktopWeb ? 52 : 20, flexDirection: desktopWeb ? 'row' : 'column', alignItems: 'center', justifyContent: 'center' }}>
           <View style={{
             alignItems: 'center',
             justifyContent: 'center',
-              paddingVertical: 10,
+            paddingVertical: 10,
+            flex: desktopWeb ? 1 : undefined,
           }}>
             <Animated.View style={[{ alignItems: 'center', gap: 0 }, neonStyle]}>
               <Text style={{
@@ -402,7 +404,7 @@ export default function MainMenuScreen() {
             </Animated.View>
           </View>
 
-          <View style={{ gap: 10 }}>
+          <View style={{ gap: 10, width: '100%', maxWidth: desktopWeb ? 380 : undefined }}>
             <MenuButton label="Continue" icon="play" primary onPress={handleContinue} disabled={!loaded || isContinuePending} testID="continue-campaign" />
             <AppTourTarget id="main.newCampaign" onTourPress={() => handleMainMenuAction(startNewCampaign)} style={{ width: '100%' }}>
               <MenuButton label="New Campaign" icon="file-plus" onPress={() => handleMainMenuAction(startNewCampaign)} disabled={!loaded || isContinuePending} testID="new-campaign" />
