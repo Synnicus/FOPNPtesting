@@ -1,0 +1,70 @@
+# This imports a disposable campaign fixture, starts initiative in the existing
+# calculator, switches both directions between calculator and board, then
+# cold-restarts and checks that the combat roster still exists.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- waitForAnimationToEnd
+
+# The regular calculator is the source of initiative, including the vehicle's
+# assigned pilot/gunner relationships.
+- tapOn: "Combat"
+- tapOn:
+    id: initiative-round-tracker-toggle
+- tapOn: "ROLL ALL (1d10 + SEQ)"
+- tapOn: "BEGIN COMBAT"
+- assertVisible: "${TEST_NAME} Pilot"
+- assertVisible: "${TEST_NAME} Gunner"
+- scrollUntilVisible:
+    element: "${TEST_NAME} Vehicle"
+    direction: DOWN
+- assertVisible: "${TEST_NAME} Vehicle"
+
+- scrollUntilVisible:
+    element:
+      id: open-combat-visualizer
+    direction: UP
+- tapOn:
+    id: open-combat-visualizer
+- assertVisible: "TACTICAL BOARD R1"
+- assertVisible: "${TEST_NAME} Pilot"
+- tapOn: "CALCULATOR"
+- assertVisible:
+    id: tactical-calculator-overlay
+- assertVisible: "COMBAT CALCULATOR"
+- tapOn: "BOARD"
+- assertVisible:
+    id: tactical-board-surface
+
+# A short pan on empty board space must leave the roster and active round intact.
+- swipe:
+    start: "70%,75%"
+    end: "62%,75%"
+    duration: 450
+- assertVisible: "TACTICAL BOARD R1"
+- tapOn: "CALCULATOR"
+- tapOn: "BOARD"
+- tapOn: "Close board"
+
+- stopApp
+- launchApp
+- tapOn: "Combat"
+- tapOn:
+    id: initiative-round-tracker-toggle
+- assertVisible: "${TEST_NAME} Pilot"
+- assertVisible: "${TEST_NAME} Vehicle"
+- tapOn:
+    id: open-combat-visualizer
+- assertVisible: "TACTICAL BOARD R1"
+- assertVisible: "${TEST_NAME} Pilot"

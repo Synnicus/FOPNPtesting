@@ -91,3 +91,13 @@ pnpm --filter @workspace/fallout-pnp run test:native:custom-perk-grants
 ```
 
 This flow imports a disposable campaign fixture containing a character with recorded one-time Small Guns and Strength grants, makes separate skill and SPECIAL edits, and cold-restarts the app. It then checks the saved values, removes the perk, and confirms only the two grant amounts are reversed. A second cold restart verifies the refund and unrelated edits remain saved. Campaign import replaces active campaign data, so use a disposable campaign/device. Source-level tests do not replace running this flow on a native device or simulator.
+
+# Native tactical combat view regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:tactical-combat
+```
+
+The flow imports a generated, uniquely named disposable campaign fixture containing three test combatants, a Corvega with assigned pilot and gunner, embedded PNG/GIF board art, and a loaded burst weapon. It uses the existing calculator's initiative tracker, opens the tactical board, switches to and from the calculator, pans over empty board space, and cold-restarts to confirm the roster and board remain available. Campaign import replaces active campaign data; use a disposable campaign/device. This native flow cannot be considered passed from a browser preview or source-level test.
