@@ -23,7 +23,6 @@ export function PortraitCardBackground({
 }: Props) {
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const imageSource = source ?? (uri ? { uri } : undefined);
-  const webImageUri = uri ?? (source ? Image.resolveAssetSource(source)?.uri : undefined);
   if (!imageSource) return null;
 
   const onLayout = (event: LayoutChangeEvent) => {
@@ -54,9 +53,10 @@ export function PortraitCardBackground({
       onLayout={Platform.OS === 'web' ? undefined : onLayout}
       style={StyleSheet.absoluteFill}
     >
-      {Platform.OS === 'web' && webImageUri ? (
+      {/* Keep bundled sources in RN Image; only explicit URIs use the web <img> path. */}
+      {Platform.OS === 'web' && uri ? (
         <img
-          src={webImageUri}
+          src={uri}
           aria-hidden="true"
           style={{
             position: 'absolute',
