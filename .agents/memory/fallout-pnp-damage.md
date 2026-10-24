@@ -36,3 +36,9 @@ Integrated into the combat screen (index.tsx) — no separate initiative tab.
 **Why:** DT-then-DR is the Fallout PnP rulebook formula. 'bio' was dropped as a damage type in v4.
 
 Melee Damage (MD): manual table = `max(1, STR−5)` (STR 1-6→1, 7→2, 8→3…). Bonus HtH Damage perk (+2/rank) and trait bonuses (Heavy Handed +4, Domesticated −2) raise MD itself — add them inside the MD term only, never also via the generic perk-damage path (double-count risk).
+
+Double-shot shotguns make two damage rolls from one hit roll (manual pp. 30–31). Legacy ammunition damage, including its printed flat `+N`, applies per roll; multiply both its dice and flat bonus by the barrel count.
+
+**Why:** the manual defines a double-shot as two damage rolls, and ammunition contributes the firearm's damage for each shot.
+
+**How to apply:** keep both detailed and streamlined combat on the shared ammo damage profile so each barrel receives one copy of legacy ammunition damage.

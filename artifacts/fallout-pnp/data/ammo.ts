@@ -139,7 +139,9 @@ export function getWeaponAmmoDamageProfile(
     weaponBonus: weapon.damageBonus,
     ammoDiceCount,
     ammoDie: ammoDiceCount > 0 ? ammo!.dmgDie : 0,
-    ammoBonus: hasLegacyAmmoDamage ? ammo!.dmgBonus : 0,
+    // A double-shot is two damage rolls (manual pp. 30–31), so each legacy
+    // ammunition damage roll includes its own printed flat bonus.
+    ammoBonus: hasLegacyAmmoDamage ? ammo!.dmgBonus * shotCountMultiplier : 0,
   };
 }
 

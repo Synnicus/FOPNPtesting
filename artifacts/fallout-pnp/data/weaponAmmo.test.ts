@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { resolveDamagePipeline } from './attackResolution.ts';
 import { AMMO_TYPES, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
 import { getInventoryItemQuantity } from './inventory.ts';
@@ -185,6 +186,36 @@ test('double-shot profiles multiply weapon and legacy ammunition dice without ch
   const doubleShot = getWeaponAmmoDamageProfile(weapon, ammo, 2);
   assert.deepEqual([doubleShot.weaponDiceCount, doubleShot.ammoDiceCount], [2, 2]);
   assert.deepEqual([doubleShot.weaponBonus, doubleShot.ammoBonus], [weapon.damageBonus, ammo.dmgBonus]);
+});
+
+test('double-shot ammo flat damage is counted per barrel in detailed and streamlined damage', () => {
+  const weapon = weaponById('winchester_sawed_off_shotgun');
+  const buckshot = AMMO_TYPES.find(candidate => candidate.id === '12ga_buckshot');
+  assert.ok(buckshot);
+  const ammoWithFlatDamage = { ...buckshot, dmgBonus: 3 };
+  const roll = rollWeaponAmmoDamage(weapon, ammoWithFlatDamage, sides => sides, { shotCountMultiplier: 2 });
+
+  assert.deepEqual(
+    [roll.profile.weaponDiceCount, roll.profile.ammoDiceCount, roll.profile.ammoBonus],
+    [4, 2, 6],
+    'two manual damage rolls double the ammo dice and its per-roll flat bonus',
+  );
+
+  // Detailed combat sends dice and flat bonuses through the shared damage pipeline.
+  const detailedDamage = resolveDamagePipeline({
+    initialDiceDamage: roll.diceDamage,
+    flatDamageBonus: roll.profile.weaponBonus + roll.profile.ammoBonus,
+    criticalMultiplier: 1,
+    damageThreshold: 0,
+    damageResistance: 0,
+  }).baseDamage;
+
+  // Streamlined combat consumes the same roll helper's combined pre-protection total.
+  const streamlinedDamage = roll.totalDamage;
+  assert.equal(roll.diceDamage, 52);
+  assert.equal(detailedDamage, 72);
+  assert.equal(streamlinedDamage, 72);
+  assert.equal(detailedDamage, streamlinedDamage, 'both damage paths include the ammo flat bonus twice');
 });
 
 test('double-shot ammo requires two loaded rounds, spends both, and leaves reserves untouched', () => {
