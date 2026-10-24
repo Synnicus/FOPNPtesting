@@ -2762,12 +2762,14 @@ export default function EquipmentScreen() {
   const allArmor = [...BUILT_IN_ARMOR, ...customArmor];
   const confirmDeleteAmmo = (ammo: AmmoType) => {
     const usage = getCustomAmmoReferenceUsage(ammo.id, allWeapons, characters);
-    if (usage.weaponCount === 0 && usage.savedSelectionCount === 0) {
+    if (usage.weaponCount === 0 && usage.savedSelectionCount === 0 && usage.reserveRounds === 0) {
       deleteCustomAmmo(ammo.id);
       return;
     }
 
-    const message = 'Deleting this round will remove it from any custom weapons that list it as compatible and reset any saved character ammo selections that use it. Continue?';
+    const message = usage.reserveRounds > 0
+      ? `Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard ${usage.reserveRounds} carried reserve rounds. Continue?`
+      : 'Deleting this round will remove it from any custom weapons that list it as compatible and reset any saved character ammo selections that use it. Continue?';
     const onDelete = () => deleteCustomAmmo(ammo.id);
     if (Platform.OS === 'web') {
       if (localizedConfirm('Delete', message)) onDelete();

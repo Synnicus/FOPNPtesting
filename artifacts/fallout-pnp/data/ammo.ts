@@ -146,14 +146,20 @@ export interface AmmoAccuracyModifier {
 export function getCustomAmmoReferenceUsage(
   ammoId: string,
   weapons: readonly Pick<Weapon, 'compatibleAmmo'>[],
-  characters: readonly Pick<Character, 'weaponAmmoStates'>[],
-): { weaponCount: number; savedSelectionCount: number } {
+  characters: readonly Pick<Character, 'weaponAmmoStates' | 'inventoryItems'>[],
+): { weaponCount: number; savedSelectionCount: number; reserveRounds: number; reserveCharacterCount: number } {
+  const reserveCounts = characters.map(character =>
+    (character.inventoryItems ?? [])
+      .filter(item => item.category === 'ammo' && item.itemId === ammoId)
+      .reduce((total, item) => total + item.quantity, 0));
   return {
     weaponCount: weapons.filter(weapon => weapon.compatibleAmmo?.includes(ammoId)).length,
     savedSelectionCount: characters.reduce(
-      (count, character) => count + character.weaponAmmoStates.filter(state => state.ammoTypeId === ammoId).length,
+      (count, character) => count + (character.weaponAmmoStates ?? []).filter(state => state.ammoTypeId === ammoId).length,
       0,
     ),
+    reserveRounds: reserveCounts.reduce((total, quantity) => total + quantity, 0),
+    reserveCharacterCount: reserveCounts.filter(quantity => quantity > 0).length,
   };
 }
 

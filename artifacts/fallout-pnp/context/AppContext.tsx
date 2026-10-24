@@ -26,6 +26,7 @@ import {
   useCustomToolForAutomaticSuccess as consumeCustomToolCharge,
   useCarriedInventoryItem,
   normalizeCharacterInventory,
+  removeAmmoReserveStack,
   provisionNpcAmmo,
   migrateAmmoWeightProfiles,
   setInventoryItemQuantity,
@@ -2886,7 +2887,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const allWeapons = [...BUILT_IN_WEAPONS, ...customWeapons];
       const allAmmo = [...AMMO_TYPES, ...customAmmo];
       const characters = s.characters.map(character =>
-        normalizeCharacterAmmoStates(character, allWeapons, allAmmo, s.customWeaponMods));
+        normalizeCharacterAmmoStates({
+          ...character,
+          inventoryItems: removeAmmoReserveStack(character.inventoryItems, id),
+        }, allWeapons, allAmmo, s.customWeaponMods));
       return { ...s, customAmmo, customWeapons, characters };
     });
   }, []);

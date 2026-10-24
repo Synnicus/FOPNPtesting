@@ -59,6 +59,9 @@ const campaignToolChestTranslationData = JSON.parse(
 const radioStationsTranslations = JSON.parse(
   readFileSync(new URL('radio-stations.json', localeDirectory), 'utf8'),
 ) as Record<string, Record<string, string>>;
+const ammoDeleteTranslations = JSON.parse(
+  readFileSync(new URL('ammo-delete.json', localeDirectory), 'utf8'),
+) as Record<string, Record<string, string>>;
 const radioStationsRenderedSource = [
   readFileSync(new URL('../components/RadioStationsModal.tsx', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/CampaignOptionsModal.tsx', import.meta.url), 'utf8'),
@@ -606,6 +609,18 @@ test('radio station controls, prompts, and audio metadata labels are translated 
         assert.notEqual(runtimeTranslateText(source, locale), source, `${locale} resolves “${source}” at runtime`);
       }
     }
+  }
+});
+
+test('custom-ammo deletion confirmations translate the carried reserve count for every supported locale', () => {
+  const source = 'Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard 12 carried reserve rounds. Continue?';
+  const translationKey = 'Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard {0} carried reserve rounds. Continue?';
+
+  for (const locale of localeIds) {
+    assert.ok(ammoDeleteTranslations[locale]?.[translationKey], `${locale} has the reserve-round confirmation`);
+    const translated = runtimeTranslateText(source, locale);
+    assert.notEqual(translated, source, `${locale} translates the deletion confirmation`);
+    assert.match(translated, /12/, `${locale} preserves the number of discarded rounds`);
   }
 });
 

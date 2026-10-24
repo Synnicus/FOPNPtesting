@@ -84,12 +84,28 @@ test('custom ammo reference usage counts compatible weapons and saved character 
     { compatibleAmmo: ['built-in-round'] },
     { compatibleAmmo: ['custom-round', 'built-in-round'] },
   ], [
-    { weaponAmmoStates: [{ weaponId: 'rifle', currentAmmo: 4, conditionBoxes: 0, ammoTypeId: 'custom-round' }] },
-    { weaponAmmoStates: [{ weaponId: 'pistol', currentAmmo: 2, conditionBoxes: 0, ammoTypeId: 'built-in-round' }] },
+    {
+      weaponAmmoStates: [{ weaponId: 'rifle', currentAmmo: 4, conditionBoxes: 0, ammoTypeId: 'custom-round' }],
+      inventoryItems: [{ category: 'ammo', itemId: 'custom-round', quantity: 6 }],
+    },
+    {
+      weaponAmmoStates: [{ weaponId: 'pistol', currentAmmo: 2, conditionBoxes: 0, ammoTypeId: 'built-in-round' }],
+      inventoryItems: [{ category: 'ammo', itemId: 'custom-round', quantity: 3 }],
+    },
   ]);
 
-  assert.deepEqual(usage, { weaponCount: 2, savedSelectionCount: 1 });
-  assert.deepEqual(getCustomAmmoReferenceUsage('unused-round', [], []), { weaponCount: 0, savedSelectionCount: 0 });
+  assert.deepEqual(usage, {
+    weaponCount: 2,
+    savedSelectionCount: 1,
+    reserveRounds: 9,
+    reserveCharacterCount: 2,
+  });
+  assert.deepEqual(getCustomAmmoReferenceUsage('unused-round', [], []), {
+    weaponCount: 0,
+    savedSelectionCount: 0,
+    reserveRounds: 0,
+    reserveCharacterCount: 0,
+  });
 });
 
 test('powered unarmed and melee weapons carry and consume their compatible ammunition', () => {

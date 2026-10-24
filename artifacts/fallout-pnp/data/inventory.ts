@@ -41,6 +41,14 @@ export function getInventoryItemQuantity(
   return items?.find(item => item.category === category && item.itemId === itemId)?.quantity ?? 0;
 }
 
+/** Remove a deleted custom round's carried reserve stack without affecting loaded magazines. */
+export function removeAmmoReserveStack(
+  items: readonly CharacterInventoryItem[] | undefined,
+  ammoId: string,
+): CharacterInventoryItem[] {
+  return (items ?? []).filter(item => item.category !== 'ammo' || item.itemId !== ammoId);
+}
+
 /** Returns the remaining stack after consuming items, or null when the stack is insufficient. */
 export function consumeInventoryItem(
   items: readonly CharacterInventoryItem[] | undefined,

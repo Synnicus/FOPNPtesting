@@ -11,10 +11,23 @@ import {
   migrateAmmoWeightProfiles,
   normalizeCharacterInventory,
   provisionNpcAmmo,
+  removeAmmoReserveStack,
 } from './inventory.ts';
 import { BUILT_IN_TOOLS } from './tools.ts';
 
 const ammo = { id: 'test-round', name: 'Test Round' } as AmmoType;
+
+test('removing a deleted custom round discards only its reserve stack', () => {
+  const items = [
+    { category: 'ammo', itemId: 'custom-round', quantity: 7 },
+    { category: 'ammo', itemId: 'built-in-round', quantity: 4 },
+    { category: 'tool', itemId: 'custom-round', quantity: 1 },
+  ] as const;
+
+  assert.deepEqual(removeAmmoReserveStack(items, 'custom-round'), [items[1], items[2]]);
+  assert.deepEqual(items[0], { category: 'ammo', itemId: 'custom-round', quantity: 7 });
+  assert.deepEqual(removeAmmoReserveStack(undefined, 'custom-round'), []);
+});
 
 test("Doctor's Bags remain carried after repeated use, but medical kits are consumed", () => {
   const items = [
