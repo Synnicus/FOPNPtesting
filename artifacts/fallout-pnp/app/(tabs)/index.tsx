@@ -33,7 +33,7 @@ import { AP_COSTS } from '@/data/apCosts';
 import { isMeleeWeapon, isRangedWeapon, getWeaponHands, getWeaponAttackModes, getWeaponAreaAttack, compactWeaponCombatLabel, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER } from '@/data/weapons';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomPerkEffects, computeCustomWeaponModEffects, weaponMatchesTags } from '@/data/customRules';
-import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
+import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, rollWeaponAmmoDamage, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
 import { getInventoryItemQuantity } from '@/data/inventory';
 import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs } from '@/data/tools';
 import { makePoisonedEffect, poisonExposuresForAttack, resolvePoisonResistance, type PoisonResistanceResult } from '@/data/poisonEffects';
@@ -2229,20 +2229,19 @@ export default function CombatScreen() {
         }
       }
 
-      const damageProfile = getWeaponAmmoDamageProfile(weapon, loadedAmmo, doubleShotActive ? 2 : 1);
-      const weaponRolls = overrideVal === null
-        ? Array.from({ length: damageProfile.weaponDiceCount }, () => rollDie(damageProfile.weaponDie))
-        : [];
+      const damageRoll = rollWeaponAmmoDamage(weapon, loadedAmmo, rollDie, {
+        shotCountMultiplier: doubleShotActive ? 2 : 1,
+        rollDice: overrideVal === null,
+      });
+      const damageProfile = damageRoll.profile;
+      const { weaponRolls, ammoRolls } = damageRoll;
       // Ammo contributes its own dice (manual: gun damage = weapon dice + ammo).
-      const ammoRolls = overrideVal === null && damageProfile.ammoDiceCount > 0
-        ? Array.from({ length: damageProfile.ammoDiceCount }, () => rollDie(damageProfile.ammoDie))
-        : [];
       if (loadedAmmo && (ammoRolls.length > 0 || damageProfile.ammoBonus)) {
         notes.push(`Ammo (${loadedAmmo.name})${ammoRolls.length ? ` +[${ammoRolls.join(', ')}]` : ''}${damageProfile.ammoBonus ? ` +${damageProfile.ammoBonus}` : ''}`);
       }
       const baseRolls = [...weaponRolls, ...ammoRolls];
       // Manual override replaces the summed dice total (mods/melee/perks still add).
-      const rolledSum = overrideVal !== null ? overrideVal : baseRolls.reduce((a, b) => a + b, 0);
+      const rolledSum = overrideVal !== null ? overrideVal : damageRoll.diceDamage;
       if (overrideVal !== null) notes.push(`Manual base damage: ${overrideVal}`);
       const ammoFlat = damageProfile.ammoBonus;
       const specialDamageBonus = specialUnarmedAttack?.damageBonus ?? 0;
@@ -3228,17 +3227,15 @@ export default function CombatScreen() {
     const meleeDmgBonus = isMelee
       ? Math.max(0, (attackerSheet?.meleeDamage ?? 0) + raceMeleeBonus + hthPerkBonus + traitMeleeBonus)
       : 0;
-    const damageProfile = getWeaponAmmoDamageProfile(weapon, loadedAmmo, doubleShotActive ? 2 : 1);
     const poisonResults: PoisonResistanceResult[] = [];
     const componentBreakdown: string[] = [];
     let radiationExposure = 0;
     let damagingHits = 0;
     const perHit = Array.from({ length: streamlinedHits }, (_, hitIndex) => {
-      const rolls = Array.from({ length: damageProfile.weaponDiceCount }, () => rollDie(damageProfile.weaponDie));
-      const ammoRolls = damageProfile.ammoDiceCount > 0
-        ? Array.from({ length: damageProfile.ammoDiceCount }, () => rollDie(damageProfile.ammoDie)) : [];
-      const raw = rolls.reduce((a, b) => a + b, 0) + ammoRolls.reduce((a, b) => a + b, 0)
-        + damageProfile.ammoBonus + damageProfile.weaponBonus + meleeDmgBonus + modBonuses.damage + perkBonuses.damage;
+      const damageRoll = rollWeaponAmmoDamage(weapon, loadedAmmo, rollDie, {
+        shotCountMultiplier: doubleShotActive ? 2 : 1,
+      });
+      const raw = damageRoll.totalDamage + meleeDmgBonus + modBonuses.damage + perkBonuses.damage;
       let physicalDamage = applyProtection(raw, protection.effectiveDT, protection.effectiveDR);
       if (loadedAmmo?.components?.length) {
         const componentResult = resolveAmmoDamageComponents({
@@ -4709,17 +4706,15 @@ export default function CombatScreen() {
                 const meleeDmgBonus = isMelee
                   ? Math.max(0, (attackerSheet?.meleeDamage ?? 0) + raceMeleeBonus + hthPerkBonus + traitMeleeBonus)
                   : 0;
-                const damageProfile = getWeaponAmmoDamageProfile(weapon, loadedAmmo, doubleShotActive ? 2 : 1);
                 const poisonResults: PoisonResistanceResult[] = [];
                 const componentBreakdown: string[] = [];
                 let radiationExposure = 0;
                 let damagingHits = 0;
                 const perHit = Array.from({ length: streamlinedHits }, (_, hitIndex) => {
-                  const rolls = Array.from({ length: damageProfile.weaponDiceCount }, () => rollDie(damageProfile.weaponDie));
-                  const ammoRolls = damageProfile.ammoDiceCount > 0
-                    ? Array.from({ length: damageProfile.ammoDiceCount }, () => rollDie(damageProfile.ammoDie)) : [];
-                  const raw = rolls.reduce((a, b) => a + b, 0) + ammoRolls.reduce((a, b) => a + b, 0)
-                    + damageProfile.ammoBonus + damageProfile.weaponBonus + meleeDmgBonus + modBonuses.damage + perkBonuses.damage;
+                  const damageRoll = rollWeaponAmmoDamage(weapon, loadedAmmo, rollDie, {
+                    shotCountMultiplier: doubleShotActive ? 2 : 1,
+                  });
+                  const raw = damageRoll.totalDamage + meleeDmgBonus + modBonuses.damage + perkBonuses.damage;
                   let physicalDamage = applyProtection(raw, protection.effectiveDT, protection.effectiveDR);
                   if (loadedAmmo?.components?.length) {
                     const componentResult = resolveAmmoDamageComponents({

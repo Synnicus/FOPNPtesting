@@ -126,6 +126,43 @@ export function getWeaponAmmoDamageProfile(
   };
 }
 
+export interface WeaponAmmoDamageRoll {
+  profile: WeaponAmmoDamageProfile;
+  weaponRolls: number[];
+  ammoRolls: number[];
+  /** Dice result only; attack modifiers are applied by the combat caller. */
+  diceDamage: number;
+  /** Weapon and selected-ammunition damage, before protection and attack modifiers. */
+  totalDamage: number;
+}
+
+/** Roll exactly the weapon and selected legacy-ammo dice in the shared damage profile. */
+export function rollWeaponAmmoDamage(
+  weapon: Pick<Weapon, 'damageDieCount' | 'damageDie' | 'damageBonus'>,
+  ammo: Pick<AmmoType, 'dmgDieCount' | 'dmgDie' | 'dmgBonus' | 'components'> | null | undefined,
+  rollDie: (sides: number) => number,
+  options: { shotCountMultiplier?: number; rollDice?: boolean } = {},
+): WeaponAmmoDamageRoll {
+  const profile = getWeaponAmmoDamageProfile(weapon, ammo, options.shotCountMultiplier ?? 1);
+  const shouldRoll = options.rollDice !== false;
+  const weaponRolls = shouldRoll
+    ? Array.from({ length: profile.weaponDiceCount }, () => rollDie(profile.weaponDie))
+    : [];
+  const ammoRolls = shouldRoll
+    ? Array.from({ length: profile.ammoDiceCount }, () => rollDie(profile.ammoDie))
+    : [];
+  const diceDamage = weaponRolls.reduce((total, roll) => total + roll, 0)
+    + ammoRolls.reduce((total, roll) => total + roll, 0);
+
+  return {
+    profile,
+    weaponRolls,
+    ammoRolls,
+    diceDamage,
+    totalDamage: diceDamage + profile.weaponBonus + profile.ammoBonus,
+  };
+}
+
 export interface AmmoReferenceEffects {
   damage: string;
   acModifier: number;

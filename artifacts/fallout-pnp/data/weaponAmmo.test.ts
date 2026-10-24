@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AMMO_TYPES, filterCompatibleAmmoIds, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, validateCustomAmmo, type AmmoType } from './ammo.ts';
+import { AMMO_TYPES, filterCompatibleAmmoIds, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
 
 const weaponById = (id: string) => {
@@ -53,6 +53,64 @@ test('launcher and projectile damage profiles match manual weapon and ammunition
       { weaponDiceCount, weaponDie, weaponBonus, ammoDiceCount, ammoDie, ammoBonus },
       `${weapon.name} + ${ammo.name}: combine only the damage sources printed for each`,
     );
+  }
+});
+
+test('standard attacks roll only each launcher and selected projectile profile once', () => {
+  const cases = [
+    ['m_78_grenade_launcher', '40mm_frag', 1, 12, 0, 34],
+    ['m2_60mm_portable_mortar', '60mm_explosive_mortar', 10, 10, 0, 100],
+    ['law_80_rocket_launcher', 'rocket_explosive', 6, 8, 30, 78],
+  ] as const;
+
+  for (const [weaponId, ammoId, diceCount, die, weaponBonus, expectedDamage] of cases) {
+    const weapon = weaponById(weaponId);
+    const ammo = AMMO_TYPES.find(candidate => candidate.id === ammoId);
+    assert.ok(ammo, `missing selected ammo ${ammoId}`);
+    const rolledSides: number[] = [];
+    const result = rollWeaponAmmoDamage(weapon, ammo, sides => {
+      rolledSides.push(sides);
+      return sides;
+    });
+
+    assert.deepEqual(result.profile, {
+      weaponDiceCount: 0,
+      weaponDie: weapon.damageDie,
+      weaponBonus,
+      ammoDiceCount: diceCount,
+      ammoDie: die,
+      ammoBonus: ammo.dmgBonus,
+    }, `${weapon.name} + ${ammo.name}`);
+    assert.deepEqual(rolledSides, Array(diceCount).fill(die), `${weapon.name} rolls only selected projectile dice`);
+    assert.equal(result.totalDamage, expectedDamage, `${weapon.name} + ${ammo.name} damage`);
+  }
+});
+
+test('streamlined combat rolls only each launcher and selected projectile profile once per hit', () => {
+  const cases = [
+    ['m_78_grenade_launcher', '40mm_frag', 1, 12, 0, 34],
+    ['m2_60mm_portable_mortar', '60mm_explosive_mortar', 10, 10, 0, 100],
+    ['law_80_rocket_launcher', 'rocket_explosive', 6, 8, 30, 78],
+  ] as const;
+
+  for (const [weaponId, ammoId, diceCount, die, weaponBonus, expectedDamage] of cases) {
+    const weapon = weaponById(weaponId);
+    const ammo = AMMO_TYPES.find(candidate => candidate.id === ammoId);
+    assert.ok(ammo, `missing selected ammo ${ammoId}`);
+    const rolledSides: number[] = [];
+    const result = rollWeaponAmmoDamage(weapon, ammo, sides => {
+      rolledSides.push(sides);
+      return sides;
+    });
+
+    assert.deepEqual(
+      rolledSides,
+      Array(diceCount).fill(die),
+      `${weapon.name} rolls exactly the selected ammo dice once for this hit`,
+    );
+    assert.deepEqual(result.ammoRolls, Array(diceCount).fill(die));
+    assert.equal(result.weaponRolls.length, weapon.damageDieCount);
+    assert.equal(result.totalDamage, expectedDamage, `${weapon.name} + ${ammo.name} damage`);
   }
 });
 
