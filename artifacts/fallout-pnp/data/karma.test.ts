@@ -108,3 +108,25 @@ test('deleting a Karma entry recalculates the total from the remaining log witho
   assert.equal(removeKarmaLogEntry(history, 'missing'), null);
   assert.equal(history.length, 3);
 });
+
+test('deleting the final positive or negative Karma entry returns to neutral with empty history', () => {
+  const positiveEntry = {
+    id: 'positive',
+    change: 300,
+    reason: 'Helped a settlement',
+    createdAt: 1,
+  };
+  const negativeEntry = {
+    id: 'negative',
+    change: -50,
+    reason: 'Stole supplies',
+    createdAt: 2,
+  };
+
+  for (const entry of [positiveEntry, negativeEntry]) {
+    const result = removeKarmaLogEntry([entry], entry.id);
+    assert.deepEqual(result, { karma: 0, karmaLog: [] });
+    assert.equal(karmaGroupFor(result!.karma), 'Neutral');
+    assert.equal(karmaTitleFor(2, result!.karma), 'Wasteland Renegade');
+  }
+});

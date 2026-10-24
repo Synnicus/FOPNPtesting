@@ -111,6 +111,7 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "-50"
 - assertVisible: "Returned stolen supplies"
+
 - scrollUntilVisible:
     element: "Protected the settlement"
     direction: DOWN
@@ -139,6 +140,7 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "-50"
 - assertVisible: "Returned stolen supplies"
+
 - scrollUntilVisible:
     element: "Protected the settlement"
     direction: DOWN
@@ -194,3 +196,65 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "-50"
 - assertVisible: "Returned stolen supplies"
+
+# Delete the remaining positive entry so the negative entry is the only
+# remaining Karma history item.
+- scrollUntilVisible:
+    element:
+      id: karma-summary
+    direction: UP
+- scrollUntilVisible:
+    element: "Helped a settlement"
+    direction: DOWN
+- tapOn:
+    text: "Delete Karma log entry: Helped a settlement"
+- assertVisible: "Delete this Karma history entry?"
+- tapOn: "Delete"
+- assertVisible: "KARMA HISTORY (1)"
+- assertNotVisible: "Helped a settlement"
+- assertVisible: "-50"
+- scrollUntilVisible:
+    element:
+      id: karma-summary
+    direction: UP
+- assertVisible: "Wasteland Outlaw"
+
+# Deleting the final negative entry clears the log and restores neutral Karma.
+- scrollUntilVisible:
+    element: "Returned stolen supplies"
+    direction: DOWN
+- tapOn:
+    text: "Delete Karma log entry: Returned stolen supplies"
+- assertVisible: "Delete this Karma history entry?"
+- tapOn: "Delete"
+- assertVisible: "KARMA HISTORY (0)"
+- assertVisible: "No Karma changes recorded. This character starts at 0 (Neutral)."
+- assertVisible: "NEUTRAL KARMA"
+- assertVisible: "Wasteland Renegade"
+- scrollUntilVisible:
+    element:
+      id: karma-summary
+    direction: UP
+- assertVisible: "0"
+
+# Save the empty neutral state, force-close, and verify it remains after reopen.
+- tapOn:
+    id: character-save
+- assertVisible: ${TEST_NAME}
+- stopApp
+- launchApp
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element: ${TEST_NAME}
+    direction: DOWN
+- tapOn: ${TEST_NAME}
+- tapOn: "KARMA"
+- assertVisible: "KARMA HISTORY (0)"
+- assertVisible: "No Karma changes recorded. This character starts at 0 (Neutral)."
+- assertVisible: "NEUTRAL KARMA"
+- assertVisible: "Wasteland Renegade"
+- scrollUntilVisible:
+    element:
+      id: karma-summary
+    direction: UP
+- assertVisible: "0"

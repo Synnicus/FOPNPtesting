@@ -32,7 +32,7 @@ Run the Karma editor flow against an installed, launchable Android or iOS build 
 pnpm --filter @workspace/fallout-pnp run test:native:karma
 ```
 
-The flow creates a uniquely named character without clearing campaign data. It checks that invalid and zero changes do not create entries, positive and negative reasons remain in order, a capped change stores only its applied amount, the Karma title follows a level change without changing the character name, and all saved entries survive a cold app restart. This must run on a native device or simulator; rule tests and web preview checks are not equivalent.
+The flow creates a uniquely named character without clearing campaign data. It checks that invalid and zero changes do not create entries, positive and negative reasons remain in order, a capped change stores only its applied amount, the Karma title follows a level change without changing the character name, and saved entries survive a cold app restart. It also deletes the final negative history entry, verifies the empty log and neutral title, then saves and confirms that state survives another cold restart. This must run on a native device or simulator; rule tests and web preview checks are not equivalent.
 
 # Native character action confirmation regression
 

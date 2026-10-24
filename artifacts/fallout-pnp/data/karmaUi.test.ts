@@ -47,6 +47,7 @@ test('native Karma regression flow covers restart, capped values, and entry orde
   assert.match(nativeFlowSource, /Delete Karma log entry: Protected the settlement[\s\S]*Delete this Karma history entry\?[\s\S]*KARMA HISTORY \(2\)/);
   assert.match(nativeFlowSource, /assertNotVisible: "Protected the settlement"[\s\S]*assertVisible: "\+250"[\s\S]*Helped a settlement[\s\S]*Returned stolen supplies/);
   assert.match(nativeFlowSource, /character-save[\s\S]*- stopApp[\s\S]*- launchApp[\s\S]*assertVisible: "\+250"[\s\S]*KARMA HISTORY \(2\)/);
+  assert.match(nativeFlowSource, /Delete Karma log entry: Returned stolen supplies[\s\S]*KARMA HISTORY \(0\)[\s\S]*No Karma changes recorded[\s\S]*NEUTRAL KARMA[\s\S]*Wasteland Renegade[\s\S]*character-save[\s\S]*- stopApp[\s\S]*- launchApp[\s\S]*KARMA HISTORY \(0\)/);
   assert.match(nativeFlowSource, /character-level-increase/);
   assert.match(nativeFlowSource, /not-a-number[\s\S]*Zero does not create a Karma history entry/);
 });
