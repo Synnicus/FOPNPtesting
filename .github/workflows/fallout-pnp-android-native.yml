@@ -82,7 +82,10 @@ jobs:
         run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Run the native regression on Android
+        id: native-regression
         uses: ReactiveCircus/android-emulator-runner@v2
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/fallout-pnp-android-native/${{ github.run_id }}-${{ github.run_attempt }}
         with:
           api-level: 36
           target: google_apis
@@ -91,13 +94,44 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            set -euo pipefail
+            set -Eeuo pipefail
+            mkdir -p "$EVIDENCE_DIR/maestro" "$EVIDENCE_DIR/reports"
+            capture_failure() {
+              status=$?
+              trap - ERR
+              adb logcat -d -v threadtime > "$EVIDENCE_DIR/logcat.txt" 2>&1 || true
+              exit "$status"
+            }
+            trap capture_failure ERR
+            cd "$GITHUB_WORKSPACE/artifacts/fallout-pnp"
             export APP_ID=com.pnpcalculator.app
-            adb install artifacts/fallout-pnp/android/app/build/outputs/apk/release/app-release.apk
+            adb install "$GITHUB_WORKSPACE/artifacts/fallout-pnp/android/app/build/outputs/apk/release/app-release.apk"
             adb shell pm clear "$APP_ID"
             export MAESTRO_VERSION=2.11.0
             curl -Ls "https://get.maestro.mobile.dev" | bash
             export PATH="$HOME/.maestro/bin:$PATH"
             maestro --version
-            pnpm --filter @workspace/fallout-pnp run test:native:hardcore-radiation
-            pnpm --filter @workspace/fallout-pnp run test:native:combatant-cards
+            adb logcat -c
+            maestro test \
+              --test-output-dir="$EVIDENCE_DIR/maestro/hardcore-radiation" \
+              --format=junit \
+              --output="$EVIDENCE_DIR/reports/hardcore-radiation.xml" \
+              -e "APP_ID=$APP_ID" \
+              -e "TEST_NAME=Hardcore radiation regression $(date +%s)" \
+              e2e/hardcore-radiation-native.yaml
+            maestro test \
+              --test-output-dir="$EVIDENCE_DIR/maestro/combatant-cards" \
+              --format=junit \
+              --output="$EVIDENCE_DIR/reports/combatant-cards.xml" \
+              -e "APP_ID=$APP_ID" \
+              -e "TEST_NAME=Combat role independence $(date +%s)" \
+              e2e/combatant-cards-native.yaml
+
+      - name: Upload Android emulator failure evidence
+        if: failure() && steps.native-regression.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fallout-pnp-android-native-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fallout-pnp-android-native/${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          retention-days: 7

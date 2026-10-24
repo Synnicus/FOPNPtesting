@@ -22,6 +22,8 @@ pnpm --filter @workspace/fallout-pnp run test:native:hardcore-radiation
 
 The flow creates a character with 150 radiation, enables Hardcore radiation penalties, force-stops and relaunches the app, then confirms the campaign setting is still enabled and effective Strength is 4. It disables the rule, restarts again, and confirms the setting remains disabled, radiation remains 150, and effective Strength returns to 5. The rule changes the displayed/effective stat; the saved SPECIAL value must remain 5. The automated Android CI job builds and installs a release APK, clears only that test emulator's app data before the flow, and runs this Maestro test against the emulator's real AsyncStorage.
 
+If either test in that Android CI job fails, the workflow uploads a seven-day, run-and-attempt-specific artifact containing Maestro's screenshots/logs and JUnit reports, plus Android logcat captured before the emulator is shut down. It does not pull or upload emulator app storage; app data is cleared only inside the disposable CI emulator before testing.
+
 # Native Karma history regression
 
 Run the Karma editor flow against an installed, launchable Android or iOS build using:
