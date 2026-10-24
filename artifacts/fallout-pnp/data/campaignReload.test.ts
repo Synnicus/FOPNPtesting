@@ -1072,6 +1072,78 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('reload preserves explicit fixed AC after an NPC custom template is deleted', async () => {
+      const fixedOrphanNpc: Character = {
+        ...legacyNpc,
+        id: 'fixed-orphan-custom-npc',
+        bestiaryTemplateId: 'deleted-fixed-custom-template',
+        usesDerivedArmorClass: false,
+        manualDerivedStats: {
+          armorClass: 36,
+          maxAP: 9,
+          sequence: 17,
+          criticalChance: 11,
+          baseMaxHp: 83,
+        },
+      };
+      assert.equal(fixedOrphanNpc.type, 'npc');
+      assert.equal(fixedOrphanNpc.usesDerivedArmorClass, false, 'explicit policy must not enter legacy migration');
+      assert.equal(
+        BUILT_IN_BESTIARY.some(template => template.id === fixedOrphanNpc.bestiaryTemplateId),
+        false,
+        'deleted template identity is not a built-in',
+      );
+      storage.clear();
+      storage.set(STORAGE_KEY, JSON.stringify({
+        ...fixture,
+        characters: [fixedOrphanNpc],
+        customBestiaryTemplates: [],
+      }));
+      campaign = undefined;
+      const assertFixedOrphan = (
+        state: Pick<ReturnType<typeof useApp>, 'characters' | 'customBestiaryTemplates'>,
+        stage: string,
+      ) => {
+        assert.deepEqual(state.customBestiaryTemplates, [], `${stage}: deleted template stays absent`);
+        assert.equal(state.characters.length, 1, stage);
+        const npc = state.characters[0];
+        assert.equal(npc.id, fixedOrphanNpc.id, stage);
+        assert.equal(npc.bestiaryTemplateId, fixedOrphanNpc.bestiaryTemplateId, `${stage}: provenance retained`);
+        assert.equal(npc.usesDerivedArmorClass, false, `${stage}: deliberate fixed-AC policy retained`);
+        assert.equal(npc.equippedBodyArmorId, 'greater_banding', `${stage}: body armor retained`);
+        assert.equal(npc.equippedHelmetId, 'metal_helmet', `${stage}: helmet retained`);
+        for (const key of ['equippedWeaponId', 'rightHandWeaponId', 'leftHandWeaponId', 'inventoryWeaponIds'] as const) {
+          assert.deepEqual(npc[key], fixedOrphanNpc[key], `${stage}: ${key} retained`);
+        }
+        assert.deepEqual(npc.manualDerivedStats, fixedOrphanNpc.manualDerivedStats, `${stage}: all manual stats retained`);
+        const resolved = sheet(npc);
+        assert.equal(resolved.armorClass, 67, `${stage}: fixed manual AC and equipment both contribute`);
+        assert.equal(resolved.armorClassBreakdown.agility, 5, stage);
+        assert.equal(resolved.armorClassBreakdown.manual, 31, stage);
+        assert.equal(resolved.armorClassBreakdown.bodyArmor, 25, stage);
+        assert.equal(resolved.armorClassBreakdown.helmet, 6, stage);
+        assert.equal(resolved.maxAP, 9, `${stage}: manual AP still applied`);
+        assert.equal(resolved.sequence, 17, `${stage}: manual Sequence still applied`);
+        assert.equal(resolved.criticalChance, 11, `${stage}: manual critical chance still applied`);
+      };
+      try {
+        for (const stage of ['fixed orphan load', 'fixed orphan save reload']) {
+          const readsBefore = reads.length;
+          const writesBefore = writes.length;
+          assertFixedOrphan(await mount(), stage);
+          assert.deepEqual(reads.slice(readsBefore), [STORAGE_KEY], `${stage}: provider reads saved campaign`);
+          assert.deepEqual(writes.slice(writesBefore), [STORAGE_KEY], `${stage}: provider saves campaign`);
+          assertFixedOrphan(JSON.parse(storage.get(STORAGE_KEY)!), `${stage}: saved state`);
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+          campaign = undefined;
+        }
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
     await t.test('importCampaign repairs legacy custom armor and saves the imported repair', async () => {
       storage.clear();
       campaign = undefined;
