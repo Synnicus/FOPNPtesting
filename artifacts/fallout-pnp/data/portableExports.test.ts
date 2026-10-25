@@ -21,6 +21,7 @@ import {
   resolveVehicleRepairAttempt,
   resolveVehicleCrewAssignments,
   spawnVehicleCharacter,
+  vehicleBoardFootprint,
 } from './vehicles.ts';
 import { computeCustomWeaponModEffects, customRuleConditionMatches } from './customRules.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
@@ -334,6 +335,106 @@ test('portable campaign export and import preserve textured board model bytes', 
   if (parsed.source !== 'portable') assert.fail('Expected a portable campaign');
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelDataUri, modelDataUri);
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelFormat, 'glb');
+});
+
+test('portable campaign round-trips custom vehicle footprints and vehicle map icons', () => {
+  const source: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'custom-footprint-car',
+    isCustom: true,
+    boardHexWidth: 7,
+    boardHexLength: 9,
+  };
+  const board = createTacticalBoard();
+  board.tokens.push({
+    characterId: source.id,
+    q: 2,
+    r: 3,
+    width: 7,
+    length: 9,
+    facing: 0,
+    speedKph: 0,
+    mapIconDataUri: 'data:image/png;base64,iVBORw0KGgo=',
+  });
+  const bundle = createCampaignBundle({
+    ...state,
+    customVehicles: [source],
+    tacticalBoard: board,
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (!parsed.ok || parsed.source !== 'portable') assert.fail('Expected the custom vehicle campaign to round-trip.');
+  assert.equal(parsed.bundle.state.customVehicles?.[0].boardHexWidth, 7);
+  assert.equal(parsed.bundle.state.customVehicles?.[0].boardHexLength, 9);
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].mapIconDataUri, 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].width, 7);
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].length, 9);
+});
+
+test('older campaigns without custom vehicle footprints or map icons use category defaults', () => {
+  const oldVehicle = { ...BUILT_IN_VEHICLES[0], id: 'legacy-custom-car', isCustom: true };
+  delete (oldVehicle as Partial<VehicleProfile>).boardHexWidth;
+  delete (oldVehicle as Partial<VehicleProfile>).boardHexLength;
+  const board = createTacticalBoard();
+  board.tokens.push({
+    characterId: oldVehicle.id,
+    q: 0,
+    r: 0,
+    width: 2,
+    length: 3,
+    facing: 0,
+    speedKph: 0,
+  });
+  const bundle = createCampaignBundle({ ...state, customVehicles: [oldVehicle], tacticalBoard: board }, []);
+  const oldPortable = JSON.parse(JSON.stringify(bundle)) as typeof bundle;
+  delete oldPortable.state.customVehicles?.[0].boardHexWidth;
+  delete oldPortable.state.customVehicles?.[0].boardHexLength;
+  delete oldPortable.state.tacticalBoard?.tokens[0].mapIconDataUri;
+
+  const parsed = parseCampaignFile(JSON.stringify(oldPortable));
+  assert.ok(parsed.ok);
+  if (!parsed.ok || parsed.source !== 'portable') assert.fail('Expected the older campaign to remain importable.');
+  const importedVehicle = parsed.bundle.state.customVehicles?.[0];
+  assert.ok(importedVehicle);
+  assert.deepEqual(vehicleBoardFootprint(importedVehicle), { width: 2, length: 3 });
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].mapIconDataUri, undefined);
+});
+
+test('invalid vehicle map icons are discarded without losing unrelated campaign assets', async () => {
+  const vehicle = { ...BUILT_IN_VEHICLES[0], id: 'vehicle-with-bad-map-icon', isCustom: true };
+  const board = createTacticalBoard();
+  board.backgroundDataUri = 'data:image/png;base64,iVBORw0KGgo=';
+  board.tokens.push({
+    characterId: vehicle.id,
+    q: 1,
+    r: 2,
+    width: 2,
+    length: 3,
+    facing: 0,
+    speedKph: 0,
+    imageDataUri: 'data:image/png;base64,iVBORw0KGgo=',
+    mapIconDataUri: 'data:image/png;base64,not-a-valid-image',
+  });
+  const portrait = vehiclePortraitAsset(vehicle.id, 'image/png', 'AQID');
+  assert.ok(portrait);
+  const bundle = createCampaignBundle({
+    ...state,
+    customVehicles: [vehicle],
+    tacticalBoard: board,
+  }, [portrait]);
+
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (!parsed.ok || parsed.source !== 'portable') assert.fail('Expected the campaign with a bad optional icon to import.');
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].mapIconDataUri, undefined);
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].imageDataUri, 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(parsed.bundle.state.tacticalBoard?.backgroundDataUri, 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(parsed.bundle.assets.length, 1);
+  assert.equal(parsed.bundle.assets[0].kind, 'vehicle-portrait');
+
+  const restored = await restoreCampaignPortraits(parsed.bundle, async asset => `restored://${portraitOwnerId(asset)}`);
+  assert.equal(restored.restored, 1);
+  assert.equal(restored.state.customVehicles?.[0].portrait, `restored://${vehicle.id}`);
 });
 
 test('campaign exports at the import limit remain supported and larger exports are flagged', () => {

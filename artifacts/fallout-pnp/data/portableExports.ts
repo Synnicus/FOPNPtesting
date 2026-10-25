@@ -1,4 +1,4 @@
-import { isTacticalBoard, type TacticalBoard } from './tacticalBoard.ts';
+import { isBoardImage, isTacticalBoard, type TacticalBoard } from './tacticalBoard.ts';
 import type {
   Armor,
   BestiaryTemplate,
@@ -209,8 +209,19 @@ function sanitizeEquipmentTags(value: unknown): unknown {
 
 function sanitizeCampaignState(value: unknown): unknown {
   if (!isRecord(value)) return value;
+  const tacticalBoard = isRecord(value.tacticalBoard) && Array.isArray(value.tacticalBoard.tokens)
+    ? {
+        ...value.tacticalBoard,
+        tokens: value.tacticalBoard.tokens.map(token => {
+          if (!isRecord(token) || !('mapIconDataUri' in token) || isBoardImage(token.mapIconDataUri)) return token;
+          const { mapIconDataUri: _invalidMapIcon, ...safeToken } = token;
+          return safeToken;
+        }),
+      }
+    : value.tacticalBoard;
   return {
     ...value,
+    ...(tacticalBoard !== undefined ? { tacticalBoard } : {}),
     areaProfileRangeOverrides: normalizeAreaProfileRangeOverrides(value.areaProfileRangeOverrides),
     ...(Array.isArray(value.customWeapons)
       ? { customWeapons: value.customWeapons.map(sanitizeEquipmentTags) }

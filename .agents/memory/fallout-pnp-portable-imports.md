@@ -7,7 +7,7 @@ Portable campaign imports must validate the complete stable campaign structure a
 
 **Why:** Device-local, blob, and remote URIs are not portable and can become dead references or unexpected network requests. Shallow validation can replace a valid campaign with structurally unusable data, and a failed save must not make an unsaved replacement appear active.
 
-**How to apply:** Keep portrait MIME/base64 and size limits at the parse boundary, restore assets with bounded concurrency into isolated storage, persist before switching active state, and preserve legacy raw JSON compatibility separately from the versioned bundle path. For legacy-only checks, validate the specific unsafe field rather than imposing the complete portable character schema.
+**How to apply:** Keep portrait MIME/base64 and size limits at the parse boundary, restore assets with bounded concurrency into isolated storage, persist before switching active state, and preserve legacy raw JSON compatibility separately from the versioned bundle path. For legacy-only checks, validate the specific unsafe field rather than imposing the complete portable character schema. For optional embedded artwork such as board icons, discard only the malformed artwork and retain otherwise valid campaign data and assets.
 
 Individual character and equipment imports preserve exported IDs. Reject collisions with built-in equipment IDs; for custom-record collisions, require an explicit replace, keep-existing, or cancel choice before mutating state.
 
