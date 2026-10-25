@@ -1273,31 +1273,54 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
       weaponTagLabels: { 'campaign-ranged': 'Renamed Campaign Ranged' },
       armorTags: ['campaign-insulated'],
       armorTagLabels: { 'campaign-insulated': 'Campaign Insulated' },
+      defenderRaces: ['superMutant'],
+      defenderRaceTags: ['campaign-large-target'],
       defenderWeaponTags: ['missing-campaign-weapon'],
       defenderWeaponTagLabels: { 'missing-campaign-weapon': 'Pulse Weapon' },
+      defenderArmorTags: ['campaign-insulated'],
+      defenderArmorTagLabels: { 'campaign-insulated': 'Campaign Insulated' },
+      defenderStatuses: ['exposed'],
+      defenderChemTags: ['chem:jet'],
     },
     programmatic: false,
     effects: [],
     templateUnsupportedEffects: ['critical chance bonus'],
   };
+  const legacyPerk: CustomPerkDefinition = {
+    id: 'legacy-campaign-perk',
+    name: 'Legacy Campaign Perk',
+    description: 'A perk saved before defender-specific conditions.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    conditions: {
+      weaponTags: ['campaign-ranged'],
+      statuses: ['poisoned'],
+    },
+    programmatic: false,
+    effects: [],
+  };
+  const campaignRaceTags: CampaignRaceTag[] = [
+    { id: 'campaign-large-target', label: 'Large Target' },
+  ];
   const bundle = createCampaignBundle({
     ...state,
     customWeaponMods: [customWeaponMod],
-    customPerks: [customPerk],
+    customPerks: [customPerk, legacyPerk],
     campaignRuleTags,
+    campaignRaceTags,
   }, []);
   const parsed = parseCampaignFile(JSON.stringify(bundle));
 
   assert.equal(parsed.ok, true);
   if (parsed.ok && parsed.source === 'portable') {
     assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
+    assert.deepEqual(parsed.bundle.state.campaignRaceTags, campaignRaceTags);
     assert.deepEqual(parsed.bundle.state.customWeaponMods, [customWeaponMod]);
-    assert.deepEqual(parsed.bundle.state.customPerks, [customPerk]);
+    assert.deepEqual(parsed.bundle.state.customPerks, [customPerk, legacyPerk]);
     assert.equal(parsed.bundle.state.customWeaponMods?.[0].appliesToTagLabels?.['missing-campaign-weapon'], 'Pulse Weapon');
-    assert.equal(
-      parsed.bundle.state.customPerks?.[0].conditions?.defenderWeaponTagLabels?.['missing-campaign-weapon'],
-      'Pulse Weapon',
-    );
+    assert.deepEqual(parsed.bundle.state.customPerks?.[0].conditions, customPerk.conditions);
+    assert.deepEqual(parsed.bundle.state.customPerks?.[1].conditions, legacyPerk.conditions);
     assert.ok(parsed.bundle.state.campaignRuleTags?.some(tag =>
       tag.id === parsed.bundle.state.customWeaponMods?.[0].appliesToTags?.[0]));
     assert.ok(parsed.bundle.state.campaignRuleTags?.some(tag =>

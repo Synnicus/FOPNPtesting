@@ -72,6 +72,14 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     conditions: {
       weaponTags: ['campaign-ranged'],
       armorTags: ['campaign-insulated'],
+      defenderRaces: ['superMutant'],
+      defenderRaceTags: ['campaign-large-target'],
+      defenderWeaponTags: ['campaign-ranged'],
+      defenderWeaponTagLabels: { 'campaign-ranged': 'Campaign Ranged' },
+      defenderArmorTags: ['campaign-insulated'],
+      defenderArmorTagLabels: { 'campaign-insulated': 'Campaign Insulated' },
+      defenderStatuses: ['exposed'],
+      defenderChemTags: ['chem:jet'],
     },
     programmatic: true,
     effects: [
@@ -80,10 +88,22 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       { id: 'strength-training', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
     ],
   };
+  const legacyCustomPerk: CustomPerkDefinition = {
+    id: 'saved-legacy-custom-perk',
+    name: 'Saved Legacy Perk',
+    description: 'A legacy perk without defender conditions.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    conditions: { weaponTags: ['campaign-ranged'] },
+    programmatic: false,
+    effects: [],
+  };
   const campaignRuleTags: CampaignRuleTag[] = [
     { id: 'campaign-ranged', label: 'Campaign Ranged', appliesTo: 'weapon' },
     { id: 'campaign-insulated', label: 'Campaign Insulated', appliesTo: 'armor', retired: true },
   ];
+  const campaignRaceTags = [{ id: 'campaign-large-target', label: 'Large Target' }];
   const customWeaponMod: CustomWeaponMod = {
     id: 'saved-custom-mod',
     name: 'Campaign Scope',
@@ -138,9 +158,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     bestiaryPortraitSettings: {
       deathclaw: { portraitFit: 'contain' as const, portraitOffset: { x: 0.2, y: 0.8 } },
     },
-    customPerks: [customPerk],
+    customPerks: [customPerk, legacyCustomPerk],
     customWeaponMods: [customWeaponMod],
     campaignRuleTags,
+    campaignRaceTags,
     customWeapons: [],
     customArmor: [],
     customAmmo: [],
@@ -324,8 +345,9 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         `${reload}: a custom range does not replace the printed mortar radius`,
       );
       assert.deepEqual(restored.campaignRuleTags, campaignRuleTags, `${reload}: custom tag definitions retained`);
+      assert.deepEqual(restored.campaignRaceTags, campaignRaceTags, `${reload}: custom race tag definitions retained`);
       assert.deepEqual(restored.customWeaponMods[0]?.appliesToTags, customWeaponMod.appliesToTags, `${reload}: mod tag references retained`);
-      assert.deepEqual(restored.customPerks[0]?.conditions, customPerk.conditions, `${reload}: perk weapon and armor conditions retained`);
+      assert.deepEqual(restored.customPerks, [customPerk, legacyCustomPerk], `${reload}: defender-specific and legacy perk conditions retained`);
       const template = restored.customBestiaryTemplates[0];
       assert.equal(template.usesDerivedArmorClass, true, `${reload}: template repaired`);
       assert.equal(restored.bestiaryPortraits.deathclaw, fixture.bestiaryPortraits.deathclaw,
@@ -466,6 +488,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           currentRound: 1,
           combatActive: false,
           activeEntryId: null,
+          customPerks: current().customPerks,
+          customWeaponMods: current().customWeaponMods,
+          campaignRuleTags: current().campaignRuleTags,
+          campaignRaceTags: current().campaignRaceTags,
           mutantGhoulRadiationRules: true,
           ghoulRadiationHealingOption: 2 as const,
         };
@@ -478,6 +504,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         if (!parsedPortable.ok || parsedPortable.source !== 'portable') {
           throw new Error('Expected portable campaign export');
         }
+        assert.deepEqual(parsedPortable.bundle.state.customPerks, [customPerk, legacyCustomPerk],
+          'portable export validates and retains all defender and legacy perk conditions');
         assert.equal(
           parsedPortable.bundle.state.characters[0].ghoulRadiationHealingRemainder,
           3,
@@ -499,6 +527,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const transferReload = await mount();
         assert.equal(transferReload.characters[0].currentHp, 5, 'transferred save reload keeps the existing HP total');
         assert.equal(transferReload.characters[0].ghoulRadiationHealingRemainder, 3);
+        assert.deepEqual(transferReload.customPerks, [customPerk, legacyCustomPerk],
+          'transferred save reload retains defender-specific and legacy perk conditions');
         await act(async () => {
           current().adjustRadiation(ghoul.id, 7);
         });
@@ -532,7 +562,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     assert.equal(saved.customPerks[0].effects[0].application, 'oneTime');
     assert.deepEqual(saved.campaignRuleTags, campaignRuleTags);
     assert.deepEqual(saved.customWeaponMods[0].appliesToTags, customWeaponMod.appliesToTags);
-    assert.deepEqual(saved.customPerks[0].conditions, customPerk.conditions);
+    assert.deepEqual(saved.customPerks, [customPerk, legacyCustomPerk]);
     assert.equal(saved.characters[2].vehicle.systems.find((system: { id: string }) => system.id === 'engine').currentHp, 45);
     assert.equal(saved.characters[2].vehicle.repairHistory[0].restoredHp, 15);
     assert.deepEqual(saved.characters[2].vehicle.weaponSlots, vehicleSlots);
