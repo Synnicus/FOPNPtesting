@@ -1862,11 +1862,13 @@ export default function CombatScreen() {
     }
   }, [canUseSpecialUnarmed]);
 
-  // Clear attacker/defender if the selected character was moved to storage
+  // Clear only the combat role whose character is no longer active. Functional
+  // updates preserve the other role's latest selection if it changed meanwhile.
   useEffect(() => {
-    if (attackerId && !characters.some(c => c.id === attackerId && !c.inStorage)) setAttackerId(null);
-    if (defenderId && !characters.some(c => c.id === defenderId && !c.inStorage)) setDefenderId(null);
-  }, [characters, attackerId, defenderId]);
+    const activeCharacterIds = new Set(characters.filter(character => !character.inStorage).map(character => character.id));
+    setAttackerId(current => current && !activeCharacterIds.has(current) ? null : current);
+    setDefenderId(current => current && !activeCharacterIds.has(current) ? null : current);
+  }, [characters]);
 
   // Auto-switch the attacker to the active initiative entry's character while combat is active.
   // The user can still manually change the attacker afterwards.

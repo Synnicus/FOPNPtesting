@@ -135,6 +135,105 @@ appId: ${APP_ID}
     id: combat-defender-name
     text: "Defender"
 
+# Storing the selected attacker clears only the attacker role.
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-D"
+- assertVisible:
+    id: combat-attacker-name
+    text: "${TEST_NAME}-A"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME}-D"
+
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element: "Store ${TEST_NAME}-A"
+    direction: DOWN
+- tapOn: "Store ${TEST_NAME}-A"
+- tapOn:
+    id: character-action-confirmation-confirm
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- assertVisible:
+    id: combat-attacker-name
+    text: "Attacker"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME}-D"
+
+# Restore and reselect the attacker, then store the selected defender.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: character-storage-toggle
+    direction: DOWN
+- tapOn:
+    id: character-storage-toggle
+- scrollUntilVisible:
+    element: "Return ${TEST_NAME}-A from storage"
+    direction: DOWN
+- tapOn: "Return ${TEST_NAME}-A from storage"
+- tapOn:
+    id: character-action-confirmation-confirm
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- assertVisible:
+    id: combat-attacker-name
+    text: "Attacker"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME}-D"
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-A"
+- assertVisible:
+    id: combat-attacker-name
+    text: "${TEST_NAME}-A"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME}-D"
+
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element: "Store ${TEST_NAME}-D"
+    direction: DOWN
+- tapOn: "Store ${TEST_NAME}-D"
+- tapOn:
+    id: character-action-confirmation-confirm
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- assertVisible:
+    id: combat-attacker-name
+    text: "${TEST_NAME}-A"
+- assertVisible:
+    id: combat-defender-name
+    text: "Defender"
+
+# Restore the defender before the existing character cleanup.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: character-storage-toggle
+    direction: DOWN
+- tapOn:
+    id: character-storage-toggle
+- scrollUntilVisible:
+    element: "Return ${TEST_NAME}-D from storage"
+    direction: DOWN
+- tapOn: "Return ${TEST_NAME}-D from storage"
+- tapOn:
+    id: character-action-confirmation-confirm
+
 # Remove only the four uniquely named test characters from the current campaign.
 - tapOn: "Characters"
 - scrollUntilVisible:
