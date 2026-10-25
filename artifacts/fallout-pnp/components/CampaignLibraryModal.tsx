@@ -468,6 +468,10 @@ export default function CampaignLibraryModal({
               campaignName: record.name,
             })),
             importSession.cleanup,
+            failedCount => ({
+              ok: false,
+              message: `${failedCount} campaign portrait${failedCount === 1 ? '' : 's'} could not be restored. The current campaign was kept.`,
+            }),
           );
           imported = outcome.result;
         } else {

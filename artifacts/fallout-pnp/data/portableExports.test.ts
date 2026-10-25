@@ -46,6 +46,7 @@ import {
   parseCampaignFile,
   parseIndividualFile,
   portraitAsset,
+  restoreAndCommitCampaign,
   restoreCampaignPortraits,
   restoreCharacterPortrait,
   restoreVehiclePortrait,
@@ -151,6 +152,39 @@ test('condition survives character/campaign bundles including unequipped custom 
   const loaded = parseCampaignFile(JSON.stringify(campaign));
   assert.equal(loaded.ok, true);
   if (loaded.ok && loaded.source === 'portable') assert.deepEqual(loaded.bundle.state.characters[0].armorConditionStates, wornCharacter.armorConditionStates);
+});
+
+test('campaign portrait restoration failure prevents commit and removes newly restored assets', async () => {
+  const characters = [character, { ...character, id: 'character-2', name: 'Second Courier' }];
+  const assets = characters
+    .map((candidate, index) => portraitAsset(candidate.id, 'image/png', index === 0 ? 'AQID' : 'BAUG'))
+    .filter((asset): asset is NonNullable<typeof asset> => asset !== null);
+  assert.equal(assets.length, characters.length);
+  const bundle = createCampaignBundle({ ...state, characters }, assets);
+  let materializedCount = 0;
+  let commitCalled = false;
+  let cleanupCalled = false;
+
+  const outcome = await restoreAndCommitCampaign(
+    bundle,
+    async () => {
+      materializedCount += 1;
+      if (materializedCount === 2) throw new Error('simulated portrait restoration failure');
+      return 'restored://first-portrait';
+    },
+    async (): Promise<{ ok: boolean; message?: string }> => {
+      commitCalled = true;
+      return { ok: true };
+    },
+    () => { cleanupCalled = true; },
+    failedCount => ({ ok: false, message: `${failedCount} portrait restoration failed.` }),
+  );
+
+  assert.equal(outcome.restoration.restored, 1, 'one portrait was restored before the later failure');
+  assert.equal(outcome.restoration.failed, 1, 'the second portrait restoration failure is reported');
+  assert.deepEqual(outcome.result, { ok: false, message: '1 portrait restoration failed.' });
+  assert.equal(commitCalled, false, 'a partially restored campaign is never committed');
+  assert.equal(cleanupCalled, true, 'all assets created by the failed import are cleaned up');
 });
 
 test('portable campaign round-trips a selected custom ammo id on its weapon', () => {

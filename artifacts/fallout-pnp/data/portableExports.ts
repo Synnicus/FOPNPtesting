@@ -1310,12 +1310,24 @@ export async function restoreAndCommitCampaign<T extends { ok: boolean }>(
   materialize: (asset: PortablePortraitAsset) => Promise<string>,
   commit: (state: CampaignStateSnapshot) => Promise<T>,
   cleanup: () => void,
+  restoreFailure: (failedCount: number) => T,
 ): Promise<{
   restoration: Awaited<ReturnType<typeof restoreCampaignPortraits>>;
   result: T;
 }> {
   const restoration = await restoreCampaignPortraits(bundle, materialize);
-  const result = await commit(restoration.state);
+  if (restoration.failed > 0) {
+    cleanup();
+    return { restoration, result: restoreFailure(restoration.failed) };
+  }
+
+  let result: T;
+  try {
+    result = await commit(restoration.state);
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
   if (!result.ok) cleanup();
   return { restoration, result };
 }

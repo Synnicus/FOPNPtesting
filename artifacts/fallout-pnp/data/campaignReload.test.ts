@@ -1502,6 +1502,14 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           assert.equal(storage.get(STORAGE_KEY), storedBefore, `${label} leaves saved campaign unchanged`);
           assert.equal(writes.length, writesBefore, `${label} does not trigger a replacement save`);
         }
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        assert.equal((await mount()).exportCampaign(), liveBefore,
+          'the original recognizable campaign remains active after failed validations and reload');
+        assert.equal(storage.get(STORAGE_KEY), storedBefore,
+          'the original campaign remains persisted after failed validations and reload');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
@@ -1555,6 +1563,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             },
             state => current().importCampaign(JSON.stringify(state)),
             () => usablePortraitFiles.delete(importedPortraitUri),
+            () => ({
+              ok: false,
+              message: 'Campaign portraits could not be restored. Your current campaign was kept.',
+            }),
           );
         });
         assert.ok(failed, 'portrait restoration and replacement save completed');
@@ -1579,6 +1591,95 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(reloaded.exportCampaign(), liveBefore, 'the prior saved campaign still reloads');
         assert.equal(JSON.parse(reloaded.exportCampaign()).characters[0].portrait, previousPortraitUri,
           'the reloaded campaign still references the usable previous portrait');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
+    await t.test('campaign portrait restoration failure keeps the current and saved campaign after reload', async () => {
+      storage.clear();
+      campaign = undefined;
+
+      try {
+        const empty = await mount();
+        assert.equal(empty.loaded, true);
+        const previousPortraitUri = 'file:///previous-campaign-portrait.png';
+        const previousCharacter = { ...legacyNpc, portrait: previousPortraitUri };
+        const existingCampaign = JSON.stringify({
+          ...fixture,
+          campaignName: 'Recognizable campaign',
+          characters: [previousCharacter],
+          hardcoreRadiationRules: true,
+        });
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(existingCampaign), { ok: true },
+            'the recognizable campaign is persisted before attempting the replacement');
+        });
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+        const liveBefore = current().exportCampaign();
+        const storedBefore = storage.get(STORAGE_KEY);
+        assert.ok(storedBefore, 'the recognizable campaign is saved');
+        const writesBefore = writes.length;
+        const firstAsset = portraitAsset(printedNpc.id, 'image/png', 'AQID')!;
+        const secondAsset = portraitAsset('second-imported-character', 'image/png', 'BAUG')!;
+        const replacementBundle = createCampaignBundle({
+          ...fixture,
+          currentRound: 1,
+          combatActive: false,
+          activeEntryId: null,
+          characters: [
+            printedNpc,
+            { ...printedNpc, id: 'second-imported-character', name: 'Second Imported Character' },
+          ],
+        }, [firstAsset, secondAsset]);
+        const createdPortraits = new Set<string>();
+
+        let failed: Awaited<ReturnType<typeof restoreAndCommitCampaign>> | undefined;
+        await act(async () => {
+          failed = await restoreAndCommitCampaign(
+            replacementBundle,
+            async asset => {
+              const ownerId = asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
+              if (ownerId === 'second-imported-character') {
+                throw new Error('simulated portrait restoration failure');
+              }
+              const uri = `file:///campaign-import/${ownerId}.png`;
+              createdPortraits.add(uri);
+              return uri;
+            },
+            importedState => current().importCampaign(JSON.stringify(importedState)),
+            () => createdPortraits.clear(),
+            failedCount => ({
+              ok: false,
+              message: `${failedCount} campaign portrait could not be restored. The current campaign was kept.`,
+            }),
+          );
+        });
+
+        assert.ok(failed, 'the failed asset restoration returns an import failure');
+        assert.equal(failed.restoration.restored, 1);
+        assert.equal(failed.restoration.failed, 1);
+        assert.deepEqual(failed.result, {
+          ok: false,
+          message: '1 campaign portrait could not be restored. The current campaign was kept.',
+        });
+        assert.equal(createdPortraits.size, 0, 'partially restored assets are removed');
+        assert.equal(current().exportCampaign(), liveBefore, 'the current campaign remains unchanged');
+        assert.equal(storage.get(STORAGE_KEY), storedBefore, 'the failed import does not replace persisted data');
+        assert.equal(writes.length, writesBefore, 'no partial campaign save is attempted');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloaded = await mount();
+        assert.equal(reloaded.exportCampaign(), liveBefore,
+          'the original campaign remains active after reload');
+        assert.equal(storage.get(STORAGE_KEY), storedBefore,
+          'the original campaign remains persisted after reload');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

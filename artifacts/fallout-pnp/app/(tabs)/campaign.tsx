@@ -393,6 +393,10 @@ export default function CampaignScreen() {
           importSession.materialize,
           importedState => importCampaign(JSON.stringify(importedState)),
           importSession.cleanup,
+          failedCount => ({
+            ok: false,
+            message: `${failedCount} campaign portrait${failedCount === 1 ? '' : 's'} could not be restored. The current campaign was kept.`,
+          }),
         );
         restored = outcome.restoration.restored;
         failed = outcome.restoration.failed;
