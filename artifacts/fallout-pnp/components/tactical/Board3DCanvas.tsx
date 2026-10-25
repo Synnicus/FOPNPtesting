@@ -44,6 +44,7 @@ interface Props {
   panMode: boolean;
   cameraControlsEnabled: boolean;
   dragEnabled: boolean;
+  onCameraPoseChange?: (pose: CameraPose) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
@@ -702,6 +703,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       runtimeRef.current = runtime;
       focusBoard(false);
       buildRef.current(runtime);
+      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       setReady(true); setError('');
       let lastFrame = 0;
       const animate = (time: number) => {
@@ -841,6 +843,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     },
     onPanResponderRelease: (event, gesture) => {
       const state = gestureRef.current, runtime = runtimeRef.current;
+      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       if (runtime && !state.moved) {
         const { cell, hit } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
           state.sy || event.nativeEvent.locationY || gesture.y0, propsRef.current.board);

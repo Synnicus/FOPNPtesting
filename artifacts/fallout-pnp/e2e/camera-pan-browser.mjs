@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const port = Number(process.env.CAMERA_TEST_PORT ?? 8091);
+const baseUrl = process.env.CAMERA_TEST_BASE_URL ?? `http://127.0.0.1:${port}`;
+const chromium = process.env.CHROMIUM_BIN
+  ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
+const profile = await mkdtemp(path.join(tmpdir(), 'fallout-camera-test-'));
+let expo;
+let chrome;
+let socket;
+let nextId = 1;
+const pending = new Map();
+let serverOutput = '';
+
+function failWithServerOutput(error) {
+  if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
+  throw error;
+}
+
+async function waitForServer() {
+  const deadline = Date.now() + 120_000;
+  let lastError;
+  while (Date.now() < deadline) {
+    if (expo.exitCode !== null) failWithServerOutput(new Error(`Expo exited with code ${expo.exitCode}`));
+    try {
+      const response = await fetch(`${baseUrl}/camera-test?platform=web`);
+      if (response.ok) return;
+      lastError = new Error(`Expo returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(500);
+  }
+  failWithServerOutput(new Error(`Timed out waiting for Expo web: ${lastError}`));
+}
+
+async function waitForCdpPort() {
+  const file = path.join(profile, 'DevToolsActivePort');
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    try {
+      return Number((await readFile(file, 'utf8')).split('\n')[0]);
+    } catch {
+      if (chrome.exitCode !== null) throw new Error(`Chromium exited with code ${chrome.exitCode}`);
+      await delay(100);
+    }
+  }
+  throw new Error('Chromium did not start its DevTools endpoint');
+}
+
+function connectCdp(url) {
+  socket = new WebSocket(url);
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (!message.id) return;
+    const waiter = pending.get(message.id);
+    if (!waiter) return;
+    pending.delete(message.id);
+    if (message.error) waiter.reject(new Error(message.error.message));
+    else waiter.resolve(message.result);
+  });
+  return new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+}
+
+function cdp(method, params = {}) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression) {
+  const result = await cdp('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  }
+  return result.result.value;
+}
+
+async function waitFor(expression, description, timeoutMs = 90_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const value = await evaluate(expression);
+      if (value) return value;
+    } catch {}
+    await delay(250);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
+async function click(testID) {
+  const clicked = await evaluate(`(() => {
+    const button = document.querySelector('[data-testid="${testID}"]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  assert.equal(clicked, true, `Expected ${testID} control to exist`);
+}
+
+async function pose() {
+  return JSON.parse(await evaluate(`document.querySelector('[data-testid="camera-test-pose"]').textContent`));
+}
+
+async function waitForPoseChange(start, description) {
+  try {
+    await waitFor(`(() => {
+      const start = ${JSON.stringify(start)};
+      const current = document.querySelector('[data-testid="camera-test-pose"]')?.textContent;
+      if (!current || current === 'No camera gesture recorded') return false;
+      const pose = JSON.parse(current);
+      return Object.keys(pose).some(key => Math.abs(pose[key] - start[key]) > 1e-8);
+    })()`, description, 10_000);
+  } catch (error) {
+    const output = await evaluate(`document.querySelector('[data-testid="camera-test-pose"]')?.textContent`);
+    const events = await evaluate('window.__cameraMouseEvents');
+    throw new Error(`${error.message}; start ${JSON.stringify(start)}, output ${output}, mouse events ${JSON.stringify(events)}`);
+  }
+  return pose();
+}
+
+async function stopProcess(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise(resolve => {
+    const forceKill = setTimeout(() => child.kill('SIGKILL'), 2_000);
+    child.once('exit', () => {
+      clearTimeout(forceKill);
+      resolve();
+    });
+    child.kill('SIGTERM');
+  });
+}
+
+async function drag(dx, dy) {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible');
+  const x = rect.left + rect.width * 0.56;
+  const y = rect.top + rect.height * 0.62;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + dx, y: y + dy, button: 'left', buttons: 0, clickCount: 1 });
+  await delay(150);
+  return rect.height;
+}
+
+function assertPoseNear(actual, expected, message) {
+  for (const key of ['theta', 'phi', 'distance', 'x', 'z']) {
+    assert.ok(Math.abs(actual[key] - expected[key]) < 1e-4, `${message}: ${key} expected ${expected[key]}, got ${actual[key]}`);
+  }
+}
+
+function expectedPan(start, dx, dy, height) {
+  const worldPerPixel = (2 * Math.max(2.5, start.distance) * Math.tan(21 * Math.PI / 180)) / Math.max(180, height);
+  const sinPhi = Math.max(0.15, Math.sin(start.phi));
+  return {
+    ...start,
+    x: start.x - dx * worldPerPixel * Math.cos(start.theta) + dy * worldPerPixel * Math.sin(start.theta) / sinPhi,
+    z: start.z + dx * worldPerPixel * Math.sin(start.theta) + dy * worldPerPixel * Math.cos(start.theta) / sinPhi,
+  };
+}
+
+try {
+  if (!process.env.CAMERA_TEST_BASE_URL) {
+    expo = spawn('pnpm', ['exec', 'expo', 'start', '--web', '--localhost', '--port', String(port)], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        EXPO_PUBLIC_DOMAIN: process.env.EXPO_PUBLIC_DOMAIN ?? `127.0.0.1:${port}`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    expo.stdout.on('data', chunk => { serverOutput += chunk.toString(); });
+    expo.stderr.on('data', chunk => { serverOutput += chunk.toString(); });
+    await waitForServer();
+  }
+
+  chrome = spawn(chromium, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--enable-webgl',
+    '--enable-unsafe-swiftshader',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--remote-allow-origins=*',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,
+    'about:blank',
+  ], { stdio: 'ignore' });
+  const debugPort = await waitForCdpPort();
+  const targetResponse = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: 'PUT' });
+  assert.ok(targetResponse.ok, `Could not create Chromium page: HTTP ${targetResponse.status}`);
+  const target = await targetResponse.json();
+  await connectCdp(target.webSocketDebuggerUrl);
+  await cdp('Page.enable');
+  await cdp('Runtime.enable');
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
+  await cdp('Page.navigate', { url: `${baseUrl}/camera-test?platform=web` });
+
+  await waitFor(
+    `(() => {
+      const input = document.querySelector('[data-testid="tactical-3d-board-input"]');
+      const canvas = document.querySelector('canvas');
+      return input && canvas && canvas.width > 0 && canvas.height > 0;
+    })()`,
+    'the live 3D canvas and mouse input overlay',
+  );
+  await waitFor(
+    `document.querySelector('[data-testid="camera-test-pose"]')?.textContent !== 'No camera gesture recorded'`,
+    'the initial camera pose',
+  );
+  await evaluate(`(() => {
+    window.__cameraMouseEvents = [];
+    const input = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    for (const type of ['pointerdown', 'mousedown', 'pointermove', 'mousemove', 'pointerup', 'mouseup']) {
+      input.addEventListener(type, event => window.__cameraMouseEvents.push({ type, buttons: event.buttons, x: event.clientX, y: event.clientY }));
+    }
+  })()`);
+
+  // Orbit with a mouse drag to set a real tilted pose; orbit must change only angles.
+  const initialPose = await pose();
+  await drag(70, -55);
+  const orbitPose = await waitForPoseChange(initialPose, 'the orbit gesture result');
+  const mouseEvents = await evaluate('window.__cameraMouseEvents');
+  assert.ok(mouseEvents.some(event => event.type === 'mousedown')
+    && mouseEvents.some(event => event.type === 'mousemove' && event.buttons === 1)
+    && mouseEvents.some(event => event.type === 'mouseup'), 'The browser must deliver a complete primary-button mouse drag');
+  assert.ok(Math.abs(orbitPose.theta - initialPose.theta) > 0.2,
+    `Orbit drag should change the horizontal camera angle; got ${JSON.stringify(orbitPose)}`);
+  assert.ok(Math.abs(orbitPose.phi - initialPose.phi) > 0.2, 'Orbit drag should visibly tilt the camera');
+  assert.equal(orbitPose.x, initialPose.x, 'Orbit must preserve the initial board focus x');
+  assert.equal(orbitPose.z, initialPose.z, 'Orbit must preserve the initial board focus z');
+
+  // Pan at the first tilted angle and check the actual camera focus follows the expected board-plane mapping.
+  await click('camera-test-pan');
+  let start = await pose();
+  let height = await drag(94, 68);
+  let actual = await waitForPoseChange(start, 'panning at the first tilt');
+  assertPoseNear(actual, expectedPan(start, 94, 68, height), 'Pan at first tilt');
+  assert.ok(Math.abs(actual.x - start.x) > 1e-4 && Math.abs(actual.z - start.z) > 1e-4,
+    'Horizontal and vertical mouse movement should both move the board focus');
+
+  // Orbit again to a second tilt, then verify vertical-dominant and reverse-horizontal panning there too.
+  await click('camera-test-orbit');
+  const beforeSecondOrbit = await pose();
+  await drag(-35, -32);
+  const secondOrbit = await waitForPoseChange(beforeSecondOrbit, 'the second orbit gesture');
+  assert.ok(Math.abs(secondOrbit.phi - beforeSecondOrbit.phi) > 0.1, 'Second orbit drag should produce another camera tilt');
+  assert.equal(secondOrbit.x, beforeSecondOrbit.x, 'Orbit should preserve focus x');
+  assert.equal(secondOrbit.z, beforeSecondOrbit.z, 'Orbit should preserve focus z');
+
+  await click('camera-test-pan');
+  start = await pose();
+  height = await drag(-76, 103);
+  actual = await waitForPoseChange(start, 'panning at the second tilt');
+  assertPoseNear(actual, expectedPan(start, -76, 103, height), 'Pan at second tilt');
+  assert.ok(Math.abs(actual.x - start.x) > 1e-4 && Math.abs(actual.z - start.z) > 1e-4,
+    'Reverse horizontal and vertical movement should both move the board focus at the second tilt');
+
+  await click('camera-test-lock');
+  start = await pose();
+  const releaseCount = await evaluate('window.__cameraMouseEvents.filter(event => event.type === "mouseup").length');
+  await drag(120, -90);
+  await waitFor(
+    `window.__cameraMouseEvents.filter(event => event.type === "mouseup").length > ${releaseCount}`,
+    'the locked mouse release',
+  );
+  actual = await pose();
+  assertPoseNear(actual, start, 'Placement lock');
+
+  const webglAvailable = await evaluate(`(() => {
+    const canvas = document.querySelector('canvas');
+    return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
+  })()`);
+  assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
+  console.log('Browser mouse interaction passed: orbit, pan at two tilted angles, and placement lock.');
+} catch (error) {
+  failWithServerOutput(error);
+} finally {
+  socket?.close();
+  await stopProcess(chrome);
+  await stopProcess(expo);
+  await rm(profile, { recursive: true, force: true });
+}

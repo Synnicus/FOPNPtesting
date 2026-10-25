@@ -1,0 +1,57 @@
+import React, { useRef, useState } from 'react';
+import { Text, TouchableOpacity, View } from 'react-native';
+import Board3DCanvas from '@/components/tactical/Board3DCanvas';
+import { createTacticalBoard, type BoardCell } from '@/data/tacticalBoard';
+
+const board = { ...createTacticalBoard(), columns: 20, rows: 16 };
+
+function TestButton({ testID, label, onPress }: { testID: string; label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ backgroundColor: '#263b4d', padding: 10, borderRadius: 6 }}
+    >
+      <Text style={{ color: 'white', fontSize: 13 }}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+export default function CameraTestScreen() {
+  const centerRef = useRef<BoardCell>({ q: 0, r: 0 });
+  const [panMode, setPanMode] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [pose, setPose] = useState<{ theta: number; phi: number; distance: number; x: number; z: number } | null>(null);
+
+  if (!__DEV__) return null;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: '#101820' }}>
+      <View style={{ position: 'absolute', zIndex: 2, top: 8, left: 8, right: 8, flexDirection: 'row', gap: 8 }}>
+        <TestButton testID="camera-test-pan" label="Pan" onPress={() => setPanMode(true)} />
+        <TestButton testID="camera-test-orbit" label="Orbit" onPress={() => setPanMode(false)} />
+        <TestButton testID="camera-test-lock" label={locked ? 'Unlock' : 'Placement lock'} onPress={() => setLocked(value => !value)} />
+        <Text testID="camera-test-pose" style={{ color: 'white', alignSelf: 'center' }}>
+          {pose ? JSON.stringify(pose) : 'No camera gesture recorded'}
+        </Text>
+      </View>
+      <Board3DCanvas
+        board={board}
+        characters={[]}
+        selectedId={null}
+        attackerId={null}
+        defenderId={null}
+        activeId={null}
+        centerRef={centerRef}
+        panMode={panMode}
+        cameraControlsEnabled={!locked}
+        dragEnabled={false}
+        onCameraPoseChange={setPose}
+        onTap={() => {}}
+        onDrop={() => {}}
+        onFallback={() => {}}
+      />
+    </View>
+  );
+}
