@@ -7,7 +7,7 @@ const combat = readFileSync(new URL('../components/CombatVisualizerModal.tsx', i
 const board2D = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
 const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
 
-test('staged placement checks overlap before moving the combatant to a selected grid cell', () => {
+test('staged placement checks blocking obstacles before moving the combatant to a selected grid cell', () => {
   const onTapStart = combat.indexOf('const onTap =');
   const pendingBranchStart = combat.indexOf('if (pendingPlacement)', onTapStart);
   const pendingBranchEnd = combat.indexOf("if (tab === 'blast'", pendingBranchStart);
@@ -25,7 +25,7 @@ test('spawning permits shared combatant cells and token settings contain no move
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
   assert.match(spawn, /boardPlacementBlocker\(token, props\.board\)/);
   assert.match(spawn, /combatants may share a cell/);
-  assert.match(tokenPanel, /Every combatant occupies one cell/);
+  assert.match(tokenPanel, /every combatant occupies one cell/);
   assert.doesNotMatch(tokenPanel, /props\.move|REMOVE FROM BOARD|VEHICLE 2D MAP ICON|CREW/);
   assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
 });
@@ -38,6 +38,12 @@ test('the bottom portrait is the only token-settings opener', () => {
   assert.doesNotMatch(combat, /\{ t: 'token', icon:/);
   assert.match(dock, /testID="combat-hud-token-settings"/);
   assert.match(dock, /variant="portrait"/);
+});
+
+test('overlapping combatants remain selectable after choosing one from initiative', () => {
+  assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
+  assert.match(board3D, /const selectedHit = resolvedHits\.find/);
+  assert.match(board3D, /candidate\.kind === 'token' && candidate\.id === selectedId/);
 });
 
 test('2D and 3D boards still route drags to placement while taps select grid cells', () => {

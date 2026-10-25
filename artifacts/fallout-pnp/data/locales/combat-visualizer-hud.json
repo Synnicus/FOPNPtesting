@@ -35,7 +35,11 @@
     "Cancel placement": "Annuler le placement",
     "PLACE COMBATANT": "PLACER UN COMBATTANT",
     "Choose an existing combatant.": "Choisissez un combattant existant.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Cliquez sur une case ou faites glisser l’aperçu pour le positionner. La caméra reste verrouillée jusqu’à confirmation."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Cliquez sur une case ou faites glisser l’aperçu pour le positionner. La caméra reste verrouillée jusqu’à confirmation.",
+    "Open board settings for {0}": "Ouvrir les paramètres du plateau pour {0}",
+    "DISPLAY WIDTH": "LARGEUR AFFICHÉE",
+    "DISPLAY LENGTH": "LONGUEUR AFFICHÉE",
+    "Size changes only the artwork; every combatant occupies one cell.": "La taille modifie uniquement l’illustration ; chaque combattant occupe une seule case."
   },
   "it": {
     "COMBAT LOG": "REGISTRO COMBATTIMENTO",
@@ -73,7 +77,11 @@
     "Cancel placement": "Annulla posizionamento",
     "PLACE COMBATANT": "POSIZIONA COMBATTENTE",
     "Choose an existing combatant.": "Scegli un combattente esistente.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Fai clic su una casella o trascina l’anteprima per posizionarla. I controlli della telecamera restano bloccati fino alla conferma."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Fai clic su una casella o trascina l’anteprima per posizionarla. I controlli della telecamera restano bloccati fino alla conferma.",
+    "Open board settings for {0}": "Apri le impostazioni della plancia per {0}",
+    "DISPLAY WIDTH": "LARGHEZZA VISUALIZZATA",
+    "DISPLAY LENGTH": "LUNGHEZZA VISUALIZZATA",
+    "Size changes only the artwork; every combatant occupies one cell.": "La dimensione modifica solo l’illustrazione; ogni combattente occupa una sola casella."
   },
   "de": {
     "COMBAT LOG": "KAMPFPROTOKOLL",
@@ -111,7 +119,11 @@
     "Cancel placement": "Platzierung abbrechen",
     "PLACE COMBATANT": "KAMPFFIGUR PLATZIEREN",
     "Choose an existing combatant.": "Wähle eine vorhandene Kampffigur.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Klicke auf ein Rasterfeld oder ziehe die Vorschau an die gewünschte Stelle. Die Kamerasteuerung bleibt bis zur Bestätigung gesperrt."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Klicke auf ein Rasterfeld oder ziehe die Vorschau an die gewünschte Stelle. Die Kamerasteuerung bleibt bis zur Bestätigung gesperrt.",
+    "Open board settings for {0}": "Spielfeld-Einstellungen für {0} öffnen",
+    "DISPLAY WIDTH": "ANZEIGEBREITE",
+    "DISPLAY LENGTH": "ANZEIGELÄNGE",
+    "Size changes only the artwork; every combatant occupies one cell.": "Die Größe ändert nur die Darstellung; jede Kampffigur belegt genau ein Feld."
   },
   "es-ES": {
     "COMBAT LOG": "REGISTRO DE COMBATE",
@@ -149,7 +161,11 @@
     "Cancel placement": "Cancelar colocación",
     "PLACE COMBATANT": "COLOCAR COMBATIENTE",
     "Choose an existing combatant.": "Elige un combatiente existente.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Haz clic en una casilla o arrastra la vista previa para colocarla. La cámara permanecerá bloqueada hasta confirmar."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Haz clic en una casilla o arrastra la vista previa para colocarla. La cámara permanecerá bloqueada hasta confirmar.",
+    "Open board settings for {0}": "Abrir los ajustes del tablero de {0}",
+    "DISPLAY WIDTH": "ANCHO VISUAL",
+    "DISPLAY LENGTH": "LARGO VISUAL",
+    "Size changes only the artwork; every combatant occupies one cell.": "El tamaño solo cambia la ilustración; cada combatiente ocupa una casilla."
   },
   "es-MX": {
     "COMBAT LOG": "REGISTRO DE COMBATE",
@@ -187,7 +203,11 @@
     "Cancel placement": "Cancelar colocación",
     "PLACE COMBATANT": "COLOCAR COMBATIENTE",
     "Choose an existing combatant.": "Elige un combatiente existente.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Haz clic en una casilla o arrastra la vista previa para colocarla. La cámara permanecerá bloqueada hasta confirmar."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Haz clic en una casilla o arrastra la vista previa para colocarla. La cámara permanecerá bloqueada hasta confirmar.",
+    "Open board settings for {0}": "Abrir ajustes del tablero de {0}",
+    "DISPLAY WIDTH": "ANCHO VISUAL",
+    "DISPLAY LENGTH": "LARGO VISUAL",
+    "Size changes only the artwork; every combatant occupies one cell.": "El tamaño solo cambia la ilustración; cada combatiente ocupa una casilla."
   },
   "ja": {
     "COMBAT LOG": "戦闘ログ",
@@ -225,7 +245,11 @@
     "Cancel placement": "配置をキャンセル",
     "PLACE COMBATANT": "戦闘員を配置",
     "Choose an existing combatant.": "既存の戦闘員を選択してください。",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "グリッドをクリックするか、プレビューをドラッグして配置します。配置を確定するまでカメラ操作はロックされます。"
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "グリッドをクリックするか、プレビューをドラッグして配置します。配置を確定するまでカメラ操作はロックされます。",
+    "Open board settings for {0}": "{0}のボード設定を開く",
+    "DISPLAY WIDTH": "表示幅",
+    "DISPLAY LENGTH": "表示長さ",
+    "Size changes only the artwork; every combatant occupies one cell.": "サイズはアートワークだけに反映され、戦闘員は全員1マスを占有します。"
   },
   "pl": {
     "COMBAT LOG": "DZIENNIK WALKI",
@@ -263,7 +287,11 @@
     "Cancel placement": "Anuluj rozmieszczenie",
     "PLACE COMBATANT": "UMIEŚĆ UCZESTNIKA",
     "Choose an existing combatant.": "Wybierz istniejącego uczestnika walki.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Kliknij pole siatki lub przeciągnij podgląd, aby ustawić postać. Sterowanie kamerą pozostaje zablokowane do potwierdzenia."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Kliknij pole siatki lub przeciągnij podgląd, aby ustawić postać. Sterowanie kamerą pozostaje zablokowane do potwierdzenia.",
+    "Open board settings for {0}": "Otwórz ustawienia planszy dla: {0}",
+    "DISPLAY WIDTH": "SZEROKOŚĆ WYŚWIETLANIA",
+    "DISPLAY LENGTH": "DŁUGOŚĆ WYŚWIETLANIA",
+    "Size changes only the artwork; every combatant occupies one cell.": "Rozmiar zmienia tylko grafikę; każdy uczestnik walki zajmuje jedno pole."
   },
   "pt-BR": {
     "COMBAT LOG": "REGISTRO DE COMBATE",
@@ -301,7 +329,11 @@
     "Cancel placement": "Cancelar posicionamento",
     "PLACE COMBATANT": "POSICIONAR COMBATENTE",
     "Choose an existing combatant.": "Escolha um combatente existente.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Toque em uma célula da grade ou arraste a prévia para posicioná-la. Os controles da câmera ficam bloqueados até a confirmação."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Toque em uma célula da grade ou arraste a prévia para posicioná-la. Os controles da câmera ficam bloqueados até a confirmação.",
+    "Open board settings for {0}": "Abrir configurações do tabuleiro de {0}",
+    "DISPLAY WIDTH": "LARGURA VISUAL",
+    "DISPLAY LENGTH": "COMPRIMENTO VISUAL",
+    "Size changes only the artwork; every combatant occupies one cell.": "O tamanho altera apenas a arte; cada combatente ocupa uma única célula."
   },
   "ru": {
     "COMBAT LOG": "ЖУРНАЛ БОЯ",
@@ -339,7 +371,11 @@
     "Cancel placement": "Отменить размещение",
     "PLACE COMBATANT": "РАЗМЕСТИТЬ БОЙЦА",
     "Choose an existing combatant.": "Выберите существующего бойца.",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Нажмите на ячейку сетки или перетащите предварительный просмотр. Управление камерой заблокировано до подтверждения."
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "Нажмите на ячейку сетки или перетащите предварительный просмотр. Управление камерой заблокировано до подтверждения.",
+    "Open board settings for {0}": "Открыть настройки поля для {0}",
+    "DISPLAY WIDTH": "ШИРИНА ОТОБРАЖЕНИЯ",
+    "DISPLAY LENGTH": "ДЛИНА ОТОБРАЖЕНИЯ",
+    "Size changes only the artwork; every combatant occupies one cell.": "Размер меняет только изображение; каждый участник боя занимает одну клетку."
   },
   "zh-Hans": {
     "COMBAT LOG": "战斗记录",
@@ -377,7 +413,11 @@
     "Cancel placement": "取消放置",
     "PLACE COMBATANT": "放置战斗人员",
     "Choose an existing combatant.": "选择一名已有的战斗人员。",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "点击网格单元或拖动预览以调整位置。确认放置前，镜头控制将被锁定。"
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "点击网格单元或拖动预览以调整位置。确认放置前，镜头控制将被锁定。",
+    "Open board settings for {0}": "打开{0}的棋盘设置",
+    "DISPLAY WIDTH": "显示宽度",
+    "DISPLAY LENGTH": "显示长度",
+    "Size changes only the artwork; every combatant occupies one cell.": "大小只会改变图像；每名战斗人员都占用一个格子。"
   },
   "zh-Hant": {
     "COMBAT LOG": "戰鬥紀錄",
@@ -415,6 +455,10 @@
     "Cancel placement": "取消放置",
     "PLACE COMBATANT": "放置戰鬥人員",
     "Choose an existing combatant.": "選擇一名已有的戰鬥人員。",
-    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "點選網格儲存格或拖曳預覽以調整位置。確認放置前，鏡頭控制將被鎖定。"
+    "Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.": "點選網格儲存格或拖曳預覽以調整位置。確認放置前，鏡頭控制將被鎖定。",
+    "Open board settings for {0}": "開啟{0}的棋盤設定",
+    "DISPLAY WIDTH": "顯示寬度",
+    "DISPLAY LENGTH": "顯示長度",
+    "Size changes only the artwork; every combatant occupies one cell.": "大小只會改變圖像；每位戰鬥人員都佔用一格。"
   }
 }

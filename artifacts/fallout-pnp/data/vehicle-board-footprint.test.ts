@@ -53,7 +53,7 @@ test('placement checks respect movement-blocking obstacle cells but ignore visua
 
 test('legacy multi-cell obstacle dimensions retain their original blocking geometry', () => {
   const board = createTacticalBoard();
-  const vehicle = makeBoardToken('truck', { q: 20, r: 20 }, true, { width: 1, length: 1 });
+  const vehicle = makeBoardToken('truck', { q: 22, r: 20 }, true, { width: 1, length: 1 });
   board.obstacles.push({
     id: 'wide-barrier', name: 'Wide barrier', imageDataUri: 'data:image/png;base64,AA==',
     q: 22, r: 20, width: 3, length: 1, facing: 0, blocksMovement: true,

@@ -15,7 +15,6 @@ const newId = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).sl
 
 export default function SpawnPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; vehicles: readonly VehicleProfile[]; spawnCell: BoardCell;
-  gm: boolean;
   addCharacter: (c: Character) => void; updateCharacter: (c: Character) => void;
   update: (fn: (b: TacticalBoard) => TacticalBoard) => void; onSelect: (id: string) => void;
 }) {

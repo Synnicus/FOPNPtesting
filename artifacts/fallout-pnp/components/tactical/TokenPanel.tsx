@@ -58,7 +58,7 @@ export default function TokenPanel(props: {
     <View style={{ gap: 8 }}>
       <Section title="TOKEN SETTINGS">
         <Text style={{ color: c.text, fontSize: 15, fontWeight: '800' }}>{ch?.name ?? token.characterId}</Text>
-        <Note>{tr('Every combatant occupies one cell. Display width and length only change the artwork size; they never block another combatant.')}</Note>
+        <Note>{tr('Size changes only the artwork; every combatant occupies one cell.')}</Note>
         <Row>
           <Stepper label={tr('DISPLAY WIDTH')} value={token.width} min={1} max={20} onChange={n => props.patch(token.characterId, { width: n })} />
           <Stepper label={tr('DISPLAY LENGTH')} value={token.length} min={1} max={20} onChange={n => props.patch(token.characterId, { length: n })} />
@@ -85,7 +85,7 @@ export default function TokenPanel(props: {
           </Row>
         ) : null}
         <Row>
-          <Btn icon="image" label={veh ? tr(token.imageDataUri ? 'REPLACE STANDEE ART' : 'UPLOAD STANDEE ART') : tr('BOARD PORTRAIT')}
+          <Btn icon="image" label={veh ? tr('UPLOAD SKIN (PNG/GIF)') : tr('BOARD PORTRAIT')}
             onPress={() => void pickSkin()} />
           {token.imageDataUri ? <Btn icon="trash-2" danger label={tr('CLEAR')}
             onPress={() => props.patch(token.characterId, { imageDataUri: undefined })} /> : null}
@@ -102,7 +102,7 @@ export default function TokenPanel(props: {
         <Note>{token.modelDataUri
           ? tr('{0} is a board-only model. It is included in campaign JSON; the 2D fallback displays the image standee.', token.modelName ?? token.modelFormat?.toUpperCase() ?? '3D model')
           : veh
-            ? tr('Vehicle standee artwork is separate from the vehicle type silhouette used for the 2D map icon.')
+            ? tr('Skins live only on the board. Transparent PNG and GIF are supported.')
             : tr('Board framing never changes the character-sheet portrait.')}</Note>
         {token.modelDataUri ? <Note>{tr('GLB models retain up to four embedded PNG/JPEG textures (512 KB each, 1024 px maximum per side). Unsupported textures are omitted; the 2D image standee fallback remains available.')}</Note> : null}
         {textureNotice ? <Note tone="warn">{textureNotice}</Note> : null}

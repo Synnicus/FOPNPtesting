@@ -293,7 +293,7 @@ function fitModel(model: THREE.Object3D, token: BoardToken) {
   const size = bounds.getSize(new THREE.Vector3());
   const maxSide = Math.max(size.x, size.y, size.z);
   if (!Number.isFinite(maxSide) || maxSide <= 0) throw new Error('The model has invalid dimensions.');
-  const desired = Math.min(1.5, Math.max(0.4, Math.min(token.width, token.length) * 0.9));
+    const desired = Math.min(8, Math.max(0.4, Math.max(token.width, token.length) * 0.9));
   const scale = desired / maxSide * (token.modelScale ?? 1);
   model.scale.setScalar(scale);
   model.position.x = -(bounds.min.x + bounds.max.x) / 2 * scale;
@@ -617,7 +617,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   }
 }
 
-function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard): { cell: BoardCell; hit: BoardHit | null } {
+function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, selectedId?: string | null): { cell: BoardCell; hit: BoardHit | null } {
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2((x / Math.max(1, runtime.size.width)) * 2 - 1, -(y / Math.max(1, runtime.size.height)) * 2 + 1), runtime.camera);
   const hits = raycaster.intersectObjects(runtime.interactive, true);
@@ -628,7 +628,7 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard): {
     if (current?.userData.boardHit) resolvedHits.push(current.userData.boardHit as BoardHit);
   }
   const selectedHit = resolvedHits.find(candidate =>
-    candidate.kind === 'token' && candidate.id === propsRef.current.selectedId);
+    candidate.kind === 'token' && candidate.id === selectedId);
   const hit = selectedHit ?? resolvedHits[0] ?? null;
   const floorHit = raycaster.intersectObject(runtime.floor, false)[0];
   const point = floorHit?.point ?? new THREE.Vector3(0, 0, 0);
@@ -828,7 +828,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       state.pinchActive = touches.length >= 2;
       state.touchCount = touches.length;
       const runtime = runtimeRef.current;
-      state.hit = runtime ? pickAt(runtime, state.sx, state.sy, propsRef.current.board).hit : null;
+      state.hit = runtime ? pickAt(runtime, state.sx, state.sy, propsRef.current.board, propsRef.current.selectedId).hit : null;
       state.startDistance = touches.length >= 2 ? Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY) : 0;
       state.startMid = touches.length >= 2 ? {
         x: (touches[0].pageX + touches[1].pageX) / 2,
@@ -879,10 +879,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       if (runtime && !state.moved) {
         const { cell, hit } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
-          state.sy || event.nativeEvent.locationY || gesture.y0, propsRef.current.board);
+          state.sy || event.nativeEvent.locationY || gesture.y0, propsRef.current.board, propsRef.current.selectedId);
         propsRef.current.onTap(cell, hit);
       } else if (runtime && state.hit?.kind === 'token' && propsRef.current.dragEnabled && !state.startMid) {
-        const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy, propsRef.current.board);
+        const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
+          propsRef.current.board, propsRef.current.selectedId);
         propsRef.current.onDrop(state.hit.id, cell);
       }
       state.moved = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
@@ -903,7 +904,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const x = event.nativeEvent.locationX ?? event.nativeEvent.offsetX;
       const y = event.nativeEvent.locationY ?? event.nativeEvent.offsetY;
       if (x === undefined || y === undefined) return;
-      const picked = pickAt(runtime, x, y, current.board);
+      const picked = pickAt(runtime, x, y, current.board, current.selectedId);
       current.onHover(picked.cell, picked.hit);
     },
   } : {};

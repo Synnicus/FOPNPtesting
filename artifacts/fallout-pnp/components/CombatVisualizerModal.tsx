@@ -297,10 +297,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const openTokenSettings = () => {
     if (!p.attackerId) return;
     const token = boardTokenFor(p.attackerId, board, chars);
-    if (!token) {
-      setNotice(tr('Place this combatant on the board before opening its settings.'));
-      return;
-    }
+    if (!token) return;
     cancelMovement();
     setPopup(null);
     setPick(null);
@@ -663,7 +660,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                {tab === 'spawn' ? <SpawnPanel board={board} characters={chars} vehicles={app.allVehicles.map(v => ({
                  ...v, portrait: app.vehicleCatalogPortraits[v.id] ?? v.portrait,
                  ...(app.vehicleCatalogPortraitSettings[v.id] ?? {}),
-               }))} spawnCell={centerRef.current} gm={gm}
+                }))} spawnCell={centerRef.current}
                 addCharacter={app.addCharacter} updateCharacter={app.updateCharacter} update={update} onSelect={id => { setSelectedId(id); }} /> : null}
                 {tab === 'settings' ? <>
                 <Note>Board changes save automatically with this campaign.</Note>
