@@ -256,6 +256,8 @@ export interface CustomPerkDefinition {
   /** Description-only perks remain visible but do not alter calculations. */
   programmatic: boolean;
   effects: CustomRuleEffect[];
+  /** Built-in template mechanics retained as an explicit non-automated warning. */
+  templateUnsupportedEffects?: string[];
 }
 
 // ─── SPECIAL Stats ─────────────────────────────────────────────────────────────

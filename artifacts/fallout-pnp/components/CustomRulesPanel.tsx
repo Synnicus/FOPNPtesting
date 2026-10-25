@@ -34,6 +34,7 @@ import {
   getUniqueCampaignRuleTagId,
   normalizeRuleTag,
   snapshotSelectedRuleTagLabels,
+  convertBuiltInPerkCombatEffects,
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 
@@ -465,6 +466,7 @@ export default function CustomRulesPanel({
   const [perkDefenderStatuses, setPerkDefenderStatuses] = useState<string[]>([]);
   const [perkDefenderChemTags, setPerkDefenderChemTags] = useState<string[]>([]);
   const [perkEffects, setPerkEffects] = useState<CustomRuleEffect[]>([]);
+  const [perkTemplateUnsupportedEffects, setPerkTemplateUnsupportedEffects] = useState<string[]>([]);
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [statusName, setStatusName] = useState('');
   const [statusDescription, setStatusDescription] = useState('');
@@ -602,6 +604,7 @@ export default function CustomRulesPanel({
     setPerkWeaponTagLabels({}); setPerkArmorTagLabels({});
     setPerkRequiredRaceTags([]); setPerkExcludedRaceTags([]); setPerkTraits([]);
     setPerkRequirements(undefined); setPerkStatuses([]); setPerkModes([]); setPerkEffects([]);
+    setPerkTemplateUnsupportedEffects([]);
     setPerkDefenderRaceTags([]); setPerkDefenderWeaponTags([]); setPerkDefenderArmorTags([]);
     setPerkDefenderWeaponTagLabels({}); setPerkDefenderArmorTagLabels({});
     setPerkDefenderStatuses([]); setPerkDefenderChemTags([]);
@@ -638,6 +641,7 @@ export default function CustomRulesPanel({
     setPerkDefenderStatuses([...(perk.conditions?.defenderStatuses ?? [])]);
     setPerkDefenderChemTags([...(perk.conditions?.defenderChemTags ?? [])]);
     setPerkEffects(perk.effects);
+    setPerkTemplateUnsupportedEffects([...(perk.templateUnsupportedEffects ?? [])]);
   };
   const usePerkTemplate = (template: Perk) => {
     setEditingPerkId(null);
@@ -646,8 +650,10 @@ export default function CustomRulesPanel({
     setPerkCategory(template.category);
     setPerkLevel(String(template.minLevel));
     setPerkMaxRanks(String(template.maxRanks));
-    setPerkProgrammatic(false);
-    setPerkEffects([]);
+    const convertedEffects = convertBuiltInPerkCombatEffects(template);
+    setPerkProgrammatic(convertedEffects.effects.length > 0);
+    setPerkEffects(convertedEffects.effects);
+    setPerkTemplateUnsupportedEffects(convertedEffects.unsupported);
 
     const stats: NonNullable<CustomPerkDefinition['requirements']>['stats'] = {
       ...(template.requirements?.stats ?? {}),
@@ -684,9 +690,11 @@ export default function CustomRulesPanel({
       ...(template.excludedRaces ?? []).map(getBuiltInRaceTagId).filter((tag): tag is string => !!tag),
       ...(template.excludedRaceTags ?? []),
     ])]);
-    setPerkWeaponTags([]);
+    setPerkWeaponTags([...(template.weaponTags ?? [])]);
     setPerkArmorTags([]);
-    setPerkWeaponTagLabels({});
+    setPerkWeaponTagLabels(snapshotSelectedRuleTagLabels(
+      template.weaponTags ?? [], {}, BUILT_IN_RULE_TAGS,
+    ));
     setPerkArmorTagLabels({});
     setPerkRaceTags([]);
     setPerkTraits([]);
@@ -745,6 +753,9 @@ export default function CustomRulesPanel({
       excludedRaceTags: perkExcludedRaceTags,
       programmatic: perkProgrammatic,
       effects: perkProgrammatic ? perkEffects : [],
+      ...(perkTemplateUnsupportedEffects.length
+        ? { templateUnsupportedEffects: perkTemplateUnsupportedEffects }
+        : {}),
       ...(conditions ? { conditions } : {}),
     };
     changeRules({ customPerks: editingPerkId
@@ -870,8 +881,24 @@ export default function CustomRulesPanel({
         <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
           <PanelButton label="START FROM EXISTING PERK TEMPLATE" onPress={() => setShowTemplatePicker(true)} />
           <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 10, lineHeight: 15 }}>
-            Templates copy the name, description, category, level/ranks, race eligibility, and supported SPECIAL/skill requirements. Built-in automatic mechanics are not translated into custom effects.
+            Templates copy descriptive fields, requirements, race eligibility, weapon tags, and supported automatic effects.
           </Text>
+          {perkTemplateUnsupportedEffects.length > 0 && (
+            <View
+              testID="custom-perk-template-unsupported-effects"
+              style={{
+                borderWidth: 1, borderColor: colors.destructive, borderRadius: colors.radius,
+                backgroundColor: `${colors.destructive}12`, padding: 10, marginBottom: 10,
+              }}
+            >
+              <Text style={{ color: colors.destructive, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                SOME TEMPLATE EFFECTS NEED MANUAL REVIEW
+              </Text>
+              <Text style={{ color: colors.foreground, fontSize: 10, marginTop: 4, lineHeight: 15 }}>
+                These effects were not added automatically: {perkTemplateUnsupportedEffects.join(', ')}. They remain described above but will not run as custom-perk mechanics.
+              </Text>
+            </View>
+          )}
           <Field label="PERK NAME" value={perkName} onChangeText={setPerkName} placeholder="Marksman" />
           <Field label="DESCRIPTION" value={perkDescription} onChangeText={setPerkDescription} placeholder="Describe the perk and its rules." multiline />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -1067,6 +1094,11 @@ export default function CustomRulesPanel({
                 {perk.conditions?.defenderStatuses?.length ? ` · vs status ${perk.conditions.defenderStatuses.join('/')}` : ''}
                 {perk.conditions?.defenderChemTags?.length ? ` · vs chem ${perk.conditions.defenderChemTags.join('/')}` : ''}
               </Text>
+              {!!perk.templateUnsupportedEffects?.length && (
+                <Text style={{ color: colors.destructive, fontSize: 9, marginTop: 4, lineHeight: 14 }}>
+                  Not automated from template: {perk.templateUnsupportedEffects.join(', ')}
+                </Text>
+              )}
             </View>
           ))}
         </ScrollView>

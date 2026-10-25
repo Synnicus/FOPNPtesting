@@ -1278,6 +1278,7 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     },
     programmatic: false,
     effects: [],
+    templateUnsupportedEffects: ['critical chance bonus'],
   };
   const bundle = createCampaignBundle({
     ...state,

@@ -7,6 +7,7 @@ import type {
   CustomPerkGrant,
   CustomRuleCondition,
   CustomRuleEffect,
+  CustomRuleEffectKind,
   CustomWeaponMod,
   DamageType,
   RuleAttackMode,
@@ -19,6 +20,97 @@ import { rebaseSkillValue } from './skillAdvancement.ts';
 import { getCharacterRaceTagIds } from './races.ts';
 import { CONDITION_DEFINITIONS } from './conditions.ts';
 import { CHEMS } from './chems.ts';
+
+const BUILT_IN_PERK_EFFECT_LABELS: Partial<Record<keyof NonNullable<BuiltInPerk['combatEffect']>, string>> = {
+  toHitBonus: 'to-hit bonus',
+  rangedToHitBonus: 'ranged to-hit bonus',
+  meleeToHitBonus: 'melee to-hit bonus',
+  smallGunsToHitBonus: 'Small Guns to-hit bonus',
+  damageBonus: 'damage bonus',
+  rangedDamageBonus: 'ranged damage bonus',
+  meleeDamageBonus: 'melee damage bonus',
+  fireWeaponDamageBonus: 'Fire Weapon damage bonus',
+  explosionDamageBonus: 'explosive damage bonus',
+  critChanceBonus: 'critical chance bonus',
+  critDamageMultiplier: 'critical damage multiplier',
+  allHitsAreCrits: 'automatic critical hits',
+  ignoreDT: 'DT bypass',
+  damageResistBonus: 'damage resistance bonus',
+  radiationResistBonus: 'radiation resistance bonus',
+  attackAPDiscount: 'attack AP discount',
+  maxAPBonus: 'maximum AP bonus',
+  bracingTripodRange: 'tripod-range bracing',
+  throwingRangeStrengthBonus: 'thrown-weapon range Strength bonus',
+  setExplosiveDamageMultiplier: 'set-explosive damage multiplier',
+  explosiveDetonationTimingGuaranteed: 'guaranteed explosive timing',
+  poisonType: 'carried poison',
+  armorClassBonus: 'armor class bonus',
+  sequenceBonus: 'Sequence bonus',
+  extraMaxHP: 'maximum HP bonus',
+  adrenalineRushActive: 'low-HP trigger',
+  adrenalineStrBonus: 'low-HP Strength bonus',
+  weaponStrReqReduction: 'weapon Strength requirement reduction',
+};
+
+/**
+ * Converts only effects whose custom-rule equivalent has the same runtime
+ * behavior. The remaining effect names are returned for an explicit UI warning.
+ */
+export function convertBuiltInPerkCombatEffects(perk: BuiltInPerk): {
+  effects: CustomRuleEffect[];
+  unsupported: string[];
+} {
+  const combatEffect = perk.combatEffect;
+  if (!combatEffect) return { effects: [], unsupported: [] };
+
+  const effects: CustomRuleEffect[] = [];
+  const unsupported: string[] = [];
+  const add = (key: keyof typeof combatEffect, kind: CustomRuleEffectKind, value: number) => {
+    if (value === 0) return;
+    effects.push({
+      id: `template-${perk.id}-${String(key)}`,
+      kind,
+      value,
+      perRank: true,
+    });
+  };
+
+  if (typeof combatEffect.toHitBonus === 'number') add('toHitBonus', 'toHit', combatEffect.toHitBonus);
+  if (typeof combatEffect.attackAPDiscount === 'number') {
+    add('attackAPDiscount', 'attackApDiscount', combatEffect.attackAPDiscount);
+  }
+  if (typeof combatEffect.damageResistBonus === 'number') {
+    add('damageResistBonus', 'damageResistance', combatEffect.damageResistBonus);
+  }
+  if (typeof combatEffect.radiationResistBonus === 'number') {
+    add('radiationResistBonus', 'radiationResistance', combatEffect.radiationResistBonus);
+  }
+  if (typeof combatEffect.ignoreDT === 'number') add('ignoreDT', 'ignoreDT', combatEffect.ignoreDT);
+  if (typeof combatEffect.armorClassBonus === 'number') {
+    add('armorClassBonus', 'armorClass', combatEffect.armorClassBonus);
+  }
+  if (typeof combatEffect.damageBonus === 'number'
+    && perk.id !== 'living_anatomy' && perk.id !== 'glowing_one') {
+    add('damageBonus', 'damage', combatEffect.damageBonus);
+  }
+
+  for (const key of Object.keys(combatEffect) as Array<keyof typeof combatEffect>) {
+    if (key === 'combatNote' || key === 'toHitBonus' || key === 'attackAPDiscount'
+      || key === 'damageResistBonus' || key === 'radiationResistBonus' || key === 'ignoreDT'
+      || key === 'armorClassBonus'
+      || (key === 'damageBonus' && perk.id !== 'living_anatomy' && perk.id !== 'glowing_one')) continue;
+    const value = combatEffect[key];
+    if (value === undefined || value === false || value === 0) continue;
+    const label = BUILT_IN_PERK_EFFECT_LABELS[key] ?? key;
+    if (!unsupported.includes(label)) unsupported.push(label);
+  }
+
+  if (!effects.length && !unsupported.length && combatEffect.combatNote?.trim()) {
+    unsupported.push(`built-in effect: ${combatEffect.combatNote.trim()}`);
+  }
+
+  return { effects, unsupported };
+}
 
 export const BUILT_IN_RULE_TAGS: CampaignRuleTag[] = [
   { id: 'unarmed', label: 'Unarmed', appliesTo: 'weapon' },
@@ -804,6 +896,7 @@ export function validateCustomPerk(value: unknown): value is CustomPerkDefinitio
     && Number.isInteger(value.maxRanks) && (value.maxRanks as number) >= 1
     && isStringList(value.requiresRace)
     && isStringList(value.excludedRaces)
+    && isStringList(value.templateUnsupportedEffects)
     && isStringList(value.requiresRaceTags)
     && isStringList(value.excludedRaceTags)
     && validCondition(value.conditions)

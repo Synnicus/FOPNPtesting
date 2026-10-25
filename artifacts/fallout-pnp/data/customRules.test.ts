@@ -12,6 +12,7 @@ import {
   BUILT_IN_RULE_TAGS,
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
+  convertBuiltInPerkCombatEffects,
   customRuleConditionMatches,
   customPerkAsPerk,
   getCampaignRuleTagDisplayLabel,
@@ -76,6 +77,44 @@ test('weapon and armor tags infer common built-in classifications and preserve c
   assert.ok(inferred.includes('one-handed-ranged'));
   assert.ok(inferArmorTags(armor).includes('power-armor'));
   assert.ok(inferArmorTags({ ...armor, tags: ['vault-tech'] }).includes('vault-tech'));
+});
+
+test('built-in perk templates convert supported direct effects and name unsupported mechanics', () => {
+  const template = {
+    id: 'template-test',
+    name: 'Template Test',
+    combatEffect: {
+      toHitBonus: 2,
+      attackAPDiscount: 1,
+      damageResistBonus: 10,
+      maxAPBonus: 1,
+      critChanceBonus: 5,
+      combatNote: 'A descriptive note.',
+    },
+  } as unknown as Parameters<typeof convertBuiltInPerkCombatEffects>[0];
+
+  const converted = convertBuiltInPerkCombatEffects(template);
+  assert.deepEqual(converted.effects.map(effect => [effect.kind, effect.value, effect.perRank]), [
+    ['toHit', 2, true],
+    ['attackApDiscount', 1, true],
+    ['damageResistance', 10, true],
+  ]);
+  assert.deepEqual(converted.unsupported, ['maximum AP bonus', 'critical chance bonus']);
+
+  const conditionalDamage = convertBuiltInPerkCombatEffects({
+    ...template,
+    id: 'living_anatomy',
+    combatEffect: { damageBonus: 5 },
+  });
+  assert.deepEqual(conditionalDamage.effects, []);
+  assert.deepEqual(conditionalDamage.unsupported, ['damage bonus']);
+
+  const noteOnly = convertBuiltInPerkCombatEffects({
+    ...template,
+    id: 'bone-head',
+    combatEffect: { combatNote: '50%/75% chance to avoid knockout' },
+  });
+  assert.deepEqual(noteOnly.unsupported, ['built-in effect: 50%/75% chance to avoid knockout']);
 });
 
 test('weapon classification emits tags used by conditional perk effects', () => {
@@ -1000,4 +1039,15 @@ test('custom perk one-time classification rejects unsupported effect kinds and m
     ...base,
     effects: [{ id: 'valid', kind: 'specialBonus', value: 1, special: 'luck', application: 'oneTime' }],
   }), true);
+  const savedTemplateWarning = {
+    ...base,
+    programmatic: false,
+    effects: [],
+    templateUnsupportedEffects: ['critical chance bonus'],
+  };
+  assert.equal(validateCustomPerk(savedTemplateWarning), true);
+  assert.equal(validateCustomPerk({
+    ...savedTemplateWarning,
+    templateUnsupportedEffects: ['critical chance bonus', 3],
+  }), false);
 });
