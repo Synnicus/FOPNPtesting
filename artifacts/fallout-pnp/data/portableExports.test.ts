@@ -321,6 +321,72 @@ const state = {
   activeEntryId: null,
 };
 
+test('named tactical maps round-trip backgrounds, map icons, obstacles, tokens, and crew links', () => {
+  const background = 'data:image/png;base64,iVBORw0KGgo=';
+  const downtown = createTacticalBoard();
+  downtown.backgroundDataUri = background;
+  downtown.tokens.push({
+    characterId: character.id,
+    q: 4,
+    r: 6,
+    width: 1,
+    length: 1,
+    facing: 0,
+    speedKph: 0,
+    mapIconDataUri: background,
+  });
+  downtown.obstacles.push({
+    id: 'downtown-wall',
+    name: 'Concrete barrier',
+    q: 8,
+    r: 7,
+    width: 2,
+    length: 1,
+    facing: 0,
+    imageDataUri: background,
+    occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+    blocksMovement: true,
+    blocksSight: true,
+    providesCover: true,
+  });
+  const sewer = createTacticalBoard();
+  sewer.grid = 'square';
+  sewer.tokens.push({
+    characterId: 'character-2',
+    q: 10,
+    r: 12,
+    width: 1,
+    length: 1,
+    facing: 0,
+    speedKph: 0,
+  });
+  const tacticalMaps = [
+    {
+      id: 'downtown',
+      name: 'Downtown',
+      board: downtown,
+      crewLinks: { 'vehicle-1': { pilotCharacterId: 'character-1', gunnerCharacterId: 'character-2' } },
+    },
+    {
+      id: 'sewer',
+      name: 'Sewer',
+      board: sewer,
+      crewLinks: { 'vehicle-1': { pilotCharacterId: 'character-2' } },
+    },
+  ];
+  const bundle = createCampaignBundle({
+    ...state,
+    tacticalBoard: sewer,
+    tacticalMaps,
+    activeTacticalMapId: 'sewer',
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (!parsed.ok || parsed.source !== 'portable') assert.fail('Expected named tactical maps to import.');
+  assert.equal(parsed.bundle.state.activeTacticalMapId, 'sewer');
+  assert.deepEqual(parsed.bundle.state.tacticalMaps, tacticalMaps);
+});
+
 test('portable campaign export and import preserve textured board model bytes', () => {
   const png = new Uint8Array(24);
   png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

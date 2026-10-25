@@ -70,6 +70,45 @@ export interface TacticalBoard {
   obstacles: BoardObstacle[];
   movementTerrain: 1 | 2 | 3;
 }
+export interface TacticalMap {
+  id: string;
+  name: string;
+  board: TacticalBoard;
+  /** Vehicle crew assignments are map-specific while each map is active. */
+  crewLinks: Record<string, { pilotCharacterId?: string; gunnerCharacterId?: string }>;
+}
+export const MAX_TACTICAL_MAPS = 50;
+export function isTacticalMap(value: unknown): value is TacticalMap {
+  if (!value || typeof value !== 'object') return false;
+  const map = value as TacticalMap;
+  if (typeof map.id !== 'string' || !map.id.trim() || map.id.length > 128
+    || typeof map.name !== 'string' || !map.name.trim() || map.name.length > 80
+    || !isTacticalBoard(map.board)
+    || !map.crewLinks || typeof map.crewLinks !== 'object' || Array.isArray(map.crewLinks)
+    || Object.keys(map.crewLinks).length > 500) return false;
+  return Object.entries(map.crewLinks).every(([vehicleId, crew]) =>
+    !!vehicleId && vehicleId.length <= 128 && !!crew && typeof crew === 'object'
+    && !Array.isArray(crew)
+    && (crew.pilotCharacterId === undefined || typeof crew.pilotCharacterId === 'string' && crew.pilotCharacterId.length <= 128)
+    && (crew.gunnerCharacterId === undefined || typeof crew.gunnerCharacterId === 'string' && crew.gunnerCharacterId.length <= 128));
+}
+export function isTacticalMapCollection(value: unknown): value is TacticalMap[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= MAX_TACTICAL_MAPS
+    && value.every(isTacticalMap)
+    && new Set(value.map(map => map.id)).size === value.length
+    && new Set(value.map(map => map.name.trim().toLocaleLowerCase())).size === value.length;
+}
+export function crewLinksForCharacters(
+  characters: readonly Character[],
+): TacticalMap['crewLinks'] {
+  return Object.fromEntries(characters
+    .filter(character => character.vehicle && character.vehicleCrew
+      && (character.vehicleCrew.pilotCharacterId || character.vehicleCrew.gunnerCharacterId))
+    .map(character => [character.id, {
+      ...(character.vehicleCrew?.pilotCharacterId ? { pilotCharacterId: character.vehicleCrew.pilotCharacterId } : {}),
+      ...(character.vehicleCrew?.gunnerCharacterId ? { gunnerCharacterId: character.vehicleCrew.gunnerCharacterId } : {}),
+    }]));
+}
 export type BoardPlacementBlocker =
   | { kind: 'combatant'; characterId: string }
   | { kind: 'obstacle'; name: string; id: string };

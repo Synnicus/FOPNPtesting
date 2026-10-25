@@ -42,6 +42,7 @@ import {
   portraitAsset,
   restoreAndCommitCampaign,
 } from './portableExports.ts';
+import { createTacticalBoard } from './tacticalBoard.ts';
 import { computeCustomPerkEffects, reverseCustomPerkOneTimeGrants } from './customRules.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
@@ -2318,6 +2319,95 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           if (renderer) await change(() => renderer!.unmount());
           renderer = undefined;
         }
+      }
+    });
+
+    await t.test('named battle maps switch, duplicate, delete, export, import, and reload with board state', async () => {
+      storage.clear();
+      storage.set(STORAGE_KEY, raw);
+      campaign = undefined;
+      const current = () => {
+        assert.ok(campaign);
+        return campaign;
+      };
+      const change = async (operation: () => unknown) => {
+        await act(async () => { operation(); });
+      };
+      try {
+        await mount();
+        const originalMap = current().tacticalMaps.find(map => map.id === current().activeTacticalMapId);
+        assert.ok(originalMap);
+        assert.equal(originalMap.name, 'Battlefield', 'legacy campaign data creates a default named board');
+
+        await change(() => current().createTacticalMap('Downtown'));
+        const downtownId = current().activeTacticalMapId;
+        const board = createTacticalBoard();
+        board.backgroundDataUri = 'data:image/png;base64,iVBORw0KGgo=';
+        board.tokens.push({
+          characterId: persistentVehicle.id,
+          q: 4,
+          r: 6,
+          width: 2,
+          length: 3,
+          facing: 0,
+          speedKph: 0,
+          mapIconDataUri: 'data:image/png;base64,iVBORw0KGgo=',
+        });
+        board.obstacles.push({
+          id: 'downtown-cover',
+          name: 'Concrete cover',
+          q: 8,
+          r: 7,
+          width: 1,
+          length: 1,
+          facing: 0,
+          imageDataUri: 'data:image/png;base64,iVBORw0KGgo=',
+          blocksMovement: true,
+          providesCover: true,
+        });
+        await change(() => current().updateTacticalBoard(() => board));
+        await change(() => current().updateCharacter({
+          ...current().characters.find(character => character.id === persistentVehicle.id)!,
+          vehicleCrew: { pilotCharacterId: printedNpc.id, gunnerCharacterId: legacyNpc.id },
+        }));
+        assert.equal(current().tacticalMaps.find(map => map.id === downtownId)?.crewLinks[persistentVehicle.id].pilotCharacterId, printedNpc.id);
+
+        await change(() => current().selectTacticalMap(originalMap.id));
+        assert.equal(current().characters.find(character => character.id === persistentVehicle.id)?.vehicleCrew?.pilotCharacterId, legacyNpc.id);
+        await change(() => current().selectTacticalMap(downtownId));
+        assert.equal(current().tacticalBoard.backgroundDataUri, 'data:image/png;base64,iVBORw0KGgo=');
+        assert.equal(current().tacticalBoard.tokens[0].mapIconDataUri, 'data:image/png;base64,iVBORw0KGgo=');
+        assert.equal(current().tacticalBoard.obstacles[0].name, 'Concrete cover');
+        assert.equal(current().characters.find(character => character.id === persistentVehicle.id)?.vehicleCrew?.pilotCharacterId, printedNpc.id);
+
+        await change(() => current().renameTacticalMap(downtownId, 'Market'));
+        await change(() => current().duplicateTacticalMap(downtownId));
+        const copyId = current().activeTacticalMapId;
+        assert.equal(current().tacticalMaps.find(map => map.id === copyId)?.name, 'Copy of Market');
+        assert.deepEqual(current().tacticalBoard, board, 'duplicate starts with the complete board setup');
+        await change(() => current().deleteTacticalMap(copyId));
+        assert.equal(current().activeTacticalMapId, downtownId, 'deleting the active duplicate returns to its source map');
+
+        const exported = current().exportCampaign();
+        const exportedState = JSON.parse(exported);
+        assert.equal(exportedState.tacticalMaps.length, 2);
+        assert.equal(exportedState.activeTacticalMapId, downtownId);
+        await act(async () => {
+          assert.deepEqual(await current().importCampaign(exported), { ok: true });
+        });
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        await mount();
+        assert.equal(current().tacticalMaps.length, 2);
+        assert.equal(current().activeTacticalMapId, downtownId);
+        assert.equal(current().tacticalMaps.find(map => map.id === downtownId)?.board.obstacles[0].name, 'Concrete cover');
+        assert.equal(current().characters.find(character => character.id === persistentVehicle.id)?.vehicleCrew?.pilotCharacterId, printedNpc.id);
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
       }
     });
   } finally {

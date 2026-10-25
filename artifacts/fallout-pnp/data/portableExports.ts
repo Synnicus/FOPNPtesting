@@ -1,4 +1,7 @@
-import { isBoardImage, isTacticalBoard, type TacticalBoard } from './tacticalBoard.ts';
+import {
+  isBoardImage, isTacticalBoard, isTacticalMapCollection,
+  type TacticalBoard, type TacticalMap,
+} from './tacticalBoard.ts';
 import type {
   Armor,
   BestiaryTemplate,
@@ -63,6 +66,8 @@ const SUPPORTED_PORTRAIT_MIME_TYPES = new Set([
 
 export interface CampaignStateSnapshot {
   tacticalBoard?: TacticalBoard;
+  tacticalMaps?: TacticalMap[];
+  activeTacticalMapId?: string;
   campaignName?: string;
   radioStations?: RadioStation[];
   activeRadioStationId?: string | null;
@@ -211,19 +216,24 @@ function sanitizeEquipmentTags(value: unknown): unknown {
 
 function sanitizeCampaignState(value: unknown): unknown {
   if (!isRecord(value)) return value;
-  const tacticalBoard = isRecord(value.tacticalBoard) && Array.isArray(value.tacticalBoard.tokens)
+  const sanitizeBoard = (board: unknown) => isRecord(board) && Array.isArray(board.tokens)
     ? {
-        ...value.tacticalBoard,
-        tokens: value.tacticalBoard.tokens.map(token => {
+        ...board,
+        tokens: board.tokens.map(token => {
           if (!isRecord(token) || !('mapIconDataUri' in token) || isBoardImage(token.mapIconDataUri)) return token;
           const { mapIconDataUri: _invalidMapIcon, ...safeToken } = token;
           return safeToken;
         }),
       }
-    : value.tacticalBoard;
+    : board;
+  const tacticalBoard = sanitizeBoard(value.tacticalBoard);
+  const tacticalMaps = Array.isArray(value.tacticalMaps)
+    ? value.tacticalMaps.map(map => isRecord(map) ? { ...map, board: sanitizeBoard(map.board) } : map)
+    : value.tacticalMaps;
   return {
     ...value,
     ...(tacticalBoard !== undefined ? { tacticalBoard } : {}),
+    ...(tacticalMaps !== undefined ? { tacticalMaps } : {}),
     areaProfileRangeOverrides: normalizeAreaProfileRangeOverrides(value.areaProfileRangeOverrides),
     ...(Array.isArray(value.customWeapons)
       ? { customWeapons: value.customWeapons.map(sanitizeEquipmentTags) }
@@ -470,6 +480,12 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
       || (Array.isArray(character.injuries)
         && character.injuries.every(injury => isRecord(injury) && isSkillPenalty(injury.skillPenalty))))
     && (value.tacticalBoard === undefined || isTacticalBoard(value.tacticalBoard))
+    && (value.tacticalMaps === undefined || isTacticalMapCollection(value.tacticalMaps))
+    && (value.activeTacticalMapId === undefined
+      || typeof value.activeTacticalMapId === 'string'
+        && value.tacticalMaps !== undefined
+        && isTacticalMapCollection(value.tacticalMaps)
+        && value.tacticalMaps.some(map => map.id === value.activeTacticalMapId))
     && (value.ammoWeightProfiles === undefined
       || isRecord(value.ammoWeightProfiles)
         && Object.keys(sanitizeAmmoWeightProfiles(value.ammoWeightProfiles)).length === Object.keys(value.ammoWeightProfiles).length)
@@ -843,6 +859,12 @@ function isCatalogPortraitSettingsMap(value: unknown): boolean {
 function isCompletePortableCampaignState(value: unknown): value is CampaignStateSnapshot {
   if (!isRecord(value)
     || (value.tacticalBoard !== undefined && !isTacticalBoard(value.tacticalBoard))
+    || (value.tacticalMaps !== undefined && !isTacticalMapCollection(value.tacticalMaps))
+    || (value.activeTacticalMapId !== undefined
+      && (typeof value.activeTacticalMapId !== 'string'
+        || value.tacticalMaps === undefined
+        || !isTacticalMapCollection(value.tacticalMaps)
+        || !value.tacticalMaps.some(map => map.id === value.activeTacticalMapId)))
     || !Array.isArray(value.characters)
     || !Array.isArray(value.customWeapons)
     || !Array.isArray(value.customArmor)

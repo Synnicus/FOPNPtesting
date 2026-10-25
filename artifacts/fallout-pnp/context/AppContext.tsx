@@ -2,8 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { saveCampaignSnapshot } from '@/data/campaignPersistence';
 import {
-  createTacticalBoard, isTacticalBoard, planWalking, boardTokenFor, footprint, makeBoardToken,
-  movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, type TacticalBoard, type BoardCell,
+  createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
+  planWalking, boardTokenFor, footprint, makeBoardToken,
+  movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells,
+  type TacticalBoard, type TacticalMap, type BoardCell,
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
@@ -409,6 +411,8 @@ const STORAGE_KEY = '@fallout_pnp_v4';
 
 interface AppState extends CampaignOptions {
   tacticalBoard: TacticalBoard;
+  tacticalMaps: TacticalMap[];
+  activeTacticalMapId: string;
   tacticalError: string | null;
   campaignName: string;
   radioStations: RadioStation[];
@@ -595,6 +599,12 @@ function hasValidCharacterRecord(value: unknown): value is Character {
 
 function hasValidCampaignImport(value: unknown): value is AppState {
   if (isRecord(value) && value.tacticalBoard !== undefined && !isTacticalBoard(value.tacticalBoard)) return false;
+  if (isRecord(value) && value.tacticalMaps !== undefined
+    && (!isTacticalMapCollection(value.tacticalMaps)
+      || (value.activeTacticalMapId !== undefined
+        && (typeof value.activeTacticalMapId !== 'string'
+          || !value.tacticalMaps.some(map => map.id === value.activeTacticalMapId))))) return false;
+  if (isRecord(value) && value.activeTacticalMapId !== undefined && value.tacticalMaps === undefined) return false;
   if (!isRecord(value) || !Array.isArray(value.characters)
     || !value.characters.every(hasValidCharacterRecord)) return false;
   for (const field of CAMPAIGN_COLLECTIONS) {
@@ -844,9 +854,39 @@ function normalizePersistedState(parsed: AppState): AppState {
   const customRaces = (normalized.customRaces ?? []).filter(validateCustomRace);
   const campaignRaceTags = (normalized.campaignRaceTags ?? []).filter(tag =>
     typeof tag?.id === 'string' && !!tag.id && typeof tag.label === 'string' && !!tag.label.trim());
+  const tacticalBoard = isTacticalBoard(normalized.tacticalBoard) ? normalized.tacticalBoard : createTacticalBoard();
+  const savedMaps = isTacticalMapCollection(normalized.tacticalMaps) ? normalized.tacticalMaps : null;
+  const tacticalMaps = savedMaps ?? [{
+    id: 'map-default',
+    name: 'Battlefield',
+    board: tacticalBoard,
+    crewLinks: crewLinksForCharacters(normalized.characters ?? []),
+  }];
+  const activeTacticalMapId = typeof normalized.activeTacticalMapId === 'string'
+    && tacticalMaps.some(map => map.id === normalized.activeTacticalMapId)
+    ? normalized.activeTacticalMapId
+    : tacticalMaps[0].id;
+  const activeMap = tacticalMaps.find(map => map.id === activeTacticalMapId)!;
+  const normalizedCharacters = (normalized.characters ?? []).map(character => {
+    const currentProfile = character.customRaceId
+      ? customRaces.find(race => race.id === character.customRaceId)
+      : undefined;
+    const withRaceProfile = currentProfile
+      ? { ...character, customRaceProfile: currentProfile }
+      : character;
+    const characterWithAmmoState = normalizeCharacterAmmoStates({
+      ...withRaceProfile,
+      ...(Array.isArray(character.raceTags) ? { raceTags: [...new Set(character.raceTags)] } : {}),
+    }, allWeapons, allAmmo, normalized.customWeaponMods ?? []);
+    return normalized.automaticInventoryTrackingEnabled === true
+      ? provisionNpcAmmo(characterWithAmmoState, allWeapons, allAmmo)
+      : characterWithAmmoState;
+  });
   return {
     ...currentState,
-    tacticalBoard: isTacticalBoard(normalized.tacticalBoard) ? normalized.tacticalBoard : createTacticalBoard(),
+    tacticalBoard: activeMap.board,
+    tacticalMaps,
+    activeTacticalMapId,
     tacticalError: normalized.tacticalBoard !== undefined && !isTacticalBoard(normalized.tacticalBoard)
       ? 'The saved tactical board is invalid. Other campaign data has been preserved.' : null,
     campaignName: typeof normalized.campaignName === 'string' && normalized.campaignName.trim()
@@ -896,21 +936,9 @@ function normalizePersistedState(parsed: AppState): AppState {
     lootTables: (parsed.lootTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     encounterTables: (parsed.encounterTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     campaignMaps: (parsed.campaignMaps ?? []).map(normalizeCampaignMap).filter((map): map is CampaignMap => map !== null),
-    characters: (normalized.characters ?? []).map(character => {
-      const currentProfile = character.customRaceId
-        ? customRaces.find(race => race.id === character.customRaceId)
-        : undefined;
-      const withRaceProfile = currentProfile
-        ? { ...character, customRaceProfile: currentProfile }
-        : character;
-      const characterWithAmmoState = normalizeCharacterAmmoStates({
-        ...withRaceProfile,
-        ...(Array.isArray(character.raceTags) ? { raceTags: [...new Set(character.raceTags)] } : {}),
-      }, allWeapons, allAmmo, normalized.customWeaponMods ?? []);
-      return normalized.automaticInventoryTrackingEnabled === true
-        ? provisionNpcAmmo(characterWithAmmoState, allWeapons, allAmmo)
-        : characterWithAmmoState;
-    }),
+    characters: normalizedCharacters.map(character => character.vehicle
+      ? { ...character, vehicleCrew: activeMap.crewLinks[character.id] }
+      : character),
   };
 }
 
@@ -918,6 +946,11 @@ interface AppContextValue extends AppState {
   pendingVehicleTreadCrashes: VehicleTreadCrashEvent[];
   resolvePendingVehicleTreadCrash: (eventId: string) => void;
   updateTacticalBoard: (update: (board: TacticalBoard) => TacticalBoard) => void;
+  createTacticalMap: (name: string) => void;
+  renameTacticalMap: (mapId: string, name: string) => void;
+  duplicateTacticalMap: (mapId: string) => void;
+  deleteTacticalMap: (mapId: string) => void;
+  selectTacticalMap: (mapId: string) => void;
   moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean) => void;
   recordTacticalAttack: (actorId: string) => void;
   loaded: boolean;
@@ -1063,8 +1096,13 @@ export type CampaignImportResult =
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+const initialTacticalBoard = createTacticalBoard();
 const defaultState: AppState = markConditionSemanticsV2({
-  tacticalBoard: createTacticalBoard(),
+  tacticalBoard: initialTacticalBoard,
+  tacticalMaps: [{
+    id: 'map-default', name: 'Battlefield', board: initialTacticalBoard, crewLinks: {},
+  }],
+  activeTacticalMapId: 'map-default',
   tacticalError: null,
   campaignName: 'My Campaign',
   radioStations: DEFAULT_RADIO_STATIONS.map(station => ({
@@ -1109,6 +1147,15 @@ const defaultState: AppState = markConditionSemanticsV2({
 });
 
 const genId = () => Date.now().toString() + Math.random().toString(36).substr(2, 9);
+function validateTacticalMapName(name: string, maps: readonly TacticalMap[], exceptId?: string): string {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 80) throw new Error('Map names must be 1–80 characters.');
+  if (maps.some(map => map.id !== exceptId
+    && map.name.trim().toLocaleLowerCase() === trimmed.toLocaleLowerCase())) {
+    throw new Error('A map with that name already exists.');
+  }
+  return trimmed;
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, commitState] = useState<AppState>(defaultState);
@@ -1123,7 +1170,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // snapshot here, then let React render the result. This also keeps successive
   // actions in one event ordered without spending the same inventory twice.
   const setState = useCallback((update: React.SetStateAction<AppState>) => {
-    const next = typeof update === 'function' ? update(latestState.current) : update;
+    const previous = latestState.current;
+    let next = typeof update === 'function' ? update(previous) : update;
+    const activeMap = next.tacticalMaps?.find(map => map.id === next.activeTacticalMapId);
+    if (activeMap && (next.tacticalBoard !== previous.tacticalBoard || next.characters !== previous.characters)) {
+      const synchronizedMap = {
+        ...activeMap,
+        ...(next.tacticalBoard !== previous.tacticalBoard ? { board: next.tacticalBoard } : {}),
+        ...(next.characters !== previous.characters ? { crewLinks: crewLinksForCharacters(next.characters) } : {}),
+      };
+      next = {
+        ...next,
+        tacticalMaps: next.tacticalMaps.map(map => map.id === activeMap.id ? synchronizedMap : map),
+      };
+    }
     latestState.current = next;
     commitState(next);
   }, []);
@@ -1161,6 +1221,96 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       && previous.tokens.some(t => t.path)) throw new Error('Cancel queued driving paths before changing the grid or its scale.');
     if (!isTacticalBoard(board)) throw new Error('Invalid board settings or image budget exceeded (4.5 MB per image, 13.5 MB total).');
     setState(s => ({ ...s, tacticalBoard: board, tacticalError: null }));
+  }, [setState]);
+  const createTacticalMap = useCallback((name: string) => {
+    const s = latestState.current;
+    const safeName = validateTacticalMapName(name, s.tacticalMaps);
+    if (s.tacticalMaps.length >= MAX_TACTICAL_MAPS) throw new Error(`Campaigns can contain up to ${MAX_TACTICAL_MAPS} maps.`);
+    const map: TacticalMap = {
+      id: genId(),
+      name: safeName,
+      board: createTacticalBoard(),
+      crewLinks: crewLinksForCharacters(s.characters),
+    };
+    setState(current => ({
+      ...current,
+      tacticalMaps: [...current.tacticalMaps, map],
+      activeTacticalMapId: map.id,
+      tacticalBoard: map.board,
+      tacticalError: null,
+    }));
+  }, [setState]);
+  const renameTacticalMap = useCallback((mapId: string, name: string) => {
+    const s = latestState.current;
+    const safeName = validateTacticalMapName(name, s.tacticalMaps, mapId);
+    if (!s.tacticalMaps.some(map => map.id === mapId)) throw new Error('That map no longer exists.');
+    setState(current => ({
+      ...current,
+      tacticalMaps: current.tacticalMaps.map(map => map.id === mapId ? { ...map, name: safeName } : map),
+    }));
+  }, [setState]);
+  const duplicateTacticalMap = useCallback((mapId: string) => {
+    const s = latestState.current;
+    const source = s.tacticalMaps.find(map => map.id === mapId);
+    if (!source) throw new Error('That map no longer exists.');
+    if (s.tacticalMaps.length >= MAX_TACTICAL_MAPS) throw new Error(`Campaigns can contain up to ${MAX_TACTICAL_MAPS} maps.`);
+    const baseName = `Copy of ${source.name}`.slice(0, 80);
+    let name = baseName;
+    let suffix = 2;
+    while (s.tacticalMaps.some(map => map.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      const ending = ` ${suffix++}`;
+      name = `${baseName.slice(0, 80 - ending.length)}${ending}`;
+    }
+    const map: TacticalMap = {
+      id: genId(),
+      name,
+      board: JSON.parse(JSON.stringify(source.board)) as TacticalBoard,
+      crewLinks: JSON.parse(JSON.stringify(source.crewLinks)) as TacticalMap['crewLinks'],
+    };
+    setState(current => ({
+      ...current,
+      tacticalMaps: [...current.tacticalMaps, map],
+      activeTacticalMapId: map.id,
+      tacticalBoard: map.board,
+      characters: current.characters.map(character => character.vehicle
+        ? { ...character, vehicleCrew: map.crewLinks[character.id] }
+        : character),
+      tacticalError: null,
+    }));
+  }, [setState]);
+  const selectTacticalMap = useCallback((mapId: string) => {
+    setState(s => {
+      const map = s.tacticalMaps.find(candidate => candidate.id === mapId);
+      if (!map) throw new Error('That map no longer exists.');
+      return {
+        ...s,
+        activeTacticalMapId: map.id,
+        tacticalBoard: map.board,
+        characters: s.characters.map(character => character.vehicle
+          ? { ...character, vehicleCrew: map.crewLinks[character.id] }
+          : character),
+        tacticalError: null,
+      };
+    });
+  }, [setState]);
+  const deleteTacticalMap = useCallback((mapId: string) => {
+    setState(s => {
+      if (s.tacticalMaps.length <= 1) throw new Error('Keep at least one map in the campaign.');
+      const index = s.tacticalMaps.findIndex(map => map.id === mapId);
+      if (index < 0) throw new Error('That map no longer exists.');
+      const tacticalMaps = s.tacticalMaps.filter(map => map.id !== mapId);
+      if (mapId !== s.activeTacticalMapId) return { ...s, tacticalMaps };
+      const map = tacticalMaps[Math.min(index, tacticalMaps.length - 1)];
+      return {
+        ...s,
+        tacticalMaps,
+        activeTacticalMapId: map.id,
+        tacticalBoard: map.board,
+        characters: s.characters.map(character => character.vehicle
+          ? { ...character, vehicleCrew: map.crewLinks[character.id] }
+          : character),
+      };
+    });
   }, [setState]);
   const recordTacticalAttack = useCallback((actorId: string) => {
     setState(s => ({ ...s, tacticalBoard: { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => {
@@ -3518,7 +3668,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
       exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
-      updateTacticalBoard, moveTacticalToken,
+      updateTacticalBoard, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
+      deleteTacticalMap, selectTacticalMap, moveTacticalToken,
       recordTacticalAttack,
     }}>
       {children}

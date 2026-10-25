@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { LocalizedText as Text, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
+import {
+  LocalizedText as Text,
+  LocalizedTextInput as TextInput,
+  LocalizedTouchableOpacity as Touch,
+} from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
@@ -86,6 +90,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [threeD, setThreeD] = useState(false);
   const [cameraPan, setCameraPan] = useState(false);
   const [hudLogEntries, setHudLogEntries] = useState<string[]>(() => [tr('Select a combatant to view controls.')]);
+  const [mapEditor, setMapEditor] = useState<'create' | 'rename' | 'delete' | null>(null);
+  const [mapNameDraft, setMapNameDraft] = useState('');
   const lastCombatLogText = useRef<string | null>(null);
 
   const topPad = Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
@@ -381,6 +387,50 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setCalc(false);
     p.onClose();
   };
+  const saveMapName = () => {
+    try {
+      if (mapEditor === 'create') app.createTacticalMap(mapNameDraft);
+      else if (mapEditor === 'rename') app.renameTacticalMap(app.activeTacticalMapId, mapNameDraft);
+      setMapEditor(null);
+      setMapNameDraft('');
+      setNotice('');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Map could not be saved.');
+    }
+  };
+  const selectMap = (mapId: string) => {
+    try {
+      app.selectTacticalMap(mapId);
+      setMapEditor(null);
+      setSelectedId(null);
+      setObstacleId(null);
+      setPendingPlacement(null);
+      cancelMovement();
+      setNotice('');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Map could not be switched.');
+    }
+  };
+  const duplicateMap = () => {
+    try {
+      app.duplicateTacticalMap(app.activeTacticalMapId);
+      setSelectedId(null);
+      setNotice('');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Map could not be duplicated.');
+    }
+  };
+  const deleteMap = () => {
+    try {
+      app.deleteTacticalMap(app.activeTacticalMapId);
+      setMapEditor(null);
+      setSelectedId(null);
+      setObstacleId(null);
+      setNotice('');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Map could not be deleted.');
+    }
+  };
 
   return (
     <Modal visible={p.visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={closeBoard}>
@@ -408,6 +458,48 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               <Btn compact portrait={chars.find(ch => ch.id === p.defenderId)} icon="target" a11y={tr('Select target: {0}', nameOf(p.defenderId))} label={nameOf(p.defenderId)} active={pick === 'defender'} onPress={() => { cancelMovement(); setTargetingStep(null); setPick(pick === 'defender' ? null : 'defender'); }} />
             </View>
           </View>
+        </View>
+        <View style={{ borderBottomWidth: 1, borderBottomColor: c.border, paddingVertical: 5 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, paddingHorizontal: 8, alignItems: 'center' }}>
+            <Text style={{ color: c.mutedForeground, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('MAP')}</Text>
+            {app.tacticalMaps.map(map => (
+              <Btn key={map.id} compact label={map.name} active={map.id === app.activeTacticalMapId}
+                a11y={tr('Switch to map {0}', map.name)} onPress={() => selectMap(map.id)} />
+            ))}
+            <Btn compact icon="plus" label={tr('NEW')} a11y={tr('Create a map')}
+              onPress={() => { setMapNameDraft(''); setMapEditor('create'); }} />
+            <Btn compact icon="edit-2" label={tr('RENAME')} a11y={tr('Rename current map')}
+              onPress={() => { setMapNameDraft(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? ''); setMapEditor('rename'); }} />
+            <Btn compact icon="copy" label={tr('DUPLICATE')} a11y={tr('Duplicate current map')} onPress={duplicateMap} />
+            <Btn compact icon="trash-2" label={tr('DELETE')} a11y={tr('Delete current map')}
+              danger onPress={() => setMapEditor('delete')} disabled={app.tacticalMaps.length <= 1} />
+          </ScrollView>
+          {mapEditor === 'create' || mapEditor === 'rename' ? (
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 8, paddingTop: 5 }}>
+              <TextInput
+                value={mapNameDraft}
+                onChangeText={setMapNameDraft}
+                onSubmitEditing={saveMapName}
+                autoFocus
+                maxLength={80}
+                returnKeyType="done"
+                accessibilityLabel={tr('Map name')}
+                placeholder={tr('Enter map name')}
+                style={{ flex: 1, minWidth: 80, color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: c.background }}
+              />
+              <Btn compact icon="check" label={tr('SAVE')} active onPress={saveMapName} />
+              <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
+            </View>
+          ) : null}
+          {mapEditor === 'delete' ? (
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 8, paddingTop: 5 }}>
+              <Text style={{ flex: 1, color: c.text, fontSize: 10 }}>
+                {tr('Delete {0} and its board setup?', app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? '')}
+              </Text>
+              <Btn compact icon="trash-2" label={tr('DELETE')} danger onPress={deleteMap} />
+              <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
+            </View>
+          ) : null}
         </View>
         <View style={{ paddingHorizontal: 10, paddingTop: 7, gap: 2, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <Text style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>{tr('INITIATIVE TRACKER')}</Text>
