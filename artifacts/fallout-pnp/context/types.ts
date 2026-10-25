@@ -804,6 +804,8 @@ export interface Character {
   vehicleCrew?: {
     pilotCharacterId?: string;
     gunnerCharacterId?: string;
+    /** Passenger slots are numbered from 1 and sized from the vehicle's printed passenger capacity. */
+    passengerCharacterIds?: Record<string, string>;
   };
   /** A placed mine or trap represented as a persistent combat-only combatant. */
   combatDevice?: {

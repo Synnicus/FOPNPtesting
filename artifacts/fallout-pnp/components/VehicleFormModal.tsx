@@ -217,6 +217,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
       notes: notesText.split('\n').map(value => value.trim()).filter(Boolean),
     };
     onSave(output, crewCandidates ? {
+      ...(initialCrew?.passengerCharacterIds ? { passengerCharacterIds: { ...initialCrew.passengerCharacterIds } } : {}),
       ...(pilotCharacterId ? { pilotCharacterId } : {}),
       ...(gunnerCharacterId ? { gunnerCharacterId } : {}),
     } : undefined);

@@ -1486,12 +1486,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         s.pendingCombatSkillActions,
         new Set([id]),
       );
+      const updatedCharacters = canceled.characters.map(character => {
+        const crew = character.vehicleCrew;
+        if (!crew) return character;
+        const passengerCharacterIds = Object.fromEntries(
+          Object.entries(crew.passengerCharacterIds ?? {}).filter(([, crewId]) => crewId !== id),
+        );
+        return {
+          ...character,
+          vehicleCrew: {
+            ...crew,
+            pilotCharacterId: crew.pilotCharacterId === id ? undefined : crew.pilotCharacterId,
+            gunnerCharacterId: crew.gunnerCharacterId === id ? undefined : crew.gunnerCharacterId,
+            passengerCharacterIds: Object.keys(passengerCharacterIds).length ? passengerCharacterIds : undefined,
+          },
+        };
+      });
+      const tacticalMaps = s.tacticalMaps.map(map => {
+        const crewLinks = { ...map.crewLinks };
+        delete crewLinks[id];
+        for (const [vehicleId, crew] of Object.entries(crewLinks)) {
+          const passengerCharacterIds = Object.fromEntries(
+            Object.entries(crew.passengerCharacterIds ?? {}).filter(([, crewId]) => crewId !== id),
+          );
+          crewLinks[vehicleId] = {
+            ...crew,
+            pilotCharacterId: crew.pilotCharacterId === id ? undefined : crew.pilotCharacterId,
+            gunnerCharacterId: crew.gunnerCharacterId === id ? undefined : crew.gunnerCharacterId,
+            passengerCharacterIds: Object.keys(passengerCharacterIds).length ? passengerCharacterIds : undefined,
+          };
+        }
+        return { ...map, crewLinks };
+      });
       return {
         ...s,
-        characters: canceled.characters,
+        characters: updatedCharacters,
+        tacticalMaps,
         initiativeEntries: syncCombatSkillInitiative(
           s.initiativeEntries.filter(e => e.characterId !== id),
-          canceled.characters,
+          updatedCharacters,
           [...BUILT_IN_ARMOR, ...s.customArmor],
           s.hardcoreRadiationRules,
         ),
@@ -1501,8 +1534,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const anchor = s.tacticalBoard.tokens.find(t => t.characterId === id);
           const tokens = s.tacticalBoard.tokens.filter(t => t.characterId !== id);
           if (removed?.vehicle && anchor) {
-            for (const crewId of [removed.vehicleCrew?.pilotCharacterId, removed.vehicleCrew?.gunnerCharacterId]) {
-              if (crewId && canceled.characters.some(c => c.id === crewId) && !tokens.some(t => t.characterId === crewId)) tokens.push(makeBoardToken(crewId, anchor));
+            for (const crewId of [
+              removed.vehicleCrew?.pilotCharacterId,
+              removed.vehicleCrew?.gunnerCharacterId,
+              ...Object.values(removed.vehicleCrew?.passengerCharacterIds ?? {}),
+            ]) {
+              if (crewId && updatedCharacters.some(c => c.id === crewId) && !tokens.some(t => t.characterId === crewId)) tokens.push(makeBoardToken(crewId, anchor));
             }
           }
           return tokens;

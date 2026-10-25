@@ -1,8 +1,18 @@
-import type { Character } from '@/context/types';
-import { makeBoardToken, type TacticalBoard } from '@/data/tacticalBoard';
+import type { Character } from '../../context/types.ts';
+import { makeBoardToken, type TacticalBoard } from '../../data/tacticalBoard.ts';
 
 type Role = 'pilotCharacterId' | 'gunnerCharacterId';
-const crewIds = (v: Character) => [v.vehicleCrew?.pilotCharacterId, v.vehicleCrew?.gunnerCharacterId].filter(Boolean) as string[];
+export type VehicleCrewSeat =
+  | { kind: 'pilot' }
+  | { kind: 'gunner' }
+  | { kind: 'passenger'; seatNumber: number };
+
+export const vehicleCrewIds = (v: Character) => [
+  v.vehicleCrew?.pilotCharacterId,
+  v.vehicleCrew?.gunnerCharacterId,
+  ...Object.values(v.vehicleCrew?.passengerCharacterIds ?? {}),
+].filter(Boolean) as string[];
+const crewIds = vehicleCrewIds;
 
 /** Characters seated in a deployed vehicle; they are drawn and hit-tested through the vehicle token only. */
 export function boardedIds(characters: readonly Character[]): Set<string> {
@@ -22,21 +32,44 @@ export function visibleTokens(board: TacticalBoard, characters: readonly Charact
  * Sets or clears one crew seat. A character can sit in only one seat of one vehicle:
  * earlier seats are detached first. Boarding removes the independent token; leaving restores it at the vehicle.
  */
-export function assignCrewExclusive(args: {
-  characters: readonly Character[]; vehicleId: string; role: Role; crewId: string | undefined;
+export function assignVehicleSeatExclusive(args: {
+  characters: readonly Character[]; vehicleId: string; seat: VehicleCrewSeat; crewId: string | undefined;
   updateCharacter: (c: Character) => void; updateBoard: (fn: (b: TacticalBoard) => TacticalBoard) => void;
 }) {
-  const { characters, vehicleId, role, crewId } = args;
+  const { characters, vehicleId, seat, crewId } = args;
   const before = boardedIds(characters);
   const changed = new Map<string, Character>();
   for (const v of characters) {
     if (!v.vehicle || v.inStorage) continue;
     let crew = { ...(v.vehicleCrew ?? {}) };
     let dirty = false;
-    if (crewId) for (const r of ['pilotCharacterId', 'gunnerCharacterId'] as const) {
-      if (crew[r] === crewId && !(v.id === vehicleId && r === role)) { crew = { ...crew, [r]: undefined }; dirty = true; }
+    let passengers = { ...(crew.passengerCharacterIds ?? {}) };
+    if (crewId) {
+      for (const r of ['pilotCharacterId', 'gunnerCharacterId'] as const) {
+        if (crew[r] === crewId && !(v.id === vehicleId && seat.kind === (r === 'pilotCharacterId' ? 'pilot' : 'gunner'))) {
+          crew = { ...crew, [r]: undefined };
+          dirty = true;
+        }
+      }
+      for (const [number, id] of Object.entries(passengers)) {
+        if (id === crewId && !(v.id === vehicleId && seat.kind === 'passenger' && Number(number) === seat.seatNumber)) {
+          delete passengers[number];
+          dirty = true;
+        }
+      }
     }
-    if (v.id === vehicleId) { crew = { ...crew, [role]: crewId }; dirty = true; }
+    if (v.id === vehicleId) {
+      if (seat.kind === 'pilot') crew = { ...crew, pilotCharacterId: crewId };
+      else if (seat.kind === 'gunner') crew = { ...crew, gunnerCharacterId: crewId };
+      else if (Number.isInteger(seat.seatNumber) && seat.seatNumber > 0) {
+        if (crewId) passengers[String(seat.seatNumber)] = crewId;
+        else delete passengers[String(seat.seatNumber)];
+      }
+      crew = { ...crew, passengerCharacterIds: Object.keys(passengers).length ? passengers : undefined };
+      dirty = true;
+    } else if (dirty) {
+      crew = { ...crew, passengerCharacterIds: Object.keys(passengers).length ? passengers : undefined };
+    }
     if (dirty) changed.set(v.id, { ...v, vehicleCrew: crew });
   }
   changed.forEach(c => args.updateCharacter(c));
@@ -55,5 +88,16 @@ export function assignCrewExclusive(args: {
       if (at && characters.some(c => c.id === id && !c.inStorage)) tokens = [...tokens, makeBoardToken(id, { q: at.q, r: at.r })];
     }
     return { ...b, tokens };
+  });
+}
+
+/** Compatibility wrapper for existing pilot/gunner creation and edit flows. */
+export function assignCrewExclusive(args: {
+  characters: readonly Character[]; vehicleId: string; role: Role; crewId: string | undefined;
+  updateCharacter: (c: Character) => void; updateBoard: (fn: (b: TacticalBoard) => TacticalBoard) => void;
+}) {
+  assignVehicleSeatExclusive({
+    ...args,
+    seat: args.role === 'pilotCharacterId' ? { kind: 'pilot' } : { kind: 'gunner' },
   });
 }

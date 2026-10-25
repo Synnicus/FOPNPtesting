@@ -8,6 +8,7 @@ import { cellDistance, footprint, type BoardCell, type TacticalBoard } from '@/d
 import { visibleTokens } from './crew';
 import { tr } from './i18n';
 import { Btn, Label, Note, Row, Section } from './ui';
+import { vehicleCrewIds } from './crew';
 
 export const ZONE_COLORS = ['#c0392b', '#d9822b', '#d4b83a', '#5f9e5a', '#4a8fb0', '#7a5fa8'];
 
@@ -56,7 +57,7 @@ export default function BlastPanel(props: {
   const crewEntries = shown.flatMap(t => {
     const v = props.characters.find(x => x.id === t.characterId);
     if (!v?.vehicle) return [];
-    return [v.vehicleCrew?.pilotCharacterId, v.vehicleCrew?.gunnerCharacterId].filter(id => !!id && !props.characters.find(x => x.id === id)?.inStorage).map(id => ({ id: id as string, vehicleId: t.characterId }));
+    return vehicleCrewIds(v).filter(id => !props.characters.find(x => x.id === id)?.inStorage).map(id => ({ id, vehicleId: t.characterId }));
   });
   for (const m of crewEntries) {
     if (!crewOn[m.id]) continue;

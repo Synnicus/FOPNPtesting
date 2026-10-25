@@ -731,7 +731,12 @@ function isCharacterRecord(value: unknown): value is Character {
     && (value.vehicle === undefined || isVehicleProfileRecord(value.vehicle))
     && (value.vehicleCrew === undefined || isRecord(value.vehicleCrew)
       && (value.vehicleCrew.pilotCharacterId === undefined || typeof value.vehicleCrew.pilotCharacterId === 'string')
-      && (value.vehicleCrew.gunnerCharacterId === undefined || typeof value.vehicleCrew.gunnerCharacterId === 'string'))
+      && (value.vehicleCrew.gunnerCharacterId === undefined || typeof value.vehicleCrew.gunnerCharacterId === 'string')
+      && (value.vehicleCrew.passengerCharacterIds === undefined
+        || isRecord(value.vehicleCrew.passengerCharacterIds)
+        && Object.entries(value.vehicleCrew.passengerCharacterIds).length <= 100
+        && Object.entries(value.vehicleCrew.passengerCharacterIds).every(([seat, id]) =>
+          /^\d{1,3}$/.test(seat) && Number(seat) > 0 && typeof id === 'string' && id.length <= 128)))
     && isStringArray(value.conditions)
     && positionValid
     && (value.effects === undefined || Array.isArray(value.effects))

@@ -48,6 +48,10 @@ interface CombatHudDockProps {
   canEndTurn: boolean;
   canOpenTokenControls: boolean;
   onOpenTokenControls: () => void;
+  crewPanelOpen: boolean;
+  drivingPanelOpen: boolean;
+  onOpenCrew: () => void;
+  onOpenDriving: () => void;
 }
 
 export default function CombatHudDock({
@@ -55,7 +59,7 @@ export default function CombatHudDock({
   selectedFireMode, logEntries, compact, bottomInset, onSelectWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
-  canOpenTokenControls, onOpenTokenControls,
+  canOpenTokenControls, onOpenTokenControls, crewPanelOpen, drivingPanelOpen, onOpenCrew, onOpenDriving,
 }: CombatHudDockProps) {
   const colors = useColors();
   const ap = Math.max(0, currentAP);
@@ -186,11 +190,65 @@ export default function CombatHudDock({
                 </Text>
               </TouchableOpacity>
             );
-          }) : (
+          }) : !attacker?.vehicle ? (
             <View style={{ justifyContent: 'center', paddingHorizontal: 8 }}>
               <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{tr('No weapons in hand')}</Text>
             </View>
-          )}
+          ) : null}
+          {attacker?.vehicle ? (
+            <>
+              <TouchableOpacity
+                testID="combat-hud-vehicle-crew"
+                accessibilityRole="button"
+                accessibilityLabel={tr('Open vehicle crew seats')}
+                accessibilityState={{ selected: crewPanelOpen }}
+                onPress={onOpenCrew}
+                style={{
+                  minWidth: compact ? 54 : 78,
+                  maxWidth: compact ? 68 : 96,
+                  paddingHorizontal: compact ? 4 : 7,
+                  paddingVertical: 5,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  gap: 2,
+                  borderWidth: 1,
+                  borderColor: crewPanelOpen ? colors.primary : colors.border,
+                  borderRadius: 4,
+                  backgroundColor: crewPanelOpen ? colors.primary : colors.background,
+                }}
+              >
+                <Feather name="users" size={compact ? 11 : 13} color={crewPanelOpen ? colors.primaryForeground : colors.primary} />
+                <Text numberOfLines={1} style={{ color: crewPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
+                  {tr('CREW')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                testID="combat-hud-vehicle-driving"
+                accessibilityRole="button"
+                accessibilityLabel={tr('Open vehicle route planning')}
+                accessibilityState={{ selected: drivingPanelOpen }}
+                onPress={onOpenDriving}
+                style={{
+                  minWidth: compact ? 54 : 78,
+                  maxWidth: compact ? 68 : 96,
+                  paddingHorizontal: compact ? 4 : 7,
+                  paddingVertical: 5,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  gap: 2,
+                  borderWidth: 1,
+                  borderColor: drivingPanelOpen ? colors.primary : colors.border,
+                  borderRadius: 4,
+                  backgroundColor: drivingPanelOpen ? colors.primary : colors.background,
+                }}
+              >
+                <Feather name="navigation" size={compact ? 11 : 13} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
+                <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
+                  {tr('DRIVING')}
+                </Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
         </ScrollView>
         {(() => {
           const selected = weaponSlots.find(slot => slot.id === selectedWeaponId);

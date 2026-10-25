@@ -44,3 +44,9 @@ Burst fire uses the manual drawing's first single hex followed by a fixed three-
 **Why:** The user explicitly chose the diagram interpretation where the text and drawing could be read differently.
 
 **How to apply:** Preserve the original burst direction and attack session while resolving downstream misses.
+
+Vehicle crew assignments include separate Pilot and Gunner roles plus passenger slots derived from the printed passenger capacity. Sum separately listed seating groups and use the maximum endpoint for printed ranges. Keep each character assigned to at most one vehicle seat.
+
+**Why:** The user chose a Crew menu that exposes Pilot, Gunner, and passenger seats using the vehicle profiles' printed capacity.
+
+**How to apply:** Preserve these assignments with each vehicle and campaign map. Treat every assigned occupant as boarded for board visibility and vehicle blast/crash occupant handling.

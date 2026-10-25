@@ -7,6 +7,7 @@ import { PILOT_TERRAINS, movementObstacleOnPath, planDriving, type BoardCell, ty
 import { tr } from './i18n';
 import { translateText } from '@/data/localization';
 import { Btn, Label, Note, NumInput, Row, Section } from './ui';
+import { vehicleCrewIds } from './crew';
 
 export default function DrivingPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; token: BoardToken | undefined; round: number;
@@ -53,7 +54,7 @@ export default function DrivingPanel(props: {
   if (!token || !veh?.vehicle) return <Section title="DRIVING"><Note>Select a vehicle token on the board to plan its path.</Note></Section>;
   const crashDice = Math.floor((queued?.speedKph ?? 0) / 10);
   const boat = veh.vehicle.category === 'boat';
-  const occupants = [pilot, props.characters.find(ch => ch.id === veh.vehicleCrew?.gunnerCharacterId)].filter(Boolean) as Character[];
+  const occupants = vehicleCrewIds(veh).map(id => props.characters.find(ch => ch.id === id)).filter(Boolean) as Character[];
   const patch = (path: BoardPath | undefined) => props.update(b => ({ ...b, tokens: b.tokens.map(t => t.characterId === token.characterId ? { ...t, path } : t) }));
   const queuePath = (path: BoardPath) => props.update(b => ({ ...b, tokens: b.tokens.map(t =>
     t.characterId === token.characterId && t.lastMovedRound !== round && t.path?.round !== round ? { ...t, path } : t) }));
@@ -66,7 +67,7 @@ export default function DrivingPanel(props: {
   return (
     <View style={{ gap: 8 }}>
       <Section title={tr('DRIVING: {0}', veh.name)}>
-        <Note>{pilot ? tr('Pilot: {0}. Effective Pilot {1} from the character sheet (armor, perks, race, conditions, radiation), total {2} with GM bonus.', pilot.name, sheetPilot, skill) : 'No pilot assigned. Assign a pilot in the token tab; without one the Pilot value is 0 plus any GM bonus.'}</Note>
+        <Note>{pilot ? tr('Pilot: {0}. Effective Pilot {1} from the character sheet (armor, perks, race, conditions, radiation), total {2} with GM bonus.', pilot.name, sheetPilot, skill) : tr('No pilot assigned. Assign one in the Crew menu; without one the Pilot value is 0 plus any GM bonus.')}</Note>
         <Note>Driving costs no AP. Queue the path on the pilot’s character turn or this vehicle’s turn, then complete its Pilot check. Ending the vehicle turn resolves only this vehicle’s movement.</Note>
         {moved ? <Note tone="warn">This vehicle already moved this round.</Note> : null}
         <Row>

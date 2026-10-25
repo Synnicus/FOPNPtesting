@@ -5763,7 +5763,11 @@ function VehicleTreadCrashResolutionModal({ event, characters, onResolve }: {
   const [damageRolls, setDamageRolls] = useState<Record<string, number[]> | null>(null);
   const vehicleCharacter = event ? characters.find(character => character.id === event.vehicleCharacterId) : undefined;
   const crewedElsewhere = new Set(characters.flatMap(character => character.vehicle && character.id !== event?.vehicleCharacterId
-    ? [character.vehicleCrew?.pilotCharacterId, character.vehicleCrew?.gunnerCharacterId].filter((id): id is string => !!id)
+    ? [
+      character.vehicleCrew?.pilotCharacterId,
+      character.vehicleCrew?.gunnerCharacterId,
+      ...Object.values(character.vehicleCrew?.passengerCharacterIds ?? {}),
+    ].filter((id): id is string => !!id)
     : []));
   const eligibleOccupants = characters.filter(character =>
     !character.vehicle && !character.inStorage && !character.combatDevice && !crewedElsewhere.has(character.id));
@@ -5780,6 +5784,7 @@ function VehicleTreadCrashResolutionModal({ event, characters, onResolve }: {
     const assignedIds = [
       vehicleCharacter?.vehicleCrew?.pilotCharacterId,
       vehicleCharacter?.vehicleCrew?.gunnerCharacterId,
+      ...Object.values(vehicleCharacter?.vehicleCrew?.passengerCharacterIds ?? {}),
     ].filter((id): id is string => !!id && eligibleIds.has(id));
     setOccupantIds([...new Set(assignedIds)]);
     setRestrainedIds([]);

@@ -21,6 +21,7 @@ import BoardCanvas, { type BoardCanvasHandle, type BoardHit } from './tactical/B
 import Board3DCanvas from './tactical/Board3DCanvas';
 import BlastPanel, { ZONE_COLORS, blastZones } from './tactical/BlastPanel';
 import DrivingPanel from './tactical/DrivingPanel';
+import CrewPanel from './tactical/CrewPanel';
 import TokenPanel from './tactical/TokenPanel';
 import SpawnPanel from './tactical/SpawnPanel';
 import SettingsPanel from './tactical/SettingsPanel';
@@ -32,7 +33,7 @@ import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
 import CombatHudDock, { type CombatHudWeaponSlot } from './tactical/CombatHudDock';
 
-type Tab = 'token' | 'drive' | 'blast' | 'spawn' | 'place' | 'obstacles' | 'settings' | null;
+type Tab = 'token' | 'crew' | 'drive' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   attackerId: string | null; defenderId: string | null;
@@ -89,6 +90,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [hudLogEntries, setHudLogEntries] = useState<string[]>(() => [tr('Select a combatant to view controls.')]);
   const [mapEditor, setMapEditor] = useState<'create' | 'rename' | 'delete' | null>(null);
   const [mapNameDraft, setMapNameDraft] = useState('');
+  const [mapMenuOpen, setMapMenuOpen] = useState(false);
+  const [mapSaveNotice, setMapSaveNotice] = useState('');
   const lastCombatLogText = useRef<string | null>(null);
 
   const topPad = Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
@@ -132,6 +135,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const dTok = p.defenderId ? boardTokenFor(p.defenderId, board, chars) : undefined;
   const nameOf = (id: string | null) => chars.find(x => x.id === id)?.name ?? translateText('None');
   const hudAttacker = chars.find(x => x.id === p.attackerId) ?? null;
+  const hudVehicleToken = hudAttacker?.vehicle ? boardTokenFor(hudAttacker.id, board, chars) : undefined;
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
   const activeId = activeTurnEntry?.characterId ?? null;
   const hudInitiativeEntry = app.initiativeEntries.find(e => e.characterId === hudAttacker?.id);
@@ -183,10 +187,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     };
   }, [board, pendingPlacement]);
   const cameraControlsEnabled = !pendingPlacement && !movementMode && !pick && !targetingStep
-    && tab !== 'place' && tab !== 'spawn' && tab !== 'settings' && tab !== 'obstacles';
+    && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
   const tokenDragEnabled = pendingPlacement
     ? true
-    : !movementMode && !pick && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'settings' && tab !== 'obstacles';
+    : !movementMode && !pick && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
   const recordHudLog = useCallback((entry: string) => {
     setHudLogEntries(current => [...current, entry].slice(-4));
   }, []);
@@ -291,6 +295,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const openTab = (t: Tab) => {
     cancelMovement();
+    setMapMenuOpen(false);
     setTab(tab === t ? null : t);
     setPathCells(null);
   };
@@ -357,11 +362,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPendingPlacement(null);
   };
   const tools: { t: Exclude<Tab, null>; icon: FeatherName; label: string }[] = [
-    { t: 'drive', icon: 'navigation', label: 'DRIVE' },
     { t: 'blast', icon: 'target', label: 'BLAST' },
     { t: 'place', icon: 'user-plus', label: 'PLACE COMBATANT' },
     { t: 'spawn', icon: 'plus-circle', label: 'SPAWN' },
-    { t: 'settings', icon: 'sliders', label: 'GRID' },
   ];
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
@@ -370,8 +373,31 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPopup(null);
     setTargetingStep(null);
     cancelMovement();
+    setMapMenuOpen(false);
+    setMapEditor(null);
     setCalc(false);
     p.onClose();
+  };
+  const toggleMapMenu = () => {
+    if (!mapMenuOpen) {
+      cancelMovement();
+      setPopup(null);
+      setTab(null);
+      setMapSaveNotice('');
+    } else {
+      setMapEditor(null);
+    }
+    setMapMenuOpen(open => !open);
+  };
+  const saveCurrentMap = () => {
+    try {
+      app.updateTacticalBoard(current => ({ ...current }));
+      setNotice('');
+      setMapSaveNotice(tr('Map saved to this campaign.'));
+    } catch (error) {
+      setMapSaveNotice('');
+      setNotice(error instanceof Error ? error.message : tr('Map could not be saved.'));
+    }
   };
   const saveMapName = () => {
     try {
@@ -380,6 +406,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setMapEditor(null);
       setMapNameDraft('');
       setNotice('');
+      setMapSaveNotice('');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Map could not be saved.');
     }
@@ -393,6 +420,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setPendingPlacement(null);
       cancelMovement();
       setNotice('');
+      setMapSaveNotice('');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Map could not be switched.');
     }
@@ -402,6 +430,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       app.duplicateTacticalMap(app.activeTacticalMapId);
       setSelectedId(null);
       setNotice('');
+      setMapSaveNotice('');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Map could not be duplicated.');
     }
@@ -413,6 +442,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setSelectedId(null);
       setObstacleId(null);
       setNotice('');
+      setMapSaveNotice('');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Map could not be deleted.');
     }
@@ -431,7 +461,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   : dist !== null ? tr('Edge to edge: {0} m', dist) : 'Pick an attacker and a target'}
               </Text>
             </View>
-            <Btn compact icon="activity" label={tr('CALCULATOR')} onPress={() => { cancelMovement(); setPopup(null); setCalc(true); }} />
+            <Btn compact icon="activity" label={tr('CALCULATOR')} onPress={() => { cancelMovement(); setMapMenuOpen(false); setMapEditor(null); setPopup(null); setCalc(true); }} />
+            <Btn compact icon="map" label={tr('MAP')} active={mapMenuOpen} testID="combat-visualizer-map-menu"
+              onPress={toggleMapMenu} />
             <Touch accessibilityLabel={tr('Close board')} onPress={closeBoard} style={{ padding: 8 }}>
               <Feather name="x" size={20} color={c.primary} />
             </Touch>
@@ -445,48 +477,94 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </View>
           </View>
         </View>
-        <View style={{ borderBottomWidth: 1, borderBottomColor: c.border, paddingVertical: 5 }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, paddingHorizontal: 8, alignItems: 'center' }}>
-            <Text style={{ color: c.mutedForeground, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('MAP')}</Text>
-            {app.tacticalMaps.map(map => (
-              <Btn key={map.id} compact label={map.name} active={map.id === app.activeTacticalMapId}
-                a11y={tr('Switch to map {0}', map.name)} onPress={() => selectMap(map.id)} />
-            ))}
-            <Btn compact icon="plus" label={tr('NEW')} a11y={tr('Create a map')}
-              onPress={() => { setMapNameDraft(''); setMapEditor('create'); }} />
-            <Btn compact icon="edit-2" label={tr('RENAME')} a11y={tr('Rename current map')}
-              onPress={() => { setMapNameDraft(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? ''); setMapEditor('rename'); }} />
-            <Btn compact icon="copy" label={tr('DUPLICATE')} a11y={tr('Duplicate current map')} onPress={duplicateMap} />
-            <Btn compact icon="trash-2" label={tr('DELETE')} a11y={tr('Delete current map')}
-              danger onPress={() => setMapEditor('delete')} disabled={app.tacticalMaps.length <= 1} />
-          </ScrollView>
-          {mapEditor === 'create' || mapEditor === 'rename' ? (
-            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 8, paddingTop: 5 }}>
-              <TextInput
-                value={mapNameDraft}
-                onChangeText={setMapNameDraft}
-                onSubmitEditing={saveMapName}
-                autoFocus
-                maxLength={80}
-                returnKeyType="done"
-                accessibilityLabel={tr('Map name')}
-                placeholder={tr('Enter map name')}
-                style={{ flex: 1, minWidth: 80, color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: c.background }}
+        {mapMenuOpen ? (
+          <View
+            testID="combat-visualizer-map-panel"
+            style={{
+              height: narrow ? '32%' : '34%',
+              maxHeight: narrow ? '32%' : '34%',
+              flexShrink: 0,
+              borderBottomWidth: 1,
+              borderBottomColor: c.border,
+              backgroundColor: c.background,
+            }}
+          >
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ padding: 8, gap: 8 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
+                  {tr('MAP & GRID CONTROLS')}
+                </Text>
+                <Touch accessibilityLabel={tr('Close map menu')} onPress={() => { setMapMenuOpen(false); setMapEditor(null); }} style={{ padding: 4 }}>
+                  <Feather name="x" size={17} color={c.primary} />
+                </Touch>
+              </View>
+              <View style={{ gap: 5 }}>
+                <Text style={{ color: c.mutedForeground, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>{tr('LOAD MAP')}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, alignItems: 'center' }}>
+                  {app.tacticalMaps.map(map => (
+                    <Btn
+                      key={map.id}
+                      compact
+                      label={map.id === app.activeTacticalMapId ? `${tr('CURRENT')}: ${map.name}` : `${tr('LOAD')}: ${map.name}`}
+                      active={map.id === app.activeTacticalMapId}
+                      a11y={tr('Load map {0}', map.name)}
+                      onPress={() => selectMap(map.id)}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                <Btn compact icon="save" label={tr('SAVE MAP')} a11y={tr('Save current map')} onPress={saveCurrentMap} />
+                <Btn compact icon="plus" label={tr('NEW')} a11y={tr('Create a map')}
+                  onPress={() => { setMapNameDraft(''); setMapEditor('create'); setMapSaveNotice(''); }} />
+                <Btn compact icon="edit-2" label={tr('RENAME')} a11y={tr('Rename current map')}
+                  onPress={() => { setMapNameDraft(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? ''); setMapEditor('rename'); }} />
+                <Btn compact icon="copy" label={tr('DUPLICATE')} a11y={tr('Duplicate current map')} onPress={duplicateMap} />
+                <Btn compact icon="trash-2" label={tr('DELETE')} a11y={tr('Delete current map')}
+                  danger onPress={() => setMapEditor('delete')} disabled={app.tacticalMaps.length <= 1} />
+              </View>
+              {mapEditor === 'create' || mapEditor === 'rename' ? (
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                  <TextInput
+                    value={mapNameDraft}
+                    onChangeText={setMapNameDraft}
+                    onSubmitEditing={saveMapName}
+                    autoFocus
+                    maxLength={80}
+                    returnKeyType="done"
+                    accessibilityLabel={tr('Map name')}
+                    placeholder={tr('Enter map name')}
+                    style={{ flex: 1, minWidth: 80, color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: c.card }}
+                  />
+                  <Btn compact icon="check" label={tr('SAVE')} active onPress={saveMapName} />
+                  <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
+                </View>
+              ) : null}
+              {mapEditor === 'delete' ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  <Text style={{ flex: 1, minWidth: 150, color: c.text, fontSize: 10 }}>
+                    {tr('Delete {0} and its board setup?', app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? '')}
+                  </Text>
+                  <Btn compact icon="trash-2" label={tr('DELETE')} danger onPress={deleteMap} />
+                  <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
+                </View>
+              ) : null}
+              {mapSaveNotice ? <Note>{mapSaveNotice}</Note> : null}
+              <Note>{tr('Map changes also save automatically with this campaign.')}</Note>
+              <SettingsPanel
+                board={board}
+                update={fn => {
+                  setMapSaveNotice('');
+                  update(fn);
+                }}
               />
-              <Btn compact icon="check" label={tr('SAVE')} active onPress={saveMapName} />
-              <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
-            </View>
-          ) : null}
-          {mapEditor === 'delete' ? (
-            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 8, paddingTop: 5 }}>
-              <Text style={{ flex: 1, color: c.text, fontSize: 10 }}>
-                {tr('Delete {0} and its board setup?', app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? '')}
-              </Text>
-              <Btn compact icon="trash-2" label={tr('DELETE')} danger onPress={deleteMap} />
-              <Btn compact icon="x" label={tr('CANCEL')} onPress={() => setMapEditor(null)} />
-            </View>
-          ) : null}
-        </View>
+            </ScrollView>
+          </View>
+        ) : null}
         <View style={{ paddingHorizontal: 10, paddingTop: 7, gap: 2, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <Text style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>{tr('INITIATIVE TRACKER')}</Text>
           <Text style={{ color: c.mutedForeground, fontSize: 10 }}>{tr('Combatants appear in turn order here; the active combatant is highlighted.')}</Text>
@@ -634,7 +712,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </>
               ) : null}
               {tab === 'token' ? <TokenPanel board={board} characters={chars} token={sel} patch={patch} /> : null}
-              {tab === 'drive' ? <DrivingPanel board={board} characters={chars} token={sel && isVehicle(sel.characterId) ? sel : undefined} round={app.currentRound}
+              {tab === 'crew' ? (
+                hudAttacker?.vehicle
+                  ? <CrewPanel vehicle={hudAttacker} characters={chars} updateCharacter={app.updateCharacter} updateBoard={update} />
+                  : <Note>{tr('Select a vehicle combatant to manage its crew and seats.')}</Note>
+              ) : null}
+              {tab === 'drive' ? <DrivingPanel board={board} characters={chars} token={hudVehicleToken} round={app.currentRound}
                   onPreview={(cells, blocked) => { setPathCells(cells); setPathBlocked(!!blocked); }} update={update} error={app.tacticalError}
                 combatActive={app.initiativeEntries.length > 0} activeActorId={activeId} gm={gm}
                 effectivePilot={ch => effectivePilotSkill(ch, { allArmor: app.allArmor, hardcoreRadiationRules: app.hardcoreRadiationRules, mutantGhoulRadiationRules: app.mutantGhoulRadiationRules, ghoulRadiationHealingOption: app.ghoulRadiationHealingOption })} /> : null}
@@ -662,10 +745,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                  ...(app.vehicleCatalogPortraitSettings[v.id] ?? {}),
                 }))} spawnCell={centerRef.current}
                 addCharacter={app.addCharacter} updateCharacter={app.updateCharacter} update={update} onSelect={id => { setSelectedId(id); }} /> : null}
-                {tab === 'settings' ? <>
-                <Note>Board changes save automatically with this campaign.</Note>
-                  <SettingsPanel board={board} update={update} />
-              </> : null}
                 {tab === 'obstacles' ? <>
                   <Note>Board changes save automatically with this campaign.</Note>
                   <ObstaclePanel board={board} update={update} obstacleId={obstacleId} onObstacle={setObstacleId} centerCell={centerRef.current} />
@@ -757,6 +836,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             canEndTurn={app.initiativeEntries.length > 0}
             canOpenTokenControls={!!p.attackerId && !!boardTokenFor(p.attackerId, board, chars)}
             onOpenTokenControls={openTokenSettings}
+            crewPanelOpen={tab === 'crew'}
+            drivingPanelOpen={tab === 'drive'}
+            onOpenCrew={() => openTab('crew')}
+            onOpenDriving={() => openTab('drive')}
           />
         ) : null}
 

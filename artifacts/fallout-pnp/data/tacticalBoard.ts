@@ -83,7 +83,11 @@ export interface TacticalMap {
   name: string;
   board: TacticalBoard;
   /** Vehicle crew assignments are map-specific while each map is active. */
-  crewLinks: Record<string, { pilotCharacterId?: string; gunnerCharacterId?: string }>;
+  crewLinks: Record<string, {
+    pilotCharacterId?: string;
+    gunnerCharacterId?: string;
+    passengerCharacterIds?: Record<string, string>;
+  }>;
 }
 export const MAX_TACTICAL_MAPS = 50;
 export function isTacticalMap(value: unknown): value is TacticalMap {
@@ -98,7 +102,12 @@ export function isTacticalMap(value: unknown): value is TacticalMap {
     !!vehicleId && vehicleId.length <= 128 && !!crew && typeof crew === 'object'
     && !Array.isArray(crew)
     && (crew.pilotCharacterId === undefined || typeof crew.pilotCharacterId === 'string' && crew.pilotCharacterId.length <= 128)
-    && (crew.gunnerCharacterId === undefined || typeof crew.gunnerCharacterId === 'string' && crew.gunnerCharacterId.length <= 128));
+    && (crew.gunnerCharacterId === undefined || typeof crew.gunnerCharacterId === 'string' && crew.gunnerCharacterId.length <= 128)
+    && (crew.passengerCharacterIds === undefined || !!crew.passengerCharacterIds
+      && typeof crew.passengerCharacterIds === 'object' && !Array.isArray(crew.passengerCharacterIds)
+      && Object.entries(crew.passengerCharacterIds).length <= 100
+      && Object.entries(crew.passengerCharacterIds).every(([seat, id]) =>
+        /^\d{1,3}$/.test(seat) && Number(seat) > 0 && typeof id === 'string' && id.length <= 128)));
 }
 export function isTacticalMapCollection(value: unknown): value is TacticalMap[] {
   return Array.isArray(value) && value.length > 0 && value.length <= MAX_TACTICAL_MAPS
@@ -111,10 +120,13 @@ export function crewLinksForCharacters(
 ): TacticalMap['crewLinks'] {
   return Object.fromEntries(characters
     .filter(character => character.vehicle && character.vehicleCrew
-      && (character.vehicleCrew.pilotCharacterId || character.vehicleCrew.gunnerCharacterId))
+      && (character.vehicleCrew.pilotCharacterId || character.vehicleCrew.gunnerCharacterId
+        || Object.keys(character.vehicleCrew.passengerCharacterIds ?? {}).length))
     .map(character => [character.id, {
       ...(character.vehicleCrew?.pilotCharacterId ? { pilotCharacterId: character.vehicleCrew.pilotCharacterId } : {}),
       ...(character.vehicleCrew?.gunnerCharacterId ? { gunnerCharacterId: character.vehicleCrew.gunnerCharacterId } : {}),
+      ...(Object.keys(character.vehicleCrew?.passengerCharacterIds ?? {}).length
+        ? { passengerCharacterIds: { ...character.vehicleCrew!.passengerCharacterIds } } : {}),
     }]));
 }
 export type BoardPlacementBlocker =
@@ -407,7 +419,11 @@ export function tokenDistance(a: BoardToken, b: BoardToken, board: TacticalBoard
 }
 /** Crew remain real characters; their tactical position is inherited, not copied. */
 export function boardTokenFor(id: string, board: TacticalBoard, characters: readonly Character[]): BoardToken | undefined {
-  const vehicle = characters.find(c => !c.inStorage && c.vehicle && (c.vehicleCrew?.pilotCharacterId === id || c.vehicleCrew?.gunnerCharacterId === id));
+  const vehicle = characters.find(c => !c.inStorage && c.vehicle && (
+    c.vehicleCrew?.pilotCharacterId === id
+    || c.vehicleCrew?.gunnerCharacterId === id
+    || Object.values(c.vehicleCrew?.passengerCharacterIds ?? {}).includes(id)
+  ));
   return board.tokens.find(t => t.characterId === (vehicle?.id ?? id));
 }
 export function movementAP(character: Character, from: BoardCell, to: BoardCell, board: TacticalBoard): number {
