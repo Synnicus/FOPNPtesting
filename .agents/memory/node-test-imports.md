@@ -26,3 +26,9 @@ Runtime-transpiled React test harnesses must target modern JavaScript.
 **Why:** TypeScript's default ES5 target turned spreads of Map iterators into empty arrays in the test harness, falsely erasing carried inventory even though the app's normal bundler handled it correctly.
 
 **How to apply:** set an explicit ES2022-or-newer target in test `transpileModule` hooks; do not change production inventory logic to compensate for a harness-only transpilation defect.
+
+Node loader-hook tests that expose stub modules through a synthetic URL such as `test:` cannot resolve package imports relative to that URL.
+
+**Why:** The synthetic scheme has no package-resolution base, so an import like `react` fails before the stub runs.
+
+**How to apply:** For lightweight component harnesses, expose already-loaded dependencies through a temporary global and have the synthetic module read that value; keep regular imports in file-backed modules.

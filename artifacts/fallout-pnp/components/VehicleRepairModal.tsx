@@ -242,6 +242,7 @@ export function VehicleRepairModal({
                   return (
                     <TouchableOpacity
                       key={system.id}
+                        testID={`vehicle-repair-system-${system.id}`}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: active, disabled: !repairable }}
                       disabled={!repairable}
