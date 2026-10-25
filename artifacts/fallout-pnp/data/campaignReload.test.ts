@@ -1521,6 +1521,24 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         id: 'campaign-fixed-body-armor',
         name: 'Campaign Reinforced Coat',
         acBonus: 19,
+        dtNormal: 3,
+        dtLaser: 4,
+        dtFire: 5,
+        dtPlasma: 6,
+        dtExplosion: 7,
+        drNormal: 31,
+        drLaser: 32,
+        drFire: 33,
+        drPlasma: 34,
+        drExplosion: 35,
+        effects: {
+          special: { strength: 2 },
+          skills: { sneak: -15 },
+          gasResistance: 12,
+          poisonResistance: 9,
+          radiationResistance: 7,
+          electricityResistance: 11,
+        },
         isCustom: true,
       };
       const customHelmet: Armor = {
@@ -1528,6 +1546,24 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         id: 'campaign-fixed-helmet',
         name: 'Campaign Guard Helmet',
         acBonus: 4,
+        dtNormal: 8,
+        dtLaser: 9,
+        dtFire: 10,
+        dtPlasma: 11,
+        dtExplosion: 12,
+        drNormal: 21,
+        drLaser: 22,
+        drFire: 23,
+        drPlasma: 24,
+        drExplosion: 25,
+        effects: {
+          special: { perception: 1 },
+          skills: { sneak: -5 },
+          gasResistance: 8,
+          poisonResistance: 6,
+          radiationResistance: 5,
+          electricityResistance: 4,
+        },
         isCustom: true,
       };
       const fixedTemplate: BestiaryTemplate = {
@@ -1542,6 +1578,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         ...spawnBestiaryTemplate(fixedTemplate, BUILT_IN_WEAPONS, fixedTemplate.name, 'campaign-fixed-custom-armor-npc'),
         equippedBodyArmorId: customBodyArmor.id,
         equippedHelmetId: customHelmet.id,
+        skills: {
+          ...legacyNpc.skills,
+          sneak: 50,
+        },
         usesDerivedArmorClass: false,
       };
       const fixedCampaign = {
@@ -1559,8 +1599,27 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         stage: string,
       ) => {
         assert.equal(state.customArmor.length, 2, `${stage}: custom armor catalog restored`);
-        assert.equal(state.customArmor.find(armor => armor.id === customBodyArmor.id)?.acBonus, 19, `${stage}: custom body armor bonus retained`);
-        assert.equal(state.customArmor.find(armor => armor.id === customHelmet.id)?.acBonus, 4, `${stage}: custom helmet bonus retained`);
+        const restoredBodyArmor = state.customArmor.find(armor => armor.id === customBodyArmor.id);
+        const restoredHelmet = state.customArmor.find(armor => armor.id === customHelmet.id);
+        assert.ok(restoredBodyArmor, `${stage}: custom body armor retained`);
+        assert.ok(restoredHelmet, `${stage}: custom helmet retained`);
+        for (const [slot, restored, expected] of [
+          ['body', restoredBodyArmor, customBodyArmor],
+          ['helmet', restoredHelmet, customHelmet],
+        ] as const) {
+          assert.equal(restored.acBonus, expected.acBonus, `${stage}: ${slot} armor AC retained`);
+          assert.deepEqual(
+            [restored.dtNormal, restored.dtLaser, restored.dtFire, restored.dtPlasma, restored.dtExplosion],
+            [expected.dtNormal, expected.dtLaser, expected.dtFire, expected.dtPlasma, expected.dtExplosion],
+            `${stage}: ${slot} armor DT retained`,
+          );
+          assert.deepEqual(
+            [restored.drNormal, restored.drLaser, restored.drFire, restored.drPlasma, restored.drExplosion],
+            [expected.drNormal, expected.drLaser, expected.drFire, expected.drPlasma, expected.drExplosion],
+            `${stage}: ${slot} armor DR retained`,
+          );
+          assert.deepEqual(restored.effects, expected.effects, `${stage}: ${slot} worn effects retained`);
+        }
         const template = state.customBestiaryTemplates.find(item => item.id === fixedTemplate.id)!;
         assert.ok(template, `${stage}: linked custom template restored`);
         assert.equal(template.usesDerivedArmorClass, false, `${stage}: template fixed-AC policy retained`);
@@ -1577,6 +1636,47 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(resolved.armorClassBreakdown.manual, 31, stage);
         assert.equal(resolved.armorClassBreakdown.bodyArmor, 19, stage);
         assert.equal(resolved.armorClassBreakdown.helmet, 4, stage);
+        assert.equal(resolved.bodyArmor?.id, customBodyArmor.id, `${stage}: custom body protection resolves`);
+        assert.equal(resolved.helmet?.id, customHelmet.id, `${stage}: custom helmet protection resolves`);
+        assert.deepEqual(
+          [resolved.bodyArmor?.dtNormal, resolved.bodyArmor?.dtLaser, resolved.bodyArmor?.dtFire,
+            resolved.bodyArmor?.dtPlasma, resolved.bodyArmor?.dtExplosion],
+          [3, 4, 5, 6, 7],
+          `${stage}: resolved body DT remains active`,
+        );
+        assert.deepEqual(
+          [resolved.bodyArmor?.drNormal, resolved.bodyArmor?.drLaser, resolved.bodyArmor?.drFire,
+            resolved.bodyArmor?.drPlasma, resolved.bodyArmor?.drExplosion],
+          [31, 32, 33, 34, 35],
+          `${stage}: resolved body DR remains active`,
+        );
+        assert.deepEqual(
+          [resolved.helmet?.dtNormal, resolved.helmet?.dtLaser, resolved.helmet?.dtFire,
+            resolved.helmet?.dtPlasma, resolved.helmet?.dtExplosion],
+          [8, 9, 10, 11, 12],
+          `${stage}: resolved helmet DT remains active`,
+        );
+        assert.deepEqual(
+          [resolved.helmet?.drNormal, resolved.helmet?.drLaser, resolved.helmet?.drFire,
+            resolved.helmet?.drPlasma, resolved.helmet?.drExplosion],
+          [21, 22, 23, 24, 25],
+          `${stage}: resolved helmet DR remains active`,
+        );
+        assert.deepEqual(resolved.armorEffects.special, { strength: 2, perception: 1 },
+          `${stage}: worn SPECIAL effects aggregate`);
+        assert.deepEqual(resolved.armorEffects.skills, { sneak: -20 },
+          `${stage}: worn skill effects aggregate`);
+        assert.equal(resolved.effectiveSpecial.strength, npc.special.strength + 2,
+          `${stage}: body SPECIAL effect applies to the sheet`);
+        assert.equal(resolved.effectiveSpecial.perception, npc.special.perception + 1,
+          `${stage}: helmet SPECIAL effect applies to the sheet`);
+        assert.equal(resolved.effectiveSkills.sneak, npc.skills.sneak - 20,
+          `${stage}: body and helmet skill effects apply to the sheet`);
+        assert.deepEqual(
+          [resolved.gasResistance, resolved.poisonResistance, resolved.radiationResistance, resolved.electricityResistance],
+          [20, 15, 12, 15],
+          `${stage}: worn resistance effects remain active`,
+        );
       };
 
       try {
