@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, useId } from 'react';
 import { AccessibilityInfo, PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
@@ -54,6 +54,7 @@ const hexPoints = (cx: number, cy: number, r = HEX_R) =>
 const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(props, ref) {
   const c = useColors();
   const { board } = props;
+  const backgroundClipId = `board-background-${useId().replace(/:/g, '')}`;
   const { width: boardW, height: boardH } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
@@ -322,8 +323,14 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   return (
     <View onLayout={onLayout} style={[{ flex: 1, overflow: 'hidden', backgroundColor: c.background }, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]} {...(webWheel as object)}>
       <Svg width={size.w} height={size.h} pointerEvents="none">
+        <Defs>
+          <ClipPath id={backgroundClipId}>
+            <Rect x={-CELL / 2} y={-CELL / 2} width={boardW} height={boardH} />
+          </ClipPath>
+        </Defs>
         <G transform={`translate(${view.x} ${view.y}) scale(${view.z})`}>
-          {bg ? <SvgImage href={bg} x={-CELL / 2} y={-CELL / 2} width={boardW * bgS} height={boardH * bgS} preserveAspectRatio="none" /> : null}
+          {bg ? <SvgImage href={bg} x={-CELL / 2} y={-CELL / 2} width={boardW * bgS} height={boardH * bgS}
+            preserveAspectRatio="none" clipPath={`url(#${backgroundClipId})`} /> : null}
           <Path d={gridPath} stroke={c.text} strokeOpacity={0.28} strokeWidth={0.7 / Math.max(0.6, view.z)} fill="none" />
           {board.obstacles.map(o => {
             const p = cellPoint(o, board.grid, CELL);
