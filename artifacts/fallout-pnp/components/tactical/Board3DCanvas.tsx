@@ -10,7 +10,8 @@ import { defaultRaceStandee } from '@/data/raceStandees';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
-  boardPlaneDimensions, cellPoint, footprint, obstacleOccupiedCells, pointCell, type BoardCell, type BoardToken, type TacticalBoard,
+  BOARD_SIGHT_EYE_HEIGHT_METERS, boardPlaneDimensions, cellPoint, footprint, obstacleOccupiedCells, pointCell,
+  type BoardCell, type BoardToken, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
@@ -420,9 +421,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     else if (obstacle.providesCover) addCells(runtime.content, cells, board.grid, color.text, 0.16);
   }
   if (props.sightlineCells && props.sightlineCells.length > 1) {
+    const sightSource = board.tokens.find(token => token.characterId === props.attackerId);
+    const sightTarget = board.tokens.find(token => token.characterId === props.defenderId);
+    const sourceHeight = ((sightSource?.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS) / board.metersPerCell * CELL;
+    const targetHeight = ((sightTarget?.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS) / board.metersPerCell * CELL;
     const points = props.sightlineCells.map(cell => {
       const point = cellPoint(cell, board.grid, CELL);
-      return new THREE.Vector3(point.x, 0.11, point.y);
+      const t = props.sightlineCells!.length <= 1 ? 0 : props.sightlineCells!.indexOf(cell) / (props.sightlineCells!.length - 1);
+      return new THREE.Vector3(point.x, sourceHeight + (targetHeight - sourceHeight) * t, point.y);
     });
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
     const sightline = new THREE.Line(geometry, new THREE.LineDashedMaterial({
@@ -442,7 +448,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const defender = props.defenderId === character.id;
     const roleColor = attacker ? color.destructive : defender ? color.text : color.primary;
     const tokenGroup = new THREE.Group();
-    tokenGroup.position.set(position.x, 0, position.y);
+    tokenGroup.position.set(position.x, (token.elevation ?? 0) / board.metersPerCell * CELL, position.y);
     tokenGroup.rotation.y = -token.facing * Math.PI / 180;
     tokenGroup.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
     runtime.content.add(tokenGroup);
@@ -540,6 +546,24 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   }
 
   for (const obstacle of board.obstacles) {
+    const height = obstacle.height;
+    if (height !== undefined && height > 0) {
+      const bottom = (obstacle.elevation ?? 0) / board.metersPerCell * CELL;
+      const worldHeight = height / board.metersPerCell * CELL;
+      const material = new THREE.MeshStandardMaterial({
+        color: color.muted, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide,
+      });
+      for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+        const center = cellPoint(cell, board.grid, CELL);
+        const geometry = board.grid === 'hex'
+          ? new THREE.CylinderGeometry(1 / Math.sqrt(3), 1 / Math.sqrt(3), worldHeight, 6)
+          : new THREE.BoxGeometry(CELL, worldHeight, CELL);
+        const volume = new THREE.Mesh(geometry, material);
+        volume.position.set(center.x, bottom + worldHeight / 2, center.y);
+        if (board.grid === 'hex') volume.rotation.y = Math.PI / 6;
+        runtime.content.add(volume);
+      }
+    }
     const position = cellPoint(obstacle, board.grid, CELL);
     const obstacleGroup = new THREE.Group();
     obstacleGroup.position.set(position.x, 0, position.y);

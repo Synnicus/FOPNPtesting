@@ -20,6 +20,8 @@ export interface BoardToken extends BoardCell {
   width: number;
   length: number;
   facing: number;
+  /** Height of the token's ground plane above the board, in meters. */
+  elevation?: number;
   imageDataUri?: string;
   /** Vehicle-only top-down map icon; separate from its side-view standee. */
   mapIconDataUri?: string;
@@ -45,6 +47,10 @@ export interface BoardObstacle extends BoardCell {
   width: number;
   length: number;
   facing: number;
+  /** Height above the board, in meters. */
+  elevation?: number;
+  /** Vertical size in meters. Missing height preserves legacy full-height sight blockers. */
+  height?: number;
   /** Optional local cell offsets from the obstacle anchor; omitted means the rectangular width/length footprint. */
   occupiedCells?: BoardCell[];
   /** All obstacle rules are opt-in so legacy sticker records remain visual only. */
@@ -58,6 +64,8 @@ export interface BoardSightline {
   blockingObstacleIds: string[];
   coverObstacleIds: string[];
 }
+/** Sight checks assume combatants look from a point 1.5 m above their ground plane. */
+export const BOARD_SIGHT_EYE_HEIGHT_METERS = 1.5;
 export interface TacticalBoard {
   version: 1;
   grid: BoardGrid;
@@ -188,6 +196,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (t.imageScale === undefined || finite(t.imageScale, 0.25, 4))
     && (t.imageOffsetX === undefined || finite(t.imageOffsetX, -1, 1))
     && (t.imageOffsetY === undefined || finite(t.imageOffsetY, -1, 1))
+    && (t.elevation === undefined || finite(t.elevation, -100, 100))
     && (t.path === undefined || (Number.isInteger(t.path.round) && t.path.round >= 1
       && finite(t.path.speedKph, 0, 2000) && ['straight', 'left', 'right'].includes(t.path.maneuver)
       && finite(t.path.facing, -3600, 3600) && finite(t.path.target, 0, 200)
@@ -201,7 +210,9 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && new Set(o.occupiedCells.map(c => `${c.q}:${c.r}`)).size === o.occupiedCells.length))
     && (o.blocksMovement === undefined || typeof o.blocksMovement === 'boolean')
     && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
-    && (o.providesCover === undefined || typeof o.providesCover === 'boolean'))) return false;
+    && (o.providesCover === undefined || typeof o.providesCover === 'boolean')
+    && (o.elevation === undefined || finite(o.elevation, -100, 100))
+    && (o.height === undefined || finite(o.height, 0, 100)))) return false;
   if (new Set(b.tokens.map(t => t.characterId)).size !== b.tokens.length || new Set(b.obstacles.map(o => o.id)).size !== b.obstacles.length) return false;
   return (b.backgroundDataUri?.length ?? 0) + [...b.tokens, ...b.obstacles].reduce((n, t) =>
     n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0)
@@ -336,20 +347,52 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
   }))).sort((a, b) => a.distance - b.distance);
   const blockers = board.obstacles.filter(obstacle => obstacle.blocksSight === true);
   const cover = board.obstacles.filter(obstacle => obstacle.providesCover === true);
-  const blockerCells = new Map<string, BoardObstacle>();
-  for (const obstacle of blockers) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) blockerCells.set(cellKey(cell), obstacle);
-  const coverCells = new Map<string, BoardObstacle>();
-  for (const obstacle of cover) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) coverCells.set(cellKey(cell), obstacle);
+  const blockerCells = new Map<string, BoardObstacle[]>();
+  for (const obstacle of blockers) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+    const key = cellKey(cell);
+    blockerCells.set(key, [...(blockerCells.get(key) ?? []), obstacle]);
+  }
+  const coverCells = new Map<string, BoardObstacle[]>();
+  for (const obstacle of cover) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+    const key = cellKey(cell);
+    coverCells.set(key, [...(coverCells.get(key) ?? []), obstacle]);
+  }
+  const startEye = (source.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS;
+  const endEye = (target.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS;
+  const rayHeightAt = (cell: BoardCell, from: BoardCell, to: BoardCell) => {
+    const start = cellPoint(from, board.grid);
+    const end = cellPoint(to, board.grid);
+    const point = cellPoint(cell, board.grid);
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+    return startEye + (endEye - startEye) * t;
+  };
+  const obstacleIntersectsRay = (obstacle: BoardObstacle, height: number) => {
+    // Old records did not have authored vertical dimensions. Preserve their original
+    // full-cell sight blocking until the GM chooses a height.
+    if (obstacle.height === undefined) return true;
+    if (obstacle.height <= 0) return false;
+    const bottom = obstacle.elevation ?? 0;
+    return height >= bottom && height <= bottom + obstacle.height;
+  };
   let blockedBest: { cells: BoardCell[]; hits: Set<string> } | undefined;
   for (const candidate of candidates) {
     const cells = sightlineCells(candidate.from, candidate.to, board);
     const interior = cells.slice(1, -1);
-    const hits = new Set(interior.map(cell => blockerCells.get(cellKey(cell))?.id).filter((id): id is string => !!id));
+    const hits = new Set(interior.flatMap(cell =>
+      (blockerCells.get(cellKey(cell)) ?? [])
+        .filter(obstacle => obstacleIntersectsRay(obstacle, rayHeightAt(cell, candidate.from, candidate.to)))
+        .map(obstacle => obstacle.id)));
     if (!hits.size) {
-      const coverIds = new Set(interior.map(cell => coverCells.get(cellKey(cell))?.id).filter((id): id is string => !!id));
+      const coverIds = new Set(interior.flatMap(cell =>
+        (coverCells.get(cellKey(cell)) ?? [])
+          .filter(obstacle => obstacleIntersectsRay(obstacle, rayHeightAt(cell, candidate.from, candidate.to)))
+          .map(obstacle => obstacle.id)));
       for (const cell of targetCells) {
-        const coverObstacle = coverCells.get(cellKey(cell));
-        if (coverObstacle) coverIds.add(coverObstacle.id);
+        for (const obstacle of coverCells.get(cellKey(cell)) ?? []) {
+          if (obstacleIntersectsRay(obstacle, rayHeightAt(cell, candidate.from, candidate.to))) coverIds.add(obstacle.id);
+        }
       }
       return { cells, clear: true, blockingObstacleIds: [], coverObstacleIds: [...coverIds] };
     }

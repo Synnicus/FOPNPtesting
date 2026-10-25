@@ -108,6 +108,11 @@ export default function TokenPanel(props: {
       </Section>
       <Section title="FOOTPRINT, FACING, ARTWORK">
         <Row>
+          <Stepper label={tr('ELEVATION (M)')} value={token.elevation ?? 0} min={-100} max={100} step={0.25}
+            onChange={elevation => props.patch(token.characterId, { elevation })} />
+          <Note>{tr('Elevation raises the token and its sight point above the board.')}</Note>
+        </Row>
+        <Row>
           <Stepper label="WIDTH" value={token.width} min={1} max={20} onChange={n => props.patch(token.characterId, { width: n })} />
           <Stepper label="LENGTH" value={token.length} min={1} max={20} onChange={n => props.patch(token.characterId, { length: n })} />
           <Stepper label="FACING" value={token.facing} min={-3600} max={3600} step={15} fmt={n => `${n}`} onChange={n => props.patch(token.characterId, { facing: n })} />

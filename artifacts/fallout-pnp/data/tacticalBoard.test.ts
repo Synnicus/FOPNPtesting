@@ -102,6 +102,9 @@ test('obstacle geometry supports explicit rotated occupied cells and rejects inv
   assert.equal(isTacticalBoard({ ...board, obstacles: [custom] }), true);
   assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, occupiedCells: [] }] }), false);
   assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, blocksSight: 'yes' }] }), false);
+  assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, height: 101 }] }), false);
+  assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, elevation: -101 }] }), false);
+  assert.equal(isTacticalBoard({ ...board, tokens: [{ ...token, elevation: 101 }] }), false);
 });
 test('sight lines honor blocking, cover remains advisory, and unflagged images do not block', () => {
   const source = makeBoardToken('source', { q: 0, r: 2 });
@@ -117,6 +120,27 @@ test('sight lines honor blocking, cover remains advisory, and unflagged images d
   assert.equal(boardSightline(source, target, { ...b, obstacles: [wall] }).cells.length > 2, true);
   assert.equal(boardSightline(source, target, { ...b, obstacles: [wall] }).clear, true,
     'legacy obstacles without rules remain visual-only');
+});
+test('sight lines use authored obstacle height and elevation with elevated tokens', () => {
+  const source = makeBoardToken('source', { q: 0, r: 2 });
+  const target = makeBoardToken('target', { q: 6, r: 2 });
+  const obstacle = {
+    id: 'low-cover', name: 'Low cover', q: 3, r: 2, width: 1, length: 1, facing: 0,
+    imageDataUri: png, blocksSight: true,
+  };
+  const sight = (height: number, elevation = 0, sourceElevation = 0, targetElevation = 0) => boardSightline(
+    { ...source, elevation: sourceElevation },
+    { ...target, elevation: targetElevation },
+    { ...board, grid: 'square', obstacles: [{ ...obstacle, height, elevation }] },
+  );
+
+  assert.equal(sight(1).clear, true, 'low cover below eye height can be seen over');
+  assert.equal(sight(2).clear, false, 'obstacles crossing eye height block sight');
+  assert.equal(sight(4, 0, 3, 3).clear, true, 'elevated source and target see over a lower obstacle');
+  assert.equal(sight(2, 3).clear, true, 'a raised obstacle above the sightline does not block');
+  assert.equal(boardSightline(source, target, {
+    ...board, grid: 'square', obstacles: [obstacle],
+  }).clear, false, 'legacy sight blockers without an authored height remain full blockers');
 });
 test('rotated multi-cell vehicle footprints participate in sightline and driving obstruction checks', () => {
   const vehicleToken = { ...makeBoardToken('vehicle', { q: 2, r: 2 }, true), width: 3, length: 1, facing: 90 };
@@ -227,9 +251,9 @@ test('board assets accept transparent PNG and animated GIF but reject unsafe or 
 });
 test('campaign JSON round-trips board skins, terrain, obstacles, queued paths and crew links', async () => {
   const vc = { ...spawnVehicleCharacter(vehicle, 'v'), vehicleCrew: { pilotCharacterId: driver.id } };
-  const vt = { ...makeBoardToken(vc.id, { q: 4, r: 2 }, true), imageDataUri: gif };
+  const vt = { ...makeBoardToken(vc.id, { q: 4, r: 2 }, true), imageDataUri: gif, elevation: 2.25 };
   const tacticalBoard = { ...board, backgroundDataUri: png, tokens: [{ ...vt, path: planDriving(vt, vehicle, input, board) }],
-    obstacles: [{ id: 'obstacle', name: 'Rock', q: 2, r: 3, width: 2, length: 2, facing: 45, imageDataUri: png }] };
+    obstacles: [{ id: 'obstacle', name: 'Rock', q: 2, r: 3, width: 2, length: 2, facing: 45, imageDataUri: png, elevation: 0.5, height: 1.75 }] };
   const state = { campaignName: 'Tactical regression', tacticalBoard, characters: [driver, vc], customWeapons: [], customArmor: [], customAmmo: [],
     customBestiaryTemplates: [], initiativeEntries: [], currentRound: 1, combatActive: false, activeEntryId: null };
   const bundle = createCampaignBundle(state, []);

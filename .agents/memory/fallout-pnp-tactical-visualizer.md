@@ -27,6 +27,12 @@ The 3D board must use the same staggered-row hex coordinates and board bounds as
 
 **How to apply:** Share board dimensions between renderers; keep terrain scaling inside the board surface rather than enlarging the playable grid.
 
+Obstacle height and elevation are explicit meters, independent of obstacle artwork. Sight checks use a 1.5 m eye point from each token's authored elevation; legacy sight blockers with no saved height remain full blockers until edited.
+
+**Why:** The user requested looking over low cover and resolving raised targets without deriving tactical rules from art.
+
+**How to apply:** Preserve optional height/elevation values in campaign data, render authored vertical obstacle volumes and token elevation in 3D, and keep 2D artwork decorative.
+
 Vehicle paths can be declared on the driver's character turn or the vehicle's own turn, with no driving AP cost. Every vehicle gets a separate initiative entry after all characters; vehicle entries follow their assigned driver's initiative, with unassigned vehicles last. Ending a vehicle turn resolves only that vehicle's checked path. A moving vehicle without a path or a pending Pilot check blocks turn advancement. Vehicle entries have 0 AP and do not tick character statuses or temporary AC.
 
 **Why:** The user selected separate vehicle initiative entries at the end of the tracker, ordered by driver initiative, superseding the earlier round-end movement choice.

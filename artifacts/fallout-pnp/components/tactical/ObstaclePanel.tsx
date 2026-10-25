@@ -51,6 +51,7 @@ export default function ObstaclePanel(props: {
       ...current,
       obstacles: [...current.obstacles, {
         id, name, imageDataUri, ...props.centerCell, width, length, facing: 0,
+        height: 2, elevation: 0,
         blocksMovement: false, blocksSight: false, providesCover: false,
       }],
     }));
@@ -122,6 +123,11 @@ export default function ObstaclePanel(props: {
             <Stepper label="LENGTH" value={obstacle.length} min={1} max={20} onChange={length => patchObstacle({ length })} />
             <Stepper label="ROTATE" value={obstacle.facing} min={-3600} max={3600} step={15} onChange={facing => patchObstacle({ facing })} />
           </Row>
+          <Row>
+            <Stepper label="HEIGHT (M)" value={obstacle.height ?? 2} min={0} max={100} step={0.25} onChange={height => patchObstacle({ height })} />
+            <Stepper label="ELEVATION (M)" value={obstacle.elevation ?? 0} min={-100} max={100} step={0.25} onChange={elevation => patchObstacle({ elevation })} />
+          </Row>
+          <Note>{tr('Sight checks use a 1.5 m eye height. Obstacle height is measured upward from its elevation; artwork does not set either value.')}</Note>
           <Row>
             <Btn compact icon={obstacle.occupiedCells ? 'grid' : 'square'} label={obstacle.occupiedCells ? 'USE RECTANGLE' : 'EDIT OCCUPIED CELLS'}
               active={!!obstacle.occupiedCells}
