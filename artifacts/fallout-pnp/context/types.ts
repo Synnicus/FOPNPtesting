@@ -357,6 +357,8 @@ export interface Weapon {
   weight: number;
   minStr: number;
   rangeNormal: number;
+  /** Printed maximum range while mounted on a tripod; Bracing can use this while standing. */
+  tripodRange?: number;
   /** Explicit delivery when category/skill do not imply melee vs ranged. */
   attackDelivery?: 'melee' | 'ranged';
   knockdownChance: number;

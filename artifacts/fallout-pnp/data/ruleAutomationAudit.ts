@@ -173,10 +173,14 @@ const PERK_GROUPS: readonly AuditGroup[] = [
       'adrenaline_rush', 'better_criticals', 'die_hard', 'hide_of_scars',
       'hit_the_deck', 'night_vision', 'slayer', 'sniper', 'gunslinger',
       'steady_arm', 'deathclaw_rampage', 'drunken_master',
+      'bracing', 'demolition_expert', 'heave_ho',
     ],
     reason: 'The current combat path evaluates the represented HP, attack, weapon, lighting, or damage-type trigger; effects apply only in that modeled context.',
     reasons: {
       drunken_master: 'Conditional: effective skills add +20% Unarmed only while the character has Drunk/Intoxicated condition and owns Drunken Master.',
+      bracing: 'Conditional: while standing, the attack uses the printed tripod range only for matching Big Guns profiles that list one.',
+      demolition_expert: 'Conditional: a matching explosive mine/trap set by the owner receives +50% source damage before protection; the result records the timing guarantee, while the GM still controls the app’s manual trigger.',
+      heave_ho: 'Conditional: each rank adds +2 Strength only to the maximum-range calculation for matching throwing weapons.',
     },
   },
   {
@@ -203,10 +207,10 @@ const PERK_GROUPS: readonly AuditGroup[] = [
   {
     status: 'missingSystem',
     ids: [
-      'bend_the_rules', 'bone_head', 'bonus_move', 'bracing',
+      'bend_the_rules', 'bone_head', 'bonus_move',
       'break_the_rules', 'cancerous_growth', 'comprehension', 'death_sense',
-      'demolition_expert', 'educated', 'flexible',
-      'flower_child', 'ghost', 'gunner', 'harmless', 'healer', 'heave_ho',
+      'educated', 'flexible',
+      'flower_child', 'ghost', 'gunner', 'harmless', 'healer',
       'hth_evade', 'leadfoot', 'leader', 'light_step', 'living_anatomy',
       'loner', 'mental_block', 'pathfinder', 'pickpocket', 'psychotic',
       'quick_pockets', 'quick_recovery', 'rad_child', 'rad_resistance',
@@ -217,6 +221,9 @@ const PERK_GROUPS: readonly AuditGroup[] = [
       'glowing_one', 'feral_reversion', 'super_mutant_upgrade',
     ],
     reason: 'This is a mechanical rule, but its full effect or trigger is not represented by a current rules path; a description or combatNote by itself is not automation.',
+    reasons: {
+      talon_of_fear: 'Missing system: matching unarmed attacks apply Type B poison and resistance checks, but the 2 HP/hour for 18 hours is only recorded in the poison status; elapsed-hour ticks are not automated.',
+    },
   },
 ];
 

@@ -27,6 +27,8 @@ export interface AmmoComponentsResolutionInput {
   criticalMultiplier?: number;
   /** Applied to HP components after DT/DR, matching attack trait effects. */
   postProtectionMultiplier?: number;
+  /** Applied to physical component damage before DT/DR, matching set-explosive perks. */
+  rawDamageMultiplier?: number;
 }
 
 export interface AmmoComponentsResolution {
@@ -47,6 +49,10 @@ export function resolveAmmoDamageComponents(input: AmmoComponentsResolutionInput
   if (typeof input.rollDie !== 'function' || typeof input.resolveProtection !== 'function') {
     throw new TypeError('Custom ammunition requires a die roller and protection resolver.');
   }
+  const rawDamageMultiplier = input.rawDamageMultiplier ?? 1;
+  if (!Number.isFinite(rawDamageMultiplier) || rawDamageMultiplier < 0) {
+    throw new RangeError('Raw damage multiplier must be a finite, non-negative number.');
+  }
 
   const resolved: AmmoComponentResolution[] = [];
   let totalHpDamage = 0;
@@ -58,7 +64,10 @@ export function resolveAmmoDamageComponents(input: AmmoComponentsResolutionInput
       if (!Number.isFinite(roll)) throw new RangeError('The die roller must return finite numbers.');
       rolls.push(roll);
     }
-    const rawDamage = rolls.reduce((sum, roll) => sum + roll, component.dmgBonus);
+    const rolledDamage = rolls.reduce((sum, roll) => sum + roll, component.dmgBonus);
+    const rawDamage = component.type === 'radiation'
+      ? rolledDamage
+      : Math.max(0, Math.round(rolledDamage * rawDamageMultiplier));
     if (component.type === 'radiation') {
       const resistance = Math.max(0, Math.min(100, input.radiationResistance ?? 0));
       const finalRadiation = Math.max(0, Math.round(rawDamage * (1 - resistance / 100)));

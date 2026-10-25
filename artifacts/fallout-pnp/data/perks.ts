@@ -33,6 +33,16 @@ export interface PerkCombatEffect {
   attackAPDiscount?: number;
   /** Permanent maximum AP gained per rank (Action Boy/Girl). */
   maxAPBonus?: number;
+  /** Bracing: use a weapon's printed tripod range while standing. */
+  bracingTripodRange?: boolean;
+  /** Heave Ho!: effective Strength added only to thrown-weapon range. */
+  throwingRangeStrengthBonus?: number;
+  /** Demolition Expert: multiplier for explosives set by the character. */
+  setExplosiveDamageMultiplier?: number;
+  /** Demolition Expert: set explosives always detonate on time. */
+  explosiveDetonationTimingGuaranteed?: boolean;
+  /** Talon of Fear: poison carried by matching attacks. */
+  poisonType?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
   // Defensive
   armorClassBonus?: number;
   sequenceBonus?: number;
@@ -206,7 +216,7 @@ export const PERKS: Perk[] = [
     requirements: { level: 4, stats: { strength: 7 }, skills: { bigGuns: 80 } },
     excludedRaces: ['deathclaw', 'dog'],
     weaponTags: ['big-guns'],
-    combatEffect: { combatNote: 'Tripod to-hit bonus with big guns while standing' },
+    combatEffect: { bracingTripodRange: true, combatNote: 'Use a weapon’s printed tripod range while standing' },
   },
   {
     id: 'break_the_rules', name: 'Break the Rules', category: 'utility',
@@ -283,7 +293,12 @@ export const PERKS: Perk[] = [
     minLevel: 9, maxRanks: 1, minAGI: 4, minSkill: { skill: 'traps', value: 90 },
     requirements: { level: 9, stats: { agility: 4 }, skills: { traps: 90 } },
     excludedRaces: ['deathclaw', 'dog'],
-    combatEffect: { combatNote: 'Set explosives do +50% damage; always detonate on time' },
+    weaponTags: ['explosive'],
+    combatEffect: {
+      setExplosiveDamageMultiplier: 1.5,
+      explosiveDetonationTimingGuaranteed: true,
+      combatNote: 'Set explosives do +50% damage and always detonate on time',
+    },
   },
   {
     id: 'die_hard', name: 'Die Hard', category: 'defense',
@@ -468,7 +483,7 @@ export const PERKS: Perk[] = [
     minLevel: 6, maxRanks: 3,
     requirements: { level: 6 },
     weaponTags: ['throwing'],
-    combatEffect: { combatNote: '+2 effective STR for thrown-weapon range per rank' },
+    combatEffect: { throwingRangeStrengthBonus: 2, combatNote: '+2 effective STR for thrown-weapon range per rank' },
   },
   {
     id: 'here_and_now', name: 'Here and Now', category: 'utility',
@@ -868,7 +883,7 @@ export const PERKS: Perk[] = [
     requiresRace: ['deathclaw'],
     requirements: { level: 12, stats: { strength: 6 }, skills: { unarmed: 60 } },
     weaponTags: ['unarmed'],
-    combatEffect: { combatNote: 'Unarmed attacks carry Type B poison' },
+    combatEffect: { poisonType: 'B', combatNote: 'Unarmed attacks carry Type B poison' },
   },
   {
     id: 'team_player', name: 'Team Player', category: 'social',

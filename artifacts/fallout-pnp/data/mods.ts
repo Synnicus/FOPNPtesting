@@ -20,7 +20,7 @@ export interface PoisonSpec {
   effectText: string;
 }
 
-/** Immediate bonus damage mirrors one hour of the manual's listed poison damage. */
+/** Hourly poison damage rate from the manual; it is not immediate hit damage. */
 export const POISON_HOURLY_DAMAGE: Record<PoisonType, number> = {
   A: 1,
   B: 2,

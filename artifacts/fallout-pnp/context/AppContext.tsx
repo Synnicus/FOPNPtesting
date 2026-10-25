@@ -1899,7 +1899,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           damageResistanceCap: c.manualDerivedStats ? 100 : 90,
         };
         const result = zone
-          ? resolveAreaZoneTarget(zone, areaTarget, () => fixed.resistance, () => dieRolls[Math.min(dieIndex++, dieRolls.length - 1)])
+          ? resolveAreaZoneTarget(
+              zone,
+              areaTarget,
+              () => fixed.resistance,
+              () => dieRolls[Math.min(dieIndex++, dieRolls.length - 1)],
+              attack,
+            )
           : resolveAreaTarget(attack, areaTarget, () => fixed.resistance, () => dieRolls[Math.min(dieIndex++, dieRolls.length - 1)]);
         const systemTargetValue = attack.vehicleSystemTargets?.[c.id];
         const selectedVehicleSystemIds = Array.isArray(systemTargetValue)

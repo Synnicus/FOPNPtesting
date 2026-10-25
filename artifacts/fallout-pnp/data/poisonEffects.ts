@@ -7,7 +7,8 @@ export interface PoisonResistanceResult {
   roll: number;
   resistance: number;
   applied: boolean;
-  bonusDamage: number;
+  /** Manual hourly damage rate; poison damage is not dealt immediately on hit. */
+  hourlyDamage: number;
 }
 
 /** Roll at or below resistance means the target resists this poison exposure. */
@@ -24,7 +25,7 @@ export function resolvePoisonResistance(
     roll: clampedRoll,
     resistance: clampedResistance,
     applied,
-    bonusDamage: applied ? POISON_HOURLY_DAMAGE[poison.type] : 0,
+    hourlyDamage: applied ? POISON_HOURLY_DAMAGE[poison.type] : 0,
   };
 }
 

@@ -68,28 +68,28 @@ test('legacy duplicate poison effects consolidate when persisted data loads', ()
   assert.equal(consolidated.find(effect => effect.poisonType === 'A')?.name, 'Poisoned with Type A X1');
 });
 
-test('poison bonus damage matches each manual hourly damage rate', () => {
+test('poison hourly rates match the manual and are not immediate hit damage', () => {
   assert.deepEqual(
     (['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const).map(poisonHourlyDamage),
     [1, 2, 0, 4, 6, 0, 0],
   );
 });
 
-test('poison resistance prevents both bonus damage and the poison status', () => {
+test('poison resistance prevents the hourly poison effect and poison status', () => {
   const poison = { type: 'D' as const, effectText: 'Type D poison description.' };
   assert.deepEqual(resolvePoisonResistance(poison, 40, 40), {
     poison,
     roll: 40,
     resistance: 40,
     applied: false,
-    bonusDamage: 0,
+    hourlyDamage: 0,
   });
   assert.deepEqual(resolvePoisonResistance(poison, 40, 41), {
     poison,
     roll: 41,
     resistance: 40,
     applied: true,
-    bonusDamage: 4,
+    hourlyDamage: 4,
   });
 });
 

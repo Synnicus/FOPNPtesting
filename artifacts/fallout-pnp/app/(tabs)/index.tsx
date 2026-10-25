@@ -44,6 +44,7 @@ import { applyTightNutsDamageResistance, isCriticalFailureRoll } from '@/data/tr
 import { calcMeleeDamageBonus, calcSequence } from '@/data/derived';
 import { applyProtection } from '@/data/armor';
 import { computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, type DamageProtectionBreakdown } from '@/data/attackResolution';
+import { computeWeaponPerkEffects } from '@/data/weaponPerkEffects';
 import { getCharacterRaceDefinition } from '@/data/races';
 import { computeConditionModifiers, type ConditionDefinition } from '@/data/conditions';
 import {
@@ -272,7 +273,6 @@ interface ShotDamage {
   meleeDmgBonus: number; afterDT: number; bypassArmor: boolean; critNotes: string[];
   manualBaseDamage: number | null;
   physicalDmg: number;
-  poisonBonusDamage: number;
   poisonResults: PoisonResistanceResult[];
   protection: DamageProtectionBreakdown;
   componentBreakdown: string[];
@@ -1176,7 +1176,6 @@ export default function CombatScreen() {
     total: number;
     protection: DamageProtectionBreakdown;
     poisonResults: PoisonResistanceResult[];
-    poisonBonusDamage: number;
     componentBreakdown: string[];
     radiationExposure: number;
   } | null>(null);
@@ -1473,6 +1472,11 @@ export default function CombatScreen() {
     defender, defenderWeapon: defenderRuleWeapon, defenderWeapons: defenderRuleWeapons, defenderArmor: defenderRuleArmor,
   });
   const perkBonuses = computePerkBonuses(attackActor, weapon, isRanged, defender);
+  const weaponPerkOwner = attacker?.combatDevice
+    ? characters.find(character => character.id === attacker.combatDevice?.ownerCharacterId) ?? null
+    : attackActor;
+  const weaponPerkEffects = computeWeaponPerkEffects(weaponPerkOwner, weapon, getPerkById);
+  perkBonuses.notes.push(...weaponPerkEffects.combatNotes);
   perkBonuses.toHit += customAttackPerkEffects.toHit
     + (weapon ? customAttackPerkEffects.skillBonuses[weapon.skill] ?? 0 : 0);
   perkBonuses.damage += customAttackPerkEffects.damage;
@@ -1518,7 +1522,9 @@ export default function CombatScreen() {
   };
 
   // Effective weapon range: base rangeNormal + mod range bonuses
-  const effectiveRange = weapon ? weapon.rangeNormal + modBonuses.range + customAttackPerkEffects.range : 0;
+  const effectiveRange = weapon
+    ? (weaponPerkEffects.tripodRange ?? weapon.rangeNormal) + modBonuses.range + customAttackPerkEffects.range
+    : 0;
   const boardSource = attacker ? boardTokenFor(attacker.id, app.tacticalBoard, characters) : undefined;
   const boardTarget = defender ? boardTokenFor(defender.id, app.tacticalBoard, characters) : undefined;
   const boardLine = boardSource && boardTarget ? boardSightline(boardSource, boardTarget, app.tacticalBoard) : undefined;
@@ -1526,7 +1532,11 @@ export default function CombatScreen() {
     ? tokenDistance(boardSource, boardTarget, app.tacticalBoard) : null;
   const perceptionRange = Math.max(1, 2 * (attackerInjury?.blind ? 1 : attackerEffSpecial?.perception ?? 5) - 1);
   const statRange = weapon?.skill === 'throwing'
-    ? Math.min(perceptionRange, Math.max(1, 2 * (attackerEffSpecial?.strength ?? 5) - 1)) : perceptionRange;
+    ? Math.min(
+        perceptionRange,
+        Math.max(1, 2 * ((attackerEffSpecial?.strength ?? 5) + weaponPerkEffects.throwingRangeStrengthBonus) - 1),
+      )
+    : perceptionRange;
   const rangeMod = boardDistance !== null && !isMeleeOrUnarmed
     ? -3 * Math.max(0, Math.ceil(boardDistance - Math.max(0, effectiveRange - (doubleShotActive ? 3 : 0)) - statRange))
     : manualRangeMod;
@@ -1568,7 +1578,14 @@ export default function CombatScreen() {
     || !!loadedAmmo?.components?.some(component => component.type === 'explosion')
     || !!loadedAmmo?.areaEffects?.some(effect => effect.damageType === 'explosion')
   );
-  const attackPoisons = defender?.vehicle ? [] : poisonExposuresForAttack(weapon, loadedAmmo);
+  const attackPoisons = defender?.vehicle ? [] : (() => {
+    const exposures = poisonExposuresForAttack(weapon, loadedAmmo);
+    return [
+      ...exposures,
+      ...weaponPerkEffects.poisonExposures.filter(poison =>
+        !exposures.some(existing => existing.type === poison.type)),
+    ];
+  })();
   // Only the weapon's compatible ammo may be loaded.
   const compatibleAmmo: AmmoType[] = weapon?.compatibleAmmo
     ? weapon.compatibleAmmo.map(id => getAmmoById(id, allAmmo)).filter((a): a is AmmoType => !!a)
@@ -2368,12 +2385,11 @@ export default function CombatScreen() {
         + customDefenderPerkEffects.poisonResistance;
       const poisonResults = attackPoisons.map(poison =>
         resolvePoisonResistance(poison, poisonResistance, Math.floor(Math.random() * 100) + 1));
-      const poisonBonusDamage = poisonResults.reduce((sum, result) => sum + result.bonusDamage, 0);
-      const finalDmg = physicalDmg + poisonBonusDamage;
+      const finalDmg = physicalDmg;
       if (traitEffects.damageMultiplier && traitEffects.damageMultiplier !== 1) notes.push(`Finesse: post-DR damage ×${traitEffects.damageMultiplier}`);
       return {
         shotIndex: i, baseRolls, baseDmg: rawBaseDmg, combinedDT: dt, combinedDR: dr,
-        finalDmg, physicalDmg, poisonBonusDamage, poisonResults,
+        finalDmg, physicalDmg, poisonResults,
         critMultiplier: critMult, meleeDmgBonus, afterDT, bypassArmor,
         critNotes: notes, manualBaseDamage: overrideVal, protection,
         componentBreakdown, radiationExposure: componentResolution?.totalRadiation ?? 0,
@@ -2418,7 +2434,8 @@ export default function CombatScreen() {
     const profileId = weaponAreaAttack.profileId ?? (weapon.areaAttackProfileId
       ? `trap:${weapon.areaAttackProfileId}`
       : `trap:custom-${weapon.id}`);
-    setAreaAttackPreset(loadedAmmo?.components?.length
+    const areaPerkEffects = computeWeaponPerkEffects(weaponPerkOwner, weapon, getPerkById);
+    const baseAttack = loadedAmmo?.components?.length
       ? {
           ...weaponAreaAttack,
           ...(profileId ? { profileId } : {}),
@@ -2441,9 +2458,19 @@ export default function CombatScreen() {
           ...(defender?.vehicle && selectedVehicleSystem
             ? { vehicleSystemTargets: { [defender.id]: selectedVehicleSystem.id } }
             : {}),
-        });
+        };
+    setAreaAttackPreset({
+      ...baseAttack,
+      ...(areaPerkEffects.setExplosiveDamageMultiplier !== 1
+        ? { damageMultiplier: areaPerkEffects.setExplosiveDamageMultiplier }
+        : {}),
+      ...(areaPerkEffects.detonationTimingGuaranteed ? { detonationTimingGuaranteed: true } : {}),
+      ...(areaPerkEffects.areaAttackNotes.length
+        ? { notes: [...(baseAttack.notes ?? []), ...areaPerkEffects.areaAttackNotes] }
+        : {}),
+    });
     setShowAreaAttack(true);
-  }, [attacker, weaponAreaAttack, weapon, loadedAmmo, empAttack, isVehicleCannonAreaAttack, defender, selectedVehicleSystem?.id]);
+  }, [attacker, weaponPerkOwner, weaponAreaAttack, weapon, loadedAmmo, empAttack, isVehicleCannonAreaAttack, defender, selectedVehicleSystem?.id]);
 
   const handleAreaAttackApply = useCallback((attack: AreaAttack, targetIds: string[]) => {
     const requestId = applyAreaAttack(attack, targetIds);
@@ -3320,11 +3347,10 @@ export default function CombatScreen() {
         resolvePoisonResistance(poison, defenderSheet?.poisonResistance ?? 0, Math.floor(Math.random() * 100) + 1));
       poisonResults.push(...hitPoisonResults);
       if (physicalDamage > 0) damagingHits += 1;
-      return physicalDamage + hitPoisonResults.reduce((sum, result) => sum + result.bonusDamage, 0);
+      return physicalDamage;
     });
     const totalBurstDmg = perHit.reduce((a, b) => a + b, 0);
-    const poisonBonusDamage = poisonResults.reduce((sum, result) => sum + result.bonusDamage, 0);
-    setStreamlinedDmgResult({ perHit, total: totalBurstDmg, protection, poisonResults, poisonBonusDamage, componentBreakdown, radiationExposure });
+    setStreamlinedDmgResult({ perHit, total: totalBurstDmg, protection, poisonResults, componentBreakdown, radiationExposure });
     if (totalBurstDmg > 0) applyCombatDamage(
       attackReceipt.current, defender.id, totalBurstDmg, damagingHits, undefined,
       selectedVehicleSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack,
@@ -4798,11 +4824,10 @@ export default function CombatScreen() {
                     resolvePoisonResistance(poison, defenderSheet?.poisonResistance ?? 0, Math.floor(Math.random() * 100) + 1));
                   poisonResults.push(...hitPoisonResults);
                   if (physicalDamage > 0) damagingHits += 1;
-                  return physicalDamage + hitPoisonResults.reduce((sum, result) => sum + result.bonusDamage, 0);
+                  return physicalDamage;
                 });
                 const totalBurstDmg = perHit.reduce((a, b) => a + b, 0);
-                const poisonBonusDamage = poisonResults.reduce((sum, result) => sum + result.bonusDamage, 0);
-                setStreamlinedDmgResult({ perHit, total: totalBurstDmg, protection, poisonResults, poisonBonusDamage, componentBreakdown, radiationExposure });
+                setStreamlinedDmgResult({ perHit, total: totalBurstDmg, protection, poisonResults, componentBreakdown, radiationExposure });
                 if (defender) {
                   if (totalBurstDmg > 0) applyCombatDamage(
                     attackReceipt.current, defender.id, totalBurstDmg, damagingHits, undefined,
@@ -4834,12 +4859,9 @@ export default function CombatScreen() {
                 )}
                 {streamlinedDmgResult.poisonResults.map((result, index) => (
                   <Text key={`${result.poison.type}-${index}`} style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: result.applied ? colors.destructive : '#4a8c3f' }}>
-                    Poison Type {result.poison.type}: rolled {result.roll} vs {result.resistance}% — {result.applied ? `NOT RESISTED${result.bonusDamage > 0 ? ` · +${result.bonusDamage} damage` : ' · status applied'}` : 'RESISTED'}
+                    Poison Type {result.poison.type}: rolled {result.roll} vs {result.resistance}% — {result.applied ? `NOT RESISTED${result.hourlyDamage > 0 ? ` · ${result.hourlyDamage} HP/hour is recorded in the poison status` : ' · status applied'}` : 'RESISTED'}
                   </Text>
                 ))}
-                {streamlinedDmgResult.poisonBonusDamage > 0 && (
-                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.destructive }}>Poison bonus (bypasses DT/DR): +{streamlinedDmgResult.poisonBonusDamage}</Text>
-                )}
                 <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.destructive }}>= {streamlinedDmgResult.total} total damage</Text>
               </View>
             )}
@@ -5083,12 +5105,9 @@ export default function CombatScreen() {
                     {dmg.radiationExposure > 0 && <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary }}>Resolved radiation: {dmg.radiationExposure}</Text>}
                     {dmg.poisonResults.map(result => (
                       <Text key={result.poison.type} style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: result.applied ? colors.destructive : '#4a8c3f' }}>
-                        Poison Type {result.poison.type}: rolled {result.roll} vs {result.resistance}% — {result.applied ? `NOT RESISTED${result.bonusDamage > 0 ? ` · +${result.bonusDamage} damage` : ' · status applied'}` : 'RESISTED'}
+                        Poison Type {result.poison.type}: rolled {result.roll} vs {result.resistance}% — {result.applied ? `NOT RESISTED${result.hourlyDamage > 0 ? ` · ${result.hourlyDamage} HP/hour is recorded in the poison status` : ' · status applied'}` : 'RESISTED'}
                       </Text>
                     ))}
-                    {dmg.poisonBonusDamage > 0 && (
-                      <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.destructive }}>Poison bonus bypasses DT/DR: {dmg.physicalDmg} + {dmg.poisonBonusDamage}</Text>
-                    )}
                     <Text style={{ fontSize: 15, fontFamily: 'Inter_700Bold', color: dmg.finalDmg > 0 ? colors.destructive : colors.mutedForeground }}>= {dmg.finalDmg} damage</Text>
                   </View>
                 ))}
@@ -6096,7 +6115,12 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
   const vehicleCannonMissingEffects = !!areaProfile?.id.startsWith('vehicle-cannon:')
     && areaProfile.effects.some(effect => (currentProfileDamage[effect.id ?? 'main'] ?? 0) <= 0);
   const areaZones = areaProfile
-    ? buildAreaDamageZones(areaProfile, rangeOverrides, currentProfileDamage)
+    ? buildAreaDamageZones(
+        areaProfile,
+        rangeOverrides,
+        currentProfileDamage,
+        initialAttack?.damageMultiplier ?? 1,
+      )
     : [];
   const profileTargetIds = Object.entries(targetZones)
     .filter(([, zoneId]) => areaZones.some(zone => zone.id === zoneId))
@@ -6116,10 +6140,11 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
         targetZones,
         ...(initialAttack?.directHitTargetId ? { directHitTargetId: initialAttack.directHitTargetId } : {}),
         ...(initialAttack?.sourceDeviceId ? { sourceDeviceId: initialAttack.sourceDeviceId } : {}),
+        ...(initialAttack?.detonationTimingGuaranteed ? { detonationTimingGuaranteed: true } : {}),
         ...(areaProfile.nonBiologicalOnly ? { nonBiologicalOnly: true } : {}),
         ...(areaProfile.emp || initialAttack?.emp ? { emp: true } : {}),
         vehicleSystemTargets,
-        notes: selectedNotes,
+        notes: [...new Set([...selectedNotes, ...(initialAttack?.notes ?? [])])],
       }
     : activeProfile && selectedComponent
     ? {
@@ -6135,7 +6160,7 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
         diameter: selectedComponent.diameter ?? activeProfile.diameter,
         ...(initialAttack?.emp ? { emp: true } : {}),
         vehicleSystemTargets,
-        notes: selectedNotes,
+        notes: [...new Set([...selectedNotes, ...(initialAttack?.notes ?? [])])],
       }
     : {
         kind,

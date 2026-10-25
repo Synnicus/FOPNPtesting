@@ -97,6 +97,10 @@ export interface AreaAttack {
   damageDieCount?: number;
   damageDie?: number;
   damageBonus?: number;
+  /** Source-damage multiplier for a perk affecting a matching set explosive. */
+  damageMultiplier?: number;
+  /** Explicit manual outcome for a set explosive whose timing is guaranteed. */
+  detonationTimingGuaranteed?: boolean;
   damageType?: DamageType;
   /** Radius/diameter metadata is retained for callers that select hexes. */
   radius?: number;
@@ -812,7 +816,11 @@ export function buildAreaDamageZones(
   profile: AreaDamageProfile,
   overrides: AreaProfileRangeOverrides,
   rawDamageByEffect: Record<string, number>,
+  additionalDamageMultiplier = 1,
 ): AreaDamageZone[] {
+  if (!Number.isFinite(additionalDamageMultiplier) || additionalDamageMultiplier < 0) {
+    throw new RangeError('Area damage multiplier must be a finite, non-negative number.');
+  }
   const effects = profile.effects.flatMap(effect => {
     const id = effect.id ?? 'main';
     const maxDistance = areaProfileRange(profile, effect, overrides);
@@ -820,7 +828,7 @@ export function buildAreaDamageZones(
     const sourceDamage = effect.damageSourceEffectId
       ? rawDamageByEffect[effect.damageSourceEffectId] ?? 0
       : rawDamageByEffect[id] ?? 0;
-    const rawDamage = Math.max(0, Math.round(sourceDamage * (effect.damageMultiplier ?? 1)));
+    const rawDamage = Math.max(0, Math.round(sourceDamage * (effect.damageMultiplier ?? 1) * additionalDamageMultiplier));
     return [{ ...effect, id, maxDistance, rawDamage }];
   });
   const thresholds = [...new Set(effects.flatMap(effect => [
@@ -929,6 +937,11 @@ export function resolveAreaTarget(
 ): AreaResolution {
   if (attack.requiresGasChoice) throw new Error('GM must select the gas payload/exposure before applying the trap.');
   const notes: string[] = [...(attack.notes ?? [])];
+  if (attack.detonationTimingGuaranteed) notes.push('Demolition Expert: set explosive detonates on time.');
+  const damageMultiplier = attack.damageMultiplier ?? 1;
+  if (!Number.isFinite(damageMultiplier) || damageMultiplier < 0) {
+    throw new RangeError('Area damage multiplier must be a finite, non-negative number.');
+  }
   const statuses = [...(attack.statuses ?? [])];
   if (statuses.length) notes.push(`Status requires GM adjudication: ${statuses.join(', ')}`);
   const resistance = Math.max(0, Math.min(100, exposureResistance(attack.kind, target)));
@@ -944,14 +957,14 @@ export function resolveAreaTarget(
     notes.push(attack.kind === 'gasInhaled' ? 'Inhaled exposure' : 'Contact exposure');
     return {
       targetId: target.id, targetName: target.name,
-      damage: resisted ? 0 : Math.max(0, attack.rawDamage),
+      damage: resisted ? 0 : Math.max(0, Math.round(attack.rawDamage * damageMultiplier)),
       resisted, resistanceRoll, unconsciousRounds: 0, statuses, notes,
     };
   }
 
   let protectedDamage = attack.kind === 'electricity'
-    ? Math.max(0, Math.round(attack.rawDamage * (1 - Math.min(100, target.electricityResistance) / 100)))
-    : applyProtection(attack.rawDamage, attack.kind === 'concussion' ? 0 : target.dt, target.dr);
+    ? Math.max(0, Math.round(attack.rawDamage * damageMultiplier * (1 - Math.min(100, target.electricityResistance) / 100)))
+    : applyProtection(Math.max(0, Math.round(attack.rawDamage * damageMultiplier)), attack.kind === 'concussion' ? 0 : target.dt, target.dr);
   let componentBreakdown: string[] | undefined;
   let radiationExposure = 0;
   if (attack.components?.length) {
@@ -959,6 +972,7 @@ export function resolveAreaTarget(
       components: attack.components,
       rollDie,
       radiationResistance: target.radiationResistance ?? 0,
+      rawDamageMultiplier: damageMultiplier,
       resolveProtection: damageType => {
         const typed = target.protectionByType?.[damageType] ?? { dt: target.dt, dr: target.dr };
         return {
@@ -1020,6 +1034,7 @@ export function resolveAreaZoneTarget(
   target: AreaTarget,
   rollPercent: PercentRoller = () => Math.floor(Math.random() * 100) + 1,
   rollDie: DieRoller = sides => Math.floor(Math.random() * sides) + 1,
+  attackContext?: Pick<AreaAttack, 'notes' | 'detonationTimingGuaranteed'>,
 ): AreaResolution {
   const results = zone.effects.map(effect => resolveAreaTarget({
     kind: effect.kind,
@@ -1040,8 +1055,12 @@ export function resolveAreaZoneTarget(
     } : {}),
   }, target, rollPercent, rollDie));
   const first = results[0];
-  const notes = results.flatMap((result, index) =>
-    result.notes.map(note => zone.effects[index] ? `${zone.effects[index].id}: ${note}` : note));
+  const notes = [
+    ...(attackContext?.notes ?? []),
+    ...(attackContext?.detonationTimingGuaranteed ? ['Demolition Expert: set explosive detonates on time.'] : []),
+    ...results.flatMap((result, index) =>
+      result.notes.map(note => zone.effects[index] ? `${zone.effects[index].id}: ${note}` : note)),
+  ];
   if (!results.length) {
     return {
       targetId: target.id,
