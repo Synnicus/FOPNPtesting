@@ -53,6 +53,19 @@ test('2D and 3D boards still route drags to placement while taps select grid cel
   assert.match(board3D, /propsRef\.current\.onDrop\(state\.hit\.id, cell\)/);
 });
 
+test('GM token controls use a click-to-move flow and remove only the board token', () => {
+  assert.match(combat, /: !gm && !gmTokenMoveId && !movementMode/);
+  assert.match(combat, /if \(gmTokenMoveId\) \{\s*moveSelectedGmToken\(cell\);\s*return;/);
+  assert.match(combat, /const gmActionToken = gm && !pendingPlacement/);
+  assert.match(combat, /testID="gm-token-actions"/);
+  assert.match(combat, /onPress=\{beginGmTokenMove\}/);
+  assert.match(combat, /onPress=\{removeGmTokenFromBoard\}/);
+  assert.match(combat, /testID="gm-token-move-panel"/);
+  assert.match(combat, /cameraControlsEnabled = !pendingPlacement && !gmTokenMoveId/);
+  assert.match(combat, /tokens: current\.tokens\.filter\(token => token\.characterId !== characterId\)/);
+  assert.match(combat, /Click a grid cell to move \{0\}, or cancel\./);
+});
+
 test('placement instructions explain clicking and dragging and camera-lock behavior', () => {
   assert.match(combat, /Click a grid cell or drag the preview to position it\. Camera controls are locked until placement is confirmed\./);
 });

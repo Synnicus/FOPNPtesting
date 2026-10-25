@@ -16,7 +16,7 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
   assert.match(visualizer, /ConfirmMovement|confirmMovement/);
   assert.match(dock, /testID="combat-hud-move"/);
   assert.match(dock, /AP AFTER MOVE/);
-  assert.match(visualizer, /cameraControlsEnabled = !pendingPlacement && !movementMode/);
+  assert.match(visualizer, /cameraControlsEnabled = !pendingPlacement && !gmTokenMoveId && !movementMode/);
 });
 
 test('obstacle placement has its own toolbar panel directly after combatant placement', () => {

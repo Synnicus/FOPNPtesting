@@ -44,6 +44,8 @@ export interface CombatVisualizerModalProps {
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
   combatLogText?: string;
   onAttackWeaponSelect: (weaponId: string) => void;
+  onToggleWeapon: () => void;
+  onReloadSelectedWeapon: () => void;
   onFireModeSelect: (mode: CombatHudWeaponSlot['modes'][number]['key']) => void;
   actionsPopup: React.ReactNode;
   attackPopup: React.ReactNode;
@@ -70,6 +72,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [tab, setTab] = useState<Tab>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<BoardToken | null>(null);
+  const [gmTokenMoveId, setGmTokenMoveId] = useState<string | null>(null);
   const [movementMode, setMovementMode] = useState(false);
   const [movementDestination, setMovementDestination] = useState<BoardCell | null>(null);
   const [movementHoverCell, setMovementHoverCell] = useState<BoardCell | null>(null);
@@ -131,9 +134,25 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     } catch (e) { setNotice(e instanceof Error ? e.message : 'Move rejected.'); return false; }
   };
   const sel = selectedId ? boardTokenFor(selectedId, board, chars) : undefined;
+  const gmActionToken = gm && !pendingPlacement
+    ? board.tokens.find(token => token.characterId === selectedId)
+    : undefined;
   const aTok = p.attackerId ? boardTokenFor(p.attackerId, board, chars) : undefined;
   const dTok = p.defenderId ? boardTokenFor(p.defenderId, board, chars) : undefined;
   const nameOf = (id: string | null) => chars.find(x => x.id === id)?.name ?? translateText('None');
+  const moveSelectedGmToken = (cell: BoardCell) => {
+    if (!gmTokenMoveId) return;
+    const characterId = gmTokenMoveId;
+    if (!board.tokens.some(token => token.characterId === characterId)) {
+      setGmTokenMoveId(null);
+      setNotice('');
+      return;
+    }
+    if (!move(characterId, cell)) return;
+    recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(characterId), cell.q, cell.r));
+    setGmTokenMoveId(null);
+    setNotice('');
+  };
   const hudAttacker = chars.find(x => x.id === p.attackerId) ?? null;
   const hudVehicleToken = hudAttacker?.vehicle ? boardTokenFor(hudAttacker.id, board, chars) : undefined;
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
@@ -186,11 +205,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       ],
     };
   }, [board, pendingPlacement]);
-  const cameraControlsEnabled = !pendingPlacement && !movementMode && !pick && !targetingStep
+  const cameraControlsEnabled = !pendingPlacement && !gmTokenMoveId && !movementMode && !pick && !targetingStep
     && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
   const tokenDragEnabled = pendingPlacement
     ? true
-    : !movementMode && !pick && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
+    : !gm && !gmTokenMoveId && !movementMode && !pick && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
   const recordHudLog = useCallback((entry: string) => {
     setHudLogEntries(current => [...current, entry].slice(-4));
   }, []);
@@ -226,9 +245,30 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       return;
     }
+    if (gmTokenMoveId) {
+      moveSelectedGmToken(cell);
+      return;
+    }
     if (movementMode) {
       setMovementDestination(cell);
       setMovementHoverCell(null);
+      setNotice('');
+      return;
+    }
+    if (gm && hit?.kind === 'token') {
+      setPick(null);
+      setTargetingStep(null);
+      setPopup(null);
+      setObstacleId(null);
+      setSelectedId(hit.id);
+      setTab(null);
+      setNotice('');
+      recordHudLog(tr('Selected: {0}', nameOf(hit.id)));
+      return;
+    }
+    if (gm && hit?.kind === 'crew') {
+      setSelectedId(null);
+      setGmTokenMoveId(null);
       setNotice('');
       return;
     }
@@ -274,8 +314,49 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMovementHoverCell(null);
     setNotice('');
   };
+  const beginGmTokenMove = () => {
+    if (!gmActionToken) return;
+    cancelMovement();
+    setGmTokenMoveId(gmActionToken.characterId);
+    setPick(null);
+    setTargetingStep(null);
+    setPopup(null);
+    setTab(null);
+    setNotice('');
+  };
+  const cancelGmTokenMove = () => {
+    setGmTokenMoveId(null);
+    setNotice('');
+  };
+  const removeGmTokenFromBoard = () => {
+    if (!gmActionToken) return;
+    const characterId = gmActionToken.characterId;
+    try {
+      app.updateTacticalBoard(current => ({
+        ...current,
+        tokens: current.tokens.filter(token => token.characterId !== characterId),
+      }));
+      setSelectedId(null);
+      setGmTokenMoveId(null);
+      setNotice('');
+      recordHudLog(tr('Removed {0} from the board.', nameOf(characterId)));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : tr('Board update rejected.'));
+    }
+  };
+  const toggleGmPlacement = () => {
+    setGm(enabled => !enabled);
+    setGmTokenMoveId(null);
+    cancelMovement();
+    setPick(null);
+    setTargetingStep(null);
+    setPopup(null);
+    setTab(null);
+    setNotice('');
+  };
   const beginMovement = () => {
     if (!canMove) return;
+    setGmTokenMoveId(null);
     setMovementDestination(null);
     setMovementHoverCell(null);
     setMovementMode(true);
@@ -295,6 +376,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const openTab = (t: Tab) => {
     cancelMovement();
+    setGmTokenMoveId(null);
     setMapMenuOpen(false);
     setTab(tab === t ? null : t);
     setPathCells(null);
@@ -304,6 +386,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     const token = boardTokenFor(p.attackerId, board, chars);
     if (!token) return;
     cancelMovement();
+    setGmTokenMoveId(null);
     setPopup(null);
     setPick(null);
     setTargetingStep(null);
@@ -315,6 +398,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const beginTargetSelection = () => {
     if (pendingPlacement) return;
     cancelMovement();
+    setGmTokenMoveId(null);
     setPick(null);
     setPopup(null);
     setTab(null);
@@ -325,6 +409,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     const character = chars.find(item => item.id === characterId);
     if (!character || character.inStorage) return;
     cancelMovement();
+    setGmTokenMoveId(null);
     const center = { ...centerRef.current };
     const existing = board.tokens.find(token => token.characterId === characterId);
     const draft = existing
@@ -373,6 +458,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPopup(null);
     setTargetingStep(null);
     cancelMovement();
+    setGmTokenMoveId(null);
     setMapMenuOpen(false);
     setMapEditor(null);
     setCalc(false);
@@ -381,6 +467,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const toggleMapMenu = () => {
     if (!mapMenuOpen) {
       cancelMovement();
+      setGmTokenMoveId(null);
       setPopup(null);
       setTab(null);
       setMapSaveNotice('');
@@ -668,7 +755,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <Btn compact icon="plus" onPress={() => canvas.current?.zoomBy(1.25)} label="" />
             <Btn compact icon="minus" onPress={() => canvas.current?.zoomBy(0.8)} label="" />
             <Btn compact icon="maximize" a11y={tr('Fit battlefield view')} onPress={() => canvas.current?.fit()} label="" />
-            <Btn compact icon="unlock" active={gm} onPress={() => setGm(!gm)} label="" />
+            <Btn compact icon="unlock" active={gm} onPress={toggleGmPlacement} label=""
+              a11y={tr(gm ? 'Disable GM placement' : 'Enable GM placement')} />
           </View>
           {threeD ? (
             <View style={{ position: 'absolute', left: 8, top: 8, gap: 6 }}>
@@ -679,7 +767,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           <View pointerEvents="none" style={{ position: 'absolute', left: 8, top: threeD ? 100 : 8, gap: 4, maxWidth: '70%' }}>
             {threeD && !pendingPlacement ? <Note>{tr('Drag to pan or orbit using the selected mode. Pinch or use the zoom buttons to zoom.')}</Note> : null}
           {pick ? <Note tone="warn">{pick === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'}</Note> : null}
-            {gm ? <Note tone="warn">GM free placement is on: drags ignore AP and rules.</Note> : null}
+            {gm ? <Note tone="warn">{tr('GM placement is on. Click a token for Move and Remove controls.')}</Note> : null}
             {burst ? <Note tone={nearest && nearest.characterId !== dTok?.characterId ? 'warn' : 'info'}>
               {nearest ? tr('Burst corridor: {0} in line. Nearest: {1}.', burst.inside.length, nameOf(nearest.characterId)) : 'Burst corridor has no targets.'}
             </Note> : null}
@@ -807,6 +895,62 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
 
+        {!calc && gmTokenMoveId ? (
+          <View testID="gm-token-move-panel" style={{
+            alignSelf: 'flex-start',
+            maxWidth: '100%',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            marginHorizontal: 8,
+            marginBottom: 4,
+            padding: 8,
+            borderWidth: 1,
+            borderColor: c.primary,
+            borderRadius: 8,
+            backgroundColor: c.card,
+          }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>
+                {tr('MOVE TOKEN')}: {nameOf(gmTokenMoveId)}
+              </Text>
+              <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
+                {tr('Click a grid cell to move {0}, or cancel.', nameOf(gmTokenMoveId))}
+              </Text>
+            </View>
+            <Btn compact icon="x" label={tr('CANCEL')} onPress={cancelGmTokenMove} />
+          </View>
+        ) : null}
+
+        {!calc && !gmTokenMoveId && gmActionToken && !tab && !movementMode && !popup && !mapMenuOpen ? (
+          <View testID="gm-token-actions" style={{
+            alignSelf: 'flex-start',
+            maxWidth: '100%',
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 8,
+            marginHorizontal: 8,
+            marginBottom: 4,
+            padding: 8,
+            borderWidth: 1,
+            borderColor: c.border,
+            borderRadius: 8,
+            backgroundColor: c.card,
+          }}>
+            <View style={{ flex: 1, minWidth: 145 }}>
+              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 }}>
+                {nameOf(gmActionToken.characterId)}
+              </Text>
+              <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
+                {tr('Removing a token only clears its board placement; the character stays in the campaign.')}
+              </Text>
+            </View>
+            <Btn compact icon="move" label={tr('MOVE TOKEN')} onPress={beginGmTokenMove} />
+            <Btn compact icon="trash-2" danger label={tr('REMOVE FROM BOARD')} onPress={removeGmTokenFromBoard} />
+          </View>
+        ) : null}
+
         {!calc ? (
           <CombatHudDock
             attacker={hudAttacker}
@@ -820,6 +964,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             compact={narrow}
             bottomInset={Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
             onSelectWeapon={p.onAttackWeaponSelect}
+            onToggleWeapon={p.onToggleWeapon}
+            onReloadSelectedWeapon={p.onReloadSelectedWeapon}
             onSelectFireMode={p.onFireModeSelect}
             targeting={!!targetingStep}
             canAttack={!!p.attackerId}

@@ -18,6 +18,10 @@ export interface CombatHudWeaponSlot {
   hand: string;
   name: string;
   modes: CombatHudModeCost[];
+  currentAmmo?: number;
+  magazineSize?: number;
+  reloadApCost?: number;
+  canReload?: boolean;
 }
 
 interface CombatHudDockProps {
@@ -32,6 +36,8 @@ interface CombatHudDockProps {
   compact: boolean;
   bottomInset: number;
   onSelectWeapon: (id: string) => void;
+  onToggleWeapon: () => void;
+  onReloadSelectedWeapon: () => void;
   onSelectFireMode: (mode: CombatHudModeCost['key']) => void;
   targeting: boolean;
   canAttack: boolean;
@@ -56,7 +62,8 @@ interface CombatHudDockProps {
 
 export default function CombatHudDock({
   attacker, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
-  selectedFireMode, logEntries, compact, bottomInset, onSelectWeapon, onSelectFireMode,
+  selectedFireMode, logEntries, compact, bottomInset, onSelectWeapon, onToggleWeapon,
+  onReloadSelectedWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, drivingPanelOpen, onOpenCrew, onOpenDriving,
@@ -66,6 +73,12 @@ export default function CombatHudDock({
   const apLimit = Math.max(1, maxAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
   const apPercent = Math.min(100, Math.round((shownAP / apLimit) * 100));
+  const selectedWeaponSlot = weaponSlots.find(slot => slot.id === selectedWeaponId);
+  const orderedWeaponSlots = selectedWeaponSlot
+    ? [selectedWeaponSlot, ...weaponSlots.filter(slot => slot !== selectedWeaponSlot)]
+    : weaponSlots;
+  const canSwitchHeldWeapon = !attacker?.vehicle
+    && weaponSlots.some(slot => slot.id !== selectedWeaponId);
 
   return (
     <View
@@ -154,18 +167,20 @@ export default function CombatHudDock({
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, alignItems: 'stretch' }}>
-          {weaponSlots.length ? weaponSlots.map(slot => {
+          {weaponSlots.length ? orderedWeaponSlots.map(slot => {
             const selected = slot.id === selectedWeaponId;
             const costSummary = slot.modes.map(mode => `${mode.key}${mode.ap}`).join(' ');
             const accessibleModes = slot.modes.map(mode => `${tr(mode.name)} ${mode.ap} AP`).join(', ');
             return (
+              <React.Fragment key={`${slot.hand}-${slot.id}`}>
               <TouchableOpacity
-                key={`${slot.hand}-${slot.id}`}
                 testID={`combat-hud-weapon-${slot.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={tr('Select weapon {0}', `${slot.hand}, ${slot.name}. ${accessibleModes}`)}
+                accessibilityLabel={selected && canSwitchHeldWeapon
+                  ? tr('Switch to the other held weapon')
+                  : tr('Select weapon {0}', `${slot.hand}, ${slot.name}. ${accessibleModes}`)}
                 accessibilityState={{ selected }}
-                onPress={() => onSelectWeapon(slot.id)}
+                onPress={() => selected && canSwitchHeldWeapon ? onToggleWeapon() : onSelectWeapon(slot.id)}
                 style={{
                   minWidth: compact ? 67 : 94,
                   maxWidth: compact ? 110 : 168,
@@ -179,9 +194,14 @@ export default function CombatHudDock({
                   opacity: attacker ? 1 : 0.55,
                 }}
               >
-                <Text numberOfLines={1} style={{ color: selected ? colors.primary : colors.mutedForeground, fontSize: 7, fontWeight: '800', letterSpacing: 0.5 }}>
-                  {slot.hand.toUpperCase()}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
+                  <Text numberOfLines={1} style={{ flex: 1, color: selected ? colors.primary : colors.mutedForeground, fontSize: 7, fontWeight: '800', letterSpacing: 0.5 }}>
+                    {slot.hand.toUpperCase()}
+                  </Text>
+                  {selected && canSwitchHeldWeapon ? (
+                    <Feather name="repeat" size={compact ? 8 : 10} color={colors.primary} />
+                  ) : null}
+                </View>
                 <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: compact ? 8 : 10, fontWeight: '800' }}>
                   {slot.name}
                 </Text>
@@ -189,6 +209,43 @@ export default function CombatHudDock({
                   {costSummary || '—'}
                 </Text>
               </TouchableOpacity>
+              {slot === selectedWeaponSlot && (slot.magazineSize ?? 0) > 0 ? (
+                <TouchableOpacity
+                  testID="combat-hud-reload"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Reload selected weapon')}
+                  accessibilityHint={tr(
+                    'Reload {0}/{1} · {2} AP',
+                    slot.currentAmmo ?? 0,
+                    slot.magazineSize ?? 0,
+                    slot.reloadApCost ?? 0,
+                  )}
+                  accessibilityState={{ disabled: !slot.canReload }}
+                  disabled={!slot.canReload}
+                  onPress={onReloadSelectedWeapon}
+                  style={{
+                    minWidth: compact ? 64 : 88,
+                    maxWidth: compact ? 82 : 112,
+                    minHeight: compact ? 38 : 42,
+                    paddingHorizontal: compact ? 4 : 7,
+                    paddingVertical: 4,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 2,
+                    borderWidth: 1,
+                    borderColor: slot.canReload ? colors.primary : colors.border,
+                    borderRadius: 4,
+                    backgroundColor: slot.canReload ? colors.secondary : colors.background,
+                    opacity: slot.canReload ? 1 : 0.5,
+                  }}
+                >
+                  <Feather name="refresh-cw" size={compact ? 10 : 12} color={slot.canReload ? colors.primary : colors.mutedForeground} />
+                  <Text numberOfLines={1} style={{ color: slot.canReload ? colors.primary : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
+                    {tr('Reload {0}/{1} · {2} AP', slot.currentAmmo ?? 0, slot.magazineSize ?? 0, slot.reloadApCost ?? 0)}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              </React.Fragment>
             );
           }) : !attacker?.vehicle ? (
             <View style={{ justifyContent: 'center', paddingHorizontal: 8 }}>

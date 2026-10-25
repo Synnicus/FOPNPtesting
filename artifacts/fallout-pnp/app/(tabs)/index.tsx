@@ -1257,6 +1257,7 @@ export default function CombatScreen() {
   const leftWeapon = attackerLeftId ? allWeapons.find(w => w.id === attackerLeftId) ?? null : null;
   const rightWeapon = attackerRightId ? allWeapons.find(w => w.id === attackerRightId) ?? null : null;
   const dualWielding = !!(leftWeapon && rightWeapon && leftWeapon.id !== rightWeapon.id);
+  const bothHandsSameWeapon = !!(leftWeapon && rightWeapon && leftWeapon.id === rightWeapon.id);
   // The held weapon that is NOT the active (equipped) one.
   const offhandWeapon = dualWielding
     ? (activeWeapon?.id === leftWeapon!.id ? rightWeapon : leftWeapon)
@@ -5633,22 +5634,39 @@ export default function CombatScreen() {
   const combatHudWeapons: CombatHudWeaponSlot[] = (() => {
     const equippedSlots = attacker?.vehicle
       ? vehicleWeapons.map((slotWeapon, index) => ({ slotWeapon, hand: tr('Mount {0}', index + 1) }))
+      : bothHandsSameWeapon
+        ? [{ slotWeapon: leftWeapon!, hand: tr('Both hands') }]
       : dualWielding
         ? [
             { slotWeapon: leftWeapon!, hand: tr('Left hand') },
             { slotWeapon: rightWeapon!, hand: tr('Right hand') },
           ]
         : leftWeapon
-          ? [{ slotWeapon: leftWeapon, hand: tr('Left hand') }]
+          ? [{ slotWeapon: leftWeapon, hand: getWeaponHands(leftWeapon) === 2 ? tr('Both hands') : tr('Left hand') }]
           : rightWeapon
-            ? [{ slotWeapon: rightWeapon, hand: tr('Right hand') }]
+            ? [{ slotWeapon: rightWeapon, hand: getWeaponHands(rightWeapon) === 2 ? tr('Both hands') : tr('Right hand') }]
             : activeWeapon
-              ? [{ slotWeapon: activeWeapon, hand: tr('Weapon') }]
+              ? [{ slotWeapon: activeWeapon, hand: getWeaponHands(activeWeapon) === 2 ? tr('Both hands') : tr('Weapon') }]
               : [];
 
     return equippedSlots.map(({ slotWeapon, hand }) => {
       const modes = getWeaponAttackModes(slotWeapon);
       const isSelectedAttackWeapon = slotWeapon.id === weapon?.id;
+      const modEffects = computeModEffects(slotWeapon);
+      const customEffects = computeCustomWeaponModEffects(slotWeapon.mods, customWeaponMods, slotWeapon);
+      const magazineSize = slotWeapon.magazineSize > 0
+        ? Math.round(slotWeapon.magazineSize * (modEffects.magazineMult ?? 1) * customEffects.magazineMult)
+        : 0;
+      const ammoState = attacker?.weaponAmmoStates?.find(state => state.weaponId === slotWeapon.id);
+      const currentAmmo = magazineSize > 0 ? (ammoState?.currentAmmo ?? magazineSize) : undefined;
+      const ammoType = resolveEquippedAmmoType(slotWeapon, ammoState?.ammoTypeId, allAmmo);
+      const reserveAmmo = ammoType
+        ? getInventoryItemQuantity(attacker?.inventoryItems, 'ammo', ammoType.id)
+        : 0;
+      const reloadApCost = Math.min(
+        modEffects.reloadApOverride ?? AP_COSTS.RELOAD,
+        customEffects.reloadApOverride ?? AP_COSTS.RELOAD,
+      );
       const profileSingle = slotWeapon.apSingle ?? AP_COSTS.ATTACK_SINGLE;
       const profileAimed = slotWeapon.apTargeted ?? AP_COSTS.ATTACK_AIMED;
       const profileBurst = slotWeapon.apBurst ?? AP_COSTS.ATTACK_BURST;
@@ -5668,6 +5686,12 @@ export default function CombatScreen() {
         id: slotWeapon.id,
         hand,
         name: compactWeaponCombatLabel(slotWeapon, 14),
+        currentAmmo,
+        magazineSize,
+        reloadApCost,
+        canReload: magazineSize > 0
+          && (currentAmmo ?? magazineSize) < magazineSize
+          && (!automaticInventoryTrackingEnabled || reserveAmmo > 0),
         modes: [
           ...(modes.single ? [{ key: 'S' as const, name: 'Single' as const, ap: cost(profileSingle, 'single') }] : []),
           ...(modes.targeted && !(isSelectedAttackWeapon && fastShotApplies)
@@ -5706,6 +5730,13 @@ export default function CombatScreen() {
       selectedFireMode={combatHudFireMode}
       combatLogText={combatHudLogText}
       onAttackWeaponSelect={selectAttackWeapon}
+      onToggleWeapon={() => {
+        if (!activeWeapon || !offhandWeapon) return;
+        selectAttackWeapon(weapon?.id === activeWeapon.id ? offhandWeapon.id : activeWeapon.id);
+      }}
+      onReloadSelectedWeapon={() => {
+        if (weapon) handleReloadWeapon(weapon);
+      }}
       onFireModeSelect={mode => {
         if (mode === 'S') {
           setIsBurst(false);
