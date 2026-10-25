@@ -96,6 +96,7 @@ import {
   getCombatVoiceSoundAssets,
   type CombatAudioSource,
 } from '@/data/combatSoundAssets';
+import { COMBAT_WEAPON_SOUND_BASE_VOLUME } from '@/data/combatSoundProfiles';
 import { getCharacterHpSoundEvents } from '@/data/combatVoiceProfiles';
 import { submitAreaAttackOnce } from '@/data/areaAttackSubmission';
 import {
@@ -990,7 +991,7 @@ export default function CombatScreen() {
     const safeShotCount = Math.max(1, Math.floor(shotCount));
     const playShot = (shotIndex: number) => {
       if (sequenceId !== attackSoundSequenceIdRef.current || !combatSoundsEnabledRef.current) return;
-      playCombatSfx(source);
+      playCombatSfx(source, COMBAT_WEAPON_SOUND_BASE_VOLUME);
       if (shotIndex + 1 < safeShotCount) {
         attackSoundTimersRef.current.push(setTimeout(() => playShot(shotIndex + 1), intervalMs));
       }

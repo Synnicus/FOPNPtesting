@@ -23,6 +23,8 @@ export interface CombatWeaponSoundProfile {
   intervalMs: number;
 }
 
+export const COMBAT_WEAPON_SOUND_BASE_VOLUME = 0.48;
+
 export const COMBAT_VOICE_PROFILES: readonly CombatVoiceSoundProfile[] = [
   { id: 'humanMale', label: 'Human — male', description: 'Human male hit groan and down yell.' },
   { id: 'humanFemale', label: 'Human — female', description: 'Human female hit groan and down yell.' },

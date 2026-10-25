@@ -91,6 +91,16 @@ test('grenade launcher, mortar, and rocket launcher profiles use previewable cli
   assert.match(combatScreen, /COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]/);
 });
 
+test('weapon previews use the combat volume and stop when replaced or closed', () => {
+  assert.match(equipmentScreen, /previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME \* combatSoundsVolume/);
+  assert.match(combatScreen, /playCombatSfx\(source, COMBAT_WEAPON_SOUND_BASE_VOLUME\)/);
+  assert.match(equipmentScreen, /const stopPreview = useCallback\(\(\) => \{\s*previewPlayer\.pause\(\);/);
+  assert.match(equipmentScreen, /stopPreview\(\);\s*previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME/);
+  assert.match(equipmentScreen, /visible=\{visible && showCombatSoundPicker\}/);
+  assert.match(equipmentScreen, /onRequestClose=\{handleClose\}/);
+  assert.match(equipmentScreen, /subscription\.remove\(\);\s*stopPreview\(\);/);
+});
+
 test('new generated weapon clips are present and assigned to their profiles', () => {
   const clips = [
     ['weapon-blunt-v2.mp3', 'blunt'],

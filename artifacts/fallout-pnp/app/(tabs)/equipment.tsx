@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
+  AppState,
   Image, Modal, Platform, ScrollView, View,
 } from 'react-native';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
@@ -13,6 +14,7 @@ import { useApp } from '@/context/AppContext';
 import type { CombatWeaponSoundProfileId } from '@/context/types';
 import {
   COMBAT_WEAPON_SOUND_PROFILES,
+  COMBAT_WEAPON_SOUND_BASE_VOLUME,
   getCombatWeaponSoundProfile,
   getCombatWeaponSoundProfileId,
   getDefaultCombatWeaponSoundProfileId,
@@ -321,20 +323,52 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
   onSelect: (id: CombatWeaponSoundProfileId) => void;
 }) {
   const colors = useColors();
+  const { combatSoundsVolume } = useApp();
   const previewPlayer = useAudioPlayer(null);
+  const stopPreview = useCallback(() => {
+    previewPlayer.pause();
+  }, [previewPlayer]);
 
-  const preview = (source: number) => {
+  const preview = useCallback((source: number) => {
+    stopPreview();
+    previewPlayer.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME * combatSoundsVolume;
     previewPlayer.replace(source);
     previewPlayer.play();
-  };
+  }, [combatSoundsVolume, previewPlayer, stopPreview]);
+
+  const handleClose = useCallback(() => {
+    stopPreview();
+    onClose();
+  }, [onClose, stopPreview]);
+
+  useEffect(() => {
+    if (!visible) stopPreview();
+  }, [stopPreview, visible]);
+
+  useEffect(() => {
+    let wasInterrupted = false;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        wasInterrupted = true;
+        stopPreview();
+        return;
+      }
+      if (wasInterrupted) stopPreview();
+      wasInterrupted = false;
+    });
+    return () => {
+      subscription.remove();
+      stopPreview();
+    };
+  }, [stopPreview]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.82)' }}>
         <View style={{ width: '100%', maxWidth: 520, maxHeight: '82%', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, overflow: 'hidden' }}>
           <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border }}>
             <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>WEAPON SOUND PROFILES</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close sound profiles" onPress={onClose} style={{ padding: 6 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close sound profiles" onPress={handleClose} style={{ padding: 6 }}>
               <Feather name="x" size={20} color={colors.foreground} />
             </TouchableOpacity>
           </View>
@@ -345,7 +379,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
                   accessibilityRole="button"
                   accessibilityState={{ selected: selectedId === profile.id }}
                   testID={`weapon-sound-profile-${profile.id}`}
-                  onPress={() => { onSelect(profile.id); onClose(); }}
+                  onPress={() => { onSelect(profile.id); handleClose(); }}
                   style={{ flex: 1, gap: 3 }}
                 >
                   <Text style={{ color: selectedId === profile.id ? colors.primary : colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{profile.label}</Text>
@@ -1034,7 +1068,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
           </View>
         </View>
         <CombatWeaponSoundPicker
-          visible={showCombatSoundPicker}
+          visible={visible && showCombatSoundPicker}
           selectedId={currentCombatSoundProfileId}
           onClose={() => setShowCombatSoundPicker(false)}
           onSelect={id => {
