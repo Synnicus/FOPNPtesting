@@ -64,3 +64,15 @@ export function getCombatAttackSoundShotCount(input: {
   }
   return input.doubleShotActive ? 2 : 1;
 }
+
+export function getAvailableCombatAttackSoundPlayer(
+  busyUntilMs: readonly number[],
+  nowMs: number,
+): { playerIndex: number | null; delayMs: number } {
+  const availableIndex = busyUntilMs.findIndex(busyUntil => busyUntil <= nowMs);
+  if (availableIndex >= 0) return { playerIndex: availableIndex, delayMs: 0 };
+  if (busyUntilMs.length === 0) return { playerIndex: null, delayMs: 0 };
+
+  const nextAvailableAt = Math.min(...busyUntilMs);
+  return { playerIndex: null, delayMs: Math.max(1, nextAvailableAt - nowMs) };
+}

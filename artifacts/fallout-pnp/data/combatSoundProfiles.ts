@@ -25,6 +25,48 @@ export interface CombatWeaponSoundProfile {
 
 export const COMBAT_WEAPON_SOUND_BASE_VOLUME = 0.48;
 
+// Measured encoded clip lengths, including their audible tails. Multishot playback
+// allows at most three concurrent tails so each new shot remains distinguishable.
+export const COMBAT_WEAPON_SOUND_TAIL_MS: Record<CombatWeaponSoundProfileId, number> = {
+  akRifle: 810,
+  assaultRifle: 810,
+  battleRifle: 1045,
+  huntingRifle: 1045,
+  sniperRifle: 1307,
+  lightPistol: 889,
+  heavyPistol: 967,
+  revolver: 810,
+  smg: 810,
+  pumpShotgun: 1072,
+  automaticShotgun: 1072,
+  heavyMachineGun: 1124,
+  minigun: 836,
+  grenadeLauncher: 6061,
+  mortar: 6244,
+  rocketLauncher: 6400,
+  flamethrower: 1228,
+  laserPistol: 889,
+  laserRifle: 889,
+  plasmaPistol: 810,
+  plasmaRifle: 889,
+  pulseEnergy: 810,
+  gaussEnergy: 2874,
+  specialEnergy: 889,
+  heavyEnergy: 4206,
+  primitiveProjectile: 1672,
+  airGun: 1411,
+  waterJet: 1228,
+  blade: 1280,
+  blunt: 1228,
+  unarmed: 889,
+  natural: 758,
+  laser: 1516,
+  blast: 3788,
+  throw: 1307,
+};
+
+export const COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS = 3;
+
 export const COMBAT_VOICE_PROFILES: readonly CombatVoiceSoundProfile[] = [
   { id: 'humanMale', label: 'Human — male', description: 'Human male hit groan and down yell.' },
   { id: 'humanFemale', label: 'Human — female', description: 'Human female hit groan and down yell.' },
@@ -79,6 +121,17 @@ export const COMBAT_WEAPON_SOUND_PROFILES: readonly CombatWeaponSoundProfile[] =
 
 export function getCombatWeaponSoundProfile(id?: CombatWeaponSoundProfileId | null): CombatWeaponSoundProfile | undefined {
   return id ? COMBAT_WEAPON_SOUND_PROFILES.find(profile => profile.id === id) : undefined;
+}
+
+export function getCombatWeaponSoundPlaybackIntervalMs(
+  profile: CombatWeaponSoundProfile,
+  shotCount: number,
+): number {
+  if (shotCount <= 1) return profile.intervalMs;
+  const tailAwareInterval = Math.ceil(
+    COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] / COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
+  );
+  return Math.max(profile.intervalMs, tailAwareInterval);
 }
 
 export function getDefaultCombatWeaponSoundProfileId(category: WeaponCategory): CombatWeaponSoundProfileId {

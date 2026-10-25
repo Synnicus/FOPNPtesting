@@ -3,10 +3,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import {
+  getAvailableCombatAttackSoundPlayer,
   getCombatAttackSoundFamily,
   getCombatAttackSoundIntervalMs,
   getCombatAttackSoundShotCount,
 } from './combatAttackSounds.ts';
+import {
+  COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
+  COMBAT_WEAPON_SOUND_PROFILES,
+  COMBAT_WEAPON_SOUND_TAIL_MS,
+  getCombatWeaponSoundPlaybackIntervalMs,
+  getCombatWeaponSoundProfile,
+} from './combatSoundProfiles.ts';
 
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const equipmentScreen = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
@@ -67,6 +75,21 @@ test('burst and double-shot modes schedule one sound per projectile', () => {
   }), 1);
 });
 
+test('burst players stay reserved through each tail and queue instead of replacing an active cue', () => {
+  assert.deepEqual(getAvailableCombatAttackSoundPlayer([1200, 0, 1300], 900), {
+    playerIndex: 1,
+    delayMs: 0,
+  });
+  assert.deepEqual(getAvailableCombatAttackSoundPlayer([1200, 1300, 1100], 900), {
+    playerIndex: null,
+    delayMs: 200,
+  });
+  assert.deepEqual(getAvailableCombatAttackSoundPlayer([], 900), {
+    playerIndex: null,
+    delayMs: 0,
+  });
+});
+
 test('sound spacing exceeds each short effect duration for clear sequential playback', () => {
   assert.ok(getCombatAttackSoundIntervalMs('firearm') > 230);
   assert.ok(getCombatAttackSoundIntervalMs('blade') > 360);
@@ -74,6 +97,42 @@ test('sound spacing exceeds each short effect duration for clear sequential play
   assert.ok(getCombatAttackSoundIntervalMs('laser') > 290);
   assert.ok(getCombatAttackSoundIntervalMs('blast') > 640);
   assert.ok(getCombatAttackSoundIntervalMs('throw') > 420);
+});
+
+test('burst timing preserves short and long clip tails without an unclear overlap', () => {
+  for (const profileId of ['smg', 'sniperRifle', 'heavyEnergy', 'rocketLauncher'] as const) {
+    const profile = getCombatWeaponSoundProfile(profileId);
+    assert.ok(profile, `Expected weapon sound profile ${profileId}`);
+    const tailMs = COMBAT_WEAPON_SOUND_TAIL_MS[profileId];
+    const intervalMs = getCombatWeaponSoundPlaybackIntervalMs(profile, 20);
+    assert.ok(intervalMs >= Math.ceil(tailMs / COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS));
+
+    const shotStarts = Array.from({ length: 20 }, (_, index) => index * intervalMs);
+    for (const shotStart of shotStarts) {
+      const activeTails = shotStarts.filter(start => start <= shotStart && start + tailMs > shotStart);
+      assert.ok(
+        activeTails.length <= COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
+        `${profileId} has ${activeTails.length} overlapping tails`,
+      );
+    }
+    // A burst player is reused only after three shot intervals, beyond this clip's tail.
+    assert.ok(
+      intervalMs * COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS >= tailMs,
+      `${profileId} tail would be replaced in the burst player pool`,
+    );
+  }
+});
+
+test('every weapon sound profile has measured tail timing and burst playback uses it', () => {
+  for (const profile of COMBAT_WEAPON_SOUND_PROFILES) {
+    assert.ok(COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] > 0, `${profile.id} needs measured tail timing`);
+  }
+  assert.match(combatScreen, /getCombatWeaponSoundPlaybackIntervalMs\(profile,\s*safeShotCount\)/);
+  assert.match(combatScreen, /getAvailableCombatAttackSoundPlayer\(\s*attackSoundPlayerBusyUntilRef\.current,\s*Date\.now\(\)/);
+  assert.match(combatScreen, /attackSoundPlayerBusyUntilRef\.current\[playerChoice\.playerIndex\]\s*=\s*Date\.now\(\)\s*\+\s*tailDurationMs/);
+  assert.match(combatScreen, /playerChoice\.playerIndex === null[\s\S]*?setTimeout\(\(\) => playShot\(shotIndex\), playerChoice\.delayMs\)/);
+  assert.match(combatScreen, /const combatAttackSfxPlayers = \[\s*combatAttackSfxPlayer0,\s*combatAttackSfxPlayer1,\s*combatAttackSfxPlayer2/);
+  assert.match(combatScreen, /attackPlayerIndex === undefined[\s\S]*?combatAttackSfxPlayers\[attackPlayerIndex % combatAttackSfxPlayers\.length\]/);
 });
 
 test('grenade launcher, mortar, and rocket launcher profiles use previewable clips with the existing blast appended', () => {
@@ -93,7 +152,7 @@ test('grenade launcher, mortar, and rocket launcher profiles use previewable cli
 
 test('weapon previews use the combat volume and stop when replaced or closed', () => {
   assert.match(equipmentScreen, /previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME \* combatSoundsVolume/);
-  assert.match(combatScreen, /playCombatSfx\(source, COMBAT_WEAPON_SOUND_BASE_VOLUME\)/);
+  assert.match(combatScreen, /playCombatSfx\(\s*source,\s*COMBAT_WEAPON_SOUND_BASE_VOLUME,\s*playerChoice\.playerIndex/);
   assert.match(equipmentScreen, /const stopPreview = useCallback\(\(\) => \{\s*previewPlayer\.pause\(\);/);
   assert.match(equipmentScreen, /stopPreview\(\);\s*previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME/);
   assert.match(equipmentScreen, /visible=\{visible && showCombatSoundPicker\}/);

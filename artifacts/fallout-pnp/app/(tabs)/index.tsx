@@ -80,14 +80,18 @@ import {
   type VehicleTreadCrashEvent,
 } from '@/data/vehicles';
 import {
+  getAvailableCombatAttackSoundPlayer,
   getCombatAttackSoundFamily,
   getCombatAttackSoundIntervalMs,
   getCombatAttackSoundShotCount,
   type CombatAttackSoundFamily,
 } from '@/data/combatAttackSounds';
 import {
+  COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
+  COMBAT_WEAPON_SOUND_TAIL_MS,
   getCombatCharacterSoundProfileId,
   getCombatWeaponSoundProfile,
+  getCombatWeaponSoundPlaybackIntervalMs,
   getCombatWeaponSoundProfileId,
 } from '@/data/combatSoundProfiles';
 import {
@@ -947,8 +951,19 @@ export default function CombatScreen() {
   const outcomeSoundReceiptRef = useRef('');
   const attackSoundSequenceIdRef = useRef(0);
   const attackSoundTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const attackSoundPlayerBusyUntilRef = useRef<number[]>(
+    Array.from({ length: COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS }, () => 0),
+  );
   const combatSfxPlayerCursorRef = useRef(0);
-  const playCombatSfx = useCallback((source: CombatAudioSource, volume = 0.48) => {
+  const combatAttackSfxPlayer0 = useAudioPlayer(null);
+  const combatAttackSfxPlayer1 = useAudioPlayer(null);
+  const combatAttackSfxPlayer2 = useAudioPlayer(null);
+  const combatAttackSfxPlayers = [
+    combatAttackSfxPlayer0,
+    combatAttackSfxPlayer1,
+    combatAttackSfxPlayer2,
+  ];
+  const playCombatSfx = useCallback((source: CombatAudioSource, volume = 0.48, attackPlayerIndex?: number) => {
     if (!combatSoundsEnabledRef.current) return;
     const players = [
       combatSfxPlayer0, combatSfxPlayer1, combatSfxPlayer2, combatSfxPlayer3,
@@ -956,9 +971,11 @@ export default function CombatScreen() {
       combatSfxPlayer8, combatSfxPlayer9, combatSfxPlayer10, combatSfxPlayer11,
       combatSfxPlayer12, combatSfxPlayer13, combatSfxPlayer14, combatSfxPlayer15,
     ];
-    const player = players[combatSfxPlayerCursorRef.current % players.length];
+    const player = attackPlayerIndex === undefined
+      ? players[combatSfxPlayerCursorRef.current % players.length]
+      : combatAttackSfxPlayers[attackPlayerIndex % combatAttackSfxPlayers.length];
     if (!player) return;
-    combatSfxPlayerCursorRef.current += 1;
+    if (attackPlayerIndex === undefined) combatSfxPlayerCursorRef.current += 1;
     player.volume = volume * combatSoundsVolumeRef.current;
     player.replace(source);
     player.play();
@@ -967,6 +984,7 @@ export default function CombatScreen() {
     combatSfxPlayer4, combatSfxPlayer5, combatSfxPlayer6, combatSfxPlayer7,
     combatSfxPlayer8, combatSfxPlayer9, combatSfxPlayer10, combatSfxPlayer11,
     combatSfxPlayer12, combatSfxPlayer13, combatSfxPlayer14, combatSfxPlayer15,
+    combatAttackSfxPlayer0, combatAttackSfxPlayer1, combatAttackSfxPlayer2,
   ]);
   const playCombatImpact = useCallback(() => {
     combatImpactPlayback.request();
@@ -987,11 +1005,27 @@ export default function CombatScreen() {
     const fallbackSource = family ? COMBAT_LEGACY_ATTACK_SOUND_ASSETS[family] : undefined;
     const source = profile ? COMBAT_WEAPON_SOUND_ASSETS[profile.id] : fallbackSource;
     if (source === undefined) return;
-    const intervalMs = profile?.intervalMs ?? (family ? getCombatAttackSoundIntervalMs(family) : 300);
     const safeShotCount = Math.max(1, Math.floor(shotCount));
+    const tailDurationMs = profile ? COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] : 1000;
+    const intervalMs = profile
+      ? getCombatWeaponSoundPlaybackIntervalMs(profile, safeShotCount)
+      : (family ? getCombatAttackSoundIntervalMs(family) : 300);
     const playShot = (shotIndex: number) => {
       if (sequenceId !== attackSoundSequenceIdRef.current || !combatSoundsEnabledRef.current) return;
-      playCombatSfx(source, COMBAT_WEAPON_SOUND_BASE_VOLUME);
+      const playerChoice = getAvailableCombatAttackSoundPlayer(
+        attackSoundPlayerBusyUntilRef.current,
+        Date.now(),
+      );
+      if (playerChoice.playerIndex === null) {
+        attackSoundTimersRef.current.push(setTimeout(() => playShot(shotIndex), playerChoice.delayMs));
+        return;
+      }
+      attackSoundPlayerBusyUntilRef.current[playerChoice.playerIndex] = Date.now() + tailDurationMs;
+      playCombatSfx(
+        source,
+        COMBAT_WEAPON_SOUND_BASE_VOLUME,
+        playerChoice.playerIndex,
+      );
       if (shotIndex + 1 < safeShotCount) {
         attackSoundTimersRef.current.push(setTimeout(() => playShot(shotIndex + 1), intervalMs));
       }
