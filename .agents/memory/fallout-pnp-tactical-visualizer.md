@@ -50,3 +50,9 @@ Vehicle crew assignments include separate Pilot and Gunner roles plus passenger 
 **Why:** The user chose a Crew menu that exposes Pilot, Gunner, and passenger seats using the vehicle profiles' printed capacity.
 
 **How to apply:** Preserve these assignments with each vehicle and campaign map. Treat every assigned occupant as boarded for board visibility and vehicle blast/crash occupant handling.
+
+The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI influences may improve clarity, pacing, and feedback, but should not replace its classic visual character.
+
+**Why:** The user wants the familiar Fallout 2 feel while allowing modern influences for how the visualizer looks and feels.
+
+**How to apply:** Keep the Fallout-inspired palette, compact control-panel character, and persistent combat HUD; use modern patterns for clearer initiative states, subtle motion, and responsive feedback rather than switching to a generic futuristic HUD.
