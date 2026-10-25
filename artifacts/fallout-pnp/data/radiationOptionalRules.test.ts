@@ -116,7 +116,9 @@ test('ghoul healing uses only newly accumulated radiation, carries remainders, a
     { accumulatedRadiation: 0, currentHp: 4 }, 2, 10, 3,
   );
   assert.deepEqual(twoRads, { accumulatedRadiation: 2, currentHp: 4, ghoulRadiationHealingRemainder: 2 });
-  const thirdRad = applyRadiationGain(twoRads, 1, 10, 3);
+  const reloaded = JSON.parse(JSON.stringify(twoRads)) as typeof twoRads;
+  assert.deepEqual(reloaded, twoRads, 'campaign JSON round-trip preserves partial Ghoul healing progress');
+  const thirdRad = applyRadiationGain(reloaded, 1, 10, 3);
   assert.deepEqual(thirdRad, { accumulatedRadiation: 3, currentHp: 5, ghoulRadiationHealingRemainder: 0 });
 
   const atCap = applyRadiationGain(

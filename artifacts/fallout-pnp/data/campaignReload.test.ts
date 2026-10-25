@@ -396,6 +396,127 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       await act(async () => renderer!.unmount());
       renderer = undefined;
     }
+
+    await t.test('partial Ghoul healing progress survives save reload and portable campaign transfer exactly once', async () => {
+      const readsBeforeGhoul = reads.length;
+      const writesBeforeGhoul = writes.length;
+      storage.clear();
+      campaign = undefined;
+
+      try {
+        const empty = await mount();
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+        const ghoul: Character = {
+          ...legacyNpc,
+          id: 'persistent-ghoul',
+          name: 'Persistent Ghoul',
+          race: 'ghoul',
+          currentHp: 4,
+          maxHp: 10,
+          accumulatedRadiation: 0,
+          ghoulRadiationHealingRemainder: 0,
+        };
+        const initialCampaign = JSON.stringify({
+          ...fixture,
+          characters: [ghoul],
+          mutantGhoulRadiationRules: true,
+          ghoulRadiationHealingOption: 2,
+        });
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(initialCampaign), { ok: true });
+        });
+
+        await act(async () => {
+          current().adjustRadiation(ghoul.id, 4);
+        });
+        assert.equal(current().characters[0].currentHp, 4, 'partial progress does not heal early');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 4);
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
+          4,
+          'autosave includes the partial progress',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloaded = await mount();
+        assert.equal(reloaded.characters[0].ghoulRadiationHealingRemainder, 4, 'reload restores the exact remainder');
+        assert.equal(reloaded.characters[0].currentHp, 4, 'reload does not apply the partial healing again');
+
+        await act(async () => {
+          current().adjustRadiation(ghoul.id, 6);
+        });
+        assert.equal(current().characters[0].currentHp, 5, 'the threshold grants exactly one HP');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
+
+        await act(async () => {
+          current().adjustRadiation(ghoul.id, 3);
+        });
+        const portableState = {
+          characters: [current().characters[0]],
+          customWeapons: [],
+          customArmor: [],
+          customAmmo: [],
+          customBestiaryTemplates: [],
+          initiativeEntries: [],
+          currentRound: 1,
+          combatActive: false,
+          activeEntryId: null,
+          mutantGhoulRadiationRules: true,
+          ghoulRadiationHealingOption: 2 as const,
+        };
+        const portableBundle = createCampaignBundle(
+          portableState,
+          [],
+        );
+        const parsedPortable = parseCampaignFile(JSON.stringify(portableBundle));
+        assert.equal(parsedPortable.ok, true, `campaign export parses successfully: ${JSON.stringify(parsedPortable)}`);
+        if (!parsedPortable.ok || parsedPortable.source !== 'portable') {
+          throw new Error('Expected portable campaign export');
+        }
+        assert.equal(
+          parsedPortable.bundle.state.characters[0].ghoulRadiationHealingRemainder,
+          3,
+          'portable export preserves partial progress',
+        );
+        await act(async () => {
+          assert.deepEqual(
+            await current().importCampaign(JSON.stringify(parsedPortable.bundle.state)),
+            { ok: true },
+            'portable campaign import succeeds',
+          );
+        });
+        assert.equal(current().characters[0].currentHp, 5, 'campaign transfer does not replay prior healing');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 3);
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const transferReload = await mount();
+        assert.equal(transferReload.characters[0].currentHp, 5, 'transferred save reload keeps the existing HP total');
+        assert.equal(transferReload.characters[0].ghoulRadiationHealingRemainder, 3);
+        await act(async () => {
+          current().adjustRadiation(ghoul.id, 7);
+        });
+        assert.equal(current().characters[0].currentHp, 6, 'transferred remainder grants one HP when completed');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
+
+        await act(async () => {
+          assert.deepEqual(await current().importCampaign(raw), { ok: true }, 'restore the lifecycle fixture');
+        });
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        reads.splice(readsBeforeGhoul);
+        writes.splice(writesBeforeGhoul);
+      }
+    });
+
     assert.deepEqual(reads, [STORAGE_KEY, STORAGE_KEY]);
     assert.deepEqual(writes, [STORAGE_KEY, STORAGE_KEY]);
     const saved = JSON.parse(storage.get(STORAGE_KEY)!);
