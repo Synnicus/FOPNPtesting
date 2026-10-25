@@ -1001,6 +1001,8 @@ export interface InitiativeEntry {
   turnKind?: 'vehicle';
   /** Vehicles are ordered by the initiative value of their assigned driver. */
   driverInitiative?: number;
+  /** False when no tracked character is assigned as this vehicle's driver. */
+  hasAssignedDriver?: boolean;
   name: string;
   initiative: number;
   sequence: number;

@@ -54,15 +54,94 @@ test('vehicle turns always follow characters and sort by driver initiative', () 
   ]);
 });
 
+test('unassigned vehicles remain after piloted vehicles regardless of initiative', () => {
+  const entries = [
+    driverEntry('character', 10),
+    {
+      ...driverEntry('negative-driver-vehicle', 99),
+      turnKind: 'vehicle' as const,
+      driverInitiative: -5,
+      hasAssignedDriver: true,
+    },
+    {
+      ...driverEntry('unassigned-vehicle', 99),
+      turnKind: 'vehicle' as const,
+      driverInitiative: -1,
+      hasAssignedDriver: false,
+    },
+  ];
+
+  assert.deepEqual(sortInitiativeEntries(entries).map(entry => entry.id), [
+    'init-character',
+    'init-negative-driver-vehicle',
+    'init-unassigned-vehicle',
+  ]);
+});
+
 test('vehicle initiative entries use driver initiative and never receive AP', () => {
   const driver = driverEntry('driver', 17, 8);
   const vehicle = vehicleCharacter('truck', 'driver');
   const entry = createVehicleInitiativeEntry(vehicle, driver);
   assert.equal(entry.turnKind, 'vehicle');
   assert.equal(entry.driverInitiative, 17);
+  assert.equal(entry.hasAssignedDriver, true);
   assert.equal(entry.initiative, 17);
   assert.equal(entry.maxAP, 0);
   assert.equal(entry.currentAP, 0);
+});
+
+test('active combat vehicle ordering follows driver assignment, removal, and initiative changes', () => {
+  const fastDriver = driverEntry('fast-driver', 18, 8);
+  const slowDriver = driverEntry('slow-driver', 4, 2);
+  const vehicle = vehicleCharacter('truck');
+  const otherVehicle = vehicleCharacter('scout');
+  const truckEntry = createVehicleInitiativeEntry(vehicle);
+  const scoutEntry = {
+    ...createVehicleInitiativeEntry(otherVehicle),
+    driverInitiative: -1,
+    hasAssignedDriver: false,
+  };
+
+  // Assign a driver while combat is active.
+  let characters = [
+    { ...vehicle, vehicleCrew: { pilotCharacterId: 'slow-driver' } },
+    otherVehicle,
+  ];
+  let entries = syncVehicleInitiativeEntries(
+    [scoutEntry, truckEntry, fastDriver, slowDriver],
+    characters,
+  );
+  assert.deepEqual(entries.map(entry => entry.id), [
+    'init-fast-driver',
+    'init-slow-driver',
+    'init-truck',
+    'init-scout',
+  ]);
+  assert.equal(entries.find(entry => entry.id === 'init-truck')?.hasAssignedDriver, true);
+
+  // Changing the driver's initiative re-sorts the vehicle behind the faster driver.
+  entries = syncVehicleInitiativeEntries(
+    entries.map(entry => entry.id === 'init-slow-driver' ? { ...entry, initiative: 22 } : entry),
+    characters,
+  );
+  assert.deepEqual(entries.map(entry => entry.id), [
+    'init-slow-driver',
+    'init-fast-driver',
+    'init-truck',
+    'init-scout',
+  ]);
+  assert.equal(entries.find(entry => entry.id === 'init-truck')?.driverInitiative, 22);
+
+  // Clearing the driver assignment sends the vehicle to the unassigned tail.
+  characters = [{ ...vehicle, vehicleCrew: undefined }, otherVehicle];
+  entries = syncVehicleInitiativeEntries(entries, characters);
+  assert.deepEqual(entries.map(entry => entry.id), [
+    'init-slow-driver',
+    'init-fast-driver',
+    'init-scout',
+    'init-truck',
+  ]);
+  assert.equal(entries.find(entry => entry.id === 'init-truck')?.hasAssignedDriver, false);
 });
 
 test('vehicle rows refresh from the current driver initiative and deployed vehicle record', () => {
@@ -82,11 +161,41 @@ test('vehicle rows refresh from the current driver initiative and deployed vehic
   );
   assert.equal(syncedVehicle.turnKind, 'vehicle');
   assert.equal(syncedVehicle.driverInitiative, 21);
+  assert.equal(syncedVehicle.hasAssignedDriver, true);
   assert.equal(syncedVehicle.sequence, 10);
   assert.equal(syncedVehicle.currentHp, 70);
   assert.equal(syncedVehicle.maxAP, 0);
   assert.equal(syncedVehicle.currentAP, 0);
   assert.equal(syncedDriver.id, driver.id);
+});
+
+test('loaded combat entries are synchronized and sorted from saved driver assignments', () => {
+  const driver = driverEntry('driver', 15, 6);
+  const vehicle = vehicleCharacter('truck', 'driver');
+  const unassigned = vehicleCharacter('unassigned');
+  const staleVehicle = {
+    ...createVehicleInitiativeEntry(vehicle),
+    driverInitiative: -1,
+    hasAssignedDriver: false,
+  };
+  const staleUnassigned = {
+    ...createVehicleInitiativeEntry(unassigned),
+    driverInitiative: 30,
+    hasAssignedDriver: true,
+  };
+
+  const loadedEntries = syncVehicleInitiativeEntries(
+    [staleUnassigned, staleVehicle, driver],
+    [vehicle, unassigned],
+  );
+  assert.deepEqual(loadedEntries.map(entry => entry.id), [
+    'init-driver',
+    'init-truck',
+    'init-unassigned',
+  ]);
+  assert.equal(loadedEntries[1].driverInitiative, 15);
+  assert.equal(loadedEntries[1].hasAssignedDriver, true);
+  assert.equal(loadedEntries[2].hasAssignedDriver, false);
 });
 
 test('initiative setup includes vehicles and each vehicle turn resolves on its own turn', () => {
@@ -99,5 +208,8 @@ test('initiative setup includes vehicles and each vehicle turn resolves on its o
   assert.match(contextSource, /currentActive\?\.turnKind === 'vehicle'/);
   assert.match(contextSource, /resolveDrivingVehicleTurn\(/);
   assert.match(contextSource, /End each vehicle turn in driver-initiative order/);
+  assert.match(contextSource, /initiativeEntries = syncVehicleInitiativeEntries\(initiativeEntries, characters\)/);
+  assert.match(contextSource, /const updatedInitiativeEntries = syncVehicleInitiativeEntries\(/);
+  assert.match(contextSource, /initiativeEntries: syncVehicleInitiativeEntries\(/);
   assert.match(visualizerSource, /e\.turnKind === 'vehicle' \? `VEHICLE · \$\{e\.name\}`/);
 });

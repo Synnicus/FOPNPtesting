@@ -36,6 +36,7 @@ export function createVehicleInitiativeEntry(
     characterId: vehicle.id,
     turnKind: 'vehicle',
     driverInitiative,
+    hasAssignedDriver: !!driverEntry && driverEntry.turnKind !== 'vehicle',
     name: vehicle.name,
     initiative: driverInitiative,
     sequence: driverEntry?.sequence ?? 0,
@@ -74,6 +75,7 @@ export function syncVehicleInitiativeEntries(
       name: vehicle.name,
       initiative: driverInitiative,
       driverInitiative,
+      hasAssignedDriver: !!driverEntry,
       sequence: driverEntry?.sequence ?? 0,
       currentAP: 0,
       maxAP: 0,
@@ -94,6 +96,9 @@ export function sortInitiativeEntries(entries: readonly InitiativeEntry[]): Init
     if (aVehicle && bVehicle) {
       const aDriverInitiative = a.driverInitiative ?? a.initiative;
       const bDriverInitiative = b.driverInitiative ?? b.initiative;
+      const aHasAssignedDriver = a.hasAssignedDriver ?? aDriverInitiative !== -1;
+      const bHasAssignedDriver = b.hasAssignedDriver ?? bDriverInitiative !== -1;
+      if (aHasAssignedDriver !== bHasAssignedDriver) return aHasAssignedDriver ? -1 : 1;
       if (aDriverInitiative !== bDriverInitiative) return bDriverInitiative - aDriverInitiative;
       if (a.sequence !== b.sequence) return b.sequence - a.sequence;
       return a.name.localeCompare(b.name);
