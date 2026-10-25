@@ -55,10 +55,12 @@ test('movement preview paths stay adjacent and end at the hovered grid cell', ()
   }
   assert.deepEqual(walkingPathCells(token, token, 'hex'), []);
 });
-test('range measures nearest footprint cells and respects physical scale', () => {
+test('legacy vehicle dimensions size its art without changing its one-cell position or range', () => {
   const big = { ...makeBoardToken('v', { q: 4, r: 0 }, true), width: 3, length: 1 };
-  assert.equal(footprint(big, 'hex').length, 3);
-  assert.equal(tokenDistance(token, big, { ...board, metersPerCell: 5 }), 15);
+  assert.deepEqual(footprint(big, 'hex'), [{ q: 4, r: 0 }]);
+  assert.equal(tokenDistance(token, big, { ...board, metersPerCell: 5 }), 20);
+  assert.equal(isTacticalBoard({ ...board, tokens: [big] }), true,
+    'older campaign records with multi-cell dimensions remain valid');
 });
 test('passenger location is inherited from the assigned vehicle', () => {
   const v = { ...spawnVehicleCharacter(vehicle, 'vehicle'), vehicleCrew: { pilotCharacterId: 'driver' } };
@@ -142,11 +144,11 @@ test('sight lines use authored obstacle height and elevation with elevated token
     ...board, grid: 'square', obstacles: [obstacle],
   }).clear, false, 'legacy sight blockers without an authored height remain full blockers');
 });
-test('rotated multi-cell vehicle footprints participate in sightline and driving obstruction checks', () => {
+test('vehicle visual dimensions do not alter sightline or obstacle-based movement checks', () => {
   const vehicleToken = { ...makeBoardToken('vehicle', { q: 2, r: 2 }, true), width: 3, length: 1, facing: 90 };
   const target = makeBoardToken('target', { q: 8, r: 2 });
   const cells = footprint(vehicleToken, 'square');
-  assert.equal(cells.length, 3);
+  assert.deepEqual(cells, [{ q: 2, r: 2 }]);
   const sight = boardSightline(vehicleToken, target, { ...board, grid: 'square', obstacles: [] });
   assert.equal(sight.clear, true);
   const wall = { id: 'wall', name: 'Wall', q: 6, r: 2, width: 1, length: 1, facing: 0, imageDataUri: png, blocksMovement: true };

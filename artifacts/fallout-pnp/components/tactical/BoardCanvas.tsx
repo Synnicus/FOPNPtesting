@@ -111,8 +111,23 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         if (Math.hypot(wx - (tp.x - 9 + slot * 18), wy - (tp.y - CELL * 0.44 - 2)) <= 9) return { kind: 'crew', id: ids[i] };
       }
     }
-    const inFp = (t: BoardToken) => footprint(t, b.grid).some(f => f.q === cell.q && f.r === cell.r);
-    const t = [...vis].reverse().find(inFp);
+    const inVisibleArt = (t: BoardToken) => {
+      const tokenPoint = cellPoint(t, b.grid, CELL);
+      const dx = wx - tokenPoint.x, dy = wy - tokenPoint.y;
+      const character = propsRef.current.characters.find(item => item.id === t.characterId);
+      if (character?.vehicle) {
+        const angle = t.facing * Math.PI / 180;
+        const localX = dx * Math.cos(angle) + dy * Math.sin(angle);
+        const localY = -dx * Math.sin(angle) + dy * Math.cos(angle);
+        return Math.abs(localX) <= Math.max(16, t.width * CELL - 6) / 2
+          && Math.abs(localY) <= Math.max(16, t.length * CELL - 6) / 2;
+      }
+      const radius = CELL * 0.44 * Math.max(t.width, t.length);
+      return Math.hypot(dx, dy) <= radius;
+    };
+    const overlapping = vis.filter(inVisibleArt);
+    const selected = overlapping.find(item => item.characterId === propsRef.current.selectedId);
+    const t = selected ?? overlapping.at(-1);
     if (t) return { kind: 'token', id: t.characterId };
     const o = [...b.obstacles].reverse().find(ob => obstacleOccupiedCells(ob, b.grid).some(f => f.q === cell.q && f.r === cell.r));
     return o ? { kind: 'obstacle', id: o.id } : null;
@@ -228,7 +243,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const sel = props.selectedId === t.characterId;
     const role = props.attackerId === t.characterId ? c.destructive : props.defenderId === t.characterId ? c.text : null;
     const burst = props.burstTargetIds?.includes(t.characterId);
-    const r = CELL * 0.44;
+    const r = CELL * 0.44 * Math.max(t.width, t.length);
     const uri = veh ? (t.mapIconDataUri ?? t.imageDataUri) : (t.imageDataUri ?? ch?.portrait);
     const sc = t.imageScale ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);

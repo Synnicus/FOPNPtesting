@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { saveCampaignSnapshot } from '@/data/campaignPersistence';
 import {
   createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
-  planWalking, boardTokenFor, footprint, makeBoardToken,
+  planWalking, boardTokenFor, makeBoardToken,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells,
   type TacticalBoard, type TacticalMap, type BoardCell,
 } from '@/data/tacticalBoard';
@@ -1331,9 +1331,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const destination = { ...token, ...cell };
     const blockingObstacle = movementObstacleOnPath(token, walkingPathCells(token, cell, s.tacticalBoard.grid), s.tacticalBoard);
     if (blockingObstacle) throw new Error(`Movement is blocked by ${blockingObstacle.name}.`);
-    if (!gm && s.tacticalBoard.tokens.some(other => other.characterId !== characterId
-      && s.characters.some(c => c.id === other.characterId && !c.inStorage && c.currentHp > 0)
-      && footprint(other, s.tacticalBoard.grid).some(c => footprint(destination, s.tacticalBoard.grid).some(d => c.q === d.q && c.r === d.r)))) throw new Error('Another living combatant occupies that destination.');
     const movement = gm ? { cost: 0, token: destination } : planWalking(character, token, cell, s.tacticalBoard, `${s.currentRound}:${s.activeEntryId}`);
     const tacticalBoard = { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => t.characterId === characterId ? movement.token : t) };
     if (!isTacticalBoard(tacticalBoard)) throw new Error('Position is outside the supported board coordinates.');

@@ -249,7 +249,7 @@ function makeVehicleSideSilhouette(parent: THREE.Group, character: Character | u
     roadWheels(truck ? 3 : 2);
   }
 
-  // The silhouette expands to the vehicle's saved grid footprint.
+  // Saved vehicle dimensions control only the displayed silhouette, not occupancy.
   silhouette.scale.set(Math.max(0.6, token.width * 0.82), 1, Math.max(0.6, token.length * 0.72));
   parent.add(silhouette);
 }
@@ -260,27 +260,30 @@ function makeFallbackStandee(parent: THREE.Group, character: Character | undefin
     makeVehicleSideSilhouette(parent, character, tint, token);
     return;
   }
+  const standee = new THREE.Group();
   const race = (character?.race ?? '').toLowerCase();
   if (/dog|wolf|beast|animal|brahmin|rat|radscorpion|deathclaw/.test(race)) {
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.3, 0.34), material);
-    body.position.y = 0.28; parent.add(body);
+    body.position.y = 0.28; standee.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), material);
-    head.position.set(0, 0.36, 0.28); parent.add(head);
+    head.position.set(0, 0.36, 0.28); standee.add(head);
     for (const x of [-0.21, 0.21]) for (const z of [-0.1, 0.1]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 5), material);
-      leg.position.set(x, 0.13, z); parent.add(leg);
+      leg.position.set(x, 0.13, z); standee.add(leg);
     }
   } else {
     const height = /super.?mutant|behemoth/.test(race) ? 1.35 : 1;
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.25, 0.58 * height, 8), material);
-    torso.position.y = 0.39 * height; parent.add(torso);
+    torso.position.y = 0.39 * height; standee.add(torso);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.2 * height, 8, 6), material);
-    head.position.y = 0.82 * height; parent.add(head);
+    head.position.y = 0.82 * height; standee.add(head);
     for (const x of [-0.15, 0.15]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 0.34 * height, 6), material);
-      leg.position.set(x, 0.08 * height, 0); parent.add(leg);
+      leg.position.set(x, 0.08 * height, 0); standee.add(leg);
     }
   }
+  standee.scale.set(Math.max(0.6, token.width * 0.82), 1, Math.max(0.6, token.length * 0.72));
+  parent.add(standee);
 }
 
 function fitModel(model: THREE.Object3D, token: BoardToken) {
@@ -514,7 +517,12 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
             tokenGroup.add(surface);
           } else {
             const scale = token.imageScale ?? 1;
-            image.scale.set(Math.min(1.15, 0.85 * scale * imageAspect), Math.min(1.55, 0.85 * scale), 1);
+            const visualSize = Math.max(token.width, token.length);
+            image.scale.set(
+              Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
+              Math.min(1.55, 0.85 * scale) * visualSize,
+              1,
+            );
             image.position.set((token.imageOffsetX ?? 0) * 0.42, 0.55 + (token.imageOffsetY ?? 0) * 0.42, 0);
             material.rotation = -token.facing * Math.PI / 180;
             image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
@@ -613,12 +621,15 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard): {
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2((x / Math.max(1, runtime.size.width)) * 2 - 1, -(y / Math.max(1, runtime.size.height)) * 2 + 1), runtime.camera);
   const hits = raycaster.intersectObjects(runtime.interactive, true);
-  let hit: BoardHit | null = null;
+  const resolvedHits: BoardHit[] = [];
   for (const intersection of hits) {
     let current: THREE.Object3D | null = intersection.object;
     while (current && !current.userData.boardHit) current = current.parent;
-    if (current?.userData.boardHit) { hit = current.userData.boardHit as BoardHit; break; }
+    if (current?.userData.boardHit) resolvedHits.push(current.userData.boardHit as BoardHit);
   }
+  const selectedHit = resolvedHits.find(candidate =>
+    candidate.kind === 'token' && candidate.id === propsRef.current.selectedId);
+  const hit = selectedHit ?? resolvedHits[0] ?? null;
   const floorHit = raycaster.intersectObject(runtime.floor, false)[0];
   const point = floorHit?.point ?? new THREE.Vector3(0, 0, 0);
   return { cell: pointCell(point.x, point.z, board.grid, CELL), hit };
@@ -659,10 +670,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         .map(character => character.id));
       for (const token of board.tokens) {
         if (!visibleCharacterIds.has(token.characterId)) continue;
-        for (const cell of footprint(token, board.grid)) {
-          const point = cellPoint(cell, board.grid, CELL);
-          includeBounds(point.x, point.y, halfCellX, halfCellZ);
-        }
+        const point = cellPoint(token, board.grid, CELL);
+        includeBounds(point.x, point.y, Math.max(halfCellX, token.width / 2), Math.max(halfCellZ, token.length / 2));
       }
       for (const obstacle of board.obstacles) {
         for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {

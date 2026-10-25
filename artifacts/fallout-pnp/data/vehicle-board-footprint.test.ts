@@ -23,16 +23,15 @@ test('custom vehicle footprints are rounded and limited to the supported map ran
   });
 });
 
-test('placement checks use every cell in the full rotated vehicle footprint', () => {
+test('all combatants may share a cell regardless of their displayed dimensions', () => {
   const board = createTacticalBoard();
   const vehicle = makeBoardToken('truck', { q: 20, r: 20 }, true, { width: 3, length: 5 });
   vehicle.facing = 60;
-  const occupiedCell = footprint(vehicle, board.grid)[footprint(vehicle, board.grid).length - 1];
-  board.tokens.push(makeBoardToken('guard', occupiedCell));
+  const guard = makeBoardToken('guard', { q: 20, r: 20 });
+  board.tokens.push(guard);
 
-  assert.deepEqual(boardPlacementBlocker(vehicle, board), { kind: 'combatant', characterId: 'guard' });
-  assert.equal(boardPlacementBlocker(vehicle, board, { excludeCharacterId: 'truck' })?.kind, 'combatant');
-  assert.equal(boardPlacementBlocker(vehicle, board, { ignoreCombatants: true }), undefined);
+  assert.deepEqual(footprint(vehicle, board.grid), [{ q: 20, r: 20 }]);
+  assert.equal(boardPlacementBlocker(vehicle, board), undefined);
 });
 
 test('placement checks respect movement-blocking obstacle cells but ignore visual-only obstacles', () => {
@@ -47,7 +46,19 @@ test('placement checks respect movement-blocking obstacle cells but ignore visua
   assert.equal(boardPlacementBlocker(vehicle, board), undefined);
 
   board.obstacles[0] = { ...obstacle, blocksMovement: true };
-  assert.deepEqual(boardPlacementBlocker(vehicle, board, { ignoreCombatants: true }), {
+  assert.deepEqual(boardPlacementBlocker(vehicle, board), {
     kind: 'obstacle', id: 'barrier', name: 'Concrete barrier',
+  });
+});
+
+test('legacy multi-cell obstacle dimensions retain their original blocking geometry', () => {
+  const board = createTacticalBoard();
+  const vehicle = makeBoardToken('truck', { q: 20, r: 20 }, true, { width: 1, length: 1 });
+  board.obstacles.push({
+    id: 'wide-barrier', name: 'Wide barrier', imageDataUri: 'data:image/png;base64,AA==',
+    q: 22, r: 20, width: 3, length: 1, facing: 0, blocksMovement: true,
+  });
+  assert.deepEqual(boardPlacementBlocker(vehicle, board), {
+    kind: 'obstacle', id: 'wide-barrier', name: 'Wide barrier',
   });
 });

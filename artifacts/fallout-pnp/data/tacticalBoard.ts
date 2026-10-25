@@ -118,14 +118,7 @@ export function crewLinksForCharacters(
     }]));
 }
 export type BoardPlacementBlocker =
-  | { kind: 'combatant'; characterId: string }
   | { kind: 'obstacle'; name: string; id: string };
-export interface BoardPlacementOptions {
-  /** Exclude the token being repositioned from the occupied-cell check. */
-  excludeCharacterId?: string;
-  /** GM placement may overlap combatants, but does not bypass movement-blocking obstacles. */
-  ignoreCombatants?: boolean;
-}
 export const MAX_BOARD_ASSET_LENGTH = 6_000_000;
 export const MAX_BOARD_TOTAL_ASSETS = 18_000_000;
 /** 1.5 MB file limit before base64 encoding; keeps mobile scene memory bounded. */
@@ -249,31 +242,35 @@ export function cellDistance(a: BoardCell, b: BoardCell, grid: BoardGrid): numbe
   const dq = a.q - b.q, dr = a.r - b.r;
   return grid === 'hex' ? Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)) : Math.max(Math.abs(dq), Math.abs(dr));
 }
-export function footprint(token: BoardToken, grid: BoardGrid): BoardCell[] {
+/**
+ * A combatant's gameplay position is always its anchor cell. Width and length
+ * are retained as visual dimensions for old campaign compatibility.
+ */
+export function footprint(token: BoardToken, _grid: BoardGrid): BoardCell[] {
+  return [{ q: token.q, r: token.r }];
+}
+/** Legacy rectangular geometry remains in use for obstacles without authored cells. */
+function rectangularCells(token: BoardToken, grid: BoardGrid): BoardCell[] {
   const center = cellPoint(token, grid);
   const angle = token.facing * Math.PI / 180;
   const result: BoardCell[] = [];
   for (let x = 0; x < token.width; x++) for (let y = 0; y < token.length; y++) {
     const p = cellPoint({ q: x - Math.floor(token.width / 2), r: y - Math.floor(token.length / 2) }, grid);
-    const c = pointCell(center.x + p.x * Math.cos(angle) - p.y * Math.sin(angle), center.y + p.x * Math.sin(angle) + p.y * Math.cos(angle), grid);
-    if (!result.some(v => v.q === c.q && v.r === c.r)) result.push(c);
+    const cell = pointCell(center.x + p.x * Math.cos(angle) - p.y * Math.sin(angle), center.y + p.x * Math.sin(angle) + p.y * Math.cos(angle), grid);
+    if (!result.some(existing => existing.q === cell.q && existing.r === cell.r)) result.push(cell);
   }
   return result;
 }
-/** Check a destination using the token's complete, rotated footprint. */
+/** Only movement-blocking obstacles can prevent placement; combatants may share cells. */
 export function boardPlacementBlocker(
   token: BoardToken,
   board: TacticalBoard,
-  options: BoardPlacementOptions = {},
 ): BoardPlacementBlocker | undefined {
-  const destination = new Set(footprint(token, board.grid).map(cell => `${cell.q}:${cell.r}`));
+  const destination = `${token.q}:${token.r}`;
   const obstacle = board.obstacles.find(item => item.blocksMovement === true
-    && obstacleOccupiedCells(item, board.grid).some(cell => destination.has(`${cell.q}:${cell.r}`)));
+    && obstacleOccupiedCells(item, board.grid).some(cell => destination === `${cell.q}:${cell.r}`));
   if (obstacle) return { kind: 'obstacle', id: obstacle.id, name: obstacle.name };
-  if (options.ignoreCombatants) return undefined;
-  const other = board.tokens.find(item => item.characterId !== (options.excludeCharacterId ?? token.characterId)
-    && footprint(item, board.grid).some(cell => destination.has(`${cell.q}:${cell.r}`)));
-  return other ? { kind: 'combatant', characterId: other.characterId } : undefined;
+  return undefined;
 }
 function rotateOffset(offset: BoardCell, facing: number, grid: BoardGrid): BoardCell {
   const p = cellPoint(offset, grid);
@@ -282,7 +279,7 @@ function rotateOffset(offset: BoardCell, facing: number, grid: BoardGrid): Board
 }
 /** Resolve authored local cells (or the backwards-compatible rectangle) to board cells. */
 export function obstacleOccupiedCells(obstacle: BoardObstacle, grid: BoardGrid): BoardCell[] {
-  if (!obstacle.occupiedCells) return footprint(obstacle as unknown as BoardToken, grid);
+  if (!obstacle.occupiedCells) return rectangularCells(obstacle as unknown as BoardToken, grid);
   const result: BoardCell[] = [];
   for (const local of obstacle.occupiedCells) {
     const offset = rotateOffset(local, obstacle.facing, grid);

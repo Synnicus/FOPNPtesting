@@ -46,6 +46,8 @@ interface CombatHudDockProps {
   onEndTurn: () => void;
   endTurnLabel?: string;
   canEndTurn: boolean;
+  canOpenTokenControls: boolean;
+  onOpenTokenControls: () => void;
 }
 
 export default function CombatHudDock({
@@ -53,6 +55,7 @@ export default function CombatHudDock({
   selectedFireMode, logEntries, compact, bottomInset, onSelectWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
+  canOpenTokenControls, onOpenTokenControls,
 }: CombatHudDockProps) {
   const colors = useColors();
   const ap = Math.max(0, currentAP);
@@ -107,12 +110,26 @@ export default function CombatHudDock({
         </View>
       </View>
 
-      <View style={{ width: compact ? 46 : 62, alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-        <CombatantPortrait character={attacker ?? undefined} size={compact ? 42 : 56} active={active} />
+      <TouchableOpacity
+        testID="combat-hud-token-settings"
+        accessibilityRole="button"
+        accessibilityLabel={tr('Open board settings for {0}', attacker?.name ?? tr('No attacker'))}
+        accessibilityState={{ disabled: !canOpenTokenControls }}
+        disabled={!canOpenTokenControls}
+        onPress={onOpenTokenControls}
+        style={{
+          width: compact ? 49 : 68,
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 3,
+          opacity: canOpenTokenControls ? 1 : 0.5,
+        }}
+      >
+        <CombatantPortrait character={attacker ?? undefined} size={compact ? 50 : 64} active={active} variant="portrait" />
         <Text numberOfLines={1} style={{ maxWidth: compact ? 48 : 66, color: colors.foreground, fontSize: compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
           {attacker?.name ?? tr('No attacker')}
         </Text>
-      </View>
+      </TouchableOpacity>
 
       <View style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 5 }}>
         <View style={{ gap: 3 }}>

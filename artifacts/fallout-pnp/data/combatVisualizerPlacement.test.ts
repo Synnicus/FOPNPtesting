@@ -20,12 +20,24 @@ test('staged placement checks overlap before moving the combatant to a selected 
   assert.match(combat, /boardPlacementBlocker\(pendingPlacement, board/);
 });
 
-test('spawn and token-panel nudges share the centralized full-footprint placement check', () => {
+test('spawning permits shared combatant cells and token settings contain no movement actions', () => {
   const spawn = readFileSync(new URL('../components/tactical/SpawnPanel.tsx', import.meta.url), 'utf8');
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
-  assert.match(spawn, /boardPlacementBlocker\(token, props\.board, \{ ignoreCombatants: props\.gm \}\)/);
-  assert.match(tokenPanel, /props\.move\(token\.characterId, \{ q: token\.q \+ d\.q, r: token\.r \+ d\.r \}\)/);
+  assert.match(spawn, /boardPlacementBlocker\(token, props\.board\)/);
+  assert.match(spawn, /combatants may share a cell/);
+  assert.match(tokenPanel, /Every combatant occupies one cell/);
+  assert.doesNotMatch(tokenPanel, /props\.move|REMOVE FROM BOARD|VEHICLE 2D MAP ICON|CREW/);
   assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
+});
+
+test('the bottom portrait is the only token-settings opener', () => {
+  const dock = readFileSync(new URL('../components/tactical/CombatHudDock.tsx', import.meta.url), 'utf8');
+  assert.match(combat, /const openTokenSettings = \(\) =>/);
+  assert.match(combat, /onOpenTokenControls=\{openTokenSettings\}/);
+  assert.match(combat, /if \(tab === 'token'\) setTab\(null\)/);
+  assert.doesNotMatch(combat, /\{ t: 'token', icon:/);
+  assert.match(dock, /testID="combat-hud-token-settings"/);
+  assert.match(dock, /variant="portrait"/);
 });
 
 test('2D and 3D boards still route drags to placement while taps select grid cells', () => {

@@ -27,8 +27,6 @@ import SettingsPanel from './tactical/SettingsPanel';
 import ObstaclePanel from './tactical/ObstaclePanel';
 import { Btn, Note, type FeatherName } from './tactical/ui';
 import { effectivePilotSkill } from './tactical/pilotSheet';
-import { VehicleFormModal } from './VehicleFormModal';
-import { assignCrewExclusive } from './tactical/crew';
 import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
@@ -84,7 +82,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [pathCells, setPathCells] = useState<BoardCell[] | null>(null);
   const [pathBlocked, setPathBlocked] = useState(false);
   const [blastId, setBlastId] = useState<string | null>(null);
-  const [editVehicleId, setEditVehicleId] = useState<string | null>(null);
   const [impact, setImpact] = useState<BoardCell | null>(null);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [threeD, setThreeD] = useState(false);
@@ -105,20 +102,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     update(b => ({ ...b, tokens: b.tokens.map(t => t.characterId === id ? { ...t, ...pt } : t) }));
   };
   const isVehicle = (id: string) => !!chars.find(x => x.id === id)?.vehicle;
-  const blockerName = (blocker: NonNullable<ReturnType<typeof boardPlacementBlocker>>) => blocker.kind === 'obstacle'
-    ? blocker.name
-    : chars.find(character => character.id === blocker.characterId)?.name ?? 'another combatant';
   const explainBlocker = (blocker: NonNullable<ReturnType<typeof boardPlacementBlocker>>, action: 'Placement' | 'Movement') =>
-    blocker.kind === 'obstacle' ? `${action} is blocked by ${blockerName(blocker)}.`
-      : `${action} overlaps ${blockerName(blocker)}.`;
+    `${action} is blocked by ${blocker.name}.`;
   const move = (id: string, cell: BoardCell) => {
     if (pendingPlacement && pendingPlacement.characterId !== id) return false;
     if (pendingPlacement?.characterId === id) {
       const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
-      const blocker = boardPlacementBlocker(destination, board, {
-        excludeCharacterId: id,
-        ignoreCombatants: gm,
-      });
+      const blocker = boardPlacementBlocker(destination, board);
       if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return false; }
       setPendingPlacement(destination);
       return true;
@@ -127,10 +117,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       const token = board.tokens.find(item => item.characterId === id);
       const blocker = token && movementObstacleOnPath(token, walkingPathCells(token, cell, board.grid), board);
       if (blocker) { setNotice(`Movement is blocked by ${blocker.name}.`); return false; }
-      const destinationBlocker = token && boardPlacementBlocker({ ...token, ...cell }, board, {
-        excludeCharacterId: id,
-        ignoreCombatants: gm,
-      });
+      const destinationBlocker = token && boardPlacementBlocker({ ...token, ...cell }, board);
       if (destinationBlocker) { setNotice(explainBlocker(destinationBlocker, 'Movement')); return false; }
       if (isVehicle(id)) {
         if (!gm) { setNotice('Vehicles move by queued driving paths. Turn on GM placement to reposition freely.'); return false; }
@@ -140,10 +127,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       return true;
     } catch (e) { setNotice(e instanceof Error ? e.message : 'Move rejected.'); return false; }
   };
-  const assignCrew = (vid: string, role: 'pilotCharacterId' | 'gunnerCharacterId', id: string | undefined) => {
-    assignCrewExclusive({ characters: chars, vehicleId: vid, role, crewId: id, updateCharacter: app.updateCharacter, updateBoard: update });
-  };
-
   const sel = selectedId ? boardTokenFor(selectedId, board, chars) : undefined;
   const aTok = p.attackerId ? boardTokenFor(p.attackerId, board, chars) : undefined;
   const dTok = p.defenderId ? boardTokenFor(p.defenderId, board, chars) : undefined;
@@ -162,10 +145,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const movementPreview = useMemo(() => {
     if (!movementMode || !movementActor || !movementToken || !movementTarget) return null;
     const destinationToken = { ...movementToken, ...movementTarget };
-    const destinationBlocker = boardPlacementBlocker(destinationToken, board, {
-      excludeCharacterId: movementActor.id,
-      ignoreCombatants: gm,
-    });
+    const destinationBlocker = boardPlacementBlocker(destinationToken, board);
     const cells = walkingPathCells(movementToken, movementTarget, board.grid);
     const blockingObstacle = movementObstacleOnPath(movementToken, cells, board);
     if (gm) {
@@ -236,10 +216,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const onTap = (cell: BoardCell, hit: BoardHit | null) => {
     if (pendingPlacement) {
       const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
-      const blocker = boardPlacementBlocker(destination, board, {
-        excludeCharacterId: pendingPlacement.characterId,
-        ignoreCombatants: gm,
-      });
+      const blocker = boardPlacementBlocker(destination, board);
       if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
       setPendingPlacement(destination);
       setNotice('');
@@ -283,7 +260,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         recordHudLog(tr('Selected: {0}', nameOf(hit.id)));
       }
       setPick(null); setSelectedId(hit.id); setObstacleId(null);
-      if (tab === null) setTab('token');
+      if (tab === 'token') setTab(null);
     } else if (hit?.kind === 'obstacle') { setObstacleId(hit.id); setTab('obstacles'); }
     else { setSelectedId(null); setObstacleId(null); }
   };
@@ -317,6 +294,22 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setTab(tab === t ? null : t);
     setPathCells(null);
   };
+  const openTokenSettings = () => {
+    if (!p.attackerId) return;
+    const token = boardTokenFor(p.attackerId, board, chars);
+    if (!token) {
+      setNotice(tr('Place this combatant on the board before opening its settings.'));
+      return;
+    }
+    cancelMovement();
+    setPopup(null);
+    setPick(null);
+    setTargetingStep(null);
+    setObstacleId(null);
+    setSelectedId(token.characterId);
+    setTab('token');
+    setNotice('');
+  };
   const beginTargetSelection = () => {
     if (pendingPlacement) return;
     cancelMovement();
@@ -343,10 +336,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const confirmPlacement = () => {
     if (!pendingPlacement) return;
-    const blocker = boardPlacementBlocker(pendingPlacement, board, {
-      excludeCharacterId: pendingPlacement.characterId,
-      ignoreCombatants: gm,
-    });
+    const blocker = boardPlacementBlocker(pendingPlacement, board);
     if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
     try {
       app.updateTacticalBoard(current => {
@@ -370,7 +360,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPendingPlacement(null);
   };
   const tools: { t: Exclude<Tab, null>; icon: FeatherName; label: string }[] = [
-    { t: 'token', icon: 'user', label: 'TOKEN' },
     { t: 'drive', icon: 'navigation', label: 'DRIVE' },
     { t: 'blast', icon: 'target', label: 'BLAST' },
     { t: 'place', icon: 'user-plus', label: 'PLACE COMBATANT' },
@@ -523,7 +512,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   ? [driver?.name ?? tr('unassigned'), e.currentHp, e.maxHp, e.isActive ? `, ${tr('active turn')}` : '']
                   : [e.currentHp, e.maxHp, e.currentAP, e.maxAP, e.isActive ? `, ${tr('active turn')}` : '']),
               )}
-                onPress={() => { if (t) { setSelectedId(t.characterId); setTab('token'); } }}
+                onPress={() => {
+                  if (t) {
+                    setSelectedId(t.characterId);
+                    if (tab === 'token') setTab(null);
+                  }
+                }}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 144, maxWidth: 220, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, borderWidth: e.isActive ? 2 : 1, borderColor: e.isActive ? c.primary : c.border, backgroundColor: e.isActive ? c.secondary : c.card, opacity: e.hasActed ? 0.6 : 1 }}>
                 <CombatantPortrait character={actor} size={28} active={e.isActive} />
                 <View style={{ minWidth: 0, flexShrink: 1 }}>
@@ -642,16 +636,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   </View>
                 </>
               ) : null}
-              {tab === 'token' ? <TokenPanel board={board} characters={chars} token={sel} actorId={selectedId ?? ''} attackerId={p.attackerId} defenderId={p.defenderId} gm={gm}
-                patch={patch} move={move} remove={id => {
-                  if (pendingPlacement?.characterId === id) { cancelPlacement(); return; }
-                  update(b => ({ ...b, tokens: b.tokens.filter(t => t.characterId !== id) }));
-                  setSelectedId(null);
-                }}
-                 setAttacker={id => { p.onAttackerChange(id); recordHudLog(tr('Attacker: {0}', nameOf(id))); }}
-                 setDefender={id => { p.onDefenderChange(id); recordHudLog(tr('Target: {0}', nameOf(id))); }}
-                  openAttack={() => setPopup('attack')} assignCrew={assignCrew} /> : null}
-               {tab === 'token' && chars.find(ch => ch.id === selectedId)?.vehicle ? <Btn icon="edit" label="EDIT VEHICLE / WEAPONS" onPress={() => setEditVehicleId(selectedId)} /> : null}
+              {tab === 'token' ? <TokenPanel board={board} characters={chars} token={sel} patch={patch} /> : null}
               {tab === 'drive' ? <DrivingPanel board={board} characters={chars} token={sel && isVehicle(sel.characterId) ? sel : undefined} round={app.currentRound}
                   onPreview={(cells, blocked) => { setPathCells(cells); setPathBlocked(!!blocked); }} update={update} error={app.tacticalError}
                 combatActive={app.initiativeEntries.length > 0} activeActorId={activeId} gm={gm}
@@ -773,6 +758,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             onEndTurn={() => { cancelMovement(); app.nextTurn(); recordHudLog(tr('Turn advanced.')); }}
             endTurnLabel={activeTurnEntry?.turnKind === 'vehicle' ? 'END VEHICLE TURN' : 'END TURN'}
             canEndTurn={app.initiativeEntries.length > 0}
+            canOpenTokenControls={!!p.attackerId && !!boardTokenFor(p.attackerId, board, chars)}
+            onOpenTokenControls={openTokenSettings}
           />
         ) : null}
 
@@ -794,37 +781,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
 
-        <VehicleFormModal visible={!!editVehicleId} initial={chars.find(ch => ch.id === editVehicleId)?.vehicle ?? null}
-          initialCrew={chars.find(ch => ch.id === editVehicleId)?.vehicleCrew}
-          crewCandidates={chars.filter(ch => !ch.inStorage && !ch.vehicle && !ch.combatDevice)}
-          weaponOptions={app.allWeapons}
-          onClose={() => setEditVehicleId(null)}
-          onSave={(vehicle, crew) => {
-            const actor = chars.find(ch => ch.id === editVehicleId);
-            if (!actor) return;
-            const structure = vehicle.systems.find(s => s.kind === 'structure') ?? vehicle.systems[0];
-            const updated = { ...actor, name: vehicle.name, vehicle,
-              maxHp: structure?.maxHp ?? actor.maxHp, currentHp: structure?.currentHp ?? actor.currentHp };
-            app.updateCharacter(updated);
-            const boardFootprint = vehicleBoardFootprint(vehicle);
-            if (pendingPlacement?.characterId === actor.id) {
-              setPendingPlacement(current => current ? { ...current, width: boardFootprint.width, length: boardFootprint.length } : current);
-            } else {
-              update(current => ({
-                ...current,
-                tokens: current.tokens.map(token => token.characterId === actor.id
-                  ? { ...token, width: boardFootprint.width, length: boardFootprint.length }
-                  : token),
-              }));
-            }
-            let snapshot = chars.map(ch => ch.id === actor.id ? updated : ch);
-            for (const role of ['pilotCharacterId', 'gunnerCharacterId'] as const) {
-              assignCrewExclusive({ characters: snapshot, vehicleId: actor.id, role, crewId: crew?.[role],
-                updateCharacter: ch => { app.updateCharacter(ch); snapshot = snapshot.map(old => old.id === ch.id ? ch : old); },
-                updateBoard: update });
-            }
-            setEditVehicleId(null);
-          }} />
         {calc ? (
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: c.background, paddingTop: topPad }} testID="tactical-calculator-overlay">
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: c.border }}>

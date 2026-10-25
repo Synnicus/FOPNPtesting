@@ -31,11 +31,9 @@ export default function SpawnPanel(props: {
   const addToken = (id: string, vehicle: boolean, profile?: VehicleProfile) => {
     const footprint = profile ? vehicleBoardFootprint(profile) : undefined;
     const token = makeBoardToken(id, props.spawnCell, vehicle, footprint);
-    const blocker = boardPlacementBlocker(token, props.board, { ignoreCombatants: props.gm });
+    const blocker = boardPlacementBlocker(token, props.board);
     if (blocker) {
-      const name = blocker.kind === 'obstacle' ? blocker.name
-        : props.characters.find(character => character.id === blocker.characterId)?.name ?? 'another combatant';
-      setSpawnErr(blocker.kind === 'obstacle' ? `Placement is blocked by ${name}.` : `Placement overlaps ${name}.`);
+      setSpawnErr(`Placement is blocked by ${blocker.name}.`);
       return false;
     }
     props.update(b => ({ ...b, tokens: [...b.tokens, token] }));
@@ -90,7 +88,7 @@ export default function SpawnPanel(props: {
         {err ? <Note tone="error">{err}</Note> : null}
       </Section>
        <Section title="ADD EXISTING TO BOARD">
-         <Note>Tap a character or vehicle below to add its icon at the map center. Drag it to a starting hex; drag empty map space to pan.</Note>
+          <Note>Tap a character or vehicle below to add its icon at the map center. Drag it to a starting hex; combatants may share a cell, but movement-blocking obstacles still prevent placement.</Note>
          {people.length ? <Row>{people.map(p => <Btn key={p.id} compact portrait={p} icon="plus" label={p.name} onPress={() => addToken(p.id, false)} />)}</Row>
           : <Note>Every active character is already on the board.</Note>}
         {devices.length ? <Label>Placed mines and traps appear in the list above.</Label> : null}
