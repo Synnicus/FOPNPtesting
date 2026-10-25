@@ -208,6 +208,7 @@ function ActionButton({
   disabled = false,
   destructive = false,
   testID,
+  accessibilityLabel,
 }: {
   icon: React.ComponentProps<typeof Feather>['name'];
   label: string;
@@ -215,13 +216,14 @@ function ActionButton({
   disabled?: boolean;
   destructive?: boolean;
   testID: string;
+  accessibilityLabel?: string;
 }) {
   const colors = useColors();
   const tint = destructive ? colors.destructive : colors.primary;
   return (
     <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       testID={testID}
@@ -581,6 +583,7 @@ export default function CampaignLibraryModal({
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Cancel"
+            testID="close-campaign-library"
             onPress={onClose}
             style={{ padding: 6 }}
           >
@@ -758,7 +761,14 @@ export default function CampaignLibraryModal({
                   </View>
 
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-                    <ActionButton icon="folder" label="Load" onPress={() => loadCampaign(record)} disabled={!loaded || busy} testID={`load-campaign-${record.id}`} />
+                    <ActionButton
+                      icon="folder"
+                      label="Load"
+                      accessibilityLabel={`Load ${record.name}`}
+                      onPress={() => loadCampaign(record)}
+                      disabled={!loaded || busy}
+                      testID={`load-campaign-${record.id}`}
+                    />
                     <ActionButton icon="save" label="Save / Overwrite" onPress={() => overwriteCampaign(record)} disabled={!loaded || busy} testID={`overwrite-campaign-${record.id}`} />
                     <ActionButton icon="download" label="Export" onPress={() => void exportSavedCampaign(record)} disabled={busy} testID={`export-campaign-${record.id}`} />
                     <ActionButton icon="trash-2" label="Delete" onPress={() => confirmDelete(record)} disabled={busy} destructive testID={`delete-campaign-${record.id}`} />

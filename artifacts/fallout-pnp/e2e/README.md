@@ -103,3 +103,13 @@ pnpm --filter @workspace/fallout-pnp run test:native:tactical-combat
 ```
 
 The flow imports a generated, uniquely named disposable campaign fixture containing three test combatants, a Corvega with assigned pilot and gunner, embedded PNG/GIF board art, and a loaded burst weapon. It uses the existing calculator's initiative tracker, opens the tactical board, switches to and from the calculator, pans over empty board space, and cold-restarts to confirm the roster and board remain available. Campaign import replaces active campaign data; use a disposable campaign/device. This native flow cannot be considered passed from a browser preview or source-level test.
+
+# Native status cleanup and campaign library regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:campaign-cleanup
+```
+
+The flow imports and saves an alternate campaign, imports a target campaign with active temporary effects and an injury, clears effects and heals injuries through the native Characters screen, and saves the cleaned campaign in the library. It then loads the alternate campaign and reloads the cleaned campaign, confirming the temporary states are gone, the injury remains as healed history, and the target character's HP and radiation are unchanged. This replaces the active campaign during the run and leaves both uniquely named campaigns in the local library; use a disposable campaign/device. The Android emulator CI job runs this flow against its cleared test emulator. A source-level or browser check is not a native pass.

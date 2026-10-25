@@ -126,6 +126,22 @@ jobs:
               -e "APP_ID=$APP_ID" \
               -e "TEST_NAME=Combat role independence $(date +%s)" \
               e2e/combatant-cards-native.yaml
+            TEST_RUN_ID="$(date +%s)"
+            TEST_NAME="Campaign cleanup regression $TEST_RUN_ID"
+            ALT_NAME="$TEST_NAME Alternate"
+            ALT_CAMPAIGN_JSON="$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types e2e/create-status-cleanup-fixture.mjs "$TEST_RUN_ID" "$ALT_NAME" alternate)"
+            TARGET_CAMPAIGN_JSON="$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types e2e/create-status-cleanup-fixture.mjs "$TEST_RUN_ID" "$TEST_NAME" target)"
+            maestro test \
+              --test-output-dir="$EVIDENCE_DIR/maestro/campaign-cleanup" \
+              --format=junit \
+              --output="$EVIDENCE_DIR/reports/campaign-cleanup.xml" \
+              -e "APP_ID=$APP_ID" \
+              -e "TEST_RUN_ID=$TEST_RUN_ID" \
+              -e "TEST_NAME=$TEST_NAME" \
+              -e "ALT_NAME=$ALT_NAME" \
+              -e "ALT_CAMPAIGN_JSON=$ALT_CAMPAIGN_JSON" \
+              -e "TARGET_CAMPAIGN_JSON=$TARGET_CAMPAIGN_JSON" \
+              e2e/status-cleanup-native.yaml
 
       - name: Upload Android emulator failure evidence
         if: failure() && steps.native-regression.outcome == 'failure'

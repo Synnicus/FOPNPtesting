@@ -1,0 +1,144 @@
+# Run against an installed Android or iOS build; campaign imports replace the
+# active campaign. The test saves both fixture campaigns before switching.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${ALT_CAMPAIGN_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "Campaign loaded successfully."
+
+# Save a separate campaign to switch to after cleaning the target.
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: ${ALT_NAME}
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+- tapOn:
+    id: close-campaign-library
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+
+# Import a campaign with an injury and multiple temporary states. Use the
+# native cleanup dialogs to clear them, while preserving HP and radiation.
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TARGET_CAMPAIGN_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "Campaign loaded successfully."
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element: "Minor Withdrawal"
+    direction: DOWN
+- assertVisible: "Minor Withdrawal"
+- tapOn: "${TEST_NAME} Survivor"
+- tapOn:
+    id: character-editor-tab-effects
+- scrollUntilVisible:
+    element: "Campaign cleanup temporary effect"
+    direction: DOWN
+- assertVisible: "Campaign cleanup temporary effect"
+- scrollUntilVisible:
+    element: "REMOVE UNCONSCIOUS"
+    direction: DOWN
+- assertVisible: "REMOVE UNCONSCIOUS"
+- assertVisible:
+    id: character-injury-toggle-native-status-cleanup-injury-${TEST_RUN_ID}
+    checked: true
+- tapOn:
+    id: character-editor-close
+- tapOn:
+    id: remove-all-status-effects
+- assertVisible: "Also Heal Injuries?"
+- tapOn:
+    id: status-cleanup-injuries-confirm
+- assertVisible: "This clears temporary effects and marks all injuries inactive"
+- tapOn:
+    id: status-cleanup-confirm-confirm
+- waitForAnimationToEnd
+- assertVisible: "${TEST_NAME} Survivor"
+- assertNotVisible: "Campaign cleanup temporary effect"
+- assertNotVisible: "Minor Withdrawal"
+
+# Save the cleaned campaign, then switch away to the separate saved campaign.
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: ${TEST_NAME}
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+- tapOn:
+    id: close-campaign-library
+- tapOn:
+    id: campaign-save-button
+- scrollUntilVisible:
+    element: "Load ${ALT_NAME}"
+    direction: DOWN
+- tapOn: "Load ${ALT_NAME}"
+- tapOn: "Load"
+- waitForAnimationToEnd
+- tapOn: "Characters"
+- assertVisible: "${ALT_NAME} Character"
+- assertNotVisible: "${TEST_NAME} Survivor"
+
+# Reopen the cleaned campaign from the library and confirm the native save/load
+# round trip retained cleanup while keeping unrelated character data intact.
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- scrollUntilVisible:
+    element: "Load ${TEST_NAME}"
+    direction: UP
+- tapOn: "Load ${TEST_NAME}"
+- tapOn: "Load"
+- waitForAnimationToEnd
+- tapOn: "Characters"
+- assertVisible: "${TEST_NAME} Survivor"
+- assertVisible: "HP 17/30"
+- assertVisible: "RAD 42/1000"
+- assertNotVisible: "Campaign cleanup temporary effect"
+- assertNotVisible: "Minor Withdrawal"
+- tapOn: "${TEST_NAME} Survivor"
+- tapOn:
+    id: character-editor-tab-effects
+- assertVisible: "Campaign cleanup regression injury"
+- assertVisible: "Healed"
+- assertVisible:
+    id: character-injury-toggle-native-status-cleanup-injury-${TEST_RUN_ID}
+    checked: false
+- assertNotVisible: "Campaign cleanup temporary effect"
+- scrollUntilVisible:
+    element: "ADD UNCONSCIOUS"
+    direction: DOWN
+- assertVisible: "ADD UNCONSCIOUS"
+- assertNotVisible: "REMOVE UNCONSCIOUS"
+- scrollUntilVisible:
+    element: "No active effects."
+    direction: DOWN
+- assertVisible: "No active effects."
+- tapOn:
+    id: character-editor-close

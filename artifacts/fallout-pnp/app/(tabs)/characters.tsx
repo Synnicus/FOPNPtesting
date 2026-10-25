@@ -2467,8 +2467,15 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   const info = INJURY_LOCATION_INFO.find(l => l.location === inj.location);
                   const causeText = getInjuryCauseText(inj.source);
                   return (
-                    <View key={inj.id} style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: inj.isActive ? colors.destructive + '66' : colors.border, backgroundColor: colors.secondary, gap: 10 }}>
-                      <TouchableOpacity onPress={() => setChar(c => ({ ...c, injuries: c.injuries.map(i => i.id === inj.id ? { ...i, isActive: !i.isActive } : i) }))} style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: inj.isActive ? colors.destructive : colors.border, backgroundColor: inj.isActive ? colors.destructive + '33' : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}>
+                    <View key={inj.id} testID={`character-injury-${inj.id}`} style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: inj.isActive ? colors.destructive + '66' : colors.border, backgroundColor: colors.secondary, gap: 10 }}>
+                      <TouchableOpacity
+                        testID={`character-injury-toggle-${inj.id}`}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={`${inj.isActive ? 'Deactivate' : 'Activate'} ${inj.description}`}
+                        accessibilityState={{ checked: inj.isActive }}
+                        onPress={() => setChar(c => ({ ...c, injuries: c.injuries.map(i => i.id === inj.id ? { ...i, isActive: !i.isActive } : i) }))}
+                        style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: inj.isActive ? colors.destructive : colors.border, backgroundColor: inj.isActive ? colors.destructive + '33' : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}
+                      >
                         {inj.isActive && <Feather name="check" size={12} color={colors.destructive} />}
                       </TouchableOpacity>
                       <View style={{ flex: 1, gap: 3 }}>
@@ -4035,6 +4042,7 @@ export default function CharactersScreen() {
         message="Should injuries such as broken limbs also be healed? Their entries will be kept but marked inactive."
         confirmLabel="HEAL INJURIES"
         cancelLabel="KEEP INJURIES"
+        testIDPrefix="status-cleanup-injuries"
         onCancel={() => chooseStatusCleanupInjuries(false)}
         onConfirm={() => chooseStatusCleanupInjuries(true)}
       />
@@ -4045,6 +4053,7 @@ export default function CharactersScreen() {
           ? 'This clears temporary effects and marks all injuries inactive for all active characters. Stored characters, HP, radiation, armor, and perk effects are unchanged.'
           : 'This clears temporary effects (poison, unconsciousness, drug effects, withdrawal, and ongoing hazards) from all active characters. Stored characters, HP, radiation, armor, and perk effects are unchanged.'}
         confirmLabel="REMOVE ALL EFFECTS"
+        testIDPrefix="status-cleanup-confirm"
         onCancel={() => setStatusCleanupPrompt(null)}
         onConfirm={removeAllStatusEffects}
       />
