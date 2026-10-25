@@ -108,6 +108,13 @@ export interface CampaignRaceTag {
   label: string;
 }
 
+/** Reusable campaign labels assigned to one or more built-in chem profiles. */
+export interface CampaignChemTag {
+  id: string;
+  label: string;
+  chemIds: string[];
+}
+
 /** Named, campaign-specific character status used by perk conditions. */
 export interface CampaignStatusDefinition {
   id: string;

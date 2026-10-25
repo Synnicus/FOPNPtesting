@@ -10,6 +10,7 @@ import type {
   VehicleRepairRecord,
   Weapon,
   CampaignRaceTag,
+  CampaignChemTag,
   CampaignRuleTag,
   CustomRaceDefinition,
   CustomPerkDefinition,
@@ -74,6 +75,7 @@ export interface CampaignStateSnapshot {
   customPerks?: CustomPerkDefinition[];
   customCombatVoiceProfiles?: CustomCombatVoiceProfile[];
   campaignRuleTags?: CampaignRuleTag[];
+  campaignChemTags?: CampaignChemTag[];
   customRaces?: CustomRaceDefinition[];
   campaignRaceTags?: CampaignRaceTag[];
   customVehicles?: VehicleProfile[];
@@ -868,6 +870,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.customCombatVoiceProfiles !== undefined
       && !isCustomCombatVoiceProfileCollection(value.customCombatVoiceProfiles))
     || (value.campaignRuleTags !== undefined && !Array.isArray(value.campaignRuleTags))
+    || (value.campaignChemTags !== undefined && !Array.isArray(value.campaignChemTags))
     || (value.customRaces !== undefined && !Array.isArray(value.customRaces))
     || (value.campaignRaceTags !== undefined && !Array.isArray(value.campaignRaceTags))
     || !Array.isArray(value.initiativeEntries)) return false;
@@ -897,6 +900,10 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
         && (tag.description === undefined || typeof tag.description === 'string')
         && (tag.retired === undefined || typeof tag.retired === 'boolean');
     })
+    || !((value.campaignChemTags ?? []) as unknown[]).every(tag => isRecord(tag)
+      && typeof tag.id === 'string' && !!tag.id.trim()
+      && typeof tag.label === 'string' && !!tag.label.trim()
+      && isStringArray(tag.chemIds))
     || !value.initiativeEntries.every(isInitiativeRecord)) return false;
   return hasUniqueIds(value.characters)
     && hasUniqueIds(value.customWeapons)
@@ -915,6 +922,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && hasUniqueIds((value.customPerks ?? []) as CustomPerkDefinition[])
     && hasUniqueIds((value.customCombatVoiceProfiles ?? []) as CustomCombatVoiceProfile[])
     && hasUniqueIds((value.campaignRuleTags ?? []) as CampaignRuleTag[])
+    && hasUniqueIds((value.campaignChemTags ?? []) as CampaignChemTag[])
     && hasUniqueIds((value.customRaces ?? []) as CustomRaceDefinition[])
     && hasUniqueIds((value.campaignRaceTags ?? []) as CampaignRaceTag[])
     && hasUniqueIds(value.initiativeEntries)

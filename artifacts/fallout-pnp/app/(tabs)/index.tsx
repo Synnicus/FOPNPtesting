@@ -907,7 +907,7 @@ export default function CombatScreen() {
   const combatSfxPlayer13 = useAudioPlayer(null);
   const combatSfxPlayer14 = useAudioPlayer(null);
   const combatSfxPlayer15 = useAudioPlayer(null);
-  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
+  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
     pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash,
     customCombatVoiceProfiles,
@@ -1470,6 +1470,7 @@ export default function CombatScreen() {
   const customAttackPerkEffects = computeCustomPerkEffects(attackActor, customPerks, {
     weapon, armor: attackRuleArmor, mode: actionRuleMode,
     defender, defenderWeapon: defenderRuleWeapon, defenderWeapons: defenderRuleWeapons, defenderArmor: defenderRuleArmor,
+    campaignChemTags,
   });
   const perkBonuses = computePerkBonuses(attackActor, weapon, isRanged, defender);
   const weaponPerkOwner = attacker?.combatDevice
@@ -1486,6 +1487,7 @@ export default function CombatScreen() {
   const customDefenderPerkEffects = computeCustomPerkEffects(defender, customPerks, {
     weapon: defenderRuleWeapon, armor: defenderRuleArmor, mode: actionRuleMode,
     defender, defenderWeapon: defenderRuleWeapon, defenderWeapons: defenderRuleWeapons, defenderArmor: defenderRuleArmor,
+    campaignChemTags,
   });
 
   // Effective magazine size after mods (extended/drum magazines).

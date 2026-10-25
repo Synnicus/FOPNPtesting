@@ -7,7 +7,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -432,6 +432,7 @@ interface AppState extends CampaignOptions {
   customPerks: CustomPerkDefinition[];
   customCombatVoiceProfiles: CustomCombatVoiceProfile[];
   campaignRuleTags: CampaignRuleTag[];
+  campaignChemTags: CampaignChemTag[];
   campaignStatuses: CampaignStatusDefinition[];
   customRaces: CustomRaceDefinition[];
   campaignRaceTags: CampaignRaceTag[];
@@ -473,6 +474,7 @@ const CAMPAIGN_COLLECTIONS = [
   'customPerks',
   'customCombatVoiceProfiles',
   'campaignRuleTags',
+  'campaignChemTags',
   'campaignStatuses',
   'customRaces',
   'campaignRaceTags',
@@ -635,6 +637,13 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     && (!Array.isArray(value.campaignStatuses)
       || !value.campaignStatuses.every(isCampaignStatusDefinition)
       || new Set(value.campaignStatuses.map(status => status.id)).size !== value.campaignStatuses.length)) return false;
+  if (value.campaignChemTags !== undefined
+    && (!Array.isArray(value.campaignChemTags)
+      || !value.campaignChemTags.every(tag => isRecord(tag)
+        && typeof tag.id === 'string' && !!tag.id.trim()
+        && typeof tag.label === 'string' && !!tag.label.trim()
+        && isStringArray(tag.chemIds))
+      || new Set(value.campaignChemTags.map(tag => isRecord(tag) ? tag.id : null)).size !== value.campaignChemTags.length)) return false;
   if (value.builtInBestiaryOverrides !== undefined
     && (!Array.isArray(value.builtInBestiaryOverrides)
       || !value.builtInBestiaryOverrides.every(isBestiaryTemplateRecord))) return false;
@@ -862,6 +871,10 @@ function normalizePersistedState(parsed: AppState): AppState {
     customRaces,
     campaignRaceTags,
     campaignStatuses: (normalized.campaignStatuses ?? []).filter(isCampaignStatusDefinition),
+    campaignChemTags: (normalized.campaignChemTags ?? []).filter(tag =>
+      typeof tag?.id === 'string' && !!tag.id.trim()
+      && typeof tag.label === 'string' && !!tag.label.trim()
+      && isStringArray(tag.chemIds)),
     campaignRuleTags: (normalized.campaignRuleTags ?? []).filter(tag =>
       typeof tag?.id === 'string' && typeof tag.label === 'string'
       && ['weapon', 'armor', 'both'].includes(tag.appliesTo)
@@ -1041,6 +1054,7 @@ interface AppContextValue extends AppState {
   saveCustomRaces: (races: CustomRaceDefinition[]) => void;
   saveCampaignRaceTags: (tags: CampaignRaceTag[]) => void;
   saveCampaignStatuses: (statuses: CampaignStatusDefinition[]) => void;
+  saveCampaignChemTags: (tags: CampaignChemTag[]) => void;
 }
 
 export type CampaignImportResult =
@@ -1080,6 +1094,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   customRaces: [],
   campaignRaceTags: [],
   campaignStatuses: [],
+  campaignChemTags: [],
   lootTables: [],
   encounterTables: [],
   campaignMaps: [],
@@ -3213,6 +3228,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })).filter(status => !!status.id && !!status.name);
     setState(s => ({ ...s, campaignStatuses: validStatuses }));
   }, []);
+  const saveCampaignChemTags = useCallback((tags: CampaignChemTag[]) => {
+    const seen = new Set<string>();
+    const validTags = tags.filter(tag => {
+      if (!tag || typeof tag.id !== 'string' || !tag.id.trim()
+        || typeof tag.label !== 'string' || !tag.label.trim()
+        || !Array.isArray(tag.chemIds) || !tag.chemIds.every(chemId => typeof chemId === 'string')
+        || seen.has(tag.id)) return false;
+      seen.add(tag.id);
+      return true;
+    }).map(tag => ({
+      id: tag.id.trim().slice(0, 120),
+      label: tag.label.trim().slice(0, 80),
+      chemIds: [...new Set(tag.chemIds.filter(Boolean))],
+    })).filter(tag => !!tag.id && !!tag.label);
+    setState(s => ({ ...s, campaignChemTags: validTags }));
+  }, []);
   const importCampaign = useCallback(async (json: string): Promise<CampaignImportResult> => {
     let parsed: unknown;
     try {
@@ -3486,7 +3517,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
-      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses,
+      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
       updateTacticalBoard, moveTacticalToken,
       recordTacticalAttack,
     }}>

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { DEFAULT_SKILLS } from '../context/types.ts';
 import type {
   Armor,
+  CampaignChemTag,
   CampaignMap,
   CampaignRaceTag,
   CampaignRuleTag,
@@ -24,6 +25,7 @@ import {
   vehicleBoardFootprint,
 } from './vehicles.ts';
 import { computeCustomWeaponModEffects, customRuleConditionMatches } from './customRules.ts';
+import { getCampaignChemConditionTagId } from './chems.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import type { AmmoType } from './ammo.ts';
@@ -1280,7 +1282,7 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
       defenderArmorTags: ['campaign-insulated'],
       defenderArmorTagLabels: { 'campaign-insulated': 'Campaign Insulated' },
       defenderStatuses: ['exposed'],
-      defenderChemTags: ['chem:jet'],
+      defenderChemTags: ['chem:jet', getCampaignChemConditionTagId('combat-stimulants')],
     },
     programmatic: false,
     effects: [],
@@ -1303,12 +1305,16 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
   const campaignRaceTags: CampaignRaceTag[] = [
     { id: 'campaign-large-target', label: 'Large Target' },
   ];
+  const campaignChemTags: CampaignChemTag[] = [
+    { id: 'combat-stimulants', label: 'Combat Stimulants', chemIds: ['jet', 'psycho'] },
+  ];
   const bundle = createCampaignBundle({
     ...state,
     customWeaponMods: [customWeaponMod],
     customPerks: [customPerk, legacyPerk],
     campaignRuleTags,
     campaignRaceTags,
+    campaignChemTags,
   }, []);
   const parsed = parseCampaignFile(JSON.stringify(bundle));
 
@@ -1316,6 +1322,7 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
   if (parsed.ok && parsed.source === 'portable') {
     assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
     assert.deepEqual(parsed.bundle.state.campaignRaceTags, campaignRaceTags);
+    assert.deepEqual(parsed.bundle.state.campaignChemTags, campaignChemTags);
     assert.deepEqual(parsed.bundle.state.customWeaponMods, [customWeaponMod]);
     assert.deepEqual(parsed.bundle.state.customPerks, [customPerk, legacyPerk]);
     assert.equal(parsed.bundle.state.customWeaponMods?.[0].appliesToTagLabels?.['missing-campaign-weapon'], 'Pulse Weapon');

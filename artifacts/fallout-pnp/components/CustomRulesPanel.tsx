@@ -10,6 +10,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { SelectableTagMenu } from '@/components/SelectableTagMenu';
 import type {
+  CampaignChemTag,
   CampaignRuleTag,
   CampaignStatusDefinition,
   CustomPerkCategory,
@@ -22,6 +23,7 @@ import type {
   SkillType,
 } from '@/context/types';
 import { PERKS, type Perk } from '@/data/perks';
+import { CHEMS } from '@/data/chems';
 import { getBuiltInRaceTagId, getSelectableRaceTags } from '@/data/races';
 import { TRAITS } from '@/data/traits';
 import {
@@ -38,7 +40,7 @@ import {
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 
-type Section = 'mods' | 'perks' | 'statuses' | 'tags';
+type Section = 'mods' | 'perks' | 'statuses' | 'tags' | 'chems';
 
 const MOD_EFFECTS: { kind: CustomRuleEffectKind; label: string }[] = [
   { kind: 'toHit', label: 'To-hit' },
@@ -430,7 +432,7 @@ export default function CustomRulesPanel({
   const {
     customWeaponMods, customPerks, campaignRuleTags, saveCustomRules,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
-    campaignStatuses, saveCampaignStatuses,
+    campaignStatuses, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
   } = useApp();
   const tab = section;
   const [editingModId, setEditingModId] = useState<string | null>(null);
@@ -470,6 +472,10 @@ export default function CustomRulesPanel({
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [statusName, setStatusName] = useState('');
   const [statusDescription, setStatusDescription] = useState('');
+  const [editingChemTagId, setEditingChemTagId] = useState<string | null>(null);
+  const [chemTagName, setChemTagName] = useState('');
+  const [chemTagChemIds, setChemTagChemIds] = useState<string[]>([]);
+  const [chemTagError, setChemTagError] = useState('');
   const [editingRuleTagId, setEditingRuleTagId] = useState<string | null>(null);
   const [ruleTagLabel, setRuleTagLabel] = useState('');
   const [ruleTagError, setRuleTagError] = useState('');
@@ -489,7 +495,7 @@ export default function CustomRulesPanel({
   const visiblePerkArmorTags = getSelectableArmorTags(campaignRuleTags, perkArmorTags, perkArmorTagLabels);
   const visiblePerkStatuses = getSelectablePerkStatuses(perkStatuses, campaignStatuses);
   const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses, campaignStatuses);
-  const visibleDefenderChemTags = getSelectableChemTags(perkDefenderChemTags);
+  const visibleDefenderChemTags = getSelectableChemTags(perkDefenderChemTags, campaignChemTags);
   const visibleDefenderWeaponTags = getSelectableWeaponTags(
     campaignRuleTags, perkDefenderWeaponTags, perkDefenderWeaponTagLabels,
   );
@@ -789,6 +795,44 @@ export default function CustomRulesPanel({
       : [...campaignStatuses, status]);
     resetStatus();
   };
+  const resetChemTag = () => {
+    setEditingChemTagId(null);
+    setChemTagName('');
+    setChemTagChemIds([]);
+    setChemTagError('');
+  };
+  const editChemTag = (tag: CampaignChemTag) => {
+    setEditingChemTagId(tag.id);
+    setChemTagName(tag.label);
+    setChemTagChemIds([...tag.chemIds]);
+    setChemTagError('');
+  };
+  const saveChemTag = () => {
+    const label = chemTagName.trim().slice(0, 80);
+    if (!label) {
+      setChemTagError('Enter a tag name.');
+      return;
+    }
+    if (!chemTagChemIds.length) {
+      setChemTagError('Select at least one chem profile.');
+      return;
+    }
+    const duplicate = campaignChemTags.some(tag =>
+      tag.id !== editingChemTagId && tag.label.trim().toLowerCase() === label.toLowerCase());
+    if (duplicate) {
+      setChemTagError('That tag name is already in use.');
+      return;
+    }
+    const nextTag: CampaignChemTag = {
+      id: editingChemTagId ?? id('campaign-chem-tag'),
+      label,
+      chemIds: [...new Set(chemTagChemIds)],
+    };
+    saveCampaignChemTags(editingChemTagId
+      ? campaignChemTags.map(tag => tag.id === editingChemTagId ? nextTag : tag)
+      : [...campaignChemTags, nextTag]);
+    resetChemTag();
+  };
   const saveRuleTagLabel = () => {
     if (!editingRuleTagId) return;
     const label = ruleTagLabel.trim().slice(0, 80);
@@ -827,7 +871,7 @@ export default function CustomRulesPanel({
   const panel = (
     <View style={sectionStyle}>
       <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 2, marginBottom: 4 }}>
-        {section === 'mods' ? 'CUSTOM WEAPON MODS' : section === 'perks' ? 'CUSTOM PERKS' : section === 'statuses' ? 'CAMPAIGN STATUSES' : 'CAMPAIGN EQUIPMENT TAGS'}
+        {section === 'mods' ? 'CUSTOM WEAPON MODS' : section === 'perks' ? 'CUSTOM PERKS' : section === 'statuses' ? 'CAMPAIGN STATUSES' : section === 'chems' ? 'CAMPAIGN CHEM TAGS' : 'CAMPAIGN EQUIPMENT TAGS'}
       </Text>
       <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 12 }}>
         {section === 'mods'
@@ -836,7 +880,9 @@ export default function CustomRulesPanel({
             ? 'Create perks with automatic effects or roleplay-only descriptions. Conditions are checked when the perk applies.'
           : section === 'statuses'
             ? 'Define named campaign statuses for characters and custom perk conditions. Status definitions do not add automatic effects.'
-            : 'Review weapon and armor tag definitions. Renaming keeps existing references intact; retiring hides a tag from new selections but keeps current selections editable.'}
+            : section === 'chems'
+              ? 'Group built-in chem profiles under reusable labels for defender perk conditions.'
+              : 'Review weapon and armor tag definitions. Renaming keeps existing references intact; retiring hides a tag from new selections but keeps current selections editable.'}
       </Text>
       {tab === 'mods' && (
         <ScrollView nestedScrollEnabled style={{ maxHeight: 620 }} keyboardShouldPersistTaps="handled">
@@ -1092,7 +1138,10 @@ export default function CustomRulesPanel({
                 {perk.conditions?.defenderWeaponTags?.length ? ` · vs weapon ${perk.conditions.defenderWeaponTags.join('/')}` : ''}
                 {perk.conditions?.defenderArmorTags?.length ? ` · vs armor ${perk.conditions.defenderArmorTags.join('/')}` : ''}
                 {perk.conditions?.defenderStatuses?.length ? ` · vs status ${perk.conditions.defenderStatuses.join('/')}` : ''}
-                {perk.conditions?.defenderChemTags?.length ? ` · vs chem ${perk.conditions.defenderChemTags.join('/')}` : ''}
+                {perk.conditions?.defenderChemTags?.length
+                  ? ` · vs chem ${perk.conditions.defenderChemTags.map(tagId =>
+                    visibleDefenderChemTags.find(tag => tag.id === tagId)?.label ?? tagId).join('/')}`
+                  : ''}
               </Text>
               {!!perk.templateUnsupportedEffects?.length && (
                 <Text style={{ color: colors.destructive, fontSize: 9, marginTop: 4, lineHeight: 14 }}>
@@ -1128,6 +1177,57 @@ export default function CustomRulesPanel({
               <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
                 {status.description || 'Campaign status · no automatic effects'}
               </Text>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+
+      {tab === 'chems' && (
+        <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+          <Field label="CHEM TAG NAME" value={chemTagName} onChangeText={setChemTagName} placeholder="Combat stimulants" />
+          <SelectableConditionMenu
+            title="CHEM PROFILES (ANY MATCH)"
+            buttonLabel="SELECT CHEM PROFILES"
+            testID="campaign-chem-tag-profiles"
+            options={CHEMS.map(chem => ({ id: chem.id, label: chem.name }))}
+            selectedIds={chemTagChemIds}
+            onToggle={chemId => setChemTagChemIds(current => current.includes(chemId)
+              ? current.filter(id => id !== chemId)
+              : [...current, chemId])}
+          />
+          {!!chemTagError && (
+            <Text testID="campaign-chem-tag-error" style={{ color: colors.destructive, fontSize: 10, marginBottom: 8 }}>
+              {chemTagError}
+            </Text>
+          )}
+          <PanelButton label={editingChemTagId ? 'SAVE CHEM TAG' : 'ADD CHEM TAG'} onPress={saveChemTag} />
+          {editingChemTagId && <PanelButton label="CANCEL EDIT" onPress={resetChemTag} />}
+          <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>
+            SAVED CAMPAIGN CHEM TAGS
+          </Text>
+          {!campaignChemTags.length && (
+            <Text style={{ color: colors.mutedForeground, fontSize: 11, paddingVertical: 12 }}>
+              No chem tags yet. Add a tag and select the chem profiles it should match.
+            </Text>
+          )}
+          {campaignChemTags.map(tag => (
+            <View key={tag.id} testID={`campaign-chem-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>{tag.label}</Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
+                    {tag.chemIds.map(chemId => CHEMS.find(chem => chem.id === chemId)?.name ?? chemId).join(', ')}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${tag.label}`}
+                  testID={`campaign-chem-tag-edit-${tag.id}`}
+                  onPress={() => editChemTag(tag)}
+                >
+                  <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ))}
         </ScrollView>
@@ -1221,14 +1321,16 @@ export default function CustomRulesPanel({
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.5 }}>
-                {section === 'perks' ? 'CUSTOM PERK MANAGER' : section === 'statuses' ? 'CAMPAIGN STATUS MANAGER' : 'CAMPAIGN EQUIPMENT TAG MANAGER'}
+                {section === 'perks' ? 'CUSTOM PERK MANAGER' : section === 'statuses' ? 'CAMPAIGN STATUS MANAGER' : section === 'chems' ? 'CAMPAIGN CHEM TAG MANAGER' : 'CAMPAIGN EQUIPMENT TAG MANAGER'}
               </Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
                 {section === 'perks'
                   ? 'Create, edit, and manage campaign perks.'
                   : section === 'statuses'
                     ? 'Add, rename, and remove campaign-specific statuses.'
-                    : 'Rename or retire campaign weapon and armor tags.'}
+                    : section === 'chems'
+                      ? 'Group chem profiles under reusable condition tags.'
+                      : 'Rename or retire campaign weapon and armor tags.'}
               </Text>
             </View>
           </View>

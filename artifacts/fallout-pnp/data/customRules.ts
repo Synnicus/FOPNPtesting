@@ -1,5 +1,6 @@
 import type {
   Armor,
+  CampaignChemTag,
   CampaignRuleTag,
   CampaignStatusDefinition,
   Character,
@@ -19,7 +20,7 @@ import { calcBaseSkills } from './derived.ts';
 import { rebaseSkillValue } from './skillAdvancement.ts';
 import { getCharacterRaceTagIds } from './races.ts';
 import { CONDITION_DEFINITIONS } from './conditions.ts';
-import { CHEMS } from './chems.ts';
+import { CHEMS, getCampaignChemConditionTagId } from './chems.ts';
 
 const BUILT_IN_PERK_EFFECT_LABELS: Partial<Record<keyof NonNullable<BuiltInPerk['combatEffect']>, string>> = {
   toHitBonus: 'to-hit bonus',
@@ -298,6 +299,7 @@ export function getSelectablePerkStatuses(
 
 export function getSelectableChemTags(
   selectedTags: readonly string[] = [],
+  campaignChemTags: readonly CampaignChemTag[] = [],
 ): { id: string; label: string }[] {
   const tags = new Map<string, { id: string; label: string }>([
     ['chem', { id: 'chem', label: 'Any active chem' }],
@@ -309,6 +311,10 @@ export function getSelectableChemTags(
       const id = normalizeRuleTag(tag);
       if (id && !tags.has(id)) tags.set(id, { id, label: tag });
     }
+  }
+  for (const tag of campaignChemTags) {
+    const id = getCampaignChemConditionTagId(tag.id);
+    if (id) tags.set(id, { id, label: tag.label });
   }
   for (const tag of selectedTags) {
     if (tag && !tags.has(tag)) tags.set(tag, { id: tag, label: tag });
@@ -332,7 +338,10 @@ function characterRuleStatusTags(character: Character): Set<string> {
   return tags;
 }
 
-function characterChemTags(character: Character): Set<string> {
+function characterChemTags(
+  character: Character,
+  campaignChemTags: readonly CampaignChemTag[] = [],
+): Set<string> {
   const tags = new Set<string>();
   for (const effect of character.effects ?? []) {
     if (!effect.isActive || effect.kind !== 'chem') continue;
@@ -341,6 +350,11 @@ function characterChemTags(character: Character): Set<string> {
       tags.add(normalizeRuleTag(`chem-${effect.chemId}`));
       const profile = CHEMS.find(chem => chem.id === effect.chemId);
       for (const tag of profile?.tags ?? []) tags.add(normalizeRuleTag(tag));
+      for (const tag of campaignChemTags) {
+        if (tag.chemIds.includes(effect.chemId)) {
+          tags.add(normalizeRuleTag(getCampaignChemConditionTagId(tag.id)));
+        }
+      }
     }
     for (const tag of effect.tags ?? []) tags.add(normalizeRuleTag(tag));
   }
@@ -494,6 +508,7 @@ export function customRuleConditionMatches(
     weapon?: Weapon | null;
     weapons?: Weapon[];
     armor?: Armor[];
+    campaignChemTags?: readonly CampaignChemTag[];
   },
 ): boolean {
   if (!condition) return true;
@@ -535,7 +550,9 @@ export function customRuleConditionMatches(
     if (!condition.defenderStatuses.some(status => active.has(normalizeRuleTag(status)))) return false;
   }
   if (condition.defenderChemTags?.length) {
-    const active = new Set(defender ? characterChemTags(defender) : []);
+    const active = new Set(defender
+      ? characterChemTags(defender, defenderContext?.campaignChemTags)
+      : []);
     if (!condition.defenderChemTags.some(tag => active.has(normalizeRuleTag(tag)))) return false;
   }
   return true;
@@ -713,6 +730,7 @@ export function computeCustomPerkEffects(
     defenderWeapon?: Weapon | null;
     defenderWeapons?: Weapon[];
     defenderArmor?: Armor[];
+    campaignChemTags?: readonly CampaignChemTag[];
   } = {},
 ): CustomPerkTotals {
   const result: CustomPerkTotals = {
@@ -739,6 +757,7 @@ export function computeCustomPerkEffects(
             weapon: context.defenderWeapon,
             weapons: context.defenderWeapons,
             armor: context.defenderArmor,
+            campaignChemTags: context.campaignChemTags,
           }
           : undefined,
       )) continue;

@@ -2612,6 +2612,7 @@ export default function EquipmentScreen() {
   } = useApp();
   const [tab, setTab] = useState<'weapons' | 'traps' | 'armor' | 'ammo' | 'consumables' | 'tools' | 'vehicles'>('weapons');
   const [showRuleTagManager, setShowRuleTagManager] = useState(false);
+  const [showChemTagManager, setShowChemTagManager] = useState(false);
   const [showWeaponForm, setShowWeaponForm] = useState(false);
   const [initialWeaponCategory, setInitialWeaponCategory] = useState<WeaponCategory | undefined>();
   const [showArmorForm, setShowArmorForm] = useState(false);
@@ -2891,6 +2892,15 @@ export default function EquipmentScreen() {
         >
           <Feather name="tag" size={14} color={colors.primary} />
           <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>MANAGE CAMPAIGN TAGS</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          testID="equipment-manage-campaign-chem-tags"
+          accessibilityRole="button"
+          onPress={() => setShowChemTagManager(true)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 11, paddingVertical: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, marginTop: 8 }}
+        >
+          <Feather name="tag" size={14} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>MANAGE CHEM TAGS</Text>
         </TouchableOpacity>
 
         {/* Search */}
@@ -3263,6 +3273,11 @@ export default function EquipmentScreen() {
         section="tags"
         visible={showRuleTagManager}
         onClose={() => setShowRuleTagManager(false)}
+      />
+      <CustomRulesPanel
+        section="chems"
+        visible={showChemTagManager}
+        onClose={() => setShowChemTagManager(false)}
       />
     </View>
   );

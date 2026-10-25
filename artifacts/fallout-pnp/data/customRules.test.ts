@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_SKILLS } from '../context/types.ts';
 import type {
   Armor,
+  CampaignChemTag,
   Character,
   CustomPerkDefinition,
   CustomWeaponMod,
@@ -36,6 +37,7 @@ import {
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { BUILT_IN_ARMOR } from './armor.ts';
+import { getCampaignChemConditionTagId } from './chems.ts';
 
 const weapon = {
   id: 'rifle',
@@ -531,6 +533,15 @@ test('chem condition choices expose any-active-chem and stable per-chem tags', (
   assert.equal(tags.get('chem'), 'Any active chem');
   assert.equal(tags.get('chem-jet'), 'Jet');
   assert.equal(tags.get('chem-rad-x'), 'Rad-X');
+  const campaignTag: CampaignChemTag = {
+    id: 'combat-stimulants',
+    label: 'Combat stimulants',
+    chemIds: ['jet', 'psycho'],
+  };
+  assert.equal(
+    getSelectableChemTags([], [campaignTag]).find(tag => tag.id === getCampaignChemConditionTagId(campaignTag.id))?.label,
+    campaignTag.label,
+  );
 });
 
 test('defender conditions match race, equipped weapon and armor, combat states, and active chem tags', () => {
@@ -549,10 +560,16 @@ test('defender conditions match race, equipped weapon and armor, combat states, 
     defenderWeaponTags: ['assault-rifle'],
     defenderArmorTags: ['power-armor'],
     defenderStatuses: ['prone', 'unconscious', 'on-fire'],
-    defenderChemTags: ['chem-jet'],
+    defenderChemTags: ['chem-jet', getCampaignChemConditionTagId('combat-stimulants')],
   };
+  const campaignChemTags: CampaignChemTag[] = [{
+    id: 'combat-stimulants',
+    label: 'Combat stimulants',
+    chemIds: ['jet', 'psycho'],
+  }];
   assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', condition, {
     character: defender, weapon, armor: [armor],
+    campaignChemTags,
   }), true);
   assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
     ...condition,
@@ -570,6 +587,22 @@ test('defender conditions match race, equipped weapon and armor, combat states, 
     },
     weapon,
     armor: [armor],
+    campaignChemTags,
+  }), false);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+    defenderChemTags: [getCampaignChemConditionTagId('combat-stimulants')],
+  }, {
+    character: defender,
+    campaignChemTags,
+  }), true);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+    defenderChemTags: [getCampaignChemConditionTagId('combat-stimulants')],
+  }, {
+    character: {
+      ...defender,
+      effects: [{ id: 'inactive-jet', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: false }],
+    },
+    campaignChemTags,
   }), false);
 
   const perk = {
@@ -897,6 +930,44 @@ test('custom perk effects honor conditions and ranks, with typed damage kept sep
   const inactive = computeCustomPerkEffects(character, [perk], { weapon, armor: [armor], mode: 'single' });
   assert.equal(inactive.toHit, 0);
   assert.deepEqual(inactive.damageComponents, []);
+});
+
+test('combat custom perks receive campaign chem-tag assignments when checking a defender', () => {
+  const tag: CampaignChemTag = {
+    id: 'combat-stimulants',
+    label: 'Combat stimulants',
+    chemIds: ['jet', 'psycho'],
+  };
+  const perk: CustomPerkDefinition = {
+    id: 'chem-condition-perk',
+    name: 'Chem Hunter',
+    description: 'Bonus against a target using a tagged chem.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderChemTags: [getCampaignChemConditionTagId(tag.id)] },
+    effects: [{ id: 'chem-hit', kind: 'toHit', value: 5 }],
+  };
+  const attacker = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const defender = {
+    ...character,
+    id: 'chem-tag-defender',
+    effects: [{ id: 'jet-effect', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: true }],
+  } as unknown as Character;
+  const attackBonus = (isActive: boolean) => computeCustomPerkEffects(attacker, [perk], {
+    defender: {
+      ...defender,
+      effects: [{ id: 'jet-effect', kind: 'chem', chemId: 'jet', name: 'Jet', isActive }],
+    },
+    campaignChemTags: [tag],
+  }).toHit;
+
+  assert.equal(attackBonus(true), 5);
+  assert.equal(attackBonus(false), 0);
 });
 
 test('custom perk one-time skill and SPECIAL grants are recorded per rank and removed without touching later changes', () => {

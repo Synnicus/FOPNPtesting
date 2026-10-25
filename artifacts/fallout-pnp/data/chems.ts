@@ -59,6 +59,11 @@ export interface Chem {
   isMultiStage: boolean;
 }
 
+/** Stable profile condition ID used by campaign-defined chem group conditions. */
+export function getCampaignChemConditionTagId(tagId: string): string {
+  return `campaign-chem-${tagId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+}
+
 /**
  * Alcohol is mentioned by the manual as the trigger for Drunken Master, but the
  * manual does not provide an alcohol item table, dose duration, or penalties.
