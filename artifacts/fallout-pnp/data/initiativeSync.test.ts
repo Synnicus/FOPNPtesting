@@ -211,5 +211,15 @@ test('initiative setup includes vehicles and each vehicle turn resolves on its o
   assert.match(contextSource, /initiativeEntries = syncVehicleInitiativeEntries\(initiativeEntries, characters\)/);
   assert.match(contextSource, /const updatedInitiativeEntries = syncVehicleInitiativeEntries\(/);
   assert.match(contextSource, /initiativeEntries: syncVehicleInitiativeEntries\(/);
-  assert.match(visualizerSource, /e\.turnKind === 'vehicle' \? `VEHICLE · \$\{e\.name\}`/);
+  assert.match(visualizerSource, /app\.initiativeEntries\.map\(e =>/,
+    'the initiative display renders the synchronized order without sorting it independently');
+  assert.match(visualizerSource, /getInitiativeRoleStates\(characterId \?\? ''/);
+  assert.match(visualizerSource, /selectInitiativeCombatant\(characterId\)/);
+  assert.match(visualizerSource, /initiativeManualScrollRef\.current = true/);
+  assert.match(visualizerSource, /ref=\{initiativeScrollRef\}/);
+  assert.equal(
+    (visualizerSource.match(/selectedId=\{selectedId\} attackerId=\{p\.attackerId\} defenderId=\{p\.defenderId\}/g) ?? []).length,
+    2,
+    '2D and 3D boards use the same focused, attacker, and target IDs',
+  );
 });

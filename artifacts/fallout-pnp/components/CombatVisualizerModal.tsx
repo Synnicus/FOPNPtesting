@@ -32,6 +32,7 @@ import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
 import CombatHudDock, { type CombatHudWeaponSlot } from './tactical/CombatHudDock';
+import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
 
 type Tab = 'token' | 'crew' | 'drive' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 export interface CombatVisualizerModalProps {
@@ -69,6 +70,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const chars = app.characters;
   const canvas = useRef<BoardCanvasHandle>(null);
   const centerRef = useRef<BoardCell>({ q: 5, r: 5 });
+  const initiativeScrollRef = useRef<ScrollView | null>(null);
+  const initiativeLayoutsRef = useRef(new Map<string, { x: number; width: number }>());
+  const initiativeViewportWidthRef = useRef(0);
+  const initiativeScrollOffsetRef = useRef(0);
+  const initiativeManualScrollRef = useRef(false);
+  const initiativeProgrammaticScrollUntilRef = useRef(0);
+  const previousActiveIdRef = useRef<string | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<BoardToken | null>(null);
@@ -77,7 +85,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [movementDestination, setMovementDestination] = useState<BoardCell | null>(null);
   const [movementHoverCell, setMovementHoverCell] = useState<BoardCell | null>(null);
   const [obstacleId, setObstacleId] = useState<string | null>(null);
-  const [pick, setPick] = useState<'attacker' | 'defender' | null>(null);
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | null>(null);
   const [gm, setGm] = useState(false);
@@ -157,6 +164,24 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const hudVehicleToken = hudAttacker?.vehicle ? boardTokenFor(hudAttacker.id, board, chars) : undefined;
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
   const activeId = activeTurnEntry?.characterId ?? null;
+  const followActiveInitiativeEntry = () => {
+    if (!activeId || initiativeManualScrollRef.current) return;
+    const offset = getInitiativeAutoScrollOffset(
+      initiativeLayoutsRef.current.get(activeId),
+      initiativeScrollOffsetRef.current,
+      initiativeViewportWidthRef.current,
+    );
+    if (offset !== null) {
+      initiativeProgrammaticScrollUntilRef.current = Date.now() + 900;
+      initiativeScrollRef.current?.scrollTo({ x: offset, animated: true });
+    }
+  };
+  useEffect(() => {
+    const previousActiveId = previousActiveIdRef.current;
+    previousActiveIdRef.current = activeId;
+    if (!activeId || activeId === previousActiveId) return;
+    followActiveInitiativeEntry();
+  }, [activeId]);
   const hudInitiativeEntry = app.initiativeEntries.find(e => e.characterId === hudAttacker?.id);
   const hudCurrentAP = hudInitiativeEntry?.currentAP ?? hudAttacker?.currentAP ?? 0;
   const hudMaxAP = hudInitiativeEntry?.maxAP ?? hudAttacker?.maxAP ?? 0;
@@ -205,11 +230,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       ],
     };
   }, [board, pendingPlacement]);
-  const cameraControlsEnabled = !pendingPlacement && !gmTokenMoveId && !movementMode && !pick && !targetingStep
+  const cameraControlsEnabled = !pendingPlacement && !gmTokenMoveId && !movementMode && !targetingStep
     && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
   const tokenDragEnabled = pendingPlacement
     ? true
-    : !gm && !gmTokenMoveId && !movementMode && !pick && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
+    : !gm && !gmTokenMoveId && !movementMode && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
   const recordHudLog = useCallback((entry: string) => {
     setHudLogEntries(current => [...current, entry].slice(-4));
   }, []);
@@ -256,7 +281,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       return;
     }
     if (gm && hit?.kind === 'token') {
-      setPick(null);
       setTargetingStep(null);
       setPopup(null);
       setObstacleId(null);
@@ -272,13 +296,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       return;
     }
-    if (tab === 'blast' && !pick) { setImpact(cell); return; }
+    if (tab === 'blast') { setImpact(cell); return; }
     if (hit?.kind === 'token' || hit?.kind === 'crew') {
       if (targetingStep === 'attacker') {
         p.onAttackerChange(hit.id);
         setTargetingStep('defender');
         setSelectedId(hit.id);
-        setNotice(tr('Now select the defender.'));
+        setNotice(tr('Tap a token to set the target.'));
         recordHudLog(tr('Attacker: {0}', nameOf(hit.id)));
         return;
       }
@@ -294,16 +318,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         recordHudLog(tr('Target: {0}', nameOf(hit.id)));
         return;
       }
-      if (pick === 'attacker') {
-        p.onAttackerChange(hit.id);
-        recordHudLog(tr('Attacker: {0}', nameOf(hit.id)));
-      } else if (pick === 'defender') {
-        p.onDefenderChange(hit.id);
-        recordHudLog(tr('Target: {0}', nameOf(hit.id)));
-      } else {
-        recordHudLog(tr('Selected: {0}', nameOf(hit.id)));
-      }
-      setPick(null); setSelectedId(hit.id); setObstacleId(null);
+      recordHudLog(tr('Selected: {0}', nameOf(hit.id)));
+      setSelectedId(hit.id); setObstacleId(null);
       if (tab === 'token') setTab(null);
     } else if (hit?.kind === 'obstacle') { setObstacleId(hit.id); setTab('obstacles'); }
     else { setSelectedId(null); setObstacleId(null); }
@@ -314,11 +330,40 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMovementHoverCell(null);
     setNotice('');
   };
+  const selectInitiativeCombatant = (characterId: string) => {
+    if (pendingPlacement) return;
+    if (movementMode) cancelMovement();
+    if (gmTokenMoveId) setGmTokenMoveId(null);
+    initiativeManualScrollRef.current = false;
+    setSelectedId(characterId);
+    setObstacleId(null);
+
+    if (targetingStep === 'attacker') {
+      p.onAttackerChange(characterId);
+      setTargetingStep('defender');
+      setNotice(tr('Tap a token to set the target.'));
+      recordHudLog(tr('Attacker: {0}', nameOf(characterId)));
+    } else if (targetingStep === 'defender') {
+      if (characterId === p.attackerId) {
+        setNotice(tr('Choose someone other than the attacker as the defender.'));
+        return;
+      }
+      p.onDefenderChange(characterId);
+      setTargetingStep(null);
+      setNotice('');
+      recordHudLog(tr('Target: {0}', nameOf(characterId)));
+    } else {
+      p.onAttackerChange(characterId);
+      setTargetingStep(characterId === p.defenderId ? 'defender' : null);
+      setNotice(characterId === p.defenderId ? tr('Tap a token to set the target.') : '');
+      recordHudLog(tr('Attacker: {0}', nameOf(characterId)));
+    }
+    if (tab === 'token') setTab(null);
+  };
   const beginGmTokenMove = () => {
     if (!gmActionToken) return;
     cancelMovement();
     setGmTokenMoveId(gmActionToken.characterId);
-    setPick(null);
     setTargetingStep(null);
     setPopup(null);
     setTab(null);
@@ -348,7 +393,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setGm(enabled => !enabled);
     setGmTokenMoveId(null);
     cancelMovement();
-    setPick(null);
     setTargetingStep(null);
     setPopup(null);
     setTab(null);
@@ -360,7 +404,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMovementDestination(null);
     setMovementHoverCell(null);
     setMovementMode(true);
-    setPick(null);
     setTargetingStep(null);
     setPopup(null);
     setTab(null);
@@ -388,7 +431,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     cancelMovement();
     setGmTokenMoveId(null);
     setPopup(null);
-    setPick(null);
     setTargetingStep(null);
     setObstacleId(null);
     setSelectedId(token.characterId);
@@ -399,11 +441,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (pendingPlacement) return;
     cancelMovement();
     setGmTokenMoveId(null);
-    setPick(null);
     setPopup(null);
     setTab(null);
-    setTargetingStep(current => current ? null : p.attackerId ? 'defender' : 'attacker');
-    setNotice(p.attackerId ? tr('Select a defender on the board.') : tr('Select an attacker, then a defender.'));
+    const nextStep = targetingStep ? null : p.attackerId ? 'defender' : 'attacker';
+    setTargetingStep(nextStep);
+    setNotice(!nextStep ? '' : p.attackerId
+      ? tr('Tap a token to set the target.')
+      : tr('Tap a token to set the attacker.'));
   };
   const beginPlacement = (characterId: string) => {
     const character = chars.find(item => item.id === characterId);
@@ -417,7 +461,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       : makeBoardToken(characterId, center, !!character.vehicle, character.vehicle ? vehicleBoardFootprint(character.vehicle) : undefined);
     setPendingPlacement(draft);
     setSelectedId(characterId);
-    setPick(null);
     setTab(null);
     recordHudLog(tr('Selected: {0}', character.name));
   };
@@ -544,8 +587,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               <Text numberOfLines={1} style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('TACTICAL BOARD R{0}', app.currentRound)}</Text>
               <Text numberOfLines={1} style={{ color: c.mutedForeground, fontSize: 10 }}>
                 {targetingStep
-                  ? (notice || tr(targetingStep === 'attacker' ? 'Tap an attacker on the board.' : 'Tap a defender on the board.'))
-                  : dist !== null ? tr('Edge to edge: {0} m', dist) : 'Pick an attacker and a target'}
+                  ? (notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'))
+                  : dist !== null
+                    ? tr('Edge to edge: {0} m', dist)
+                    : tr('Pick an attacker and a target')}
               </Text>
             </View>
             <Btn compact icon="activity" label={tr('CALCULATOR')} onPress={() => { cancelMovement(); setMapMenuOpen(false); setMapEditor(null); setPopup(null); setCalc(true); }} />
@@ -554,14 +599,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <Touch accessibilityLabel={tr('Close board')} onPress={closeBoard} style={{ padding: 8 }}>
               <Feather name="x" size={20} color={c.primary} />
             </Touch>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Btn compact portrait={chars.find(ch => ch.id === p.attackerId)} icon="crosshair" a11y={tr('Select attacker: {0}', nameOf(p.attackerId))} label={nameOf(p.attackerId)} active={pick === 'attacker'} onPress={() => { cancelMovement(); setTargetingStep(null); setPick(pick === 'attacker' ? null : 'attacker'); }} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Btn compact portrait={chars.find(ch => ch.id === p.defenderId)} icon="target" a11y={tr('Select target: {0}', nameOf(p.defenderId))} label={nameOf(p.defenderId)} active={pick === 'defender'} onPress={() => { cancelMovement(); setTargetingStep(null); setPick(pick === 'defender' ? null : 'defender'); }} />
-            </View>
           </View>
         </View>
         {mapMenuOpen ? (
@@ -652,48 +689,147 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </ScrollView>
           </View>
         ) : null}
-        <View style={{ paddingHorizontal: 10, paddingTop: 7, gap: 2, borderBottomWidth: 1, borderBottomColor: c.border }}>
-          <Text style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>{tr('INITIATIVE TRACKER')}</Text>
-          <Text style={{ color: c.mutedForeground, fontSize: 10 }}>{tr('Combatants appear in turn order here; the active combatant is highlighted.')}</Text>
+        <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4, gap: 2, borderBottomWidth: 1, borderBottomColor: c.border }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>{tr('INITIATIVE TRACKER')}</Text>
+            {activeTurnEntry ? (
+              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 9, fontWeight: '800', maxWidth: '60%' }}>
+                {`${tr(activeTurnEntry.turnKind === 'vehicle' ? 'VEHICLE TURN' : 'ACTIVE TURN')} · ${activeTurnEntry.name}`}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
+            {targetingStep === 'attacker'
+              ? tr('Tap a token to set the attacker.')
+              : targetingStep === 'defender'
+                ? tr('Tap a token to set the target.')
+                : tr('Combatants appear in turn order here; the active combatant is highlighted.')}
+          </Text>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: c.border }} contentContainerStyle={{ gap: 6, padding: 6, alignItems: 'center' }}>
+        <ScrollView
+          ref={initiativeScrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, minHeight: 88, borderBottomWidth: 1, borderBottomColor: c.border }}
+          contentContainerStyle={{ gap: 5, padding: 6, alignItems: 'center' }}
+          onLayout={event => {
+            initiativeViewportWidthRef.current = event.nativeEvent.layout.width;
+            followActiveInitiativeEntry();
+          }}
+          onScroll={event => {
+            const nextOffset = event.nativeEvent.contentOffset.x;
+            if (Math.abs(nextOffset - initiativeScrollOffsetRef.current) > 1
+              && Date.now() > initiativeProgrammaticScrollUntilRef.current) {
+              initiativeManualScrollRef.current = true;
+            }
+            initiativeScrollOffsetRef.current = nextOffset;
+          }}
+          onScrollBeginDrag={() => { initiativeManualScrollRef.current = true; }}
+          scrollEventThrottle={16}
+        >
           {app.initiativeEntries.map(e => {
-            const t = e.characterId ? boardTokenFor(e.characterId, board, chars) : undefined;
-            const actor = chars.find(ch => ch.id === e.characterId);
+            const characterId = e.characterId;
+            const t = characterId ? boardTokenFor(characterId, board, chars) : undefined;
+            const actor = characterId ? chars.find(ch => ch.id === characterId) : undefined;
             const driver = actor?.vehicleCrew?.pilotCharacterId
               ? chars.find(ch => ch.id === actor.vehicleCrew?.pilotCharacterId)
               : null;
+            const role = getInitiativeRoleStates(characterId ?? '', {
+              activeId,
+              attackerId: p.attackerId,
+              defenderId: p.defenderId,
+              focusedId: selectedId,
+            });
+            const badges: { label: string; icon: FeatherName; color: string }[] = [];
+            if (role.isActive) {
+              badges.push({
+                label: tr(e.turnKind === 'vehicle' ? 'VEHICLE TURN' : 'ACTIVE TURN'),
+                icon: 'play',
+                color: c.primary,
+              });
+            } else if (e.turnKind === 'vehicle') {
+              badges.push({ label: tr('VEHICLE'), icon: 'truck', color: c.mutedForeground });
+            }
+            if (role.isAttacker) badges.push({ label: tr('ATTACKER'), icon: 'crosshair', color: c.destructive });
+            if (role.isTarget) badges.push({ label: tr('TARGET'), icon: 'target', color: c.text });
+            const statusLabels = [
+              ...(role.isActive ? [tr(e.turnKind === 'vehicle' ? 'VEHICLE TURN' : 'ACTIVE TURN')] : []),
+              ...(role.isAttacker ? [tr('ATTACKER')] : []),
+              ...(role.isTarget ? [tr('TARGET')] : []),
+              ...(role.isFocused ? [tr('Selected: {0}', actor?.name ?? e.name)] : []),
+              ...(!t ? [tr('off board')] : []),
+            ];
+            const statusSuffix = statusLabels.length ? `, ${statusLabels.join(', ')}` : '';
+            const baseLabel = e.turnKind === 'vehicle'
+              ? tr('Vehicle turn {0}: {1}, driver {2}, HP {3} of {4}{5}',
+                e.driverInitiative ?? -1, e.name, driver?.name ?? tr('unassigned'), e.currentHp, e.maxHp,
+                role.isActive ? statusSuffix : `, ${tr('VEHICLE TURN')}${statusSuffix}`)
+              : tr('Initiative {0}: {1}, HP {2} of {3}, AP {4} of {5}{6}',
+                e.initiative, e.name, e.currentHp, e.maxHp, e.currentAP, e.maxAP, statusSuffix);
             return (
-              <Touch key={e.id} accessibilityRole="button" accessibilityLabel={tr(
-                e.turnKind === 'vehicle'
-                  ? 'Vehicle turn {0}: {1}, driver {2}, HP {3} of {4}{5}'
-                  : 'Initiative {0}: {1}, HP {2} of {3}, AP {4} of {5}{6}',
-                e.turnKind === 'vehicle' ? e.driverInitiative ?? -1 : e.initiative,
-                e.name,
-                ...(e.turnKind === 'vehicle'
-                  ? [driver?.name ?? tr('unassigned'), e.currentHp, e.maxHp, e.isActive ? `, ${tr('active turn')}` : '']
-                  : [e.currentHp, e.maxHp, e.currentAP, e.maxAP, e.isActive ? `, ${tr('active turn')}` : '']),
-              )}
-                onPress={() => {
-                  if (t) {
-                    setSelectedId(t.characterId);
-                    if (tab === 'token') setTab(null);
+              <Touch
+                key={e.id}
+                accessibilityRole="button"
+                accessibilityLabel={baseLabel}
+                accessibilityState={{ selected: role.isFocused, disabled: !!pendingPlacement }}
+                disabled={!characterId || !!pendingPlacement}
+                onLayout={event => {
+                  if (characterId) {
+                    initiativeLayoutsRef.current.set(characterId, {
+                      x: event.nativeEvent.layout.x,
+                      width: event.nativeEvent.layout.width,
+                    });
+                    if (characterId === activeId) followActiveInitiativeEntry();
                   }
                 }}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 144, maxWidth: 220, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, borderWidth: e.isActive ? 2 : 1, borderColor: e.isActive ? c.primary : c.border, backgroundColor: e.isActive ? c.secondary : c.card, opacity: e.hasActed ? 0.6 : 1 }}>
-                <CombatantPortrait character={actor} size={28} active={e.isActive} />
-                <View style={{ minWidth: 0, flexShrink: 1 }}>
-                  <Text style={{ color: c.text, fontSize: 11, fontWeight: '800', flexShrink: 1 }} numberOfLines={1}>
-                    {e.turnKind === 'vehicle' ? `VEHICLE · ${e.name}` : `${e.initiative} ${e.name}`}
-                  </Text>
-                  <Text style={{ color: c.mutedForeground, fontSize: 9 }} numberOfLines={1}>
-                    {e.turnKind === 'vehicle'
-                      ? `Driver ${driver?.name ?? 'unassigned'} · Init ${e.driverInitiative ?? -1} · HP ${e.currentHp}/${e.maxHp}`
-                      : tr(t ? 'HP {0}/{1} AP {2}/{3}' : 'HP {0}/{1} AP {2}/{3} off board', e.currentHp, e.maxHp, e.currentAP, e.maxAP)}
-                  </Text>
-                  {e.turnKind === 'vehicle' && e.isActive ? <Text style={{ color: c.primary, fontSize: 8, fontWeight: '900' }}>{tr('VEHICLE TURN')}</Text> : null}
-                  {e.turnKind !== 'vehicle' && e.isActive ? <Text style={{ color: c.primary, fontSize: 8, fontWeight: '900' }}>{tr('ACTIVE TURN')}</Text> : null}
+                onPress={() => { if (characterId) selectInitiativeCombatant(characterId); }}
+                style={{
+                  width: narrow ? 82 : 94,
+                  minHeight: 82,
+                  paddingHorizontal: 4,
+                  paddingVertical: 4,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  borderRadius: 8,
+                  borderWidth: role.isFocused || role.isActive ? 2 : 1,
+                  borderColor: role.isFocused
+                    ? c.text
+                    : role.isActive
+                      ? c.primary
+                      : role.isAttacker
+                        ? c.destructive
+                        : role.isTarget
+                          ? c.mutedForeground
+                          : c.border,
+                  backgroundColor: role.isActive || role.isFocused ? c.secondary : c.card,
+                  opacity: !characterId || pendingPlacement ? 0.45 : e.hasActed && !role.isActive ? 0.72 : 1,
+                }}
+              >
+                <View style={{ width: '100%', minHeight: 11, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                  {badges.map((badge, index) => (
+                    <View key={`${badge.label}-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
+                      <Feather name={badge.icon} size={8} color={badge.color} />
+                      <Text numberOfLines={1} style={{ color: badge.color, fontSize: 7, fontWeight: '900', letterSpacing: 0.15 }}>
+                        {badge.label}
+                      </Text>
+                    </View>
+                  ))}
                 </View>
+                <View style={{ position: 'relative' }}>
+                  <CombatantPortrait character={actor} size={34} active={role.isActive} />
+                  {role.isFocused ? (
+                    <View style={{ position: 'absolute', top: -3, right: -4, padding: 2, borderRadius: 8, borderWidth: 1, borderColor: c.text, backgroundColor: c.card }}>
+                      <Feather name="eye" size={8} color={c.text} />
+                    </View>
+                  ) : null}
+                </View>
+                <Text numberOfLines={1} style={{ width: '100%', color: c.text, textAlign: 'center', fontSize: 8, fontWeight: '800' }}>
+                  {actor?.name ?? e.name}
+                </Text>
+                <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, textAlign: 'center', fontSize: 7 }}>
+                  {tr(t ? 'HP {0}/{1} AP {2}/{3}' : 'HP {0}/{1} AP {2}/{3} off board', e.currentHp, e.maxHp, e.currentAP, e.maxAP)}
+                </Text>
               </Touch>
             );
           })}
@@ -766,7 +902,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           ) : null}
           <View pointerEvents="none" style={{ position: 'absolute', left: 8, top: threeD ? 100 : 8, gap: 4, maxWidth: '70%' }}>
             {threeD && !pendingPlacement ? <Note>{tr('Drag to pan or orbit using the selected mode. Pinch or use the zoom buttons to zoom.')}</Note> : null}
-          {pick ? <Note tone="warn">{pick === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'}</Note> : null}
             {gm ? <Note tone="warn">{tr('GM placement is on. Click a token for Move and Remove controls.')}</Note> : null}
             {burst ? <Note tone={nearest && nearest.characterId !== dTok?.characterId ? 'warn' : 'info'}>
               {nearest ? tr('Burst corridor: {0} in line. Nearest: {1}.', burst.inside.length, nameOf(nearest.characterId)) : 'Burst corridor has no targets.'}
@@ -977,7 +1112,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
             onAttack={() => { cancelMovement(); setPopup('attack'); }}
             onOpenActions={() => { cancelMovement(); setPopup('actions'); }}
-            onEndTurn={() => { cancelMovement(); app.nextTurn(); recordHudLog(tr('Turn advanced.')); }}
+            onEndTurn={() => {
+              cancelMovement();
+              initiativeManualScrollRef.current = false;
+              app.nextTurn();
+              recordHudLog(tr('Turn advanced.'));
+            }}
             endTurnLabel={activeTurnEntry?.turnKind === 'vehicle' ? 'END VEHICLE TURN' : 'END TURN'}
             canEndTurn={app.initiativeEntries.length > 0}
             canOpenTokenControls={!!p.attackerId && !!boardTokenFor(p.attackerId, board, chars)}
