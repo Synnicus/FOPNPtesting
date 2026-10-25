@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import type { Character, VehicleProfile } from '@/context/types';
-import { makeBoardToken, type BoardCell, type TacticalBoard } from '@/data/tacticalBoard';
+import { boardPlacementBlocker, makeBoardToken, type BoardCell, type TacticalBoard } from '@/data/tacticalBoard';
 import { spawnVehicleCharacter, vehicleBoardFootprint } from '@/data/vehicles';
 import { PREMADE_CHARACTERS, createCharacterFromPremade } from '@/data/premades';
 import { Btn, Label, Note, NumInput, Row, Section } from './ui';
@@ -15,6 +15,7 @@ const newId = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).sl
 
 export default function SpawnPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; vehicles: readonly VehicleProfile[]; spawnCell: BoardCell;
+  gm: boolean;
   addCharacter: (c: Character) => void; updateCharacter: (c: Character) => void;
   update: (fn: (b: TacticalBoard) => TacticalBoard) => void; onSelect: (id: string) => void;
 }) {
@@ -25,15 +26,28 @@ export default function SpawnPanel(props: {
   const [pSkill, setPSkill] = useState(50);
   const [pPortrait, setPPortrait] = useState<string | undefined>();
   const [err, setErr] = useState('');
+  const [spawnErr, setSpawnErr] = useState('');
   const onBoard = new Set(props.board.tokens.map(t => t.characterId));
   const addToken = (id: string, vehicle: boolean, profile?: VehicleProfile) => {
     const footprint = profile ? vehicleBoardFootprint(profile) : undefined;
-    props.update(b => ({ ...b, tokens: [...b.tokens, makeBoardToken(id, props.spawnCell, vehicle, footprint)] }));
+    const token = makeBoardToken(id, props.spawnCell, vehicle, footprint);
+    const blocker = boardPlacementBlocker(token, props.board, { ignoreCombatants: props.gm });
+    if (blocker) {
+      const name = blocker.kind === 'obstacle' ? blocker.name
+        : props.characters.find(character => character.id === blocker.characterId)?.name ?? 'another combatant';
+      setSpawnErr(blocker.kind === 'obstacle' ? `Placement is blocked by ${name}.` : `Placement overlaps ${name}.`);
+      return false;
+    }
+    props.update(b => ({ ...b, tokens: [...b.tokens, token] }));
+    setSpawnErr('');
     props.onSelect(id);
+    return true;
   };
   const spawn = (v: VehicleProfile) => {
     const ch = spawnVehicleCharacter(v, newId('veh'));
-    props.addCharacter(ch); addToken(ch.id, true, v); setPending(ch);
+    if (!addToken(ch.id, true, v)) return;
+    props.addCharacter(ch);
+    setPending(ch);
   };
   const crewPilot = (pilotId?: string) => {
     if (pending && pilotId) {
@@ -80,6 +94,7 @@ export default function SpawnPanel(props: {
          {people.length ? <Row>{people.map(p => <Btn key={p.id} compact portrait={p} icon="plus" label={p.name} onPress={() => addToken(p.id, false)} />)}</Row>
           : <Note>Every active character is already on the board.</Note>}
         {devices.length ? <Label>Placed mines and traps appear in the list above.</Label> : null}
+        {spawnErr ? <Note tone="error">{spawnErr}</Note> : null}
       </Section>
       <Section title="VEHICLE LIBRARY">
         <TextInput value={q} onChangeText={setQ} placeholder="Search vehicles" accessibilityLabel="Search vehicles"

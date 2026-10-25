@@ -7,15 +7,25 @@ const combat = readFileSync(new URL('../components/CombatVisualizerModal.tsx', i
 const board2D = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
 const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
 
-test('placement taps move the staged combatant to an empty selected grid cell', () => {
+test('staged placement checks overlap before moving the combatant to a selected grid cell', () => {
   const onTapStart = combat.indexOf('const onTap =');
   const pendingBranchStart = combat.indexOf('if (pendingPlacement)', onTapStart);
   const pendingBranchEnd = combat.indexOf("if (tab === 'blast'", pendingBranchStart);
   const pendingBranch = combat.slice(pendingBranchStart, pendingBranchEnd);
 
   assert.ok(onTapStart >= 0 && pendingBranchStart > onTapStart && pendingBranchEnd > pendingBranchStart);
-  assert.match(pendingBranch, /setPendingPlacement\(current => current \? \{ \.\.\.current, q: cell\.q, r: cell\.r \} : current\)/);
-  assert.match(pendingBranch, /hit\.kind === 'token' && hit\.id === pendingPlacement\.characterId/);
+  assert.match(pendingBranch, /boardPlacementBlocker\(destination, board/);
+  assert.match(pendingBranch, /setPendingPlacement\(destination\)/);
+  assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
+  assert.match(combat, /boardPlacementBlocker\(pendingPlacement, board/);
+});
+
+test('spawn and token-panel nudges share the centralized full-footprint placement check', () => {
+  const spawn = readFileSync(new URL('../components/tactical/SpawnPanel.tsx', import.meta.url), 'utf8');
+  const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
+  assert.match(spawn, /boardPlacementBlocker\(token, props\.board, \{ ignoreCombatants: props\.gm \}\)/);
+  assert.match(tokenPanel, /props\.move\(token\.characterId, \{ q: token\.q \+ d\.q, r: token\.r \+ d\.r \}\)/);
+  assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
 });
 
 test('2D and 3D boards still route drags to placement while taps select grid cells', () => {

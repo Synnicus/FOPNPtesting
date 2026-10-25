@@ -70,6 +70,15 @@ export interface TacticalBoard {
   obstacles: BoardObstacle[];
   movementTerrain: 1 | 2 | 3;
 }
+export type BoardPlacementBlocker =
+  | { kind: 'combatant'; characterId: string }
+  | { kind: 'obstacle'; name: string; id: string };
+export interface BoardPlacementOptions {
+  /** Exclude the token being repositioned from the occupied-cell check. */
+  excludeCharacterId?: string;
+  /** GM placement may overlap combatants, but does not bypass movement-blocking obstacles. */
+  ignoreCombatants?: boolean;
+}
 export const MAX_BOARD_ASSET_LENGTH = 6_000_000;
 export const MAX_BOARD_TOTAL_ASSETS = 18_000_000;
 /** 1.5 MB file limit before base64 encoding; keeps mobile scene memory bounded. */
@@ -200,6 +209,21 @@ export function footprint(token: BoardToken, grid: BoardGrid): BoardCell[] {
     if (!result.some(v => v.q === c.q && v.r === c.r)) result.push(c);
   }
   return result;
+}
+/** Check a destination using the token's complete, rotated footprint. */
+export function boardPlacementBlocker(
+  token: BoardToken,
+  board: TacticalBoard,
+  options: BoardPlacementOptions = {},
+): BoardPlacementBlocker | undefined {
+  const destination = new Set(footprint(token, board.grid).map(cell => `${cell.q}:${cell.r}`));
+  const obstacle = board.obstacles.find(item => item.blocksMovement === true
+    && obstacleOccupiedCells(item, board.grid).some(cell => destination.has(`${cell.q}:${cell.r}`)));
+  if (obstacle) return { kind: 'obstacle', id: obstacle.id, name: obstacle.name };
+  if (options.ignoreCombatants) return undefined;
+  const other = board.tokens.find(item => item.characterId !== (options.excludeCharacterId ?? token.characterId)
+    && footprint(item, board.grid).some(cell => destination.has(`${cell.q}:${cell.r}`)));
+  return other ? { kind: 'combatant', characterId: other.characterId } : undefined;
 }
 function rotateOffset(offset: BoardCell, facing: number, grid: BoardGrid): BoardCell {
   const p = cellPoint(offset, grid);

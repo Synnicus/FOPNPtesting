@@ -9,7 +9,7 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useApp } from '@/context/AppContext';
 import type { AreaDamageProfile } from '@/data/areaEffects';
 import {
-  boardSightline, boardTokenFor, burstCorridor, cellDistance, footprint, makeBoardToken, movementObstacleOnPath, previewWalking, tokenDistance, walkingPathCells,
+  boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance, footprint, makeBoardToken, movementObstacleOnPath, previewWalking, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { vehicleBoardFootprint } from '@/data/vehicles';
@@ -99,18 +99,33 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     update(b => ({ ...b, tokens: b.tokens.map(t => t.characterId === id ? { ...t, ...pt } : t) }));
   };
   const isVehicle = (id: string) => !!chars.find(x => x.id === id)?.vehicle;
+  const blockerName = (blocker: NonNullable<ReturnType<typeof boardPlacementBlocker>>) => blocker.kind === 'obstacle'
+    ? blocker.name
+    : chars.find(character => character.id === blocker.characterId)?.name ?? 'another combatant';
+  const explainBlocker = (blocker: NonNullable<ReturnType<typeof boardPlacementBlocker>>, action: 'Placement' | 'Movement') =>
+    blocker.kind === 'obstacle' ? `${action} is blocked by ${blockerName(blocker)}.`
+      : `${action} overlaps ${blockerName(blocker)}.`;
   const move = (id: string, cell: BoardCell) => {
     if (pendingPlacement && pendingPlacement.characterId !== id) return false;
     if (pendingPlacement?.characterId === id) {
-      const blocker = movementObstacleOnPath(pendingPlacement, [cell], board);
-      if (blocker) { setNotice(`Placement is blocked by ${blocker.name}.`); return false; }
-      setPendingPlacement(current => current ? { ...current, q: cell.q, r: cell.r } : current);
+      const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
+      const blocker = boardPlacementBlocker(destination, board, {
+        excludeCharacterId: id,
+        ignoreCombatants: gm,
+      });
+      if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return false; }
+      setPendingPlacement(destination);
       return true;
     }
     try {
       const token = board.tokens.find(item => item.characterId === id);
       const blocker = token && movementObstacleOnPath(token, walkingPathCells(token, cell, board.grid), board);
       if (blocker) { setNotice(`Movement is blocked by ${blocker.name}.`); return false; }
+      const destinationBlocker = token && boardPlacementBlocker({ ...token, ...cell }, board, {
+        excludeCharacterId: id,
+        ignoreCombatants: gm,
+      });
+      if (destinationBlocker) { setNotice(explainBlocker(destinationBlocker, 'Movement')); return false; }
       if (isVehicle(id)) {
         if (!gm) { setNotice('Vehicles move by queued driving paths. Turn on GM placement to reposition freely.'); return false; }
         patch(id, cell);
@@ -141,14 +156,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const movementPreview = useMemo(() => {
     if (!movementMode || !movementActor || !movementToken || !movementTarget) return null;
     const destinationToken = { ...movementToken, ...movementTarget };
-    const occupied = !gm && board.tokens.some(other => other.characterId !== movementActor.id
-      && chars.some(character => character.id === other.characterId && !character.inStorage && character.currentHp > 0)
-      && footprint(other, board.grid).some(cell => footprint(destinationToken, board.grid)
-        .some(destination => cell.q === destination.q && cell.r === destination.r)));
+    const destinationBlocker = boardPlacementBlocker(destinationToken, board, {
+      excludeCharacterId: movementActor.id,
+      ignoreCombatants: gm,
+    });
     const cells = walkingPathCells(movementToken, movementTarget, board.grid);
     const blockingObstacle = movementObstacleOnPath(movementToken, cells, board);
     if (gm) {
-      return { cost: 0, cells, error: blockingObstacle ? `Movement is blocked by ${blockingObstacle.name}.` : null as string | null };
+      const blocker = blockingObstacle
+        ? { kind: 'obstacle' as const, id: blockingObstacle.id, name: blockingObstacle.name }
+        : destinationBlocker;
+      return { cost: 0, cells, error: blocker ? explainBlocker(blocker, 'Movement') : null as string | null };
     }
     const preview = previewWalking(
       { ...movementActor, currentAP: hudCurrentAP },
@@ -161,7 +179,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (!activeTurnEntry || activeTurnEntry.characterId !== movementActor.id) {
       error = 'Rules-based movement requires this character’s active turn.';
     }
-    if (occupied) error = 'Another living combatant occupies that destination.';
+    if (destinationBlocker) error = explainBlocker(destinationBlocker, 'Movement');
     return { cost: preview.cost, cells: preview.cells, error };
   }, [movementMode, movementActor, movementToken, movementTarget, gm, board, chars, hudCurrentAP, app.currentRound, activeTurnEntry]);
   const sightline = useMemo(
@@ -211,10 +229,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const onTap = (cell: BoardCell, hit: BoardHit | null) => {
     if (pendingPlacement) {
-      if (hit && !(hit.kind === 'token' && hit.id === pendingPlacement.characterId)) return;
-      const blocker = movementObstacleOnPath(pendingPlacement, [cell], board);
-      if (blocker) { setNotice(`Placement is blocked by ${blocker.name}.`); return; }
-      setPendingPlacement(current => current ? { ...current, q: cell.q, r: cell.r } : current);
+      const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
+      const blocker = boardPlacementBlocker(destination, board, {
+        excludeCharacterId: pendingPlacement.characterId,
+        ignoreCombatants: gm,
+      });
+      if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
+      setPendingPlacement(destination);
       setNotice('');
       return;
     }
@@ -316,8 +337,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const confirmPlacement = () => {
     if (!pendingPlacement) return;
-    const blocker = movementObstacleOnPath(pendingPlacement, [pendingPlacement], board);
-    if (blocker) { setNotice(`Placement is blocked by ${blocker.name}.`); return; }
+    const blocker = boardPlacementBlocker(pendingPlacement, board, {
+      excludeCharacterId: pendingPlacement.characterId,
+      ignoreCombatants: gm,
+    });
+    if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
     try {
       app.updateTacticalBoard(current => {
         const exists = current.tokens.some(token => token.characterId === pendingPlacement.characterId);
@@ -562,7 +586,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                {tab === 'spawn' ? <SpawnPanel board={board} characters={chars} vehicles={app.allVehicles.map(v => ({
                  ...v, portrait: app.vehicleCatalogPortraits[v.id] ?? v.portrait,
                  ...(app.vehicleCatalogPortraitSettings[v.id] ?? {}),
-               }))} spawnCell={centerRef.current}
+               }))} spawnCell={centerRef.current} gm={gm}
                 addCharacter={app.addCharacter} updateCharacter={app.updateCharacter} update={update} onSelect={id => { setSelectedId(id); }} /> : null}
                 {tab === 'settings' ? <>
                 <Note>Board changes save automatically with this campaign.</Note>
