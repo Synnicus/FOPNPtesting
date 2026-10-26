@@ -164,6 +164,67 @@ async function drag(dx, dy, xRatio = 0.18, yRatio = 0.82) {
   return rect.height;
 }
 
+async function projectBoardCell(pose, cell) {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible');
+
+  const target = { x: pose.x, y: 0, z: pose.z };
+  const world = { x: cell.q + cell.r / 2, y: 0, z: cell.r * Math.sqrt(3) / 2 };
+  const horizontal = pose.distance * Math.cos(pose.phi);
+  const camera = {
+    x: pose.x + horizontal * Math.sin(pose.theta),
+    y: pose.distance * Math.sin(pose.phi),
+    z: pose.z + horizontal * Math.cos(pose.theta),
+  };
+  const normalize = vector => {
+    const length = Math.hypot(vector.x, vector.y, vector.z);
+    return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+  };
+  const forward = normalize({ x: target.x - camera.x, y: target.y - camera.y, z: target.z - camera.z });
+  const right = normalize({ x: -forward.z, y: 0, z: forward.x });
+  const up = {
+    x: right.y * forward.z - right.z * forward.y,
+    y: right.z * forward.x - right.x * forward.z,
+    z: right.x * forward.y - right.y * forward.x,
+  };
+  const offset = { x: world.x - camera.x, y: world.y - camera.y, z: world.z - camera.z };
+  const depth = offset.x * forward.x + offset.y * forward.y + offset.z * forward.z;
+  assert.ok(depth > 0, `Board cell ${cell.q},${cell.r} must be in front of the camera`);
+  const tangent = Math.tan(21 * Math.PI / 180);
+  const ndcX = (offset.x * right.x + offset.y * right.y + offset.z * right.z)
+    / (depth * tangent * rect.width / rect.height);
+  const ndcY = (offset.x * up.x + offset.y * up.y + offset.z * up.z) / (depth * tangent);
+  return {
+    x: rect.left + (ndcX + 1) * rect.width / 2,
+    y: rect.top + (1 - ndcY) * rect.height / 2,
+  };
+}
+
+async function dragTokenToCell(targetCell, description) {
+  const current = (await evaluate(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
+  )).split(',').map(Number);
+  const startPose = await pose();
+  const start = await projectBoardCell(startPose, { q: current[0], r: current[1] });
+  const end = await projectBoardCell(startPose, targetCell);
+  assert.ok(Math.hypot(end.x - start.x, end.y - start.y) > 8,
+    `${description}: target cell should be distinct from the combatant's current cell`);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: end.x, y: end.y, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: end.x, y: end.y, button: 'left', buttons: 0, clickCount: 1 });
+  await waitFor(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent === ${JSON.stringify(`${targetCell.q},${targetCell.r}`)}`,
+    `${description}: combatant to land in cell ${targetCell.q},${targetCell.r}`,
+  );
+  assertPoseNear(await pose(), startPose, `${description}: dragging the combatant must not move the camera`);
+}
+
 async function pinch(startDistance, endDistance, xRatio = 0.56, yRatio = 0.58) {
   const rect = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
@@ -427,12 +488,41 @@ try {
   const poseAfterTokenDrag = await pose();
   assertPoseNear(poseAfterTokenDrag, poseBeforeTokenDrag, 'Combatant drag');
 
+  // Repeat placement after orbiting and at both closer and farther zoom levels.
+  await click('camera-test-orbit');
+  const poseBeforeAngledDrag = await pose();
+  await drag(48, -34);
+  const angledPose = await waitForPoseChange(poseBeforeAngledDrag, 'the angled placement camera pose');
+  assert.ok(Math.abs(angledPose.theta - poseBeforeAngledDrag.theta) > 0.2
+    && Math.abs(angledPose.phi - Math.PI / 2) > 0.1, 'Placement test must use a genuinely angled camera');
+  assert.equal(angledPose.x, poseBeforeAngledDrag.x, 'Orbit before placement should preserve focus x');
+  assert.equal(angledPose.z, poseBeforeAngledDrag.z, 'Orbit before placement should preserve focus z');
+
+  let zoomStart = await pose();
+  await pinch(100, 200);
+  let zoomedPose = await waitForPoseChange(zoomStart, 'zooming in before angled placement');
+  assertPoseNear(zoomedPose, { ...zoomStart, distance: zoomStart.distance / 2 }, 'Angled placement zoom-in');
+  assert.ok(zoomedPose.distance < poseBeforeAngledDrag.distance, 'First placement drag must be zoomed in');
+  await dragTokenToCell({ q: 11, r: 9 }, 'Angled zoomed-in placement');
+
+  // Two zoom-out pinches put the view beyond its starting distance.
+  zoomStart = await pose();
+  await pinch(200, 100);
+  zoomedPose = await waitForPoseChange(zoomStart, 'first zoom-out before angled placement');
+  assertPoseNear(zoomedPose, { ...zoomStart, distance: zoomStart.distance * 2 }, 'First angled placement zoom-out');
+  zoomStart = await pose();
+  await pinch(200, 100);
+  zoomedPose = await waitForPoseChange(zoomStart, 'second zoom-out before angled placement');
+  assertPoseNear(zoomedPose, { ...zoomStart, distance: zoomStart.distance * 2 }, 'Second angled placement zoom-out');
+  assert.ok(zoomedPose.distance > poseBeforeAngledDrag.distance, 'Second placement drag must be zoomed out');
+  await dragTokenToCell({ q: 9, r: 7 }, 'Angled zoomed-out placement');
+
   const webglAvailable = await evaluate(`(() => {
     const canvas = document.querySelector('canvas');
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
-  console.log('Browser touch and mouse interactions passed: pinch zoom at reset and tilted poses in orbit and pan modes, combatant drag isolation, pan, orbit, and placement lock.');
+  console.log('Browser touch and mouse interactions passed: pinch zoom at reset and tilted poses in orbit and pan modes, exact combatant placement at angled zoom levels, drag isolation, pan, orbit, and placement lock.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {
