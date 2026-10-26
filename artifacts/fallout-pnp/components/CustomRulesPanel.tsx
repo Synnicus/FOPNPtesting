@@ -54,6 +54,10 @@ const MOD_EFFECTS: { kind: CustomRuleEffectKind; label: string }[] = [
 ];
 const PERK_EFFECTS: { kind: CustomRuleEffectKind; label: string }[] = [
   ...MOD_EFFECTS.slice(0, 5),
+  { kind: 'criticalChance', label: 'Critical chance bonus (%)' },
+  { kind: 'criticalDamageMultiplier', label: 'Critical damage multiplier' },
+  { kind: 'criticalOnLuckRoll', label: 'Critical on successful Luck roll' },
+  { kind: 'automaticCritical', label: 'Always critical on a qualifying hit' },
   { kind: 'skillBonus', label: 'Skill bonus' },
   { kind: 'armorClass', label: 'Armor class' },
   { kind: 'damageResistance', label: 'Damage resistance' },
@@ -231,6 +235,7 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
   const [perRank, setPerRank] = useState(true);
   const [application, setApplication] = useState<'ongoing' | 'oneTime'>('ongoing');
   const supportsOneTime = kind === 'skillBonus' || kind === 'specialBonus';
+  const isToggleEffect = kind === 'criticalOnLuckRoll' || kind === 'automaticCritical';
   const needsDamageType = kind === 'damage' || kind === 'damageResistance';
   const needsDice = kind === 'damage' || kind === 'radiationExposure';
 
@@ -280,13 +285,33 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
           {SPECIALS.map(item => <Choice key={item} label={item.toUpperCase()} selected={special === item} onPress={() => setSpecial(item)} />)}
         </View>
       )}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ flex: 1 }}><Field label={kind === 'attackApDiscount' ? 'AP DISCOUNT' : kind === 'reloadAp' ? 'RELOAD AP COST' : kind === 'magazineMultiplier' ? 'CAPACITY MULTIPLIER (E.G. 1.5)' : 'VALUE'} value={value} onChangeText={setValue} placeholder="0" /></View>
-        {needsDice && <>
+      {isToggleEffect ? (
+        <Choice
+          label={`ENABLED: ${Number(value) > 0 ? 'YES' : 'NO'}`}
+          selected={Number(value) > 0}
+          onPress={() => setValue(Number(value) > 0 ? '0' : '1')}
+        />
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Field
+              label={kind === 'attackApDiscount' ? 'AP DISCOUNT'
+                : kind === 'reloadAp' ? 'RELOAD AP COST'
+                  : kind === 'magazineMultiplier' ? 'CAPACITY MULTIPLIER (E.G. 1.5)'
+                    : kind === 'criticalChance' ? 'CRITICAL CHANCE BONUS (%)'
+                      : kind === 'criticalDamageMultiplier' ? 'DAMAGE MULTIPLIER (E.G. 1.5)'
+                        : 'VALUE'}
+              value={value}
+              onChangeText={setValue}
+              placeholder="0"
+            />
+          </View>
+          {needsDice && <>
           <View style={{ flex: 1 }}><Field label="BONUS DICE" value={diceCount} onChangeText={setDiceCount} placeholder="0" /></View>
           <View style={{ flex: 1 }}><Field label="DIE SIDES" value={dieSides} onChangeText={setDieSides} placeholder="6" /></View>
-        </>}
-      </View>
+          </>}
+        </View>
+      )}
       {scaleByRank && <Choice label={`SCALE BY RANK: ${perRank ? 'ON' : 'OFF'}`} selected={perRank} onPress={() => setPerRank(!perRank)} />}
       {scaleByRank && supportsOneTime && (
         <>
@@ -304,7 +329,11 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
       {effects.map(effect => (
         <View key={effect.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 5, borderTopWidth: 1, borderTopColor: colors.border }}>
           <Text style={{ color: colors.foreground, fontSize: 10, flex: 1 }}>
-            {available.find(option => option.kind === effect.kind)?.label ?? effect.kind}: {effect.value}
+            {available.find(option => option.kind === effect.kind)?.label ?? effect.kind}: {
+              effect.kind === 'criticalOnLuckRoll' || effect.kind === 'automaticCritical'
+                ? effect.value > 0 ? 'enabled' : 'disabled'
+                : effect.value
+            }
             {effect.damageType ? ` ${effect.damageType}` : ''}
             {effect.diceCount ? ` + ${effect.diceCount}d${effect.dieSides}` : ''}
             {effect.skill ? ` · ${effect.skill}` : ''}

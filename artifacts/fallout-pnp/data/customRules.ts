@@ -34,7 +34,7 @@ const BUILT_IN_PERK_EFFECT_LABELS: Partial<Record<keyof NonNullable<BuiltInPerk[
   explosionDamageBonus: 'explosive damage bonus',
   critChanceBonus: 'critical chance bonus',
   critDamageMultiplier: 'critical damage multiplier',
-  allHitsAreCrits: 'automatic critical hits',
+  allHitsAreCrits: 'critical trigger rule',
   ignoreDT: 'DT bypass',
   damageResistBonus: 'damage resistance bonus',
   radiationResistBonus: 'radiation resistance bonus',
@@ -94,12 +94,38 @@ export function convertBuiltInPerkCombatEffects(perk: BuiltInPerk): {
     && perk.id !== 'living_anatomy' && perk.id !== 'glowing_one') {
     add('damageBonus', 'damage', combatEffect.damageBonus);
   }
+  if (typeof combatEffect.critChanceBonus === 'number') {
+    add('critChanceBonus', 'criticalChance', combatEffect.critChanceBonus);
+  }
+  if (typeof combatEffect.critDamageMultiplier === 'number') {
+    add('critDamageMultiplier', 'criticalDamageMultiplier', combatEffect.critDamageMultiplier);
+    if (perk.id === 'better_criticals') unsupported.push('critical limb-damage chance bonus');
+  }
+  if (combatEffect.allHitsAreCrits) {
+    if (perk.id === 'slayer' || perk.id === 'sniper') {
+      effects.push({
+        id: `template-${perk.id}-criticalOnLuckRoll`,
+        kind: 'criticalOnLuckRoll',
+        value: 1,
+        perRank: false,
+      });
+    } else if (perk.id === 'gunslinger') {
+      effects.push({
+        id: `template-${perk.id}-automaticCritical`,
+        kind: 'automaticCritical',
+        value: 1,
+        perRank: false,
+      });
+    }
+  }
 
   for (const key of Object.keys(combatEffect) as Array<keyof typeof combatEffect>) {
     if (key === 'combatNote' || key === 'toHitBonus' || key === 'attackAPDiscount'
       || key === 'damageResistBonus' || key === 'radiationResistBonus' || key === 'ignoreDT'
       || key === 'armorClassBonus'
-      || (key === 'damageBonus' && perk.id !== 'living_anatomy' && perk.id !== 'glowing_one')) continue;
+      || (key === 'damageBonus' && perk.id !== 'living_anatomy' && perk.id !== 'glowing_one')
+      || key === 'critChanceBonus' || key === 'critDamageMultiplier'
+      || (key === 'allHitsAreCrits' && ['slayer', 'sniper', 'gunslinger'].includes(perk.id))) continue;
     const value = combatEffect[key];
     if (value === undefined || value === false || value === 0) continue;
     const label = BUILT_IN_PERK_EFFECT_LABELS[key] ?? key;
@@ -630,6 +656,10 @@ export interface CustomPerkTotals {
   damageResistance: Partial<Record<DamageType, number>>;
   radiationResistance: number;
   poisonResistance: number;
+  criticalChanceBonus: number;
+  criticalDamageMultiplier: number;
+  criticalOnLuckRoll: boolean;
+  automaticCritical: boolean;
   skillBonuses: Partial<Record<SkillType, number>>;
   specialBonuses: Partial<Record<string, number>>;
 }
@@ -736,7 +766,8 @@ export function computeCustomPerkEffects(
   const result: CustomPerkTotals = {
     toHit: 0, damage: 0, apDiscount: 0, range: 0, armorClass: 0, maxAP: 0, maxHP: 0,
     ignoreDT: 0, damageComponents: [], damageResistance: {}, radiationResistance: 0,
-    poisonResistance: 0, skillBonuses: {}, specialBonuses: {},
+    poisonResistance: 0, criticalChanceBonus: 0, criticalDamageMultiplier: 1,
+    criticalOnLuckRoll: false, automaticCritical: false, skillBonuses: {}, specialBonuses: {},
   };
   if (!character) return result;
   const equipped = new Map(definitions.map(definition => [definition.id, definition]));
@@ -796,6 +827,12 @@ export function computeCustomPerkEffects(
         }
         case 'radiationResistance': result.radiationResistance += amount; break;
         case 'poisonResistance': result.poisonResistance += amount; break;
+        case 'criticalChance': result.criticalChanceBonus += amount; break;
+        case 'criticalDamageMultiplier':
+          if (effect.value > 0) result.criticalDamageMultiplier *= effect.value ** multiplier;
+          break;
+        case 'criticalOnLuckRoll': result.criticalOnLuckRoll ||= effect.value > 0; break;
+        case 'automaticCritical': result.automaticCritical ||= effect.value > 0; break;
         case 'skillBonus':
           if (effect.skill) result.skillBonuses[effect.skill] = (result.skillBonuses[effect.skill] ?? 0) + amount;
           break;
@@ -834,6 +871,7 @@ const WEAPON_MOD_EFFECTS = new Set([
 const CUSTOM_PERK_EFFECTS = new Set([
   ...WEAPON_MOD_EFFECTS, 'skillBonus', 'specialBonus', 'armorClass',
   'damageResistance', 'radiationResistance', 'poisonResistance', 'maxAP', 'maxHP',
+  'criticalChance', 'criticalDamageMultiplier', 'criticalOnLuckRoll', 'automaticCritical',
 ]);
 const RULE_MODES = new Set<RuleAttackMode>(['single', 'targeted', 'burst']);
 const RULE_CATEGORIES = new Set(['combat', 'defense', 'utility', 'social', 'survival', 'racial']);
@@ -921,6 +959,7 @@ export function validateCustomPerk(value: unknown): value is CustomPerkDefinitio
     && validCondition(value.conditions)
     && Array.isArray(value.effects)
     && effects.every(effect => validRuleEffect(effect, CUSTOM_PERK_EFFECTS)
+      && (effect.kind !== 'criticalDamageMultiplier' || effect.value > 0)
       && (effect.application !== 'oneTime'
         || (effect.kind === 'skillBonus' && RULE_SKILLS.has(effect.skill as SkillType)
           || effect.kind === 'specialBonus' && RULE_SPECIALS.has(effect.special as string))))

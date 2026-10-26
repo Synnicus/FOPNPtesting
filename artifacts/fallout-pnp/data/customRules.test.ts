@@ -100,8 +100,46 @@ test('built-in perk templates convert supported direct effects and name unsuppor
     ['toHit', 2, true],
     ['attackApDiscount', 1, true],
     ['damageResistance', 10, true],
+    ['criticalChance', 5, true],
   ]);
-  assert.deepEqual(converted.unsupported, ['maximum AP bonus', 'critical chance bonus']);
+  assert.deepEqual(converted.unsupported, ['maximum AP bonus']);
+
+  const betterCriticals = convertBuiltInPerkCombatEffects({
+    ...template,
+    id: 'better_criticals',
+    combatEffect: { critDamageMultiplier: 1.5, combatNote: '+50% critical damage; +50% limb chance' },
+  });
+  assert.deepEqual(betterCriticals.effects.map(effect => [effect.kind, effect.value]), [
+    ['criticalDamageMultiplier', 1.5],
+  ]);
+  assert.deepEqual(betterCriticals.unsupported, ['critical limb-damage chance bonus']);
+
+  for (const id of ['slayer', 'sniper']) {
+    const luckCriticals = convertBuiltInPerkCombatEffects({
+      ...template,
+      id,
+      combatEffect: { allHitsAreCrits: true },
+    });
+    assert.deepEqual(luckCriticals.effects.map(effect => [effect.kind, effect.value, effect.perRank]), [
+      ['criticalOnLuckRoll', 1, false],
+    ]);
+    assert.deepEqual(luckCriticals.unsupported, []);
+  }
+  const guaranteedCriticals = convertBuiltInPerkCombatEffects({
+    ...template,
+    id: 'gunslinger',
+    combatEffect: { allHitsAreCrits: true },
+  });
+  assert.deepEqual(guaranteedCriticals.effects.map(effect => [effect.kind, effect.value]), [
+    ['automaticCritical', 1],
+  ]);
+  assert.deepEqual(guaranteedCriticals.unsupported, []);
+  const unknownCriticalRule = convertBuiltInPerkCombatEffects({
+    ...template,
+    id: 'unknown-critical-rule',
+    combatEffect: { allHitsAreCrits: true },
+  });
+  assert.deepEqual(unknownCriticalRule.unsupported, ['critical trigger rule']);
 
   const conditionalDamage = convertBuiltInPerkCombatEffects({
     ...template,
@@ -117,6 +155,43 @@ test('built-in perk templates convert supported direct effects and name unsuppor
     combatEffect: { combatNote: '50%/75% chance to avoid knockout' },
   });
   assert.deepEqual(noteOnly.unsupported, ['built-in effect: 50%/75% chance to avoid knockout']);
+});
+
+test('custom perk critical effects are rank-aware, conditional, and leave unrelated attacks unchanged', () => {
+  const effects: CustomPerkDefinition = {
+    id: 'custom-perk',
+    name: 'Critical Specialist',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 3,
+    programmatic: true,
+    conditions: { weaponTags: ['ranged'] },
+    effects: [
+      { id: 'chance', kind: 'criticalChance', value: 5 },
+      { id: 'damage', kind: 'criticalDamageMultiplier', value: 1.25 },
+      { id: 'luck', kind: 'criticalOnLuckRoll', value: 1, perRank: false },
+      { id: 'guaranteed', kind: 'automaticCritical', value: 1, perRank: false },
+    ],
+  };
+  assert.equal(validateCustomPerk(effects), true);
+  const ranged = computeCustomPerkEffects(character, [effects], { weapon });
+  assert.equal(ranged.criticalChanceBonus, 10);
+  assert.equal(ranged.criticalDamageMultiplier, 1.25 ** 2);
+  assert.equal(ranged.criticalOnLuckRoll, true);
+  assert.equal(ranged.automaticCritical, true);
+
+  const meleeWeapon = { ...weapon, category: 'meleeWeapons', skill: 'meleeWeapons' } as unknown as Weapon;
+  const unrelated = computeCustomPerkEffects(character, [effects], { weapon: meleeWeapon });
+  assert.equal(unrelated.criticalChanceBonus, 0);
+  assert.equal(unrelated.criticalDamageMultiplier, 1);
+  assert.equal(unrelated.criticalOnLuckRoll, false);
+  assert.equal(unrelated.automaticCritical, false);
+
+  assert.equal(validateCustomPerk({
+    ...effects,
+    effects: [{ id: 'invalid-multiplier', kind: 'criticalDamageMultiplier', value: 0 }],
+  }), false);
 });
 
 test('weapon classification emits tags used by conditional perk effects', () => {

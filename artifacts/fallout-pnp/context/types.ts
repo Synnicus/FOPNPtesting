@@ -100,7 +100,11 @@ export type CustomRuleEffectKind =
   | 'poisonResistance'
   | 'maxAP'
   | 'maxHP'
-  | 'ignoreDT';
+  | 'ignoreDT'
+  | 'criticalChance'
+  | 'criticalDamageMultiplier'
+  | 'criticalOnLuckRoll'
+  | 'automaticCritical';
 
 export interface CampaignRuleTag {
   id: string;

@@ -1760,7 +1760,9 @@ export default function CombatScreen() {
     : 0;
   const aimCritBonus = isAimed && targetedBodyPart ? TARGETED_CRIT_BONUS[targetedBodyPart] : 0;
   const specialCritBonus = specialUnarmedAttack?.critBonus ?? 0;
-  const rawCritChance = attackerBaseCrit + aimCritBonus + perkBonuses.critChance + (traitEffects.critChanceBonus ?? 0) + specialCritBonus;
+  const rawCritChance = attackerBaseCrit + aimCritBonus + perkBonuses.critChance
+    + customAttackPerkEffects.criticalChanceBonus
+    + (traitEffects.critChanceBonus ?? 0) + specialCritBonus;
   const helmetHeadCritReduction = isAimed
     && targetedBodyPart === 'head'
     && !!defenderSheet?.helmet
@@ -1792,7 +1794,7 @@ export default function CombatScreen() {
     // burst shots use the crit-chance threshold directly for display.
     const isCrit = i === 0
       ? (hit && primaryIsCrit)
-      : (hit && roll !== null && roll <= totalCritChance);
+      : (hit && (customAttackPerkEffects.automaticCritical || (roll !== null && roll <= totalCritChance)));
     const critFailResult = (manualCritFailConfirmed && i === 0)
       || (!physicalHitConfirmed && !hit && isCritFail);
     const margin = (roll !== null && hit) ? cth - roll : 0;
@@ -2117,8 +2119,8 @@ export default function CombatScreen() {
     let awaitingDivineFavor = false;
     let criticalFailure = false;
     if (hitSuccess) {
-      let isCrit = roll <= totalCritChance;
-      if (!isCrit && luckPerkApplies) {
+      let isCrit = customAttackPerkEffects.automaticCritical || roll <= totalCritChance;
+      if (!isCrit && (luckPerkApplies || customAttackPerkEffects.criticalOnLuckRoll)) {
         const luckRoll = rollD10();
         if (luckRoll <= attackerLuck) isCrit = true;
       }
@@ -2154,7 +2156,8 @@ export default function CombatScreen() {
 
     setTimeout(() => setRolling(false), 350);
   }, [weaponBroken, hasAmmo, attacker, weapon, shotChances, totalCritChance, isAimed, targetedBodyPart,
-      luckPerkApplies, attackerLuck, spendAmmo, spendAP, reloadWeapon, playCombatAttackSounds,
+      luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
+      attackerLuck, spendAmmo, spendAP, reloadWeapon, playCombatAttackSounds,
       isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost,
       recordAttackAttempt, recordAttackOutcome]);
 
@@ -2197,8 +2200,9 @@ export default function CombatScreen() {
     setCritTableEntry(null);
     setCritEffectNotes([]);
     if (roll <= shotChances[0]) {
-      let isCrit = roll <= totalCritChance;
-      if (!isCrit && luckPerkApplies && rollD10() <= attackerLuck) isCrit = true;
+      let isCrit = customAttackPerkEffects.automaticCritical || roll <= totalCritChance;
+      if (!isCrit && (luckPerkApplies || customAttackPerkEffects.criticalOnLuckRoll)
+        && rollD10() <= attackerLuck) isCrit = true;
       if (isCrit) {
         setPrimaryIsCrit(true);
         if (isAimed && targetedBodyPart) setAimedCritPart(targetedBodyPart);
@@ -2210,7 +2214,8 @@ export default function CombatScreen() {
       recordAttackOutcome('critically fails', 0);
     } else recordAttackOutcome('misses', 0);
   }, [divineFavorRoll, attacker, characters, updateCharacter, shotChances, totalCritChance,
-    luckPerkApplies, attackerLuck, isAimed, targetedBodyPart, recordAttackOutcome]);
+    luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
+    attackerLuck, isAimed, targetedBodyPart, recordAttackOutcome]);
 
   const confirmPhysicalHit = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2236,11 +2241,13 @@ export default function CombatScreen() {
     beginAttack();
     setShotDamages(null);
     setDamageApplied(false);
-    setPrimaryIsCrit(false);
-    setAimedCritPart(null);
+    const isCustomCritical = customAttackPerkEffects.automaticCritical
+      || (customAttackPerkEffects.criticalOnLuckRoll && rollD10() <= attackerLuck);
+    setPrimaryIsCrit(isCustomCritical);
+    setAimedCritPart(isCustomCritical && isAimed ? targetedBodyPart : null);
     setAimedCritApplied(false);
     setAimedCritNotes([]);
-    setShowCritModal(false);
+    setShowCritModal(isCustomCritical && !isAimed);
     setCritTableEntry(null);
     setCritEffectNotes([]);
     setIsCritFail(false);
@@ -2252,7 +2259,9 @@ export default function CombatScreen() {
     if (attacker && weapon && weapon.magazineSize > 0) {
       spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo, recordAttackAttempt]);
+  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo,
+    customAttackPerkEffects.automaticCritical, customAttackPerkEffects.criticalOnLuckRoll,
+    attackerLuck, isAimed, targetedBodyPart, recordAttackAttempt]);
 
   const confirmManualCritical = useCallback((outcome: 'hit' | 'fail') => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2402,6 +2411,10 @@ export default function CombatScreen() {
           critMult *= traitEffects.critDamageMultiplier;
           notes.push(`Heavy Handed: critical damage ×${traitEffects.critDamageMultiplier}`);
         }
+        if (customAttackPerkEffects.criticalDamageMultiplier !== 1) {
+          critMult *= customAttackPerkEffects.criticalDamageMultiplier;
+          notes.push(`Custom perk critical damage ×${customAttackPerkEffects.criticalDamageMultiplier}`);
+        }
       }
 
       const damageRoll = rollWeaponAmmoDamage(weapon, loadedAmmo, rollDie, {
@@ -2527,7 +2540,7 @@ export default function CombatScreen() {
       }
     }
     setShotDamages(damages); setDamageApplied(false);
-  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, defenderSheet, attackPoisons, isBurst, primaryIsCrit, recordAttackOutcome]);
+  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, isBurst, primaryIsCrit, recordAttackOutcome]);
 
   const totalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.finalDmg ?? 0), 0) : 0;
   const totalPhysicalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.physicalDmg ?? 0), 0) : 0;
