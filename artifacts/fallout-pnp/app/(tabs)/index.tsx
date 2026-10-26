@@ -3702,16 +3702,13 @@ export default function CombatScreen() {
             accessibilityRole="button"
             accessibilityLabel={combatActive ? `Round ${currentRound} tracker` : 'Initiative and round tracker'}
             testID="initiative-round-tracker-toggle"
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 150, paddingHorizontal: 10, paddingVertical: 6, borderRadius: colors.radius, backgroundColor: combatActive ? '#4a8c3f33' : colors.secondary, borderWidth: 1, borderColor: combatActive ? '#4a8c3f' : colors.border }}
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginHorizontal: 6, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => {
               if (showRoundTracker) closeInitiativeTracker();
               else openInitiativeTracker();
             }}
           >
-            <Feather name="clock" size={13} color={combatActive ? '#4a8c3f' : colors.mutedForeground} />
-            <Text style={{ flexShrink: 1, textAlign: 'center', fontSize: 11, fontFamily: 'Inter_700Bold', color: combatActive ? '#4a8c3f' : colors.mutedForeground }}>
-              {combatActive ? `R${currentRound}` : 'INITIATIVE / ROUND TRACKER'}
-            </Text>
+            <Feather name="clock" size={32} color={colors.primary} />
           </TouchableOpacity>
         </View>
         {/* ─── Round Tracker ─── */}

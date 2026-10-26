@@ -541,16 +541,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (pendingPlacement) recordHudLog(tr('Selected: {0}', nameOf(pendingPlacement.characterId)), false);
     setPendingPlacement(null);
   };
-  const tools: { t: Exclude<Tab, null>; icon: FeatherName; label: string }[] = [
+  const tools: { t: Exclude<Tab, null>; icon: FeatherName | 'car'; label: string }[] = [
     { t: 'blast', icon: 'target', label: 'BLAST' },
-    { t: 'place', icon: 'user-plus', label: 'PLACE COMBATANT' },
-    { t: 'spawn', icon: 'plus-circle', label: 'SPAWN' },
+    { t: 'place', icon: 'user-plus', label: 'PLACE CHARACTER' },
+    { t: 'spawn', icon: 'car', label: 'SPAWN' },
   ];
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
   const err = notice || app.tacticalError;
   const closeBoard = () => {
     setPopup(null);
+    if (initiativePopupOpen) p.onCloseInitiativeTracker();
     setInitiativePopupOpen(false);
     clearTargetSelection();
     cancelMovement();
@@ -654,11 +655,16 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                     : tr('Pick an attacker and a target')}
               </Text>
             </View>
-            <Btn compact icon="calculator" a11y={tr('CALCULATOR')} onPress={() => { cancelMovement(); setInitiativePopupOpen(false); setMapMenuOpen(false); setMapEditor(null); setPopup(null); setCalc(true); }} />
             <Btn compact icon="settings" a11y={tr('Map and grid controls')} active={mapMenuOpen} testID="combat-visualizer-map-menu"
               onPress={toggleMapMenu} />
-            <Touch accessibilityLabel={tr('Close board')} onPress={closeBoard} style={{ padding: 8 }}>
-              <Feather name="x" size={20} color={c.primary} />
+            <Touch
+              testID="combat-visualizer-return-to-calculator"
+              accessibilityRole="button"
+              accessibilityLabel={tr('Return to calculator')}
+              onPress={closeBoard}
+              style={{ padding: 8 }}
+            >
+              <MaterialCommunityIcons name="calculator" size={20} color={c.primary} />
             </Touch>
           </View>
         </View>
@@ -681,7 +687,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
-                  {tr('MAP & GRID CONTROLS')}
+                  {tr('MAP SETTINGS')}
                 </Text>
                 <Touch accessibilityLabel={tr('Close map menu')} onPress={() => { setMapMenuOpen(false); setMapEditor(null); }} style={{ padding: 4 }}>
                   <Feather name="x" size={17} color={c.primary} />
@@ -969,7 +975,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onPress={() => { setThreeD(!threeD); setCameraPan(false); }} />
             {tools.map(x => {
               const button = <Btn key={x.t} compact icon={x.icon}
-                a11y={x.t === 'place' ? tr('PLACE COMBATANT') : tr(x.label)}
+                a11y={x.t === 'place' ? tr('PLACE CHARACTER') : tr(x.label)}
                 active={tab === x.t} onPress={() => openTab(x.t)} label=""
                 testID={`combat-visualizer-tool-${x.t}`} />;
               return x.t === 'place' ? (
@@ -1059,8 +1065,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 <ScrollView testID="combat-visualizer-tool-scroll" style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 8, gap: 8 }} keyboardShouldPersistTaps="handled">
               {tab === 'place' ? (
                 <>
-                  <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>{tr('PLACE COMBATANT')}</Text>
-                  <Note>{tr('Choose an existing combatant.')}</Note>
+                  <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>{tr('PLACE CHARACTER')}</Text>
+                  <Note>{tr('Place an existing character from the characters menu.')}</Note>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                     {chars.filter(character => !character.inStorage).map(character => (
                       <Btn
@@ -1128,7 +1134,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </Text>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 }}>
-                {tr('PLACE COMBATANT')}: {nameOf(pendingPlacement.characterId)}
+                {tr('PLACE CHARACTER')}: {nameOf(pendingPlacement.characterId)}
               </Text>
               <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
                 {tr('Tap/click a hex or drag the token. Drag the map to pan/orbit; pinch/wheel to zoom.')}
@@ -1286,15 +1292,16 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             testID="combat-initiative-tracker-popup"
             style={{
               position: 'absolute',
-              top: topPad + 140,
+              top: topPad + 135,
               left: 0,
               right: 0,
               bottom: 0,
               zIndex: 50,
               alignItems: 'center',
-              justifyContent: 'center',
+              justifyContent: 'flex-start',
               paddingHorizontal: 12,
-              paddingVertical: 14,
+              paddingTop: 0,
+              paddingBottom: 14,
               backgroundColor: 'rgba(0,0,0,0.72)',
             }}
           >
