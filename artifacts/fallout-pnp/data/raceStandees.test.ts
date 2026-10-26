@@ -8,31 +8,79 @@ import { RACES } from './races.ts';
 const standeeDirectory = fileURLToPath(new URL('../assets/images/race-standees/', import.meta.url));
 const cardBackgroundDirectory = fileURLToPath(new URL('../assets/images/race-card-backgrounds/', import.meta.url));
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const bestiarySpeciesArtwork = [
+  ['race-coyote', 'coyote'],
+  ['race-gecko', 'gecko'],
+  ['race-giant-ant', 'giantAnt'],
+  ['race-giant-cockroach', 'giantCockroach'],
+  ['race-giant-rat', 'giantRat'],
+  ['race-mantis', 'mantis'],
+  ['race-pigrat', 'pigrat'],
+  ['race-rad-rat', 'radRat'],
+  ['race-spitting-plant', 'spittingPlant'],
+  ['race-wolf', 'wolf'],
+] as const;
+
+const testGlobal = globalThis as unknown as Record<string, unknown>;
+const originalRequire = testGlobal.require;
+testGlobal.require = (assetPath: string) => assetPath;
+const { defaultRaceCardBackground, defaultRaceStandee } = await import('./raceStandees.ts');
+if (originalRequire === undefined) delete testGlobal.require;
+else testGlobal.require = originalRequire;
 
 test('every built-in and custom race has a compact portrait standee asset', async () => {
   const files = (await readdir(standeeDirectory)).sort();
-  const expectedFiles = [...RACES.map(race => `${race.id}.png`), 'feralGhoul.png'].sort();
+  const expectedFiles = [
+    ...RACES.map(race => `${race.id}.png`),
+    ...bestiarySpeciesArtwork.map(([, asset]) => `${asset}.png`),
+    'feralGhoul.png',
+  ].sort();
   assert.deepEqual(files, expectedFiles);
 
-  for (const race of RACES) {
-    const image = await readFile(path.join(standeeDirectory, `${race.id}.png`));
-    assert.deepEqual(image.subarray(0, 8), pngSignature, `${race.name} standee is a PNG`);
-    assert.equal(image.readUInt32BE(16), 384, `${race.name} standee width`);
-    assert.equal(image.readUInt32BE(20), 640, `${race.name} standee height`);
-    assert.ok(image.length < 100_000, `${race.name} standee stays compact`);
+  for (const file of expectedFiles) {
+    const image = await readFile(path.join(standeeDirectory, file));
+    assert.deepEqual(image.subarray(0, 8), pngSignature, `${file} standee is a PNG`);
+    assert.equal(image.readUInt32BE(16), 384, `${file} standee width`);
+    assert.equal(image.readUInt32BE(20), 640, `${file} standee height`);
+    assert.ok(image.length < 100_000, `${file} standee stays compact`);
   }
 });
 
 test('every race has a compact negative standee for character-card backgrounds', async () => {
   const files = (await readdir(cardBackgroundDirectory)).sort();
-  const expectedFiles = [...RACES.map(race => `${race.id}.png`), 'feralGhoul.png'].sort();
+  const expectedFiles = [
+    ...RACES.map(race => `${race.id}.png`),
+    ...bestiarySpeciesArtwork.map(([, asset]) => `${asset}.png`),
+    'feralGhoul.png',
+  ].sort();
   assert.deepEqual(files, expectedFiles);
 
-  for (const race of RACES) {
-    const image = await readFile(path.join(cardBackgroundDirectory, `${race.id}.png`));
-    assert.deepEqual(image.subarray(0, 8), pngSignature, `${race.name} card background is a PNG`);
-    assert.equal(image.readUInt32BE(16), 384, `${race.name} background width`);
-    assert.equal(image.readUInt32BE(20), 640, `${race.name} background height`);
-    assert.ok(image.length < 100_000, `${race.name} background stays compact`);
+  for (const file of expectedFiles) {
+    const image = await readFile(path.join(cardBackgroundDirectory, file));
+    assert.deepEqual(image.subarray(0, 8), pngSignature, `${file} card background is a PNG`);
+    assert.equal(image.readUInt32BE(16), 384, `${file} background width`);
+    assert.equal(image.readUInt32BE(20), 640, `${file} background height`);
+    assert.ok(image.length < 100_000, `${file} background stays compact`);
   }
+});
+
+test('built-in bestiary identity tags resolve matching standees and card backgrounds', () => {
+  for (const [tag, asset] of bestiarySpeciesArtwork) {
+    assert.equal(
+      defaultRaceStandee('human', [tag]) as unknown as string,
+      `../assets/images/race-standees/${asset}.png`,
+      `${tag} resolves to its species standee before the mechanical race`,
+    );
+    assert.equal(
+      defaultRaceCardBackground('human', [tag]) as unknown as string,
+      `../assets/images/race-card-backgrounds/${asset}.png`,
+      `${tag} resolves to its species card background before the mechanical race`,
+    );
+  }
+
+  assert.equal(
+    defaultRaceStandee('human') as unknown as string,
+    '../assets/images/race-standees/human.png',
+    'characters without a species tag retain the mechanical-race fallback',
+  );
 });

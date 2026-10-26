@@ -42,11 +42,35 @@ const DEFAULT_RACE_STANDEES_BY_TAG: Record<string, number> = Object.fromEntries(
     .map(([race, image]) => [getBuiltInRaceTagId(race), image])
     .filter((entry): entry is [string, number] => typeof entry[0] === 'string'),
 );
+Object.assign(DEFAULT_RACE_STANDEES_BY_TAG, {
+  'race-coyote': require('../assets/images/race-standees/coyote.png'),
+  'race-gecko': require('../assets/images/race-standees/gecko.png'),
+  'race-giant-ant': require('../assets/images/race-standees/giantAnt.png'),
+  'race-giant-cockroach': require('../assets/images/race-standees/giantCockroach.png'),
+  'race-giant-rat': require('../assets/images/race-standees/giantRat.png'),
+  'race-mantis': require('../assets/images/race-standees/mantis.png'),
+  'race-pigrat': require('../assets/images/race-standees/pigrat.png'),
+  'race-rad-rat': require('../assets/images/race-standees/radRat.png'),
+  'race-spitting-plant': require('../assets/images/race-standees/spittingPlant.png'),
+  'race-wolf': require('../assets/images/race-standees/wolf.png'),
+});
 const DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_RACE_CARD_BACKGROUNDS)
     .map(([race, image]) => [getBuiltInRaceTagId(race), image])
     .filter((entry): entry is [string, number] => typeof entry[0] === 'string'),
 );
+Object.assign(DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG, {
+  'race-coyote': require('../assets/images/race-card-backgrounds/coyote.png'),
+  'race-gecko': require('../assets/images/race-card-backgrounds/gecko.png'),
+  'race-giant-ant': require('../assets/images/race-card-backgrounds/giantAnt.png'),
+  'race-giant-cockroach': require('../assets/images/race-card-backgrounds/giantCockroach.png'),
+  'race-giant-rat': require('../assets/images/race-card-backgrounds/giantRat.png'),
+  'race-mantis': require('../assets/images/race-card-backgrounds/mantis.png'),
+  'race-pigrat': require('../assets/images/race-card-backgrounds/pigrat.png'),
+  'race-rad-rat': require('../assets/images/race-card-backgrounds/radRat.png'),
+  'race-spitting-plant': require('../assets/images/race-card-backgrounds/spittingPlant.png'),
+  'race-wolf': require('../assets/images/race-card-backgrounds/wolf.png'),
+});
 
 const FERAL_GHOUL_STANDEE = require('../assets/images/race-standees/feralGhoul.png');
 const FERAL_GHOUL_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/feralGhoul.png');

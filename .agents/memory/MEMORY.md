@@ -9,6 +9,7 @@
 - [Fallout PnP Attack Sessions](fallout-pnp-attack-sessions.md) — resolve attacks from a local selected held weapon; do not mutate persistent active equipment for off-hand attacks
 - [Fallout PnP Helmet Gas Ratings](fallout-pnp-helmet-gas-ratings.md) — `GR 100/10` and `100/20` map to +100 Gas only; the second number is intentionally unmodeled
 - [Fallout PnP Bestiary Authority](fallout-pnp-bestiary-authority.md) — Part V has no SPECIAL; printed combat stats and both GR numbers remain authoritative after spawning
+- [Bestiary species artwork](fallout-pnp-species-artwork.md) — derive matching card-background silhouettes from the same source mask as each species standee
 - [Fallout PnP Powered Weapons](fallout-pnp-powered-weapons.md) — powered melee/unarmed weapons consume ammo; Super Sledge is non-ammunition-powered
 - [Fallout PnP Portable Imports](fallout-pnp-portable-imports.md) — validate complete bundle state before mutation; strip all portrait URIs and restore only validated embedded assets
 - [Fallout PnP Radiation](fallout-pnp-radiation.md) — accumulated radiation is a capped persistent meter, separate from HP; resolved combat exposure is already post-resistance
