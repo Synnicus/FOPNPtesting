@@ -7,6 +7,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { defaultRaceStandee } from '@/data/raceStandees';
+import {
+  buildVehicleExtrusionBuffers,
+  createDefaultVehicleArtwork,
+  decodeVehicleArtworkDataUri,
+  DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  sampleVehicleArtworkMask,
+} from '@/data/vehicleArtworkExtrusion';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
@@ -72,8 +81,13 @@ const colorHex = (color: string) => new THREE.Color(color);
 const disposeObject = (root: THREE.Object3D) => root.traverse(object => {
   const mesh = object as THREE.Mesh;
   mesh.geometry?.dispose?.();
-  if (Array.isArray(mesh.material)) mesh.material.forEach(material => material.dispose());
-  else mesh.material?.dispose?.();
+  const disposeMaterial = (material: THREE.Material) => {
+    const map = (material as THREE.Material & { map?: THREE.Texture }).map;
+    map?.dispose();
+    material.dispose();
+  };
+  if (Array.isArray(mesh.material)) mesh.material.forEach(disposeMaterial);
+  else if (mesh.material) disposeMaterial(mesh.material);
 });
 
 function addTexture(runtime: Runtime, uri: string | number, generation: number, onLoaded: (texture: THREE.Texture) => void) {
@@ -91,6 +105,118 @@ function addTexture(runtime: Runtime, uri: string | number, generation: number, 
       () => undefined,
     );
   }).catch(() => undefined);
+}
+
+function createArtworkTexture(artwork: { width: number; height: number; pixels: Uint8Array }): THREE.DataTexture {
+  // WebGL typed textures start at the bottom row; image pixels and SVG paths start at the top.
+  const bottomUp = new Uint8Array(artwork.pixels.length);
+  const rowLength = artwork.width * 4;
+  for (let row = 0; row < artwork.height; row++) {
+    const sourceStart = row * rowLength;
+    bottomUp.set(artwork.pixels.subarray(sourceStart, sourceStart + rowLength), (artwork.height - row - 1) * rowLength);
+  }
+  const texture = new THREE.DataTexture(bottomUp, artwork.width, artwork.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function vehicleArtworkDimensions(token: BoardToken, artworkWidth: number, artworkHeight: number, preserveAspect = true) {
+  const maxWidth = token.width * 0.92;
+  const maxLength = token.length * 0.92;
+  if (!preserveAspect) return { width: maxWidth, length: maxLength };
+  const artworkAspect = artworkWidth / artworkHeight;
+  const boxAspect = maxWidth / maxLength;
+  return artworkAspect >= boxAspect
+    ? { width: maxWidth, length: maxWidth / artworkAspect }
+    : { width: maxLength * artworkAspect, length: maxLength };
+}
+
+function addVehicleArtworkFallback(
+  parent: THREE.Group,
+  runtime: Runtime,
+  token: BoardToken,
+  character: Character | undefined,
+  tint: THREE.Color,
+  sourceUri: string | undefined,
+  generation: number,
+) {
+  if (!runtime.running || runtime.generation !== generation) return;
+  makeVehicleSideSilhouette(parent, character, tint, token);
+  if (!sourceUri) return;
+  addTexture(runtime, sourceUri, generation, texture => {
+    const image = texture.image as { width?: number; height?: number } | null;
+    const aspect = image?.width && image?.height ? image.width / image.height : 1;
+    const size = vehicleArtworkDimensions(token, aspect, 1, true);
+    const surface = new THREE.Mesh(
+      new THREE.PlaneGeometry(size.width, size.length),
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    surface.rotation.x = -Math.PI / 2;
+    surface.position.y = 0.12;
+    parent.add(surface);
+  });
+}
+
+function addVehicleArtworkExtrusion(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  token: BoardToken,
+  character: Character | undefined,
+  primaryColor: string,
+  detailColor: string,
+  sourceUri: string | undefined,
+  generation: number,
+) {
+  const tint = colorHex(primaryColor);
+  const fallback = () => addVehicleArtworkFallback(parent, runtime, token, character, tint, sourceUri, generation);
+  const attach = (artwork: { width: number; height: number; pixels: Uint8Array }, preserveAspect: boolean) => {
+    if (!runtime.running || runtime.generation !== generation) return;
+    const mask = sampleVehicleArtworkMask(artwork);
+    const dimensions = vehicleArtworkDimensions(token, artwork.width, artwork.height, preserveAspect);
+    const heightMeters = Math.min(
+      MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
+      Math.max(MIN_VEHICLE_EXTRUSION_HEIGHT_METERS, token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS),
+    );
+    const height = heightMeters / board.metersPerCell * CELL;
+    const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
+    if (!buffers) { fallback(); return; }
+    const texture = createArtworkTexture(artwork);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uvs, 2));
+    geometry.setIndex(new THREE.BufferAttribute(buffers.indices, 1));
+    geometry.addGroup(0, buffers.sideIndexCount, 0);
+    geometry.addGroup(buffers.sideIndexCount, buffers.topIndexCount, 1);
+    geometry.computeVertexNormals();
+    const sideMaterial = new THREE.MeshStandardMaterial({
+      color: tint.clone().multiplyScalar(0.72), roughness: 0.78, metalness: 0.12, side: THREE.DoubleSide,
+    });
+    const topMaterial = new THREE.MeshBasicMaterial({
+      map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: true,
+    });
+    const model = new THREE.Mesh(geometry, [sideMaterial, topMaterial]);
+    model.castShadow = false;
+    model.receiveShadow = false;
+    parent.add(model);
+  };
+
+  if (sourceUri) {
+    void Promise.resolve().then(() => decodeVehicleArtworkDataUri(sourceUri)).then(artwork => {
+      if (!runtime.running || runtime.generation !== generation) return;
+      if (!artwork) { fallback(); return; }
+      attach(artwork, true);
+    }).catch(fallback);
+  } else {
+    const primary = colorHex(primaryColor), detail = colorHex(detailColor);
+    const artwork = createDefaultVehicleArtwork(character?.vehicle?.category, primary, detail);
+    attach(artwork, false);
+  }
 }
 
 function cellVertices(cell: BoardCell, grid: TacticalBoard['grid']): THREE.Vector3[] {
@@ -494,40 +620,37 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     tokenGroup.add(hit);
 
     if (token.modelDataUri && token.modelFormat) {
-      const fallback = () => makeFallbackStandee(tokenGroup, character, colorHex(color.primary), token);
+      const fallback = () => isVehicle
+        ? addVehicleArtworkExtrusion(
+          tokenGroup, runtime, board, token, character, color.primary, color.background,
+          token.mapIconDataUri ?? token.imageDataUri, generation,
+        )
+        : makeFallbackStandee(tokenGroup, character, colorHex(color.primary), token);
       installModel(tokenGroup, token, generation, runtime, colorHex(color.primary), fallback);
+    } else if (isVehicle) {
+      addVehicleArtworkExtrusion(
+        tokenGroup, runtime, board, token, character, color.primary, color.background,
+        token.mapIconDataUri ?? token.imageDataUri, generation,
+      );
     } else {
-      const imageUri = token.imageDataUri
-        ?? (isVehicle ? undefined : character.portrait ?? defaultRaceStandee(character.race));
+      const imageUri = token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race);
       if (imageUri) {
-        const source = imageUri;
-        addTexture(runtime, source, generation, texture => {
+        addTexture(runtime, imageUri, generation, texture => {
           const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: 0.02 });
           const image = new THREE.Sprite(material);
           const textureImage = texture.image as { width?: number; height?: number } | null;
           const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
-          if (isVehicle) {
-            image.material.dispose();
-            const surface = new THREE.Mesh(
-              new THREE.PlaneGeometry(token.width * 0.92, token.length * 0.92),
-              new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: false }),
-            );
-            surface.rotation.x = -Math.PI / 2;
-            surface.position.y = 0.12;
-            tokenGroup.add(surface);
-          } else {
-            const scale = token.imageScale ?? 1;
-            const visualSize = Math.max(token.width, token.length);
-            image.scale.set(
-              Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
-              Math.min(1.55, 0.85 * scale) * visualSize,
-              1,
-            );
-            image.position.set((token.imageOffsetX ?? 0) * 0.42, 0.55 + (token.imageOffsetY ?? 0) * 0.42, 0);
-            material.rotation = -token.facing * Math.PI / 180;
-            image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
-            tokenGroup.add(image);
-          }
+          const scale = token.imageScale ?? 1;
+          const visualSize = Math.max(token.width, token.length);
+          image.scale.set(
+            Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
+            Math.min(1.55, 0.85 * scale) * visualSize,
+            1,
+          );
+          image.position.set((token.imageOffsetX ?? 0) * 0.42, 0.55 + (token.imageOffsetY ?? 0) * 0.42, 0);
+          material.rotation = -token.facing * Math.PI / 180;
+          image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
+          tokenGroup.add(image);
         });
       } else makeFallbackStandee(tokenGroup, character, colorHex(color.primary), token);
     }
@@ -915,6 +1038,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       <View
         testID="tactical-3d-board-input"
         accessibilityLabel={tr('3D tactical board. Drag to {0}; pinch or use the mouse wheel to zoom.', props.panMode ? tr('Pan camera') : tr('Orbit camera'))}
+        accessibilityHint={tr('Drag to pan or orbit using the selected mode. Pinch or use the zoom buttons to zoom.')}
         {...responder.panHandlers}
         {...(webHover as object)}
         {...(Platform.OS === 'web' ? ({

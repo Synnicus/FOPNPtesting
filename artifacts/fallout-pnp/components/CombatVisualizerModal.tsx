@@ -836,7 +836,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           {!app.initiativeEntries.length ? <Text style={{ color: c.mutedForeground, fontSize: 11 }}>{tr("No initiative order yet. Open the calculator's Initiative / Round Tracker to start combat.")}</Text> : null}
         </ScrollView>
 
-        <View style={{ flex: 1 }}>
+        <View testID="combat-visualizer-map-viewport" style={{ flex: 1, position: 'relative' }}>
           {threeD ? (
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               activeId={activeId} pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
@@ -867,7 +867,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
               }} />
           )}
-          <View style={{ position: 'absolute', right: 8, top: 8, gap: 6 }}>
+          <View style={{ position: 'absolute', right: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
             <Btn compact icon={threeD ? 'map' : 'box'} active={threeD}
               a11y={tr(threeD ? 'Switch to 2D board' : 'Switch to 3D board')}
               label={narrow ? '' : tr(threeD ? '2D' : '3D')}
@@ -895,13 +895,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               a11y={tr(gm ? 'Disable GM placement' : 'Enable GM placement')} />
           </View>
           {threeD ? (
-            <View style={{ position: 'absolute', left: 8, top: 8, gap: 6 }}>
+            <View style={{ position: 'absolute', left: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
               <Btn compact icon="move" active={cameraPan} a11y={tr('Pan camera')} label={tr('PAN')} onPress={() => setCameraPan(true)} />
               <Btn compact icon="rotate-cw" active={!cameraPan} a11y={tr('Orbit camera')} label={tr('ORBIT')} onPress={() => setCameraPan(false)} />
             </View>
           ) : null}
-          <View pointerEvents="none" style={{ position: 'absolute', left: 8, top: threeD ? 100 : 8, gap: 4, maxWidth: '70%' }}>
-            {threeD && !pendingPlacement ? <Note>{tr('Drag to pan or orbit using the selected mode. Pinch or use the zoom buttons to zoom.')}</Note> : null}
+          <View pointerEvents="none" style={{ position: 'absolute', left: 8, top: threeD ? 100 : 8, gap: 4, maxWidth: '70%', zIndex: 15 }}>
             {gm ? <Note tone="warn">{tr('GM placement is on. Click a token for Move and Remove controls.')}</Note> : null}
             {burst ? <Note tone={nearest && nearest.characterId !== dTok?.characterId ? 'warn' : 'info'}>
               {nearest ? tr('Burst corridor: {0} in line. Nearest: {1}.', burst.inside.length, nameOf(nearest.characterId)) : 'Burst corridor has no targets.'}
@@ -910,11 +909,38 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             {sightline?.coverObstacleIds.length ? <Note tone="warn">{tr('Line crosses marked cover. Adjust cover manually in the calculator if appropriate.')}</Note> : null}
             {err ? <Note tone="error">{err}</Note> : null}
           </View>
-        </View>
-
-        {tab ? (
-          <View style={{ maxHeight: '38%', borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.background, paddingBottom: 4 }}>
-            <ScrollView contentContainerStyle={{ padding: 8, gap: 8 }} keyboardShouldPersistTaps="handled">
+          {tab ? (
+            <View
+              pointerEvents="box-none"
+              testID="combat-visualizer-tool-overlay"
+              style={{
+                position: 'absolute',
+                top: 8,
+                left: 8,
+                right: 56,
+                bottom: 8,
+                justifyContent: 'flex-end',
+                alignItems: 'flex-end',
+                zIndex: 10,
+              }}
+            >
+              <View
+                pointerEvents="auto"
+                testID="combat-visualizer-tool-panel"
+                style={{
+                  width: narrow ? '100%' : 440,
+                  maxWidth: '100%',
+                  maxHeight: '58%',
+                  borderWidth: 1,
+                  borderColor: c.border,
+                  borderRadius: 8,
+                  backgroundColor: c.background,
+                  overflow: 'hidden',
+                  paddingBottom: 4,
+                  elevation: 8,
+                }}
+              >
+                <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 8, gap: 8 }} keyboardShouldPersistTaps="handled">
               {tab === 'place' ? (
                 <>
                   <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>{tr('PLACE COMBATANT')}</Text>
@@ -972,9 +998,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   <Note>Board changes save automatically with this campaign.</Note>
                   <ObstaclePanel board={board} update={update} obstacleId={obstacleId} onObstacle={setObstacleId} centerCell={centerRef.current} />
                 </> : null}
-            </ScrollView>
-          </View>
-        ) : null}
+                </ScrollView>
+              </View>
+            </View>
+          ) : null}
+        </View>
 
         {!calc && pendingPlacement ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.secondary }}>

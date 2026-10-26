@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
   isBoardImage, isTacticalBoard, makeBoardToken, movementObstacleOnPath, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
@@ -7,10 +8,23 @@ import {
 } from './tacticalBoard.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createCampaignBundle, parseCampaignFile, restoreCampaignPortraits } from './portableExports.ts';
+import {
+  buildVehicleExtrusionBuffers,
+  createDefaultVehicleArtwork,
+  decodeVehicleArtworkDataUri,
+  sampleVehicleArtworkMask,
+} from './vehicleArtworkExtrusion.ts';
 import type { Character, Injury } from '../context/types.ts';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1iAAAAAASUVORK5CYII=';
 const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const twoFrameGif = `data:image/gif;base64,${Buffer.from([
+  71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0x80, 0, 0,
+  255, 0, 0, 0, 255, 0,
+  0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0x02, 0x02, 0x44, 0x01, 0,
+  0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0x02, 0x02, 0x4c, 0x01, 0,
+  0x3b,
+]).toString('base64')}`;
 const vehicle = BUILT_IN_VEHICLES.find(v => v.topSpeedKph !== null && (v.accelerationKphPerRound ?? 0) >= 10
   && (v.brakingKphPerRound ?? 0) >= 10 && (v.turningRadiusMeters ?? 0) > 0)!;
 const driver: Character = { ...spawnVehicleCharacter(vehicle, 'driver'), vehicle: undefined, race: 'human',
@@ -251,9 +265,50 @@ test('board assets accept transparent PNG and animated GIF but reject unsafe or 
   assert.equal(isTacticalBoard({ ...board, tokens: [token, token] }), false);
   assert.equal(isTacticalBoard({ ...board, backgroundDataUri: 'file:///device/map.png' }), false);
 });
+test('vehicle artwork decoder uses PNG alpha and freezes animated GIFs on their first frame', () => {
+  const pngPixels = new Uint8Array([255, 0, 0, 255, 0, 0, 0, 0]);
+  const pngBytes = UPNG.encode([pngPixels.buffer], 2, 1, 0);
+  const validPng = `data:image/png;base64,${Buffer.from(pngBytes).toString('base64')}`;
+  const decodedPng = decodeVehicleArtworkDataUri(validPng);
+  const decodedGif = decodeVehicleArtworkDataUri(twoFrameGif);
+  assert.ok(decodedPng && decodedPng.width === 2 && decodedPng.height === 1);
+  assert.deepEqual([...decodedPng.pixels], [...pngPixels], 'transparent PNG pixels remain transparent');
+  assert.ok(decodedGif && decodedGif.width === 1 && decodedGif.height === 1);
+  assert.deepEqual([...decodedGif.pixels], [255, 0, 0, 255], 'the second green frame is not used');
+  assert.equal(decodeVehicleArtworkDataUri('data:image/jpeg;base64,AAAA'), null);
+});
+test('built-in vehicle artwork uses transparent top-down silhouettes and bounded, hollow extrusion geometry', () => {
+  const artwork = createDefaultVehicleArtwork('car', { r: 0.4, g: 0.8, b: 0.3 }, { r: 0.02, g: 0.05, b: 0.02 });
+  const mask = sampleVehicleArtworkMask(artwork);
+  assert.ok(mask.pixels.some(Boolean));
+  assert.equal(mask.pixels[0], 0, 'the default vector art stays transparent outside the silhouette');
+
+  const ringMask = { width: 3, height: 3, pixels: new Uint8Array([1, 1, 1, 1, 0, 1, 1, 1, 1]) };
+  const buffers = buildVehicleExtrusionBuffers(ringMask, 2, 4, 0.5, 0.05);
+  assert.ok(buffers);
+  assert.equal(buffers.triangleCount, 64, 'the mesh includes an inner wall around the transparent center');
+  assert.equal(buffers.sideIndexCount, 144);
+  assert.equal(buffers.topIndexCount, 48);
+  const xs = Array.from(buffers.positions).filter((_value, index) => index % 3 === 0);
+  const ys = Array.from(buffers.positions).filter((_value, index) => index % 3 === 1);
+  const zs = Array.from(buffers.positions).filter((_value, index) => index % 3 === 2);
+  assert.equal(Math.min(...xs), -1); assert.equal(Math.max(...xs), 1);
+  assert.equal(Math.min(...zs), -2); assert.equal(Math.max(...zs), 2);
+  assert.ok(Math.abs(Math.min(...ys) - 0.05) < 1e-6);
+  assert.ok(Math.abs(Math.max(...ys) - 0.55) < 1e-6);
+});
+test('vehicle visual height is optional for legacy boards and range-checked when saved', () => {
+  const vehicleToken = makeBoardToken('vehicle', { q: 2, r: 3 }, true);
+  assert.equal(vehicleToken.extrusionHeight, 0.6);
+  const legacyToken = { ...vehicleToken };
+  delete legacyToken.extrusionHeight;
+  assert.equal(isTacticalBoard({ ...board, tokens: [legacyToken] }), true);
+  assert.equal(isTacticalBoard({ ...board, tokens: [{ ...vehicleToken, extrusionHeight: 6 }] }), true);
+  assert.equal(isTacticalBoard({ ...board, tokens: [{ ...vehicleToken, extrusionHeight: 6.1 }] }), false);
+});
 test('campaign JSON round-trips board skins, terrain, obstacles, queued paths and crew links', async () => {
   const vc = { ...spawnVehicleCharacter(vehicle, 'v'), vehicleCrew: { pilotCharacterId: driver.id } };
-  const vt = { ...makeBoardToken(vc.id, { q: 4, r: 2 }, true), imageDataUri: gif, elevation: 2.25 };
+  const vt = { ...makeBoardToken(vc.id, { q: 4, r: 2 }, true), imageDataUri: gif, elevation: 2.25, extrusionHeight: 1.35 };
   const tacticalBoard = { ...board, backgroundDataUri: png, tokens: [{ ...vt, path: planDriving(vt, vehicle, input, board) }],
     obstacles: [{ id: 'obstacle', name: 'Rock', q: 2, r: 3, width: 2, length: 2, facing: 45, imageDataUri: png, elevation: 0.5, height: 1.75 }] };
   const state = { campaignName: 'Tactical regression', tacticalBoard, characters: [driver, vc], customWeapons: [], customArmor: [], customAmmo: [],

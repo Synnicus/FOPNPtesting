@@ -1,0 +1,394 @@
+import { decompressFrames, parseGIF } from 'gifuct-js';
+import * as UPNG from 'upng-js';
+import type { VehicleCategory } from '../context/types.ts';
+import {
+  DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
+} from './vehicleArtworkConstants.ts';
+import { vehicleTopDownSilhouette } from './vehicleSilhouettes.ts';
+
+export {
+  DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
+} from './vehicleArtworkConstants.ts';
+export const MAX_VEHICLE_EXTRUSION_TRIANGLES = 25_000;
+export const MAX_VEHICLE_ARTWORK_TEXTURE_SIDE = 512;
+export const MAX_VEHICLE_ARTWORK_SOURCE_PIXELS = 4_194_304;
+export const VEHICLE_EXTRUSION_MASK_SIDE = 48;
+
+export interface RgbaArtwork {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+
+export interface AlphaMask {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+
+export interface ExtrusionBuffers {
+  positions: Float32Array;
+  uvs: Float32Array;
+  indices: Uint32Array;
+  sideIndexCount: number;
+  topIndexCount: number;
+  triangleCount: number;
+}
+
+export interface ArtworkRgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+const clampByte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
+
+function colorChannel(value: number): number {
+  return clampByte(value <= 1 ? value * 255 : value);
+}
+
+function decodeBase64(value: string): Uint8Array {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const output = new Uint8Array(Math.floor(value.length * 3 / 4));
+  let out = 0;
+  let bits = 0;
+  let buffer = 0;
+  for (const character of value) {
+    if (character === '=') break;
+    const code = alphabet.indexOf(character);
+    if (code < 0) throw new Error('Invalid base64 image data');
+    buffer = (buffer << 6) | code;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      output[out++] = (buffer >> bits) & 255;
+    }
+  }
+  return output.subarray(0, out);
+}
+
+function exactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+function dimensionsAllowed(width: number, height: number): boolean {
+  return Number.isInteger(width) && Number.isInteger(height)
+    && width > 0 && height > 0 && width <= 2048 && height <= 2048
+    && width * height <= MAX_VEHICLE_ARTWORK_SOURCE_PIXELS;
+}
+
+function resizeArtwork(artwork: RgbaArtwork, maxSide: number): RgbaArtwork {
+  const ratio = Math.min(1, maxSide / Math.max(artwork.width, artwork.height));
+  if (ratio === 1) return artwork;
+  const width = Math.max(1, Math.round(artwork.width * ratio));
+  const height = Math.max(1, Math.round(artwork.height * ratio));
+  const pixels = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const sourceTop = Math.floor(y * artwork.height / height);
+    const sourceBottom = Math.max(sourceTop + 1, Math.ceil((y + 1) * artwork.height / height));
+    for (let x = 0; x < width; x++) {
+      const sourceLeft = Math.floor(x * artwork.width / width);
+      const sourceRight = Math.max(sourceLeft + 1, Math.ceil((x + 1) * artwork.width / width));
+      let alphaSum = 0;
+      let redPremultiplied = 0;
+      let greenPremultiplied = 0;
+      let bluePremultiplied = 0;
+      let count = 0;
+      for (let sy = sourceTop; sy < sourceBottom; sy++) for (let sx = sourceLeft; sx < sourceRight; sx++) {
+        const offset = (sy * artwork.width + sx) * 4;
+        const alpha = artwork.pixels[offset + 3];
+        alphaSum += alpha;
+        redPremultiplied += artwork.pixels[offset] * alpha;
+        greenPremultiplied += artwork.pixels[offset + 1] * alpha;
+        bluePremultiplied += artwork.pixels[offset + 2] * alpha;
+        count++;
+      }
+      const destination = (y * width + x) * 4;
+      const totalAlpha = alphaSum / count;
+      pixels[destination + 3] = clampByte(totalAlpha);
+      if (alphaSum > 0) {
+        pixels[destination] = clampByte(redPremultiplied / alphaSum);
+        pixels[destination + 1] = clampByte(greenPremultiplied / alphaSum);
+        pixels[destination + 2] = clampByte(bluePremultiplied / alphaSum);
+      }
+    }
+  }
+  return { width, height, pixels };
+}
+
+/** Decodes static PNGs and the first GIF frame to bounded RGBA pixels. */
+export function decodeVehicleArtworkDataUri(uri: string): RgbaArtwork | null {
+  const match = /^data:image\/(png|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(uri);
+  if (!match) return null;
+  try {
+    const format = match[1].toLowerCase();
+    const bytes = decodeBase64(match[2]);
+    let artwork: RgbaArtwork;
+    if (format === 'png') {
+      if (bytes.length < 24
+        || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) return null;
+      const header = new DataView(exactArrayBuffer(bytes).slice(0, 24));
+      const width = header.getUint32(16, false);
+      const height = header.getUint32(20, false);
+      if (!dimensionsAllowed(width, height)) return null;
+      const decoded = UPNG.decode(exactArrayBuffer(bytes));
+      if (!dimensionsAllowed(decoded.width, decoded.height)) return null;
+      const firstFrame = UPNG.toRGBA8(decoded)[0];
+      if (!firstFrame || firstFrame.byteLength !== decoded.width * decoded.height * 4) return null;
+      artwork = { width: decoded.width, height: decoded.height, pixels: new Uint8Array(firstFrame) };
+    } else {
+      if (bytes.length < 13) return null;
+      const width = bytes[6] | (bytes[7] << 8);
+      const height = bytes[8] | (bytes[9] << 8);
+      if (!dimensionsAllowed(width, height)) return null;
+      const parsed = parseGIF(exactArrayBuffer(bytes));
+      const firstFrame = decompressFrames(parsed, true)[0];
+      if (!firstFrame || firstFrame.patch.length !== firstFrame.dims.width * firstFrame.dims.height * 4
+        || firstFrame.dims.left < 0 || firstFrame.dims.top < 0
+        || firstFrame.dims.left + firstFrame.dims.width > width
+        || firstFrame.dims.top + firstFrame.dims.height > height) return null;
+      const pixels = new Uint8Array(width * height * 4);
+      for (let row = 0; row < firstFrame.dims.height; row++) {
+        const sourceStart = row * firstFrame.dims.width * 4;
+        const destinationStart = ((firstFrame.dims.top + row) * width + firstFrame.dims.left) * 4;
+        pixels.set(firstFrame.patch.subarray(sourceStart, sourceStart + firstFrame.dims.width * 4), destinationStart);
+      }
+      artwork = { width, height, pixels };
+    }
+    return resizeArtwork(artwork, MAX_VEHICLE_ARTWORK_TEXTURE_SIDE);
+  } catch {
+    return null;
+  }
+}
+
+function parseSvgPath(path: string): { points: { x: number; y: number }[]; closed: boolean }[] {
+  const tokens = path.match(/[MLQZ]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
+  const paths: { points: { x: number; y: number }[]; closed: boolean }[] = [];
+  let current: { x: number; y: number } = { x: 0, y: 0 };
+  let start: { x: number; y: number } = current;
+  let active: { points: { x: number; y: number }[]; closed: boolean } | null = null;
+  let command = '';
+  let index = 0;
+  const number = () => {
+    const value = Number(tokens[index++]);
+    if (!Number.isFinite(value)) throw new Error('Invalid vector path');
+    return value;
+  };
+  while (index < tokens.length) {
+    if (/^[A-Za-z]$/.test(tokens[index])) command = tokens[index++];
+    if (command === 'Z') {
+      if (active?.points.length && (active.points[active.points.length - 1].x !== start.x
+        || active.points[active.points.length - 1].y !== start.y)) active.points.push({ ...start });
+      if (active) active.closed = true;
+      current = { ...start };
+      command = '';
+      continue;
+    }
+    if (command === 'M') {
+      current = { x: number(), y: number() };
+      start = { ...current };
+      active = { points: [{ ...current }], closed: false };
+      paths.push(active);
+      command = 'L';
+      continue;
+    }
+    if (command === 'L' && active) {
+      current = { x: number(), y: number() };
+      active.points.push({ ...current });
+      continue;
+    }
+    if (command === 'Q' && active) {
+      const control = { x: number(), y: number() };
+      const end = { x: number(), y: number() };
+      const origin = current;
+      for (let step = 1; step <= 12; step++) {
+        const t = step / 12;
+        const inverse = 1 - t;
+        active.points.push({
+          x: inverse * inverse * origin.x + 2 * inverse * t * control.x + t * t * end.x,
+          y: inverse * inverse * origin.y + 2 * inverse * t * control.y + t * t * end.y,
+        });
+      }
+      current = end;
+      continue;
+    }
+    return [];
+  }
+  return paths.filter(item => item.points.length > 1);
+}
+
+function insidePolygon(x: number, y: number, points: readonly { x: number; y: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[i], b = points[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToSegment(x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0;
+  return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+}
+
+function setPixel(pixels: Uint8Array, width: number, x: number, y: number, color: ArtworkRgb) {
+  const offset = (y * width + x) * 4;
+  pixels[offset] = colorChannel(color.r);
+  pixels[offset + 1] = colorChannel(color.g);
+  pixels[offset + 2] = colorChannel(color.b);
+  pixels[offset + 3] = 255;
+}
+
+function drawStroke(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  paths: readonly { points: { x: number; y: number }[]; closed: boolean }[],
+  lineWidth: number,
+  color: ArtworkRgb,
+) {
+  const radius = lineWidth / 2;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const sourceX = (x + 0.5) * 100 / width;
+    const sourceY = (y + 0.5) * 80 / height;
+    let close = false;
+    for (const path of paths) {
+      for (let index = 1; index < path.points.length; index++) {
+        if (distanceToSegment(sourceX, sourceY, path.points[index - 1], path.points[index]) <= radius) {
+          close = true;
+          break;
+        }
+      }
+      if (close) break;
+    }
+    if (close) setPixel(pixels, width, x, y, color);
+  }
+}
+
+/** Rasterizes the exact built-in top-down SVG paths used by the 2D board. */
+export function createDefaultVehicleArtwork(
+  category: VehicleCategory | undefined,
+  foreground: ArtworkRgb,
+  detail: ArtworkRgb,
+): RgbaArtwork {
+  const width = 200, height = 160;
+  const pixels = new Uint8Array(width * height * 4);
+  const silhouette = vehicleTopDownSilhouette(category);
+  const bodyPaths = parseSvgPath(silhouette.body);
+  const body = bodyPaths[0]?.points ?? [];
+  if (body.length > 2) {
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const sourceX = (x + 0.5) * 100 / width;
+      const sourceY = (y + 0.5) * 80 / height;
+      if (insidePolygon(sourceX, sourceY, body)) setPixel(pixels, width, x, y, foreground);
+    }
+  }
+  drawStroke(pixels, width, height, bodyPaths, 2.5, detail);
+  const detailPaths = silhouette.detail.flatMap(parseSvgPath);
+  drawStroke(pixels, width, height, detailPaths, 2.4, detail);
+  return { width, height, pixels };
+}
+
+/** Resamples alpha to a bounded grid while retaining thin visible artwork. */
+export function sampleVehicleArtworkMask(
+  artwork: Pick<RgbaArtwork, 'width' | 'height' | 'pixels'>,
+  maxSide = VEHICLE_EXTRUSION_MASK_SIDE,
+  alphaThreshold = 18,
+): AlphaMask {
+  const ratio = Math.min(1, maxSide / Math.max(artwork.width, artwork.height));
+  const width = Math.max(1, Math.round(artwork.width * ratio));
+  const height = Math.max(1, Math.round(artwork.height * ratio));
+  const pixels = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const top = Math.floor(y * artwork.height / height);
+    const bottom = Math.max(top + 1, Math.ceil((y + 1) * artwork.height / height));
+    for (let x = 0; x < width; x++) {
+      const left = Math.floor(x * artwork.width / width);
+      const right = Math.max(left + 1, Math.ceil((x + 1) * artwork.width / width));
+      let sum = 0, count = 0;
+      for (let sy = top; sy < bottom; sy++) for (let sx = left; sx < right; sx++) {
+        sum += artwork.pixels[(sy * artwork.width + sx) * 4 + 3];
+        count++;
+      }
+      pixels[y * width + x] = sum / count >= alphaThreshold ? 1 : 0;
+    }
+  }
+  return { width, height, pixels };
+}
+
+function appendQuad(
+  target: { positions: number[]; uvs: number[]; indices: number[] },
+  points: readonly [number, number, number][],
+  uvs: readonly [number, number][] = [[0, 0], [0, 0], [0, 0], [0, 0]],
+) {
+  const base = target.positions.length / 3;
+  for (const [x, y, z] of points) target.positions.push(x, y, z);
+  for (const [u, v] of uvs) target.uvs.push(u, v);
+  target.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+/** Creates a closed voxel-style extrusion with a textured, correctly oriented top face. */
+export function buildVehicleExtrusionBuffers(
+  mask: AlphaMask,
+  width: number,
+  length: number,
+  height: number,
+  baseY = 0.05,
+): ExtrusionBuffers | null {
+  if (!mask.width || !mask.height || mask.width * mask.height > VEHICLE_EXTRUSION_MASK_SIDE ** 2
+    || mask.pixels.length !== mask.width * mask.height
+    || !Number.isFinite(width) || !Number.isFinite(length) || !Number.isFinite(height)
+    || width <= 0 || length <= 0 || height <= 0) return null;
+  const side = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
+  const top = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
+  const cellWidth = width / mask.width, cellLength = length / mask.height;
+  const bottomY = baseY, topY = baseY + height;
+  const visible = (x: number, y: number) => x >= 0 && y >= 0 && x < mask.width && y < mask.height
+    && mask.pixels[y * mask.width + x] > 0;
+  for (let row = 0; row < mask.height; row++) for (let column = 0; column < mask.width; column++) {
+    if (!visible(column, row)) continue;
+    const x0 = -width / 2 + column * cellWidth;
+    const x1 = x0 + cellWidth;
+    const z0 = -length / 2 + row * cellLength;
+    const z1 = z0 + cellLength;
+    const u0 = column / mask.width, u1 = (column + 1) / mask.width;
+    const v0 = 1 - row / mask.height, v1 = 1 - (row + 1) / mask.height;
+    appendQuad(top, [
+      [x0, topY, z0], [x0, topY, z1], [x1, topY, z1], [x1, topY, z0],
+    ], [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]);
+    appendQuad(side, [
+      [x0, bottomY, z0], [x1, bottomY, z0], [x1, bottomY, z1], [x0, bottomY, z1],
+    ]);
+    if (!visible(column - 1, row)) appendQuad(side, [
+      [x0, bottomY, z0], [x0, bottomY, z1], [x0, topY, z1], [x0, topY, z0],
+    ]);
+    if (!visible(column + 1, row)) appendQuad(side, [
+      [x1, bottomY, z1], [x1, bottomY, z0], [x1, topY, z0], [x1, topY, z1],
+    ]);
+    if (!visible(column, row - 1)) appendQuad(side, [
+      [x0, bottomY, z0], [x0, topY, z0], [x1, topY, z0], [x1, bottomY, z0],
+    ]);
+    if (!visible(column, row + 1)) appendQuad(side, [
+      [x1, bottomY, z1], [x1, topY, z1], [x0, topY, z1], [x0, bottomY, z1],
+    ]);
+  }
+  if (!top.indices.length) return null;
+  const sideVertexCount = side.positions.length / 3;
+  const indices = [...side.indices, ...top.indices.map(index => index + sideVertexCount)];
+  const triangleCount = indices.length / 3;
+  if (triangleCount > MAX_VEHICLE_EXTRUSION_TRIANGLES) return null;
+  return {
+    positions: new Float32Array([...side.positions, ...top.positions]),
+    uvs: new Float32Array([...side.uvs, ...top.uvs]),
+    indices: new Uint32Array(indices),
+    sideIndexCount: side.indices.length,
+    topIndexCount: top.indices.length,
+    triangleCount,
+  };
+}

@@ -11,6 +11,11 @@ import { boardAssetTotal } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
 import { MAX_BOARD_TOTAL_ASSETS } from '@/data/tacticalBoard';
 import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
+import {
+  DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
+} from '@/data/vehicleArtworkConstants';
 
 export default function TokenPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; token: BoardToken | undefined;
@@ -62,7 +67,11 @@ export default function TokenPanel(props: {
         <Row>
           <Stepper label={tr('DISPLAY WIDTH')} value={token.width} min={1} max={20} onChange={n => props.patch(token.characterId, { width: n })} />
           <Stepper label={tr('DISPLAY LENGTH')} value={token.length} min={1} max={20} onChange={n => props.patch(token.characterId, { length: n })} />
+          {veh ? <Stepper label={tr('DISPLAY HEIGHT (M)')} value={token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS}
+            min={MIN_VEHICLE_EXTRUSION_HEIGHT_METERS} max={MAX_VEHICLE_EXTRUSION_HEIGHT_METERS} step={0.1}
+            fmt={n => n.toFixed(1)} onChange={extrusionHeight => props.patch(token.characterId, { extrusionHeight })} /> : null}
         </Row>
+        {veh ? <Note>{tr('Vehicle artwork height is visual only; it does not change elevation, cover, or occupied cells.')}</Note> : null}
         <Row>
           <Stepper label={tr('ELEVATION (M)')} value={token.elevation ?? 0} min={-100} max={100} step={0.25}
             onChange={elevation => props.patch(token.characterId, { elevation })} />

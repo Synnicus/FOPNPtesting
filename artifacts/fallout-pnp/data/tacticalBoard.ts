@@ -1,6 +1,11 @@
 import type { Character, VehicleProfile } from '../context/types.ts';
 import { PILOT_TERRAINS, resolveVehiclePerformance, vehicleSystemStatus } from './vehicles.ts';
 import { computeInjuryEffects } from './injuries.ts';
+import {
+  DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
+  MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
+} from './vehicleArtworkConstants.ts';
 
 export interface BoardCell { q: number; r: number }
 export type BoardGrid = 'hex' | 'square';
@@ -25,6 +30,8 @@ export interface BoardToken extends BoardCell {
   imageDataUri?: string;
   /** Vehicle-only top-down map icon; separate from its side-view standee. */
   mapIconDataUri?: string;
+  /** Visual thickness of the 3D top-down vehicle artwork; does not change elevation or occupancy. */
+  extrusionHeight?: number;
   imageScale?: number;
   imageOffsetX?: number;
   imageOffsetY?: number;
@@ -202,6 +209,9 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (t.imageOffsetX === undefined || finite(t.imageOffsetX, -1, 1))
     && (t.imageOffsetY === undefined || finite(t.imageOffsetY, -1, 1))
     && (t.elevation === undefined || finite(t.elevation, -100, 100))
+    && (t.extrusionHeight === undefined || finite(
+      t.extrusionHeight, MIN_VEHICLE_EXTRUSION_HEIGHT_METERS, MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
+    ))
     && (t.path === undefined || (Number.isInteger(t.path.round) && t.path.round >= 1
       && finite(t.path.speedKph, 0, 2000) && ['straight', 'left', 'right'].includes(t.path.maneuver)
       && finite(t.path.facing, -3600, 3600) && finite(t.path.target, 0, 200)
@@ -234,6 +244,7 @@ export function makeBoardToken(
     width: vehicle ? Math.max(1, Math.floor(vehicleFootprint?.width ?? 2)) : 1,
     length: vehicle ? Math.max(1, Math.floor(vehicleFootprint?.length ?? 3)) : 1,
     facing: 0, speedKph: 0,
+    ...(vehicle ? { extrusionHeight: DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS } : {}),
   };
 }
 /** Hex size is center-to-center spacing across a hex; default one meter. */

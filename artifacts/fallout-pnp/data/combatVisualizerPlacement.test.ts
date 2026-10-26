@@ -69,3 +69,19 @@ test('GM token controls use a click-to-move flow and remove only the board token
 test('placement instructions explain clicking and dragging and camera-lock behavior', () => {
   assert.match(combat, /Click a grid cell or drag the preview to position it\. Camera controls are locked until placement is confirmed\./);
 });
+
+test('tool panels overlay the map viewport without resizing it or obscuring camera controls', () => {
+  const viewportStart = combat.indexOf('testID="combat-visualizer-map-viewport"');
+  const overlayStart = combat.indexOf('testID="combat-visualizer-tool-overlay"');
+  const panelStart = combat.indexOf('testID="combat-visualizer-tool-panel"');
+  const nextMapSibling = combat.indexOf('{!calc && pendingPlacement ?', panelStart);
+
+  assert.ok(viewportStart >= 0 && overlayStart > viewportStart && panelStart > overlayStart);
+  assert.ok(nextMapSibling > panelStart);
+  assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /pointerEvents="box-none"/);
+  assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /position: 'absolute'/);
+  assert.match(combat.slice(panelStart - 100, panelStart + 600), /maxHeight: '58%'/);
+  assert.match(combat, /style=\{\{ flex: 1, position: 'relative' \}\}/);
+  assert.doesNotMatch(combat, /Drag to pan or orbit using the selected mode\. Pinch or use the zoom buttons to zoom\./);
+  assert.match(board3D, /accessibilityHint=\{tr\('Drag to pan or orbit using the selected mode/);
+});
