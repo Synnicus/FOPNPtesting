@@ -11,7 +11,7 @@ const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 test('every built-in and custom race has a compact portrait standee asset', async () => {
   const files = (await readdir(standeeDirectory)).sort();
-  const expectedFiles = RACES.map(race => `${race.id}.png`).sort();
+  const expectedFiles = [...RACES.map(race => `${race.id}.png`), 'feralGhoul.png'].sort();
   assert.deepEqual(files, expectedFiles);
 
   for (const race of RACES) {
@@ -25,7 +25,7 @@ test('every built-in and custom race has a compact portrait standee asset', asyn
 
 test('every race has a compact negative standee for character-card backgrounds', async () => {
   const files = (await readdir(cardBackgroundDirectory)).sort();
-  const expectedFiles = RACES.map(race => `${race.id}.png`).sort();
+  const expectedFiles = [...RACES.map(race => `${race.id}.png`), 'feralGhoul.png'].sort();
   assert.deepEqual(files, expectedFiles);
 
   for (const race of RACES) {

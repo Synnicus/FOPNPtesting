@@ -28,7 +28,7 @@ export interface BoardToken extends BoardCell {
   /** Height of the token's ground plane above the board, in meters. */
   elevation?: number;
   imageDataUri?: string;
-  /** Vehicle-only top-down map icon; separate from its side-view standee. */
+  /** Vehicle-only top-down map artwork; independent of any GLB/STL model override. */
   mapIconDataUri?: string;
   /** Visual thickness of the 3D top-down vehicle artwork; does not change elevation or occupancy. */
   extrusionHeight?: number;

@@ -48,11 +48,25 @@ test('3D panning follows the camera-facing board plane at tilted angles', () => 
   const scale = (2 * start.distance * Math.tan(21 * Math.PI / 180) * 100) / 400;
   const straight = panCameraFocus(start, 100, 100, 400);
   assert.ok(Math.abs(straight.x - (start.x - scale)) < 1e-10);
-  assert.ok(Math.abs(straight.z - (start.z + scale)) < 1e-10);
+  assert.ok(Math.abs(straight.z - (start.z - scale)) < 1e-10);
 
   const tilted = panCameraFocus({ ...start, theta: Math.PI / 2, phi: Math.PI / 4 }, 100, 100, 400);
   assert.ok(Math.abs(tilted.z - (start.z + scale)) < 1e-10);
-  assert.ok(Math.abs(tilted.x - (start.x + scale / Math.sin(Math.PI / 4))) < 1e-10);
+  assert.ok(Math.abs(tilted.x - (start.x - scale / Math.sin(Math.PI / 4))) < 1e-10);
+});
+
+test('vertical panning follows the drag while horizontal panning keeps its direction and sensitivity', () => {
+  const start = { theta: 0, phi: RESET_CAMERA_PHI, distance: 20, x: 5, z: 7 };
+  const scale = (2 * start.distance * Math.tan(21 * Math.PI / 180) * 100) / 400;
+  const down = panCameraFocus(start, 0, 100, 400);
+  const up = panCameraFocus(start, 0, -100, 400);
+  assert.ok(Math.abs(down.x - start.x) < 1e-10);
+  assert.ok(Math.abs(down.z - (start.z - scale)) < 1e-10);
+  assert.ok(Math.abs(up.z - (start.z + scale)) < 1e-10);
+
+  const right = panCameraFocus(start, 100, 0, 400);
+  assert.ok(Math.abs(right.x - (start.x - scale)) < 1e-10);
+  assert.ok(Math.abs(right.z - start.z) < 1e-10);
 });
 
 test('pinching in zooms toward the map and pinching out widens the view within camera limits', () => {

@@ -1,5 +1,5 @@
 import { decompressFrames, parseGIF } from 'gifuct-js';
-import * as UPNG from 'upng-js';
+import UPNG from 'upng-js';
 import type { VehicleCategory } from '../context/types.ts';
 import {
   DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
@@ -16,7 +16,7 @@ export {
 export const MAX_VEHICLE_EXTRUSION_TRIANGLES = 25_000;
 export const MAX_VEHICLE_ARTWORK_TEXTURE_SIDE = 512;
 export const MAX_VEHICLE_ARTWORK_SOURCE_PIXELS = 4_194_304;
-export const VEHICLE_EXTRUSION_MASK_SIDE = 48;
+export const VEHICLE_EXTRUSION_MASK_SIDE = 64;
 
 export interface RgbaArtwork {
   width: number;
@@ -271,12 +271,21 @@ function drawStroke(
   }
 }
 
+const defaultArtworkCache = new Map<string, RgbaArtwork>();
+
 /** Rasterizes the exact built-in top-down SVG paths used by the 2D board. */
 export function createDefaultVehicleArtwork(
   category: VehicleCategory | undefined,
   foreground: ArtworkRgb,
   detail: ArtworkRgb,
 ): RgbaArtwork {
+  const key = [
+    category ?? 'car',
+    foreground.r, foreground.g, foreground.b,
+    detail.r, detail.g, detail.b,
+  ].map(value => typeof value === 'number' ? colorChannel(value) : value).join(':');
+  const cached = defaultArtworkCache.get(key);
+  if (cached) return cached;
   const width = 200, height = 160;
   const pixels = new Uint8Array(width * height * 4);
   const silhouette = vehicleTopDownSilhouette(category);
@@ -292,7 +301,10 @@ export function createDefaultVehicleArtwork(
   drawStroke(pixels, width, height, bodyPaths, 2.5, detail);
   const detailPaths = silhouette.detail.flatMap(parseSvgPath);
   drawStroke(pixels, width, height, detailPaths, 2.4, detail);
-  return { width, height, pixels };
+  const artwork = { width, height, pixels };
+  if (defaultArtworkCache.size >= 64) defaultArtworkCache.clear();
+  defaultArtworkCache.set(key, artwork);
+  return artwork;
 }
 
 /** Resamples alpha to a bounded grid while retaining thin visible artwork. */

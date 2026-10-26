@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as UPNG from 'upng-js';
+import UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
   isBoardImage, isTacticalBoard, makeBoardToken, movementObstacleOnPath, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
@@ -14,6 +14,7 @@ import {
   decodeVehicleArtworkDataUri,
   sampleVehicleArtworkMask,
 } from './vehicleArtworkExtrusion.ts';
+import { VEHICLE_TOPDOWN_SILHOUETTES } from './vehicleSilhouettes.ts';
 import type { Character, Injury } from '../context/types.ts';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1iAAAAAASUVORK5CYII=';
@@ -158,8 +159,8 @@ test('sight lines use authored obstacle height and elevation with elevated token
     ...board, grid: 'square', obstacles: [obstacle],
   }).clear, false, 'legacy sight blockers without an authored height remain full blockers');
 });
-test('vehicle visual dimensions do not alter sightline or obstacle-based movement checks', () => {
-  const vehicleToken = { ...makeBoardToken('vehicle', { q: 2, r: 2 }, true), width: 3, length: 1, facing: 90 };
+test('vehicle visual dimensions and extrusion height do not alter occupied cells or combat rules', () => {
+  const vehicleToken = { ...makeBoardToken('vehicle', { q: 2, r: 2 }, true), width: 3, length: 1, facing: 90, extrusionHeight: 5.5 };
   const target = makeBoardToken('target', { q: 8, r: 2 });
   const cells = footprint(vehicleToken, 'square');
   assert.deepEqual(cells, [{ q: 2, r: 2 }]);
@@ -278,10 +279,13 @@ test('vehicle artwork decoder uses PNG alpha and freezes animated GIFs on their 
   assert.equal(decodeVehicleArtworkDataUri('data:image/jpeg;base64,AAAA'), null);
 });
 test('built-in vehicle artwork uses transparent top-down silhouettes and bounded, hollow extrusion geometry', () => {
-  const artwork = createDefaultVehicleArtwork('car', { r: 0.4, g: 0.8, b: 0.3 }, { r: 0.02, g: 0.05, b: 0.02 });
-  const mask = sampleVehicleArtworkMask(artwork);
-  assert.ok(mask.pixels.some(Boolean));
-  assert.equal(mask.pixels[0], 0, 'the default vector art stays transparent outside the silhouette');
+  const foreground = { r: 0.4, g: 0.8, b: 0.3 }, detail = { r: 0.02, g: 0.05, b: 0.02 };
+  for (const category of Object.keys(VEHICLE_TOPDOWN_SILHOUETTES) as (keyof typeof VEHICLE_TOPDOWN_SILHOUETTES)[]) {
+    const mask = sampleVehicleArtworkMask(createDefaultVehicleArtwork(category, foreground, detail));
+    assert.ok(mask.pixels.some(Boolean), `${category} produces a visible extrusion`);
+    assert.equal(mask.pixels[0], 0, `${category} stays transparent outside the vector art`);
+    assert.ok(buildVehicleExtrusionBuffers(mask, 2, 3, 0.6), `${category} stays within the mesh budget`);
+  }
 
   const ringMask = { width: 3, height: 3, pixels: new Uint8Array([1, 1, 1, 1, 0, 1, 1, 1, 1]) };
   const buffers = buildVehicleExtrusionBuffers(ringMask, 2, 4, 0.5, 0.05);

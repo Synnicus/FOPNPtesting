@@ -2,15 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Character, CustomRaceDefinition, SPECIALStats } from '../context/types.ts';
 import {
+  BUILT_IN_BESTIARY, EXPECTED_MANUAL_BESTIARY_IDS, getBestiaryTemplateRaceTagIds, spawnBestiaryTemplate,
+} from './bestiary.ts';
+import {
   BUILT_IN_RACE_TAGS,
   getBuiltInRaceTagId,
   getCharacterRaceDefinition,
   getCharacterRaceTagIds,
   getCustomRaceProfileTagId,
+  getRaceTagsForSelection,
   getSelectableRaceTags,
   preserveRemovedCustomRaceProfiles,
   validateCustomRace,
 } from './races.ts';
+import { PREMADE_CHARACTERS, createCharacterFromPremade } from './premades.ts';
+import { BUILT_IN_WEAPONS } from './weapons.ts';
 
 const special: SPECIALStats = {
   strength: 5, perception: 5, endurance: 5, charisma: 5,
@@ -38,11 +44,12 @@ const synthProfile: CustomRaceDefinition = {
 };
 
 test('race tags have stable IDs for every built-in race', () => {
-  assert.equal(BUILT_IN_RACE_TAGS.length, 14);
+  assert.equal(BUILT_IN_RACE_TAGS.length, 27);
   assert.equal(new Set(BUILT_IN_RACE_TAGS.map(tag => tag.id)).size, BUILT_IN_RACE_TAGS.length);
   assert.equal(getBuiltInRaceTagId('halfMutant'), 'race-half-mutant');
   assert.equal(getBuiltInRaceTagId('superMutant'), 'race-super-mutant');
   assert.notEqual(getBuiltInRaceTagId('halfMutant'), getBuiltInRaceTagId('superMutant'));
+  assert.ok(BUILT_IN_RACE_TAGS.some(tag => tag.id === 'race-feral-ghoul' && tag.label === 'Feral Ghoul'));
 });
 
 test('custom race profiles drive character calculations and contribute canonical plus selected tags', () => {
@@ -60,7 +67,62 @@ test('custom race profiles drive character calculations and contribute canonical
     'race-custom-synth',
     'race-cybernetic',
   ]);
-  assert.deepEqual(getCharacterRaceTagIds({ ...character, race: 'human' }), ['race-human']);
+  const reassignedTags = getRaceTagsForSelection('human', 'customRace', character.raceTags);
+  assert.deepEqual(getCharacterRaceTagIds({ ...character, race: 'human', raceTags: reassignedTags }), ['race-human']);
+});
+
+test('race selection applies the canonical tag and does not carry stale custom tags across races', () => {
+  assert.deepEqual(getRaceTagsForSelection('ghoul', 'human', ['race-human', 'race-cybernetic']), ['race-ghoul']);
+  assert.deepEqual(getRaceTagsForSelection('customRace', 'ghoul', ['race-ghoul']), []);
+  assert.deepEqual(
+    getRaceTagsForSelection('customRace', 'customRace', ['race-custom-synth', 'race-custom-synth']),
+    ['race-custom-synth'],
+  );
+  assert.deepEqual(getRaceTagsForSelection('human', 'human', ['race-human']), ['race-human']);
+});
+
+test('all premade characters receive their canonical race tag', () => {
+  for (const premade of PREMADE_CHARACTERS) {
+    const character = createCharacterFromPremade(premade, `premade-${premade.premadeId}`);
+    const canonicalTag = getBuiltInRaceTagId(premade.race);
+    assert.ok(canonicalTag, `${premade.name} has a built-in race tag`);
+    assert.ok(character.raceTags?.includes(canonicalTag), `${premade.name} stores its race tag`);
+  }
+});
+
+test('built-in bestiary templates carry broad and specific racial identity tags', () => {
+  const template = (id: string) => {
+    const found = BUILT_IN_BESTIARY.find(candidate => candidate.id === id);
+    assert.ok(found, `expected built-in bestiary template ${id}`);
+    return found;
+  };
+
+  const feralIds = ['feral_ghoul', 'ghoul_roamer', 'glowing_one'];
+  for (const id of feralIds) {
+    const tags = getBestiaryTemplateRaceTagIds(template(id));
+    assert.ok(tags.includes('race-ghoul'), `${id} keeps the general Ghoul tag`);
+    assert.ok(tags.includes('race-feral-ghoul'), `${id} also receives the Feral Ghoul subtype`);
+  }
+  assert.ok(!getBestiaryTemplateRaceTagIds(template('reaver_ghoul')).includes('race-feral-ghoul'));
+  assert.ok(getBestiaryTemplateRaceTagIds(template('raider_scavenger')).includes('race-human'));
+  assert.ok(getBestiaryTemplateRaceTagIds(template('super_mutant_grunt')).includes('race-super-mutant'));
+  assert.ok(getBestiaryTemplateRaceTagIds(template('deathclaw')).includes('race-beast'));
+  assert.ok(getBestiaryTemplateRaceTagIds(template('giant_rat')).includes('race-giant-rat'));
+  assert.ok(getBestiaryTemplateRaceTagIds(template('greater_molerat')).includes('race-molerat'));
+  assert.ok(getBestiaryTemplateRaceTagIds(template('dire_wolf')).includes('race-wolf'));
+  assert.ok(getBestiaryTemplateRaceTagIds(template('fire_gecko')).includes('race-gecko'));
+  assert.ok(EXPECTED_MANUAL_BESTIARY_IDS.every(id =>
+    getBestiaryTemplateRaceTagIds(template(id)).some(tag => tag !== 'race-beast' && tag !== 'race-mutant'),
+  ));
+  assert.ok(BUILT_IN_BESTIARY.every(candidate => getBestiaryTemplateRaceTagIds(candidate).length > 0));
+
+  for (const candidate of BUILT_IN_BESTIARY) {
+    const spawned = spawnBestiaryTemplate(candidate, BUILT_IN_WEAPONS, candidate.name, `race-tag-${candidate.id}`);
+    const spawnedTags = new Set(getCharacterRaceTagIds(spawned));
+    for (const expectedTag of getBestiaryTemplateRaceTagIds(candidate)) {
+      assert.ok(spawnedTags.has(expectedTag), `${candidate.name} spawn keeps ${expectedTag}`);
+    }
+  }
 });
 
 test('race tag menu combines built-ins, profiles, campaign tags, and selected legacy tags', () => {

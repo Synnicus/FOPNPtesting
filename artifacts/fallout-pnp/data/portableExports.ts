@@ -6,6 +6,7 @@ import type {
   Armor,
   BestiaryTemplate,
   Character,
+  CombatLogEntry,
   FactionReputation,
   KarmaLogEntry,
   InitiativeEntry,
@@ -100,6 +101,7 @@ export interface CampaignStateSnapshot {
   builtInBestiaryOverrides?: BestiaryTemplate[];
   removedBuiltInBestiaryTemplateIds?: string[];
   initiativeEntries: InitiativeEntry[];
+  combatLogEntries?: CombatLogEntry[];
   currentRound: number;
   combatActive: boolean;
   activeEntryId: string | null;
@@ -242,6 +244,19 @@ function sanitizeCampaignState(value: unknown): unknown {
       ? { customArmor: value.customArmor.map(sanitizeEquipmentTags) }
       : {}),
   };
+}
+
+function isCombatLogEntryRecord(value: unknown): value is CombatLogEntry {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && value.id.length > 0
+    && typeof value.createdAt === 'number'
+    && Number.isFinite(value.createdAt)
+    && typeof value.text === 'string'
+    && value.text.length <= 4000
+    && ['attack', 'damage', 'critical', 'action'].includes(String(value.kind))
+    && (value.attackerId === undefined || typeof value.attackerId === 'string')
+    && (value.defenderId === undefined || typeof value.defenderId === 'string');
 }
 
 function isImageMimeType(value: unknown): value is string {
@@ -486,6 +501,8 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
         && value.tacticalMaps !== undefined
         && isTacticalMapCollection(value.tacticalMaps)
         && value.tacticalMaps.some(map => map.id === value.activeTacticalMapId))
+    && (value.combatLogEntries === undefined
+      || Array.isArray(value.combatLogEntries) && value.combatLogEntries.every(isCombatLogEntryRecord))
     && (value.ammoWeightProfiles === undefined
       || isRecord(value.ammoWeightProfiles)
         && Object.keys(sanitizeAmmoWeightProfiles(value.ammoWeightProfiles)).length === Object.keys(value.ammoWeightProfiles).length)
@@ -817,6 +834,7 @@ export function isBestiaryTemplateRecord(value: unknown): value is BestiaryTempl
     && (value.combatSoundProfileId === undefined
       || typeof value.combatSoundProfileId === 'string'
         && value.combatSoundProfileId.length > 0 && value.combatSoundProfileId.length <= 128)
+    && (value.raceTags === undefined || isStringArray(value.raceTags))
     && hasFiniteNumbers(value.special, SPECIAL_KEYS)
     && hasFiniteNumbers(value.skills, SKILL_KEYS)
     && (value.portrait === undefined || isCatalogImageDataUri(value.portrait))
@@ -884,6 +902,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.encounterTables !== undefined && !Array.isArray(value.encounterTables))
     || (value.campaignMaps !== undefined && !Array.isArray(value.campaignMaps))
     || (value.radioStations !== undefined && !Array.isArray(value.radioStations))
+    || (value.combatLogEntries !== undefined
+      && (!Array.isArray(value.combatLogEntries) || !value.combatLogEntries.every(isCombatLogEntryRecord)))
     || !isValidAreaProfileRangeOverrides(value.areaProfileRangeOverrides)
     || !isCatalogPortraitMap(value.bestiaryPortraits)
     || !isCatalogPortraitMap(value.vehicleCatalogPortraits)

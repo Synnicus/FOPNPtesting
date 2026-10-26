@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
@@ -11,9 +11,10 @@ import type { Character } from '@/context/types';
 import CombatantPortrait from './CombatantPortrait';
 
 export type FeatherName = React.ComponentProps<typeof Feather>['name'];
+type TacticalIconName = FeatherName | 'calculator';
 
 export function Btn({ label, onPress, icon, active, danger, disabled, compact, testID, a11y, portrait, portraitImageUri, portraitVehicle }: {
-  label?: string; onPress: () => void; icon?: FeatherName; active?: boolean; danger?: boolean;
+  label?: string; onPress: () => void; icon?: TacticalIconName; active?: boolean; danger?: boolean;
   disabled?: boolean; compact?: boolean; testID?: string; a11y?: string;
   portrait?: Character | null;
   portraitImageUri?: string;
@@ -36,7 +37,9 @@ export function Btn({ label, onPress, icon, active, danger, disabled, compact, t
       }}
     >
       {portrait || portraitImageUri || portraitVehicle ? <CombatantPortrait character={portrait} imageUri={portraitImageUri} vehicle={portraitVehicle} size={compact ? 22 : 26} active={active} /> : null}
-      {icon ? <Feather name={icon} size={14} color={tint} /> : null}
+      {icon === 'calculator'
+        ? <MaterialCommunityIcons name="calculator" size={16} color={tint} />
+        : icon ? <Feather name={icon} size={14} color={tint} /> : null}
       {label ? <Text numberOfLines={1} style={{ color: tint, fontSize: 10, fontWeight: '800', letterSpacing: 0.6, flexShrink: 1, minWidth: 0 }}>{label}</Text> : null}
     </Touch>
   );

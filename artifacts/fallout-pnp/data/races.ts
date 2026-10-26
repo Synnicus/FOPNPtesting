@@ -243,7 +243,21 @@ export interface RaceTagOption {
 export const BUILT_IN_RACE_TAGS: RaceTagOption[] = RACES.map(race => ({
   id: BUILT_IN_RACE_TAG_ID[race.id as RaceType],
   label: race.name,
-}));
+})).concat([
+  { id: 'race-mutant', label: 'Mutant' },
+  { id: 'race-beast', label: 'Beast' },
+  { id: 'race-feral-ghoul', label: 'Feral Ghoul' },
+  { id: 'race-coyote', label: 'Coyote' },
+  { id: 'race-gecko', label: 'Gecko' },
+  { id: 'race-giant-ant', label: 'Giant Ant' },
+  { id: 'race-giant-cockroach', label: 'Giant Cockroach' },
+  { id: 'race-giant-rat', label: 'Giant Rat' },
+  { id: 'race-mantis', label: 'Mantis' },
+  { id: 'race-pigrat', label: 'Pigrat' },
+  { id: 'race-rad-rat', label: 'Rad Rat' },
+  { id: 'race-spitting-plant', label: 'Spitting Plant' },
+  { id: 'race-wolf', label: 'Wolf' },
+]);
 
 export function getBuiltInRaceTagId(race: string): string | undefined {
   return BUILT_IN_RACE_TAG_ID[race as RaceType];
@@ -294,8 +308,21 @@ export function getCharacterRaceTagIds(
     ? character.customRaceId ?? character.customRaceProfile?.id
     : undefined;
   const profileTag = customProfileId ? getCustomRaceProfileTagId(customProfileId) : undefined;
-  const customTags = character.race === 'customRace' ? character.raceTags ?? [] : [];
-  return [...new Set([builtInTag, profileTag, ...customTags].filter((id): id is string => !!id))];
+  const identityTags = character.raceTags ?? [];
+  return [...new Set([builtInTag, profileTag, ...identityTags].filter((id): id is string => !!id))];
+}
+
+/** Replace stale race tags when a character changes race; custom extras survive only within Custom Race. */
+export function getRaceTagsForSelection(
+  nextRace: RaceType,
+  previousRace: RaceType,
+  previousTags: readonly string[] | undefined,
+): string[] {
+  if (nextRace === 'customRace') {
+    return previousRace === 'customRace' ? [...new Set(previousTags ?? [])] : [];
+  }
+  const canonicalTag = getBuiltInRaceTagId(nextRace);
+  return canonicalTag ? [canonicalTag] : [];
 }
 
 export function evaluateRaceTagPerkEligibility(

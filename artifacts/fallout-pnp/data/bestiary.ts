@@ -10,6 +10,7 @@ import type {
   SPECIALStats,
   Weapon,
 } from '../context/types.ts';
+import { getBuiltInRaceTagId } from './races.ts';
 import { RESTORED_BESTIARY } from './legacyBestiary.ts';
 export { RESTORED_BESTIARY };
 
@@ -63,6 +64,35 @@ function engineSpecial(sequence: number, maxAP: number): SPECIALStats {
   };
 }
 
+const MANUAL_SPECIES_RACE_TAG_IDS: Record<string, string> = {
+  giant_rat: 'race-giant-rat',
+  rad_rat: 'race-rad-rat',
+  lesser_molerat: 'race-molerat',
+  greater_molerat: 'race-molerat',
+  lesser_pigrat: 'race-pigrat',
+  greater_pigrat: 'race-pigrat',
+  giant_cockroaches: 'race-giant-cockroach',
+  giant_ants: 'race-giant-ant',
+  mantis: 'race-mantis',
+  brahmin: 'race-brahmin',
+  floater: 'race-floater',
+  crawler: 'race-floater',
+  flailer: 'race-floater',
+  centaur: 'race-centaur',
+  lesser_radscorpion: 'race-radscorpion',
+  greater_radscorpion: 'race-radscorpion',
+  grey_wolf: 'race-wolf',
+  dire_wolf: 'race-wolf',
+  coyote: 'race-coyote',
+  feral_dog: 'race-dog',
+  dog: 'race-dog',
+  deathclaw: 'race-deathclaw',
+  spitting_plant: 'race-spitting-plant',
+  gecko: 'race-gecko',
+  fire_gecko: 'race-gecko',
+  golden_gecko: 'race-gecko',
+};
+
 function manualTemplate(entry: ManualEntry): BestiaryTemplate {
   const averageHitChance = Math.round(
     entry.attacks.reduce((total, attack) => total + attack.hitChance, 0) / entry.attacks.length,
@@ -72,6 +102,9 @@ function manualTemplate(entry: ManualEntry): BestiaryTemplate {
     name: entry.name,
     category: entry.category ?? 'beast',
     race: entry.race,
+    ...(MANUAL_SPECIES_RACE_TAG_IDS[entry.id]
+      ? { raceTags: [MANUAL_SPECIES_RACE_TAG_IDS[entry.id]] }
+      : {}),
     description: entry.description,
     special: engineSpecial(entry.sequence, entry.ap),
     maxHp: entry.hp,
@@ -419,6 +452,24 @@ export function shouldMigrateSpawnedNpcArmorClass(
     || builtInTemplate.usesDerivedArmorClass === true;
 }
 
+const BESTIARY_CATEGORY_RACE_TAGS: Record<string, string> = {
+  human: 'race-human',
+  ghoul: 'race-ghoul',
+  mutant: 'race-mutant',
+  robot: 'race-robot',
+  beast: 'race-beast',
+};
+
+/** Canonical tags for a template's broad creature class, race, and any explicit subtype. */
+export function getBestiaryTemplateRaceTagIds(
+  template: Pick<BestiaryTemplate, 'category' | 'race' | 'raceTags'>,
+): string[] {
+  const categoryTag = BESTIARY_CATEGORY_RACE_TAGS[template.category];
+  const raceTag = template.race ? getBuiltInRaceTagId(template.race) : undefined;
+  return [...new Set([categoryTag, raceTag, ...(template.raceTags ?? [])]
+    .filter((tag): tag is string => !!tag))];
+}
+
 export function spawnBestiaryTemplate(
   template: BestiaryTemplate,
   allWeapons: readonly Weapon[],
@@ -439,6 +490,8 @@ export function spawnBestiaryTemplate(
     }
   }
   const equippedWeapon = allWeapons.find(weapon => weapon.id === equippedWeaponId);
+  const race = template.race ?? (template.category === 'robot' ? 'robot' : 'customRace');
+  const builtInRaceTag = getBuiltInRaceTagId(race);
 
   return {
     id,
@@ -447,7 +500,11 @@ export function spawnBestiaryTemplate(
     portrait: template.portrait,
     portraitFit: template.portraitFit,
     portraitOffset: template.portraitOffset,
-    race: template.race ?? (template.category === 'robot' ? 'robot' : 'customRace'),
+    race,
+    raceTags: [...new Set([
+      ...getBestiaryTemplateRaceTagIds(template),
+      ...(builtInRaceTag ? [builtInRaceTag] : []),
+    ])],
     level: 1,
     xp: 0,
     special: { ...template.special },

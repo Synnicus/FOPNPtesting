@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
@@ -43,7 +43,6 @@ export interface CombatVisualizerModalProps {
   combatHudWeapons: CombatHudWeaponSlot[];
   selectedAttackWeaponId: string | null;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
-  combatLogText?: string;
   onAttackWeaponSelect: (weaponId: string) => void;
   onToggleWeapon: () => void;
   onReloadSelectedWeapon: () => void;
@@ -87,6 +86,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [obstacleId, setObstacleId] = useState<string | null>(null);
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | null>(null);
+  const [initiativePopupOpen, setInitiativePopupOpen] = useState(false);
   const [gm, setGm] = useState(false);
   const [calc, setCalc] = useState(false);
   const [notice, setNotice] = useState('');
@@ -98,13 +98,15 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [threeD, setThreeD] = useState(false);
   const [cameraPan, setCameraPan] = useState(false);
   const [hudLogEntries, setHudLogEntries] = useState<string[]>(() => [tr('Select a combatant to view controls.')]);
+  const [showCombatLog, setShowCombatLog] = useState(false);
   const [mapEditor, setMapEditor] = useState<'create' | 'rename' | 'delete' | null>(null);
   const [mapNameDraft, setMapNameDraft] = useState('');
   const [mapMenuOpen, setMapMenuOpen] = useState(false);
   const [mapSaveNotice, setMapSaveNotice] = useState('');
-  const lastCombatLogText = useRef<string | null>(null);
 
-  const topPad = Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
+  const topPad = narrow
+    ? Math.max(insets.top + 8, 48)
+    : Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
   const sideL = insets.left, sideR = insets.right;
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const patch = (id: string, pt: Partial<BoardToken>) => {
@@ -235,15 +237,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const tokenDragEnabled = pendingPlacement
     ? true
     : !gm && !gmTokenMoveId && !movementMode && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
-  const recordHudLog = useCallback((entry: string) => {
+  const recordHudLog = useCallback((entry: string, persist = true) => {
     setHudLogEntries(current => [...current, entry].slice(-4));
-  }, []);
-
-  useEffect(() => {
-    if (!p.combatLogText || lastCombatLogText.current === p.combatLogText) return;
-    lastCombatLogText.current = p.combatLogText;
-    recordHudLog(p.combatLogText);
-  }, [p.combatLogText, recordHudLog]);
+    if (persist) app.addCombatLogEntry(entry, 'action');
+  }, [app.addCombatLogEntry]);
 
   const profile = p.areaProfiles.find(x => x.id === blastId);
   const zones = useMemo(() => blastZones(profile, app.areaProfileRangeOverrides), [profile, app.areaProfileRangeOverrides]);
@@ -287,7 +284,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setSelectedId(hit.id);
       setTab(null);
       setNotice('');
-      recordHudLog(tr('Selected: {0}', nameOf(hit.id)));
+      recordHudLog(tr('Selected: {0}', nameOf(hit.id)), false);
       return;
     }
     if (gm && hit?.kind === 'crew') {
@@ -303,7 +300,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         setTargetingStep('defender');
         setSelectedId(hit.id);
         setNotice(tr('Tap a token to set the target.'));
-        recordHudLog(tr('Attacker: {0}', nameOf(hit.id)));
+        recordHudLog(tr('Attacker: {0}', nameOf(hit.id)), false);
         return;
       }
       if (targetingStep === 'defender') {
@@ -315,10 +312,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         setTargetingStep(null);
         setNotice('');
         setSelectedId(hit.id);
-        recordHudLog(tr('Target: {0}', nameOf(hit.id)));
+        recordHudLog(tr('Target: {0}', nameOf(hit.id)), false);
         return;
       }
-      recordHudLog(tr('Selected: {0}', nameOf(hit.id)));
+      recordHudLog(tr('Selected: {0}', nameOf(hit.id)), false);
       setSelectedId(hit.id); setObstacleId(null);
       if (tab === 'token') setTab(null);
     } else if (hit?.kind === 'obstacle') { setObstacleId(hit.id); setTab('obstacles'); }
@@ -342,7 +339,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       p.onAttackerChange(characterId);
       setTargetingStep('defender');
       setNotice(tr('Tap a token to set the target.'));
-      recordHudLog(tr('Attacker: {0}', nameOf(characterId)));
+      recordHudLog(tr('Attacker: {0}', nameOf(characterId)), false);
     } else if (targetingStep === 'defender') {
       if (characterId === p.attackerId) {
         setNotice(tr('Choose someone other than the attacker as the defender.'));
@@ -351,12 +348,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       p.onDefenderChange(characterId);
       setTargetingStep(null);
       setNotice('');
-      recordHudLog(tr('Target: {0}', nameOf(characterId)));
+      recordHudLog(tr('Target: {0}', nameOf(characterId)), false);
     } else {
       p.onAttackerChange(characterId);
       setTargetingStep(characterId === p.defenderId ? 'defender' : null);
       setNotice(characterId === p.defenderId ? tr('Tap a token to set the target.') : '');
-      recordHudLog(tr('Attacker: {0}', nameOf(characterId)));
+      recordHudLog(tr('Attacker: {0}', nameOf(characterId)), false);
     }
     if (tab === 'token') setTab(null);
   };
@@ -462,7 +459,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPendingPlacement(draft);
     setSelectedId(characterId);
     setTab(null);
-    recordHudLog(tr('Selected: {0}', character.name));
+    recordHudLog(tr('Selected: {0}', character.name), false);
   };
   const confirmPlacement = () => {
     if (!pendingPlacement) return;
@@ -486,7 +483,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
   };
   const cancelPlacement = () => {
-    if (pendingPlacement) recordHudLog(tr('Selected: {0}', nameOf(pendingPlacement.characterId)));
+    if (pendingPlacement) recordHudLog(tr('Selected: {0}', nameOf(pendingPlacement.characterId)), false);
     setPendingPlacement(null);
   };
   const tools: { t: Exclude<Tab, null>; icon: FeatherName; label: string }[] = [
@@ -499,11 +496,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const err = notice || app.tacticalError;
   const closeBoard = () => {
     setPopup(null);
+    setInitiativePopupOpen(false);
     setTargetingStep(null);
     cancelMovement();
     setGmTokenMoveId(null);
     setMapMenuOpen(false);
     setMapEditor(null);
+    setShowCombatLog(false);
     setCalc(false);
     p.onClose();
   };
@@ -584,7 +583,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         <View style={{ gap: 6, paddingHorizontal: 10, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('TACTICAL BOARD R{0}', app.currentRound)}</Text>
+              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('COMBAT VISUALIZER')}</Text>
               <Text numberOfLines={1} style={{ color: c.mutedForeground, fontSize: 10 }}>
                 {targetingStep
                   ? (notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'))
@@ -593,7 +592,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                     : tr('Pick an attacker and a target')}
               </Text>
             </View>
-            <Btn compact icon="activity" label={tr('CALCULATOR')} onPress={() => { cancelMovement(); setMapMenuOpen(false); setMapEditor(null); setPopup(null); setCalc(true); }} />
+            <Btn compact icon="calculator" a11y={tr('CALCULATOR')} onPress={() => { cancelMovement(); setInitiativePopupOpen(false); setMapMenuOpen(false); setMapEditor(null); setPopup(null); setCalc(true); }} />
             <Btn compact icon="map" label={tr('MAP')} active={mapMenuOpen} testID="combat-visualizer-map-menu"
               onPress={toggleMapMenu} />
             <Touch accessibilityLabel={tr('Close board')} onPress={closeBoard} style={{ padding: 8 }}>
@@ -689,44 +688,54 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </ScrollView>
           </View>
         ) : null}
-        <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4, gap: 2, borderBottomWidth: 1, borderBottomColor: c.border }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>{tr('INITIATIVE TRACKER')}</Text>
-            {activeTurnEntry ? (
-              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 9, fontWeight: '800', maxWidth: '60%' }}>
-                {`${tr(activeTurnEntry.turnKind === 'vehicle' ? 'VEHICLE TURN' : 'ACTIVE TURN')} · ${activeTurnEntry.name}`}
-              </Text>
-            ) : null}
-          </View>
-          <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
-            {targetingStep === 'attacker'
-              ? tr('Tap a token to set the attacker.')
-              : targetingStep === 'defender'
-                ? tr('Tap a token to set the target.')
-                : tr('Combatants appear in turn order here; the active combatant is highlighted.')}
-          </Text>
-        </View>
-        <ScrollView
-          ref={initiativeScrollRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0, minHeight: 88, borderBottomWidth: 1, borderBottomColor: c.border }}
-          contentContainerStyle={{ gap: 5, padding: 6, alignItems: 'center' }}
-          onLayout={event => {
-            initiativeViewportWidthRef.current = event.nativeEvent.layout.width;
-            followActiveInitiativeEntry();
-          }}
-          onScroll={event => {
-            const nextOffset = event.nativeEvent.contentOffset.x;
-            if (Math.abs(nextOffset - initiativeScrollOffsetRef.current) > 1
-              && Date.now() > initiativeProgrammaticScrollUntilRef.current) {
-              initiativeManualScrollRef.current = true;
-            }
-            initiativeScrollOffsetRef.current = nextOffset;
-          }}
-          onScrollBeginDrag={() => { initiativeManualScrollRef.current = true; }}
-          scrollEventThrottle={16}
-        >
+        <View style={{ flexDirection: 'row', alignItems: 'stretch', minHeight: 88, borderBottomWidth: 1, borderBottomColor: c.border }}>
+          <Touch
+            testID="combat-initiative-tracker-open"
+            accessibilityRole="button"
+            accessibilityLabel={tr('Open initiative tracker')}
+            onPress={() => { cancelMovement(); setInitiativePopupOpen(true); }}
+            style={{
+              width: narrow ? 116 : 138,
+              flexShrink: 0,
+              paddingHorizontal: 9,
+              paddingVertical: 8,
+              justifyContent: 'center',
+              gap: 4,
+              borderRightWidth: 1,
+              borderRightColor: c.border,
+              backgroundColor: c.card,
+            }}
+          >
+            <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.7 }}>
+              {tr('INITIATIVE TRACKER')}
+            </Text>
+            <Text numberOfLines={2} style={{ color: activeTurnEntry ? c.primary : c.mutedForeground, fontSize: 8, fontWeight: activeTurnEntry ? '800' : '500' }}>
+              {activeTurnEntry
+                ? `${tr('ROUND')} ${app.currentRound} · ${activeTurnEntry.name}`
+                : tr('View turn order')}
+            </Text>
+          </Touch>
+          <ScrollView
+            ref={initiativeScrollRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flex: 1, minWidth: 0, minHeight: 88 }}
+            contentContainerStyle={{ gap: 5, padding: 6, alignItems: 'center' }}
+            onLayout={event => {
+              initiativeViewportWidthRef.current = event.nativeEvent.layout.width;
+              followActiveInitiativeEntry();
+            }}
+            onScroll={event => {
+              const nextOffset = event.nativeEvent.contentOffset.x;
+              if (Math.abs(nextOffset - initiativeScrollOffsetRef.current) > 1
+                && Date.now() > initiativeProgrammaticScrollUntilRef.current) {
+                initiativeManualScrollRef.current = true;
+              }
+              initiativeScrollOffsetRef.current = nextOffset;
+            }}
+            onScrollBeginDrag={() => { initiativeManualScrollRef.current = true; }}
+            scrollEventThrottle={16}
+          >
           {app.initiativeEntries.map(e => {
             const characterId = e.characterId;
             const t = characterId ? boardTokenFor(characterId, board, chars) : undefined;
@@ -833,8 +842,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               </Touch>
             );
           })}
-          {!app.initiativeEntries.length ? <Text style={{ color: c.mutedForeground, fontSize: 11 }}>{tr("No initiative order yet. Open the calculator's Initiative / Round Tracker to start combat.")}</Text> : null}
-        </ScrollView>
+            {!app.initiativeEntries.length ? <Text style={{ color: c.mutedForeground, fontSize: 11 }}>{tr('No initiative order yet. Start combat from the calculator.')}</Text> : null}
+          </ScrollView>
+        </View>
 
         <View testID="combat-visualizer-map-viewport" style={{ flex: 1, position: 'relative' }}>
           {threeD ? (
@@ -891,8 +901,27 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <Btn compact icon="plus" onPress={() => canvas.current?.zoomBy(1.25)} label="" />
             <Btn compact icon="minus" onPress={() => canvas.current?.zoomBy(0.8)} label="" />
             <Btn compact icon="maximize" a11y={tr('Fit battlefield view')} onPress={() => canvas.current?.fit()} label="" />
-            <Btn compact icon="unlock" active={gm} onPress={toggleGmPlacement} label=""
-              a11y={tr(gm ? 'Disable GM placement' : 'Enable GM placement')} />
+            <Touch
+              testID="gm-placement-toggle"
+              accessibilityRole="button"
+              accessibilityLabel={tr(gm ? 'Disable GM placement' : 'Enable GM placement')}
+              accessibilityState={{ selected: gm }}
+              onPress={toggleGmPlacement}
+              style={{
+                alignItems: 'center',
+                justifyContent: 'center',
+                minWidth: 32,
+                minHeight: 32,
+                paddingHorizontal: 7,
+                paddingVertical: 6,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: gm ? c.primary : c.border,
+                backgroundColor: gm ? c.primary : c.card,
+              }}
+            >
+              <MaterialCommunityIcons name="hand-back-left" size={17} color={gm ? c.primaryForeground : c.primary} />
+            </Touch>
           </View>
           {threeD ? (
             <View style={{ position: 'absolute', left: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
@@ -982,7 +1011,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                         ? <Note tone="warn">Follow-up in progress: the same attack rerolls the remaining missed rounds, with no extra AP or ammunition.</Note>
                         : <Note tone="warn">{tr('Burst corridor: first hex, then three hexes wide. The nearest creature ({0}) must be the target.', nearest ? nameOf(nearest.characterId) : translateText('none'))}</Note>}
                       {burst.inside.map((t, i) => <Note key={t.characterId}>{tr(i === 0 ? '{0}. {1} at {2} m (nearest)' : '{0}. {1} at {2} m', i + 1, nameOf(t.characterId), tokenDistance(aTok!, t, board))}</Note>)}
-                       {!p.burstFollowupActive && nearest && dTok && dTok.characterId !== nearest.characterId ? <Btn label="SET NEAREST AS TARGET" onPress={() => { p.onDefenderChange(nearest.characterId); recordHudLog(tr('Target: {0}', nameOf(nearest.characterId))); }} /> : null}
+                       {!p.burstFollowupActive && nearest && dTok && dTok.characterId !== nearest.characterId ? <Btn label="SET NEAREST AS TARGET" onPress={() => { p.onDefenderChange(nearest.characterId); recordHudLog(tr('Target: {0}', nameOf(nearest.characterId)), false); }} /> : null}
                       <Note>Rounds that miss the target are resolved as a follow-up from the same attack in the calculator. Starting another attack would spend ammunition again, so the board does not do that.</Note>
                       {p.onResolveStray ? burst.inside.slice(1).map(t => <Btn key={t.characterId} compact label={tr('RESOLVE MISSED ROUNDS AT {0}', nameOf(t.characterId).toUpperCase())} onPress={() => { p.onResolveStray!(t.characterId); setPopup('attack'); }} />) : <Note tone="warn">Missed-round follow-up is not connected yet.</Note>}
                     </View>
@@ -1123,7 +1152,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             weaponSlots={p.combatHudWeapons}
             selectedWeaponId={p.selectedAttackWeaponId}
             selectedFireMode={p.selectedFireMode}
-            logEntries={hudLogEntries}
+            logEntries={app.combatLogEntries.length
+              ? app.combatLogEntries.slice(-4).map(entry => entry.text)
+              : hudLogEntries}
+            onOpenCombatLog={() => setShowCombatLog(true)}
             compact={narrow}
             bottomInset={Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
             onSelectWeapon={p.onAttackWeaponSelect}
@@ -1157,6 +1189,161 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           />
         ) : null}
 
+        {initiativePopupOpen ? (
+          <View
+            testID="combat-initiative-tracker-popup"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 50,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: 12,
+              paddingVertical: 14,
+              backgroundColor: 'rgba(0,0,0,0.72)',
+            }}
+          >
+            <View style={{ width: '100%', maxWidth: 720, maxHeight: '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
+                    {tr('INITIATIVE TRACKER')}
+                  </Text>
+                  <Text numberOfLines={1} style={{ color: c.mutedForeground, fontSize: 10 }}>
+                    {app.combatActive ? `${tr('ROUND')} ${app.currentRound}` : tr('No active combat')}
+                    {activeTurnEntry ? ` · ${tr(activeTurnEntry.turnKind === 'vehicle' ? 'VEHICLE TURN' : 'ACTIVE TURN')}: ${activeTurnEntry.name}` : ''}
+                  </Text>
+                </View>
+                <Touch
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('End turn')}
+                  disabled={!app.combatActive || app.initiativeEntries.length === 0}
+                  onPress={() => {
+                    initiativeManualScrollRef.current = false;
+                    app.nextTurn();
+                    recordHudLog(tr('Turn advanced.'));
+                  }}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 6,
+                    backgroundColor: app.combatActive ? c.primary : c.secondary,
+                    opacity: app.combatActive ? 1 : 0.45,
+                  }}
+                >
+                  <Text style={{ color: app.combatActive ? c.primaryForeground : c.mutedForeground, fontSize: 10, fontWeight: '900' }}>
+                    {tr(activeTurnEntry?.turnKind === 'vehicle' ? 'END VEHICLE TURN' : 'END TURN')}
+                  </Text>
+                </Touch>
+                <Touch
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Close initiative tracker')}
+                  onPress={() => setInitiativePopupOpen(false)}
+                  style={{ padding: 4 }}
+                >
+                  <Feather name="x" size={20} color={c.primary} />
+                </Touch>
+              </View>
+              <ScrollView
+                style={{ flexShrink: 1 }}
+                contentContainerStyle={{ padding: 10, paddingBottom: Math.max(insets.bottom, 12) + 10, gap: 6 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                {!app.initiativeEntries.length ? (
+                  <Note>{tr('No initiative order yet. Start combat from the calculator.')}</Note>
+                ) : app.initiativeEntries.map((entry, index) => {
+                  const actor = entry.characterId
+                    ? chars.find(character => character.id === entry.characterId)
+                    : undefined;
+                  const driver = actor?.vehicleCrew?.pilotCharacterId
+                    ? chars.find(character => character.id === actor.vehicleCrew?.pilotCharacterId)
+                    : undefined;
+                  const canMoveUp = entry.turnKind !== 'vehicle'
+                    && index > 0
+                    && app.initiativeEntries[index - 1]?.turnKind !== 'vehicle';
+                  const canMoveDown = entry.turnKind !== 'vehicle'
+                    && index < app.initiativeEntries.length - 1
+                    && app.initiativeEntries[index + 1]?.turnKind !== 'vehicle';
+                  return (
+                    <View
+                      key={entry.id}
+                      testID={`initiative-popup-entry-${entry.id}`}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: 9,
+                        borderRadius: 7,
+                        borderWidth: 1,
+                        borderColor: entry.isActive ? c.primary : c.border,
+                        backgroundColor: entry.isActive ? c.primary + '18' : c.card,
+                      }}
+                    >
+                      <CombatantPortrait character={actor} size={36} active={entry.isActive} />
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text numberOfLines={1} style={{ color: entry.isActive ? c.primary : c.text, fontSize: 12, fontWeight: '800' }}>
+                          {entry.name}
+                        </Text>
+                        <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
+                          {entry.turnKind === 'vehicle'
+                            ? `${tr('VEHICLE TURN')} · ${tr('DRIVER')} ${driver?.name ?? tr('unassigned')} · ${tr('INIT')} ${entry.driverInitiative ?? entry.initiative} · HP ${entry.currentHp}/${entry.maxHp}`
+                            : `${tr('INIT')} ${entry.initiative} · HP ${entry.currentHp}/${entry.maxHp} · AP ${entry.currentAP}/${entry.maxAP}${entry.tempAC > 0 ? ` · +${entry.tempAC} AC` : ''}`}
+                          {actor?.isKnockedOut ? ` · ${tr('UNCONSCIOUS / PRONE')}` : ''}
+                          {entry.hasActed && !entry.isActive ? ` · ${tr('DONE')}` : ''}
+                        </Text>
+                      </View>
+                      <View style={{ gap: 2 }}>
+                        <Touch
+                          accessibilityRole="button"
+                          accessibilityLabel={tr('Move {0} up in initiative', entry.name)}
+                          disabled={!canMoveUp}
+                          onPress={() => app.moveInitiativeEntry(entry.id, 'up')}
+                          style={{ padding: 3, opacity: canMoveUp ? 1 : 0.3 }}
+                        >
+                          <Feather name="chevron-up" size={16} color={c.mutedForeground} />
+                        </Touch>
+                        <Touch
+                          accessibilityRole="button"
+                          accessibilityLabel={tr('Move {0} down in initiative', entry.name)}
+                          disabled={!canMoveDown}
+                          onPress={() => app.moveInitiativeEntry(entry.id, 'down')}
+                          style={{ padding: 3, opacity: canMoveDown ? 1 : 0.3 }}
+                        >
+                          <Feather name="chevron-down" size={16} color={c.mutedForeground} />
+                        </Touch>
+                      </View>
+                      <Touch
+                        accessibilityRole="button"
+                        accessibilityLabel={tr('Remove {0} from initiative', entry.name)}
+                        onPress={() => app.removeInitiativeEntry(entry.id)}
+                        style={{ padding: 4 }}
+                      >
+                        <Feather name="x" size={15} color={c.mutedForeground} />
+                      </Touch>
+                    </View>
+                  );
+                })}
+                {app.combatActive ? (
+                  <>
+                    <Touch
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('End combat')}
+                      onPress={() => app.endCombat()}
+                      style={{ alignItems: 'center', paddingVertical: 10, borderRadius: 6, borderWidth: 1, borderColor: c.destructive }}
+                    >
+                      <Text style={{ color: c.destructive, fontSize: 10, fontWeight: '900' }}>{tr('END COMBAT')}</Text>
+                    </Touch>
+                    <Note>{tr('End Turn: leftover AP converts to +tempAC · Next round: AP replenishes, tempAC clears')}</Note>
+                  </>
+                ) : null}
+              </ScrollView>
+            </View>
+          </View>
+        ) : null}
+
         {!calc && popup ? (
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 14, backgroundColor: 'rgba(0,0,0,0.72)' }}>
             <View style={{ width: '100%', maxWidth: 720, maxHeight: '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
@@ -1188,6 +1375,78 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               <Btn compact icon="map" label="BOARD" onPress={() => setCalc(false)} />
             </View>
             <ScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }} keyboardShouldPersistTaps="handled">{p.combatPanel}</ScrollView>
+          </View>
+        ) : null}
+        {showCombatLog ? (
+          <View
+            testID="combat-visualizer-full-log"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 100,
+              backgroundColor: c.background,
+              paddingTop: topPad,
+              paddingBottom: Math.max(insets.bottom, 10),
+              paddingHorizontal: narrow ? 10 : 20,
+            }}
+          >
+            <View style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingHorizontal: 4,
+              paddingVertical: 10,
+              borderBottomWidth: 1,
+              borderBottomColor: c.border,
+            }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: c.primary, fontSize: 14, fontWeight: '900', letterSpacing: 1.2 }}>
+                  {tr('COMBAT LOG')}
+                </Text>
+                <Text style={{ color: c.mutedForeground, fontSize: 10 }}>
+                  {tr('{0} entries · oldest to newest', app.combatLogEntries.length)}
+                </Text>
+              </View>
+              <Touch
+                accessibilityRole="button"
+                accessibilityLabel={tr('Close combat log')}
+                onPress={() => setShowCombatLog(false)}
+                style={{ padding: 8 }}
+              >
+                <Feather name="x" size={22} color={c.primary} />
+              </Touch>
+            </View>
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingTop: 10, paddingBottom: 20, gap: 8 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {app.combatLogEntries.length === 0 ? (
+                <Note>{tr('Combat actions will appear here as they are recorded.')}</Note>
+              ) : app.combatLogEntries.map(entry => (
+                <View
+                  key={entry.id}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    borderRadius: 6,
+                    backgroundColor: c.card,
+                  }}
+                >
+                  <Text style={{ color: c.mutedForeground, fontSize: 9, marginBottom: 3 }}>
+                    {new Date(entry.createdAt).toLocaleTimeString()}
+                  </Text>
+                  <Text style={{ color: c.text, fontSize: 12, lineHeight: 17 }}>
+                    {entry.text}
+                  </Text>
+                </View>
+              ))}
+            </ScrollView>
           </View>
         ) : null}
       </View>

@@ -9,7 +9,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -18,7 +18,9 @@ import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects } from '@/data/customRules';
 import { isCampaignStatusDefinition, resolveHpChange } from '@/data/conditions';
 import { spendLoadedAmmo } from '@/data/ammo';
-import { getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace } from '@/data/races';
+import {
+  getBuiltInRaceTagId, getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace,
+} from '@/data/races';
 import { resolveArmorAwareSheet, resolveGasExposureResistances } from '@/data/armorEffects';
 import { computeInjurySkillPenalty } from '@/data/injuries';
 import { applyTightNutsRepairHealing } from '@/data/traitRules';
@@ -40,6 +42,7 @@ import {
 } from '@/data/initiativeSync';
 import {
   BUILT_IN_BESTIARY,
+  getBestiaryTemplateRaceTagIds,
   normalizeCustomTemplateArmorClass,
   shouldMigrateSpawnedNpcArmorClass,
 } from '@/data/bestiary';
@@ -444,6 +447,7 @@ interface AppState extends CampaignOptions {
   encounterTables: CampaignTable[];
   campaignMaps: CampaignMap[];
   initiativeEntries: InitiativeEntry[];
+  combatLogEntries: CombatLogEntry[];
   currentRound: number;
   combatActive: boolean;
   activeEntryId: string | null;
@@ -738,6 +742,22 @@ function reconcileInitiativeCharacters(parsed: AppState): AppState {
 /** Add only newly introduced zero/default fields to persisted/imported data. */
 function normalizeArmorEffectsData(parsed: AppState): AppState {
   const customTemplateIds = new Set((parsed.customBestiaryTemplates ?? []).map(template => template.id));
+  const bestiaryTemplateById = new Map<string, BestiaryTemplate>();
+  for (const template of BUILT_IN_BESTIARY) bestiaryTemplateById.set(template.id, template);
+  for (const template of parsed.customBestiaryTemplates ?? []) {
+    if (isBestiaryTemplateRecord(template)) bestiaryTemplateById.set(template.id, template);
+  }
+  for (const template of parsed.builtInBestiaryOverrides ?? []) {
+    if (!isBestiaryTemplateRecord(template)) continue;
+    const defaults = BUILT_IN_BESTIARY.find(candidate => candidate.id === template.id);
+    bestiaryTemplateById.set(template.id, defaults
+      ? {
+          ...defaults,
+          ...template,
+          raceTags: [...new Set([...(defaults.raceTags ?? []), ...(template.raceTags ?? [])])],
+        }
+      : template);
+  }
   const normalizeArmor = (armor: Armor): Armor => armor.effects
     ? armor
     : { ...armor, effects: { special: {}, skills: {} } };
@@ -774,8 +794,21 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     if (normalized.race === 'robot' && normalized.poisonResistance !== 100) {
       normalized = { ...normalized, poisonResistance: 100 };
     }
-    // bestiaryTemplateId is provenance only: spawned NPCs are snapshots, not
-    // live references. Never re-apply the built-in source template on reload.
+    // Persist canonical race and bestiary identity tags without re-applying
+    // template combat stats to saved NPC snapshots.
+    const sourceTemplate = normalized.type === 'npc' && normalized.bestiaryTemplateId
+      ? bestiaryTemplateById.get(normalized.bestiaryTemplateId)
+      : undefined;
+    const canonicalRaceTag = getBuiltInRaceTagId(normalized.race);
+    const nextRaceTags = [...new Set([
+      ...(normalized.raceTags ?? []),
+      ...(canonicalRaceTag ? [canonicalRaceTag] : []),
+      ...(sourceTemplate ? getBestiaryTemplateRaceTagIds(sourceTemplate) : []),
+    ])];
+    if (nextRaceTags.length !== (normalized.raceTags ?? []).length
+      || nextRaceTags.some((tag, index) => normalized.raceTags?.[index] !== tag)) {
+      normalized = { ...normalized, raceTags: nextRaceTags };
+    }
     return normalized;
   };
   const normalizeTemplate = (template: BestiaryTemplate): BestiaryTemplate => {
@@ -828,6 +861,31 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
 
 function normalizeCustomAmmo(parsed: AppState): AppState {
   return { ...parsed, customAmmo: sanitizeCustomAmmoCatalog(parsed.customAmmo) };
+}
+
+function normalizeCombatLogEntries(value: unknown): CombatLogEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry, index) => {
+    if (!entry || typeof entry !== 'object' || typeof (entry as any).text !== 'string') return [];
+    const raw = entry as Partial<CombatLogEntry>;
+    const text = raw.text!.trim().slice(0, 4000);
+    if (!text) return [];
+    const createdAt = typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+      ? raw.createdAt
+      : 0;
+    const kind = raw.kind === 'attack' || raw.kind === 'damage' || raw.kind === 'critical'
+      || raw.kind === 'action'
+      ? raw.kind
+      : 'action';
+    return [{
+      id: typeof raw.id === 'string' && raw.id ? raw.id : `legacy-combat-log-${createdAt}-${index}`,
+      createdAt,
+      text,
+      kind,
+      ...(typeof raw.attackerId === 'string' ? { attackerId: raw.attackerId } : {}),
+      ...(typeof raw.defenderId === 'string' ? { defenderId: raw.defenderId } : {}),
+    }];
+  });
 }
 
 function normalizePersistedState(parsed: AppState): AppState {
@@ -893,6 +951,7 @@ function normalizePersistedState(parsed: AppState): AppState {
       ? normalized.campaignName.trim().slice(0, 80)
       : 'My Campaign',
     ...normalizeCampaignOptions(normalized),
+    combatLogEntries: normalizeCombatLogEntries(normalized.combatLogEntries),
     radioStations: normalizeRadioStations(normalized.radioStations),
     activeRadioStationId: typeof normalized.activeRadioStationId === 'string'
       && normalizeRadioStations(normalized.radioStations).some(station => station.id === normalized.activeRadioStationId)
@@ -953,6 +1012,7 @@ interface AppContextValue extends AppState {
   selectTacticalMap: (mapId: string) => void;
   moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean) => void;
   recordTacticalAttack: (actorId: string) => void;
+  addCombatLogEntry: (text: string, kind?: CombatLogEntry['kind'], attackerId?: string, defenderId?: string) => void;
   loaded: boolean;
   campaignSaveError: boolean;
   campaignSaveRetrying: boolean;
@@ -1002,7 +1062,7 @@ interface AppContextValue extends AppState {
   cancelCombatSkillAction: (actionId: string) => string;
   setPosition: (characterId: string, position: PositionType) => void;
   setKnockedOut: (characterId: string, rounds: number) => void;
-  applyAreaAttack: (attack: AreaAttack, characterIds: string[]) => string;
+  applyAreaAttack: (attack: AreaAttack, characterIds: string[], attackerCharacterId?: string, weaponName?: string) => string;
   markAreaEffectForRemoval: (characterId: string, effectId: string) => void;
   removeAreaEffect: (characterId: string, effectId: string) => void;
   addTempAC: (characterId: string, ac: number) => void;
@@ -1138,6 +1198,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   campaignMaps: [],
   areaProfileRangeOverrides: {},
   initiativeEntries: [],
+  combatLogEntries: [],
   currentRound: 1,
   combatActive: false,
   activeEntryId: null,
@@ -1187,6 +1248,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     latestState.current = next;
     commitState(next);
   }, []);
+  const addCombatLogEntry = useCallback((
+    text: string,
+    kind: CombatLogEntry['kind'] = 'action',
+    attackerId?: string,
+    defenderId?: string,
+  ) => {
+    const normalizedText = text.trim().slice(0, 4000);
+    if (!normalizedText) return;
+    const entry: CombatLogEntry = {
+      id: genId(),
+      createdAt: Date.now(),
+      text: normalizedText,
+      kind,
+      ...(attackerId ? { attackerId } : {}),
+      ...(defenderId ? { defenderId } : {}),
+    };
+    setState(s => ({ ...s, combatLogEntries: [...(s.combatLogEntries ?? []), entry] }));
+  }, [setState]);
   const resolvePendingVehicleTreadCrash = useCallback((eventId: string) => {
     setPendingVehicleTreadCrashes(previous => previous.filter(event => event.id !== eventId));
   }, []);
@@ -1975,7 +2054,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const applyAreaAttack = useCallback((attack: AreaAttack, characterIds: string[]): string => {
+  const applyAreaAttack = useCallback((
+    attack: AreaAttack,
+    characterIds: string[],
+    attackerCharacterId?: string,
+    weaponName?: string,
+  ): string => {
     const requestId = genId();
     const before = latestState.current;
     // Generate all entropy and IDs before queueing. The updater below resolves
@@ -2226,7 +2310,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...(result.unconsciousRounds > 0 ? { currentAP: 0 } : {}),
         };
       }));
-      return { ...s, characters, initiativeEntries, areaAttackReceipt: { requestId, results } };
+      const actorName = s.characters.find(character => character.id === attackerCharacterId)?.name ?? 'Area attack';
+      const attackName = weaponName?.trim() || attack.kind;
+      const attackLogEntries: CombatLogEntry[] = results.flatMap(result => {
+        const createdAt = Date.now();
+        const damageType = attack.damageType ?? attack.kind;
+        const damageParts = [
+          `${result.damage} ${damageType} damage`,
+          ...(result.radiationExposure ? [`${result.radiationExposure} radiation`] : []),
+        ];
+        return [
+          {
+            id: genId(),
+            createdAt,
+            kind: 'attack' as const,
+            attackerId: attackerCharacterId,
+            defenderId: result.targetId,
+            text: `${actorName} attacks ${result.targetName} with ${attackName}...`,
+          },
+          {
+            id: genId(),
+            createdAt: createdAt + 1,
+            kind: 'damage' as const,
+            attackerId: attackerCharacterId,
+            defenderId: result.targetId,
+            text: result.resisted
+              ? `${actorName}'s attack is resisted by ${result.targetName}! ${result.targetName} takes ${damageParts.join(' + ')}!`
+              : `${actorName} hits ${result.targetName}! ${result.targetName} takes ${damageParts.join(' + ')}!`,
+          },
+        ];
+      });
+      return {
+        ...s,
+        characters,
+        initiativeEntries,
+        areaAttackReceipt: { requestId, results },
+        combatLogEntries: [...(s.combatLogEntries ?? []), ...attackLogEntries],
+      };
     });
     const events = collectNewTreadCrashEvents(before, latestState.current);
     if (events.length) setPendingVehicleTreadCrashes(previous => [...previous, ...events]);
@@ -3678,7 +3798,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       campaignSaveRetrying,
       retryCampaignSave,
       allWeapons, allArmor, allAmmo, allVehicles,
-       addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter,
+        addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,

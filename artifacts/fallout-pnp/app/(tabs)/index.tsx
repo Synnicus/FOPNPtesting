@@ -1114,9 +1114,13 @@ export default function CombatScreen() {
   const [damageApplied, setDamageApplied] = useState(false);
   const attackReceipt = useRef('');
   const attackApplied = useRef(false);
+  const attackOutcomeLoggedRef = useRef(false);
+  const criticalEffectLoggedRef = useRef(false);
   const beginAttack = () => {
     attackReceipt.current = `hit-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     attackApplied.current = false;
+    attackOutcomeLoggedRef.current = false;
+    criticalEffectLoggedRef.current = false;
   };
 
   // Crit state
@@ -1530,9 +1534,10 @@ export default function CombatScreen() {
     : 0;
   const boardSource = attacker ? boardTokenFor(attacker.id, app.tacticalBoard, characters) : undefined;
   const boardTarget = defender ? boardTokenFor(defender.id, app.tacticalBoard, characters) : undefined;
-  const boardLine = boardSource && boardTarget ? boardSightline(boardSource, boardTarget, app.tacticalBoard) : undefined;
-  const boardDistance = useBoardRange && boardSource && boardTarget
+  const boardDistance = showBoard && useBoardRange && boardSource && boardTarget
     ? tokenDistance(boardSource, boardTarget, app.tacticalBoard) : null;
+  const boardLine = boardDistance !== null && boardSource && boardTarget
+    ? boardSightline(boardSource, boardTarget, app.tacticalBoard) : undefined;
   const perceptionRange = Math.max(1, 2 * (attackerInjury?.blind ? 1 : attackerEffSpecial?.perception ?? 5) - 1);
   const statRange = weapon?.skill === 'throwing'
     ? Math.min(
@@ -1540,10 +1545,12 @@ export default function CombatScreen() {
         Math.max(1, 2 * ((attackerEffSpecial?.strength ?? 5) + weaponPerkEffects.throwingRangeStrengthBonus) - 1),
       )
     : perceptionRange;
-  const rangeMod = boardDistance !== null && !isMeleeOrUnarmed
-    ? -3 * Math.max(0, Math.ceil(boardDistance - Math.max(0, effectiveRange - (doubleShotActive ? 3 : 0)) - statRange))
+  const rangeMod = showBoard && useBoardRange
+    ? boardDistance !== null && !isMeleeOrUnarmed
+      ? -3 * Math.max(0, Math.ceil(boardDistance - Math.max(0, effectiveRange - (doubleShotActive ? 3 : 0)) - statRange))
+      : 0
     : manualRangeMod;
-  const boardCorridor = boardSource && boardTarget && isBurst && useBoardRange
+  const boardCorridor = boardDistance !== null && boardSource && boardTarget && isBurst
     ? burstCorridor(boardSource, burstFollowup?.aim ?? boardTarget, app.tacticalBoard.grid, Math.ceil((effectiveRange + statRange) / app.tacticalBoard.metersPerCell)) : [];
   const nearerBurstTargets = boardDistance !== null && isBurst && boardSource
     ? characters.filter(c => {
@@ -1552,9 +1559,7 @@ export default function CombatScreen() {
         return token && token.characterId !== boardSource.characterId && tokenDistance(boardSource, token, app.tacticalBoard) < boardDistance
           && footprint(token, app.tacticalBoard.grid).some(cell => boardCorridor.some(p => cell.q === p.q && cell.r === p.r));
       }) : [];
-  const boardAttackBlock = useBoardRange && (!boardSource || !boardTarget)
-    ? 'Place both combatants on the board or turn off board distance.'
-    : boardLine && !boardLine.clear
+  const boardAttackBlock = boardLine && !boardLine.clear
       ? `Line of sight is blocked by ${boardLine.blockingObstacleIds.map(id => app.tacticalBoard.obstacles.find(obstacle => obstacle.id === id)?.name ?? id).join(', ')}.`
     : boardDistance !== null && isMeleeOrUnarmed && boardDistance > Math.max(1, effectiveRange)
       ? 'Target is outside melee reach. Move closer before attacking.'
@@ -1942,6 +1947,56 @@ export default function CombatScreen() {
     if (attackerId && defenderId && attackerId === defenderId) setDefenderId(null);
   }, [attackerId, defenderId]);
 
+  const recordAttackAttempt = useCallback((modeOverride?: string) => {
+    if (!attacker || !defender) return;
+    attackOutcomeLoggedRef.current = false;
+    const mode = modeOverride ?? (isBurst
+      ? 'burst'
+      : doubleShotActive
+        ? 'double-shot'
+        : isAimed
+          ? 'targeted'
+          : 'single');
+    app.addCombatLogEntry(
+      `${attacker.name} attacks ${defender.name} with ${weapon?.name ?? 'Unarmed attack'} (${mode})...`,
+      'attack',
+      attacker.id,
+      defender.id,
+    );
+  }, [app.addCombatLogEntry, attacker, defender, weapon, isBurst, doubleShotActive, isAimed]);
+
+  const recordAttackOutcome = useCallback((
+    outcome: string,
+    damage: number,
+    additionalDamage: string[] = [],
+  ) => {
+    if (attackOutcomeLoggedRef.current || !attacker || !defender) return;
+    attackOutcomeLoggedRef.current = true;
+    const damageTypes = [...new Set([
+      weapon?.damageType,
+      ...(loadedAmmo?.components ?? [])
+        .filter(component => component.type !== 'radiation')
+        .map(component => component.type),
+    ].filter(value => typeof value === 'string' && !!value))];
+    const damageTypeLabel = damageTypes.length ? damageTypes.join(' / ') : 'normal';
+    const damageText = [
+      `${damage} ${damageTypeLabel} damage`,
+      ...additionalDamage.filter(Boolean),
+    ].join(' + ');
+    app.addCombatLogEntry(
+      `${attacker.name} ${outcome}! ${defender.name} takes ${damageText}!`,
+      'damage',
+      attacker.id,
+      defender.id,
+    );
+  }, [app.addCombatLogEntry, attacker, defender, weapon, loadedAmmo]);
+
+  useEffect(() => {
+    if (!attackResolved || !isBurst || burstMode === 'streamlined' || shotResults.length === 0) return;
+    if (shotResults.some(shot => shot.hit) || isCritFail) return;
+    recordAttackOutcome('misses', 0);
+  }, [attackResolved, isBurst, burstMode, shotResults, isCritFail, recordAttackOutcome]);
+
   const rollDice = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
     if (burstFollowup && followupUsedRef.current) { notify('Burst follow-up', 'These rounds have already been resolved against this target. Continue to the next target or finish the burst.'); return; }
@@ -1972,6 +2027,7 @@ export default function CombatScreen() {
       const attackMode = isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack';
       notify('Not Enough Ammo', `${attackMode} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded.`); return;
     }
+    recordAttackAttempt(burstFollowup ? 'burst follow-up' : undefined);
     if (burstFollowup) { followupUsedRef.current = true; setBurstFollowup({ ...burstFollowup, used: true }); }
     const skillIsTagged = !burstFollowup && !!attacker && !!weapon && (
       attacker.taggedSkills.includes(weapon.skill)
@@ -1991,6 +2047,7 @@ export default function CombatScreen() {
         setShowCritFailModal(false);
         spendAP(attacker.id, attacker.currentAP);
         notify('Beta Software Check Failed', `Luck check ${luckRoll} exceeded ${attacker.special.luck * 10}. The tagged-skill action fails and all remaining AP are lost.`);
+        recordAttackOutcome('fails the Beta Software check', 0);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         return;
       }
@@ -2024,6 +2081,8 @@ export default function CombatScreen() {
     // On a successful hit, it's critical if roll <= critChance. Sniper/Slayer:
     // on a successful hit, also roll 1d10; if <= Luck the hit is critical.
     const hitSuccess = roll <= shotChances[0];
+    let awaitingDivineFavor = false;
+    let criticalFailure = false;
     if (hitSuccess) {
       let isCrit = roll <= totalCritChance;
       if (!isCrit && luckPerkApplies) {
@@ -2043,6 +2102,7 @@ export default function CombatScreen() {
     } else if (attacker?.perks.some(perk => perk.perkId === 'divine_favor')
       && !attacker.perkTrackers?.divine_favor?.used) {
       setDivineFavorRoll({ roll, tens: t, units: u });
+      awaitingDivineFavor = true;
     } else if (isCriticalFailureRoll(
       roll,
       characters.some(character => !character.inStorage && (character.traits ?? []).includes('jinxed')),
@@ -2053,12 +2113,17 @@ export default function CombatScreen() {
       // (result 2 = Weapon Jammed applies the jam via rollCritFailTable).
       setIsCritFail(true);
       setShowCritFailModal(true);
+      criticalFailure = true;
+    }
+    if (!hitSuccess && !awaitingDivineFavor && (!isBurst || criticalFailure)) {
+      recordAttackOutcome(criticalFailure ? 'critically fails' : 'misses', 0);
     }
 
     setTimeout(() => setRolling(false), 350);
   }, [weaponBroken, hasAmmo, attacker, weapon, shotChances, totalCritChance, isAimed, targetedBodyPart,
       luckPerkApplies, attackerLuck, spendAmmo, spendAP, reloadWeapon, playCombatAttackSounds,
-      isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost]);
+      isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost,
+      recordAttackAttempt, recordAttackOutcome]);
 
   const resolveDivineFavorChoice = useCallback((useFavor: boolean) => {
     const pending = divineFavorRoll;
@@ -2070,7 +2135,8 @@ export default function CombatScreen() {
       if (isCriticalFailureRoll(pending.roll, jinxedPresent, Math.random())) {
         setIsCritFail(true);
         setShowCritFailModal(true);
-      }
+        recordAttackOutcome('critically fails', 0);
+      } else recordAttackOutcome('misses', 0);
       return;
     }
 
@@ -2108,9 +2174,10 @@ export default function CombatScreen() {
     } else if (isCriticalFailureRoll(roll, jinxedPresent, Math.random())) {
       setIsCritFail(true);
       setShowCritFailModal(true);
-    }
+      recordAttackOutcome('critically fails', 0);
+    } else recordAttackOutcome('misses', 0);
   }, [divineFavorRoll, attacker, characters, updateCharacter, shotChances, totalCritChance,
-    luckPerkApplies, attackerLuck, isAimed, targetedBodyPart]);
+    luckPerkApplies, attackerLuck, isAimed, targetedBodyPart, recordAttackOutcome]);
 
   const confirmPhysicalHit = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2127,6 +2194,7 @@ export default function CombatScreen() {
       notify('Not Enough Ammo', `Double-shot needs ${attackAmmoCost} rounds; only ${currentAmmo} loaded.`);
       return;
     }
+    recordAttackAttempt();
     if (attackActor) app.recordTacticalAttack(attackActor.id);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setTensFace(null);
@@ -2151,7 +2219,7 @@ export default function CombatScreen() {
     if (attacker && weapon && weapon.magazineSize > 0) {
       spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo]);
+  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo, recordAttackAttempt]);
 
   const confirmManualCritical = useCallback((outcome: 'hit' | 'fail') => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2168,6 +2236,7 @@ export default function CombatScreen() {
       notify('Not Enough Ammo', `Double-shot needs ${attackAmmoCost} rounds; only ${currentAmmo} loaded.`);
       return;
     }
+    recordAttackAttempt(outcome === 'fail' ? 'manual critical failure' : 'manual critical hit');
     if (attackActor) app.recordTacticalAttack(attackActor.id);
     const confirmsHit = outcome === 'hit';
     beginAttack();
@@ -2198,7 +2267,8 @@ export default function CombatScreen() {
     if (attacker && weapon && weapon.magazineSize > 0) {
       spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo]);
+    if (!confirmsHit) recordAttackOutcome('critically fails', 0);
+  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo, recordAttackOutcome]);
 
   const rollStreamlined = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2216,6 +2286,7 @@ export default function CombatScreen() {
       notify('Not Enough Ammo', `${attackMode} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded. Reload or reduce the burst.`);
       return;
     }
+    recordAttackAttempt(burstFollowup ? 'burst follow-up' : undefined);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (!burstFollowup && attackActor) app.recordTacticalAttack(attackActor.id);
     if (burstFollowup) { followupUsedRef.current = true; setBurstFollowup({ ...burstFollowup, used: true }); }
@@ -2225,16 +2296,19 @@ export default function CombatScreen() {
       weapon,
     );
     const dice = Array.from({ length: effectiveBurstShots }, () => Math.floor(Math.random() * 10));
+    const rolledHits = dice.filter(die => die > 0 && die <= streamlinedHitThreshold).length;
     beginAttack();
     setStreamlinedDice(dice);
     setStreamlinedRolled(true);
     setStreamlinedDmgResult(null);
     setShotDamages(null); setDamageApplied(false); setApSpent(false);
+    if (rolledHits === 0) recordAttackOutcome('misses', 0);
     if (!burstFollowup && attacker && weapon && weapon.magazineSize > 0) {
       spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
   }, [weaponBroken, hasAmmo, attacker, weapon, burstShots, spendAmmo, currentAmmo,
-    playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots, attackAmmoCost, isBurst, doubleShotActive]);
+    playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots, attackAmmoCost, isBurst, doubleShotActive,
+    recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold]);
 
   const calculateDamage = useCallback(() => {
     if (!weapon || shotResults.length === 0) return;
@@ -2398,8 +2472,29 @@ export default function CombatScreen() {
         componentBreakdown, radiationExposure: componentResolution?.totalRadiation ?? 0,
       };
     });
+    const calculatedHpDamage = damages.reduce((sum, damage) => sum + (damage?.finalDmg ?? 0), 0);
+    const calculatedRadiation = damages.reduce((sum, damage) => sum + (damage?.radiationExposure ?? 0), 0);
+    const calculatedPoison = damages.some(damage => damage?.poisonResults.some(result => result.applied));
+    if (shotResults.some(shot => shot.hit)
+      && calculatedHpDamage === 0
+      && calculatedRadiation === 0
+      && !calculatedPoison) {
+      const outcome = isBurst && shotResults.length > 1
+        ? `${shotResults.filter(shot => shot.hit).length}/${shotResults.length} burst shots hit`
+        : primaryIsCrit ? 'critically hits' : 'hits';
+      recordAttackOutcome(outcome, 0);
+      if (critTableEntry && critEffectNotes.length && defender && !criticalEffectLoggedRef.current) {
+        criticalEffectLoggedRef.current = true;
+        app.addCombatLogEntry(
+          `Critical effect against ${defender.name}: ${critEffectNotes.join('; ')}`,
+          'critical',
+          attacker?.id,
+          defender.id,
+        );
+      }
+    }
     setShotDamages(damages); setDamageApplied(false);
-  }, [weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, critTableEntry, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, defenderSheet, attackPoisons]);
+  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, defenderSheet, attackPoisons, isBurst, primaryIsCrit, recordAttackOutcome]);
 
   const totalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.finalDmg ?? 0), 0) : 0;
   const totalPhysicalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.physicalDmg ?? 0), 0) : 0;
@@ -2476,7 +2571,7 @@ export default function CombatScreen() {
   }, [attacker, weaponPerkOwner, weaponAreaAttack, weapon, loadedAmmo, empAttack, isVehicleCannonAreaAttack, defender, selectedVehicleSystem?.id]);
 
   const handleAreaAttackApply = useCallback((attack: AreaAttack, targetIds: string[]) => {
-    const requestId = applyAreaAttack(attack, targetIds);
+    const requestId = applyAreaAttack(attack, targetIds, attacker?.id, weapon?.name);
     if (weapon?.category === 'minesTraps') {
       const isExplosiveAreaAttack = attack.kind === 'explosion'
         || attack.kind === 'fragmentation'
@@ -2490,7 +2585,7 @@ export default function CombatScreen() {
     }
     if (attack.directHitTargetId) setDamageApplied(true);
     return requestId;
-  }, [applyAreaAttack, weapon, isMeleeOrUnarmed, playCombatAttackSounds]);
+  }, [applyAreaAttack, attacker?.id, weapon, isMeleeOrUnarmed, playCombatAttackSounds]);
 
   const selectAttackWeapon = useCallback((weaponId: string) => {
     if (weapon?.id === weaponId) return;
@@ -2921,8 +3016,16 @@ export default function CombatScreen() {
     if (!defender || !aimedCritPart) return;
     if (defender.vehicle) {
       const systemName = selectedVehicleDamageSystem?.name ?? 'selected system';
-      setAimedCritNotes([`Vehicle critical targets ${systemName}; character-only targeted effects are not applied.`]);
+      const notes = [`Vehicle critical targets ${systemName}; character-only targeted effects are not applied.`];
+      setAimedCritNotes(notes);
       setAimedCritApplied(true);
+      criticalEffectLoggedRef.current = true;
+      app.addCombatLogEntry(
+        `Critical effect against ${defender.name}: ${notes.join('; ')}`,
+        'critical',
+        attacker?.id,
+        defender.id,
+      );
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       return;
     }
@@ -2940,8 +3043,17 @@ export default function CombatScreen() {
     }
     setAimedCritNotes(notes);
     setAimedCritApplied(true);
+    if (notes.length) {
+      criticalEffectLoggedRef.current = true;
+      app.addCombatLogEntry(
+        `Critical effect against ${defender.name}: ${notes.join('; ')}`,
+        'critical',
+        attacker?.id,
+        defender.id,
+      );
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  }, [defender, aimedCritPart, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut]);
+  }, [app.addCombatLogEntry, attacker?.id, defender, aimedCritPart, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut]);
 
   const handleApplyDamage = useCallback(() => {
     if (!defender || attackApplied.current || (totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison)) return;
@@ -2953,12 +3065,28 @@ export default function CombatScreen() {
     if (hasDirectCombatDamage(totalDamage)) playCombatImpact();
     if (totalRadiationExposure > 0 && !defender.vehicle) adjustRadiation(defender.id, totalRadiationExposure);
     if (hasAppliedPoison && !defender.vehicle) applyPoisonExposure(appliedPoisonResults);
+    const burstSummary = isBurst && shotResults.length > 1
+      ? `${shotResults.filter(shot => shot.hit).length}/${shotResults.length} burst shots hit`
+      : primaryIsCrit ? 'critically hits' : 'hits';
+    recordAttackOutcome(burstSummary, totalDamage, [
+      ...(totalRadiationExposure > 0 ? [`${totalRadiationExposure} radiation`] : []),
+      ...(hasAppliedPoison ? ['poison exposure'] : []),
+    ]);
     // Auto-apply the aimed-shot targeted crit injury (no hidden extra tap).
     if (primaryIsCrit && isAimed && aimedCritPart && !aimedCritApplied) {
       applyAimedCritEffect();
     }
+    if (critTableEntry && critEffectNotes.length && !criticalEffectLoggedRef.current) {
+      criticalEffectLoggedRef.current = true;
+      app.addCombatLogEntry(
+        `Critical effect against ${defender.name}: ${critEffectNotes.join('; ')}`,
+        'critical',
+        attacker?.id,
+        defender.id,
+      );
+    }
     setDamageApplied(true);
-  }, [defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, applyCombatDamage, shotDamages, targetedBodyPart, selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, primaryIsCrit, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact]);
+  }, [app.addCombatLogEntry, critTableEntry, critEffectNotes, defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, applyCombatDamage, shotDamages, shotResults, targetedBodyPart, selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, primaryIsCrit, isBurst, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact, recordAttackOutcome]);
 
   // Apply a critical-hit table entry to the defender (shared by the 1d10 roll
   // and the manual "player rolled in real life" selection).
@@ -3082,8 +3210,14 @@ export default function CombatScreen() {
       if (entry.roll === 6) notes.push('Hit the next closest target instead (GM adjudicates)');
     }
     setCritFailNotes(notes);
+    app.addCombatLogEntry(
+      `Critical failure effect on ${attacker.name}: ${notes.join('; ')}`,
+      'critical',
+      attacker.id,
+      defender?.id,
+    );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-  }, [attacker, attackerSheet, weapon, critFailEntry, conditionBoxes, currentAmmo, spendAmmo, spendAP, applyDamage, setPosition, setWeaponCondition]);
+  }, [app.addCombatLogEntry, defender?.id, attacker, attackerSheet, weapon, critFailEntry, conditionBoxes, currentAmmo, spendAmmo, spendAP, applyDamage, setPosition, setWeaponCondition]);
 
   // Roll on the Critical Failure table (1d10) and auto-apply to the ATTACKER.
   const rollCritFailTable = useCallback(() => {
@@ -3354,6 +3488,14 @@ export default function CombatScreen() {
     });
     const totalBurstDmg = perHit.reduce((a, b) => a + b, 0);
     setStreamlinedDmgResult({ perHit, total: totalBurstDmg, protection, poisonResults, componentBreakdown, radiationExposure });
+    recordAttackOutcome(
+      streamlinedHits > 0 ? `${streamlinedHits}/${effectiveBurstShots} burst shots hit` : 'misses',
+      totalBurstDmg,
+      [
+        ...(radiationExposure > 0 ? [`${radiationExposure} radiation`] : []),
+        ...(poisonResults.some(result => result.applied) ? ['poison exposure'] : []),
+      ],
+    );
     if (totalBurstDmg > 0) applyCombatDamage(
       attackReceipt.current, defender.id, totalBurstDmg, damagingHits, undefined,
       selectedVehicleSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack,
@@ -3410,17 +3552,12 @@ export default function CombatScreen() {
       <ScrollView ref={combatScrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 100, gap: 12 }} showsVerticalScrollIndicator={false}>
         {!!app.tacticalError && <Text style={{ color: colors.destructive }}>{app.tacticalError}</Text>}
         {!!boardAttackBlock && <Text style={{ color: colors.destructive }}>{boardAttackBlock}</Text>}
-        {useBoardRange && isBurst && (
+        {boardDistance !== null && isBurst && (
           <View style={{ padding: 10, gap: 8, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
             <Text style={{ color: colors.primary }}>{burstFollowup ? tr('{0} already-fired rounds at this target. Do not spend AP or ammunition again.', burstFollowup.remaining) : 'Burst misses continue down the same three-hex-wide corridor, nearest target first.'}</Text>
             <TouchableOpacity onPress={() => continueBurstAt()} style={{ padding: 10, backgroundColor: colors.secondary, borderRadius: colors.radius }}><Text style={{ color: colors.primary, textAlign: 'center' }}>RESOLVE MISSES AT NEXT TARGET</Text></TouchableOpacity>
             {!!burstFollowup && <TouchableOpacity onPress={() => { setBurstFollowup(null); followupUsedRef.current = false; resetAttackState(); }} style={{ padding: 10 }}><Text style={{ color: colors.foreground, textAlign: 'center' }}>FINISH BURST FOLLOW-UP</Text></TouchableOpacity>}
           </View>
-        )}
-        {useBoardRange && (
-          <TouchableOpacity accessibilityRole="button" onPress={() => setUseBoardRange(false)} style={{ padding: 10, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
-            <Text style={{ color: colors.primary }}>Board distance: {boardDistance === null ? 'place both combatants' : `${boardDistance} m, nearest occupied cells`}. Tap to use manual range.</Text>
-          </TouchableOpacity>
         )}
         {attacker?.traits?.includes('glowing_one') && (
           <TouchableOpacity
@@ -4831,6 +4968,14 @@ export default function CombatScreen() {
                 });
                 const totalBurstDmg = perHit.reduce((a, b) => a + b, 0);
                 setStreamlinedDmgResult({ perHit, total: totalBurstDmg, protection, poisonResults, componentBreakdown, radiationExposure });
+                recordAttackOutcome(
+                  `${streamlinedHits}/${streamlinedDice.length} burst shots hit`,
+                  totalBurstDmg,
+                  [
+                    ...(radiationExposure > 0 ? [`${radiationExposure} radiation`] : []),
+                    ...(poisonResults.some(result => result.applied) ? ['poison exposure'] : []),
+                  ],
+                );
                 if (defender) {
                   if (totalBurstDmg > 0) applyCombatDamage(
                     attackReceipt.current, defender.id, totalBurstDmg, damagingHits, undefined,
@@ -5710,16 +5855,11 @@ export default function CombatScreen() {
       : isAimed && !vehicleTargeting
         ? 'A'
         : 'S';
-  const hudShotCount = streamlinedRolled ? streamlinedDice.length : shotResults.length;
-  const hudHitCount = streamlinedRolled ? streamlinedHits : shotResults.filter(shot => shot.hit).length;
-  const combatHudLogText = attackResolved && attacker && defender && hudShotCount > 0
-    ? tr('Attack: {0} vs {1}: {2}/{3} hits.', attacker.name, defender.name, hudHitCount, hudShotCount)
-    : undefined;
   return <>
     {!showBoard && combatPanel}
     {showBoard && <CombatVisualizerModal
       visible={showBoard}
-      onClose={() => setShowBoard(false)}
+      onClose={() => { setShowBoard(false); setUseBoardRange(false); }}
       attackerId={attackerId}
       defenderId={defenderId}
       onAttackerChange={id => { setAttackerId(id); setUseBoardRange(true); }}
@@ -5728,7 +5868,6 @@ export default function CombatScreen() {
       combatHudWeapons={combatHudWeapons}
       selectedAttackWeaponId={weapon?.id ?? null}
       selectedFireMode={combatHudFireMode}
-      combatLogText={combatHudLogText}
       onAttackWeaponSelect={selectAttackWeapon}
       onToggleWeapon={() => {
         if (!activeWeapon || !offhandWeapon) return;

@@ -33,6 +33,7 @@ interface CombatHudDockProps {
   selectedWeaponId: string | null;
   selectedFireMode: CombatHudModeCost['key'];
   logEntries: string[];
+  onOpenCombatLog: () => void;
   compact: boolean;
   bottomInset: number;
   onSelectWeapon: (id: string) => void;
@@ -62,7 +63,7 @@ interface CombatHudDockProps {
 
 export default function CombatHudDock({
   attacker, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
-  selectedFireMode, logEntries, compact, bottomInset, onSelectWeapon, onToggleWeapon,
+  selectedFireMode, logEntries, onOpenCombatLog, compact, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
@@ -95,7 +96,13 @@ export default function CombatHudDock({
         backgroundColor: colors.card,
       }}
     >
-      <View style={{
+      <TouchableOpacity
+        testID="combat-hud-log"
+        accessibilityRole="button"
+        accessibilityLabel={tr('Open full combat log')}
+        onPress={onOpenCombatLog}
+        activeOpacity={0.8}
+        style={{
         width: compact ? 82 : 190,
         minWidth: compact ? 72 : 150,
         paddingHorizontal: 6,
@@ -106,9 +113,12 @@ export default function CombatHudDock({
         backgroundColor: colors.background,
         justifyContent: 'center',
       }}>
-        <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
-          {tr('COMBAT LOG')}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
+          <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
+            {tr('COMBAT LOG')}
+          </Text>
+          <Feather name="maximize-2" size={compact ? 9 : 11} color={colors.primary} />
+        </View>
         <View style={{ marginTop: 3, gap: 2 }}>
           {(logEntries.length ? logEntries.slice(-2).reverse() : [tr('Select a combatant to view controls.')]).map((entry, index) => (
             <Text
@@ -125,7 +135,7 @@ export default function CombatHudDock({
             </Text>
           ))}
         </View>
-      </View>
+      </TouchableOpacity>
 
       <TouchableOpacity
         testID="combat-hud-token-settings"

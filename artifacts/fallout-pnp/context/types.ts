@@ -553,6 +553,15 @@ export interface KarmaLogEntry {
   createdAt: number;
 }
 
+export interface CombatLogEntry {
+  id: string;
+  createdAt: number;
+  text: string;
+  kind: 'attack' | 'damage' | 'critical' | 'action';
+  attackerId?: string;
+  defenderId?: string;
+}
+
 export type FactionReputationKind = 'fame' | 'infamy';
 
 export interface FactionReputationLogEntry {
@@ -775,7 +784,7 @@ export interface Character {
   customRaceId?: string;
   /** Snapshot keeps standalone character exports and orphaned profiles functional. */
   customRaceProfile?: CustomRaceDefinition;
-  /** Campaign-defined racial identity tags; only active for Custom Race characters. */
+  /** Active racial identity tags, including built-in race and creature subtype tags. */
   raceTags?: string[];
   /** Weapon IDs automatically granted by the selected custom race profile. */
   raceNaturalWeaponIds?: string[];
@@ -966,6 +975,8 @@ export interface BestiaryTemplate {
   category: BestiaryCategory;
   /** Explicit biological race for built-in templates where category is broader than race. */
   race?: RaceType;
+  /** Additional racial identity tags, such as the Feral Ghoul subtype. */
+  raceTags?: string[];
   description?: string;
   /** Optional campaign voice override; omitted profiles keep their existing inferred default. */
   combatSoundProfileId?: CombatVoiceProfileId;

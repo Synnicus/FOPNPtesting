@@ -73,8 +73,8 @@ export function panCameraFocus(
   const sinPhi = Math.max(0.15, Math.sin(start.phi));
   return {
     x: start.x - dx * worldPerPixel * Math.cos(start.theta)
-      + dy * worldPerPixel * Math.sin(start.theta) / sinPhi,
+      - dy * worldPerPixel * Math.sin(start.theta) / sinPhi,
     z: start.z + dx * worldPerPixel * Math.sin(start.theta)
-      + dy * worldPerPixel * Math.cos(start.theta) / sinPhi,
+      - dy * worldPerPixel * Math.cos(start.theta) / sinPhi,
   };
 }

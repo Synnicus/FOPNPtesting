@@ -1,4 +1,5 @@
 import type { RaceType } from '../context/types';
+import { getBuiltInRaceTagId } from './races.ts';
 
 /** Bundled portrait standees used only when a character has no custom artwork. */
 export const DEFAULT_RACE_STANDEES: Record<RaceType, number> = {
@@ -36,10 +37,66 @@ export const DEFAULT_RACE_CARD_BACKGROUNDS: Record<RaceType, number> = {
   customRace: require('../assets/images/race-card-backgrounds/customRace.png'),
 };
 
-export function defaultRaceStandee(race: RaceType | undefined): number {
-  return DEFAULT_RACE_STANDEES[race ?? 'customRace'];
+const DEFAULT_RACE_STANDEES_BY_TAG: Record<string, number> = Object.fromEntries(
+  Object.entries(DEFAULT_RACE_STANDEES)
+    .map(([race, image]) => [getBuiltInRaceTagId(race), image])
+    .filter((entry): entry is [string, number] => typeof entry[0] === 'string'),
+);
+const DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG: Record<string, number> = Object.fromEntries(
+  Object.entries(DEFAULT_RACE_CARD_BACKGROUNDS)
+    .map(([race, image]) => [getBuiltInRaceTagId(race), image])
+    .filter((entry): entry is [string, number] => typeof entry[0] === 'string'),
+);
+
+const FERAL_GHOUL_STANDEE = require('../assets/images/race-standees/feralGhoul.png');
+const FERAL_GHOUL_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/feralGhoul.png');
+
+function resolveRaceArtwork(
+  race: RaceType | undefined,
+  raceTagIds: readonly string[],
+  artworkByTag: Record<string, number>,
+  artworkByRace: Record<RaceType, number>,
+  subtypeOverrides: Record<string, number>,
+): number {
+  for (const [tag, artwork] of Object.entries(subtypeOverrides)) {
+    if (raceTagIds.includes(tag)) return artwork;
+  }
+  const canonicalTag = getBuiltInRaceTagId(race ?? 'customRace');
+  const explicitTagArtwork = raceTagIds
+    .filter(tag => tag !== canonicalTag)
+    .map(tag => artworkByTag[tag])
+    .find((artwork): artwork is number => artwork !== undefined);
+  if (explicitTagArtwork !== undefined) return explicitTagArtwork;
+  const canonicalTagArtwork = canonicalTag && raceTagIds.includes(canonicalTag)
+    ? artworkByTag[canonicalTag]
+    : undefined;
+  if (canonicalTagArtwork !== undefined) return canonicalTagArtwork;
+  const taggedArtwork = raceTagIds
+    .map(tag => artworkByTag[tag])
+    .find((artwork): artwork is number => artwork !== undefined);
+  if (taggedArtwork !== undefined) return taggedArtwork;
+  const fallbackTagArtwork = canonicalTag ? artworkByTag[canonicalTag] : undefined;
+  return fallbackTagArtwork ?? artworkByRace[race ?? 'customRace'];
 }
 
-export function defaultRaceCardBackground(race: RaceType | undefined): number {
-  return DEFAULT_RACE_CARD_BACKGROUNDS[race ?? 'customRace'];
+/** Resolve fallback standee art through racial identity tags, then the mechanical race. */
+export function defaultRaceStandee(race: RaceType | undefined, raceTagIds: readonly string[] = []): number {
+  return resolveRaceArtwork(
+    race,
+    raceTagIds,
+    DEFAULT_RACE_STANDEES_BY_TAG,
+    DEFAULT_RACE_STANDEES,
+    { 'race-feral-ghoul': FERAL_GHOUL_STANDEE },
+  );
+}
+
+/** Resolve the matching negative card art with the same tag-first behavior. */
+export function defaultRaceCardBackground(race: RaceType | undefined, raceTagIds: readonly string[] = []): number {
+  return resolveRaceArtwork(
+    race,
+    raceTagIds,
+    DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG,
+    DEFAULT_RACE_CARD_BACKGROUNDS,
+    { 'race-feral-ghoul': FERAL_GHOUL_CARD_BACKGROUND },
+  );
 }

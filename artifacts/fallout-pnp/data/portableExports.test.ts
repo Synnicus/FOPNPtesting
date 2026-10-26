@@ -789,6 +789,37 @@ test('older campaign files without custom ammunition still import', () => {
   }
 });
 
+test('campaign exports preserve ordered combat log entries and reject malformed entries', () => {
+  const combatLogEntries = [
+    {
+      id: 'log-1',
+      createdAt: 1000,
+      kind: 'attack' as const,
+      attackerId: 'character-1',
+      defenderId: 'character-2',
+      text: 'Courier attacks Raider with Rifle...',
+    },
+    {
+      id: 'log-2',
+      createdAt: 1001,
+      kind: 'damage' as const,
+      attackerId: 'character-1',
+      defenderId: 'character-2',
+      text: 'Courier hits! Raider takes 8 normal damage!',
+    },
+  ];
+  const bundle = createCampaignBundle({ ...state, combatLogEntries }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.source === 'portable') {
+    assert.deepEqual(parsed.bundle.state.combatLogEntries, combatLogEntries);
+  }
+
+  const malformed = JSON.parse(JSON.stringify(bundle)) as typeof bundle;
+  (malformed.state.combatLogEntries![0] as unknown as { kind: string }).kind = 'unknown';
+  assert.equal(parseCampaignFile(JSON.stringify(malformed)).ok, false);
+});
+
 test('campaign imports normalize invalid or missing blast ranges without changing printed ranges', () => {
   const bundle = createCampaignBundle({
     ...state,

@@ -37,7 +37,7 @@ appId: ${APP_ID}
     direction: UP
 - tapOn:
     id: open-combat-visualizer
-- assertVisible: "TACTICAL BOARD R1"
+- assertVisible: "COMBAT VISUALIZER"
 - assertVisible: "${TEST_NAME} Pilot"
 - tapOn: "CALCULATOR"
 - assertVisible:
@@ -52,7 +52,7 @@ appId: ${APP_ID}
     start: "70%,75%"
     end: "62%,75%"
     duration: 450
-- assertVisible: "TACTICAL BOARD R1"
+- assertVisible: "COMBAT VISUALIZER"
 - tapOn: "CALCULATOR"
 - tapOn: "BOARD"
 - tapOn: "Close board"
@@ -66,5 +66,5 @@ appId: ${APP_ID}
 - assertVisible: "${TEST_NAME} Vehicle"
 - tapOn:
     id: open-combat-visualizer
-- assertVisible: "TACTICAL BOARD R1"
+- assertVisible: "COMBAT VISUALIZER"
 - assertVisible: "${TEST_NAME} Pilot"

@@ -48,7 +48,10 @@ import {
   xpForLevel, levelForXP,
   computePerkDerivedBonuses, brutishHulkExtraHP,
 } from '@/data/derived';
-import { RACES, PLAYABLE_RACES, getCharacterRaceDefinition, getSelectableRaceTags } from '@/data/races';
+import {
+  RACES, PLAYABLE_RACES, getCharacterRaceDefinition, getCharacterRaceTagIds, getRaceTagsForSelection,
+  getSelectableRaceTags,
+} from '@/data/races';
 import { translateText } from '@/data/localization';
 import { PERKS, getPerkById, getPerksForRace, calcAvailablePerkPoints, calcUsedPerkPoints, canTakePerk } from '@/data/perks';
 import {
@@ -733,7 +736,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
             : undefined,
         customRaceId: selectedProfile?.id,
         customRaceProfile: selectedProfile,
-        raceTags: newRace === 'customRace' ? prev.raceTags : undefined,
+        raceTags: getRaceTagsForSelection(newRace, prev.race, prev.raceTags),
         raceNaturalWeaponIds: grantedRaceWeapons,
         inventoryWeaponIds,
         inventoryWeaponCounts,
@@ -3216,7 +3219,10 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
     <TouchableOpacity style={{ position: 'relative', overflow: 'hidden', backgroundColor: 'transparent', borderRadius: colors.radius, borderWidth: 1, borderColor: character.type === 'pc' ? colors.primary + '44' : colors.destructive + '44', padding: 14, gap: 10 }} onPress={onEdit} activeOpacity={0.8}>
       <PortraitCardBackground
         uri={character.portrait}
-        source={character.portrait ? undefined : defaultRaceCardBackground(character.race)}
+        source={character.portrait ? undefined : defaultRaceCardBackground(
+          character.race,
+          getCharacterRaceTagIds(character),
+        )}
         fit={character.portraitFit ?? 'cover'}
         offset={character.portraitOffset}
         scrimColor={colors.card}

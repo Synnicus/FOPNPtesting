@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { defaultRaceStandee } from '@/data/raceStandees';
+import { getCharacterRaceTagIds } from '@/data/races';
 import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
@@ -125,9 +126,17 @@ function createArtworkTexture(artwork: { width: number; height: number; pixels: 
   return texture;
 }
 
-function vehicleArtworkDimensions(token: BoardToken, artworkWidth: number, artworkHeight: number, preserveAspect = true) {
-  const maxWidth = token.width * 0.92;
-  const maxLength = token.length * 0.92;
+function vehicleArtworkDimensions(
+  token: BoardToken,
+  artworkWidth: number,
+  artworkHeight: number,
+  grid: TacticalBoard['grid'],
+  preserveAspect = true,
+) {
+  const maxWidth = preserveAspect ? token.width : Math.max(16, token.width * 32 - 6) / 32;
+  const maxLength = preserveAspect
+    ? token.length
+    : Math.max(16, token.length * (grid === 'hex' ? Math.sqrt(3) / 2 : 1) * 32 - 6) / 32;
   if (!preserveAspect) return { width: maxWidth, length: maxLength };
   const artworkAspect = artworkWidth / artworkHeight;
   const boxAspect = maxWidth / maxLength;
@@ -139,6 +148,7 @@ function vehicleArtworkDimensions(token: BoardToken, artworkWidth: number, artwo
 function addVehicleArtworkFallback(
   parent: THREE.Group,
   runtime: Runtime,
+  board: TacticalBoard,
   token: BoardToken,
   character: Character | undefined,
   tint: THREE.Color,
@@ -151,7 +161,7 @@ function addVehicleArtworkFallback(
   addTexture(runtime, sourceUri, generation, texture => {
     const image = texture.image as { width?: number; height?: number } | null;
     const aspect = image?.width && image?.height ? image.width / image.height : 1;
-    const size = vehicleArtworkDimensions(token, aspect, 1, true);
+    const size = vehicleArtworkDimensions(token, aspect, 1, board.grid, true);
     const surface = new THREE.Mesh(
       new THREE.PlaneGeometry(size.width, size.length),
       new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: false }),
@@ -174,11 +184,11 @@ function addVehicleArtworkExtrusion(
   generation: number,
 ) {
   const tint = colorHex(primaryColor);
-  const fallback = () => addVehicleArtworkFallback(parent, runtime, token, character, tint, sourceUri, generation);
+  const fallback = () => addVehicleArtworkFallback(parent, runtime, board, token, character, tint, sourceUri, generation);
   const attach = (artwork: { width: number; height: number; pixels: Uint8Array }, preserveAspect: boolean) => {
     if (!runtime.running || runtime.generation !== generation) return;
     const mask = sampleVehicleArtworkMask(artwork);
-    const dimensions = vehicleArtworkDimensions(token, artwork.width, artwork.height, preserveAspect);
+    const dimensions = vehicleArtworkDimensions(token, artwork.width, artwork.height, board.grid, preserveAspect);
     const heightMeters = Math.min(
       MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
       Math.max(MIN_VEHICLE_EXTRUSION_HEIGHT_METERS, token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS),
@@ -633,7 +643,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         token.mapIconDataUri ?? token.imageDataUri, generation,
       );
     } else {
-      const imageUri = token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race);
+      const imageUri = token.imageDataUri ?? character.portrait
+        ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character));
       if (imageUri) {
         addTexture(runtime, imageUri, generation, texture => {
           const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: 0.02 });
@@ -828,7 +839,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
   };
   useImperativeHandle(ref, () => ({
-    fit: () => { focusBoard(true); },
+    fit: () => {
+      focusBoard(true);
+      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+    },
     zoomBy: factor => { poseRef.current.distance = Math.max(2.5, Math.min(1000, poseRef.current.distance / factor)); },
   }));
 

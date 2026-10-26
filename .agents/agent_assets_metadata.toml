@@ -28,3 +28,17 @@ mtime_ms = 1792709822121
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/a5fec69f-7a44-4a9d-bbfc-823b893863f4/a5949ae5-8c95-4847-8d50-26ab32512db3"
 storage_version_token = "1792709842256899"
 content_type = "audio/mpeg"
+
+[[outputs]]
+id = "8nEJgdHrrjzXCKOcwnvBE"
+uri = "file://artifacts/fallout-pnp/assets/images/race-standees/ghoul.png"
+type = "image"
+title = "Ghoul Player Standee"
+description = "New default black-silhouette artwork for non-feral Ghoul player characters."
+logical_id = "29484bb9-4d09-43e2-85c2-3704d9bce78b"
+content_hash = "sha256:0a92c754abca8de9ab76af6b56eeeb3ef8f97af7013e1db3913111f1047cae71"
+size = 5730
+mtime_ms = 1792980940441
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/29484bb9-4d09-43e2-85c2-3704d9bce78b/e2f6f10c-ba7d-4f0e-a622-ac157f19d176"
+storage_version_token = "1792981728730538"
+content_type = "image/png"

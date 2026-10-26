@@ -174,9 +174,15 @@ function expectedPan(start, dx, dy, height) {
   const sinPhi = Math.max(0.15, Math.sin(start.phi));
   return {
     ...start,
-    x: start.x - dx * worldPerPixel * Math.cos(start.theta) + dy * worldPerPixel * Math.sin(start.theta) / sinPhi,
-    z: start.z + dx * worldPerPixel * Math.sin(start.theta) + dy * worldPerPixel * Math.cos(start.theta) / sinPhi,
+    x: start.x - dx * worldPerPixel * Math.cos(start.theta) - dy * worldPerPixel * Math.sin(start.theta) / sinPhi,
+    z: start.z + dx * worldPerPixel * Math.sin(start.theta) - dy * worldPerPixel * Math.cos(start.theta) / sinPhi,
   };
+}
+
+function assertVerticalPanFollowsPointer(actual, start, dy, message) {
+  const screenVerticalBoardMotion = (actual.x - start.x) * Math.sin(start.theta)
+    + (actual.z - start.z) * Math.cos(start.theta);
+  assert.ok(screenVerticalBoardMotion * dy < 0, `${message}: the map should follow the vertical pointer drag`);
 }
 
 try {
@@ -278,6 +284,44 @@ try {
   assertPoseNear(actual, expectedPan(start, -76, 103, height), 'Pan at second tilt');
   assert.ok(Math.abs(actual.x - start.x) > 1e-4 && Math.abs(actual.z - start.z) > 1e-4,
     'Reverse horizontal and vertical movement should both move the board focus at the second tilt');
+  assertVerticalPanFollowsPointer(actual, start, 103, 'Pan at second tilt');
+
+  // Reset and check both vertical drag directions, then verify horizontal pan is unchanged.
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the exact top-down camera reset',
+  );
+  await click('camera-test-pan');
+  start = await pose();
+  height = await drag(0, 72);
+  actual = await waitForPoseChange(start, 'downward panning after reset');
+  assertPoseNear(actual, expectedPan(start, 0, 72, height), 'Downward pan after reset');
+  assert.ok(actual.z < start.z, 'Dragging down at reset should move the visible battlefield down');
+  assertVerticalPanFollowsPointer(actual, start, 72, 'Downward pan after reset');
+
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the second exact top-down camera reset',
+  );
+  start = await pose();
+  height = await drag(0, -72);
+  actual = await waitForPoseChange(start, 'upward panning after reset');
+  assertPoseNear(actual, expectedPan(start, 0, -72, height), 'Upward pan after reset');
+  assert.ok(actual.z > start.z, 'Dragging up at reset should move the visible battlefield up');
+  assertVerticalPanFollowsPointer(actual, start, -72, 'Upward pan after reset');
+
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the third exact top-down camera reset',
+  );
+  start = await pose();
+  height = await drag(72, 0);
+  actual = await waitForPoseChange(start, 'horizontal panning after reset');
+  assertPoseNear(actual, expectedPan(start, 72, 0, height), 'Horizontal pan after reset');
+  assert.ok(actual.x < start.x, 'Horizontal panning direction should remain unchanged');
 
   await click('camera-test-lock');
   start = await pose();

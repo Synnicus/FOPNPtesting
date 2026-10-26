@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
+import type { BoardCanvasHandle } from '@/components/tactical/BoardCanvas';
 import { createTacticalBoard, type BoardCell } from '@/data/tacticalBoard';
 
 const board = { ...createTacticalBoard(), columns: 20, rows: 16 };
@@ -20,6 +21,7 @@ function TestButton({ testID, label, onPress }: { testID: string; label: string;
 
 export default function CameraTestScreen() {
   const centerRef = useRef<BoardCell>({ q: 0, r: 0 });
+  const cameraRef = useRef<BoardCanvasHandle | null>(null);
   const [panMode, setPanMode] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pose, setPose] = useState<{ theta: number; phi: number; distance: number; x: number; z: number } | null>(null);
@@ -31,12 +33,14 @@ export default function CameraTestScreen() {
       <View style={{ position: 'absolute', zIndex: 2, top: 8, left: 8, right: 8, flexDirection: 'row', gap: 8 }}>
         <TestButton testID="camera-test-pan" label="Pan" onPress={() => setPanMode(true)} />
         <TestButton testID="camera-test-orbit" label="Orbit" onPress={() => setPanMode(false)} />
+        <TestButton testID="camera-test-reset" label="Reset" onPress={() => cameraRef.current?.fit()} />
         <TestButton testID="camera-test-lock" label={locked ? 'Unlock' : 'Placement lock'} onPress={() => setLocked(value => !value)} />
         <Text testID="camera-test-pose" style={{ color: 'white', alignSelf: 'center' }}>
           {pose ? JSON.stringify(pose) : 'No camera gesture recorded'}
         </Text>
       </View>
       <Board3DCanvas
+        ref={cameraRef}
         board={board}
         characters={[]}
         selectedId={null}
