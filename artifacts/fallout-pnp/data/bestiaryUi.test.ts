@@ -27,6 +27,16 @@ test('protection tab provides labeled natural AC controls and a total', () => {
   assert.match(protectionTab, /Total AC: \{derivedAC\}/);
 });
 
+test('custom NPC editor edits built-in, subtype, and campaign race tags', () => {
+  assert.match(source, /const \[raceTags, setRaceTags\] = useState<string\[\]>\(editTemplate\?\.raceTags \?\? \[\]\)/);
+  assert.match(source, /setRaceTags\(\[\.\.\.new Set\(t\.raceTags \?\? \[\]\)\]\)/);
+  assert.match(source, /getSelectableRaceTags\(\[\], campaignRaceTags, \[\], raceTags\)/);
+  assert.match(source, /raceTags: raceTags\.length \? \[\.\.\.new Set\(raceTags\)\] : undefined/);
+  assert.match(source, /custom-npc-race-tag-\$\{option\.id\}/);
+  assert.match(source, /setRaceTags\(\[\]\)/);
+  assert.match(source, /raceTags: raceTags\.length/);
+});
+
 test('bestiary summary cards open full details and no longer expose a spawn button', () => {
   const card = source.slice(source.indexOf('function BestiaryCard'), source.indexOf('// ─── Main Bestiary Screen'));
   assert.match(card, /accessibilityRole="button"/);

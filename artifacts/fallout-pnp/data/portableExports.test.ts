@@ -3,6 +3,7 @@ import test from 'node:test';
 import { DEFAULT_SKILLS } from '../context/types.ts';
 import type {
   Armor,
+  BestiaryTemplate,
   CampaignChemTag,
   CampaignMap,
   CampaignRaceTag,
@@ -322,6 +323,31 @@ const state = {
   combatActive: false,
   activeEntryId: null,
 };
+
+test('custom NPC race tags survive portable campaign export and import', () => {
+  const campaignRaceTags: CampaignRaceTag[] = [
+    { id: 'campaign-large-target', label: 'Large Target' },
+  ];
+  const customTemplate: BestiaryTemplate = {
+    ...BUILT_IN_BESTIARY[0],
+    id: 'custom-tagged-creature',
+    name: 'Tagged Creature',
+    isCustom: true,
+    raceTags: ['race-feral-ghoul', 'campaign-large-target'],
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    customBestiaryTemplates: [customTemplate],
+    campaignRaceTags,
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(bundle));
+
+  assert.equal(imported.ok, true);
+  if (imported.ok && imported.source === 'portable') {
+    assert.deepEqual(imported.bundle.state.customBestiaryTemplates[0].raceTags, customTemplate.raceTags);
+    assert.deepEqual(imported.bundle.state.campaignRaceTags, campaignRaceTags);
+  }
+});
 
 test('named tactical maps round-trip backgrounds, map icons, obstacles, tokens, and crew links', () => {
   const background = 'data:image/png;base64,iVBORw0KGgo=';

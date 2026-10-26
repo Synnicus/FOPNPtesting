@@ -308,6 +308,33 @@ test('custom fixed-AC templates retain their policy on spawn', () => {
   assert.equal(character.usesDerivedArmorClass, false);
 });
 
+test('custom NPC race tags survive spawning without changing manual combat stats', () => {
+  const template = {
+    ...byId('deathclaw'),
+    id: 'custom-feral-variant',
+    name: 'Feral Variant',
+    category: 'ghoul' as const,
+    raceTags: ['race-feral-ghoul', 'campaign-large-target'],
+    special: { ...byId('deathclaw').special, strength: 11 },
+    maxHp: 73,
+    armorClass: 24,
+    maxAP: 9,
+    sequence: 14,
+    skills: { ...byId('deathclaw').skills, unarmed: 87 },
+  };
+  const spawned = spawnBestiaryTemplate(template, BUILT_IN_WEAPONS, template.name, 'custom-feral-variant-spawn');
+
+  assert.ok(spawned.raceTags?.includes('race-ghoul'));
+  assert.ok(spawned.raceTags?.includes('race-feral-ghoul'));
+  assert.ok(spawned.raceTags?.includes('campaign-large-target'));
+  assert.equal(spawned.maxHp, template.maxHp);
+  assert.equal(spawned.armorClass, template.armorClass);
+  assert.equal(spawned.maxAP, template.maxAP);
+  assert.equal(spawned.sequence, template.sequence);
+  assert.deepEqual(spawned.special, template.special);
+  assert.deepEqual(spawned.skills, template.skills);
+});
+
 test('custom natural AC survives template serialization and spawning without double counting', () => {
   for (const armored of [false, true]) {
     const template = {

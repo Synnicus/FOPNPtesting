@@ -13,13 +13,13 @@ import { useAppTour } from '@/context/AppTourContext';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
-import { BestiaryTemplate, BestiaryCategory, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId } from '@/context/types';
+import { BestiaryTemplate, BestiaryCategory, CampaignRaceTag, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId } from '@/context/types';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
 import { getBestiaryCombatSoundProfileId } from '@/data/combatSoundProfiles';
 import { getCombatVoiceProfile } from '@/data/combatSoundProfiles';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
 import { calcMaxHP, calcMaxAP, calcBaseAC, calcSequence, calcBaseSkills } from '@/data/derived';
-import { RACES, getRaceById } from '@/data/races';
+import { BUILT_IN_RACE_TAGS, getSelectableRaceTags, RACES, getRaceById } from '@/data/races';
 import { computeCombinedProtection } from '@/data/armor';
 import { CatalogImageEditor } from '@/components/CatalogImageEditor';
 import { MouseDraggableFlatList } from '@/components/MouseDraggableFlatList';
@@ -257,7 +257,7 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
 }
 
 // ─── Custom NPC Form Modal ─────────────────────────────────────────────────────
-function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, allArmor, customVoiceProfiles, onSaveVoiceProfiles }: {
+function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, allArmor, customVoiceProfiles, onSaveVoiceProfiles, campaignRaceTags }: {
   visible: boolean; onClose: () => void;
   onSave: (t: BestiaryTemplate) => void;
   editTemplate?: BestiaryTemplate | null;
@@ -265,6 +265,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
   allArmor: Armor[];
   customVoiceProfiles: import('@/context/types').CustomCombatVoiceProfile[];
   onSaveVoiceProfiles: (profiles: import('@/context/types').CustomCombatVoiceProfile[]) => void;
+  campaignRaceTags: CampaignRaceTag[];
 }) {
   const colors = useColors();
   const [name, setName] = useState(editTemplate?.name ?? '');
@@ -282,7 +283,8 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
   const [naturalProtection, setNaturalProtection] = useState<NaturalProtection>(editTemplate?.naturalProtection ?? { ...EMPTY_NATURAL_PROTECTION });
   const [usesDerivedArmorClass, setUsesDerivedArmorClass] = useState(editTemplate?.usesDerivedArmorClass !== false);
   const [useComputed, setUseComputed] = useState(false);
-  const [tab, setTab] = useState<'basics' | 'special' | 'skills' | 'protect'>('basics');
+  const [tab, setTab] = useState<'basics' | 'tags' | 'special' | 'skills' | 'protect'>('basics');
+  const [raceTags, setRaceTags] = useState<string[]>(editTemplate?.raceTags ?? []);
   const [showPreset, setShowPreset] = useState(false);
   const [showWeaponPicker, setShowWeaponPicker] = useState(false);
   const [showBodyPicker, setShowBodyPicker] = useState(false);
@@ -294,6 +296,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
     setName(nameOverride ?? t.name);
     setCategory(t.category);
     setDescription(t.description ?? '');
+    setRaceTags([...new Set(t.raceTags ?? [])]);
     setSpecial({ ...t.special });
     setSkills({ ...t.skills });
     setMaxHp(t.maxHp);
@@ -322,6 +325,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
       setName('');
       setCategory('custom');
       setDescription('');
+      setRaceTags([]);
       setSpecial({ ...DEFAULT_SPECIAL });
       setSkills({ ...DEFAULT_SKILLS });
       setMaxHp(30);
@@ -391,6 +395,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
       naturalProtection: hasNaturalProtection ? naturalProtection : undefined,
       combatSoundProfileId: selectedSoundProfileId ?? undefined,
       radiationResistance: radRes, gasResistance: 0, electricityResistance: 0,
+      raceTags: raceTags.length ? [...new Set(raceTags)] : undefined,
       isCustom: editTemplate?.isCustom ?? true,
     };
     onSave(t);
@@ -433,9 +438,9 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
 
           {/* Tab bar */}
           <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border }}>
-            {(['basics', 'special', 'skills', 'protect'] as const).map(t => (
+            {(['basics', 'tags', 'special', 'skills', 'protect'] as const).map(t => (
               <TouchableOpacity key={t} style={{ flex: 1, paddingVertical: 12, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: tab === t ? colors.primary : 'transparent' }} onPress={() => setTab(t)}>
-                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: tab === t ? colors.primary : colors.mutedForeground, letterSpacing: 1 }}>{t === 'protect' ? 'DT/DR' : t.toUpperCase()}</Text>
+                <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: tab === t ? colors.primary : colors.mutedForeground, letterSpacing: 0.5 }}>{t === 'protect' ? 'DT/DR' : t.toUpperCase()}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -605,6 +610,49 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
                 )}
               </>
             )}
+
+            {tab === 'tags' && (() => {
+              const builtInIds = new Set(BUILT_IN_RACE_TAGS.map(tag => tag.id));
+              const campaignIds = new Set(campaignRaceTags.map(tag => tag.id));
+              const tagOptions = getSelectableRaceTags([], campaignRaceTags, [], raceTags);
+              const sections = [
+                { title: 'BUILT-IN RACE & SUBTYPE TAGS', options: tagOptions.filter(tag => builtInIds.has(tag.id)) },
+                { title: 'CAMPAIGN TAGS', options: tagOptions.filter(tag => campaignIds.has(tag.id)) },
+                { title: 'OTHER SAVED TAGS', options: tagOptions.filter(tag => !builtInIds.has(tag.id) && !campaignIds.has(tag.id)) },
+              ].filter(section => section.options.length > 0);
+              return (
+                <>
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                    Select identity tags for perk conditions and race-based artwork. The NPC’s category tag is added automatically.
+                  </Text>
+                  {sections.map(section => (
+                    <View key={section.title} style={{ gap: 7 }}>
+                      <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.7 }}>{section.title}</Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                        {section.options.map(option => {
+                          const selected = raceTags.includes(option.id);
+                          return (
+                            <TouchableOpacity
+                              key={option.id}
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked: selected }}
+                              accessibilityLabel={`${option.label} race tag`}
+                              testID={`custom-npc-race-tag-${option.id}`}
+                              onPress={() => setRaceTags(current => selected
+                                ? current.filter(id => id !== option.id)
+                                : [...current, option.id])}
+                              style={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: colors.radius, backgroundColor: selected ? colors.primary + '22' : colors.secondary, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}
+                            >
+                              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: selected ? colors.primary : colors.foreground }}>{option.label}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ))}
+                </>
+              );
+            })()}
 
             {tab === 'special' && (
               <>
@@ -822,7 +870,7 @@ export default function BestiaryScreen() {
     removedBuiltInBestiaryTemplateIds, bestiaryPortraits, bestiaryPortraitSettings, setBestiaryPortrait,
     addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
     saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate,
-    allWeapons, allArmor, customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
+    allWeapons, allArmor, customCombatVoiceProfiles, saveCustomCombatVoiceProfiles, campaignRaceTags,
   } = useApp();
 
   const [activeCategory, setActiveCategory] = useState<BestiaryCategory>('beast');
@@ -1106,6 +1154,7 @@ export default function BestiaryScreen() {
         allArmor={allArmor}
         customVoiceProfiles={customCombatVoiceProfiles}
         onSaveVoiceProfiles={saveCustomCombatVoiceProfiles}
+        campaignRaceTags={campaignRaceTags}
       />
     </View>
   );

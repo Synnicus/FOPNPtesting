@@ -55,6 +55,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     id: 'legacy-custom-armored',
     name: 'Legacy Armored NPC',
     isCustom: true,
+    raceTags: ['race-feral-ghoul', 'campaign-large-target'],
     usesDerivedArmorClass: undefined,
     special: { ...brahmin.special, agility: 5 },
     armorClass: 36,
@@ -354,6 +355,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.deepEqual(restored.customPerks, [customPerk, legacyCustomPerk], `${reload}: defender-specific and legacy perk conditions retained`);
       const template = restored.customBestiaryTemplates[0];
       assert.equal(template.usesDerivedArmorClass, true, `${reload}: template repaired`);
+      assert.deepEqual(template.raceTags, ['race-feral-ghoul', 'campaign-large-target'],
+        `${reload}: custom NPC race and campaign tags retained`);
       assert.equal(restored.bestiaryPortraits.deathclaw, fixture.bestiaryPortraits.deathclaw,
         `${reload}: Bestiary portrait restored`);
       const restoredDeathclaw = applyBestiaryCatalogPortraits(
