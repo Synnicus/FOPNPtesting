@@ -107,6 +107,7 @@ async function renderRepairModal(vehicle = damagedVehicle()) {
   const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
   const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let closed = false;
 
   await act(async () => {
     renderer = create(React.createElement(VehicleRepairModal, {
@@ -126,6 +127,8 @@ async function renderRepairModal(vehicle = damagedVehicle()) {
     applications,
     renderer: renderer!,
     async close() {
+      if (closed) return;
+      closed = true;
       await act(async () => renderer!.unmount());
       globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
     },
@@ -217,6 +220,65 @@ test('vehicle repair modal records a failed manual check without restoring secti
     assert.ok(ui.renderer.root.findByProps({ testID: 'vehicle-repair-result' }));
   } finally {
     await ui.close();
+  }
+});
+
+test('vehicle repair history remains visible after closing and reopening without duplicating attempts', async () => {
+  const initialVehicle = damagedVehicle();
+  const hpBeforeFailure = initialVehicle.systems.find(system => system.id === 'controls')!.currentHp;
+  const firstModal = await renderRepairModal(initialVehicle);
+  let secondModal: Awaited<ReturnType<typeof renderRepairModal>> | undefined;
+  let thirdModal: Awaited<ReturnType<typeof renderRepairModal>> | undefined;
+  try {
+    await enterManualRoll(firstModal, '42', ['2', '8', '10']);
+    const successSubmit = firstModal.renderer.root.findByProps({ testID: 'vehicle-repair-roll' });
+    await act(async () => successSubmit.props.onPress());
+    const successfulVehicle = firstModal.applications[0].vehicle;
+    const successRecord = firstModal.applications[0].record;
+    assert.equal(successRecord.succeeded, true);
+    await firstModal.close();
+
+    secondModal = await renderRepairModal(successfulVehicle);
+    assert.ok(secondModal.renderer.root.findByProps({ testID: `vehicle-repair-history-${successRecord.id}` }));
+    assert.equal(
+      successfulVehicle.repairHistory?.filter(record => record.id === successRecord.id).length,
+      1,
+      'the successful attempt is restored in history exactly once after reopening',
+    );
+    await enterManualRoll(secondModal, '76', ['3', '4', '5']);
+    await act(async () => {
+      secondModal!.renderer.root.findByProps({ testID: 'vehicle-repair-system-controls' }).props.onPress();
+    });
+    const failureSubmit = secondModal.renderer.root.findByProps({ testID: 'vehicle-repair-roll' });
+    await act(async () => failureSubmit.props.onPress());
+    const failedVehicle = secondModal.applications[0].vehicle;
+    const failureRecord = secondModal.applications[0].record;
+    assert.equal(failureRecord.succeeded, false);
+    assert.equal(failureRecord.restoredHp, 0);
+    assert.equal(
+      failedVehicle.systems.find(system => system.id === 'controls')?.currentHp,
+      hpBeforeFailure,
+      'a failed attempt does not restore HP',
+    );
+    await secondModal.close();
+
+    thirdModal = await renderRepairModal(failedVehicle);
+    assert.equal(failedVehicle.repairHistory?.length, 2);
+    for (const record of [successRecord, failureRecord]) {
+      assert.ok(thirdModal.renderer.root.findByProps({ testID: `vehicle-repair-history-${record.id}` }));
+      assert.equal(
+        failedVehicle.repairHistory?.filter(historyRecord => historyRecord.id === record.id).length,
+        1,
+        `${record.succeeded ? 'successful' : 'failed'} attempt appears once after reopening`,
+      );
+    }
+    const failedHistory = thirdModal.renderer.root.findByProps({ testID: `vehicle-repair-history-${failureRecord.id}` });
+    assert.ok(failedHistory.findAllByProps({ children: 'No HP restored.' }).length > 0);
+    assert.equal(thirdModal.applications.length, 0, 'reopening history does not submit another repair');
+  } finally {
+    await firstModal.close();
+    if (secondModal) await secondModal.close();
+    if (thirdModal) await thirdModal.close();
   }
 });
 

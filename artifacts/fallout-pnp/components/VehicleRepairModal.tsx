@@ -327,7 +327,7 @@ export function VehicleRepairModal({
               <View style={{ gap: 6 }}>
                 <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>REPAIR HISTORY</Text>
                 {[...(vehicle?.repairHistory ?? [])].reverse().slice(0, 8).map(record => (
-                  <View key={record.id} style={{ padding: 8, borderRadius: 6, backgroundColor: colors.secondary }}>
+                  <View key={record.id} testID={`vehicle-repair-history-${record.id}`} style={{ padding: 8, borderRadius: 6, backgroundColor: colors.secondary }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: record.succeeded ? colors.primary : colors.destructive }}>
                       {record.succeeded ? 'SUCCESS' : 'FAILED'} · {record.systemName} · {record.mechanicName}
                     </Text>

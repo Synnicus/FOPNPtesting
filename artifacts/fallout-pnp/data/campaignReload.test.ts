@@ -423,6 +423,84 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       renderer = undefined;
     }
 
+    const repairHistoryReadCount = reads.length;
+    const repairHistoryWriteCount = writes.length;
+    await t.test('vehicle repair history survives character updates, campaign saves, and reloads', async () => {
+      campaign = undefined;
+      const current = await mount();
+      const spawned = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'repair-history-lifecycle');
+      const damaged = applyVehicleSystemDamage(spawned.vehicle!, 'engine', 20);
+      const repairableCharacter = { ...spawned, vehicle: damaged };
+      const successfulAttempt = resolveVehicleRepairAttempt(damaged, {
+        id: 'repair-history-success',
+        systemId: 'engine',
+        mechanicCharacterId: legacyNpc.id,
+        mechanicName: legacyNpc.name,
+        repairSkill: 80,
+        checkRoll: 40,
+        repairDice: [1, 2, 3],
+        createdAt: '2026-10-26T12:00:00.000Z',
+      });
+      assert.ok(successfulAttempt);
+      const hpAfterSuccess = successfulAttempt.vehicle.systems.find(system => system.id === 'engine')!.currentHp;
+      const failedAttempt = resolveVehicleRepairAttempt(successfulAttempt.vehicle, {
+        id: 'repair-history-failure',
+        systemId: 'engine',
+        mechanicCharacterId: legacyNpc.id,
+        mechanicName: legacyNpc.name,
+        repairSkill: 80,
+        checkRoll: 100,
+        repairDice: [],
+        createdAt: '2026-10-26T12:08:00.000Z',
+      });
+      assert.ok(failedAttempt);
+      assert.equal(failedAttempt.record.succeeded, false);
+      assert.equal(failedAttempt.record.restoredHp, 0);
+      assert.equal(
+        failedAttempt.vehicle.systems.find(system => system.id === 'engine')?.currentHp,
+        hpAfterSuccess,
+        'failed repair leaves the engine HP unchanged',
+      );
+
+      await act(async () => {
+        current.addCharacter(repairableCharacter);
+        current.updateCharacter({ ...repairableCharacter, vehicle: successfulAttempt.vehicle });
+        current.updateCharacter({ ...repairableCharacter, vehicle: failedAttempt.vehicle });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      const persistedCharacter = currentCampaign().characters.find(character => character.id === spawned.id)!;
+      assert.deepEqual(persistedCharacter.vehicle?.repairHistory, [
+        successfulAttempt.record,
+        failedAttempt.record,
+      ], 'both attempts remain attached after character updates');
+      const savedCharacter = JSON.parse(storage.get(STORAGE_KEY)!).characters.find(
+        (character: Character) => character.id === spawned.id,
+      );
+      assert.deepEqual(savedCharacter.vehicle.repairHistory, [
+        successfulAttempt.record,
+        failedAttempt.record,
+      ], 'campaign autosave persists both attempts once');
+      assert.equal(savedCharacter.vehicle.systems.find(
+        (system: { id: string }) => system.id === 'engine',
+      )?.currentHp, hpAfterSuccess, 'saved failed attempt does not restore HP');
+
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+      campaign = undefined;
+      const restored = await mount();
+      const reloadedCharacter = restored.characters.find(character => character.id === spawned.id)!;
+      assert.deepEqual(reloadedCharacter.vehicle?.repairHistory, [
+        successfulAttempt.record,
+        failedAttempt.record,
+      ], 'reload does not lose or duplicate either attempt');
+      assert.equal(reloadedCharacter.vehicle?.systems.find(system => system.id === 'engine')?.currentHp, hpAfterSuccess);
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+      campaign = undefined;
+    });
+    reads.splice(repairHistoryReadCount);
+    writes.splice(repairHistoryWriteCount);
+
     const lifecycleReadCount = reads.length;
     const lifecycleWriteCount = writes.length;
     await t.test('transferred target-specific perk bonuses still resolve after import and reload', async () => {
