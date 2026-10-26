@@ -79,6 +79,48 @@ interface Runtime {
   interactive: THREE.Object3D[];
 }
 
+function battlefieldFitArea(props: Props) {
+  const { board } = props;
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  const halfCellX = 0.5;
+  const halfCellZ = board.grid === 'hex' ? 1 / Math.sqrt(3) : 0.5;
+  const includeBounds = (x: number, z: number, halfX: number, halfZ: number) => {
+    minX = Math.min(minX, x - halfX);
+    maxX = Math.max(maxX, x + halfX);
+    minZ = Math.min(minZ, z - halfZ);
+    maxZ = Math.max(maxZ, z + halfZ);
+  };
+  const visibleCharacterIds = new Set(props.characters
+    .filter(character => !character.inStorage)
+    .map(character => character.id));
+  for (const token of board.tokens) {
+    if (!visibleCharacterIds.has(token.characterId)) continue;
+    const point = cellPoint(token, board.grid, CELL);
+    includeBounds(point.x, point.y, Math.max(halfCellX, token.width / 2), Math.max(halfCellZ, token.length / 2));
+  }
+  for (const obstacle of board.obstacles) {
+    for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+      const point = cellPoint(cell, board.grid, CELL);
+      includeBounds(point.x, point.y, halfCellX, halfCellZ);
+    }
+  }
+  const mapCenter = cellPoint(
+    { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 },
+    board.grid,
+    CELL,
+  );
+  const hasBattlefield = Number.isFinite(minX);
+  const centerX = hasBattlefield ? (minX + maxX) / 2 : mapCenter.x;
+  const centerZ = hasBattlefield ? (minZ + maxZ) / 2 : mapCenter.y;
+  const padding = hasBattlefield ? 3.5 : 0;
+  return {
+    centerX,
+    centerZ,
+    areaWidth: hasBattlefield ? Math.max(8, maxX - minX + padding * 2) : 12,
+    areaHeight: hasBattlefield ? Math.max(8, maxZ - minZ + padding * 2) : 12,
+  };
+}
+
 const colorHex = (color: string) => new THREE.Color(color);
 const disposeObject = (root: THREE.Object3D) => root.traverse(object => {
   const mesh = object as THREE.Mesh;
@@ -791,46 +833,13 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const { board } = propsRef.current;
     const pose = poseRef.current;
     if (fullBoard) {
-      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-      const halfCellX = 0.5;
-      const halfCellZ = board.grid === 'hex' ? 1 / Math.sqrt(3) : 0.5;
-      const includeBounds = (x: number, z: number, halfX: number, halfZ: number) => {
-        minX = Math.min(minX, x - halfX);
-        maxX = Math.max(maxX, x + halfX);
-        minZ = Math.min(minZ, z - halfZ);
-        maxZ = Math.max(maxZ, z + halfZ);
-      };
-      const visibleCharacterIds = new Set(propsRef.current.characters
-        .filter(character => !character.inStorage)
-        .map(character => character.id));
-      for (const token of board.tokens) {
-        if (!visibleCharacterIds.has(token.characterId)) continue;
-        const point = cellPoint(token, board.grid, CELL);
-        includeBounds(point.x, point.y, Math.max(halfCellX, token.width / 2), Math.max(halfCellZ, token.length / 2));
-      }
-      for (const obstacle of board.obstacles) {
-        for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
-          const point = cellPoint(cell, board.grid, CELL);
-          includeBounds(point.x, point.y, halfCellX, halfCellZ);
-        }
-      }
-      const mapCenter = cellPoint(
-        { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 },
-        board.grid,
-        CELL,
-      );
-      const hasBattlefield = Number.isFinite(minX);
-      const centerX = hasBattlefield ? (minX + maxX) / 2 : mapCenter.x;
-      const centerZ = hasBattlefield ? (minZ + maxZ) / 2 : mapCenter.y;
-      const padding = hasBattlefield ? 3.5 : 0;
-      const areaWidth = hasBattlefield ? Math.max(8, maxX - minX + padding * 2) : 12;
-      const areaHeight = hasBattlefield ? Math.max(8, maxZ - minZ + padding * 2) : 12;
-      pose.x = centerX;
-      pose.z = centerZ;
+      const area = battlefieldFitArea(propsRef.current);
+      pose.x = area.centerX;
+      pose.z = area.centerZ;
       pose.theta = 0;
       pose.phi = RESET_CAMERA_PHI;
       pose.distance = fitCameraDistanceForArea(
-        layoutRef.current.width, layoutRef.current.height, areaWidth, areaHeight,
+        layoutRef.current.width, layoutRef.current.height, area.areaWidth, area.areaHeight,
       );
     } else {
       const focus = board.tokens[0] ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
@@ -942,9 +951,21 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
+    const previousSize = layoutRef.current;
     layoutRef.current = { width, height };
     const runtime = runtimeRef.current;
     if (!runtime) return;
+    if (previousSize.width > 0 && previousSize.height > 0
+      && (previousSize.width !== width || previousSize.height !== height)) {
+      const area = battlefieldFitArea(propsRef.current);
+      const previousFit = fitCameraDistanceForArea(
+        previousSize.width, previousSize.height, area.areaWidth, area.areaHeight,
+      );
+      const nextFit = fitCameraDistanceForArea(width, height, area.areaWidth, area.areaHeight);
+      poseRef.current.distance = Math.max(2.5, Math.min(1000,
+        poseRef.current.distance * nextFit / previousFit));
+      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+    }
     runtime.size = { width, height };
     runtime.camera.aspect = Math.max(1, width) / Math.max(1, height);
     runtime.camera.updateProjectionMatrix();

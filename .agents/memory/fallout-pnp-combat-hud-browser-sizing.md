@@ -3,8 +3,8 @@ name: Combat HUD browser sizing
 description: Reliable viewport setup for responsive React Native Web browser tests.
 ---
 
-For responsive layout checks on React Native Web, set the browser viewport before navigating or reloading the app. Changing CDP viewport metrics on an already-mounted page may not update `useWindowDimensions` and dependent layout state.
+For React Native Web browser checks, set the viewport before navigation when testing `useWindowDimensions`-driven layouts, since changing CDP metrics on a mounted page may leave those dimensions stale. Board-level flex layout can still resize live and deliver updated `onLayout` sizes; verify the measured board bounds when testing that behavior. In Chromium mouse-driven tests, use phone-shaped dimensions with `mobile: false` to avoid mobile emulation changing pointer-coordinate behavior.
 
-**Why:** A phone-width test stayed at desktop component dimensions until the page was reloaded after setting the viewport.
+**Why:** A phone-width test stayed at desktop component dimensions until the page was reloaded, while a tactical board resized correctly in place. Enabling mobile emulation also broke mouse-based token placement despite correct element bounds.
 
-**How to apply:** In browser automation, apply device metrics first, clear isolated test storage if needed, then navigate/reload before measuring responsive component bounds.
+**How to apply:** For screen-level responsive tests, apply device metrics before navigation or reload after changing them. For mounted board resize tests, change metrics in place, wait for the board element bounds to update, then verify camera/grid behavior using browser coordinates.

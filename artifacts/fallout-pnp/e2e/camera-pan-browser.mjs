@@ -116,6 +116,15 @@ async function pose() {
   return JSON.parse(await evaluate(`document.querySelector('[data-testid="camera-test-pose"]').textContent`));
 }
 
+async function boardRect() {
+  return evaluate(`(() => {
+    const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+}
+
 async function waitForPoseChange(start, description) {
   try {
     await waitFor(`(() => {
@@ -643,12 +652,110 @@ try {
   assert.ok(zoomedPose.distance > poseBeforeAngledDrag.distance, 'Second placement drag must be zoomed out');
   await dragTokenToCell({ q: 9, r: 7 }, 'Angled zoomed-out placement');
 
+  // Resize the same mounted board through phone portrait and landscape, then
+  // confirm the token stays on its grid cell and camera gestures still work.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 400, height: 800, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().height > element.getBoundingClientRect().width; })()`,
+    'the mounted board to resize into phone portrait',
+  );
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the centered camera pose before the orientation resize check',
+  );
+  await click('camera-test-pan');
+  let orientationRect = await boardRect();
+  assert.ok(orientationRect.width > 0 && orientationRect.height > 0);
+  assert.ok(orientationRect.width < orientationRect.height,
+    `Expected a phone portrait board, got ${orientationRect.width}x${orientationRect.height}`);
+  const portraitTokenCell = await evaluate(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
+  );
+  const portraitPose = await pose();
+  const portraitToken = portraitTokenCell.split(',').map(Number);
+  const portraitPosition = await projectBoardCell(portraitPose, { q: portraitToken[0], r: portraitToken[1] });
+  assert.ok(portraitPosition.x >= orientationRect.left && portraitPosition.x <= orientationRect.left + orientationRect.width
+    && portraitPosition.y >= orientationRect.top && portraitPosition.y <= orientationRect.top + orientationRect.height,
+  'The combatant should remain visible inside the portrait board');
+  await dragTokenToCell({ q: 10, r: 9 }, 'Portrait orientation grid placement');
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 800, height: 400, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().width > element.getBoundingClientRect().height; })()`,
+    'the mounted board to resize into landscape',
+  );
+  orientationRect = await boardRect();
+  assert.ok(orientationRect.width > orientationRect.height,
+    `Expected a phone landscape board, got ${orientationRect.width}x${orientationRect.height}`);
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    '10,9',
+    'Resizing to landscape must preserve the token grid cell',
+  );
+  let orientationPose = await pose();
+  let tokenPosition = await projectBoardCell(orientationPose, { q: 10, r: 9 });
+  assert.ok(tokenPosition.x >= orientationRect.left && tokenPosition.x <= orientationRect.left + orientationRect.width
+    && tokenPosition.y >= orientationRect.top && tokenPosition.y <= orientationRect.top + orientationRect.height,
+  'The combatant should remain visible inside the landscape board');
+  let orientationStart = orientationPose;
+  await drag(54, 36);
+  orientationPose = await waitForPoseChange(orientationStart, 'panning after the landscape resize');
+  assert.ok(Math.abs(orientationPose.x - orientationStart.x) > 1e-4
+    || Math.abs(orientationPose.z - orientationStart.z) > 1e-4,
+  'Panning should remain available after the landscape resize');
+  orientationStart = orientationPose;
+  await wheel(-120);
+  orientationPose = await waitForPoseChange(orientationStart, 'zooming after the landscape resize');
+  assert.ok(orientationPose.distance < orientationStart.distance,
+    'Zooming should remain available after the landscape resize');
+  await dragTokenToCell({ q: 11, r: 9 }, 'Landscape orientation grid placement');
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the centered camera pose before returning to portrait',
+  );
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 400, height: 800, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().height > element.getBoundingClientRect().width; })()`,
+    'the mounted board to resize back into portrait',
+  );
+  orientationRect = await boardRect();
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    '11,9',
+    'Resizing back to portrait must preserve the token grid cell',
+  );
+  orientationPose = await pose();
+  tokenPosition = await projectBoardCell(orientationPose, { q: 11, r: 9 });
+  assert.ok(tokenPosition.x >= orientationRect.left && tokenPosition.x <= orientationRect.left + orientationRect.width
+    && tokenPosition.y >= orientationRect.top && tokenPosition.y <= orientationRect.top + orientationRect.height,
+  'The combatant should remain visible inside the portrait board after returning from landscape');
+  orientationStart = orientationPose;
+  await drag(40, -28);
+  orientationPose = await waitForPoseChange(orientationStart, 'panning after returning to portrait');
+  assert.ok(Math.abs(orientationPose.x - orientationStart.x) > 1e-4
+    || Math.abs(orientationPose.z - orientationStart.z) > 1e-4,
+  'Panning should remain available after returning to portrait');
+  orientationStart = orientationPose;
+  await wheel(120);
+  orientationPose = await waitForPoseChange(orientationStart, 'zooming after returning to portrait');
+  assert.ok(orientationPose.distance > orientationStart.distance,
+    'Zooming should remain available after returning to portrait');
+
   const webglAvailable = await evaluate(`(() => {
     const canvas = document.querySelector('canvas');
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
-  console.log('Browser touch and mouse interactions passed: pinch zoom at reset and tilted poses in orbit and pan modes, exact combatant placement at angled zoom levels, drag isolation, pan, orbit, and placement lock.');
+  console.log('Browser camera tests passed: touch and mouse pan/zoom, angled combatant placement, placement lock, and mounted portrait-to-landscape resizing with grid alignment.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {

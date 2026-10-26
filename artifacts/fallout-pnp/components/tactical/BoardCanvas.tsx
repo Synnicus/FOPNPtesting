@@ -322,7 +322,22 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     );
   };
 
-  const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
+  const onLayout = (e: LayoutChangeEvent) => {
+    const nextSize = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
+    const previousSize = sizeRef.current;
+    if (previousSize.w > 0 && previousSize.h > 0
+      && (previousSize.w !== nextSize.w || previousSize.h !== nextSize.h)) {
+      const current = viewRef.current;
+      const centerX = (previousSize.w / 2 - current.x) / current.z;
+      const centerY = (previousSize.h / 2 - current.y) / current.z;
+      setView({
+        ...current,
+        x: nextSize.w / 2 - centerX * current.z,
+        y: nextSize.h / 2 - centerY * current.z,
+      });
+    }
+    setSize(nextSize);
+  };
   const webWheel = Platform.OS === 'web' ? {
     onWheel: (e: { deltaY: number; preventDefault?: () => void }) => {
       if (!propsRef.current.cameraControlsEnabled) return;
