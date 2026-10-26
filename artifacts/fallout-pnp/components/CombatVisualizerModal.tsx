@@ -773,19 +773,23 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             style={{
               width: narrow ? 116 : 138,
               flexShrink: 0,
+              marginHorizontal: 6,
+              marginVertical: 8,
               paddingHorizontal: 9,
               paddingVertical: 8,
               justifyContent: 'center',
+              alignItems: 'center',
               gap: 4,
-              borderRightWidth: 1,
-              borderRightColor: c.border,
-              backgroundColor: c.card,
+              borderWidth: 1,
+              borderRadius: 8,
+              borderColor: initiativePopupOpen ? c.primary : c.border,
+              backgroundColor: initiativePopupOpen ? c.primary : c.card,
             }}
           >
-            <Text style={{ width: '100%', textAlign: 'center', color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.7 }}>
+            <Text style={{ width: '100%', textAlign: 'center', color: initiativePopupOpen ? c.primaryForeground : c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.7 }}>
               {tr('INITIATIVE TRACKER')}
             </Text>
-            <Text numberOfLines={2} style={{ color: activeTurnEntry ? c.primary : c.mutedForeground, fontSize: 8, fontWeight: activeTurnEntry ? '800' : '500' }}>
+            <Text numberOfLines={2} style={{ width: '100%', textAlign: 'center', color: initiativePopupOpen ? c.primaryForeground : activeTurnEntry ? c.primary : c.mutedForeground, fontSize: 8, fontWeight: activeTurnEntry ? '800' : '500' }}>
               {activeTurnEntry
                 ? `${tr('ROUND')} ${app.currentRound} · ${activeTurnEntry.name}`
                 : tr('View turn order')}

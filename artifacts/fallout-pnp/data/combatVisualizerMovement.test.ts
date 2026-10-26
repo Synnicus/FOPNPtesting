@@ -27,6 +27,16 @@ test('obstacle placement has its own toolbar panel directly after combatant plac
   assert.doesNotMatch(settings, /OBSTACLE|UPLOAD IMAGE/);
 });
 
+test('initiative tracker control is visibly button-shaped and highlights its open state', () => {
+  const start = visualizer.indexOf('testID="combat-initiative-tracker-open"');
+  const end = visualizer.indexOf('</Touch>', start);
+  assert.ok(start >= 0 && end > start);
+  const button = visualizer.slice(start, end);
+  assert.match(button, /borderWidth:\s*1/);
+  assert.match(button, /borderRadius:\s*8/);
+  assert.match(button, /initiativePopupOpen \? c\.primary : c\.border/);
+});
+
 test('obstacle rules default off, expose independent movement, sight, cover, and custom-cell controls', () => {
   const obstaclePanel = readFileSync(resolve(testDirectory, '../components/tactical/ObstaclePanel.tsx'), 'utf8');
   const tacticalBoard = readFileSync(resolve(testDirectory, './tacticalBoard.ts'), 'utf8');
