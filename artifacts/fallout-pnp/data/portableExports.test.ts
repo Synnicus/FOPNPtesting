@@ -10,6 +10,7 @@ import type {
   CampaignTable,
   Character,
   CustomPerkDefinition,
+  CustomConsumable,
   CustomCombatWeaponSoundProfile,
   CustomRaceDefinition,
   CustomToolProfile,
@@ -1411,8 +1412,17 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     { id: 'campaign-large-target', label: 'Large Target' },
   ];
   const campaignChemTags: CampaignChemTag[] = [
-    { id: 'combat-stimulants', label: 'Combat Stimulants', chemIds: ['jet', 'psycho'] },
+    { id: 'combat-stimulants', label: 'Combat Stimulants', chemIds: ['jet', 'psycho', 'campaign-battle-serum'] },
   ];
+  const customChem: CustomConsumable = {
+    id: 'campaign-battle-serum',
+    name: 'Battle Serum',
+    category: 'chem',
+    value: 100,
+    description: 'A campaign-created combat stimulant.',
+    effectText: 'GM-adjudicated effects.',
+    isCustom: true,
+  };
   const bundle = createCampaignBundle({
     ...state,
     customWeaponMods: [customWeaponMod],
@@ -1420,6 +1430,7 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     campaignRuleTags,
     campaignRaceTags,
     campaignChemTags,
+    customConsumables: [customChem],
   }, []);
   const parsed = parseCampaignFile(JSON.stringify(bundle));
 
@@ -1428,6 +1439,7 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
     assert.deepEqual(parsed.bundle.state.campaignRaceTags, campaignRaceTags);
     assert.deepEqual(parsed.bundle.state.campaignChemTags, campaignChemTags);
+    assert.deepEqual(parsed.bundle.state.customConsumables, [customChem]);
     assert.deepEqual(parsed.bundle.state.customWeaponMods, [customWeaponMod]);
     assert.deepEqual(parsed.bundle.state.customPerks, [customPerk, legacyPerk]);
     assert.equal(parsed.bundle.state.customWeaponMods?.[0].appliesToTagLabels?.['missing-campaign-weapon'], 'Pulse Weapon');

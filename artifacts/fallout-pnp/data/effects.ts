@@ -1,4 +1,4 @@
-import type { ActiveEffect, Character, SPECIALStats } from '@/context/types';
+import type { ActiveEffect, Character, CustomConsumable, SPECIALStats } from '@/context/types';
 import type { Chem, ChemStage } from './chems';
 import { getChem } from './chems';
 import { computeConditionModifiers } from './conditions';
@@ -75,6 +75,19 @@ export function makeChemEffect(chem: Chem, stageIdx: number): ActiveEffect {
     stage: idx,
     description: chem.description,
     ...fields,
+    isActive: true,
+  };
+}
+
+/** Create a descriptive, GM-adjudicated active effect for a campaign chem profile. */
+export function makeCustomChemEffect(profile: CustomConsumable): ActiveEffect {
+  return {
+    id: `${profile.id}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+    kind: 'chem',
+    chemId: profile.id,
+    name: profile.name,
+    description: profile.description,
+    notes: profile.effectText.split(/\r?\n/).map(note => note.trim()).filter(Boolean),
     isActive: true,
   };
 }

@@ -5,6 +5,7 @@ import type {
   Armor,
   CampaignChemTag,
   Character,
+  CustomConsumable,
   CustomPerkDefinition,
   CustomWeaponMod,
   Weapon,
@@ -660,6 +661,48 @@ test('chem condition choices expose any-active-chem and stable per-chem tags', (
     getSelectableChemTags([], [campaignTag]).find(tag => tag.id === getCampaignChemConditionTagId(campaignTag.id))?.label,
     campaignTag.label,
   );
+
+  const customChem: CustomConsumable = {
+    id: 'campaign-battle-serum',
+    name: 'Battle Serum',
+    category: 'chem',
+    value: 100,
+    description: 'A campaign-created combat stimulant.',
+    effectText: 'GM-adjudicated effects.',
+    isCustom: true,
+  };
+  const customChemTag: CampaignChemTag = {
+    id: 'custom-stimulants',
+    label: 'Custom stimulants',
+    chemIds: [customChem.id],
+  };
+  const customTags = new Map(getSelectableChemTags([], [customChemTag], [customChem])
+    .map(tag => [tag.id, tag.label]));
+  assert.equal(customTags.get('chem-campaign-battle-serum'), customChem.name);
+  assert.equal(customTags.get(getCampaignChemConditionTagId(customChemTag.id)), customChemTag.label);
+
+  const activeEffect = {
+    id: 'battle-serum-effect',
+    kind: 'chem',
+    chemId: customChem.id,
+    name: customChem.name,
+    description: customChem.description,
+    notes: [customChem.effectText],
+    isActive: true,
+  };
+  const taggedDefender = {
+    ...character,
+    effects: [activeEffect],
+  } as unknown as Character;
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+    defenderChemTags: [
+      'chem-campaign-battle-serum',
+      getCampaignChemConditionTagId(customChemTag.id),
+    ],
+  }, {
+    character: taggedDefender,
+    campaignChemTags: [customChemTag],
+  }), true);
 });
 
 test('defender conditions match race, equipped weapon and armor, combat states, and active chem tags', () => {

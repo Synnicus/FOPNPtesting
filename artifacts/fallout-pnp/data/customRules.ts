@@ -4,6 +4,7 @@ import type {
   CampaignRuleTag,
   CampaignStatusDefinition,
   Character,
+  CustomConsumable,
   CustomPerkDefinition,
   CustomPerkGrant,
   CustomRuleCondition,
@@ -20,7 +21,7 @@ import { calcBaseSkills } from './derived.ts';
 import { rebaseSkillValue } from './skillAdvancement.ts';
 import { getCharacterRaceTagIds } from './races.ts';
 import { CONDITION_DEFINITIONS } from './conditions.ts';
-import { CHEMS, getCampaignChemConditionTagId } from './chems.ts';
+import { getChemProfileChoices, CHEMS, getCampaignChemConditionTagId } from './chems.ts';
 
 const BUILT_IN_PERK_EFFECT_LABELS: Partial<Record<keyof NonNullable<BuiltInPerk['combatEffect']>, string>> = {
   toHitBonus: 'to-hit bonus',
@@ -334,14 +335,16 @@ export function getSelectablePerkStatuses(
 export function getSelectableChemTags(
   selectedTags: readonly string[] = [],
   campaignChemTags: readonly CampaignChemTag[] = [],
+  customChemProfiles: readonly CustomConsumable[] = [],
 ): { id: string; label: string }[] {
   const tags = new Map<string, { id: string; label: string }>([
     ['chem', { id: 'chem', label: 'Any active chem' }],
   ]);
-  for (const chem of CHEMS) {
+  for (const chem of getChemProfileChoices(customChemProfiles)) {
     const chemTag = normalizeRuleTag(`chem-${chem.id}`);
     tags.set(chemTag, { id: chemTag, label: chem.name });
-    for (const tag of chem.tags ?? []) {
+    const builtInChem = CHEMS.find(profile => profile.id === chem.id);
+    for (const tag of builtInChem?.tags ?? []) {
       const id = normalizeRuleTag(tag);
       if (id && !tags.has(id)) tags.set(id, { id, label: tag });
     }

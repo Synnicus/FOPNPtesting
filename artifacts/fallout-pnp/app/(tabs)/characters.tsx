@@ -66,8 +66,8 @@ import { TRAITS, MAX_TRAITS, getTraitById, canTakeTrait, computeTraitEffects } f
 import { PREMADE_CHARACTERS, PremadeCharacter, createCharacterFromPremade } from '@/data/premades';
 import { INJURY_LOCATION_INFO, computeInjuryEffects, computeInjurySkillPenalty, getEffectiveCripplingInjuries, getInjuryCauseText } from '@/data/injuries';
 import { clearTemporaryEffectsFromActiveCharacters } from '@/data/statusEffects';
-import { CHEMS, getChem } from '@/data/chems';
-import { makeChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
+import { getChem, getChemProfileChoices } from '@/data/chems';
+import { makeChemEffect, makeCustomChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
 import { poisonEffectName } from '@/data/poisonEffects';
 import { applyImmediateTraitSpecial, calculateHealingRate, calculateSkillPointsPerLevel as calculateRuleSkillPointsPerLevel, calculateTagSkillRules, calculatePerkCadence } from '@/data/effectiveRules';
 import { getWeaponHands, WEAPON_CATEGORY_ORDER, WEAPON_CATEGORY_LABELS } from '@/data/weapons';
@@ -1073,10 +1073,12 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   // ─── Effects (chems) helpers ──────────────────────────────────────────────
   const addChemEffect = useCallback((chemId: string) => {
     const chem = getChem(chemId);
-    if (!chem) return;
-    setChar(prev => ({ ...prev, effects: [...(prev.effects ?? []), makeChemEffect(chem, 0)] }));
+    const customChem = customConsumables.find(item => item.id === chemId && item.category === 'chem');
+    if (!chem && !customChem) return;
+    const effect = chem ? makeChemEffect(chem, 0) : makeCustomChemEffect(customChem!);
+    setChar(prev => ({ ...prev, effects: [...(prev.effects ?? []), effect] }));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, []);
+  }, [customConsumables]);
 
   const removeEffect = useCallback((id: string) => {
     setChar(prev => ({ ...prev, effects: (prev.effects ?? []).filter(e => e.id !== id) }));
@@ -2945,7 +2947,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
         />
         <SelectionModal
           visible={showChemPick} onClose={() => setShowChemPick(false)} title="ADD CHEM EFFECT"
-          items={CHEMS} keyFn={c => c.id}
+          items={getChemProfileChoices(customConsumables)} keyFn={c => c.id}
           onSelect={c => { if (c) addChemEffect(c.id); }}
           renderItem={c => (
             <View>

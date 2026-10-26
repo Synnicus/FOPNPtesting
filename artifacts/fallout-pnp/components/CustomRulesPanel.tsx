@@ -23,7 +23,7 @@ import type {
   SkillType,
 } from '@/context/types';
 import { PERKS, type Perk } from '@/data/perks';
-import { CHEMS } from '@/data/chems';
+import { getChemProfileChoices } from '@/data/chems';
 import { getBuiltInRaceTagId, getSelectableRaceTags } from '@/data/races';
 import { TRAITS } from '@/data/traits';
 import {
@@ -462,6 +462,7 @@ export default function CustomRulesPanel({
   const insets = useSafeAreaInsets();
   const {
     customWeaponMods, customPerks, campaignRuleTags, saveCustomRules,
+    customConsumables,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
     campaignStatuses, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
   } = useApp();
@@ -527,7 +528,10 @@ export default function CustomRulesPanel({
   const visiblePerkArmorTags = getSelectableArmorTags(campaignRuleTags, perkArmorTags, perkArmorTagLabels);
   const visiblePerkStatuses = getSelectablePerkStatuses(perkStatuses, campaignStatuses);
   const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses, campaignStatuses);
-  const visibleDefenderChemTags = getSelectableChemTags(perkDefenderChemTags, campaignChemTags);
+  const chemProfileChoices = getChemProfileChoices(customConsumables);
+  const visibleDefenderChemTags = getSelectableChemTags(
+    perkDefenderChemTags, campaignChemTags, customConsumables,
+  );
   const visibleDefenderWeaponTags = getSelectableWeaponTags(
     campaignRuleTags, perkDefenderWeaponTags, perkDefenderWeaponTagLabels,
   );
@@ -1243,7 +1247,7 @@ export default function CustomRulesPanel({
             title="CHEM PROFILES (ANY MATCH)"
             buttonLabel="SELECT CHEM PROFILES"
             testID="campaign-chem-tag-profiles"
-            options={CHEMS.map(chem => ({ id: chem.id, label: chem.name }))}
+            options={chemProfileChoices.map(chem => ({ id: chem.id, label: chem.name }))}
             selectedIds={chemTagChemIds}
             onToggle={chemId => setChemTagChemIds(current => current.includes(chemId)
               ? current.filter(id => id !== chemId)
@@ -1270,7 +1274,7 @@ export default function CustomRulesPanel({
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>{tag.label}</Text>
                   <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
-                    {tag.chemIds.map(chemId => CHEMS.find(chem => chem.id === chemId)?.name ?? chemId).join(', ')}
+                    {tag.chemIds.map(chemId => chemProfileChoices.find(chem => chem.id === chemId)?.name ?? chemId).join(', ')}
                   </Text>
                 </View>
                 <TouchableOpacity

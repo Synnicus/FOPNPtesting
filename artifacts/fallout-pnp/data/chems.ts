@@ -1,4 +1,4 @@
-import type { SPECIALStats } from '@/context/types';
+import type { CustomConsumable, SPECIALStats } from '@/context/types';
 
 // ─── Chems (Drugs) — Fallout PnP 2.0 manual ("Chems (Drugs)" section) ─────────
 // Every chem from the manual is represented below. Numbers are quote-checked
@@ -467,6 +467,24 @@ export const CHEMS: Chem[] = [
     ],
   },
 ];
+
+export interface ChemProfileChoice {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** Built-in and campaign-created chem profiles that can be selected in rules/UI. */
+export function getChemProfileChoices(
+  customConsumables: readonly CustomConsumable[] = [],
+): ChemProfileChoice[] {
+  return [
+    ...CHEMS.map(({ id, name, description }) => ({ id, name, description })),
+    ...customConsumables
+      .filter(consumable => consumable.category === 'chem')
+      .map(({ id, name, description }) => ({ id, name, description })),
+  ];
+}
 
 export const CHEMS_BY_ID: Record<string, Chem> = CHEMS.reduce(
   (acc, chem) => {

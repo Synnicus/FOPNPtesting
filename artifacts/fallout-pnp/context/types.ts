@@ -119,7 +119,7 @@ export interface CampaignRaceTag {
   label: string;
 }
 
-/** Reusable campaign labels assigned to one or more built-in chem profiles. */
+/** Reusable campaign labels assigned to one or more built-in or custom chem profiles. */
 export interface CampaignChemTag {
   id: string;
   label: string;
@@ -617,7 +617,7 @@ export interface ArmorConditionState {
 export interface ActiveEffect {
   id: string;
   kind: 'chem' | 'other';
-  /** Chem id from data/chems.ts when kind === 'chem'. */
+  /** Built-in chem or campaign chem profile ID when kind === 'chem'. */
   chemId?: string;
   /** Optional authored tags; chem effects also inherit tags from their profile. */
   tags?: string[];
