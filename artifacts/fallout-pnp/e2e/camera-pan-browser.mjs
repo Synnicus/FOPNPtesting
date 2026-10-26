@@ -286,6 +286,12 @@ try {
     'Reverse horizontal and vertical movement should both move the board focus at the second tilt');
   assertVerticalPanFollowsPointer(actual, start, 103, 'Pan at second tilt');
 
+  start = await pose();
+  height = await drag(0, -89);
+  actual = await waitForPoseChange(start, 'upward panning at the second tilt');
+  assertPoseNear(actual, expectedPan(start, 0, -89, height), 'Upward pan at second tilt');
+  assertVerticalPanFollowsPointer(actual, start, -89, 'Upward pan at second tilt');
+
   // Reset and check both vertical drag directions, then verify horizontal pan is unchanged.
   await click('camera-test-reset');
   await waitFor(

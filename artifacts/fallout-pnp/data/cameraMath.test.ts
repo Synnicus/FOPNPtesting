@@ -67,6 +67,22 @@ test('vertical panning follows the drag while horizontal panning keeps its direc
   const right = panCameraFocus(start, 100, 0, 400);
   assert.ok(Math.abs(right.x - (start.x - scale)) < 1e-10);
   assert.ok(Math.abs(right.z - start.z) < 1e-10);
+
+  const tilted = { ...start, theta: 0.73, phi: Math.PI / 4 };
+  const tiltedWorldPerPixel = (2 * tilted.distance * Math.tan(21 * Math.PI / 180)) / 400;
+  const tiltedScale = tiltedWorldPerPixel * 100;
+  for (const dy of [100, -100]) {
+    const moved = panCameraFocus(tilted, 0, dy, 400);
+    const screenVerticalMotion = (moved.x - tilted.x) * Math.sin(tilted.theta)
+      + (moved.z - tilted.z) * Math.cos(tilted.theta);
+    assert.ok(screenVerticalMotion * dy < 0, `tilted vertical pan should follow a ${dy > 0 ? 'downward' : 'upward'} drag`);
+    assert.ok(Math.abs(screenVerticalMotion + dy * tiltedWorldPerPixel / Math.sin(tilted.phi)) < 1e-10);
+  }
+
+  const tiltedRight = panCameraFocus(tilted, 100, 0, 400);
+  const screenHorizontalMotion = (tiltedRight.x - tilted.x) * Math.cos(tilted.theta)
+    - (tiltedRight.z - tilted.z) * Math.sin(tilted.theta);
+  assert.ok(Math.abs(screenHorizontalMotion + tiltedScale) < 1e-10);
 });
 
 test('pinching in zooms toward the map and pinching out widens the view within camera limits', () => {
