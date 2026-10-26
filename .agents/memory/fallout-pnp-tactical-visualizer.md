@@ -56,3 +56,9 @@ The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI infl
 **Why:** The user wants the familiar Fallout 2 feel while allowing modern influences for how the visualizer looks and feels.
 
 **How to apply:** Keep the Fallout-inspired palette, compact control-panel character, and persistent combat HUD; use modern patterns for clearer initiative states, subtle motion, and responsive feedback rather than switching to a generic futuristic HUD.
+
+Browser geometry checks of the full-screen combat modal must wait for its slide-in animation to settle. During the transition, the WebGL canvas can already be ready while its DOM bounds are still translated.
+
+**Why:** An immediate measurement after WebGL initialization reported an intermediate viewport position and falsely looked like panel-induced movement.
+
+**How to apply:** Sample viewport and canvas bounds across consecutive frames before comparing the closed and open panel states.

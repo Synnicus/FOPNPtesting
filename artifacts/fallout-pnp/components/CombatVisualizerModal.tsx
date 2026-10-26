@@ -57,6 +57,8 @@ export interface CombatVisualizerModalProps {
   burstAim?: BoardCell;
   /** True while a follow-up reroll of missed rounds is in progress. */
   burstFollowupActive?: boolean;
+  /** Reports the live 3D camera pose for browser regression checks. */
+  onCameraPoseChange?: (pose: { theta: number; phi: number; distance: number; x: number; z: number }) => void;
 }
 
 export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
@@ -861,7 +863,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 if (pendingPlacement?.characterId === id) move(id, cell);
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
               }}
-              onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }} />
+              onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }}
+              onCameraPoseChange={p.onCameraPoseChange} />
           ) : (
             <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               activeId={activeId} pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
@@ -881,11 +884,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <Btn compact icon={threeD ? 'map' : 'box'} active={threeD}
               a11y={tr(threeD ? 'Switch to 2D board' : 'Switch to 3D board')}
               label={narrow ? '' : tr(threeD ? '2D' : '3D')}
+              testID="combat-visualizer-toggle-3d"
               onPress={() => { setThreeD(!threeD); setCameraPan(false); }} />
             {tools.map(x => {
               const button = <Btn key={x.t} compact icon={x.icon}
                 a11y={x.t === 'place' ? tr('PLACE COMBATANT') : tr(x.label)}
-                active={tab === x.t} onPress={() => openTab(x.t)} label="" />;
+                active={tab === x.t} onPress={() => openTab(x.t)} label=""
+                testID={`combat-visualizer-tool-${x.t}`} />;
               return x.t === 'place' ? (
                 <AppTourTarget
                   key={`tour-${x.t}`}
@@ -897,6 +902,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               ) : button;
             })}
             <Btn compact icon="shield" a11y={tr('OBSTACLES')} active={tab === 'obstacles'} label=""
+              testID="combat-visualizer-tool-obstacles"
               onPress={() => openTab('obstacles')} />
             <Btn compact icon="plus" onPress={() => canvas.current?.zoomBy(1.25)} label="" />
             <Btn compact icon="minus" onPress={() => canvas.current?.zoomBy(0.8)} label="" />
@@ -969,7 +975,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   elevation: 8,
                 }}
               >
-                <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 8, gap: 8 }} keyboardShouldPersistTaps="handled">
+                <ScrollView testID="combat-visualizer-tool-scroll" style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 8, gap: 8 }} keyboardShouldPersistTaps="handled">
               {tab === 'place' ? (
                 <>
                   <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>{tr('PLACE COMBATANT')}</Text>
