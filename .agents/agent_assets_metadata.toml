@@ -56,3 +56,17 @@ mtime_ms = 1792984298641
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/713ec3c8-ca19-4fca-85ab-d88c8ac17f62/4471cde5-b3f3-40e4-855b-07c76f95d643"
 storage_version_token = "1792984371060590"
 content_type = "image/png"
+
+[[outputs]]
+id = "uvEXly2Ow-jZjof7wa3bq"
+uri = "file://artifacts/fallout-pnp/assets/images/race-card-backgrounds/deathclaw.png"
+type = "image"
+title = "Deathclaw Race Card Background"
+description = "Updated with your custom-cropped white Deathclaw silhouette on black."
+logical_id = "a9d95e85-8c7b-479d-bc0f-c0af6ebf8a4f"
+content_hash = "sha256:113bf3d3766bb1cf2d6350040b7fd4d5951244d07172800d2745605c293398d1"
+size = 65180
+mtime_ms = 1792985363400
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/a9d95e85-8c7b-479d-bc0f-c0af6ebf8a4f/049d6445-063a-4c29-bd01-9d5c677ac199"
+storage_version_token = "1792985393811901"
+content_type = "image/png"

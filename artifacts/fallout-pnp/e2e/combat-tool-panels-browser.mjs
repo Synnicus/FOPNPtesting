@@ -352,6 +352,68 @@ try {
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 402, height: 874, deviceScaleFactor: 1, mobile: false,
+  });
+  await evaluate('localStorage.clear(); sessionStorage.clear();');
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web` });
+  const mobileHud = JSON.parse(await waitFor(`(() => {
+    const ids = [
+      'combat-hud-dock',
+      'combat-hud-log',
+      'combat-hud-token-settings',
+      'combat-hud-center-controls',
+      'combat-hud-action-controls',
+      'combat-hud-vehicle-crew',
+      'combat-hud-vehicle-driving',
+      'combat-hud-target',
+      'combat-hud-move',
+      'combat-hud-attack',
+      'combat-hud-open-actions',
+      'combat-hud-end-turn',
+    ];
+    return window.innerWidth === 402 && ids.every(id => document.querySelector('[data-testid="' + id + '"]'));
+  })() && (() => {
+    const rect = id => {
+      const { left, right, top, bottom, width, height } =
+        document.querySelector('[data-testid="' + id + '"]').getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    return JSON.stringify({
+      dock: rect('combat-hud-dock'),
+      log: rect('combat-hud-log'),
+      portrait: rect('combat-hud-token-settings'),
+      center: rect('combat-hud-center-controls'),
+      actions: rect('combat-hud-action-controls'),
+      crew: rect('combat-hud-vehicle-crew'),
+      driving: rect('combat-hud-vehicle-driving'),
+      target: rect('combat-hud-target'),
+      move: rect('combat-hud-move'),
+      attack: rect('combat-hud-attack'),
+      actionButton: rect('combat-hud-open-actions'),
+      endTurn: rect('combat-hud-end-turn'),
+    });
+  })()`, 'the mobile combat HUD controls'));
+  const within = (inner, outer, label) => {
+    assert.ok(inner.left >= outer.left - 1 && inner.right <= outer.right + 1
+      && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1,
+    `${label} should stay within its section: ${JSON.stringify({ inner, outer })}`);
+  };
+  assert.ok(mobileHud.log.right <= mobileHud.portrait.left + 1, 'The combat log and portrait should not overlap');
+  assert.ok(mobileHud.portrait.right <= mobileHud.center.left + 1, 'The portrait and center controls should not overlap');
+  assert.ok(mobileHud.center.right <= mobileHud.actions.left + 1, 'The center controls and action buttons should not overlap');
+  within(mobileHud.crew, mobileHud.center, 'Crew button');
+  within(mobileHud.driving, mobileHud.center, 'Driving button');
+  assert.ok(mobileHud.crew.right <= mobileHud.driving.left + 1, 'Vehicle controls should have clear separation');
+  for (const id of ['target', 'move', 'attack', 'actionButton', 'endTurn']) {
+    within(mobileHud[id], mobileHud.actions, `${id} button`);
+  }
+  assert.ok(mobileHud.target.right <= mobileHud.move.left + 1, 'Target and move buttons should not overlap');
+  assert.ok(mobileHud.attack.right <= mobileHud.actionButton.left + 1, 'Attack and actions buttons should not overlap');
+  assert.ok(mobileHud.target.bottom <= mobileHud.attack.top + 1, 'Action rows should not overlap');
+  assert.ok(mobileHud.endTurn.top >= mobileHud.attack.bottom - 1, 'End-turn button should be separated from the action grid');
+  console.log(`Mobile combat HUD bounds: ${JSON.stringify(mobileHud)}`);
   console.log('Browser panel interaction passed: five overlays, stable viewport and camera, panel scrolling, and map dragging outside the panel.');
 } catch (error) {
   failWithServerOutput(error);
@@ -359,5 +421,5 @@ try {
   socket?.close();
   await stopProcess(chrome);
   await stopProcess(expo);
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

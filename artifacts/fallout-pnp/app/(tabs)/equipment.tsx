@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useAudioPlayer } from 'expo-audio';
+import Svg, { G, Path } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
 import type { CombatWeaponSoundProfileId } from '@/context/types';
@@ -50,6 +51,7 @@ import CustomRulesPanel from '@/components/CustomRulesPanel';
 import { SelectableTagMenu } from '@/components/SelectableTagMenu';
 import { AREA_ATTACK_KINDS, AREA_DAMAGE_TYPES, groupCustomAreaEffectsByRadius, validateCustomAreaEffects } from '@/data/customAreaEffects';
 import type { CustomAreaEffectZone } from '@/data/customAreaEffects';
+import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import {
   resolveVehiclePerformance,
   spawnVehicleCharacter,
@@ -2376,6 +2378,32 @@ function ConsumableRow({ consumable, onCopy, onEdit, onDelete }: {
 }
 
 // ─── Vehicle catalog row ──────────────────────────────────────────────────────
+function VehicleCategoryFallbackArtwork({ category }: { category: VehicleProfile['category'] }) {
+  const colors = useColors();
+  const silhouette = vehicleTopDownSilhouette(category);
+
+  return (
+    <View pointerEvents="none" accessible={false} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+      <Svg width="100%" height="100%" viewBox="0 0 180 100" preserveAspectRatio="none">
+        <G transform="translate(90 50) scale(1.8 1.05) rotate(90) translate(-50 -40)" opacity={0.2}>
+          <Path d={silhouette.body} fill={colors.primary} stroke={colors.background} strokeWidth={2.5} strokeLinejoin="round" />
+          {silhouette.detail.map((path, index) => (
+            <Path
+              key={`${category}-detail-${index}`}
+              d={path}
+              fill="none"
+              stroke={colors.background}
+              strokeWidth={2.4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+        </G>
+      </Svg>
+    </View>
+  );
+}
+
 function VehicleRow({ vehicle, onView, onCopy, onEdit, onDelete }: {
   vehicle: VehicleProfile;
   onView: () => void;
@@ -2392,6 +2420,7 @@ function VehicleRow({ vehicle, onView, onCopy, onEdit, onDelete }: {
         offset={vehicle.portraitOffset}
         scrimColor={colors.card}
       />
+      {!vehicle.portrait && <VehicleCategoryFallbackArtwork category={vehicle.category} />}
       <TouchableOpacity
         testID={`vehicle-catalog-open-${vehicle.id}`}
         onPress={onView}
@@ -2400,7 +2429,6 @@ function VehicleRow({ vehicle, onView, onCopy, onEdit, onDelete }: {
         style={{ gap: 8 }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          {!vehicle.portrait && <View style={{ width: 38, height: 38, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.secondary }}><Feather name="truck" size={19} color={colors.mutedForeground} /></View>}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: colors.foreground, fontSize: 15, fontFamily: 'Inter_700Bold' }}>{vehicle.name}</Text>
             <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>
