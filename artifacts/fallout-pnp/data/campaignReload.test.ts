@@ -451,6 +451,23 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await act(async () => {
           assert.deepEqual(await empty.importCampaign(initialCampaign), { ok: true });
         });
+        const importedCharacters = structuredClone(current().characters);
+        for (const invalidRemainder of [-1, 9.5, 10]) {
+          const invalidCampaign = JSON.stringify({
+            ...fixture,
+            characters: [{ ...ghoul, ghoulRadiationHealingRemainder: invalidRemainder }],
+            mutantGhoulRadiationRules: true,
+            ghoulRadiationHealingOption: 2,
+          });
+          await act(async () => {
+            assert.deepEqual(
+              await current().importCampaign(invalidCampaign),
+              { ok: false, message: 'This campaign file contains invalid data.' },
+              `campaign import rejects invalid Ghoul remainder ${invalidRemainder}`,
+            );
+          });
+          assert.deepEqual(current().characters, importedCharacters, 'rejected import leaves valid campaign state unchanged');
+        }
 
         await act(async () => {
           current().adjustRadiation(ghoul.id, 4);
@@ -505,6 +522,15 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         if (!parsedPortable.ok || parsedPortable.source !== 'portable') {
           throw new Error('Expected portable campaign export');
         }
+        for (const invalidRemainder of [-1, 9.5, 10]) {
+          const invalidPortable = structuredClone(portableBundle);
+          invalidPortable.state.characters[0].ghoulRadiationHealingRemainder = invalidRemainder;
+          assert.equal(
+            parseCampaignFile(JSON.stringify(invalidPortable)).ok,
+            false,
+            `portable campaign import rejects invalid Ghoul remainder ${invalidRemainder}`,
+          );
+        }
         assert.deepEqual(parsedPortable.bundle.state.customPerks, [customPerk, legacyCustomPerk],
           'portable export validates and retains all defender and legacy perk conditions');
         assert.equal(
@@ -536,6 +562,26 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(current().characters[0].currentHp, 6, 'transferred remainder grants one HP when completed');
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
 
+        for (const invalidRemainder of [-1, 9.5, 10]) {
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+          const tamperedSave = JSON.parse(storage.get(STORAGE_KEY)!);
+          tamperedSave.characters[0].ghoulRadiationHealingRemainder = invalidRemainder;
+          storage.set(STORAGE_KEY, JSON.stringify(tamperedSave));
+          campaign = undefined;
+          await mount();
+          assert.equal(
+            current().characters[0].ghoulRadiationHealingRemainder,
+            undefined,
+            `persisted reload removes invalid Ghoul remainder ${invalidRemainder}`,
+          );
+          const hpBeforeRadiation = current().characters[0].currentHp;
+          await act(async () => {
+            current().adjustRadiation(ghoul.id, 1);
+          });
+          assert.equal(current().characters[0].currentHp, hpBeforeRadiation,
+            'invalid saved progress cannot grant unexpected healing');
+        }
         await act(async () => {
           assert.deepEqual(await current().importCampaign(raw), { ok: true }, 'restore the lifecycle fixture');
         });

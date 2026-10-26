@@ -98,6 +98,7 @@ import {
 import {
   applyRadiationGain,
   ghoulRadiationHealingDivisor,
+  isValidGhoulRadiationHealingRemainder,
   normalizeRadiation,
   type GhoulRadiationHealingOption,
 } from '@/data/radiation';
@@ -531,6 +532,8 @@ function hasValidCharacterRecord(value: unknown): value is Character {
     'sequence', 'unspentSkillPoints', 'radiationResistance', 'gasResistance',
     'electricityResistance', 'knockOutRoundsLeft',
   ].some(field => !finiteNumber(field))) return false;
+  if (character.ghoulRadiationHealingRemainder !== undefined
+    && !isValidGhoulRadiationHealingRemainder(character.ghoulRadiationHealingRemainder)) return false;
 
   const specialKeys = ['strength', 'perception', 'endurance', 'charisma', 'intelligence', 'agility', 'luck'];
   const skillKeys = [
@@ -763,6 +766,11 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     : { ...armor, effects: { special: {}, skills: {} } };
   const normalizeCharacter = (character: Character): Character => {
     let normalized = migrateLegacyTraitPerks(character);
+    if (normalized.ghoulRadiationHealingRemainder !== undefined
+      && !isValidGhoulRadiationHealingRemainder(normalized.ghoulRadiationHealingRemainder)) {
+      const { ghoulRadiationHealingRemainder: _invalidRemainder, ...withoutInvalidRemainder } = normalized;
+      normalized = withoutInvalidRemainder;
+    }
     if (typeof normalized.poisonResistance !== 'number') {
       normalized = { ...normalized, poisonResistance: 0 };
     }

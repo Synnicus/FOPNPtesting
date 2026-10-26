@@ -27,7 +27,10 @@ import type {
 import { isKarmaLogEntry, MAX_KARMA, MIN_KARMA } from './karma.ts';
 import { isFactionReputationList } from './factionReputation.ts';
 import type { CampaignVisualTheme } from './campaignOptions.ts';
-import type { GhoulRadiationHealingOption } from './radiation.ts';
+import {
+  isValidGhoulRadiationHealingRemainder,
+  type GhoulRadiationHealingOption,
+} from './radiation.ts';
 import { isRadioStationRecord } from './radioStations.ts';
 import type { RadioStation } from './radioStations.ts';
 import type { CampaignMap, CampaignTable } from '../context/types.ts';
@@ -715,6 +718,8 @@ function isCharacterRecord(value: unknown): value is Character {
         && Number.isInteger(value.accumulatedRadiation)
         && value.accumulatedRadiation >= 0
         && value.accumulatedRadiation <= 1000))
+    && (value.ghoulRadiationHealingRemainder === undefined
+      || isValidGhoulRadiationHealingRemainder(value.ghoulRadiationHealingRemainder))
     && hasFiniteNumbers(value.special, SPECIAL_KEYS)
     && hasFiniteNumbers(value.skills, SKILL_KEYS)
     && isStringArray(value.taggedSkills)

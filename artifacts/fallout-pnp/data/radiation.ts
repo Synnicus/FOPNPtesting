@@ -1,6 +1,14 @@
 export const MAX_RADIATION = 1000;
 
 export type GhoulRadiationHealingOption = 1 | 2 | 3 | 4;
+export const MAX_GHOUL_RADIATION_HEALING_REMAINDER = 9;
+
+export function isValidGhoulRadiationHealingRemainder(value: unknown): value is number {
+  return typeof value === 'number'
+    && Number.isInteger(value)
+    && value >= 0
+    && value <= MAX_GHOUL_RADIATION_HEALING_REMAINDER;
+}
 
 export interface MutantGhoulRadiationRuleState {
   mutantGhoulRadiationRules: boolean;
