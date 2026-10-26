@@ -145,7 +145,7 @@ async function stopProcess(child) {
   });
 }
 
-async function drag(dx, dy) {
+async function drag(dx, dy, xRatio = 0.18, yRatio = 0.82) {
   const rect = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
     if (!element) return null;
@@ -153,8 +153,8 @@ async function drag(dx, dy) {
     return { left, top, width, height };
   })()`);
   assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible');
-  const x = rect.left + rect.width * 0.56;
-  const y = rect.top + rect.height * 0.62;
+  const x = rect.left + rect.width * xRatio;
+  const y = rect.top + rect.height * yRatio;
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button: 'left', buttons: 1 });
@@ -340,12 +340,31 @@ try {
   actual = await pose();
   assertPoseNear(actual, start, 'Placement lock');
 
+  // Fit the combatant at the center after camera gestures, then drag it without changing the camera.
+  await click('camera-test-lock');
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the centered top-down camera pose before combatant dragging',
+  );
+  const tokenCellBeforeDrag = await evaluate(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
+  );
+  const poseBeforeTokenDrag = await pose();
+  await drag(0, 62, 0.5, 0.5);
+  await waitFor(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent !== ${JSON.stringify(tokenCellBeforeDrag)}`,
+    'the combatant to move to a new board cell',
+  );
+  const poseAfterTokenDrag = await pose();
+  assertPoseNear(poseAfterTokenDrag, poseBeforeTokenDrag, 'Combatant drag');
+
   const webglAvailable = await evaluate(`(() => {
     const canvas = document.querySelector('canvas');
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
-  console.log('Browser mouse interaction passed: orbit, pan at two tilted angles, and placement lock.');
+  console.log('Browser mouse interaction passed: combatant drag isolation, orbit, pan at two tilted angles, and placement lock.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {

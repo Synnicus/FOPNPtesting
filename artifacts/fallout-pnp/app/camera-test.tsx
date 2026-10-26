@@ -29,9 +29,11 @@ function TestButton({ testID, label, onPress }: { testID: string; label: string;
 export default function CameraTestScreen() {
   const centerRef = useRef<BoardCell>({ q: 0, r: 0 });
   const cameraRef = useRef<BoardCanvasHandle | null>(null);
+  const [testBoard, setTestBoard] = useState(board);
   const [panMode, setPanMode] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pose, setPose] = useState<{ theta: number; phi: number; distance: number; x: number; z: number } | null>(null);
+  const token = testBoard.tokens[0];
 
   if (!__DEV__) return null;
 
@@ -42,13 +44,16 @@ export default function CameraTestScreen() {
         <TestButton testID="camera-test-orbit" label="Orbit" onPress={() => setPanMode(false)} />
         <TestButton testID="camera-test-reset" label="Reset" onPress={() => cameraRef.current?.fit()} />
         <TestButton testID="camera-test-lock" label={locked ? 'Unlock' : 'Placement lock'} onPress={() => setLocked(value => !value)} />
+        <Text testID="camera-test-token-cell" style={{ color: 'white', alignSelf: 'center' }}>
+          {`${token.q},${token.r}`}
+        </Text>
         <Text testID="camera-test-pose" style={{ color: 'white', alignSelf: 'center' }}>
           {pose ? JSON.stringify(pose) : 'No camera gesture recorded'}
         </Text>
       </View>
       <Board3DCanvas
         ref={cameraRef}
-        board={board}
+        board={testBoard}
         characters={[testVehicle]}
         selectedId={null}
         attackerId={null}
@@ -57,10 +62,13 @@ export default function CameraTestScreen() {
         centerRef={centerRef}
         panMode={panMode}
         cameraControlsEnabled={!locked}
-        dragEnabled={false}
+        dragEnabled
         onCameraPoseChange={setPose}
         onTap={() => {}}
-        onDrop={() => {}}
+        onDrop={(characterId, cell) => setTestBoard(current => ({
+          ...current,
+          tokens: current.tokens.map(item => item.characterId === characterId ? { ...item, ...cell } : item),
+        }))}
         onFallback={() => {}}
       />
     </View>
