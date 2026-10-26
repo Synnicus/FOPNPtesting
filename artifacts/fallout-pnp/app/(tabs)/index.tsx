@@ -16,7 +16,7 @@ import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
-import { boardSightline, boardTokenFor, tokenDistance, burstCorridor, footprint } from '@/data/tacticalBoard';
+import { boardSightline, boardTokenFor, tokenDistance, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
 import { tr } from '@/components/tactical/i18n';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import {
@@ -1165,6 +1165,7 @@ export default function CombatScreen() {
   const [showApActions, setShowApActions] = useState(false);
   const [showLayDevicePicker, setShowLayDevicePicker] = useState(false);
   const [pendingLayDevice, setPendingLayDevice] = useState<Weapon | null>(null);
+  const [pendingLayPlacementCell, setPendingLayPlacementCell] = useState<BoardCell | null>(null);
   // A mine/trap opens the same area-attack modal as the GM AoE action, but
   // carries its catalog profile and selected defender into that modal.
   const [areaAttackPreset, setAreaAttackPreset] = useState<AreaAttack | null>(null);
@@ -2954,6 +2955,7 @@ export default function CombatScreen() {
       notify('Not Enough AP', `Lay Mine needs ${AP_COSTS.LAYING_MINE} AP.`);
       return;
     }
+    setPendingLayPlacementCell(null);
     setShowLayDevicePicker(true);
   };
 
@@ -2968,7 +2970,7 @@ export default function CombatScreen() {
       const id = `device-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       const zeroSkills = Object.fromEntries(Object.keys(attacker.skills).map(key => [key, 0])) as unknown as Character['skills'];
       const neutralSpecial = Object.fromEntries(Object.keys(attacker.special).map(key => [key, 1])) as unknown as Character['special'];
-      app.addCharacter({
+      const deviceCharacter: Character = {
         ...attacker,
         id,
         name: `${pendingLayDevice.name} — armed`,
@@ -3027,11 +3029,17 @@ export default function CombatScreen() {
           ownerCharacterId: attacker.id,
           status: 'armed',
         },
-      });
+      };
+      app.addCharacter(deviceCharacter);
+      if (pendingLayPlacementCell) {
+        const token = makeBoardToken(id, pendingLayPlacementCell);
+        app.updateTacticalBoard(current => ({ ...current, tokens: [...current.tokens, token] }));
+      }
       setAttackerId(id);
       setDefenderId(null);
     }
     setPendingLayDevice(null);
+    setPendingLayPlacementCell(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
 
@@ -5771,7 +5779,10 @@ export default function CombatScreen() {
         effectiveTraps={attackerSheet?.effectiveSkills.traps ?? 0}
         apCost={AP_COSTS.LAYING_MINE}
         onOutcome={resolveLayDeviceAttempt}
-        onClose={() => setPendingLayDevice(null)}
+        onClose={() => {
+          setPendingLayDevice(null);
+          setPendingLayPlacementCell(null);
+        }}
       />
     </View>
   );
@@ -5912,6 +5923,21 @@ export default function CombatScreen() {
         if (!profile) return;
         setAreaAttackPreset({ kind: profile.effects[0].kind, rawDamage: 0, profileId, targetZones: assignments, emp: profile.emp, nonBiologicalOnly: profile.nonBiologicalOnly });
         setShowAreaAttack(true);
+      }}
+      onTrapPlacementRequest={(weaponId, cell) => {
+        const device = allWeapons.find(candidate => candidate.id === weaponId && candidate.category === 'minesTraps');
+        if (!device) return false;
+        if (!attacker || !attackerSheet || attacker.vehicle || attacker.combatDevice) {
+          notify('Select a character first', 'Choose a character who can place a mine or trap.');
+          return false;
+        }
+        if (attacker.currentAP < AP_COSTS.LAYING_MINE) {
+          notify('Not Enough AP', `Lay Mine needs ${AP_COSTS.LAYING_MINE} AP.`);
+          return false;
+        }
+        setPendingLayDevice(device);
+        setPendingLayPlacementCell(cell);
+        return true;
       }}
     />}
     <VehicleTreadCrashResolutionModal

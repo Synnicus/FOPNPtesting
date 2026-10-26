@@ -60,6 +60,8 @@ export interface CombatVisualizerModalProps {
   burstFollowupActive?: boolean;
   /** Reports the live 3D camera pose for browser regression checks. */
   onCameraPoseChange?: (pose: { theta: number; phi: number; distance: number; x: number; z: number }) => void;
+  /** Starts the normal GM Traps-check flow for a mine/trap selected from the board menu. */
+  onTrapPlacementRequest?: (weaponId: string, cell: BoardCell) => boolean;
   initiativeTrackerContent: React.ReactNode;
   onOpenInitiativeTracker: () => void;
   onCloseInitiativeTracker: () => void;
@@ -108,6 +110,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [blastId, setBlastId] = useState<string | null>(null);
   const [impact, setImpact] = useState<BoardCell | null>(null);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [pendingTrapPlacementId, setPendingTrapPlacementId] = useState<string | null>(null);
   const [threeD, setThreeD] = useState(false);
   const [cameraPan, setCameraPan] = useState(false);
   const [hudLogEntries, setHudLogEntries] = useState<string[]>(() => [tr('Select a combatant to view controls.')]);
@@ -322,6 +325,24 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       return;
     }
+    if (tab === 'blast' && pendingTrapPlacementId) {
+      const placementToken = makeBoardToken(`pending-${pendingTrapPlacementId}`, cell);
+      const blocker = boardPlacementBlocker(placementToken, board);
+      if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
+      if (!p.attackerId) {
+        setNotice(tr('Select the character placing the device in the calculator first.'));
+        return;
+      }
+      if (!p.onTrapPlacementRequest) {
+        setNotice(tr('Trap placement is unavailable right now.'));
+        return;
+      }
+      if (p.onTrapPlacementRequest(pendingTrapPlacementId, cell)) {
+        setPendingTrapPlacementId(null);
+        setNotice('');
+      }
+      return;
+    }
     if (gm && !targetingStep && hit?.kind === 'token') {
       clearTargetSelection();
       setPopup(null);
@@ -464,7 +485,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     clearTargetSelection();
     setGmTokenMoveId(null);
     setMapMenuOpen(false);
-    setTab(tab === t ? null : t);
+    const nextTab = tab === t ? null : t;
+    if (nextTab !== 'blast') setPendingTrapPlacementId(null);
+    setTab(nextTab);
     setPathCells(null);
   };
   const openTokenSettings = () => {
@@ -542,9 +565,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPendingPlacement(null);
   };
   const tools: { t: Exclude<Tab, null>; icon: FeatherName | 'car'; label: string }[] = [
-    { t: 'blast', icon: 'target', label: 'BLAST' },
     { t: 'place', icon: 'user-plus', label: 'PLACE CHARACTER' },
     { t: 'spawn', icon: 'car', label: 'SPAWN' },
+    { t: 'blast', icon: 'target', label: 'TRAPS / AOE DAMAGE' },
   ];
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
@@ -559,6 +582,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMapMenuOpen(false);
     setMapEditor(null);
     setShowCombatLog(false);
+    setPendingTrapPlacementId(null);
     setCalc(false);
     p.onClose();
   };
@@ -1095,7 +1119,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 effectivePilot={ch => effectivePilotSkill(ch, { allArmor: app.allArmor, hardcoreRadiationRules: app.hardcoreRadiationRules, mutantGhoulRadiationRules: app.mutantGhoulRadiationRules, ghoulRadiationHealingOption: app.ghoulRadiationHealingOption })} /> : null}
               {tab === 'blast' ? (
                 <>
-                  <BlastPanel board={board} characters={chars} profiles={p.areaProfiles} profileId={blastId} onProfile={id => { setBlastId(id); setOverrides({}); }}
+                  <BlastPanel board={board} characters={chars} profiles={p.areaProfiles}
+                    traps={app.allWeapons.filter(weapon => weapon.category === 'minesTraps')}
+                    pendingTrapId={pendingTrapPlacementId}
+                    onSelectTrap={setPendingTrapPlacementId}
+                    onCancelTrapPlacement={() => setPendingTrapPlacementId(null)}
+                    profileId={blastId} onProfile={id => { setBlastId(id); setOverrides({}); }}
                     rangeOverrides={app.areaProfileRangeOverrides}
                     impact={impact} overrides={overrides} onOverride={(id, z) => setOverrides(o => ({ ...o, [id]: z }))} onClear={() => { setImpact(null); setOverrides({}); }}
                     onConfirm={(pid, a) => { p.onAreaAttack(pid, a); }} />

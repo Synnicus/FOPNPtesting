@@ -91,3 +91,21 @@ test('vehicle cannon hits resolve blast zones instead of applying a second direc
   assert.match(source, /vehicleCannonMissingEffects/);
   assert.match(source, /Roll or enter positive damage for both BLAST and CONCUSSION/);
 });
+
+test('visualizer places the trap tool below the vehicle button and combines trap placement with AoE resolution', () => {
+  const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  const blastPanel = readFileSync(new URL('../components/tactical/BlastPanel.tsx', import.meta.url), 'utf8');
+  const vehicleButton = visualizer.indexOf("{ t: 'spawn', icon: 'car'");
+  const trapButton = visualizer.indexOf("{ t: 'blast', icon: 'target'");
+
+  assert.ok(vehicleButton >= 0 && trapButton > vehicleButton);
+  assert.match(blastPanel, /PLACE MINES & TRAPS/);
+  assert.match(blastPanel, /Search mines and traps/);
+  assert.match(blastPanel, /AOE DAMAGE/);
+  assert.match(blastPanel, /OPEN AOE DAMAGE/);
+  assert.match(visualizer, /traps=\{app\.allWeapons\.filter\(weapon => weapon\.category === 'minesTraps'\)\}/);
+  assert.match(visualizer, /onTrapPlacementRequest\(pendingTrapPlacementId, cell\)/);
+  assert.match(source, /setPendingLayPlacementCell\(cell\)/);
+  assert.match(source, /CHECK SUCCEEDED — PLACE DEVICE/);
+  assert.match(source, /makeBoardToken\(id, pendingLayPlacementCell\)/);
+});

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { LocalizedText as Text, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
+import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
-import type { Character } from '@/context/types';
+import type { Character, Weapon } from '@/context/types';
 import { buildAreaDamageZones, type AreaDamageProfile, type AreaDamageZone, type AreaProfileRangeOverrides } from '@/data/areaEffects';
 import { cellDistance, footprint, type BoardCell, type TacticalBoard } from '@/data/tacticalBoard';
 import { visibleTokens } from './crew';
@@ -37,6 +37,8 @@ export function autoAssign(board: TacticalBoard, zones: AreaDamageZone[], impact
 
 export default function BlastPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; profiles: readonly AreaDamageProfile[];
+  traps: readonly Weapon[]; pendingTrapId: string | null;
+  onSelectTrap: (weaponId: string) => void; onCancelTrapPlacement: () => void;
   profileId: string | null; onProfile: (id: string | null) => void;
   impact: BoardCell | null; overrides: Record<string, string | 'none'>; onOverride: (id: string, zone: string | 'none') => void;
   onClear: () => void; onConfirm: (profileId: string, assignments: Record<string, string>) => void;
@@ -44,8 +46,11 @@ export default function BlastPanel(props: {
 }) {
   const c = useColors();
   const [crewOn, setCrewOn] = useState<Record<string, boolean>>({});
+  const [trapSearch, setTrapSearch] = useState('');
   const profile = props.profiles.find(p => p.id === props.profileId);
   const zones = blastZones(profile, props.rangeOverrides);
+  const filteredTraps = props.traps.filter(weapon => weapon.name.toLowerCase().includes(trapSearch.toLowerCase()));
+  const selectedTrap = props.traps.find(weapon => weapon.id === props.pendingTrapId);
   const shown = visibleTokens(props.board, props.characters);
   const auto = autoAssign(props.board, zones, props.impact, shown);
   const final: Record<string, string> = {};
@@ -74,18 +79,47 @@ export default function BlastPanel(props: {
   const nameOf = (id: string) => props.characters.find(ch => ch.id === id)?.name ?? id;
   return (
     <View style={{ gap: 8 }}>
-      <Section title="BLAST PROFILE">
+      <Section title="PLACE MINES & TRAPS">
+        <TextInput
+          value={trapSearch}
+          onChangeText={setTrapSearch}
+          placeholder="Search mines and traps"
+          accessibilityLabel="Search mines and traps"
+          style={{ color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 7, padding: 8, backgroundColor: c.background }}
+        />
+        <Note>
+          {selectedTrap
+            ? `Tap an open hex to place ${selectedTrap.name}. The GM confirms the Traps check before the device is placed.`
+            : 'Choose a mine or trap, then tap an open hex. The GM confirms the Traps check before the device is placed.'}
+        </Note>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {filteredTraps.map(weapon => (
+            <Btn
+              key={weapon.id}
+              compact
+              icon="plus"
+              label={weapon.name}
+              active={weapon.id === props.pendingTrapId}
+              testID={`combat-visualizer-trap-${weapon.id}`}
+              onPress={() => props.onSelectTrap(weapon.id)}
+            />
+          ))}
+        </View>
+        {!filteredTraps.length ? <Note>No mines or traps match this search.</Note> : null}
+        {selectedTrap ? <Btn compact icon="x" label="CANCEL PLACEMENT" onPress={props.onCancelTrapPlacement} /> : null}
+      </Section>
+      <Section title="AOE DAMAGE">
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
           {props.profiles.map(p => (
             <Btn key={p.id} compact label={p.name} active={p.id === props.profileId} onPress={() => props.onProfile(p.id)} />
           ))}
         </ScrollView>
-        {!props.profiles.length ? <Note>No area profile is available for the current weapon. Choose an explosive or area weapon in the calculator first.</Note> : null}
+        {!props.profiles.length ? <Note>No configured area-damage profiles are available.</Note> : null}
         {profile && !zones.length ? <Note tone="warn">This profile has no configured zone distances. Set them in the calculator before using the board.</Note> : null}
-        {profile ? <Note>{props.impact ? 'Impact placed. Tap the board to move it.' : 'Tap the board to place the impact center.'}</Note> : null}
+        {profile ? <Note>{props.impact ? 'Impact placed. Tap the board to move it.' : 'Tap the board to place the impact center, then assign combatants to zones.'}</Note> : null}
       </Section>
       {profile && zones.length ? (
-        <Section title="ZONES AND TARGETS">
+        <Section title="TARGETS BY BLAST ZONE">
           <Row>
             {zones.map((z, i) => (
               <View key={z.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -125,11 +159,11 @@ export default function BlastPanel(props: {
           ) : null}
           {props.impact ? <Label>Tap a row to change its zone. Zones come from footprint distance to the impact center.</Label> : null}
           <Row>
-            <Btn icon="check" label="CONFIRM IN CALCULATOR" disabled={!props.impact || !Object.keys(final).length}
+            <Btn icon="target" label="OPEN AOE DAMAGE" testID="combat-visualizer-open-aoe-damage" disabled={!props.impact || !Object.keys(final).length}
               onPress={() => props.onConfirm(profile.id, final)} />
             <Btn icon="x" label="CLEAR" onPress={props.onClear} />
           </Row>
-          <Note>Confirming hands the assignments to the existing area-damage resolver. Nothing is damaged from the board directly.</Note>
+          <Note>Open the damage resolver to roll each effect and apply the assigned zones. Nothing is damaged from the board directly.</Note>
         </Section>
       ) : null}
     </View>
