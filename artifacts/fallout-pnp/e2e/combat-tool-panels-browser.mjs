@@ -132,6 +132,7 @@ async function geometry() {
       canvasPixels: canvas ? { width: canvas.width, height: canvas.height } : null,
       scrollY: window.scrollY,
       viewportOffsetTop: document.querySelector('[data-testid="combat-visualizer-map-viewport"]')?.offsetTop,
+      windowSize: { width: window.innerWidth, height: window.innerHeight },
     };
   })()`);
 }
@@ -175,6 +176,43 @@ function assertPoseNear(actual, expected, label) {
       `${label}: camera ${key} changed from ${expected[key]} to ${actual[key]}`,
     );
   }
+}
+
+function assertCameraFocusOrientationNear(actual, expected, label) {
+  for (const key of ['theta', 'phi', 'x', 'z']) {
+    assert.ok(
+      Math.abs(actual[key] - expected[key]) < 1e-8,
+      `${label}: camera ${key} changed from ${expected[key]} to ${actual[key]}`,
+    );
+  }
+}
+
+function assertCanvasTracksLayout(actual, width, height, label) {
+  assert.deepEqual(actual.windowSize, { width, height }, `${label}: browser viewport did not resize`);
+  assert.ok(actual.board && actual.canvas, `${label}: expected the 3D board and canvas bounds`);
+  for (const dimension of ['left', 'top', 'width', 'height']) {
+    assert.ok(
+      Math.abs(actual.canvas[dimension] - actual.board[dimension]) < 1,
+      `${label}: canvas ${dimension} ${actual.canvas[dimension]} does not match board ${actual.board[dimension]}`,
+    );
+  }
+  for (const dimension of ['width', 'height']) {
+    assert.ok(
+      Math.abs(actual.canvasPixels[dimension] - actual.canvas[dimension]) < 1.5,
+      `${label}: WebGL ${dimension} ${actual.canvasPixels[dimension]} does not match canvas ${actual.canvas[dimension]}`,
+    );
+  }
+}
+
+async function resizeViewport(width, height) {
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `window.innerWidth === ${width} && window.innerHeight === ${height}`,
+    `the browser viewport to resize to ${width}x${height}`,
+  );
+  return stableGeometry();
 }
 
 async function dragOutsidePanel(dx, dy) {
@@ -335,6 +373,51 @@ try {
   const baselineGeometry = await stableGeometry();
   let expectedPose = await pose();
   console.log(`Baseline battlefield bounds: ${JSON.stringify(baselineGeometry)}`);
+
+  // Browser resizing without a panel must resize both the visible canvas and
+  // its WebGL drawing buffer, without moving or rotating the camera focus.
+  const baselinePose = await pose();
+  const resizedGeometry = await resizeViewport(960, 720);
+  assertCanvasTracksLayout(resizedGeometry, 960, 720, '3D board resized with no tool panel');
+  assertCameraFocusOrientationNear(await pose(), baselinePose, '3D board resized with no tool panel');
+
+  // Open the panel after resizing, resize again with it open, then make sure its
+  // scroll area still works and it can be dismissed before restoring the
+  // original viewport for the existing panel regression checks.
+  await click('combat-visualizer-tool-place');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-visualizer-tool-panel"]') !== null`,
+    'Place panel to open after resizing the browser',
+  );
+  assertCameraFocusOrientationNear(await pose(), baselinePose, 'Place panel opened after resizing');
+  const panelResizedGeometry = await resizeViewport(1120, 760);
+  assertCanvasTracksLayout(panelResizedGeometry, 1120, 760, '3D board resized with Place panel open');
+  assertCameraFocusOrientationNear(await pose(), baselinePose, '3D board resized with Place panel open');
+  const resizedPanelScroll = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="combat-visualizer-tool-scroll"]');
+    if (!element) return null;
+    return { clientHeight: element.clientHeight, scrollHeight: element.scrollHeight };
+  })()`);
+  assert.ok(resizedPanelScroll && resizedPanelScroll.scrollHeight > resizedPanelScroll.clientHeight,
+    `Place panel should remain scrollable after resizing, got ${JSON.stringify(resizedPanelScroll)}`);
+  await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="combat-visualizer-tool-scroll"]');
+    element.scrollTop = Math.min(220, element.scrollHeight);
+    element.dispatchEvent(new Event('scroll', { bubbles: true }));
+  })()`);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-visualizer-tool-scroll"]')?.scrollTop > 0`,
+    'the Place panel to scroll after resizing',
+  );
+  await click('combat-visualizer-tool-place');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-visualizer-tool-panel"]') === null`,
+    'Place panel to close after resizing',
+  );
+  assertCameraFocusOrientationNear(await pose(), baselinePose, 'Place panel closed after resizing');
+  assertCanvasTracksLayout(await resizeViewport(1280, 900), 1280, 900, '3D board restored to its original viewport');
+  assertCameraFocusOrientationNear(await pose(), baselinePose, '3D board restored to its original viewport');
+
   await click('combat-initiative-tracker-open');
   await waitFor(
     `!!document.querySelector('[data-testid="combat-initiative-tracker-popup"]')`
