@@ -14,8 +14,9 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useApp } from '@/context/AppContext';
 import type { AreaDamageProfile } from '@/data/areaEffects';
 import {
-  boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance, footprint, makeBoardToken, movementObstacleOnPath, previewWalking, tokenDistance, walkingPathCells,
-  type BoardCell, type BoardToken, type TacticalBoard,
+  boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance, footprint, makeBoardToken,
+  movementObstacleOnPath, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking, tokenDistance, walkingPathCells,
+  type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { vehicleBoardFootprint } from '@/data/vehicles';
 import BoardCanvas, { type BoardCanvasHandle, type BoardHit } from './tactical/BoardCanvas';
@@ -92,6 +93,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [movementDestination, setMovementDestination] = useState<BoardCell | null>(null);
   const [movementHoverCell, setMovementHoverCell] = useState<BoardCell | null>(null);
   const [obstacleId, setObstacleId] = useState<string | null>(null);
+  const [obstacleEditorEnabled, setObstacleEditorEnabled] = useState(false);
+  const [editingObstacleFootprint, setEditingObstacleFootprint] = useState(false);
+  const [pendingObstaclePlacement, setPendingObstaclePlacement] = useState<ObstacleLibraryItem | null>(null);
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
   const [targetingAttackerId, setTargetingAttackerId] = useState<string | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | null>(null);
@@ -157,6 +161,38 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       return true;
     } catch (e) { setNotice(e instanceof Error ? e.message : 'Move rejected.'); return false; }
+  };
+  const moveObstacle = (id: string, cell: BoardCell) => {
+    update(current => ({
+      ...current,
+      obstacles: current.obstacles.map(obstacle => obstacle.id === id ? { ...obstacle, q: cell.q, r: cell.r } : obstacle),
+    }));
+    setObstacleId(id);
+  };
+  const toggleObstacleFootprintCell = (cell: BoardCell) => {
+    const obstacle = board.obstacles.find(item => item.id === obstacleId);
+    if (!obstacle) return;
+    const local = obstacleLocalOffsetAtCell(obstacle, cell, board.grid);
+    const current = obstacle.occupiedCells ?? obstacleOccupiedCells(obstacle, board.grid)
+      .map(occupied => obstacleLocalOffsetAtCell(obstacle, occupied, board.grid));
+    const exists = current.some(item => item.q === local.q && item.r === local.r);
+    if (exists && current.length <= 1) {
+      setNotice(tr('An obstacle must affect at least one hex.'));
+      return;
+    }
+    if (!exists && current.length >= 100) {
+      setNotice(tr('An obstacle can affect at most 100 hexes.'));
+      return;
+    }
+    update(currentBoard => ({
+      ...currentBoard,
+      obstacles: currentBoard.obstacles.map(item => item.id !== obstacle.id ? item : {
+        ...item,
+        occupiedCells: exists
+          ? current.filter(offset => offset.q !== local.q || offset.r !== local.r)
+          : [...current, local],
+      }),
+    }));
   };
   const sel = selectedId ? boardTokenFor(selectedId, board, chars) : undefined;
   const gmActionToken = gm && !pendingPlacement
@@ -250,7 +286,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     };
   }, [board, pendingPlacement]);
   const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep
-    && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
+    && tab !== 'place' && tab !== 'spawn'
+    && (tab !== 'obstacles' || obstacleEditorEnabled || !!pendingObstaclePlacement);
   const tokenDragEnabled = pendingPlacement
     ? true
     : !gm && !gmTokenMoveId && !movementMode && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
@@ -324,6 +361,58 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setMovementHoverCell(null);
       setNotice('');
       return;
+    }
+    if (tab === 'obstacles' && pendingObstaclePlacement) {
+      if (board.obstacles.length >= 100) {
+        setNotice(tr('The board holds at most 100 obstacles.'));
+        return;
+      }
+      const id = `obs-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      try {
+        app.updateTacticalBoard(current => ({
+          ...current,
+          obstacles: [...current.obstacles, {
+            id,
+            name: pendingObstaclePlacement.name,
+            imageDataUri: pendingObstaclePlacement.imageDataUri,
+            q: cell.q,
+            r: cell.r,
+            width: pendingObstaclePlacement.width,
+            length: pendingObstaclePlacement.length,
+            facing: 0,
+            height: 2,
+            elevation: 0,
+            blocksMovement: false,
+            blocksSight: false,
+            providesCover: false,
+            difficultTerrain: false,
+          }],
+        }));
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : tr('Obstacle placement could not be saved.'));
+        return;
+      }
+      setObstacleId(id);
+      setPendingObstaclePlacement(null);
+      setObstacleEditorEnabled(true);
+      setEditingObstacleFootprint(false);
+      setNotice('');
+      return;
+    }
+    if (tab === 'obstacles' && obstacleEditorEnabled) {
+      if (editingObstacleFootprint && obstacleId) {
+        toggleObstacleFootprintCell(cell);
+        return;
+      }
+      if (hit?.kind === 'obstacle') {
+        setObstacleId(hit.id);
+        setNotice('');
+        return;
+      }
+      if (hit?.kind !== 'token' && hit?.kind !== 'crew') {
+        setObstacleId(null);
+        return;
+      }
     }
     if (tab === 'blast' && pendingTrapPlacementId) {
       const placementToken = makeBoardToken(`pending-${pendingTrapPlacementId}`, cell);
@@ -487,6 +576,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMapMenuOpen(false);
     const nextTab = tab === t ? null : t;
     if (nextTab !== 'blast') setPendingTrapPlacementId(null);
+    if (nextTab !== 'obstacles') {
+      setPendingObstaclePlacement(null);
+      setObstacleEditorEnabled(false);
+      setEditingObstacleFootprint(false);
+    }
     setTab(nextTab);
     setPathCells(null);
   };
@@ -583,6 +677,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMapEditor(null);
     setShowCombatLog(false);
     setPendingTrapPlacementId(null);
+    setPendingObstaclePlacement(null);
+    setObstacleEditorEnabled(false);
+    setEditingObstacleFootprint(false);
     setCalc(false);
     p.onClose();
   };
@@ -681,6 +778,38 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </View>
             <Btn compact icon="settings" a11y={tr('Map and grid controls')} active={mapMenuOpen} testID="combat-visualizer-map-menu"
               onPress={toggleMapMenu} />
+            <Touch
+              testID="combat-initiative-tracker-open"
+              accessibilityRole="button"
+              accessibilityLabel={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
+              accessibilityState={{ expanded: initiativePopupOpen }}
+              onPress={() => {
+                cancelMovement();
+                if (initiativePopupOpen) {
+                  setInitiativePopupOpen(false);
+                  p.onCloseInitiativeTracker();
+                } else {
+                  setMapMenuOpen(false);
+                  setMapEditor(null);
+                  setPopup(null);
+                  setTab(null);
+                  p.onOpenInitiativeTracker();
+                  setInitiativePopupOpen(true);
+                }
+              }}
+              style={{
+                width: 36,
+                height: 36,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderWidth: 1,
+                borderRadius: 8,
+                borderColor: initiativePopupOpen ? c.primary : c.border,
+                backgroundColor: initiativePopupOpen ? c.primary : c.card,
+              }}
+            >
+              <Feather name="clock" size={20} color={initiativePopupOpen ? c.primaryForeground : c.primary} />
+            </Touch>
             <Touch
               testID="combat-visualizer-return-to-calculator"
               accessibilityRole="button"
@@ -781,50 +910,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'stretch', minHeight: 88, borderBottomWidth: 1, borderBottomColor: c.border }}>
-          <Touch
-            testID="combat-initiative-tracker-open"
-            accessibilityRole="button"
-            accessibilityLabel={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
-            accessibilityState={{ expanded: initiativePopupOpen }}
-            onPress={() => {
-              cancelMovement();
-              if (initiativePopupOpen) {
-                setInitiativePopupOpen(false);
-                p.onCloseInitiativeTracker();
-              } else {
-                setMapMenuOpen(false);
-                setMapEditor(null);
-                setPopup(null);
-                setTab(null);
-                p.onOpenInitiativeTracker();
-                setInitiativePopupOpen(true);
-              }
-            }}
-            style={{
-              width: narrow ? 116 : 138,
-              flexShrink: 0,
-              marginHorizontal: 6,
-              marginVertical: 8,
-              paddingHorizontal: 9,
-              paddingVertical: 8,
-              justifyContent: 'center',
-              alignItems: 'center',
-              gap: 4,
-              borderWidth: 1,
-              borderRadius: 8,
-              borderColor: initiativePopupOpen ? c.primary : c.border,
-              backgroundColor: initiativePopupOpen ? c.primary : c.card,
-            }}
-          >
-            <Text style={{ width: '100%', textAlign: 'center', color: initiativePopupOpen ? c.primaryForeground : c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.7 }}>
-              {tr('INITIATIVE TRACKER')}
-            </Text>
-            <Text numberOfLines={2} style={{ width: '100%', textAlign: 'center', color: initiativePopupOpen ? c.primaryForeground : activeTurnEntry ? c.primary : c.mutedForeground, fontSize: 8, fontWeight: activeTurnEntry ? '800' : '500' }}>
-              {activeTurnEntry
-                ? `${tr('ROUND')} ${app.currentRound} · ${activeTurnEntry.name}`
-                : tr('View turn order')}
-            </Text>
-          </Touch>
           <ScrollView
             ref={initiativeScrollRef}
             horizontal
@@ -965,6 +1050,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
+              obstacleDragEnabled={tab === 'obstacles' && obstacleEditorEnabled && !editingObstacleFootprint}
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
               dragTokenId={pendingPlacement?.characterId ?? null} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
@@ -973,6 +1059,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 if (pendingPlacement?.characterId === id) move(id, cell);
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
               }}
+              onObstacleDrop={moveObstacle}
               onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }}
               onCameraPoseChange={p.onCameraPoseChange} />
           ) : (
@@ -982,6 +1069,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
+              obstacleDragEnabled={tab === 'obstacles' && obstacleEditorEnabled && !editingObstacleFootprint}
               dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? null}
               cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
@@ -989,7 +1077,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 setSelectedId(id);
                 if (pendingPlacement?.characterId === id) move(id, cell);
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
-              }} />
+              }}
+              onObstacleDrop={moveObstacle} />
           )}
           <View style={{ position: 'absolute', right: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
             <Btn compact icon={threeD ? 'map' : 'box'} active={threeD}
@@ -1148,7 +1237,30 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 addCharacter={app.addCharacter} updateCharacter={app.updateCharacter} update={update} onSelect={id => { setSelectedId(id); }} /> : null}
                 {tab === 'obstacles' ? <>
                   <Note>Board changes save automatically with this campaign.</Note>
-                  <ObstaclePanel board={board} update={update} obstacleId={obstacleId} onObstacle={setObstacleId} centerCell={centerRef.current} />
+                  <ObstaclePanel
+                    board={board}
+                    update={update}
+                    obstacleId={obstacleId}
+                    onObstacle={setObstacleId}
+                    library={app.obstacleLibrary}
+                    updateLibrary={app.updateObstacleLibrary}
+                    pendingPlacement={pendingObstaclePlacement}
+                    onBeginPlacement={item => {
+                      setPendingObstaclePlacement(item);
+                      setObstacleId(null);
+                      setObstacleEditorEnabled(false);
+                      setEditingObstacleFootprint(false);
+                    }}
+                    onCancelPlacement={() => setPendingObstaclePlacement(null)}
+                    editorEnabled={obstacleEditorEnabled}
+                    onToggleEditor={() => {
+                      setObstacleEditorEnabled(enabled => !enabled);
+                      setPendingObstaclePlacement(null);
+                      setEditingObstacleFootprint(false);
+                    }}
+                    editingFootprint={editingObstacleFootprint}
+                    onFootprintEditChange={setEditingObstacleFootprint}
+                  />
                 </> : null}
                 </ScrollView>
               </View>

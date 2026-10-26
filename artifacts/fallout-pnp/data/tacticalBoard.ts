@@ -64,6 +64,18 @@ export interface BoardObstacle extends BoardCell {
   blocksMovement?: boolean;
   blocksSight?: boolean;
   providesCover?: boolean;
+  difficultTerrain?: boolean;
+}
+export interface ObstacleLibraryItem {
+  id: string;
+  name: string;
+  imageDataUri: string;
+  width: number;
+  length: number;
+}
+export interface ObstacleLibrary {
+  items: ObstacleLibraryItem[];
+  removedPresetIds: string[];
 }
 export interface BoardSightline {
   cells: BoardCell[];
@@ -97,6 +109,7 @@ export interface TacticalMap {
   }>;
 }
 export const MAX_TACTICAL_MAPS = 50;
+export const MAX_OBSTACLE_LIBRARY_ITEMS = 50;
 export function isTacticalMap(value: unknown): value is TacticalMap {
   if (!value || typeof value !== 'object') return false;
   const map = value as TacticalMap;
@@ -226,12 +239,28 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (o.blocksMovement === undefined || typeof o.blocksMovement === 'boolean')
     && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
     && (o.providesCover === undefined || typeof o.providesCover === 'boolean')
+     && (o.difficultTerrain === undefined || typeof o.difficultTerrain === 'boolean')
     && (o.elevation === undefined || finite(o.elevation, -100, 100))
     && (o.height === undefined || finite(o.height, 0, 100)))) return false;
   if (new Set(b.tokens.map(t => t.characterId)).size !== b.tokens.length || new Set(b.obstacles.map(o => o.id)).size !== b.obstacles.length) return false;
   return (b.backgroundDataUri?.length ?? 0) + [...b.tokens, ...b.obstacles].reduce((n, t) =>
     n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0)
       + ('modelDataUri' in t ? t.modelDataUri?.length ?? 0 : 0), 0) <= MAX_BOARD_TOTAL_ASSETS;
+}
+export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const library = value as ObstacleLibrary;
+  if (!Array.isArray(library.items) || library.items.length > MAX_OBSTACLE_LIBRARY_ITEMS
+    || !Array.isArray(library.removedPresetIds) || library.removedPresetIds.length > 100
+    || !library.removedPresetIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)
+    || new Set(library.removedPresetIds).size !== library.removedPresetIds.length) return false;
+  if (!library.items.every(item => item && typeof item.id === 'string' && !!item.id && item.id.length <= 128
+    && typeof item.name === 'string' && !!item.name.trim() && item.name.length <= 60
+    && isBoardImage(item.imageDataUri) && item.imageDataUri.length <= MAX_BOARD_ASSET_LENGTH
+    && finite(item.width, 1, 20) && Number.isInteger(item.width)
+    && finite(item.length, 1, 20) && Number.isInteger(item.length))) return false;
+  return new Set(library.items.map(item => item.id)).size === library.items.length
+    && library.items.reduce((total, item) => total + item.imageDataUri.length, 0) <= MAX_BOARD_TOTAL_ASSETS;
 }
 export function makeBoardToken(
   characterId: string,
@@ -299,6 +328,12 @@ function rotateOffset(offset: BoardCell, facing: number, grid: BoardGrid): Board
   const p = cellPoint(offset, grid);
   const angle = facing * Math.PI / 180;
   return pointCell(p.x * Math.cos(angle) - p.y * Math.sin(angle), p.x * Math.sin(angle) + p.y * Math.cos(angle), grid);
+}
+/** Convert a board cell back into obstacle-local coordinates using the same grid rounding as geometry. */
+export function obstacleLocalOffsetAtCell(obstacle: BoardObstacle, cell: BoardCell, grid: BoardGrid): BoardCell {
+  const world = cellPoint({ q: cell.q - obstacle.q, r: cell.r - obstacle.r }, grid);
+  const angle = -obstacle.facing * Math.PI / 180;
+  return pointCell(world.x * Math.cos(angle) - world.y * Math.sin(angle), world.x * Math.sin(angle) + world.y * Math.cos(angle), grid);
 }
 /** Resolve authored local cells (or the backwards-compatible rectangle) to board cells. */
 export function obstacleOccupiedCells(obstacle: BoardObstacle, grid: BoardGrid): BoardCell[] {
@@ -439,7 +474,10 @@ export function boardTokenFor(id: string, board: TacticalBoard, characters: read
 }
 export function movementAP(character: Character, from: BoardCell, to: BoardCell, board: TacticalBoard): number {
   const multiplier = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
-  return Math.ceil(cellDistance(from, to, board.grid) * board.metersPerCell * multiplier * board.movementTerrain);
+  const cells = walkingPathCells(from, to, board.grid);
+  const difficultCells = cells.filter(cell => board.obstacles.some(obstacle => obstacle.difficultTerrain
+    && obstacleOccupiedCells(obstacle, board.grid).some(occupied => sameCell(cell, occupied)))).length;
+  return Math.ceil((cells.length + difficultCells) * board.metersPerCell * multiplier * board.movementTerrain);
 }
 export function walkingPathCells(from: BoardCell, to: BoardCell, grid: BoardGrid): BoardCell[] {
   const steps = cellDistance(from, to, grid);
@@ -463,13 +501,16 @@ export function previewWalking(character: Character, token: BoardToken, cell: Bo
   if (character.vehicle || character.combatDevice || character.currentHp <= 0 || character.isKnockedOut) {
     return { cost: 0, token: destination, cells, error: 'This combatant cannot walk.' as string | null };
   }
-  const meters = cellDistance(token, cell, board.grid) * board.metersPerCell;
+  const meters = cells.length * board.metersPerCell;
+  const difficultCells = cells.filter(pathCell => board.obstacles.some(obstacle => obstacle.difficultTerrain
+    && obstacleOccupiedCells(obstacle, board.grid).some(occupied => sameCell(pathCell, occupied)))).length;
+  const terrainMeters = meters + difficultCells * board.metersPerCell;
   const alreadyMoved = token.movementTurn === turn ? token.movedMeters ?? 0 : 0;
   const injury = computeInjuryEffects(character);
   const free = (character.perks?.find(p => p.perkId === 'bonus_move')?.rank ?? 0) * 2;
   const freeRemaining = Math.max(0, free - alreadyMoved);
-  const rate = movementAP(character, { q: 0, r: 0 }, { q: 1, r: 0 }, { ...board, metersPerCell: 1 });
-  const cost = Math.ceil(Math.max(0, meters - freeRemaining) * rate * injury.movementApMultiplier);
+  const posture = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
+  const cost = Math.ceil(Math.max(0, terrainMeters - freeRemaining) * posture * board.movementTerrain * injury.movementApMultiplier);
   const blockingObstacle = movementObstacleOnPath(token, cells, board);
   const error = blockingObstacle
     ? `Movement is blocked by ${blockingObstacle.name}.`

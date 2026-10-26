@@ -9,6 +9,12 @@ Obstacle art never implies mechanics. Every obstacle remains visual-only unless 
 
 **How to apply:** Never infer collision from image pixels. Preserve missing flags as false for old campaigns, render authored cells consistently in 2D/3D, and route cover through the calculator instead of adding a second to-hit rule.
 
+Obstacle artwork belongs to a campaign-wide library, while each map keeps its own placed obstacle instances and their geometry/rules. Removing a premade library item hides it for that campaign but does not erase placed instances.
+
+**Why:** The user chose campaign-wide obstacle artwork so uploaded images can be reused on every map without coupling per-map placement or mechanics.
+
+**How to apply:** Serialize the library with the portable campaign state; keep position, footprint, height, elevation, and rule flags on each map's obstacle instances.
+
 The optional 3D board is a second renderer of the same tactical state, available on phones and web. Keep orbit, pan and zoom controls, support transparent image standees plus GLB/STL models, and retain a 2D fallback. Board-only assets must not overwrite character portraits.
 
 **Why:** The user approved 3D on mobile and web with free camera controls, those asset formats, and fallback when needed.

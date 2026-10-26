@@ -56,9 +56,11 @@ interface Props {
   cameraControlsEnabled: boolean;
   dragEnabled: boolean;
   dragTokenId?: string | null;
+  obstacleDragEnabled?: boolean;
   onCameraPoseChange?: (pose: CameraPose) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
+  onObstacleDrop?: (obstacleId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
   onFallback: (reason: string) => void;
 }
@@ -601,6 +603,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     if (obstacle.blocksMovement) addCells(runtime.content, cells, board.grid, color.destructive, 0.2);
     else if (obstacle.blocksSight) addCells(runtime.content, cells, board.grid, color.primary, 0.2);
     else if (obstacle.providesCover) addCells(runtime.content, cells, board.grid, color.text, 0.16);
+    else if (obstacle.difficultTerrain) addCells(runtime.content, cells, board.grid, color.secondary, 0.2);
   }
   if (props.sightlineCells && props.sightlineCells.length > 1) {
     const sightSource = board.tokens.find(token => token.characterId === props.attackerId);
@@ -1027,6 +1030,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (!state.moved) return;
       if (state.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) return;
+      if (state.hit?.kind === 'obstacle' && propsRef.current.obstacleDragEnabled) return;
       if (!propsRef.current.cameraControlsEnabled) return;
       if (propsRef.current.panMode) panPose(poseRef.current, start, gesture.dx, gesture.dy, runtime.size.height);
       else {
@@ -1046,6 +1050,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
           propsRef.current.board, propsRef.current.selectedId);
         propsRef.current.onDrop(state.hit.id, cell);
+      } else if (runtime && state.hit?.kind === 'obstacle' && propsRef.current.obstacleDragEnabled && !state.startMid) {
+        const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
+          propsRef.current.board, propsRef.current.selectedId);
+        propsRef.current.onObstacleDrop?.(state.hit.id, cell);
       }
       state.moved = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
     },

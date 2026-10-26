@@ -5,7 +5,7 @@ import {
   createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
   planWalking, boardTokenFor, makeBoardToken,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells,
-  type TacticalBoard, type TacticalMap, type BoardCell,
+  isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap, type BoardCell,
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
@@ -438,6 +438,7 @@ interface AppState extends CampaignOptions {
   vehicleCatalogPortraits: Record<string, string>;
   bestiaryPortraitSettings: Record<string, CatalogPortraitSettings>;
   vehicleCatalogPortraitSettings: Record<string, CatalogPortraitSettings>;
+  obstacleLibrary: ObstacleLibrary;
   customWeaponMods: CustomWeaponMod[];
   customPerks: CustomPerkDefinition[];
   customCombatVoiceProfiles: CustomCombatVoiceProfile[];
@@ -616,6 +617,7 @@ function hasValidCampaignImport(value: unknown): value is AppState {
         && (typeof value.activeTacticalMapId !== 'string'
           || !value.tacticalMaps.some(map => map.id === value.activeTacticalMapId))))) return false;
   if (isRecord(value) && value.activeTacticalMapId !== undefined && value.tacticalMaps === undefined) return false;
+  if (isRecord(value) && value.obstacleLibrary !== undefined && !isObstacleLibrary(value.obstacleLibrary)) return false;
   if (!isRecord(value) || !Array.isArray(value.characters)
     || !value.characters.every(hasValidCharacterRecord)) return false;
   for (const field of CAMPAIGN_COLLECTIONS) {
@@ -871,6 +873,9 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     bestiaryPortraitSettings,
     vehicleCatalogPortraits: normalizeCatalogPortraitMap(parsed.vehicleCatalogPortraits),
     vehicleCatalogPortraitSettings: normalizeCatalogPortraitSettingsMap(parsed.vehicleCatalogPortraitSettings),
+    obstacleLibrary: isObstacleLibrary(parsed.obstacleLibrary)
+      ? parsed.obstacleLibrary
+      : { items: [], removedPresetIds: [] },
   };
 }
 
@@ -1023,6 +1028,7 @@ interface AppContextValue extends AppState {
   pendingVehicleTreadCrashes: VehicleTreadCrashEvent[];
   resolvePendingVehicleTreadCrash: (eventId: string) => void;
   updateTacticalBoard: (update: (board: TacticalBoard) => TacticalBoard) => void;
+  updateObstacleLibrary: (update: (library: ObstacleLibrary) => ObstacleLibrary) => void;
   createTacticalMap: (name: string) => void;
   renameTacticalMap: (mapId: string, name: string) => void;
   duplicateTacticalMap: (mapId: string) => void;
@@ -1204,6 +1210,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   vehicleCatalogPortraits: {},
   bestiaryPortraitSettings: {},
   vehicleCatalogPortraitSettings: {},
+  obstacleLibrary: { items: [], removedPresetIds: [] },
   customWeaponMods: [],
   customPerks: [],
   customCombatVoiceProfiles: [],
@@ -1320,6 +1327,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       && previous.tokens.some(t => t.path)) throw new Error('Cancel queued driving paths before changing the grid or its scale.');
     if (!isTacticalBoard(board)) throw new Error('Invalid board settings or image budget exceeded (4.5 MB per image, 13.5 MB total).');
     setState(s => ({ ...s, tacticalBoard: board, tacticalError: null }));
+  }, [setState]);
+  const updateObstacleLibrary = useCallback((update: (library: ObstacleLibrary) => ObstacleLibrary) => {
+    const library = update(latestState.current.obstacleLibrary);
+    if (!isObstacleLibrary(library)) throw new Error('Invalid obstacle library or image budget exceeded.');
+    setState(state => ({ ...state, obstacleLibrary: library }));
   }, [setState]);
   const createTacticalMap = useCallback((name: string) => {
     const s = latestState.current;
@@ -3867,7 +3879,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
       exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomCombatWeaponSoundProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
-      updateTacticalBoard, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
+      updateTacticalBoard, updateObstacleLibrary, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
       deleteTacticalMap, selectTacticalMap, moveTacticalToken,
       recordTacticalAttack,
     }}>

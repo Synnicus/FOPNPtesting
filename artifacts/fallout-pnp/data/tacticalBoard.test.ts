@@ -3,7 +3,7 @@ import test from 'node:test';
 import UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
-  isBoardImage, isTacticalBoard, makeBoardToken, movementObstacleOnPath, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
+  isBoardImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
@@ -90,6 +90,15 @@ test('walking charges AP for posture, terrain and meters, not displayed cells', 
   assert.equal(planWalking({ ...driver, position: 'crouching' }, token, { q: 3, r: 0 }, board, '1:driver').cost, 6);
   assert.equal(planWalking({ ...driver, position: 'prone' }, token, { q: 2, r: 0 }, board, '1:driver').cost, 8);
   assert.equal(planWalking(driver, token, { q: 1, r: 0 }, { ...board, metersPerCell: 5, movementTerrain: 2 }, '1:driver').cost, 10);
+  const difficultTerrainBoard = {
+    ...board,
+    obstacles: [{
+      id: 'difficult', name: 'Broken ground', q: 1, r: 0, width: 1, length: 1, facing: 0,
+      imageDataUri: png, difficultTerrain: true,
+    }],
+  };
+  assert.equal(planWalking(driver, token, { q: 2, r: 0 }, difficultTerrainBoard, '1:driver').cost, 3);
+  assert.equal(previewWalking(driver, token, { q: 2, r: 0 }, difficultTerrainBoard, '1:driver').cost, 3);
   assert.throws(() => planWalking({ ...driver, currentAP: 1 }, token, { q: 2, r: 0 }, board, '1:driver'), /AP/);
 });
 test('movement preview exposes AP cost and an unaffordable destination without mutating the token', () => {
@@ -368,6 +377,15 @@ test('vehicle visual height is optional for legacy boards and range-checked when
   assert.equal(isTacticalBoard({ ...board, tokens: [legacyToken] }), true);
   assert.equal(isTacticalBoard({ ...board, tokens: [{ ...vehicleToken, extrusionHeight: 6 }] }), true);
   assert.equal(isTacticalBoard({ ...board, tokens: [{ ...vehicleToken, extrusionHeight: 6.1 }] }), false);
+});
+test('campaign obstacle library validates custom artwork and retired premade IDs', () => {
+  const library = {
+    items: [{ id: 'campaign-obstacle-1', name: 'Barricade', imageDataUri: png, width: 4, length: 1 }],
+    removedPresetIds: ['preset-rock-formation'],
+  };
+  assert.equal(isObstacleLibrary(library), true);
+  assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], width: 0 }] }), false);
+  assert.equal(isObstacleLibrary({ ...library, removedPresetIds: [42] }), false);
 });
 test('campaign JSON round-trips board skins, terrain, obstacles, queued paths and crew links', async () => {
   const vc = { ...spawnVehicleCharacter(vehicle, 'v'), vehicleCrew: { pilotCharacterId: driver.id } };

@@ -1,6 +1,6 @@
 import {
-  isBoardImage, isTacticalBoard, isTacticalMapCollection,
-  type TacticalBoard, type TacticalMap,
+  isBoardImage, isObstacleLibrary, isTacticalBoard, isTacticalMapCollection,
+  type ObstacleLibrary, type TacticalBoard, type TacticalMap,
 } from './tacticalBoard.ts';
 import type {
   Armor,
@@ -77,6 +77,7 @@ export interface CampaignStateSnapshot {
   tacticalBoard?: TacticalBoard;
   tacticalMaps?: TacticalMap[];
   activeTacticalMapId?: string;
+  obstacleLibrary?: ObstacleLibrary;
   campaignName?: string;
   radioStations?: RadioStation[];
   activeRadioStationId?: string | null;
@@ -504,6 +505,7 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
       || (Array.isArray(character.injuries)
         && character.injuries.every(injury => isRecord(injury) && isSkillPenalty(injury.skillPenalty))))
     && (value.tacticalBoard === undefined || isTacticalBoard(value.tacticalBoard))
+    && (value.obstacleLibrary === undefined || isObstacleLibrary(value.obstacleLibrary))
     && (value.tacticalMaps === undefined || isTacticalMapCollection(value.tacticalMaps))
     && (value.activeTacticalMapId === undefined
       || typeof value.activeTacticalMapId === 'string'
@@ -896,6 +898,7 @@ function isCatalogPortraitSettingsMap(value: unknown): boolean {
 function isCompletePortableCampaignState(value: unknown): value is CampaignStateSnapshot {
   if (!isRecord(value)
     || (value.tacticalBoard !== undefined && !isTacticalBoard(value.tacticalBoard))
+    || (value.obstacleLibrary !== undefined && !isObstacleLibrary(value.obstacleLibrary))
     || (value.tacticalMaps !== undefined && !isTacticalMapCollection(value.tacticalMaps))
     || (value.activeTacticalMapId !== undefined
       && (typeof value.activeTacticalMapId !== 'string'

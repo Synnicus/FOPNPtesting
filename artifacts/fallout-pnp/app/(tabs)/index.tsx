@@ -3694,30 +3694,30 @@ export default function CombatScreen() {
             <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11 }}>GLOWING ONE — APPLY 1 HOUR OF EXPOSURE</Text>
           </TouchableOpacity>
         )}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ flex: 1, fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>COMBAT CALCULATOR</Text>
-          {!showBoard && (
-            <AppTourTarget
-              id="combat.openVisualizer"
-              onTourPress={() => { setUseBoardRange(true); setShowBoard(true); }}
-            >
-              <TouchableOpacity testID="open-combat-visualizer" accessibilityLabel="Open combat visualizer" onPress={() => { setUseBoardRange(true); setShowBoard(true); }} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginHorizontal: 6, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
-                <Feather name="image" size={32} color={colors.primary} />
-              </TouchableOpacity>
-            </AppTourTarget>
-          )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text style={{ flex: 1, fontSize: 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>COMBAT CALCULATOR</Text>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={combatActive ? `Round ${currentRound} tracker` : 'Initiative and round tracker'}
             testID="initiative-round-tracker-toggle"
-            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginHorizontal: 6, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}
+            style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => {
               if (showRoundTracker) closeInitiativeTracker();
               else openInitiativeTracker();
             }}
           >
-            <Feather name="clock" size={32} color={colors.primary} />
+            <Feather name="clock" size={20} color={colors.primary} />
           </TouchableOpacity>
+          {!showBoard && (
+            <AppTourTarget
+              id="combat.openVisualizer"
+              onTourPress={() => { setUseBoardRange(true); setShowBoard(true); }}
+            >
+              <TouchableOpacity testID="open-combat-visualizer" accessibilityLabel="Open combat visualizer" onPress={() => { setUseBoardRange(true); setShowBoard(true); }} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
+                <Feather name="image" size={20} color={colors.primary} />
+              </TouchableOpacity>
+            </AppTourTarget>
+          )}
         </View>
         {/* ─── Round Tracker ─── */}
         {showRoundTracker && (
