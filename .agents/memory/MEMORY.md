@@ -33,7 +33,7 @@
 - [Vehicle targeting](fallout-pnp-vehicle-targeting.md) — targeted parts follow the defender; moving vehicles default to −10% to hit, with no carryover to nonvehicles.
 - [Vehicle criticals and repair](fallout-pnp-vehicle-crit-repair.md) — apply shared crit multipliers to the selected system, skip human injuries, and use the manual's 8-hour Repair/3d10 rule.
 - [Vehicle system limitations](fallout-pnp-vehicle-system-limits.md) — keep manual system limits; for tread crashes use recorded speed and GM-selected occupants, never guessed capacity or top speed.
-- [Catalog photo portability](fallout-pnp-catalog-images.md) — catalog images are user-supplied campaign data; embed validated image data in portable state so spawned entries survive campaign transfer.
+- [Catalog photo portability](fallout-pnp-catalog-images.md) — catalog images travel with campaigns; trucks and buses share one category and vector fallback.
 - [Expo web font loading](fallout-pnp-expo-web-font-fallback.md) — a pending font hook can leave the browser preview blank even when Metro is healthy; don't gate web rendering on fonts.
 - [Custom consumable mechanics](fallout-pnp-custom-consumables.md) — effect notes stay descriptive and GM-adjudicated until the user defines automated rules.
 - [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — keep 2D/3D board geometry and map bounds aligned; vehicles remain last in driver order.

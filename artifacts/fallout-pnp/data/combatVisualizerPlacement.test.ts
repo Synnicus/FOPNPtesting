@@ -61,13 +61,16 @@ test('GM token controls use a click-to-move flow and remove only the board token
   assert.match(combat, /onPress=\{beginGmTokenMove\}/);
   assert.match(combat, /onPress=\{removeGmTokenFromBoard\}/);
   assert.match(combat, /testID="gm-token-move-panel"/);
-  assert.match(combat, /cameraControlsEnabled = !pendingPlacement && !gmTokenMoveId/);
+  assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
+  assert.doesNotMatch(combat, /cameraControlsEnabled =[^;]*pendingPlacement/);
   assert.match(combat, /tokens: current\.tokens\.filter\(token => token\.characterId !== characterId\)/);
   assert.match(combat, /Click a grid cell to move \{0\}, or cancel\./);
 });
 
-test('placement instructions explain clicking and dragging and camera-lock behavior', () => {
-  assert.match(combat, /Click a grid cell or drag the preview to position it\. Camera controls are locked until placement is confirmed\./);
+test('camera gestures remain available during placement without dragging the pending combatant', () => {
+  assert.match(combat, /Tap\/click a hex or drag the token\. Drag the map to pan\/orbit; pinch\/wheel to zoom\./);
+  assert.match(board2D, /propsRef\.current\.dragTokenId == null \|\| propsRef\.current\.dragTokenId === g\.hit\.id/);
+  assert.match(board3D, /propsRef\.current\.dragTokenId == null \|\| propsRef\.current\.dragTokenId === state\.hit\.id/);
 });
 
 test('tool panels overlay the map viewport without resizing it or obscuring camera controls', () => {

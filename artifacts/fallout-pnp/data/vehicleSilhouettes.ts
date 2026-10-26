@@ -12,8 +12,19 @@ export const VEHICLE_TOPDOWN_SILHOUETTES: Record<VehicleCategory, VehicleSilhoue
     detail: ['M29 13 L71 13 L76 30 L24 30 Z', 'M22 35 L78 35', 'M22 59 L78 59', 'M31 35 L31 58 M69 35 L69 58'],
   },
   truck: {
-    body: 'M22 5 L78 5 L78 45 L70 45 L70 73 L30 73 L30 45 L22 45 Z',
-    detail: ['M29 12 L71 12 L71 38 L29 38 Z', 'M30 45 L70 45', 'M36 48 L64 48 L64 68 L36 68 Z'],
+    // Shared Trucks & buses fallback: a long body with passenger-window rails and a distinct cab.
+    body: 'M25 4 Q20 4 20 10 L20 44 L27 44 L27 68 Q28 77 36 77 L64 77 Q72 76 73 68 L73 44 L80 44 L80 10 Q80 4 75 4 Z',
+    detail: [
+      'M34 9 L66 9 L66 39 L34 39 Z',
+      'M23 12 L31 12 L31 39 L23 39 Z',
+      'M69 12 L77 12 L77 39 L69 39 Z',
+      'M23 20 L31 20 M23 28 L31 28 M23 36 L31 36 M69 20 L77 20 M69 28 L77 28 M69 36 L77 36',
+      'M27 44 L73 44',
+      'M34 48 L66 48 L66 59 L34 59 Z',
+      'M50 48 L50 59',
+      'M38 64 L62 64 L62 72 L38 72 Z',
+      'M37 75 L63 75',
+    ],
   },
   motorcycle: {
     body: 'M43 10 Q50 5 57 10 L55 28 L65 38 L59 47 L54 42 L49 52 L56 62 L50 71 L44 62 L49 51 L39 44 L35 49 L29 43 L39 34 L46 37 L49 29 Z',

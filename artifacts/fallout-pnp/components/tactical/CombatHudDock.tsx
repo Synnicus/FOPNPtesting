@@ -26,6 +26,7 @@ export interface CombatHudWeaponSlot {
 
 interface CombatHudDockProps {
   attacker: Character | null;
+  calculatorAttackerId: string | null;
   active: boolean;
   currentAP: number;
   maxAP: number;
@@ -62,7 +63,7 @@ interface CombatHudDockProps {
 }
 
 export default function CombatHudDock({
-  attacker, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
+  attacker, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
   selectedFireMode, logEntries, onOpenCombatLog, compact, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
@@ -71,6 +72,7 @@ export default function CombatHudDock({
 }: CombatHudDockProps) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
+  const isCalculatorAttacker = attacker?.id === calculatorAttackerId;
   const logWidth = Math.min(190, Math.max(70, Math.round(viewportWidth * 0.18)));
   const portraitWidth = Math.min(68, Math.max(44, Math.round(viewportWidth * 0.11)));
   const actionWidth = Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
@@ -78,11 +80,11 @@ export default function CombatHudDock({
   const apLimit = Math.max(1, maxAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
   const apPercent = Math.min(100, Math.round((shownAP / apLimit) * 100));
-  const selectedWeaponSlot = weaponSlots.find(slot => slot.id === selectedWeaponId);
+  const selectedWeaponSlot = isCalculatorAttacker ? weaponSlots.find(slot => slot.id === selectedWeaponId) : undefined;
   const orderedWeaponSlots = selectedWeaponSlot
     ? [selectedWeaponSlot, ...weaponSlots.filter(slot => slot !== selectedWeaponSlot)]
     : weaponSlots;
-  const canSwitchHeldWeapon = !attacker?.vehicle
+  const canSwitchHeldWeapon = isCalculatorAttacker && !attacker?.vehicle
     && weaponSlots.some(slot => slot.id !== selectedWeaponId);
 
   return (
@@ -157,7 +159,7 @@ export default function CombatHudDock({
         }}
       >
         <CombatantPortrait character={attacker ?? undefined} size={compact ? portraitWidth : 64} active={active} variant="portrait" />
-        <Text numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
+        <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
           {attacker?.name ?? tr('No attacker')}
         </Text>
       </TouchableOpacity>
@@ -178,6 +180,16 @@ export default function CombatHudDock({
           <View style={{ height: 5, overflow: 'hidden', borderRadius: 3, backgroundColor: colors.border }}>
             <View style={{ width: `${apPercent}%`, height: '100%', backgroundColor: movementPreviewInvalid ? colors.destructive : colors.primary }} />
           </View>
+          {attacker ? (
+            <Text
+              testID="combat-hud-selected-unit-info"
+              numberOfLines={1}
+              style={{ color: colors.mutedForeground, fontSize: compact ? 7 : 9 }}
+            >
+              {tr('HP {0}/{1}', attacker.currentHp, attacker.maxHp)}
+              {active ? ` · ${tr('ACTIVE TURN')}` : ''}
+            </Text>
+          ) : null}
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'stretch' }}>
@@ -263,7 +275,9 @@ export default function CombatHudDock({
             );
           }) : !attacker?.vehicle ? (
             <View style={{ justifyContent: 'center', paddingHorizontal: 8 }}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{tr('No weapons in hand')}</Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                {isCalculatorAttacker ? tr('No weapons in hand') : tr('Choose a defender with TARGET to set this attacker.')}
+              </Text>
             </View>
           ) : null}
           {attacker?.vehicle ? (
@@ -391,8 +405,8 @@ export default function CombatHudDock({
             testID="combat-hud-move"
             accessibilityRole="button"
             accessibilityLabel={tr(movementMode ? 'Cancel movement' : 'Move selected attacker')}
-            accessibilityState={{ selected: movementMode, disabled: !canMove }}
-            disabled={!canMove}
+            accessibilityState={{ selected: movementMode, disabled: !canMove || !isCalculatorAttacker }}
+            disabled={!canMove || !isCalculatorAttacker}
             onPress={onToggleMove}
             style={{
               flex: 1,
@@ -445,6 +459,8 @@ export default function CombatHudDock({
           testID="combat-hud-open-actions"
           accessibilityRole="button"
           accessibilityLabel={tr('Open combat actions')}
+          accessibilityState={{ disabled: !isCalculatorAttacker }}
+          disabled={!isCalculatorAttacker}
           onPress={onOpenActions}
           style={{
             flex: 1,
@@ -457,6 +473,7 @@ export default function CombatHudDock({
             borderColor: colors.primary,
             borderRadius: 5,
             backgroundColor: colors.secondary,
+            opacity: isCalculatorAttacker ? 1 : 0.5,
           }}
         >
           <Feather name="menu" size={compact ? 15 : 18} color={colors.primary} />

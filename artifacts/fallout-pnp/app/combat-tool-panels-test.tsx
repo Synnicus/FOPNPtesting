@@ -16,18 +16,19 @@ export default function CombatToolPanelsTestScreen() {
   const app = useApp();
   const seeded = useRef(false);
   const [cameraPose, setCameraPose] = useState<CameraPose | null>(null);
+  const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
+  const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!app.loaded || seeded.current) return;
     seeded.current = true;
     const sample = PREMADE_CHARACTERS[0];
     if (!sample) throw new Error('The browser combat-panel test requires a premade character.');
-    for (let index = 0; index < 48; index += 1) {
-      app.addCharacter({
-        ...createCharacterFromPremade(sample, `browser-panel-character-${index}`),
-        name: `Browser Test Combatant ${String(index + 1).padStart(2, '0')}`,
-      });
-    }
+    const testCharacters = Array.from({ length: 48 }, (_, index) => ({
+      ...createCharacterFromPremade(sample, `browser-panel-character-${index}`),
+      name: `Browser Test Combatant ${String(index + 1).padStart(2, '0')}`,
+    }));
+    testCharacters.forEach(character => app.addCharacter(character));
     const testVehicle = BUILT_IN_VEHICLES[0];
     if (!testVehicle) throw new Error('The browser combat-panel test requires a built-in vehicle.');
     app.addCharacter({
@@ -41,6 +42,34 @@ export default function CombatToolPanelsTestScreen() {
     }));
   }, [app.loaded]);
 
+  useEffect(() => {
+    const startCombatForSelectionTest = () => {
+      const combatants = [0, 1, 2].map(index =>
+        app.characters.find(character => character.id === `browser-panel-character-${index}`),
+      );
+      if (combatants.some(character => !character)) return;
+      app.startCombat(combatants.map((character, index) => ({
+        id: `browser-panel-initiative-${index}`,
+        characterId: character!.id,
+        name: character!.name,
+        initiative: 30 - index * 10,
+        sequence: character!.sequence,
+        currentAP: character!.maxAP,
+        maxAP: character!.maxAP,
+        currentHp: character!.currentHp,
+        maxHp: character!.maxHp,
+        armorClass: 0,
+        tempAC: 0,
+        position: character!.position,
+        hasActed: false,
+        isActive: index === 0,
+      })));
+    };
+    if (!__DEV__ || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    window.addEventListener('combat-tool-panels-start-combat', startCombatForSelectionTest);
+    return () => window.removeEventListener('combat-tool-panels-start-combat', startCombatForSelectionTest);
+  }, [app.characters, app.startCombat]);
+
   if (!__DEV__ || Platform.OS !== 'web') return null;
 
   return (
@@ -48,13 +77,21 @@ export default function CombatToolPanelsTestScreen() {
       <Text testID="combat-tool-panels-camera-pose" style={{ display: 'none' }}>
         {cameraPose ? JSON.stringify(cameraPose) : 'Waiting for camera'}
       </Text>
+      <Text testID="combat-tool-panels-attacker-id" style={{ display: 'none' }}>{testAttackerId}</Text>
+      <Text testID="combat-tool-panels-defender-id" style={{ display: 'none' }}>{testDefenderId ?? ''}</Text>
+      <Text testID="combat-tool-panels-active-id" style={{ display: 'none' }}>
+        {app.initiativeEntries.find(entry => entry.isActive)?.characterId ?? ''}
+      </Text>
+      <Text testID="combat-tool-panels-active-ap" style={{ display: 'none' }}>
+        {app.initiativeEntries.find(entry => entry.isActive)?.currentAP ?? ''}
+      </Text>
       <CombatVisualizerModal
         visible
         onClose={() => {}}
-        attackerId={TEST_VEHICLE_ID}
-        defenderId={null}
-        onAttackerChange={() => {}}
-        onDefenderChange={() => {}}
+        attackerId={testAttackerId}
+        defenderId={testDefenderId}
+        onAttackerChange={setTestAttackerId}
+        onDefenderChange={setTestDefenderId}
         combatPanel={null}
         isBurst={false}
         burstRangeCells={0}

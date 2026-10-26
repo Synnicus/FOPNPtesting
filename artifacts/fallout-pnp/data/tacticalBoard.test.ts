@@ -287,6 +287,19 @@ test('built-in vehicle artwork uses transparent top-down silhouettes and bounded
     assert.ok(buildVehicleExtrusionBuffers(mask, 2, 3, 0.6), `${category} stays within the mesh budget`);
   }
 
+  const truckArtwork = createDefaultVehicleArtwork('truck', foreground, detail);
+  const carArtwork = createDefaultVehicleArtwork('car', foreground, detail);
+  assert.notDeepEqual(truckArtwork.pixels, carArtwork.pixels, 'the shared Trucks & buses category has its own fallback artwork');
+  assert.ok(VEHICLE_TOPDOWN_SILHOUETTES.truck.detail.length >= 8, 'truck/bus fallback includes distinct cargo, window, and cab details');
+  const trucksAndBuses = BUILT_IN_VEHICLES.filter(vehicle =>
+    /truck|bus/i.test(vehicle.name) && !/trailer/i.test(vehicle.name),
+  );
+  assert.ok(trucksAndBuses.some(vehicle => /bus/i.test(vehicle.name)), 'the shared category includes a built-in bus');
+  assert.ok(
+    trucksAndBuses.length > 0 && trucksAndBuses.every(vehicle => vehicle.category === 'truck'),
+    'built-in trucks and buses remain in the shared category',
+  );
+
   const ringMask = { width: 3, height: 3, pixels: new Uint8Array([1, 1, 1, 1, 0, 1, 1, 1, 1]) };
   const buffers = buildVehicleExtrusionBuffers(ringMask, 2, 4, 0.5, 0.05);
   assert.ok(buffers);

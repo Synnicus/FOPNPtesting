@@ -3,6 +3,7 @@ import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
+  LocalizedAlert,
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
   LocalizedTouchableOpacity as Touch,
@@ -90,6 +91,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [movementHoverCell, setMovementHoverCell] = useState<BoardCell | null>(null);
   const [obstacleId, setObstacleId] = useState<string | null>(null);
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
+  const [targetingAttackerId, setTargetingAttackerId] = useState<string | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | null>(null);
   const [initiativePopupOpen, setInitiativePopupOpen] = useState(false);
   useEffect(() => {
@@ -173,8 +175,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setGmTokenMoveId(null);
     setNotice('');
   };
-  const hudAttacker = chars.find(x => x.id === p.attackerId) ?? null;
-  const hudVehicleToken = hudAttacker?.vehicle ? boardTokenFor(hudAttacker.id, board, chars) : undefined;
+  const calculatorAttacker = chars.find(x => x.id === p.attackerId) ?? null;
+  const hudCharacter = (selectedId ? chars.find(x => x.id === selectedId) : null) ?? calculatorAttacker;
+  const hudVehicleToken = hudCharacter?.vehicle ? boardTokenFor(hudCharacter.id, board, chars) : undefined;
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
   const activeId = activeTurnEntry?.characterId ?? null;
   const followActiveInitiativeEntry = () => {
@@ -195,12 +198,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (!activeId || activeId === previousActiveId) return;
     followActiveInitiativeEntry();
   }, [activeId]);
-  const hudInitiativeEntry = app.initiativeEntries.find(e => e.characterId === hudAttacker?.id);
-  const hudCurrentAP = hudInitiativeEntry?.currentAP ?? hudAttacker?.currentAP ?? 0;
-  const hudMaxAP = hudInitiativeEntry?.maxAP ?? hudAttacker?.maxAP ?? 0;
+  const hudInitiativeEntry = app.initiativeEntries.find(e => e.characterId === hudCharacter?.id);
+  const hudCurrentAP = hudInitiativeEntry?.currentAP ?? hudCharacter?.currentAP ?? 0;
+  const hudMaxAP = hudInitiativeEntry?.maxAP ?? hudCharacter?.maxAP ?? 0;
   const movementActor = p.attackerId ? chars.find(character => character.id === p.attackerId) : undefined;
   const movementToken = p.attackerId ? board.tokens.find(token => token.characterId === p.attackerId) : undefined;
-  const canMove = !!movementActor && !!movementToken && !movementActor.vehicle && !movementActor.combatDevice
+  const canMove = !!movementActor && hudCharacter?.id === movementActor.id && !!movementToken && !movementActor.vehicle && !movementActor.combatDevice
     && movementActor.currentHp > 0 && !movementActor.isKnockedOut && !pendingPlacement;
   const movementTarget = movementMode ? movementHoverCell ?? movementDestination : null;
   const movementPreview = useMemo(() => {
@@ -252,6 +255,37 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setHudLogEntries(current => [...current, entry].slice(-4));
     if (persist) app.addCombatLogEntry(entry, 'action');
   }, [app.addCombatLogEntry]);
+  const clearTargetSelection = () => {
+    setTargetingStep(null);
+    setTargetingAttackerId(null);
+  };
+  const beginDefenderSelection = (characterId: string) => {
+    setTargetingAttackerId(characterId);
+    setTargetingStep('defender');
+    setNotice(tr('Tap a token to set the target.'));
+  };
+  const requestTargetSelection = (characterId: string) => {
+    const character = chars.find(item => item.id === characterId);
+    if (!character || character.inStorage) return;
+    if (activeId && activeId !== characterId) {
+      const message = tr(
+        'Selecting {0} as attacker while {1} has the active turn will interrupt the turn order. Initiative will not change, and {1} will keep their remaining AP. To resume, reselect {1} in the initiative tracker and end their turn, or adjust the initiative order manually.',
+        character.name,
+        nameOf(activeId),
+      );
+      const proceed = () => beginDefenderSelection(characterId);
+      if (Platform.OS === 'web') {
+        if (typeof window !== 'undefined' && window.confirm(`${tr('Interrupt turn order?')}\n\n${message}`)) proceed();
+      } else {
+        LocalizedAlert.alert(tr('Interrupt turn order?'), message, [
+          { text: tr('CANCEL'), style: 'cancel' },
+          { text: tr('PROCEED'), onPress: proceed },
+        ]);
+      }
+      return;
+    }
+    beginDefenderSelection(characterId);
+  };
 
   const profile = p.areaProfiles.find(x => x.id === blastId);
   const zones = useMemo(() => blastZones(profile, app.areaProfileRangeOverrides), [profile, app.areaProfileRangeOverrides]);
@@ -288,8 +322,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       return;
     }
-    if (gm && hit?.kind === 'token') {
-      setTargetingStep(null);
+    if (gm && !targetingStep && hit?.kind === 'token') {
+      clearTargetSelection();
       setPopup(null);
       setObstacleId(null);
       setSelectedId(hit.id);
@@ -298,7 +332,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       recordHudLog(tr('Selected: {0}', nameOf(hit.id)), false);
       return;
     }
-    if (gm && hit?.kind === 'crew') {
+    if (gm && !targetingStep && hit?.kind === 'crew') {
       setSelectedId(null);
       setGmTokenMoveId(null);
       setNotice('');
@@ -307,22 +341,23 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (tab === 'blast') { setImpact(cell); return; }
     if (hit?.kind === 'token' || hit?.kind === 'crew') {
       if (targetingStep === 'attacker') {
-        p.onAttackerChange(hit.id);
-        setTargetingStep('defender');
         setSelectedId(hit.id);
-        setNotice(tr('Tap a token to set the target.'));
-        recordHudLog(tr('Attacker: {0}', nameOf(hit.id)), false);
+        requestTargetSelection(hit.id);
         return;
       }
       if (targetingStep === 'defender') {
-        if (hit.id === p.attackerId) {
+        const attackerId = targetingAttackerId ?? p.attackerId;
+        if (hit.id === attackerId) {
           setNotice(tr('Choose someone other than the attacker as the defender.'));
           return;
         }
+        if (!attackerId) return;
+        p.onAttackerChange(attackerId);
         p.onDefenderChange(hit.id);
-        setTargetingStep(null);
+        clearTargetSelection();
         setNotice('');
-        setSelectedId(hit.id);
+        setSelectedId(attackerId);
+        recordHudLog(tr('Attacker: {0}', nameOf(attackerId)), false);
         recordHudLog(tr('Target: {0}', nameOf(hit.id)), false);
         return;
       }
@@ -347,24 +382,23 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setObstacleId(null);
 
     if (targetingStep === 'attacker') {
-      p.onAttackerChange(characterId);
-      setTargetingStep('defender');
-      setNotice(tr('Tap a token to set the target.'));
-      recordHudLog(tr('Attacker: {0}', nameOf(characterId)), false);
+      requestTargetSelection(characterId);
     } else if (targetingStep === 'defender') {
-      if (characterId === p.attackerId) {
+      const attackerId = targetingAttackerId ?? p.attackerId;
+      if (characterId === attackerId) {
         setNotice(tr('Choose someone other than the attacker as the defender.'));
         return;
       }
+      if (!attackerId) return;
+      p.onAttackerChange(attackerId);
       p.onDefenderChange(characterId);
-      setTargetingStep(null);
+      clearTargetSelection();
       setNotice('');
+      setSelectedId(attackerId);
+      recordHudLog(tr('Attacker: {0}', nameOf(attackerId)), false);
       recordHudLog(tr('Target: {0}', nameOf(characterId)), false);
     } else {
-      p.onAttackerChange(characterId);
-      setTargetingStep(characterId === p.defenderId ? 'defender' : null);
-      setNotice(characterId === p.defenderId ? tr('Tap a token to set the target.') : '');
-      recordHudLog(tr('Attacker: {0}', nameOf(characterId)), false);
+      recordHudLog(tr('Selected: {0}', nameOf(characterId)), false);
     }
     if (tab === 'token') setTab(null);
   };
@@ -372,7 +406,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (!gmActionToken) return;
     cancelMovement();
     setGmTokenMoveId(gmActionToken.characterId);
-    setTargetingStep(null);
+    clearTargetSelection();
     setPopup(null);
     setTab(null);
     setNotice('');
@@ -401,7 +435,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setGm(enabled => !enabled);
     setGmTokenMoveId(null);
     cancelMovement();
-    setTargetingStep(null);
+    clearTargetSelection();
     setPopup(null);
     setTab(null);
     setNotice('');
@@ -412,7 +446,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMovementDestination(null);
     setMovementHoverCell(null);
     setMovementMode(true);
-    setTargetingStep(null);
+    clearTargetSelection();
     setPopup(null);
     setTab(null);
     setNotice('');
@@ -427,19 +461,21 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const openTab = (t: Tab) => {
     cancelMovement();
+    clearTargetSelection();
     setGmTokenMoveId(null);
     setMapMenuOpen(false);
     setTab(tab === t ? null : t);
     setPathCells(null);
   };
   const openTokenSettings = () => {
-    if (!p.attackerId) return;
-    const token = boardTokenFor(p.attackerId, board, chars);
+    const characterId = hudCharacter?.id;
+    if (!characterId) return;
+    const token = boardTokenFor(characterId, board, chars);
     if (!token) return;
     cancelMovement();
     setGmTokenMoveId(null);
     setPopup(null);
-    setTargetingStep(null);
+    clearTargetSelection();
     setObstacleId(null);
     setSelectedId(token.characterId);
     setTab('token');
@@ -451,11 +487,19 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setGmTokenMoveId(null);
     setPopup(null);
     setTab(null);
-    const nextStep = targetingStep ? null : p.attackerId ? 'defender' : 'attacker';
-    setTargetingStep(nextStep);
-    setNotice(!nextStep ? '' : p.attackerId
-      ? tr('Tap a token to set the target.')
-      : tr('Tap a token to set the attacker.'));
+    if (targetingStep) {
+      clearTargetSelection();
+      setNotice('');
+      return;
+    }
+    const candidateId = selectedId ?? p.attackerId;
+    if (candidateId && chars.some(character => character.id === candidateId && !character.inStorage)) {
+      requestTargetSelection(candidateId);
+      return;
+    }
+    setTargetingAttackerId(null);
+    setTargetingStep('attacker');
+    setNotice(tr('Tap a token to set the attacker.'));
   };
   const beginPlacement = (characterId: string) => {
     const character = chars.find(item => item.id === characterId);
@@ -508,7 +552,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const closeBoard = () => {
     setPopup(null);
     setInitiativePopupOpen(false);
-    setTargetingStep(null);
+    clearTargetSelection();
     cancelMovement();
     setGmTokenMoveId(null);
     setMapMenuOpen(false);
@@ -595,6 +639,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   return (
     <Modal visible={p.visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={closeBoard}>
       <View style={{ flex: 1, backgroundColor: c.background, paddingTop: topPad, paddingLeft: sideL, paddingRight: sideR }}>
+        <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
+          {targetingStep ?? ''}
+        </Text>
         <View style={{ gap: 6, paddingHorizontal: 10, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -807,6 +854,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             return (
               <Touch
                 key={e.id}
+                testID={characterId ? `combat-initiative-entry-${characterId}` : undefined}
                 accessibilityRole="button"
                 accessibilityLabel={baseLabel}
                 accessibilityState={{ selected: role.isFocused, disabled: !!pendingPlacement }}
@@ -1027,8 +1075,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               ) : null}
               {tab === 'token' ? <TokenPanel board={board} characters={chars} token={sel} patch={patch} /> : null}
               {tab === 'crew' ? (
-                hudAttacker?.vehicle
-                  ? <CrewPanel vehicle={hudAttacker} characters={chars} updateCharacter={app.updateCharacter} updateBoard={update} />
+                hudCharacter?.vehicle
+                  ? <CrewPanel vehicle={hudCharacter} characters={chars} updateCharacter={app.updateCharacter} updateBoard={update} />
                   : <Note>{tr('Select a vehicle combatant to manage its crew and seats.')}</Note>
               ) : null}
               {tab === 'drive' ? <DrivingPanel board={board} characters={chars} token={hudVehicleToken} round={app.currentRound}
@@ -1184,12 +1232,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
         {!calc ? (
           <CombatHudDock
-            attacker={hudAttacker}
-            active={hudAttacker?.id === activeId}
+            attacker={hudCharacter}
+            calculatorAttackerId={p.attackerId}
+            active={hudCharacter?.id === activeId}
             currentAP={hudCurrentAP}
             maxAP={hudMaxAP}
-            weaponSlots={p.combatHudWeapons}
-            selectedWeaponId={p.selectedAttackWeaponId}
+            weaponSlots={hudCharacter?.id === p.attackerId ? p.combatHudWeapons : []}
+            selectedWeaponId={hudCharacter?.id === p.attackerId ? p.selectedAttackWeaponId : null}
             selectedFireMode={p.selectedFireMode}
             logEntries={app.combatLogEntries.length
               ? app.combatLogEntries.slice(-4).map(entry => entry.text)
@@ -1202,7 +1251,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             onReloadSelectedWeapon={p.onReloadSelectedWeapon}
             onSelectFireMode={p.onFireModeSelect}
             targeting={!!targetingStep}
-            canAttack={!!p.attackerId}
+            canAttack={!!p.attackerId && hudCharacter?.id === p.attackerId}
             onTarget={beginTargetSelection}
             movementMode={movementMode}
             canMove={canMove}
@@ -1218,8 +1267,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               recordHudLog(tr('Turn advanced.'));
             }}
             endTurnLabel={activeTurnEntry?.turnKind === 'vehicle' ? 'END VEHICLE TURN' : 'END TURN'}
-            canEndTurn={app.initiativeEntries.length > 0}
-            canOpenTokenControls={!!p.attackerId && !!boardTokenFor(p.attackerId, board, chars)}
+            canEndTurn={app.initiativeEntries.length > 0 && hudCharacter?.id === activeId}
+            canOpenTokenControls={!!hudCharacter && !!boardTokenFor(hudCharacter.id, board, chars)}
             onOpenTokenControls={openTokenSettings}
             crewPanelOpen={tab === 'crew'}
             drivingPanelOpen={tab === 'drive'}

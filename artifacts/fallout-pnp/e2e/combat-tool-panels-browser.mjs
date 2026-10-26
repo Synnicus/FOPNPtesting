@@ -434,11 +434,12 @@ try {
     'the selected combatant placement controls',
   );
   const pendingCell = await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`);
-  assert.equal(pendingCell, '5,5', 'The placement preview should begin at the current default placement hex');
+  assert.equal(pendingCell, '2,2', 'The placement preview should begin at the board focus established by the test fixture');
+  const placementGeometry = await stableGeometry();
 
   let placementPose = await pose();
   await dragOutsidePanel(72, -44);
-  let placedCamera = await waitFor(
+  await waitFor(
     `(() => {
       const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
       const start = ${JSON.stringify(placementPose)};
@@ -447,13 +448,14 @@ try {
     })()`,
     'the 3D camera to move while placement is pending',
   );
+  let placedCamera = await pose();
   assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell,
     'Panning/orbiting the map must not move the pending combatant');
-  assertGeometryNear(await stableGeometry(), baselineGeometry, 'Pending placement map drag');
+  assertGeometryNear(await stableGeometry(), placementGeometry, 'Pending placement map drag');
 
   placementPose = await pose();
   await wheelOnBoard(120);
-  placedCamera = await waitFor(
+  await waitFor(
     `(() => {
       const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
       const start = ${JSON.stringify(placementPose)};
@@ -461,13 +463,14 @@ try {
     })()`,
     'the 3D camera to zoom with the mouse wheel during placement',
   );
+  placedCamera = await pose();
   assert.notEqual(placedCamera.distance, placementPose.distance, 'Mouse-wheel zoom should remain available during placement');
   assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell,
     'Mouse-wheel zoom must not move the pending combatant');
 
   placementPose = await pose();
   await pinchOnBoard(100, 160);
-  placedCamera = await waitFor(
+  await waitFor(
     `(() => {
       const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
       const start = ${JSON.stringify(placementPose)};
@@ -475,6 +478,7 @@ try {
     })()`,
     'the 3D camera to zoom with a pinch during placement',
   );
+  placedCamera = await pose();
   assert.notEqual(placedCamera.distance, placementPose.distance, 'Pinch zoom should remain available during placement');
   assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell,
     'Pinching must not move the pending combatant');
@@ -524,6 +528,13 @@ try {
   assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell2D,
     '2D pinching must not move the pending combatant');
   await click('combat-visualizer-cancel-placement');
+
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(
+    `!!document.querySelector('[data-testid="tactical-3d-board-input"]')`,
+    'the 3D board to return after 2D placement gesture coverage',
+  );
+  expectedPose = await pose();
 
   const webglAvailable = await evaluate(`(() => {
     const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
@@ -618,8 +629,82 @@ try {
     'the phone-sized initiative tracker button to close its own overlay',
     10_000,
   );
+
+  await evaluate(`window.dispatchEvent(new Event('combat-tool-panels-start-combat'))`);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-tool-panels-active-id"]')?.textContent === 'browser-panel-character-0'`,
+    'the browser fixture to start initiative for the targeting regression test',
+  );
+  const activeIdBeforeFocus = await evaluate(
+    `document.querySelector('[data-testid="combat-tool-panels-active-id"]')?.textContent`,
+  );
+  const activeApBeforeFocus = await evaluate(
+    `document.querySelector('[data-testid="combat-tool-panels-active-ap"]')?.textContent`,
+  );
+  await click('combat-initiative-entry-browser-panel-character-1');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-hud-selected-character-name"]')?.textContent.includes('Browser Test Combatant 02')`,
+    'the lower HUD to show a non-active combatant selected from the initiative tracker',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-attacker-id"]')?.textContent`),
+    'browser-panel-vehicle',
+    'Focusing another combatant must not replace the calculator attacker',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-defender-id"]')?.textContent`),
+    '',
+    'Focusing another combatant must not replace the calculator defender',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-active-id"]')?.textContent`),
+    activeIdBeforeFocus,
+    'Focusing another combatant must not change initiative order',
+  );
+
+  await evaluate('window.confirm = () => false');
+  await click('combat-hud-target');
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-visualizer-targeting-step"]')?.textContent`),
+    '',
+    'Canceling an out-of-turn target warning must not start target selection',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-attacker-id"]')?.textContent`),
+    'browser-panel-vehicle',
+    'Canceling an out-of-turn target warning must preserve calculator roles',
+  );
+
+  await evaluate('window.confirm = () => true');
+  await click('combat-hud-target');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-visualizer-targeting-step"]')?.textContent === 'defender'`,
+    'confirmation to start target selection for the off-turn combatant',
+  );
+  await click('combat-initiative-entry-browser-panel-character-2');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-tool-panels-attacker-id"]')?.textContent === 'browser-panel-character-1'`
+      + ` && document.querySelector('[data-testid="combat-tool-panels-defender-id"]')?.textContent === 'browser-panel-character-2'`,
+    'the target selection to assign the focused attacker and chosen defender',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-active-id"]')?.textContent`),
+    activeIdBeforeFocus,
+    'Targeting an off-turn combatant must leave the active initiative entry unchanged',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-active-ap"]')?.textContent`),
+    activeApBeforeFocus,
+    'Targeting an off-turn combatant must leave the active character’s remaining AP untouched',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-hud-selected-character-name"]')?.textContent.includes('Browser Test Combatant 02')`),
+    true,
+    'After target selection the HUD should return to the attacking combatant',
+  );
+
   console.log(`Mobile combat HUD bounds: ${JSON.stringify(mobileHud)}`);
-  console.log('Browser panel interaction passed: desktop and mobile initiative tracker toggles, five tool panels, stable viewport and camera, panel scrolling, and map dragging outside the panel.');
+  console.log('Browser combat interaction passed: camera gestures during placement, tool panels, mobile HUD layout, off-turn combatant focus, target confirmation, role assignment, and unchanged active initiative/AP.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {
