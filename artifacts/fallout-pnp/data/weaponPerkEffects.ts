@@ -23,6 +23,19 @@ export interface WeaponPerkEffects {
 }
 
 /**
+ * Placed devices carry no perks of their own. Resolve their setter from the
+ * campaign record so a later trigger uses the setter's weapon-perk effects.
+ */
+export function getWeaponPerkOwner(
+  attacker: Character | null | undefined,
+  characters: readonly Character[],
+): Character | null {
+  if (!attacker) return null;
+  if (!attacker.combatDevice) return attacker;
+  return characters.find(character => character.id === attacker.combatDevice?.ownerCharacterId) ?? null;
+}
+
+/**
  * Resolve the built-in weapon perks whose effects depend on a weapon profile.
  * Perk tags remain the source of weapon matching; the additional checks below
  * enforce each manual trigger (standing, thrown range, or a set explosive).

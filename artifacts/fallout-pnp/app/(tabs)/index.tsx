@@ -45,7 +45,7 @@ import { applyTightNutsDamageResistance, isCriticalFailureRoll } from '@/data/tr
 import { calcMeleeDamageBonus, calcSequence } from '@/data/derived';
 import { applyProtection } from '@/data/armor';
 import { computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, type DamageProtectionBreakdown } from '@/data/attackResolution';
-import { computeWeaponPerkEffects } from '@/data/weaponPerkEffects';
+import { computeWeaponPerkEffects, getWeaponPerkOwner } from '@/data/weaponPerkEffects';
 import { getCharacterRaceDefinition } from '@/data/races';
 import { computeConditionModifiers, type ConditionDefinition } from '@/data/conditions';
 import {
@@ -1512,7 +1512,7 @@ export default function CombatScreen() {
   });
   const perkBonuses = computePerkBonuses(attackActor, weapon, isRanged, defender);
   const weaponPerkOwner = attacker?.combatDevice
-    ? characters.find(character => character.id === attacker.combatDevice?.ownerCharacterId) ?? null
+    ? getWeaponPerkOwner(attacker, characters)
     : attackActor;
   const weaponPerkEffects = computeWeaponPerkEffects(weaponPerkOwner, weapon, getPerkById);
   perkBonuses.notes.push(...weaponPerkEffects.combatNotes);
