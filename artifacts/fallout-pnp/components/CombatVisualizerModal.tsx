@@ -92,6 +92,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | null>(null);
   const [initiativePopupOpen, setInitiativePopupOpen] = useState(false);
+  useEffect(() => {
+    if (initiativePopupOpen && !p.initiativeTrackerContent) {
+      setInitiativePopupOpen(false);
+      p.onCloseInitiativeTracker();
+    }
+  }, [initiativePopupOpen, p.initiativeTrackerContent, p.onCloseInitiativeTracker]);
   const [gm, setGm] = useState(false);
   const [calc, setCalc] = useState(false);
   const [notice, setNotice] = useState('');
@@ -237,7 +243,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       ],
     };
   }, [board, pendingPlacement]);
-  const cameraControlsEnabled = !pendingPlacement && !gmTokenMoveId && !movementMode && !targetingStep
+  const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep
     && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
   const tokenDragEnabled = pendingPlacement
     ? true
@@ -602,7 +608,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               </Text>
             </View>
             <Btn compact icon="calculator" a11y={tr('CALCULATOR')} onPress={() => { cancelMovement(); setInitiativePopupOpen(false); setMapMenuOpen(false); setMapEditor(null); setPopup(null); setCalc(true); }} />
-            <Btn compact icon="map" label={tr('MAP')} active={mapMenuOpen} testID="combat-visualizer-map-menu"
+            <Btn compact icon="settings" a11y={tr('Map and grid controls')} active={mapMenuOpen} testID="combat-visualizer-map-menu"
               onPress={toggleMapMenu} />
             <Touch accessibilityLabel={tr('Close board')} onPress={closeBoard} style={{ padding: 8 }}>
               <Feather name="x" size={20} color={c.primary} />
@@ -729,7 +735,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               backgroundColor: c.card,
             }}
           >
-            <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.7 }}>
+            <Text style={{ width: '100%', textAlign: 'center', color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.7 }}>
               {tr('INITIATIVE TRACKER')}
             </Text>
             <Text numberOfLines={2} style={{ color: activeTurnEntry ? c.primary : c.mutedForeground, fontSize: 8, fontWeight: activeTurnEntry ? '800' : '500' }}>
@@ -865,7 +871,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               </Touch>
             );
           })}
-            {!app.initiativeEntries.length ? <Text style={{ color: c.mutedForeground, fontSize: 11 }}>{tr('No initiative order yet. Start combat from the calculator.')}</Text> : null}
+            {!app.initiativeEntries.length ? <Text style={{ color: c.mutedForeground, fontSize: 11 }}>{tr('Open the initiative tracker to set turn order.')}</Text> : null}
           </ScrollView>
         </View>
 
@@ -877,7 +883,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
-              centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled} onTap={onTap}
+              centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
+              dragTokenId={pendingPlacement?.characterId ?? null} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
               onDrop={(id, cell) => {
                 setSelectedId(id);
@@ -893,7 +900,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
-              dragEnabled={tokenDragEnabled} cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
+              dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? null}
+              cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
               onDrop={(id, cell) => {
                 setSelectedId(id);
@@ -1008,6 +1016,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                         compact
                         icon={character.vehicle ? 'truck' : 'user'}
                         label={character.name}
+                        testID={`combat-visualizer-place-character-${character.id}`}
                         active={board.tokens.some(token => token.characterId === character.id)}
                         onPress={() => beginPlacement(character.id)}
                       />
@@ -1061,16 +1070,19 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         </View>
 
         {!calc && pendingPlacement ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.secondary }}>
+          <View testID="combat-visualizer-placement-toolbar" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.secondary }}>
+            <Text testID="combat-visualizer-placement-cell" style={{ display: 'none' }}>
+              {`${pendingPlacement.q},${pendingPlacement.r}`}
+            </Text>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 }}>
                 {tr('PLACE COMBATANT')}: {nameOf(pendingPlacement.characterId)}
               </Text>
               <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
-                {tr('Click a grid cell or drag the preview to position it. Camera controls are locked until placement is confirmed.')}
+                {tr('Tap/click a hex or drag the token. Drag the map to pan/orbit; pinch/wheel to zoom.')}
               </Text>
             </View>
-            <Btn compact icon="x" label={tr('Cancel placement')} onPress={cancelPlacement} />
+            <Btn compact icon="x" label={tr('Cancel placement')} testID="combat-visualizer-cancel-placement" onPress={cancelPlacement} />
             <Btn compact icon="check" label={tr('Confirm placement')} onPress={confirmPlacement} active />
           </View>
         ) : null}

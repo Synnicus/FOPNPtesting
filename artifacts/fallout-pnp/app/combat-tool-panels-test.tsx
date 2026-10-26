@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { useApp } from '@/context/AppContext';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { BUILT_IN_VEHICLES } from '@/data/vehicles';
@@ -36,7 +37,7 @@ export default function CombatToolPanelsTestScreen() {
     });
     app.updateTacticalBoard(board => ({
       ...board,
-      tokens: [...board.tokens, makeBoardToken(TEST_VEHICLE_ID, { q: 5, r: 5 }, true)],
+      tokens: [...board.tokens, makeBoardToken(TEST_VEHICLE_ID, { q: 2, r: 2 }, true)],
     }));
   }, [app.loaded]);
 
@@ -68,7 +69,34 @@ export default function CombatToolPanelsTestScreen() {
         attackPopup={null}
         onAreaAttack={() => {}}
         areaProfiles={[]}
-        initiativeTrackerContent={<View testID="initiative-tracker-test-content" />}
+        initiativeTrackerContent={
+          <InitiativeSetupPanel
+            characters={[{
+              id: 'browser-initiative-character',
+              name: 'Browser Test Combatant',
+              portrait: null,
+              currentHp: 30,
+              maxHp: 30,
+              sequence: 8,
+              maxAP: 9,
+            }]}
+            vehicles={[{
+              id: 'browser-initiative-vehicle',
+              name: 'Browser Test Vehicle',
+              portrait: null,
+              driverName: 'Browser Test Combatant',
+              driverInSetup: true,
+              driverInitiative: 14,
+            }]}
+            rolls={{ 'browser-initiative-character': 14 }}
+            hasLivingCombatants
+            onRollAll={() => {}}
+            onAdjustRoll={() => {}}
+            onRemove={() => {}}
+            onCancel={() => {}}
+            onBeginCombat={() => {}}
+          />
+        }
         onOpenInitiativeTracker={() => {}}
         onCloseInitiativeTracker={() => {}}
         onCameraPoseChange={setCameraPose}

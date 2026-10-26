@@ -32,6 +32,7 @@ export default function CameraTestScreen() {
   const [testBoard, setTestBoard] = useState(board);
   const [panMode, setPanMode] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const [pose, setPose] = useState<{ theta: number; phi: number; distance: number; x: number; z: number } | null>(null);
   const token = testBoard.tokens[0];
 
@@ -44,6 +45,7 @@ export default function CameraTestScreen() {
         <TestButton testID="camera-test-orbit" label="Orbit" onPress={() => setPanMode(false)} />
         <TestButton testID="camera-test-reset" label="Reset" onPress={() => cameraRef.current?.fit()} />
         <TestButton testID="camera-test-lock" label={locked ? 'Unlock' : 'Placement lock'} onPress={() => setLocked(value => !value)} />
+        <TestButton testID="camera-test-placement" label={placing ? 'Stop placement' : 'Placement preview'} onPress={() => setPlacing(value => !value)} />
         <Text testID="camera-test-mode" style={{ color: 'white', alignSelf: 'center' }}>
           {panMode ? 'pan' : 'orbit'}
         </Text>
@@ -66,6 +68,7 @@ export default function CameraTestScreen() {
         panMode={panMode}
         cameraControlsEnabled={!locked}
         dragEnabled
+        dragTokenId={placing ? token.characterId : null}
         onCameraPoseChange={setPose}
         onTap={() => {}}
         onDrop={(characterId, cell) => setTestBoard(current => ({

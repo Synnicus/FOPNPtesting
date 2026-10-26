@@ -55,6 +55,7 @@ interface Props {
   panMode: boolean;
   cameraControlsEnabled: boolean;
   dragEnabled: boolean;
+  dragTokenId?: string | null;
   onCameraPoseChange?: (pose: CameraPose) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
@@ -1003,7 +1004,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (state.pinchActive) { state.touchCount = touches.length; state.moved = true; return; }
       if (Math.abs(gesture.dx) + Math.abs(gesture.dy) > 6) state.moved = true;
       if (!state.moved) return;
-      if (state.hit?.kind === 'token' && propsRef.current.dragEnabled) return;
+      if (state.hit?.kind === 'token' && propsRef.current.dragEnabled
+        && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) return;
       if (!propsRef.current.cameraControlsEnabled) return;
       if (propsRef.current.panMode) panPose(poseRef.current, start, gesture.dx, gesture.dy, runtime.size.height);
       else {
@@ -1018,7 +1020,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         const { cell, hit } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
           state.sy || event.nativeEvent.locationY || gesture.y0, propsRef.current.board, propsRef.current.selectedId);
         propsRef.current.onTap(cell, hit);
-      } else if (runtime && state.hit?.kind === 'token' && propsRef.current.dragEnabled && !state.startMid) {
+      } else if (runtime && state.hit?.kind === 'token' && propsRef.current.dragEnabled
+        && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id) && !state.startMid) {
         const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
           propsRef.current.board, propsRef.current.selectedId);
         propsRef.current.onDrop(state.hit.id, cell);
@@ -1056,9 +1059,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         {...responder.panHandlers}
         {...(webHover as object)}
         {...(Platform.OS === 'web' ? ({
-          onWheel: (event: { deltaY: number }) => {
+          onWheel: (event: { deltaY: number; preventDefault?: () => void }) => {
             if (!propsRef.current.cameraControlsEnabled) return;
+            event.preventDefault?.();
             poseRef.current.distance = Math.max(2.5, Math.min(1000, poseRef.current.distance * (event.deltaY < 0 ? 0.88 : 1.14)));
+            propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
           },
         } as object) : null)}
         style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'transparent', touchAction: 'none' } as object}

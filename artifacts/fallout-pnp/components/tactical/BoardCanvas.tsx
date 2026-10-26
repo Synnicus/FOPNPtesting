@@ -38,6 +38,7 @@ interface Props {
   burstTargetIds?: string[];
   selectedObstacleId?: string | null;
   dragEnabled: boolean;
+  dragTokenId?: string | null;
   cameraControlsEnabled: boolean;
   centerRef: React.MutableRefObject<BoardCell>;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
@@ -154,13 +155,20 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       }
       if (Math.abs(gs.dx) + Math.abs(gs.dy) > 7) g.moved = true;
       if (!g.moved || g.pinch) return;
-      if (g.hit?.kind === 'token' && propsRef.current.dragEnabled) setDrag({ id: g.hit.id, cell: toCell(g.sx + gs.dx, g.sy + gs.dy) });
-      else if (propsRef.current.cameraControlsEnabled) setView({ ...g.start, x: g.start.x + gs.dx, y: g.start.y + gs.dy });
+      if (g.hit?.kind === 'token' && propsRef.current.dragEnabled
+        && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === g.hit.id)) {
+        setDrag({ id: g.hit.id, cell: toCell(g.sx + gs.dx, g.sy + gs.dy) });
+      } else if (propsRef.current.cameraControlsEnabled) {
+        setView({ ...g.start, x: g.start.x + gs.dx, y: g.start.y + gs.dy });
+      }
     },
     onPanResponderRelease: (_e, gs) => {
       const p = propsRef.current;
       if (!g.moved) p.onTap(toCell(g.sx, g.sy), g.hit);
-      else if (g.hit?.kind === 'token' && p.dragEnabled && !g.pinch) p.onDrop(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
+      else if (g.hit?.kind === 'token' && p.dragEnabled
+        && (p.dragTokenId == null || p.dragTokenId === g.hit.id) && !g.pinch) {
+        p.onDrop(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
+      }
       g.moved = false; g.pinch = null; setDrag(null);
     },
     onPanResponderTerminate: () => { g.moved = false; g.pinch = null; setDrag(null); },
@@ -294,7 +302,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
         <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3} fill={c.border} />
         <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3} fill={hpPct > 0.5 ? c.primary : c.destructive} />
-        <SvgText x={p.x} y={p.y + tokenR + 14} fontSize={8} fontWeight="bold" fill={c.text} stroke={c.background} strokeWidth={2.5} strokeLinejoin="round" textAnchor="middle">
+        <SvgText x={p.x} y={p.y + tokenR + 14} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
           {(ch?.name ?? '?').slice(0, 14)}
         </SvgText>
         {crew.map((m, i) => {
@@ -316,8 +324,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
 
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
   const webWheel = Platform.OS === 'web' ? {
-    onWheel: (e: { deltaY: number }) => {
+    onWheel: (e: { deltaY: number; preventDefault?: () => void }) => {
       if (!propsRef.current.cameraControlsEnabled) return;
+      e.preventDefault?.();
       setView(v => {
       const s = sizeRef.current; const z = Math.min(6, Math.max(0.15, v.z * (e.deltaY < 0 ? 1.12 : 0.89))); const k = z / v.z;
       return { z, x: s.w / 2 - (s.w / 2 - v.x) * k, y: s.h / 2 - (s.h / 2 - v.y) * k };
@@ -343,7 +352,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             <Rect x={-CELL / 2} y={-CELL / 2} width={boardW} height={boardH} />
           </ClipPath>
         </Defs>
-        <G transform={`translate(${view.x} ${view.y}) scale(${view.z})`}>
+        <G testID="tactical-board-camera-transform" transform={`translate(${view.x} ${view.y}) scale(${view.z})`}>
           {bg ? <SvgImage href={bg} x={-CELL / 2} y={-CELL / 2} width={boardW * bgS} height={boardH * bgS}
             preserveAspectRatio="none" clipPath={`url(#${backgroundClipId})`} /> : null}
           <Path d={gridPath} stroke={c.text} strokeOpacity={0.28} strokeWidth={0.7 / Math.max(0.6, view.z)} fill="none" />

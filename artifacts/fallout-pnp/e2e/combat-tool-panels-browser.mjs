@@ -194,6 +194,64 @@ async function dragOutsidePanel(dx, dy) {
   await delay(150);
 }
 
+async function wheelOnBoard(deltaY, selector = 'tactical-3d-board-input') {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="${selector}"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, `Expected ${selector} to be visible for a wheel gesture`);
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: rect.left + rect.width * 0.24,
+    y: rect.top + rect.height * 0.58,
+    deltaY,
+    deltaX: 0,
+  });
+  await delay(150);
+}
+
+async function pinchOnBoard(startDistance, endDistance, selector = 'tactical-3d-board-input') {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="${selector}"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, `Expected ${selector} to be visible for a pinch`);
+  const midpoint = { x: rect.left + rect.width * 0.24, y: rect.top + rect.height * 0.58 };
+  const points = distance => [
+    { x: midpoint.x - distance / 2, y: midpoint.y, id: 0, radiusX: 1, radiusY: 1, force: 1 },
+    { x: midpoint.x + distance / 2, y: midpoint.y, id: 1, radiusX: 1, radiusY: 1, force: 1 },
+  ];
+  const initial = points(startDistance);
+  const contacts = [{ ...initial[0], x: initial[0].x - 1 }, { ...initial[1], x: initial[1].x + 1 }];
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [contacts[0]] });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: contacts });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: initial });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(endDistance) });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await delay(200);
+}
+
+async function dragOn2DBoard(dx, dy) {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="tactical-board-surface"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the 2D board surface to be visible');
+  const x = rect.left + rect.width * 0.24;
+  const y = rect.top + rect.height * 0.58;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + dx, y: y + dy, button: 'left', buttons: 0, clickCount: 1 });
+  await delay(150);
+}
+
 async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise(resolve => {
@@ -244,6 +302,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
   });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web` });
 
   try {
@@ -277,21 +336,17 @@ try {
   let expectedPose = await pose();
   console.log(`Baseline battlefield bounds: ${JSON.stringify(baselineGeometry)}`);
   await click('combat-initiative-tracker-open');
-  await delay(300);
-  console.log('Initiative toggle state:', await evaluate(`JSON.stringify({
-    button: !!document.querySelector('[data-testid="combat-initiative-tracker-open"]'),
-    popup: !!document.querySelector('[data-testid="combat-initiative-tracker-popup"]'),
-    content: !!document.querySelector('[data-testid="initiative-tracker-test-content"]'),
-    labels: [...document.querySelectorAll('[data-testid]')].map(node => node.getAttribute('data-testid')).filter(id => id.includes('initiative')),
-    text: document.body.innerText.slice(0, 600)
-  })`));
   await waitFor(
-    `document.querySelector('[data-testid="combat-initiative-tracker-popup"]')`,
-    'the initiative tracker overlay to open in the visualizer',
+    `!!document.querySelector('[data-testid="combat-initiative-tracker-popup"]')`
+      + ` && !!document.querySelector('[data-testid="initiative-setup-begin"]')`,
+    'the shared initiative setup controls to open in the visualizer',
     10_000,
   );
-  const trackerContentVisible = await evaluate(`!!document.querySelector('[data-testid="initiative-tracker-test-content"]')`);
-  assert.equal(trackerContentVisible, true, 'The visualizer should render the shared initiative tracker content');
+  assert.equal(
+    await evaluate(`!!document.querySelector('[data-testid="initiative-setup-roll-all"]')`),
+    true,
+    'The initiative popup should include the shared roll controls',
+  );
   assertGeometryNear(await stableGeometry(), baselineGeometry, 'Initiative tracker open');
   await click('combat-initiative-tracker-open');
   await waitFor(
@@ -370,6 +425,106 @@ try {
     assertPoseNear(closedPose, expectedPose, `${panel.name} close`);
   }
 
+  // Real placement keeps all camera gestures active. Only a drag that begins on
+  // the selected preview token may change its pending hex.
+  await click('combat-visualizer-tool-place');
+  await click('combat-visualizer-place-character-browser-panel-character-0');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')`,
+    'the selected combatant placement controls',
+  );
+  const pendingCell = await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`);
+  assert.equal(pendingCell, '5,5', 'The placement preview should begin at the current default placement hex');
+
+  let placementPose = await pose();
+  await dragOutsidePanel(72, -44);
+  let placedCamera = await waitFor(
+    `(() => {
+      const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
+      const start = ${JSON.stringify(placementPose)};
+      return Math.abs(current.theta - start.theta) > 0.05 || Math.abs(current.phi - start.phi) > 0.05
+        || Math.abs(current.x - start.x) > 0.01 || Math.abs(current.z - start.z) > 0.01;
+    })()`,
+    'the 3D camera to move while placement is pending',
+  );
+  assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell,
+    'Panning/orbiting the map must not move the pending combatant');
+  assertGeometryNear(await stableGeometry(), baselineGeometry, 'Pending placement map drag');
+
+  placementPose = await pose();
+  await wheelOnBoard(120);
+  placedCamera = await waitFor(
+    `(() => {
+      const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
+      const start = ${JSON.stringify(placementPose)};
+      return Math.abs(current.distance - start.distance) > 0.01;
+    })()`,
+    'the 3D camera to zoom with the mouse wheel during placement',
+  );
+  assert.notEqual(placedCamera.distance, placementPose.distance, 'Mouse-wheel zoom should remain available during placement');
+  assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell,
+    'Mouse-wheel zoom must not move the pending combatant');
+
+  placementPose = await pose();
+  await pinchOnBoard(100, 160);
+  placedCamera = await waitFor(
+    `(() => {
+      const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
+      const start = ${JSON.stringify(placementPose)};
+      return Math.abs(current.distance - start.distance) > 0.01;
+    })()`,
+    'the 3D camera to zoom with a pinch during placement',
+  );
+  assert.notEqual(placedCamera.distance, placementPose.distance, 'Pinch zoom should remain available during placement');
+  assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell,
+    'Pinching must not move the pending combatant');
+  await click('combat-visualizer-cancel-placement');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')`,
+    'the pending placement to cancel after camera gestures',
+  );
+
+  // Repeat on the 2D board to cover its drag, pinch, and wheel handlers as well.
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(
+    `!!document.querySelector('[data-testid="tactical-board-camera-transform"]')`,
+    'the 2D board camera transform',
+  );
+  await click('combat-visualizer-tool-place');
+  await click('combat-visualizer-place-character-browser-panel-character-0');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')`,
+    'the 2D placement controls',
+  );
+  const pendingCell2D = await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`);
+  const transformBeforePan = await evaluate(`document.querySelector('[data-testid="tactical-board-camera-transform"]')?.getAttribute('transform')`);
+  await dragOn2DBoard(72, -44);
+  await waitFor(
+    `document.querySelector('[data-testid="tactical-board-camera-transform"]')?.getAttribute('transform') !== ${JSON.stringify(transformBeforePan)}`,
+    'the 2D camera to pan while placement is pending',
+  );
+  assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell2D,
+    '2D camera panning must not move the pending combatant');
+
+  let transformBeforeZoom = await evaluate(`document.querySelector('[data-testid="tactical-board-camera-transform"]')?.getAttribute('transform')`);
+  await wheelOnBoard(120, 'tactical-board-surface');
+  await waitFor(
+    `document.querySelector('[data-testid="tactical-board-camera-transform"]')?.getAttribute('transform') !== ${JSON.stringify(transformBeforeZoom)}`,
+    'the 2D camera to zoom with the mouse wheel during placement',
+  );
+  assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell2D,
+    '2D mouse-wheel zoom must not move the pending combatant');
+
+  transformBeforeZoom = await evaluate(`document.querySelector('[data-testid="tactical-board-camera-transform"]')?.getAttribute('transform')`);
+  await pinchOnBoard(100, 160, 'tactical-board-surface');
+  await waitFor(
+    `document.querySelector('[data-testid="tactical-board-camera-transform"]')?.getAttribute('transform') !== ${JSON.stringify(transformBeforeZoom)}`,
+    'the 2D camera to zoom with a pinch during placement',
+  );
+  assert.equal(await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`), pendingCell2D,
+    '2D pinching must not move the pending combatant');
+  await click('combat-visualizer-cancel-placement');
+
   const webglAvailable = await evaluate(`(() => {
     const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
@@ -436,8 +591,35 @@ try {
   assert.ok(mobileHud.attack.right <= mobileHud.actionButton.left + 1, 'Attack and actions buttons should not overlap');
   assert.ok(mobileHud.target.bottom <= mobileHud.attack.top + 1, 'Action rows should not overlap');
   assert.ok(mobileHud.endTurn.top >= mobileHud.attack.bottom - 1, 'End-turn button should be separated from the action grid');
+  await click('combat-initiative-tracker-open');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-initiative-tracker-popup"]')`
+      + ` && !!document.querySelector('[data-testid="initiative-setup-begin"]')`,
+    'the initiative setup panel on a phone-sized browser viewport',
+    10_000,
+  );
+  const initiativeBounds = JSON.parse(await evaluate(`(() => {
+    const rect = id => {
+      const { top, bottom } = document.querySelector('[data-testid="' + id + '"]').getBoundingClientRect();
+      return { top, bottom };
+    };
+    return JSON.stringify({
+      trigger: rect('combat-initiative-tracker-open'),
+      popup: rect('combat-initiative-tracker-popup')
+    });
+  })()`));
+  assert.ok(
+    initiativeBounds.popup.top >= initiativeBounds.trigger.bottom - 1,
+    `The initiative overlay should leave its toggle visible: ${JSON.stringify(initiativeBounds)}`,
+  );
+  await click('combat-initiative-tracker-open');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-initiative-tracker-popup"]')`,
+    'the phone-sized initiative tracker button to close its own overlay',
+    10_000,
+  );
   console.log(`Mobile combat HUD bounds: ${JSON.stringify(mobileHud)}`);
-  console.log('Browser panel interaction passed: initiative tracker toggle, five tool panels, stable viewport and camera, panel scrolling, and map dragging outside the panel.');
+  console.log('Browser panel interaction passed: desktop and mobile initiative tracker toggles, five tool panels, stable viewport and camera, panel scrolling, and map dragging outside the panel.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {

@@ -249,6 +249,24 @@ async function pinch(startDistance, endDistance, xRatio = 0.56, yRatio = 0.58) {
   return rect.height;
 }
 
+async function wheel(deltaY, xRatio = 0.2, yRatio = 0.8) {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible for a wheel gesture');
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: rect.left + rect.width * xRatio,
+    y: rect.top + rect.height * yRatio,
+    deltaY,
+    deltaX: 0,
+  });
+  await delay(150);
+}
+
 function assertPoseNear(actual, expected, message) {
   for (const key of ['theta', 'phi', 'distance', 'x', 'z']) {
     assert.ok(Math.abs(actual[key] - expected[key]) < 1e-4, `${message}: ${key} expected ${expected[key]}, got ${actual[key]}`);
@@ -469,24 +487,64 @@ try {
   actual = await pose();
   assertPoseNear(actual, start, 'Placement lock');
 
-  // Fit the combatant at the center after camera gestures, then drag it without changing the camera.
+  // In placement mode, map gestures still control the camera while only the preview token can move.
   await click('camera-test-lock');
+  await click('camera-test-placement');
   await click('camera-test-reset');
   await waitFor(
     `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
-    'the centered top-down camera pose before combatant dragging',
+    'the centered top-down camera pose before placement gestures',
+  );
+  const tokenCellBeforePlacementGestures = await evaluate(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
+  );
+  let placementPose = await pose();
+  await drag(72, -44, 0.2, 0.8);
+  let placementCamera = await waitForPoseChange(placementPose, 'panning/orbiting while placing a combatant');
+  assert.notEqual(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    '',
+    'Placement gestures should preserve a combatant on the board',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    tokenCellBeforePlacementGestures,
+    'Dragging empty board space must move the camera, not the preview token',
+  );
+
+  placementPose = await pose();
+  await pinch(100, 160, 0.2, 0.8);
+  placementCamera = await waitForPoseChange(placementPose, 'pinch-zooming while placing a combatant');
+  assert.notEqual(placementCamera.distance, placementPose.distance, 'Pinching during placement should zoom the camera');
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    tokenCellBeforePlacementGestures,
+    'Pinching must not move the preview token',
+  );
+
+  placementPose = await pose();
+  await wheel(120);
+  placementCamera = await waitForPoseChange(placementPose, 'mouse-wheel zoom while placing a combatant');
+  assert.notEqual(placementCamera.distance, placementPose.distance, 'Mouse-wheel scrolling during placement should zoom the camera');
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    tokenCellBeforePlacementGestures,
+    'Mouse-wheel zoom must not move the preview token',
+  );
+
+  // Dragging directly on the preview token still moves it without changing the camera.
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the reset camera pose before direct token dragging',
   );
   const tokenCellBeforeDrag = await evaluate(
     `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
   );
   const poseBeforeTokenDrag = await pose();
-  await drag(0, 62, 0.5, 0.5);
-  await waitFor(
-    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent !== ${JSON.stringify(tokenCellBeforeDrag)}`,
-    'the combatant to move to a new board cell',
-  );
+  await dragTokenToCell({ q: 11, r: 9 }, 'Placement preview token drag');
   const poseAfterTokenDrag = await pose();
-  assertPoseNear(poseAfterTokenDrag, poseBeforeTokenDrag, 'Combatant drag');
+  assertPoseNear(poseAfterTokenDrag, poseBeforeTokenDrag, 'Placement preview token drag');
 
   // Repeat placement after orbiting and at both closer and farther zoom levels.
   await click('camera-test-orbit');
