@@ -33,6 +33,7 @@ export default function CameraTestScreen() {
   const [panMode, setPanMode] = useState(false);
   const [locked, setLocked] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [dropCount, setDropCount] = useState(0);
   const [pose, setPose] = useState<{ theta: number; phi: number; distance: number; x: number; z: number } | null>(null);
   const token = testBoard.tokens[0];
 
@@ -51,6 +52,9 @@ export default function CameraTestScreen() {
         </Text>
         <Text testID="camera-test-token-cell" style={{ color: 'white', alignSelf: 'center' }}>
           {`${token.q},${token.r}`}
+        </Text>
+        <Text testID="camera-test-drop-count" style={{ color: 'white', alignSelf: 'center' }}>
+          {dropCount}
         </Text>
         <Text testID="camera-test-pose" style={{ color: 'white', alignSelf: 'center' }}>
           {pose ? JSON.stringify(pose) : 'No camera gesture recorded'}
@@ -71,10 +75,13 @@ export default function CameraTestScreen() {
         dragTokenId={placing ? token.characterId : null}
         onCameraPoseChange={setPose}
         onTap={() => {}}
-        onDrop={(characterId, cell) => setTestBoard(current => ({
-          ...current,
-          tokens: current.tokens.map(item => item.characterId === characterId ? { ...item, ...cell } : item),
-        }))}
+        onDrop={(characterId, cell) => {
+          setDropCount(count => count + 1);
+          setTestBoard(current => ({
+            ...current,
+            tokens: current.tokens.map(item => item.characterId === characterId ? { ...item, ...cell } : item),
+          }));
+        }}
         onFallback={() => {}}
       />
     </View>

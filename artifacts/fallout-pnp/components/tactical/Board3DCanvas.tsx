@@ -1029,11 +1029,14 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       state.moved = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
     },
     onPanResponderTerminate: () => {
-      gestureRef.current.moved = false;
-      gestureRef.current.startDistance = 0;
-      gestureRef.current.startMid = null;
-      gestureRef.current.pinchActive = false;
-      gestureRef.current.touchCount = 0;
+      const state = gestureRef.current;
+      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      state.moved = false;
+      state.startDistance = 0;
+      state.startMid = null;
+      state.pinchActive = false;
+      state.touchCount = 0;
+      state.hit = null;
     },
   })).current;
   const webHover = Platform.OS === 'web' ? {

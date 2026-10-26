@@ -225,6 +225,51 @@ async function dragTokenToCell(targetCell, description) {
   assertPoseNear(await pose(), startPose, `${description}: dragging the combatant must not move the camera`);
 }
 
+async function cancelTokenDrag(targetCell, description) {
+  const current = (await evaluate(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
+  )).split(',').map(Number);
+  const startPose = await pose();
+  const start = await projectBoardCell(startPose, { q: current[0], r: current[1] });
+  const end = await projectBoardCell(startPose, targetCell);
+  assert.ok(Math.hypot(end.x - start.x, end.y - start.y) > 8,
+    `${description}: target cell should be distinct from the combatant's current cell`);
+  const dropCount = await evaluate(
+    `Number(document.querySelector('[data-testid="camera-test-drop-count"]')?.textContent)`,
+  );
+  const touchPoint = (position, id = 0) => ({
+    x: position.x, y: position.y, id, radiusX: 1, radiusY: 1, force: 1,
+  });
+  const touchEventStart = await evaluate('window.__cameraTouchEvents.length');
+  await cdp('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [touchPoint(start)],
+  });
+  await cdp('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [touchPoint(end)],
+  });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await delay(150);
+
+  const cellAfterCancel = await evaluate(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
+  );
+  assert.equal(cellAfterCancel, `${current[0]},${current[1]}`,
+    `${description}: canceling the drag must leave the combatant in its original cell`);
+  assert.equal(
+    await evaluate(`Number(document.querySelector('[data-testid="camera-test-drop-count"]')?.textContent)`),
+    dropCount,
+    `${description}: canceling the drag must not commit a drop`,
+  );
+  assertPoseNear(await pose(), startPose, `${description}: canceling the drag must not move the camera`);
+  const touchEvents = await evaluate(`window.__cameraTouchEvents.slice(${touchEventStart})`);
+  assert.ok(touchEvents.some(event => event.type === 'touchstart' && event.touches === 1)
+    && touchEvents.some(event => event.type === 'touchmove' && event.touches === 1)
+    && touchEvents.some(event => event.type === 'touchcancel' && event.touches === 0),
+  `${description}: the browser must deliver an active touch drag followed by touchcancel; got ${JSON.stringify(touchEvents)}`);
+}
+
 async function pinch(startDistance, endDistance, xRatio = 0.56, yRatio = 0.58) {
   const rect = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
@@ -365,7 +410,7 @@ try {
     for (const type of ['pointerdown', 'mousedown', 'pointermove', 'mousemove', 'pointerup', 'mouseup']) {
       input.addEventListener(type, event => window.__cameraMouseEvents.push({ type, buttons: event.buttons, x: event.clientX, y: event.clientY }));
     }
-    for (const type of ['touchstart', 'touchmove', 'touchend']) {
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
       input.addEventListener(type, event => window.__cameraTouchEvents.push({
         type, touches: event.touches.length,
         points: Array.from(event.touches, touch => ({ x: touch.clientX, y: touch.clientY })),
@@ -542,7 +587,30 @@ try {
     `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
   );
   const poseBeforeTokenDrag = await pose();
-  await dragTokenToCell({ q: 11, r: 9 }, 'Placement preview token drag');
+  const dropCountBeforeCancel = await evaluate(
+    `Number(document.querySelector('[data-testid="camera-test-drop-count"]')?.textContent)`,
+  );
+  await cancelTokenDrag({ q: 12, r: 8 }, 'Canceled placement');
+  const dropCountAfterCancel = await evaluate(
+    `Number(document.querySelector('[data-testid="camera-test-drop-count"]')?.textContent)`,
+  );
+  assert.equal(dropCountAfterCancel, dropCountBeforeCancel, 'Canceled placement must not invoke the drop handler');
+  start = await pose();
+  height = await drag(38, 29);
+  actual = await waitForPoseChange(start, 'panning after a canceled combatant drag');
+  assertPoseNear(actual, expectedPan(start, 38, 29, height), 'Pan after canceled combatant drag');
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the centered top-down camera pose after pan recovery',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    tokenCellBeforeDrag,
+    'The canceled drag must leave the combatant in its original cell before the normal placement check',
+  );
+  assertPoseNear(await pose(), poseBeforeTokenDrag, 'A reset after the canceled drag must restore the initial placement camera');
+  await dragTokenToCell({ q: 12, r: 9 }, 'Placement preview token drag');
   const poseAfterTokenDrag = await pose();
   assertPoseNear(poseAfterTokenDrag, poseBeforeTokenDrag, 'Placement preview token drag');
 
