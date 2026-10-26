@@ -23,7 +23,10 @@
     "MODEL SCALE",
     "The board asset budget ({0} MB total) would be exceeded. Remove an asset first.",
     "PAN",
-    "ORBIT"
+    "ORBIT",
+    "Transparent pixels detected: artwork-based 3D vehicle shape follows the image.",
+    "No transparent pixels detected: artwork-based 3D vehicle appears as a solid rectangular block. Use transparent PNG/GIF for a shape-matched outline.",
+    "Transparency could not be confirmed: artwork-based 3D uses a side-silhouette and flat-art fallback, not a shape-matched extrusion. Use transparent PNG/GIF."
   ],
   "fr": [
     "Passer au plateau 2D", "Passer au plateau 3D", "Faire pivoter la caméra", "Déplacer la caméra",
@@ -38,7 +41,10 @@
     "Ce modèle contient {0} texture(s) non prise(s) en charge ou trop volumineuse(s). Elles ont été omises en 3D ; le repli 2D avec image reste disponible.",
     "IMPORTER UN MODÈLE 3D (GLB / STL)", "REMPLACER LE MODÈLE 3D", "SUPPRIMER LE MODÈLE", "ÉCHELLE DU MODÈLE",
     "La limite d’éléments du plateau ({0} Mo au total) serait dépassée. Supprimez un élément.",
-    "DÉPLACER", "ORBITE"
+    "DÉPLACER", "ORBITE",
+    "Pixels transparents détectés : la forme 3D basée sur l’image suit son contour.",
+    "Aucun pixel transparent détecté : la forme 3D basée sur l’image devient un bloc rectangulaire plein. Utilisez un PNG/GIF transparent pour un contour fidèle.",
+    "Transparence non confirmée : la forme 3D basée sur l’image utilise une silhouette latérale et une image à plat, sans extrusion fidèle. Utilisez un PNG/GIF transparent."
   ],
   "it": [
     "Passa alla plancia 2D", "Passa alla plancia 3D", "Orbita la visuale", "Sposta la visuale",
@@ -53,7 +59,10 @@
     "Questo modello contiene {0} texture non supportate o troppo grandi. Sono state escluse dalla visualizzazione 3D; resta disponibile la visualizzazione 2D con immagine.",
     "CARICA MODELLO 3D (GLB / STL)", "SOSTITUISCI MODELLO 3D", "RIMUOVI MODELLO", "SCALA MODELLO",
     "Il limite di risorse della plancia ({0} MB totali) verrebbe superato. Rimuovi una risorsa.",
-    "SPOSTA", "ORBITA"
+    "SPOSTA", "ORBITA",
+    "Pixel trasparenti rilevati: la forma 3D basata sull’immagine ne segue il contorno.",
+    "Nessun pixel trasparente rilevato: la forma 3D basata sull’immagine diventa un blocco rettangolare pieno. Usa un PNG/GIF trasparente per un contorno sagomato.",
+    "Trasparenza non verificabile: la forma 3D basata sull’immagine usa una sagoma laterale e un’immagine piatta, senza estrusione sagomata. Usa un PNG/GIF trasparente."
   ],
   "de": [
     "Zur 2D-Karte wechseln", "Zur 3D-Karte wechseln", "Kamera drehen", "Kamera verschieben",
@@ -68,7 +77,10 @@
     "Dieses Modell enthält {0} nicht unterstützte oder zu große Textur(en). Sie wurden in 3D ausgelassen; die 2D-Bilddarstellung bleibt verfügbar.",
     "3D-MODELL HOCHLADEN (GLB / STL)", "3D-MODELL ERSETZEN", "MODELL ENTFERNEN", "MODELLSKALIERUNG",
     "Das Speicherlimit der Karte ({0} MB insgesamt) würde überschritten. Entferne ein Asset.",
-    "VERSCHIEBEN", "UMKREISEN"
+    "VERSCHIEBEN", "UMKREISEN",
+    "Transparente Pixel erkannt: Die bildbasierte 3D-Fahrzeugform folgt dem Bildumriss.",
+    "Keine transparenten Pixel erkannt: Die bildbasierte 3D-Fahrzeugform wird zu einem massiven Rechteckblock. Verwende transparentes PNG/GIF für eine passende Kontur.",
+    "Transparenz konnte nicht bestätigt werden: Die bildbasierte 3D-Darstellung nutzt eine Seitenansicht-Silhouette mit flachem Bild statt einer passenden Extrusion. Verwende transparentes PNG/GIF."
   ],
   "es-ES": [
     "Cambiar al tablero 2D", "Cambiar al tablero 3D", "Orbitar cámara", "Desplazar cámara",
@@ -83,7 +95,10 @@
     "Este modelo tiene {0} textura(s) no compatible(s) o demasiado grande(s). Se omitieron en 3D; la imagen de respaldo 2D sigue disponible.",
     "SUBIR MODELO 3D (GLB / STL)", "REEMPLAZAR MODELO 3D", "ELIMINAR MODELO", "ESCALA DEL MODELO",
     "Se superaría el límite de recursos del tablero ({0} MB en total). Elimina un recurso.",
-    "DESPLAZAR", "ORBITAR"
+    "DESPLAZAR", "ORBITAR",
+    "Se detectaron píxeles transparentes: la forma 3D basada en la imagen sigue su contorno.",
+    "No se detectaron píxeles transparentes: la forma 3D basada en la imagen aparece como un bloque rectangular sólido. Usa PNG/GIF transparente para obtener un contorno ajustado.",
+    "No se pudo confirmar la transparencia: la forma 3D basada en la imagen usa una silueta lateral y una imagen plana, no una extrusión ajustada. Usa PNG/GIF transparente."
   ],
   "es-MX": [
     "Cambiar al tablero 2D", "Cambiar al tablero 3D", "Orbitar cámara", "Desplazar cámara",
@@ -98,7 +113,10 @@
     "Este modelo tiene {0} textura(s) no compatible(s) o demasiado grande(s). Se omitieron en 3D; la imagen de respaldo 2D sigue disponible.",
     "SUBIR MODELO 3D (GLB / STL)", "REEMPLAZAR MODELO 3D", "ELIMINAR MODELO", "ESCALA DEL MODELO",
     "Se superaría el límite de recursos del tablero ({0} MB en total). Elimina un recurso.",
-    "DESPLAZAR", "ORBITAR"
+    "DESPLAZAR", "ORBITAR",
+    "Se detectaron píxeles transparentes: la forma 3D basada en la imagen sigue su contorno.",
+    "No se detectaron píxeles transparentes: la forma 3D basada en la imagen aparece como un bloque rectangular sólido. Usa PNG/GIF transparente para obtener un contorno ajustado.",
+    "No se pudo confirmar la transparencia: la forma 3D basada en la imagen usa una silueta lateral y una imagen plana, no una extrusión ajustada. Usa PNG/GIF transparente."
   ],
   "ja": [
     "2Dボードに切り替え", "3Dボードに切り替え", "カメラを回転", "カメラを移動",
@@ -113,7 +131,10 @@
     "このモデルには未対応またはサイズ超過のテクスチャが{0}個あります。3Dでは省略されますが、2D画像スタンドは引き続き利用できます。",
     "3Dモデルをアップロード (GLB / STL)", "3Dモデルを置き換え", "モデルを削除", "モデルの拡大率",
     "ボード素材の合計上限 ({0} MB) を超えます。素材を削除してください。",
-    "移動", "回転"
+    "移動", "回転",
+    "透明ピクセルを検出しました。画像を使った3D車両の形状は画像の輪郭に沿います。",
+    "透明ピクセルがありません。画像を使った3D車両は塗りつぶされた長方形になります。形状に沿った輪郭には透明PNG/GIFを使用してください。",
+    "透明度を確認できません。画像を使った3D表示では形状に沿った押し出しではなく、側面シルエットと平面画像を使用します。透明PNG/GIFを使用してください。"
   ],
   "pl": [
     "Przełącz na planszę 2D", "Przełącz na planszę 3D", "Obracaj kamerę", "Przesuń kamerę",
@@ -128,7 +149,10 @@
     "Ten model zawiera {0} nieobsługiwanych lub zbyt dużych tekstur. Pominięto je w 3D; obraz 2D pozostaje dostępny.",
     "PRZEŚLIJ MODEL 3D (GLB / STL)", "ZASTĄP MODEL 3D", "USUŃ MODEL", "SKALA MODELU",
     "Przekroczono by limit zasobów planszy ({0} MB łącznie). Usuń jeden zasób.",
-    "PRZESUŃ", "OBRÓĆ"
+    "PRZESUŃ", "OBRÓĆ",
+    "Wykryto przezroczyste piksele: kształt 3D oparty na grafice dopasowuje się do jej konturu.",
+    "Nie wykryto przezroczystych pikseli: kształt 3D oparty na grafice będzie pełnym prostokątnym blokiem. Użyj przezroczystego PNG/GIF, aby uzyskać dopasowany kształt.",
+    "Nie można potwierdzić przezroczystości: widok 3D oparty na grafice użyje bocznej sylwetki i płaskiej grafiki zamiast dopasowanego wyciągnięcia. Użyj przezroczystego PNG/GIF."
   ],
   "pt-BR": [
     "Alternar para o tabuleiro 2D", "Alternar para o tabuleiro 3D", "Girar câmera", "Mover câmera",
@@ -143,7 +167,10 @@
     "Este modelo tem {0} textura(s) sem suporte ou grande(s) demais. Elas foram omitidas do 3D; a imagem de fallback 2D continua disponível.",
     "ENVIAR MODELO 3D (GLB / STL)", "SUBSTITUIR MODELO 3D", "REMOVER MODELO", "ESCALA DO MODELO",
     "O limite de recursos do tabuleiro ({0} MB no total) seria excedido. Remova um recurso.",
-    "MOVER", "GIRAR"
+    "MOVER", "GIRAR",
+    "Pixels transparentes detectados: a forma 3D baseada na imagem acompanha seu contorno.",
+    "Nenhum pixel transparente detectado: a forma 3D baseada na imagem aparece como um bloco retangular sólido. Use PNG/GIF transparente para obter um contorno fiel.",
+    "Não foi possível confirmar a transparência: a forma 3D baseada na imagem usa silhueta lateral e arte plana, sem extrusão com contorno correspondente. Use PNG/GIF transparente."
   ],
   "ru": [
     "Переключиться на поле 2D", "Переключиться на поле 3D", "Орбита камеры", "Перемещение камеры",
@@ -158,7 +185,10 @@
     "В этой модели {0} неподдерживаемых или слишком больших текстур. Они пропущены в 3D; изображение для режима 2D остаётся доступным.",
     "ЗАГРУЗИТЬ 3D-МОДЕЛЬ (GLB / STL)", "ЗАМЕНИТЬ 3D-МОДЕЛЬ", "УДАЛИТЬ МОДЕЛЬ", "МАСШТАБ МОДЕЛИ",
     "Будет превышен общий лимит ресурсов поля ({0} МБ). Удалите один ресурс.",
-    "ПЕРЕМЕЩЕНИЕ", "ОРБИТА"
+    "ПЕРЕМЕЩЕНИЕ", "ОРБИТА",
+    "Обнаружены прозрачные пиксели: 3D-форма на основе изображения повторяет его контур.",
+    "Прозрачные пиксели не обнаружены: 3D-форма на основе изображения будет сплошным прямоугольным блоком. Для точного контура используйте PNG/GIF с прозрачностью.",
+    "Не удалось подтвердить прозрачность: 3D-форма на основе изображения использует боковой силуэт и плоское изображение, а не точную экструзию. Используйте PNG/GIF с прозрачностью."
   ],
   "zh-Hans": [
     "切换到 2D 棋盘", "切换到 3D 棋盘", "旋转相机", "平移相机",
@@ -173,7 +203,10 @@
     "此模型有 {0} 个不支持或过大的纹理。这些纹理已从 3D 中省略；2D 图像棋子仍可使用。",
     "上传 3D 模型 (GLB / STL)", "替换 3D 模型", "移除模型", "模型缩放",
     "将超过棋盘资源总量上限（{0} MB）。请先移除一个资源。",
-    "平移", "旋转"
+    "平移", "旋转",
+    "检测到透明像素：基于图片的 3D 车辆形状会贴合图片轮廓。",
+    "未检测到透明像素：基于图片的 3D 车辆会显示为实心长方体。请使用带透明背景的 PNG/GIF 以匹配图片轮廓。",
+    "无法确认透明度：基于图片的 3D 显示将使用侧面剪影和平面图片，而非匹配轮廓的挤出模型。请使用带透明背景的 PNG/GIF。"
   ],
   "zh-Hant": [
     "切換至 2D 棋盤", "切換至 3D 棋盤", "旋轉相機", "平移相機",
@@ -188,6 +221,9 @@
     "此模型有 {0} 個不支援或過大的紋理。這些紋理已從 3D 中省略；2D 圖像棋子仍可使用。",
     "上傳 3D 模型 (GLB / STL)", "取代 3D 模型", "移除模型", "模型縮放",
     "將超過棋盤資源總量上限（{0} MB）。請先移除一項資源。",
-    "平移", "旋轉"
+    "平移", "旋轉",
+    "偵測到透明像素：以圖片為基礎的 3D 車輛形狀會貼合圖片輪廓。",
+    "未偵測到透明像素：以圖片為基礎的 3D 車輛會顯示為實心長方體。請使用透明背景的 PNG/GIF 以符合圖片輪廓。",
+    "無法確認透明度：以圖片為基礎的 3D 顯示會使用側面剪影和平面圖片，而非符合輪廓的擠出模型。請使用透明背景的 PNG/GIF。"
   ]
 }

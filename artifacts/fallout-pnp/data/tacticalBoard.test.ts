@@ -12,6 +12,7 @@ import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
   decodeVehicleArtworkDataUri,
+  inspectVehicleArtworkTransparency,
   sampleVehicleArtworkMask,
 } from './vehicleArtworkExtrusion.ts';
 import { VEHICLE_TOPDOWN_SILHOUETTES } from './vehicleSilhouettes.ts';
@@ -277,6 +278,16 @@ test('vehicle artwork decoder uses PNG alpha and freezes animated GIFs on their 
   assert.ok(decodedGif && decodedGif.width === 1 && decodedGif.height === 1);
   assert.deepEqual([...decodedGif.pixels], [255, 0, 0, 255], 'the second green frame is not used');
   assert.equal(decodeVehicleArtworkDataUri('data:image/jpeg;base64,AAAA'), null);
+});
+test('vehicle artwork transparency check matches usable extrusion alpha and flags opaque or unsupported images', () => {
+  const makePng = (alphas: number[]) => {
+    const pixels = new Uint8Array(alphas.flatMap(alpha => alpha ? [255, 0, 0, alpha] : [0, 0, 0, alpha]));
+    return `data:image/png;base64,${Buffer.from(UPNG.encode([pixels.buffer], alphas.length, 1, 0)).toString('base64')}`;
+  };
+  assert.equal(inspectVehicleArtworkTransparency(makePng([255, 0])), 'transparent');
+  assert.equal(inspectVehicleArtworkTransparency(makePng([255, 255])), 'opaque');
+  assert.equal(inspectVehicleArtworkTransparency(makePng([0, 0])), 'unusable');
+  assert.equal(inspectVehicleArtworkTransparency('data:image/jpeg;base64,AAAA'), 'unsupported');
 });
 test('built-in vehicle artwork uses transparent top-down silhouettes and bounded, hollow extrusion geometry', () => {
   const foreground = { r: 0.4, g: 0.8, b: 0.3 }, detail = { r: 0.02, g: 0.05, b: 0.02 };

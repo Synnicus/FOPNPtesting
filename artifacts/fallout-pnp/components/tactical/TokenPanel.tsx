@@ -16,6 +16,7 @@ import {
   MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
   MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
 } from '@/data/vehicleArtworkConstants';
+import { inspectVehicleArtworkTransparency } from '@/data/vehicleArtworkExtrusion';
 
 export default function TokenPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; token: BoardToken | undefined;
@@ -24,6 +25,8 @@ export default function TokenPanel(props: {
   const c = useColors();
   const { token, board } = props;
   const [msg, setMsg] = useState('');
+  const ch = token ? props.characters.find(x => x.id === token.characterId) : undefined;
+  const veh = !!ch?.vehicle;
   const textureNotice = useMemo(() => {
     if (!token?.modelDataUri || token.modelFormat !== 'glb') return '';
     try {
@@ -35,9 +38,14 @@ export default function TokenPanel(props: {
       return '';
     }
   }, [token?.modelDataUri, token?.modelFormat]);
+  const artworkTransparency = useMemo(
+    () => {
+      const sourceUri = veh ? token?.mapIconDataUri ?? token?.imageDataUri : undefined;
+      return sourceUri ? inspectVehicleArtworkTransparency(sourceUri) : null;
+    },
+    [veh, token?.mapIconDataUri, token?.imageDataUri],
+  );
   if (!token) return <Section title="TOKEN SETTINGS"><Note>Select a combatant and open its settings from the bottom portrait.</Note></Section>;
-  const ch = props.characters.find(x => x.id === token.characterId);
-  const veh = !!ch?.vehicle;
   const pickSkin = async () => {
     const r = await pickBoardImage(board, token.imageDataUri?.length ?? 0);
     if (!r) return;
@@ -99,6 +107,15 @@ export default function TokenPanel(props: {
           {token.imageDataUri ? <Btn icon="trash-2" danger label={tr('CLEAR')}
             onPress={() => props.patch(token.characterId, { imageDataUri: undefined })} /> : null}
         </Row>
+        {veh && artworkTransparency ? (
+          <Note tone={artworkTransparency === 'opaque' || artworkTransparency === 'unsupported' || artworkTransparency === 'unusable' ? 'warn' : undefined}>
+            {artworkTransparency === 'transparent'
+              ? tr('Transparent pixels detected: artwork-based 3D vehicle shape follows the image.')
+              : artworkTransparency === 'opaque'
+                ? tr('No transparent pixels detected: artwork-based 3D vehicle appears as a solid rectangular block. Use transparent PNG/GIF for a shape-matched outline.')
+                : tr('Transparency could not be confirmed: artwork-based 3D uses a side-silhouette and flat-art fallback, not a shape-matched extrusion. Use transparent PNG/GIF.')}
+          </Note>
+        ) : null}
         <Row>
           <Btn icon="box" label={tr(token.modelName ? 'REPLACE 3D MODEL' : 'UPLOAD 3D MODEL (GLB / STL)')} onPress={() => void pickModel()} />
           {token.modelDataUri ? <Btn icon="trash-2" danger label={tr('REMOVE MODEL')}

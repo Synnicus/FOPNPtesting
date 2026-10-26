@@ -45,6 +45,8 @@ export interface ArtworkRgb {
   b: number;
 }
 
+export type VehicleArtworkTransparency = 'transparent' | 'opaque' | 'unusable' | 'unsupported';
+
 const clampByte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
 
 function colorChannel(value: number): number {
@@ -163,6 +165,21 @@ export function decodeVehicleArtworkDataUri(uri: string): RgbaArtwork | null {
   } catch {
     return null;
   }
+}
+
+/** Reports whether artwork can produce a useful alpha-shaped extrusion. */
+export function inspectVehicleArtworkTransparency(uri: string): VehicleArtworkTransparency {
+  const artwork = decodeVehicleArtworkDataUri(uri);
+  if (!artwork) return 'unsupported';
+  const mask = sampleVehicleArtworkMask(artwork);
+  let hasVisiblePixels = false;
+  let hasTransparentPixels = false;
+  for (const pixel of mask.pixels) {
+    if (pixel) hasVisiblePixels = true;
+    else hasTransparentPixels = true;
+    if (hasVisiblePixels && hasTransparentPixels) return 'transparent';
+  }
+  return hasVisiblePixels ? 'opaque' : 'unusable';
 }
 
 function parseSvgPath(path: string): { points: { x: number; y: number }[]; closed: boolean }[] {
