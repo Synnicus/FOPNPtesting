@@ -157,6 +157,49 @@ test('built-in perk templates convert supported direct effects and name unsuppor
   assert.deepEqual(noteOnly.unsupported, ['built-in effect: 50%/75% chance to avoid knockout']);
 });
 
+test('HP-threshold perk templates retain their trigger and only activate below the configured percentage', () => {
+  const template = {
+    id: 'adrenaline_rush',
+    hpBelowPercent: 50,
+    combatEffect: { adrenalineRushActive: true },
+  } as unknown as Parameters<typeof convertBuiltInPerkCombatEffects>[0];
+  assert.deepEqual(convertBuiltInPerkCombatEffects(template).conditions, { hpBelowPercent: 50 });
+  assert.deepEqual(convertBuiltInPerkCombatEffects({
+    ...template,
+    id: 'die_hard',
+    hpBelowPercent: 20,
+  }).conditions, { hpBelowPercent: 20 });
+  assert.deepEqual(convertBuiltInPerkCombatEffects({
+    ...template,
+    id: 'deathclaw_rampage',
+  }).conditions, { hpBelowPercent: 50 });
+
+  const perk: CustomPerkDefinition = {
+    id: 'custom-perk',
+    name: 'Low Health Attack',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { hpBelowPercent: 50 },
+    effects: [{ id: 'to-hit', kind: 'toHit', value: 4 }],
+  };
+  const owner = { ...character, perks: [{ perkId: 'custom-perk', rank: 1 }] };
+  const atThreshold = { ...owner, currentHp: 50, maxHp: 100 } as Character;
+  const belowThreshold = { ...owner, currentHp: 49, maxHp: 100 } as Character;
+  const aboveThreshold = { ...owner, currentHp: 51, maxHp: 100 } as Character;
+  assert.equal(computeCustomPerkEffects(atThreshold, [perk]).toHit, 0);
+  assert.equal(computeCustomPerkEffects(belowThreshold, [perk]).toHit, 4);
+  assert.equal(computeCustomPerkEffects(aboveThreshold, [perk]).toHit, 0);
+  assert.equal(computeCustomPerkEffects({ ...belowThreshold, maxHp: 0 }, [perk]).toHit, 0);
+  assert.equal(validateCustomPerk(perk), true);
+  assert.equal(validateCustomPerk({
+    ...perk,
+    conditions: { hpBelowPercent: 101 },
+  }), false);
+});
+
 test('custom perk critical effects are rank-aware, conditional, and leave unrelated attacks unchanged', () => {
   const effects: CustomPerkDefinition = {
     id: 'custom-perk',

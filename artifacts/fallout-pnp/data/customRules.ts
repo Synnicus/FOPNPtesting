@@ -60,9 +60,17 @@ const BUILT_IN_PERK_EFFECT_LABELS: Partial<Record<keyof NonNullable<BuiltInPerk[
 export function convertBuiltInPerkCombatEffects(perk: BuiltInPerk): {
   effects: CustomRuleEffect[];
   unsupported: string[];
+  conditions?: Pick<CustomRuleCondition, 'hpBelowPercent'>;
 } {
   const combatEffect = perk.combatEffect;
-  if (!combatEffect) return { effects: [], unsupported: [] };
+  const conditions = typeof perk.hpBelowPercent === 'number'
+    ? { hpBelowPercent: perk.hpBelowPercent }
+    : undefined;
+  if (!combatEffect) return {
+    effects: [],
+    unsupported: [],
+    ...(conditions ? { conditions } : {}),
+  };
 
   const effects: CustomRuleEffect[] = [];
   const unsupported: string[] = [];
@@ -136,7 +144,7 @@ export function convertBuiltInPerkCombatEffects(perk: BuiltInPerk): {
     unsupported.push(`built-in effect: ${combatEffect.combatNote.trim()}`);
   }
 
-  return { effects, unsupported };
+  return { effects, unsupported, ...(conditions ? { conditions } : {}) };
 }
 
 export const BUILT_IN_RULE_TAGS: CampaignRuleTag[] = [
@@ -538,6 +546,9 @@ export function customRuleConditionMatches(
   },
 ): boolean {
   if (!condition) return true;
+  if (condition.hpBelowPercent !== undefined
+    && (!(character.maxHp > 0)
+      || !(character.currentHp < character.maxHp * condition.hpBelowPercent / 100))) return false;
   if (!weaponMatchesTags(weapon, condition.weaponTags)) return false;
   if (!armorMatchesTags(wornArmor, condition.armorTags)) return false;
   if (condition.attackModes?.length && (!mode || !condition.attackModes.includes(mode))) return false;
@@ -926,6 +937,11 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
     && isStringMap(value.defenderArmorTagLabels)
     && isStringList(value.defenderStatuses)
     && isStringList(value.defenderChemTags)
+    && (value.hpBelowPercent === undefined
+      || typeof value.hpBelowPercent === 'number'
+        && Number.isInteger(value.hpBelowPercent)
+        && value.hpBelowPercent >= 1
+        && value.hpBelowPercent <= 100)
     && (value.attackModes === undefined
       || Array.isArray(value.attackModes) && value.attackModes.every(mode => RULE_MODES.has(mode as RuleAttackMode)));
 }

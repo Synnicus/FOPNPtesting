@@ -77,8 +77,9 @@ const PERK_CATEGORIES: CustomPerkCategory[] = ['combat', 'defense', 'utility', '
 const id = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const csv = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
 
-function Field({ label, value, onChangeText, placeholder, multiline = false }: {
-  label: string; value: string; onChangeText: (value: string) => void; placeholder?: string; multiline?: boolean;
+function Field({ label, value, onChangeText, placeholder, multiline = false, keyboardType }: {
+  label: string; value: string; onChangeText: (value: string) => void; placeholder?: string;
+  multiline?: boolean; keyboardType?: 'default' | 'number-pad' | 'decimal-pad';
 }) {
   const colors = useColors();
   return (
@@ -90,6 +91,7 @@ function Field({ label, value, onChangeText, placeholder, multiline = false }: {
         placeholder={placeholder}
         placeholderTextColor={colors.mutedForeground}
         multiline={multiline}
+        keyboardType={keyboardType}
         style={{
           borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius,
           paddingHorizontal: 10, paddingVertical: 9, color: colors.foreground,
@@ -488,6 +490,7 @@ export default function CustomRulesPanel({
   const [perkRequirements, setPerkRequirements] = useState<CustomPerkDefinition['requirements']>();
   const [perkTraits, setPerkTraits] = useState<string[]>([]);
   const [perkStatuses, setPerkStatuses] = useState<string[]>([]);
+  const [perkHpBelowPercent, setPerkHpBelowPercent] = useState('');
   const [perkModes, setPerkModes] = useState<RuleAttackMode[]>([]);
   const [perkDefenderRaceTags, setPerkDefenderRaceTags] = useState<string[]>([]);
   const [perkDefenderWeaponTags, setPerkDefenderWeaponTags] = useState<string[]>([]);
@@ -638,7 +641,7 @@ export default function CustomRulesPanel({
     setPerkWeaponTags([]); setPerkArmorTags([]); setPerkRaceTags([]);
     setPerkWeaponTagLabels({}); setPerkArmorTagLabels({});
     setPerkRequiredRaceTags([]); setPerkExcludedRaceTags([]); setPerkTraits([]);
-    setPerkRequirements(undefined); setPerkStatuses([]); setPerkModes([]); setPerkEffects([]);
+    setPerkRequirements(undefined); setPerkStatuses([]); setPerkHpBelowPercent(''); setPerkModes([]); setPerkEffects([]);
     setPerkTemplateUnsupportedEffects([]);
     setPerkDefenderRaceTags([]); setPerkDefenderWeaponTags([]); setPerkDefenderArmorTags([]);
     setPerkDefenderWeaponTagLabels({}); setPerkDefenderArmorTagLabels({});
@@ -667,6 +670,9 @@ export default function CustomRulesPanel({
     setPerkExcludedRaceTags([...new Set([...(perk.excludedRaceTags ?? []), ...legacyExcludedRaceTags])]);
     setPerkTraits([...(perk.conditions?.attackerTraits ?? [])]);
     setPerkStatuses([...(perk.conditions?.statuses ?? [])]);
+    setPerkHpBelowPercent(perk.conditions?.hpBelowPercent === undefined
+      ? ''
+      : String(perk.conditions.hpBelowPercent));
     setPerkModes(perk.conditions?.attackModes ?? []);
     setPerkDefenderRaceTags([...(perk.conditions?.defenderRaceTags ?? [])]);
     setPerkDefenderWeaponTags([...(perk.conditions?.defenderWeaponTags ?? [])]);
@@ -689,6 +695,9 @@ export default function CustomRulesPanel({
     setPerkProgrammatic(convertedEffects.effects.length > 0);
     setPerkEffects(convertedEffects.effects);
     setPerkTemplateUnsupportedEffects(convertedEffects.unsupported);
+    setPerkHpBelowPercent(convertedEffects.conditions?.hpBelowPercent === undefined
+      ? ''
+      : String(convertedEffects.conditions.hpBelowPercent));
 
     const stats: NonNullable<CustomPerkDefinition['requirements']>['stats'] = {
       ...(template.requirements?.stats ?? {}),
@@ -746,12 +755,17 @@ export default function CustomRulesPanel({
   };
   const savePerk = () => {
     if (!perkName.trim()) return;
+    const hpBelowPercent = perkHpBelowPercent.trim() === ''
+      ? undefined
+      : Number(perkHpBelowPercent);
+    if (hpBelowPercent !== undefined
+      && (!Number.isInteger(hpBelowPercent) || hpBelowPercent < 1 || hpBelowPercent > 100)) return;
     const weaponTags = perkWeaponTags;
     const armorTags = perkArmorTags;
     const statuses = perkStatuses;
     const conditions = weaponTags.length || armorTags.length || perkRaceTags.length || perkTraits.length || statuses.length || perkModes.length
       || perkDefenderRaceTags.length || perkDefenderWeaponTags.length || perkDefenderArmorTags.length
-      || perkDefenderStatuses.length || perkDefenderChemTags.length
+      || perkDefenderStatuses.length || perkDefenderChemTags.length || hpBelowPercent !== undefined
       ? {
         weaponTags,
         weaponTagLabels: snapshotSelectedRuleTagLabels(
@@ -763,6 +777,7 @@ export default function CustomRulesPanel({
         ),
         attackerRaceTags: perkRaceTags, attackerTraits: perkTraits,
         statuses, attackModes: perkModes,
+        ...(hpBelowPercent !== undefined ? { hpBelowPercent } : {}),
         defenderRaceTags: perkDefenderRaceTags,
         defenderWeaponTags: perkDefenderWeaponTags,
         defenderWeaponTagLabels: snapshotSelectedRuleTagLabels(
@@ -986,6 +1001,16 @@ export default function CustomRulesPanel({
           <Choice label={`AUTOMATE EFFECTS: ${perkProgrammatic ? 'ON' : 'OFF (ROLEPLAY ONLY)'}`} selected={perkProgrammatic} onPress={() => setPerkProgrammatic(!perkProgrammatic)} />
           <Text style={{ color: colors.mutedForeground, fontSize: 10, marginVertical: 6 }}>
             A perk activates when every selected condition group matches. Within each group, any selected value is enough. “Requires race tag” controls who may take the perk; attacker and defender conditions control when its effects apply.
+          </Text>
+          <Field
+            label="ACTIVATE BELOW HP (% OF MAXIMUM)"
+            value={perkHpBelowPercent}
+            onChangeText={setPerkHpBelowPercent}
+            placeholder="Leave blank for no HP threshold"
+            keyboardType="number-pad"
+          />
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 8, lineHeight: 14 }}>
+            Applies to the character who owns the perk. The effect activates only when current HP is strictly below this percentage of maximum HP; exactly at the threshold it remains inactive. Enter a whole number from 1 to 100.
           </Text>
           <SelectableTagMenu
             title="REQUIRES RACE TAG (ANY MATCH)"

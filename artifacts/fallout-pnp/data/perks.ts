@@ -99,6 +99,8 @@ export interface Perk {
   /** Campaign race tags can grant or exclude custom racial perk eligibility. */
   requiresRaceTags?: string[];
   excludedRaceTags?: string[];
+  /** Conditional perk effects activate only below this percentage of max HP. */
+  hpBelowPercent?: number;
   /** Combat effects activate only when any inferred/assigned weapon tag matches. */
   weaponTags?: string[];
   // Combat effect (null = non-combat)
@@ -122,6 +124,7 @@ export const PERKS: Perk[] = [
     description: 'You have a fear of death that lets you fight harder when wounded. When HP drop below 50% of maximum, you gain +1 Strength (cannot exceed racial maximum).',
     minLevel: 6, maxRanks: 1, minSTR: 1,
     requirements: { level: 6, stats: { strength: 1 } },
+    hpBelowPercent: 50,
     combatEffect: { adrenalineRushActive: true, adrenalineStrBonus: 1, combatNote: '+1 STR when HP < 50%' },
   },
   {
@@ -305,6 +308,7 @@ export const PERKS: Perk[] = [
     description: 'You will not go down without a fight! When your HP drop below 20% of maximum, you gain +10% Damage Resistance to all types of damage.',
     minLevel: 2, maxRanks: 1, minEND: 6, minSkill: { skill: 'firstAid', value: 40 },
     requirements: { level: 2, stats: { endurance: 6 }, skills: { firstAid: 40 } },
+    hpBelowPercent: 20,
     combatEffect: { combatNote: '+10% DR (all types) when HP < 20%' },
   },
   {
@@ -1015,6 +1019,7 @@ export const PERKS: Perk[] = [
     minLevel: 3, maxRanks: 1,
     requiresRace: ['deathclaw'],
     requirements: { level: 3 },
+    hpBelowPercent: 50,
     weaponTags: ['claw'],
     combatEffect: { meleeDamageBonus: 6, armorClassBonus: 5, combatNote: '+6 melee dmg, +5 AC when HP < 50%' },
   },

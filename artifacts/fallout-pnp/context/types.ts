@@ -173,6 +173,8 @@ export interface CustomRuleCondition {
   attackModes?: RuleAttackMode[];
   /** Legacy actor-status conditions; retained for saved campaign compatibility. */
   statuses?: string[];
+  /** The perk owner must be below this percentage of their maximum HP. */
+  hpBelowPercent?: number;
   attackerRaces?: RaceType[];
   attackerRaceTags?: string[];
   attackerTraits?: string[];

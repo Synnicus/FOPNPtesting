@@ -386,7 +386,10 @@ function computePerkBonuses(char: Character | null, weapon: Weapon | null, isRan
     if (fx.fireWeaponDamageBonus && weaponMatchesTags(weapon, ['fire-weapon'])) { result.damage += fx.fireWeaponDamageBonus * rank; result.notes.push(`${perk.name}: +${fx.fireWeaponDamageBonus * rank} fire dmg`); }
     if (fx.explosionDamageBonus && weapon?.damageType === 'explosion') { result.damage += fx.explosionDamageBonus * rank; result.notes.push(`${perk.name}: +${fx.explosionDamageBonus * rank} explosion dmg`); }
     // Adrenaline Rush: +STR while below half HP → +melee damage (STR-derived).
-    if (fx.adrenalineRushActive && char.currentHp < char.maxHp / 2 && perkMelee) {
+    const belowHpThreshold = perk.hpBelowPercent !== undefined
+      && char.maxHp > 0
+      && char.currentHp < char.maxHp * perk.hpBelowPercent / 100;
+    if (fx.adrenalineRushActive && belowHpThreshold && perkMelee) {
       result.damage += fx.adrenalineStrBonus ?? 1;
       result.notes.push(`${perk.name}: +${fx.adrenalineStrBonus ?? 1} melee dmg (HP < 50%)`);
     }
@@ -396,8 +399,7 @@ function computePerkBonuses(char: Character | null, weapon: Weapon | null, isRan
     }
     if (perk.id === 'deathclaw_rampage'
       && char.race === 'deathclaw'
-      && char.maxHp > 0
-      && char.currentHp < char.maxHp / 2
+      && belowHpThreshold
       && perkMelee
       && weaponMatchesTags(weapon, ['claw'])) {
       result.damageMultiplier *= 1.5;
