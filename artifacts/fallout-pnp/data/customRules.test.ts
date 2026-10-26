@@ -756,6 +756,68 @@ test('defender conditions match race, equipped weapon and armor, combat states, 
   }).toHit, 0);
 });
 
+test('a target-specific combat perk requires every populated defender condition group to match', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'all-defender-gates',
+    name: 'Target Specialist',
+    description: 'A bonus against a narrowly qualified target.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: {
+      defenderRaces: ['human'],
+      defenderWeaponTags: ['assault-rifle'],
+      defenderArmorTags: ['power-armor'],
+      defenderStatuses: ['prone'],
+      defenderChemTags: ['chem-jet'],
+    },
+    effects: [{ id: 'qualified-hit', kind: 'toHit', value: 6 }],
+  };
+  const owner = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const target = {
+    ...character,
+    id: 'qualified-target',
+    race: 'human',
+    position: 'prone',
+    effects: [{ id: 'active-jet', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: true }],
+  } as unknown as Character;
+  const resolveBonus = (
+    defender: Character,
+    defenderWeapon: Weapon = weapon,
+    defenderArmor: Armor[] = [armor],
+  ) => computeCustomPerkEffects(owner, [perk], {
+    weapon,
+    armor: [armor],
+    mode: 'single',
+    defender,
+    defenderWeapon,
+    defenderArmor,
+  }).toHit;
+
+  assert.equal(resolveBonus(target), 6, 'matching race, equipment, status, and chem activate the effect');
+  assert.equal(resolveBonus({ ...target, race: 'ghoul' }), 0, 'a race mismatch suppresses the effect');
+  assert.equal(resolveBonus(target, {
+    ...weapon,
+    id: 'target-knife',
+    name: 'Combat Knife',
+    category: 'meleeWeapons',
+    skill: 'meleeWeapons',
+    tags: [],
+  }), 0,
+    'a weapon mismatch suppresses the effect');
+  assert.equal(resolveBonus(target, weapon, [{ ...armor, id: 'cloth', name: 'Plain Clothes' }]), 0,
+    'an armor mismatch suppresses the effect');
+  assert.equal(resolveBonus({ ...target, position: 'standing' }), 0, 'a combat-state mismatch suppresses the effect');
+  assert.equal(resolveBonus({
+    ...target,
+    effects: [{ id: 'inactive-jet', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: false }],
+  } as unknown as Character), 0, 'an inactive required chem suppresses the effect');
+});
+
 test('custom perk race conditions match exact races, including distinct Half-Mutant and Super Mutant values', () => {
   assert.equal(customRuleConditionMatches(character, null, [], 'single', {
     attackerRaces: ['human', 'halfMutant'],

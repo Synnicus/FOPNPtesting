@@ -87,6 +87,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       { id: 'repair-training', kind: 'skillBonus', skill: 'repair', value: 5, application: 'oneTime' },
       { id: 'small-guns-training', kind: 'skillBonus', skill: 'smallGuns', value: 10, perRank: false, application: 'oneTime' },
       { id: 'strength-training', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
+      { id: 'target-hit-bonus', kind: 'toHit', value: 7, perRank: false },
     ],
   };
   const legacyCustomPerk: CustomPerkDefinition = {
@@ -419,6 +420,114 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       await act(async () => renderer!.unmount());
       renderer = undefined;
     }
+
+    const lifecycleReadCount = reads.length;
+    const lifecycleWriteCount = writes.length;
+    await t.test('transferred target-specific perk bonuses still resolve after import and reload', async () => {
+      storage.clear();
+      campaign = undefined;
+      const emptyCampaign = await mount();
+      await act(async () => {
+        assert.deepEqual(
+          await emptyCampaign.importCampaign(raw),
+          { ok: true },
+          'campaign containing the target-specific perk imports successfully',
+        );
+      });
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+      campaign = undefined;
+
+      const transferredCampaign = await mount();
+      assert.deepEqual(transferredCampaign.customPerks, [customPerk, legacyCustomPerk],
+        'reload retains the transferred target-specific perk definition');
+      const attacker = transferredCampaign.characters.find(character => character.id === legacyNpc.id)!;
+      assert.ok(attacker.perks.some(perk => perk.perkId === customPerk.id),
+        'reload retains the attacker’s custom perk');
+
+      const attackWeapon = {
+        ...BUILT_IN_WEAPONS[0],
+        tags: ['campaign-ranged'],
+      };
+      const attackerArmor = {
+        ...BUILT_IN_ARMOR[0],
+        tags: ['campaign-insulated'],
+      };
+      const defenderWeapon = {
+        ...BUILT_IN_WEAPONS[0],
+        tags: ['campaign-ranged'],
+      };
+      const defenderArmor = {
+        ...BUILT_IN_ARMOR[0],
+        tags: ['campaign-insulated'],
+      };
+      const matchingDefender = {
+        ...printedNpc,
+        race: 'superMutant',
+        raceTags: ['campaign-large-target'],
+        conditions: ['exposed'],
+        effects: [{
+          id: 'active-jet',
+          kind: 'chem',
+          chemId: 'jet',
+          name: 'Jet',
+          isActive: true,
+        }],
+      } as unknown as Character;
+      const resolveAttackBonus = (
+        defender: Character,
+        targetWeapon = defenderWeapon,
+        targetArmor: Armor[] = [defenderArmor],
+      ) => computeCustomPerkEffects(attacker, transferredCampaign.customPerks, {
+        weapon: attackWeapon,
+        armor: [attackerArmor],
+        mode: 'single',
+        defender,
+        defenderWeapon: targetWeapon,
+        defenderArmor: targetArmor,
+      }).toHit;
+
+      assert.equal(resolveAttackBonus(matchingDefender), 7,
+        'combat calculation applies the perk when race, equipment, state, and chem all match');
+      assert.equal(resolveAttackBonus({ ...matchingDefender, race: 'human' }), 0,
+        'perk does not apply when the defender race does not match');
+      assert.equal(resolveAttackBonus(matchingDefender, {
+        ...defenderWeapon,
+        tags: [],
+      }), 0, 'perk does not apply when defender weapon equipment does not match');
+      assert.equal(resolveAttackBonus(matchingDefender, defenderWeapon, [{
+        ...defenderArmor,
+        tags: [],
+      }]), 0, 'perk does not apply when defender armor equipment does not match');
+      assert.equal(resolveAttackBonus({ ...matchingDefender, conditions: [] }), 0,
+        'perk does not apply when the defender combat state does not match');
+      assert.equal(resolveAttackBonus({
+        ...matchingDefender,
+        effects: [{ id: 'inactive-jet', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: false }],
+      } as unknown as Character), 0, 'perk does not apply when the required chem is inactive');
+      assert.equal(computeCustomPerkEffects(attacker, transferredCampaign.customPerks, {
+        weapon: { ...attackWeapon, tags: [] },
+        armor: [attackerArmor],
+        mode: 'single',
+        defender: matchingDefender,
+        defenderWeapon,
+        defenderArmor: [defenderArmor],
+      }).toHit, 0, 'perk does not apply when the attacker weapon condition does not match');
+      assert.equal(computeCustomPerkEffects(attacker, transferredCampaign.customPerks, {
+        weapon: attackWeapon,
+        armor: [{ ...attackerArmor, tags: [] }],
+        mode: 'single',
+        defender: matchingDefender,
+        defenderWeapon,
+        defenderArmor: [defenderArmor],
+      }).toHit, 0, 'perk does not apply when the attacker armor condition does not match');
+
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+      campaign = undefined;
+    });
+    reads.splice(lifecycleReadCount);
+    writes.splice(lifecycleWriteCount);
 
     await t.test('partial Ghoul healing progress survives save reload and portable campaign transfer exactly once', async () => {
       const readsBeforeGhoul = reads.length;
