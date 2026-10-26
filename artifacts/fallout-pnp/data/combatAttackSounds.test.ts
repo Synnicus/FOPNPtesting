@@ -147,7 +147,7 @@ test('grenade launcher, mortar, and rocket launcher profiles use previewable cli
   }
   assert.match(combatSoundAssets, /minigun: require\('\.\.\/assets\/combat-generated\/weapon-minigun\.mp3'\)/);
   assert.match(equipmentScreen, /preview\(COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]\)/);
-  assert.match(combatScreen, /COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]/);
+  assert.match(combatScreen, /getCombatWeaponSoundAsset\(profile\.id,\s*customCombatWeaponSoundProfiles\)/);
 });
 
 test('weapon previews use the combat volume and stop when replaced or closed', () => {
@@ -175,7 +175,7 @@ test('new generated weapon clips are present and assigned to their profiles', ()
 test('new attack cues are connected to audio players and still follow Combat Sounds', () => {
   assert.match(combatScreen, /useAudioPlayer\(null\)/);
   assert.match(combatScreen, /COMBAT_LEGACY_ATTACK_SOUND_ASSETS\[family\]/);
-  assert.match(combatScreen, /COMBAT_WEAPON_SOUND_ASSETS\[profile\.id\]/);
+  assert.match(combatScreen, /getCombatWeaponSoundAsset\(profile\.id,\s*customCombatWeaponSoundProfiles\)/);
   assert.match(combatScreen, /if \(!combatSoundsEnabledRef\.current\) return/);
   assert.match(combatScreen, /player\.volume = volume \* combatSoundsVolumeRef\.current/);
   assert.match(combatScreen, /player\.replace\(source\)/);

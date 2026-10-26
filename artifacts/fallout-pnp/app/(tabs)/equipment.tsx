@@ -4,6 +4,8 @@ import {
   AppState,
   Image, Modal, Platform, ScrollView, View,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { File as ExpoFile } from 'expo-file-system';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -12,7 +14,7 @@ import { useAudioPlayer } from 'expo-audio';
 import Svg, { G, Path } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
-import type { CombatWeaponSoundProfileId } from '@/context/types';
+import type { CombatWeaponSoundProfileId, CustomCombatWeaponSoundProfile } from '@/context/types';
 import {
   COMBAT_WEAPON_SOUND_PROFILES,
   COMBAT_WEAPON_SOUND_BASE_VOLUME,
@@ -20,7 +22,12 @@ import {
   getCombatWeaponSoundProfileId,
   getDefaultCombatWeaponSoundProfileId,
 } from '@/data/combatSoundProfiles';
-import { COMBAT_WEAPON_SOUND_ASSETS } from '@/data/combatSoundAssets';
+import { COMBAT_WEAPON_SOUND_ASSETS, getCombatWeaponSoundAsset } from '@/data/combatSoundAssets';
+import {
+  isCustomCombatWeaponSoundProfileCollection,
+  MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES,
+  MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES,
+} from '@/data/combatWeaponSoundProfiles';
 import {
   BUILT_IN_RULE_TAGS,
   getSelectableArmorTags,
@@ -61,6 +68,59 @@ import {
 } from '@/data/vehicles';
 
 const genId = () => Date.now().toString() + Math.random().toString(36).substr(2, 9);
+const AUDIO_BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function audioBytesToBase64(bytes: Uint8Array): string {
+  let result = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const first = bytes[index], second = bytes[index + 1], third = bytes[index + 2];
+    result += AUDIO_BASE64[first >> 2] + AUDIO_BASE64[((first & 3) << 4) | ((second ?? 0) >> 4)]
+      + (second === undefined ? '=' : AUDIO_BASE64[((second & 15) << 2) | ((third ?? 0) >> 6)])
+      + (third === undefined ? '=' : AUDIO_BASE64[third & 63]);
+  }
+  return result;
+}
+
+async function chooseCombatWeaponAudio(): Promise<string | null> {
+  const result = await DocumentPicker.getDocumentAsync({
+    type: 'audio/*',
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+  if (result.canceled || !result.assets?.[0]) return null;
+  const asset = result.assets[0];
+  if (asset.size !== undefined && asset.size > MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES) {
+    Alert.alert('Audio file is too large', 'Choose a sound clip under 6 MB.');
+    return null;
+  }
+  const extension = asset.name.toLowerCase().split('.').pop();
+  const mimeType = asset.mimeType?.toLowerCase()
+    ?? ({ mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', webm: 'audio/webm' } as Record<string, string>)[extension ?? ''];
+  if (!mimeType || !/^audio\/(?:mpeg|mp3|wav|x-wav|ogg|aac|mp4|webm)$/.test(mimeType)) {
+    Alert.alert('Unsupported audio file', 'Choose an MP3, WAV, OGG, AAC, M4A, or WebM sound clip.');
+    return null;
+  }
+  let bytes: Uint8Array;
+  if (Platform.OS === 'web') {
+    const browserFile = (asset as typeof asset & { file?: globalThis.File }).file;
+    if (!browserFile) {
+      Alert.alert('Could not read audio', 'Try selecting the audio file again.');
+      return null;
+    }
+    bytes = new Uint8Array(await browserFile.arrayBuffer());
+  } else {
+    bytes = new Uint8Array(await new ExpoFile(asset.uri).bytes());
+  }
+  if (bytes.byteLength > MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES) {
+    Alert.alert('Audio file is too large', 'Choose a sound clip under 6 MB.');
+    return null;
+  }
+  if (bytes.byteLength === 0) {
+    Alert.alert('Audio file is empty', 'Choose an audio clip that contains sound.');
+    return null;
+  }
+  return `data:${mimeType};base64,${audioBytesToBase64(bytes)}`;
+}
 
 const SKILL_LABELS: Record<string, string> = {
   smallGuns: 'Small Guns', bigGuns: 'Big Guns', energyWeapons: 'Energy Weapons',
@@ -325,21 +385,54 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
   onSelect: (id: CombatWeaponSoundProfileId) => void;
 }) {
   const colors = useColors();
-  const { combatSoundsVolume } = useApp();
+  const { combatSoundsVolume, customCombatWeaponSoundProfiles, saveCustomCombatWeaponSoundProfiles } = useApp();
   const previewPlayer = useAudioPlayer(null);
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const [profileLabel, setProfileLabel] = useState('');
+  const [profileAudioDataUri, setProfileAudioDataUri] = useState('');
   const stopPreview = useCallback(() => {
     previewPlayer.pause();
   }, [previewPlayer]);
 
-  const preview = useCallback((source: number) => {
+  const preview = useCallback((source: number | string) => {
     stopPreview();
     previewPlayer.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME * combatSoundsVolume;
     previewPlayer.replace(source);
     previewPlayer.play();
   }, [combatSoundsVolume, previewPlayer, stopPreview]);
 
+  const saveProfile = () => {
+    if (!profileLabel.trim()) {
+      Alert.alert('Name required', 'Give this campaign sound a name.');
+      return;
+    }
+    if (!profileAudioDataUri) {
+      Alert.alert('Audio required', 'Choose an audio file for this sound.');
+      return;
+    }
+    const profile: CustomCombatWeaponSoundProfile = {
+      id: `weapon_sound_${genId()}`,
+      label: profileLabel.trim().slice(0, 80),
+      audioDataUri: profileAudioDataUri,
+    };
+    const nextProfiles = [...customCombatWeaponSoundProfiles, profile];
+    if (!isCustomCombatWeaponSoundProfileCollection(nextProfiles)) {
+      Alert.alert(
+        'Profile storage limit reached',
+        `Campaign weapon sounds are limited to ${MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES} profiles and 20 MB of audio.`,
+      );
+      return;
+    }
+    saveCustomCombatWeaponSoundProfiles(nextProfiles);
+    onSelect(profile.id);
+    setCreatingProfile(false);
+    setProfileLabel('');
+    setProfileAudioDataUri('');
+  };
+
   const handleClose = useCallback(() => {
     stopPreview();
+    setCreatingProfile(false);
     onClose();
   }, [onClose, stopPreview]);
 
@@ -374,6 +467,59 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
               <Feather name="x" size={20} color={colors.foreground} />
             </TouchableOpacity>
           </View>
+          {creatingProfile ? (
+            <ScrollView contentContainerStyle={{ padding: 14, gap: 12 }} keyboardShouldPersistTaps="handled">
+              <Text style={{ color: colors.mutedForeground, fontSize: 11, lineHeight: 16 }}>
+                Add one short audio clip. It will be stored in this campaign and included in campaign exports.
+              </Text>
+              <TextInput
+                accessibilityLabel="Campaign weapon sound name"
+                testID="custom-weapon-sound-name"
+                value={profileLabel}
+                onChangeText={setProfileLabel}
+                maxLength={80}
+                placeholder="Name this sound"
+                style={{ color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: colors.radius, padding: 10 }}
+              />
+              <View style={{ gap: 8, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.background }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                  {profileAudioDataUri ? 'Audio clip ready' : 'No audio file selected'}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    testID="choose-custom-weapon-sound-audio"
+                    onPress={async () => {
+                      try {
+                        const uri = await chooseCombatWeaponAudio();
+                        if (uri) setProfileAudioDataUri(uri);
+                      } catch {
+                        Alert.alert('Could not read audio', 'Choose a supported audio file and try again.');
+                      }
+                    }}
+                    style={{ flex: 1, alignItems: 'center', paddingVertical: 9, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}
+                  >
+                    <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>
+                      {profileAudioDataUri ? 'REPLACE AUDIO' : 'CHOOSE AUDIO'}
+                    </Text>
+                  </TouchableOpacity>
+                  {!!profileAudioDataUri && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Preview custom weapon sound"
+                      onPress={() => preview(profileAudioDataUri)}
+                      style={{ alignItems: 'center', justifyContent: 'center', paddingHorizontal: 15, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}
+                    >
+                      <Feather name="play" size={14} color={colors.primary} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+              <TouchableOpacity accessibilityRole="button" testID="save-custom-weapon-sound" onPress={saveProfile} style={{ alignItems: 'center', padding: 12, borderRadius: colors.radius, backgroundColor: colors.primary }}>
+                <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 }}>SAVE SOUND PROFILE</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          ) : (
           <ScrollView contentContainerStyle={{ padding: 12, gap: 8 }}>
             {COMBAT_WEAPON_SOUND_PROFILES.map(profile => (
               <View key={profile.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderWidth: 1, borderColor: selectedId === profile.id ? colors.primary : colors.border, borderRadius: colors.radius, backgroundColor: selectedId === profile.id ? colors.primary + '12' : colors.secondary }}>
@@ -392,7 +538,60 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
                 </TouchableOpacity>
               </View>
             ))}
+            {customCombatWeaponSoundProfiles.map(profile => {
+              const selected = selectedId === profile.id;
+              return (
+                <View key={profile.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, borderRadius: colors.radius, backgroundColor: selected ? colors.primary + '12' : colors.secondary }}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    testID={`weapon-sound-profile-${profile.id}`}
+                    onPress={() => { onSelect(profile.id); handleClose(); }}
+                    style={{ flex: 1, gap: 3 }}
+                  >
+                    <Text style={{ color: selected ? colors.primary : colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{profile.label}</Text>
+                    <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10 }}>Campaign sound</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Preview ${profile.label}`} onPress={() => preview(profile.audioDataUri)} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingVertical: 7, paddingHorizontal: 10 }}>
+                    <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>PREVIEW</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${profile.label}`}
+                    onPress={() => Alert.alert(
+                      'Delete weapon sound?',
+                      `${profile.label} will be removed from this campaign. Assigned weapons will return to their normal sound profile.`,
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Delete', style: 'destructive', onPress: () => saveCustomCombatWeaponSoundProfiles(customCombatWeaponSoundProfiles.filter(item => item.id !== profile.id)) },
+                      ],
+                    )}
+                    style={{ padding: 7 }}
+                  >
+                    <Feather name="trash-2" size={14} color={colors.destructive} />
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+            <TouchableOpacity
+              accessibilityRole="button"
+              testID="add-custom-weapon-sound"
+              onPress={() => {
+                if (customCombatWeaponSoundProfiles.length >= MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES) {
+                  Alert.alert('Profile limit reached', `Campaign weapon sounds are limited to ${MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES} profiles.`);
+                  return;
+                }
+                setProfileLabel('');
+                setProfileAudioDataUri('');
+                setCreatingProfile(true);
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderWidth: 1, borderColor: colors.primary, borderStyle: 'dashed', borderRadius: colors.radius }}
+            >
+              <Feather name="plus" size={15} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1 }}>ADD CAMPAIGN SOUND</Text>
+            </TouchableOpacity>
           </ScrollView>
+          )}
         </View>
       </View>
     </Modal>
@@ -406,7 +605,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
 }) {
   const colors = useColors();
   const {
-    allAmmo, customWeaponMods, customPerks, campaignRuleTags, saveCustomRules,
+    allAmmo, customWeaponMods, customPerks, campaignRuleTags, saveCustomRules, customCombatWeaponSoundProfiles,
   } = useApp();
   const [name, setName] = useState('');
   const [category, setCategory] = useState<WeaponCategory>('smallGuns');
@@ -740,7 +939,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                     style={{ minHeight: 44, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.secondary }}
                   >
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{getCombatWeaponSoundProfile(currentCombatSoundProfileId)?.label ?? 'Select a sound'}</Text>
+                      <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{getCombatWeaponSoundProfile(currentCombatSoundProfileId, customCombatWeaponSoundProfiles)?.label ?? 'Select a sound'}</Text>
                       <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10 }}>Burst shots use overlapping players so each shot can ring out.</Text>
                     </View>
                     <Feather name="chevron-right" size={16} color={colors.primary} />

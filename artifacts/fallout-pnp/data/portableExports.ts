@@ -22,6 +22,7 @@ import type {
   CustomConsumable,
   CustomToolProfile,
   CustomCombatVoiceProfile,
+  CustomCombatWeaponSoundProfile,
   CatalogPortraitSettings,
 } from '../context/types.ts';
 import { isKarmaLogEntry, MAX_KARMA, MIN_KARMA } from './karma.ts';
@@ -45,6 +46,10 @@ import { validateCustomRace } from './races.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
 import { isCustomToolProfile } from './tools.ts';
 import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from './combatVoiceProfiles.ts';
+import {
+  isCustomCombatWeaponSoundProfile,
+  isCustomCombatWeaponSoundProfileCollection,
+} from './combatWeaponSoundProfiles.ts';
 import { AMMO_TYPES, sanitizeAmmoWeightProfiles, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
 import {
   isCatalogImageDataUri,
@@ -56,7 +61,7 @@ export const PORTABLE_EXPORT_FORMAT = 'fallout-pnp-portable';
 export const PORTABLE_EXPORT_VERSION = 1;
 export const MAX_PORTRAIT_BYTES = 5 * 1024 * 1024;
 export const MAX_CAMPAIGN_PORTRAIT_BYTES = 25 * 1024 * 1024;
-export const MAX_CAMPAIGN_FILE_CHARS = 40 * 1024 * 1024;
+export const MAX_CAMPAIGN_FILE_CHARS = 96 * 1024 * 1024;
 
 export function campaignFileExceedsImportLimit(json: string): boolean {
   return json.length > MAX_CAMPAIGN_FILE_CHARS;
@@ -83,6 +88,7 @@ export interface CampaignStateSnapshot {
   customWeaponMods?: CustomWeaponMod[];
   customPerks?: CustomPerkDefinition[];
   customCombatVoiceProfiles?: CustomCombatVoiceProfile[];
+  customCombatWeaponSoundProfiles?: CustomCombatWeaponSoundProfile[];
   campaignRuleTags?: CampaignRuleTag[];
   campaignChemTags?: CampaignChemTag[];
   customRaces?: CustomRaceDefinition[];
@@ -512,6 +518,8 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
     && Array.isArray(value.customWeapons ?? [])
     && Array.isArray(value.customArmor ?? [])
     && isCustomAmmoCatalog(value.customAmmo)
+    && (value.customCombatWeaponSoundProfiles === undefined
+      || isCustomCombatWeaponSoundProfileCollection(value.customCombatWeaponSoundProfiles))
     && (value.customConsumables === undefined
       || (Array.isArray(value.customConsumables)
         && value.customConsumables.every(isCustomConsumableRecord)
@@ -796,7 +804,8 @@ function isWeaponRecord(value: unknown): value is Weapon {
     && typeof value.damageType === 'string'
     && typeof value.skill === 'string'
     && (value.combatSoundProfileId === undefined
-      || typeof value.combatSoundProfileId === 'string' && VALID_COMBAT_WEAPON_SOUND_PROFILE_IDS.has(value.combatSoundProfileId))
+      || typeof value.combatSoundProfileId === 'string'
+        && value.combatSoundProfileId.length > 0 && value.combatSoundProfileId.length <= 128)
     && numericFields.every(field => isFiniteNumber(value[field]))
     && typeof value.isDoubleShot === 'boolean'
     && typeof value.isCustom === 'boolean'
@@ -921,6 +930,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.customPerks !== undefined && !Array.isArray(value.customPerks))
     || (value.customCombatVoiceProfiles !== undefined
       && !isCustomCombatVoiceProfileCollection(value.customCombatVoiceProfiles))
+    || (value.customCombatWeaponSoundProfiles !== undefined
+      && !isCustomCombatWeaponSoundProfileCollection(value.customCombatWeaponSoundProfiles))
     || (value.campaignRuleTags !== undefined && !Array.isArray(value.campaignRuleTags))
     || (value.campaignChemTags !== undefined && !Array.isArray(value.campaignChemTags))
     || (value.customRaces !== undefined && !Array.isArray(value.customRaces))
@@ -941,6 +952,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !((value.customWeaponMods ?? []) as unknown[]).every(validateCustomWeaponMod)
     || !((value.customPerks ?? []) as unknown[]).every(validateCustomPerk)
     || !((value.customCombatVoiceProfiles ?? []) as unknown[]).every(isCustomCombatVoiceProfile)
+    || !((value.customCombatWeaponSoundProfiles ?? []) as unknown[])
+      .every(isCustomCombatWeaponSoundProfile)
     || !((value.customRaces ?? []) as unknown[]).every(validateCustomRace)
     || !((value.campaignRaceTags ?? []) as unknown[]).every(tag => isRecord(tag)
       && typeof tag.id === 'string' && !!tag.id
@@ -973,6 +986,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && hasUniqueIds((value.customWeaponMods ?? []) as CustomWeaponMod[])
     && hasUniqueIds((value.customPerks ?? []) as CustomPerkDefinition[])
     && hasUniqueIds((value.customCombatVoiceProfiles ?? []) as CustomCombatVoiceProfile[])
+    && hasUniqueIds((value.customCombatWeaponSoundProfiles ?? []) as CustomCombatWeaponSoundProfile[])
     && hasUniqueIds((value.campaignRuleTags ?? []) as CampaignRuleTag[])
     && hasUniqueIds((value.campaignChemTags ?? []) as CampaignChemTag[])
     && hasUniqueIds((value.customRaces ?? []) as CustomRaceDefinition[])

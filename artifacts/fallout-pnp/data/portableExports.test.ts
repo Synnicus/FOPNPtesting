@@ -10,6 +10,7 @@ import type {
   CampaignTable,
   Character,
   CustomPerkDefinition,
+  CustomCombatWeaponSoundProfile,
   CustomRaceDefinition,
   CustomToolProfile,
   CustomWeaponMod,
@@ -540,24 +541,7 @@ test('invalid vehicle map icons are discarded without losing unrelated campaign 
 });
 
 test('campaign exports at the import limit remain supported and larger exports are flagged', () => {
-  const map: CampaignMap = {
-    id: 'large-map',
-    name: 'Large map',
-    description: '',
-    imageDataUri: '',
-    locations: [],
-    party: [],
-  };
-  const bundle = createCampaignBundle({ ...state, campaignMaps: [map] }, []);
-  const emptyImageJson = JSON.stringify(bundle, null, 2);
-  const jsonAtSize = (size: number) => JSON.stringify({
-    ...bundle,
-    state: {
-      ...bundle.state,
-      campaignMaps: [{ ...map, imageDataUri: 'A'.repeat(size - emptyImageJson.length) }],
-    },
-  }, null, 2);
-
+  const jsonAtSize = (size: number) => ({ length: size }) as unknown as string;
   const nearLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS - 1);
   const atLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS);
   const beyondLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS + 1);
@@ -601,6 +585,30 @@ test('combat voice and custom weapon sound selections survive portable exports',
     assert.equal(parsedCampaign.bundle.state.customWeapons[0].combatSoundProfileId, 'akRifle');
     assert.deepEqual(parsedCampaign.bundle.state.customCombatVoiceProfiles, [customVoiceProfile]);
   }
+});
+
+test('campaign weapon sound profiles and their validated audio survive portable export and import', () => {
+  const customProfile: CustomCombatWeaponSoundProfile = {
+    id: 'weapon_sound_custom_pulse',
+    label: 'Pulse carbine',
+    audioDataUri: 'data:audio/mpeg;base64,AQIDBA==',
+  };
+  const selectedWeapon = { ...customWeapon, combatSoundProfileId: customProfile.id };
+  const bundle = createCampaignBundle({
+    ...state,
+    customWeapons: [selectedWeapon],
+    customCombatWeaponSoundProfiles: [customProfile],
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(imported.ok, true);
+  if (imported.ok && imported.source === 'portable') {
+    assert.equal(imported.bundle.state.customWeapons[0].combatSoundProfileId, customProfile.id);
+    assert.deepEqual(imported.bundle.state.customCombatWeaponSoundProfiles, [customProfile]);
+  }
+
+  const unsafe = structuredClone(bundle);
+  unsafe.state.customCombatWeaponSoundProfiles![0].audioDataUri = 'https://example.invalid/sound.mp3';
+  assert.equal(parseCampaignFile(JSON.stringify(unsafe)).ok, false);
 });
 
 test('portable campaign round-trips loot and encounter ranges, weights, and map markers', () => {

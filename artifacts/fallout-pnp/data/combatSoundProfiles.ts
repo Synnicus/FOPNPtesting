@@ -1,10 +1,12 @@
 import type {
   BestiaryCategory,
   BestiaryTemplate,
+  BuiltInCombatWeaponSoundProfileId,
   Character,
   CombatVoiceProfileId,
   CustomCombatVoiceProfile,
   CombatWeaponSoundProfileId,
+  CustomCombatWeaponSoundProfile,
   RaceType,
   Weapon,
   WeaponCategory,
@@ -21,13 +23,18 @@ export interface CombatWeaponSoundProfile {
   label: string;
   description: string;
   intervalMs: number;
+  tailMs?: number;
 }
+
+type BuiltInCombatWeaponSoundProfile = Omit<CombatWeaponSoundProfile, 'id'> & {
+  id: BuiltInCombatWeaponSoundProfileId;
+};
 
 export const COMBAT_WEAPON_SOUND_BASE_VOLUME = 0.48;
 
 // Measured encoded clip lengths, including their audible tails. Multishot playback
 // allows at most three concurrent tails so each new shot remains distinguishable.
-export const COMBAT_WEAPON_SOUND_TAIL_MS: Record<CombatWeaponSoundProfileId, number> = {
+export const COMBAT_WEAPON_SOUND_TAIL_MS: Record<BuiltInCombatWeaponSoundProfileId, number> = {
   akRifle: 810,
   assaultRifle: 810,
   battleRifle: 1045,
@@ -81,7 +88,7 @@ export const COMBAT_VOICE_PROFILES: readonly CombatVoiceSoundProfile[] = [
   { id: 'largeRobot', label: 'Large robot', description: 'Solid metal impact followed by a deep robotic alert and low electronic shutdown.' },
 ];
 
-export const COMBAT_WEAPON_SOUND_PROFILES: readonly CombatWeaponSoundProfile[] = [
+export const COMBAT_WEAPON_SOUND_PROFILES: readonly BuiltInCombatWeaponSoundProfile[] = [
   { id: 'akRifle', label: 'AK-pattern rifle', description: 'AK-47, AK-74, and AK-112', intervalMs: 285 },
   { id: 'assaultRifle', label: 'Assault rifle', description: 'Non-AK military assault rifles', intervalMs: 270 },
   { id: 'battleRifle', label: 'Battle rifle', description: 'Full-power service rifles', intervalMs: 320 },
@@ -119,8 +126,21 @@ export const COMBAT_WEAPON_SOUND_PROFILES: readonly CombatWeaponSoundProfile[] =
   { id: 'throw', label: 'Thrown projectile', description: 'Built-in thrown-weapon sound', intervalMs: 460 },
 ];
 
-export function getCombatWeaponSoundProfile(id?: CombatWeaponSoundProfileId | null): CombatWeaponSoundProfile | undefined {
-  return id ? COMBAT_WEAPON_SOUND_PROFILES.find(profile => profile.id === id) : undefined;
+export function getCombatWeaponSoundProfile(
+  id?: CombatWeaponSoundProfileId | null,
+  customProfiles: readonly CustomCombatWeaponSoundProfile[] = [],
+): CombatWeaponSoundProfile | undefined {
+  if (!id) return undefined;
+  const builtIn = COMBAT_WEAPON_SOUND_PROFILES.find(profile => profile.id === id);
+  if (builtIn) return builtIn;
+  const custom = customProfiles.find(profile => profile.id === id);
+  return custom ? {
+      id: custom.id,
+      label: custom.label,
+      description: 'Campaign sound',
+      intervalMs: 350,
+      tailMs: 1000,
+  } : undefined;
 }
 
 export function getCombatWeaponSoundPlaybackIntervalMs(
@@ -129,7 +149,8 @@ export function getCombatWeaponSoundPlaybackIntervalMs(
 ): number {
   if (shotCount <= 1) return profile.intervalMs;
   const tailAwareInterval = Math.ceil(
-    COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] / COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
+    (COMBAT_WEAPON_SOUND_TAIL_MS[profile.id as BuiltInCombatWeaponSoundProfileId] ?? profile.tailMs ?? 1000)
+      / COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
   );
   return Math.max(profile.intervalMs, tailAwareInterval);
 }
@@ -147,9 +168,14 @@ export function getDefaultCombatWeaponSoundProfileId(category: WeaponCategory): 
   }
 }
 
-export function getCombatWeaponSoundProfileId(weapon: Pick<Weapon, 'id' | 'name' | 'category' | 'damageType' | 'tags' | 'combatSoundProfileId' | 'areaAttackProfileId' | 'hasBlastRadius'> | null | undefined): CombatWeaponSoundProfileId | null {
+export function getCombatWeaponSoundProfileId(
+  weapon: Pick<Weapon, 'id' | 'name' | 'category' | 'damageType' | 'tags' | 'combatSoundProfileId' | 'areaAttackProfileId' | 'hasBlastRadius'> | null | undefined,
+  customProfiles: readonly CustomCombatWeaponSoundProfile[] = [],
+): CombatWeaponSoundProfileId | null {
   if (!weapon) return null;
-  if (weapon.combatSoundProfileId) return weapon.combatSoundProfileId;
+  if (weapon.combatSoundProfileId
+    && (COMBAT_WEAPON_SOUND_PROFILES.some(profile => profile.id === weapon.combatSoundProfileId)
+      || customProfiles.some(profile => profile.id === weapon.combatSoundProfileId))) return weapon.combatSoundProfileId;
   const name = `${weapon.id} ${weapon.name}`.toLocaleLowerCase();
   const tags = new Set((weapon.tags ?? []).map(tag => tag.toLocaleLowerCase().replace(/_/g, '-')));
   const hasTag = (...values: string[]) => values.some(value => tags.has(value));

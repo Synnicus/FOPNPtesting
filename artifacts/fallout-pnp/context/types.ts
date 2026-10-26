@@ -43,7 +43,7 @@ export interface CustomCombatVoiceProfile {
   hitAudioDataUri: string;
   downAudioDataUri: string;
 }
-export type CombatWeaponSoundProfileId =
+export type BuiltInCombatWeaponSoundProfileId =
   | 'akRifle' | 'assaultRifle' | 'battleRifle' | 'huntingRifle' | 'sniperRifle'
   | 'lightPistol' | 'heavyPistol' | 'revolver' | 'smg'
   | 'pumpShotgun' | 'automaticShotgun' | 'heavyMachineGun' | 'minigun'
@@ -52,6 +52,13 @@ export type CombatWeaponSoundProfileId =
   | 'pulseEnergy' | 'gaussEnergy' | 'specialEnergy' | 'heavyEnergy'
   | 'primitiveProjectile' | 'airGun' | 'waterJet'
   | 'blade' | 'blunt' | 'unarmed' | 'natural' | 'laser' | 'blast' | 'throw';
+/** Built-in weapon sound IDs plus campaign-local custom profile IDs. */
+export type CombatWeaponSoundProfileId = BuiltInCombatWeaponSoundProfileId | (string & {});
+export interface CustomCombatWeaponSoundProfile {
+  id: string;
+  label: string;
+  audioDataUri: string;
+}
 export interface WeaponAttackModes {
   single: boolean;
   targeted: boolean;

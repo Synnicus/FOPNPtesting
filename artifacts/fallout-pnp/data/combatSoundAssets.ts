@@ -1,10 +1,13 @@
 import type {
   BuiltInCombatVoiceProfileId,
+  BuiltInCombatWeaponSoundProfileId,
   CombatVoiceProfileId,
   CombatWeaponSoundProfileId,
   CustomCombatVoiceProfile,
+  CustomCombatWeaponSoundProfile,
 } from '../context/types.ts';
 import type { CombatAttackSoundFamily } from './combatAttackSounds.ts';
+import { getCustomCombatWeaponSoundAudio } from './combatWeaponSoundProfiles.ts';
 
 export type CombatAudioSource = number | string;
 
@@ -34,7 +37,7 @@ export function getCombatVoiceSoundAssets(
     : undefined;
 }
 
-export const COMBAT_WEAPON_SOUND_ASSETS: Record<CombatWeaponSoundProfileId, number> = {
+export const COMBAT_WEAPON_SOUND_ASSETS: Record<BuiltInCombatWeaponSoundProfileId, number> = {
   akRifle: require('../assets/combat-generated/weapon-ak-rifle.mp3'),
   assaultRifle: require('../assets/combat-generated/weapon-assault-rifle.mp3'),
   battleRifle: require('../assets/combat-generated/weapon-battle-rifle.mp3'),
@@ -71,6 +74,16 @@ export const COMBAT_WEAPON_SOUND_ASSETS: Record<CombatWeaponSoundProfileId, numb
   blast: require('../assets/combat-generated/weapon-blast.mp3'),
   throw: require('../assets/combat-generated/weapon-throw.mp3'),
 };
+
+export function getCombatWeaponSoundAsset(
+  profileId: CombatWeaponSoundProfileId,
+  customProfiles: readonly CustomCombatWeaponSoundProfile[] = [],
+): CombatAudioSource | undefined {
+  const builtIn = Object.prototype.hasOwnProperty.call(COMBAT_WEAPON_SOUND_ASSETS, profileId)
+    ? COMBAT_WEAPON_SOUND_ASSETS[profileId as BuiltInCombatWeaponSoundProfileId]
+    : undefined;
+  return builtIn ?? getCustomCombatWeaponSoundAudio(profileId, customProfiles);
+}
 
 export const COMBAT_LEGACY_ATTACK_SOUND_ASSETS: Record<CombatAttackSoundFamily, number> = {
   firearm: require('../assets/combat-firearm-shot.wav'),

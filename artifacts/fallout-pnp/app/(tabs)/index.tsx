@@ -98,7 +98,7 @@ import {
 } from '@/data/combatSoundProfiles';
 import {
   COMBAT_LEGACY_ATTACK_SOUND_ASSETS,
-  COMBAT_WEAPON_SOUND_ASSETS,
+  getCombatWeaponSoundAsset,
   getCombatVoiceSoundAssets,
   type CombatAudioSource,
 } from '@/data/combatSoundAssets';
@@ -912,6 +912,7 @@ export default function CombatScreen() {
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
     pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash,
     customCombatVoiceProfiles,
+    customCombatWeaponSoundProfiles,
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     startCombat, endCombat, addInitiativeEntry, removeInitiativeEntry, moveInitiativeEntry, nextTurn, nextRound,
@@ -1000,14 +1001,18 @@ export default function CombatScreen() {
     attackSoundTimersRef.current.forEach(clearTimeout);
     attackSoundTimersRef.current = [];
     if (!combatSoundsEnabledRef.current) return;
-    const profileId = getCombatWeaponSoundProfileId(weapon);
-    const profile = getCombatWeaponSoundProfile(profileId);
+    const profileId = getCombatWeaponSoundProfileId(weapon, customCombatWeaponSoundProfiles);
+    const profile = getCombatWeaponSoundProfile(profileId, customCombatWeaponSoundProfiles);
     if (!profile && !family) return;
     const fallbackSource = family ? COMBAT_LEGACY_ATTACK_SOUND_ASSETS[family] : undefined;
-    const source = profile ? COMBAT_WEAPON_SOUND_ASSETS[profile.id] : fallbackSource;
+    const source = profile
+      ? getCombatWeaponSoundAsset(profile.id, customCombatWeaponSoundProfiles)
+      : fallbackSource;
     if (source === undefined) return;
     const safeShotCount = Math.max(1, Math.floor(shotCount));
-    const tailDurationMs = profile ? COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] : 1000;
+    const tailDurationMs = profile
+      ? COMBAT_WEAPON_SOUND_TAIL_MS[profile.id as keyof typeof COMBAT_WEAPON_SOUND_TAIL_MS] ?? profile.tailMs ?? 1000
+      : 1000;
     const intervalMs = profile
       ? getCombatWeaponSoundPlaybackIntervalMs(profile, safeShotCount)
       : (family ? getCombatAttackSoundIntervalMs(family) : 300);
@@ -1032,7 +1037,7 @@ export default function CombatScreen() {
       }
     };
     playShot(0);
-  }, [playCombatSfx]);
+  }, [customCombatWeaponSoundProfiles, playCombatSfx]);
   useEffect(() => () => {
     attackSoundSequenceIdRef.current += 1;
     attackSoundTimersRef.current.forEach(clearTimeout);

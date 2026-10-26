@@ -9,7 +9,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
@@ -105,6 +105,7 @@ import {
 import { normalizeKarmaFields } from '@/data/karma';
 import { normalizeFactionReputations } from '@/data/factionReputation';
 import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from '@/data/combatVoiceProfiles';
+import { isCustomCombatWeaponSoundProfile, isCustomCombatWeaponSoundProfileCollection } from '@/data/combatWeaponSoundProfiles';
 import {
   applyVehicleBlastDamage,
   applyVehicleSystemDamage,
@@ -439,6 +440,7 @@ interface AppState extends CampaignOptions {
   customWeaponMods: CustomWeaponMod[];
   customPerks: CustomPerkDefinition[];
   customCombatVoiceProfiles: CustomCombatVoiceProfile[];
+  customCombatWeaponSoundProfiles: CustomCombatWeaponSoundProfile[];
   campaignRuleTags: CampaignRuleTag[];
   campaignChemTags: CampaignChemTag[];
   campaignStatuses: CampaignStatusDefinition[];
@@ -482,6 +484,7 @@ const CAMPAIGN_COLLECTIONS = [
   'customWeaponMods',
   'customPerks',
   'customCombatVoiceProfiles',
+  'customCombatWeaponSoundProfiles',
   'campaignRuleTags',
   'campaignChemTags',
   'campaignStatuses',
@@ -624,6 +627,8 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     && (!Array.isArray(value.customPerks) || !value.customPerks.every(validateCustomPerk))) return false;
   if (value.customCombatVoiceProfiles !== undefined
     && !isCustomCombatVoiceProfileCollection(value.customCombatVoiceProfiles)) return false;
+  if (value.customCombatWeaponSoundProfiles !== undefined
+    && !isCustomCombatWeaponSoundProfileCollection(value.customCombatWeaponSoundProfiles)) return false;
   if (value.customConsumables !== undefined
     && (!Array.isArray(value.customConsumables)
       || !value.customConsumables.every(isCustomConsumableRecord)
@@ -975,6 +980,8 @@ function normalizePersistedState(parsed: AppState): AppState {
     customWeaponMods: (normalized.customWeaponMods ?? []).filter(validateCustomWeaponMod),
     customPerks: (normalized.customPerks ?? []).filter(validateCustomPerk),
     customCombatVoiceProfiles: (normalized.customCombatVoiceProfiles ?? []).filter(isCustomCombatVoiceProfile),
+    customCombatWeaponSoundProfiles: (normalized.customCombatWeaponSoundProfiles ?? [])
+      .filter(isCustomCombatWeaponSoundProfile),
     customRaces,
     campaignRaceTags,
     campaignStatuses: (normalized.campaignStatuses ?? []).filter(isCampaignStatusDefinition),
@@ -1152,6 +1159,7 @@ interface AppContextValue extends AppState {
     campaignRuleTags: CampaignRuleTag[];
   }) => void;
   saveCustomCombatVoiceProfiles: (profiles: CustomCombatVoiceProfile[]) => void;
+  saveCustomCombatWeaponSoundProfiles: (profiles: CustomCombatWeaponSoundProfile[]) => void;
   saveCustomRaces: (races: CustomRaceDefinition[]) => void;
   saveCampaignRaceTags: (tags: CampaignRaceTag[]) => void;
   saveCampaignStatuses: (statuses: CampaignStatusDefinition[]) => void;
@@ -1196,6 +1204,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   customWeaponMods: [],
   customPerks: [],
   customCombatVoiceProfiles: [],
+  customCombatWeaponSoundProfiles: [],
   campaignRuleTags: [],
   customRaces: [],
   campaignRaceTags: [],
@@ -3457,6 +3466,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!isCustomCombatVoiceProfileCollection(profiles)) return;
     setState(s => ({ ...s, customCombatVoiceProfiles: profiles.map(profile => ({ ...profile })) }));
   }, []);
+  const saveCustomCombatWeaponSoundProfiles = useCallback((profiles: CustomCombatWeaponSoundProfile[]) => {
+    if (!isCustomCombatWeaponSoundProfileCollection(profiles)) return;
+    setState(s => {
+      const profileIds = new Set(profiles.map(profile => profile.id));
+      const previousIds = new Set(s.customCombatWeaponSoundProfiles.map(profile => profile.id));
+      const removedIds = new Set([...previousIds].filter(id => !profileIds.has(id)));
+      return {
+        ...s,
+        customCombatWeaponSoundProfiles: profiles.map(profile => ({ ...profile })),
+        customWeapons: removedIds.size
+          ? s.customWeapons.map(weapon => removedIds.has(weapon.combatSoundProfileId ?? '')
+            ? { ...weapon, combatSoundProfileId: undefined }
+            : weapon)
+          : s.customWeapons,
+      };
+    });
+  }, []);
   const saveCustomRaces = useCallback((races: CustomRaceDefinition[]) => {
     const validRaces = races.filter(validateCustomRace);
     setState(s => {
@@ -3829,7 +3855,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCustomBestiaryTemplate, removeCustomBestiaryTemplate,
        saveBuiltInBestiaryOverride, removeBuiltInBestiaryTemplate, restoreBuiltInBestiaryDefaults,
       setBestiaryPortrait, setVehicleCatalogPortrait,
-      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
+      exportCampaign, importCampaign, saveCampaignTools, saveCustomRules, saveCustomCombatVoiceProfiles, saveCustomCombatWeaponSoundProfiles, saveCustomRaces, saveCampaignRaceTags, saveCampaignStatuses, saveCampaignChemTags,
       updateTacticalBoard, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
       deleteTacticalMap, selectTacticalMap, moveTacticalToken,
       recordTacticalAttack,
