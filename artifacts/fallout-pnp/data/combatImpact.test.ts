@@ -167,7 +167,7 @@ test('direct and area combat handlers request at most one impact for HP damage o
 test('audio options keep sound toggles independent and separate radio playback from station selection', () => {
   assert.match(campaignOptionsModal, /label="System sounds"[\s\S]*?value=\{systemSoundsEnabled\}[\s\S]*?onValueChange=\{setSystemSoundsEnabled\}/);
   assert.match(campaignOptionsModal, /label="Combat Sounds"[\s\S]*?value=\{combatSoundsEnabled\}[\s\S]*?onValueChange=\{setCombatSoundsEnabled\}/);
-  assert.match(campaignOptionsModal, /label="Combat sound volume"[\s\S]*?value=\{combatSoundsVolume\}[\s\S]*?onValueChange=\{setCombatSoundsVolume\}[\s\S]*?testID="combat-sounds-volume"/);
+  assert.match(campaignOptionsModal, /\{combatSoundsEnabled && \([\s\S]*?<PreferenceSliderRow[\s\S]*?label="Combat sound volume"[\s\S]*?value=\{combatSoundsVolume\}[\s\S]*?onValueChange=\{setCombatSoundsVolume\}[\s\S]*?testID="combat-sounds-volume"/);
   assert.match(campaignOptionsModal, /<PreferenceSwitchRow[\s\S]*?label="Enable Radio"[\s\S]*?value=\{musicEnabled\}[\s\S]*?onValueChange=\{setMusicEnabled\}/);
   assert.match(campaignOptionsModal, /testID="radio-station-change"[\s\S]*?onPress=\{\(\) => setShowRadioStations\(true\)\}/);
   assert.match(campaignOptionsModal, /<RadioStationsModal[\s\S]*?visible=\{showRadioStations\}/);

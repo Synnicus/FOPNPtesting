@@ -1083,13 +1083,15 @@ export default function CampaignOptionsModal({
               onValueChange={setCombatSoundsEnabled}
               testID="combat-sounds-toggle"
             />
-            <PreferenceSliderRow
-              label="Combat sound volume"
-              description="Set the volume of combat cues independently of system sounds and Vault Radio."
-              value={combatSoundsVolume}
-              onValueChange={setCombatSoundsVolume}
-              testID="combat-sounds-volume"
-            />
+            {combatSoundsEnabled && (
+              <PreferenceSliderRow
+                label="Combat sound volume"
+                description="Set the volume of combat cues independently of system sounds and Vault Radio."
+                value={combatSoundsVolume}
+                onValueChange={setCombatSoundsVolume}
+                testID="combat-sounds-volume"
+              />
+            )}
             <PreferenceSwitchRow
               label="Enable Radio"
               description="Turn radio playback on or off."

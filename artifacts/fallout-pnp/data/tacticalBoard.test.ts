@@ -301,6 +301,41 @@ test('built-in vehicle artwork uses transparent top-down silhouettes and bounded
   assert.ok(Math.abs(Math.min(...ys) - 0.05) < 1e-6);
   assert.ok(Math.abs(Math.max(...ys) - 0.55) < 1e-6);
 });
+test('vehicle extrusion height, width, and length change independently', () => {
+  const mask = { width: 1, height: 1, pixels: new Uint8Array([1]) };
+  const bounds = (buffers: NonNullable<ReturnType<typeof buildVehicleExtrusionBuffers>>) => {
+    const axis = (index: number) => {
+      const values = Array.from(buffers.positions).filter((_value, offset) => offset % 3 === index);
+      return { min: Math.min(...values), max: Math.max(...values) };
+    };
+    return { x: axis(0), y: axis(1), z: axis(2) };
+  };
+  const base = bounds(buildVehicleExtrusionBuffers(mask, 2, 3, 0.5)!);
+  const taller = bounds(buildVehicleExtrusionBuffers(mask, 2, 3, 1.5)!);
+  const wider = bounds(buildVehicleExtrusionBuffers(mask, 4, 3, 0.5)!);
+  const longer = bounds(buildVehicleExtrusionBuffers(mask, 2, 6, 0.5)!);
+
+  assert.deepEqual(taller.x, base.x);
+  assert.deepEqual(taller.z, base.z);
+  assert.ok(Math.abs((taller.y.max - taller.y.min) - 1.5) < 1e-5);
+  assert.notEqual(taller.y.max - taller.y.min, base.y.max - base.y.min);
+
+  assert.equal(wider.x.max - wider.x.min, 4);
+  assert.deepEqual(wider.y, base.y);
+  assert.deepEqual(wider.z, base.z);
+
+  assert.equal(longer.z.max - longer.z.min, 6);
+  assert.deepEqual(longer.x, base.x);
+  assert.deepEqual(longer.y, base.y);
+});
+test('invalid or oversized vehicle artwork masks signal the renderer to use its safe fallback', () => {
+  assert.equal(buildVehicleExtrusionBuffers({ width: 0, height: 1, pixels: new Uint8Array() }, 2, 3, 0.6), null);
+  assert.equal(
+    buildVehicleExtrusionBuffers({ width: 65, height: 64, pixels: new Uint8Array(65 * 64).fill(1) }, 2, 3, 0.6),
+    null,
+    'an oversized mask is rejected before allocating an extrusion mesh',
+  );
+});
 test('vehicle visual height is optional for legacy boards and range-checked when saved', () => {
   const vehicleToken = makeBoardToken('vehicle', { q: 2, r: 3 }, true);
   assert.equal(vehicleToken.extrusionHeight, 0.6);

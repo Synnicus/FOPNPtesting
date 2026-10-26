@@ -2,9 +2,16 @@ import React, { useRef, useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import type { BoardCanvasHandle } from '@/components/tactical/BoardCanvas';
-import { createTacticalBoard, type BoardCell } from '@/data/tacticalBoard';
+import { createTacticalBoard, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
+import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 
-const board = { ...createTacticalBoard(), columns: 20, rows: 16 };
+const testVehicle = spawnVehicleCharacter(BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman')!, 'camera-test-vehicle');
+const board = {
+  ...createTacticalBoard(),
+  columns: 20,
+  rows: 16,
+  tokens: [makeBoardToken(testVehicle.id, { q: 10, r: 8 }, true)],
+};
 
 function TestButton({ testID, label, onPress }: { testID: string; label: string; onPress: () => void }) {
   return (
@@ -42,7 +49,7 @@ export default function CameraTestScreen() {
       <Board3DCanvas
         ref={cameraRef}
         board={board}
-        characters={[]}
+        characters={[testVehicle]}
         selectedId={null}
         attackerId={null}
         defenderId={null}

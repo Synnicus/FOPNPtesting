@@ -209,11 +209,23 @@ appId: ${APP_ID}
 - assertVisible:
     id: combat-sounds-toggle
     checked: false
+- assertNotVisible:
+    id: combat-sounds-volume
+- tapOn:
+    id: combat-sounds-toggle
+- assertVisible:
+    id: combat-sounds-toggle
+    checked: true
 - scrollUntilVisible:
     element:
       id: combat-sounds-volume
     direction: DOWN
 - assertVisible: "35%"
+- tapOn:
+    id: combat-sounds-toggle
+- assertVisible:
+    id: combat-sounds-toggle
+    checked: false
 - tapOn: "Close campaign options"
 
 # The imported preferences must remain selected after a cold app restart.
@@ -247,6 +259,13 @@ appId: ${APP_ID}
 - assertVisible:
     id: combat-sounds-toggle
     checked: false
+- assertNotVisible:
+    id: combat-sounds-volume
+- tapOn:
+    id: combat-sounds-toggle
+- assertVisible:
+    id: combat-sounds-toggle
+    checked: true
 - scrollUntilVisible:
     element:
       id: combat-sounds-volume

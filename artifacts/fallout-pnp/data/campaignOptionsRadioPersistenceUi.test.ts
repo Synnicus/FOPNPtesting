@@ -49,11 +49,15 @@ test('portable campaign-options native flow imports a portrait and reapplies sav
   assert.match(beforeRestart, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(beforeRestart, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: false/);
+  assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: false[\s\S]*?assertNotVisible:[\s\S]*?combat-sounds-volume/);
+  assert.match(beforeRestart, /combat-sounds-toggle[\s\S]*?checked: true[\s\S]*?combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
   assert.match(beforeRestart, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
   assert.match(afterRestart, /- stopApp[\s\S]*?- launchApp:[\s\S]*?clearState: false/);
   assert.match(afterRestart, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(afterRestart, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: false/);
+  assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: false[\s\S]*?assertNotVisible:[\s\S]*?combat-sounds-volume/);
+  assert.match(afterRestart, /combat-sounds-toggle[\s\S]*?checked: true[\s\S]*?combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
   assert.match(afterRestart, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
 
   const fixtureJson = execFileSync(
