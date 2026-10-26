@@ -59,6 +59,9 @@ export interface CombatVisualizerModalProps {
   burstFollowupActive?: boolean;
   /** Reports the live 3D camera pose for browser regression checks. */
   onCameraPoseChange?: (pose: { theta: number; phi: number; distance: number; x: number; z: number }) => void;
+  initiativeTrackerContent: React.ReactNode;
+  onOpenInitiativeTracker: () => void;
+  onCloseInitiativeTracker: () => void;
 }
 
 export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
@@ -514,6 +517,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setGmTokenMoveId(null);
       setPopup(null);
       setTab(null);
+      if (initiativePopupOpen) {
+        setInitiativePopupOpen(false);
+        p.onCloseInitiativeTracker();
+      }
       setMapSaveNotice('');
     } else {
       setMapEditor(null);
@@ -694,8 +701,22 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           <Touch
             testID="combat-initiative-tracker-open"
             accessibilityRole="button"
-            accessibilityLabel={tr('Open initiative tracker')}
-            onPress={() => { cancelMovement(); setInitiativePopupOpen(true); }}
+            accessibilityLabel={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
+            accessibilityState={{ expanded: initiativePopupOpen }}
+            onPress={() => {
+              cancelMovement();
+              if (initiativePopupOpen) {
+                setInitiativePopupOpen(false);
+                p.onCloseInitiativeTracker();
+              } else {
+                setMapMenuOpen(false);
+                setMapEditor(null);
+                setPopup(null);
+                setTab(null);
+                p.onOpenInitiativeTracker();
+                setInitiativePopupOpen(true);
+              }
+            }}
             style={{
               width: narrow ? 116 : 138,
               flexShrink: 0,
@@ -1200,7 +1221,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             testID="combat-initiative-tracker-popup"
             style={{
               position: 'absolute',
-              top: 0,
+              top: topPad + 140,
               left: 0,
               right: 0,
               bottom: 0,
@@ -1225,29 +1246,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </View>
                 <Touch
                   accessibilityRole="button"
-                  accessibilityLabel={tr('End turn')}
-                  disabled={!app.combatActive || app.initiativeEntries.length === 0}
-                  onPress={() => {
-                    initiativeManualScrollRef.current = false;
-                    app.nextTurn();
-                    recordHudLog(tr('Turn advanced.'));
-                  }}
-                  style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
-                    borderRadius: 6,
-                    backgroundColor: app.combatActive ? c.primary : c.secondary,
-                    opacity: app.combatActive ? 1 : 0.45,
-                  }}
-                >
-                  <Text style={{ color: app.combatActive ? c.primaryForeground : c.mutedForeground, fontSize: 10, fontWeight: '900' }}>
-                    {tr(activeTurnEntry?.turnKind === 'vehicle' ? 'END VEHICLE TURN' : 'END TURN')}
-                  </Text>
-                </Touch>
-                <Touch
-                  accessibilityRole="button"
                   accessibilityLabel={tr('Close initiative tracker')}
-                  onPress={() => setInitiativePopupOpen(false)}
+                  onPress={() => {
+                    setInitiativePopupOpen(false);
+                    p.onCloseInitiativeTracker();
+                  }}
                   style={{ padding: 4 }}
                 >
                   <Feather name="x" size={20} color={c.primary} />
@@ -1258,93 +1261,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 contentContainerStyle={{ padding: 10, paddingBottom: Math.max(insets.bottom, 12) + 10, gap: 6 }}
                 keyboardShouldPersistTaps="handled"
               >
-                {!app.initiativeEntries.length ? (
-                  <Note>{tr('No initiative order yet. Start combat from the calculator.')}</Note>
-                ) : app.initiativeEntries.map((entry, index) => {
-                  const actor = entry.characterId
-                    ? chars.find(character => character.id === entry.characterId)
-                    : undefined;
-                  const driver = actor?.vehicleCrew?.pilotCharacterId
-                    ? chars.find(character => character.id === actor.vehicleCrew?.pilotCharacterId)
-                    : undefined;
-                  const canMoveUp = entry.turnKind !== 'vehicle'
-                    && index > 0
-                    && app.initiativeEntries[index - 1]?.turnKind !== 'vehicle';
-                  const canMoveDown = entry.turnKind !== 'vehicle'
-                    && index < app.initiativeEntries.length - 1
-                    && app.initiativeEntries[index + 1]?.turnKind !== 'vehicle';
-                  return (
-                    <View
-                      key={entry.id}
-                      testID={`initiative-popup-entry-${entry.id}`}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: 9,
-                        borderRadius: 7,
-                        borderWidth: 1,
-                        borderColor: entry.isActive ? c.primary : c.border,
-                        backgroundColor: entry.isActive ? c.primary + '18' : c.card,
-                      }}
-                    >
-                      <CombatantPortrait character={actor} size={36} active={entry.isActive} />
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <Text numberOfLines={1} style={{ color: entry.isActive ? c.primary : c.text, fontSize: 12, fontWeight: '800' }}>
-                          {entry.name}
-                        </Text>
-                        <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
-                          {entry.turnKind === 'vehicle'
-                            ? `${tr('VEHICLE TURN')} · ${tr('DRIVER')} ${driver?.name ?? tr('unassigned')} · ${tr('INIT')} ${entry.driverInitiative ?? entry.initiative} · HP ${entry.currentHp}/${entry.maxHp}`
-                            : `${tr('INIT')} ${entry.initiative} · HP ${entry.currentHp}/${entry.maxHp} · AP ${entry.currentAP}/${entry.maxAP}${entry.tempAC > 0 ? ` · +${entry.tempAC} AC` : ''}`}
-                          {actor?.isKnockedOut ? ` · ${tr('UNCONSCIOUS / PRONE')}` : ''}
-                          {entry.hasActed && !entry.isActive ? ` · ${tr('DONE')}` : ''}
-                        </Text>
-                      </View>
-                      <View style={{ gap: 2 }}>
-                        <Touch
-                          accessibilityRole="button"
-                          accessibilityLabel={tr('Move {0} up in initiative', entry.name)}
-                          disabled={!canMoveUp}
-                          onPress={() => app.moveInitiativeEntry(entry.id, 'up')}
-                          style={{ padding: 3, opacity: canMoveUp ? 1 : 0.3 }}
-                        >
-                          <Feather name="chevron-up" size={16} color={c.mutedForeground} />
-                        </Touch>
-                        <Touch
-                          accessibilityRole="button"
-                          accessibilityLabel={tr('Move {0} down in initiative', entry.name)}
-                          disabled={!canMoveDown}
-                          onPress={() => app.moveInitiativeEntry(entry.id, 'down')}
-                          style={{ padding: 3, opacity: canMoveDown ? 1 : 0.3 }}
-                        >
-                          <Feather name="chevron-down" size={16} color={c.mutedForeground} />
-                        </Touch>
-                      </View>
-                      <Touch
-                        accessibilityRole="button"
-                        accessibilityLabel={tr('Remove {0} from initiative', entry.name)}
-                        onPress={() => app.removeInitiativeEntry(entry.id)}
-                        style={{ padding: 4 }}
-                      >
-                        <Feather name="x" size={15} color={c.mutedForeground} />
-                      </Touch>
-                    </View>
-                  );
-                })}
-                {app.combatActive ? (
-                  <>
-                    <Touch
-                      accessibilityRole="button"
-                      accessibilityLabel={tr('End combat')}
-                      onPress={() => app.endCombat()}
-                      style={{ alignItems: 'center', paddingVertical: 10, borderRadius: 6, borderWidth: 1, borderColor: c.destructive }}
-                    >
-                      <Text style={{ color: c.destructive, fontSize: 10, fontWeight: '900' }}>{tr('END COMBAT')}</Text>
-                    </Touch>
-                    <Note>{tr('End Turn: leftover AP converts to +tempAC · Next round: AP replenishes, tempAC clears')}</Note>
-                  </>
-                ) : null}
+                {p.initiativeTrackerContent}
               </ScrollView>
             </View>
           </View>

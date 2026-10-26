@@ -13,6 +13,7 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { boardSightline, boardTokenFor, tokenDistance, burstCorridor, footprint } from '@/data/tacticalBoard';
@@ -1192,6 +1193,33 @@ export default function CombatScreen() {
   const initiativeSetupCharacters = activeCharacters.filter(c => !c.vehicle && !c.combatDevice && c.currentHp > 0 && !excludedInitiativeIds.includes(c.id));
   const initiativeSetupVehicles = activeCharacters.filter(c => c.vehicle && c.currentHp > 0 && !excludedInitiativeIds.includes(c.id));
   const initiativeSetupCount = initiativeSetupCharacters.length + initiativeSetupVehicles.length;
+  const initiativeSetupCharacterRows = initiativeSetupCharacters.map(character => {
+    const sheet = resolveCombatSheet(
+      character, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
+    );
+    return {
+      id: character.id,
+      name: character.name,
+      portrait: character.portrait,
+      currentHp: character.currentHp,
+      maxHp: character.maxHp,
+      sequence: sheet.sequence,
+      maxAP: sheet.maxAP,
+    };
+  });
+  const initiativeSetupVehicleRows = initiativeSetupVehicles.map(vehicle => {
+    const driverId = vehicle.vehicleCrew?.pilotCharacterId;
+    const driver = driverId ? activeCharacters.find(character => character.id === driverId) : undefined;
+    const driverInSetup = !!driverId && initiativeSetupCharacters.some(character => character.id === driverId);
+    return {
+      id: vehicle.id,
+      name: vehicle.name,
+      portrait: vehicle.portrait,
+      driverName: driver?.name ?? null,
+      driverInSetup,
+      driverInitiative: driverInSetup && driverId ? initRolls[driverId] ?? 10 : null,
+    };
+  });
   const activeInitiativeEntry = initiativeEntries.find(entry => entry.id === activeEntryId);
 
   // Derived values
@@ -3547,6 +3575,73 @@ export default function CombatScreen() {
     </View>
   );
 
+  const openInitiativeTracker = () => {
+    setShowRoundTracker(true);
+    if (!combatActive) {
+      setExcludedInitiativeIds([]);
+      setShowInitSetup(true);
+    }
+  };
+  const closeInitiativeTracker = () => {
+    setShowRoundTracker(false);
+    setShowInitSetup(false);
+  };
+  const rollAllInitiative = () => {
+    const rolls: Record<string, number> = {};
+    initiativeSetupCharacters.forEach(character => {
+      const sequence = resolveCombatSheet(
+        character, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
+      ).sequence;
+      rolls[character.id] = Math.floor(Math.random() * 10) + 1 + sequence;
+    });
+    setInitRolls(rolls);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+  const adjustInitiativeRoll = (characterId: string, delta: number) => {
+    setInitRolls(previous => ({
+      ...previous,
+      [characterId]: Math.max(0, Math.min(50, (previous[characterId] ?? 10) + delta)),
+    }));
+  };
+  const removeInitiativeSetupEntry = (characterId: string) => {
+    setExcludedInitiativeIds(previous => previous.includes(characterId) ? previous : [...previous, characterId]);
+  };
+  const beginCombatFromSetup = () => {
+    const characterEntries: InitiativeEntry[] = initiativeSetupCharacters.map(character => {
+      const sheet = resolveCombatSheet(
+        character, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
+      );
+      return {
+        id: `init-${character.id}`,
+        characterId: character.id,
+        name: character.name,
+        initiative: initRolls[character.id] ?? 10,
+        sequence: sheet.sequence,
+        maxHp: character.maxHp,
+        currentHp: character.currentHp,
+        maxAP: sheet.maxAP,
+        currentAP: sheet.maxAP,
+        armorClass: sheet.armorClass,
+        tempAC: 0,
+        position: character.position,
+        isActive: false,
+        hasActed: false,
+      };
+    });
+    const vehicleEntries = initiativeSetupVehicles.map(vehicle => {
+      const driverEntry = characterEntries.find(entry => entry.characterId === vehicle.vehicleCrew?.pilotCharacterId);
+      return createVehicleInitiativeEntry(vehicle, driverEntry);
+    });
+    const entries = [...characterEntries, ...vehicleEntries];
+    if (entries.length > 0) {
+      startCombat(entries);
+      setShowInitSetup(false);
+      setInitRolls({});
+      setExcludedInitiativeIds([]);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+  };
+  let initiativeTrackerContent: React.ReactNode = null;
   const combatPanel = (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? 67 : 0 }}>
       <ScrollView ref={combatScrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 100, gap: 12 }} showsVerticalScrollIndicator={false}>
@@ -3589,12 +3684,8 @@ export default function CombatScreen() {
             testID="initiative-round-tracker-toggle"
             style={{ flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 150, paddingHorizontal: 10, paddingVertical: 6, borderRadius: colors.radius, backgroundColor: combatActive ? '#4a8c3f33' : colors.secondary, borderWidth: 1, borderColor: combatActive ? '#4a8c3f' : colors.border }}
             onPress={() => {
-              const openingTracker = !showRoundTracker;
-              setShowRoundTracker(openingTracker);
-              if (!combatActive && openingTracker) {
-                setExcludedInitiativeIds([]);
-                setShowInitSetup(true);
-              }
+              if (showRoundTracker) closeInitiativeTracker();
+              else openInitiativeTracker();
             }}
           >
             <Feather name="clock" size={13} color={combatActive ? '#4a8c3f' : colors.mutedForeground} />
@@ -3605,7 +3696,8 @@ export default function CombatScreen() {
         </View>
         {/* ─── Round Tracker ─── */}
         {showRoundTracker && (
-          <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: combatActive ? '#4a8c3f88' : colors.border, padding: 14, gap: 10 }}>
+          initiativeTrackerContent = (
+            <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: combatActive ? '#4a8c3f88' : colors.border, padding: 14, gap: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <View>
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>ROUND TRACKER</Text>
@@ -3677,129 +3769,18 @@ export default function CombatScreen() {
               );
             })}
 
-            {/* Setup modal inline */}
             {showInitSetup && !combatActive && (
-              <View style={{ backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, padding: 12, gap: 10 }}>
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, textAlign: 'center' }}>SET INITIATIVE ROLLS</Text>
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>{'Sequence = PER×2.\nRoll 1d10 and add Sequence for initiative.'}</Text>
-                {initiativeSetupVehicles.length > 0 && (
-                  <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, textAlign: 'center' }}>
-                    VEHICLES TAKE TURNS AFTER CHARACTERS, ORDERED BY DRIVER INITIATIVE.
-                  </Text>
-                )}
-                <TouchableOpacity disabled={initiativeSetupCharacters.length === 0} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 9, borderRadius: colors.radius, backgroundColor: initiativeSetupCharacters.length > 0 ? colors.primary : colors.border, opacity: initiativeSetupCharacters.length > 0 ? 1 : 0.5 }} onPress={() => {
-                  const rolls: Record<string, number> = {};
-                  initiativeSetupCharacters.forEach(c => {
-                    const seq = resolveCombatSheet(
-                      c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
-                    ).sequence;
-                    rolls[c.id] = Math.floor(Math.random() * 10) + 1 + seq;
-                  });
-                  setInitRolls(rolls);
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                }}>
-                  <Feather name="refresh-cw" size={14} color={colors.primaryForeground} />
-                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primaryForeground }}>ROLL ALL (1d10 + SEQ)</Text>
-                </TouchableOpacity>
-                {initiativeSetupCharacters.map(c => {
-                  const sheet = resolveCombatSheet(
-                    c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
-                  );
-                  return (
-                  <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <CharacterAvatar portrait={c.portrait} name={c.name} size={32} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} numberOfLines={1}>{c.name}</Text>
-                       <Text style={{ fontSize: 10, color: colors.mutedForeground }}>SEQ {sheet.sequence} · HP {c.currentHp}/{c.maxHp} · AP {sheet.maxAP}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <TouchableOpacity style={{ width: 26, height: 26, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setInitRolls(prev => ({ ...prev, [c.id]: Math.max(0, (prev[c.id] ?? 10) - 1) }))}><Feather name="minus" size={12} color={colors.foreground} /></TouchableOpacity>
-                      <Text style={{ fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.primary, minWidth: 36, textAlign: 'center' }}>{initRolls[c.id] ?? 10}</Text>
-                      <TouchableOpacity style={{ width: 26, height: 26, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setInitRolls(prev => ({ ...prev, [c.id]: Math.min(50, (prev[c.id] ?? 10) + 1) }))}><Feather name="plus" size={12} color={colors.foreground} /></TouchableOpacity>
-                    </View>
-                    <TouchableOpacity
-                      testID={`remove-initiative-${c.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${c.name} from initiative`}
-                      style={{ width: 30, height: 30, borderRadius: 4, borderWidth: 1, borderColor: colors.destructive, alignItems: 'center', justifyContent: 'center' }}
-                      onPress={() => setExcludedInitiativeIds(prev => prev.includes(c.id) ? prev : [...prev, c.id])}
-                    >
-                      <Feather name="x" size={15} color={colors.destructive} />
-                    </TouchableOpacity>
-                  </View>
-                  );
-                })}
-                {initiativeSetupVehicles.map(vehicle => {
-                  const driverId = vehicle.vehicleCrew?.pilotCharacterId;
-                  const driver = driverId ? activeCharacters.find(c => c.id === driverId) : undefined;
-                  const driverInSetup = !!driverId && initiativeSetupCharacters.some(c => c.id === driverId);
-                  return (
-                    <View key={vehicle.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingHorizontal: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.primary + '0a' }}>
-                      <CharacterAvatar portrait={vehicle.portrait} name={vehicle.name} size={32} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} numberOfLines={1}>{vehicle.name}</Text>
-                        <Text style={{ fontSize: 10, color: colors.mutedForeground }} numberOfLines={1}>
-                          VEHICLE TURN · DRIVER {driver?.name ?? 'UNASSIGNED'}{driverInSetup && driverId ? ` · INIT ${initRolls[driverId] ?? 10}` : ' · NO DRIVER INITIATIVE'}
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        testID={`remove-initiative-${vehicle.id}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${vehicle.name} from initiative`}
-                        style={{ width: 30, height: 30, borderRadius: 4, borderWidth: 1, borderColor: colors.destructive, alignItems: 'center', justifyContent: 'center' }}
-                        onPress={() => setExcludedInitiativeIds(prev => prev.includes(vehicle.id) ? prev : [...prev, vehicle.id])}
-                      >
-                        <Feather name="x" size={15} color={colors.destructive} />
-                      </TouchableOpacity>
-                    </View>
-                  );
-                })}
-                {initiativeSetupCount === 0 && (
-                  <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>
-                    {activeCharacters.some(c => c.currentHp > 0)
-                      ? 'All living combatants were removed. Cancel and reopen setup to restore them.'
-                      : 'No living characters or vehicles are available for initiative.'}
-                  </Text>
-                )}
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TouchableOpacity style={{ flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border }} onPress={() => setShowInitSetup(false)}>
-                    <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>CANCEL</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity disabled={initiativeSetupCount === 0} style={{ flex: 2, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: initiativeSetupCount > 0 ? '#4a8c3f' : colors.border, flexDirection: 'row', justifyContent: 'center', gap: 6 }} onPress={() => {
-                    const characterEntries: InitiativeEntry[] = initiativeSetupCharacters.map(c => {
-                      // temp AC is turn-specific and starts separately at zero.
-                      const sheet = resolveCombatSheet(
-                        c, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
-                      );
-                      return ({
-                      id: `init-${c.id}`,
-                      characterId: c.id,
-                      name: c.name,
-                      initiative: initRolls[c.id] ?? 10,
-                      sequence: sheet.sequence,
-                      maxHp: c.maxHp,
-                      currentHp: c.currentHp,
-                      maxAP: sheet.maxAP,
-                      currentAP: sheet.maxAP,
-                      armorClass: sheet.armorClass,
-                      tempAC: 0,
-                      position: c.position,
-                      isActive: false,
-                      hasActed: false,
-                    });
-                    });
-                    const vehicleEntries = initiativeSetupVehicles.map(vehicle => {
-                      const driverEntry = characterEntries.find(entry => entry.characterId === vehicle.vehicleCrew?.pilotCharacterId);
-                      return createVehicleInitiativeEntry(vehicle, driverEntry);
-                    });
-                    const entries = [...characterEntries, ...vehicleEntries];
-                    if (entries.length > 0) { startCombat(entries); setShowInitSetup(false); setInitRolls({}); setExcludedInitiativeIds([]); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); }
-                  }}>
-                    <Feather name="play" size={14} color={initiativeSetupCount > 0 ? '#fff' : colors.mutedForeground} />
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: initiativeSetupCount > 0 ? '#fff' : colors.mutedForeground }}>BEGIN COMBAT</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+              <InitiativeSetupPanel
+                characters={initiativeSetupCharacterRows}
+                vehicles={initiativeSetupVehicleRows}
+                rolls={initRolls}
+                hasLivingCombatants={activeCharacters.some(character => character.currentHp > 0)}
+                onRollAll={rollAllInitiative}
+                onAdjustRoll={adjustInitiativeRoll}
+                onRemove={removeInitiativeSetupEntry}
+                onCancel={closeInitiativeTracker}
+                onBeginCombat={beginCombatFromSetup}
+              />
             )}
 
             {/* Active combatants */}
@@ -3919,7 +3900,8 @@ export default function CombatScreen() {
                 End Turn: leftover AP converts to +tempAC · Next round: AP replenishes, tempAC clears
               </Text>
             )}
-          </View>
+            </View>
+          )
         )}
 
         {/* ─── Combatants ─── */}
@@ -5865,6 +5847,9 @@ export default function CombatScreen() {
       onAttackerChange={id => { setAttackerId(id); setUseBoardRange(true); }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
       combatPanel={combatPanel}
+      initiativeTrackerContent={initiativeTrackerContent}
+      onOpenInitiativeTracker={openInitiativeTracker}
+      onCloseInitiativeTracker={closeInitiativeTracker}
       combatHudWeapons={combatHudWeapons}
       selectedAttackWeaponId={weapon?.id ?? null}
       selectedFireMode={combatHudFireMode}

@@ -68,6 +68,9 @@ export default function CombatToolPanelsTestScreen() {
         attackPopup={null}
         onAreaAttack={() => {}}
         areaProfiles={[]}
+        initiativeTrackerContent={<View testID="initiative-tracker-test-content" />}
+        onOpenInitiativeTracker={() => {}}
+        onCloseInitiativeTracker={() => {}}
         onCameraPoseChange={setCameraPose}
       />
     </View>

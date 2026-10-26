@@ -276,6 +276,29 @@ try {
   const baselineGeometry = await stableGeometry();
   let expectedPose = await pose();
   console.log(`Baseline battlefield bounds: ${JSON.stringify(baselineGeometry)}`);
+  await click('combat-initiative-tracker-open');
+  await delay(300);
+  console.log('Initiative toggle state:', await evaluate(`JSON.stringify({
+    button: !!document.querySelector('[data-testid="combat-initiative-tracker-open"]'),
+    popup: !!document.querySelector('[data-testid="combat-initiative-tracker-popup"]'),
+    content: !!document.querySelector('[data-testid="initiative-tracker-test-content"]'),
+    labels: [...document.querySelectorAll('[data-testid]')].map(node => node.getAttribute('data-testid')).filter(id => id.includes('initiative')),
+    text: document.body.innerText.slice(0, 600)
+  })`));
+  await waitFor(
+    `document.querySelector('[data-testid="combat-initiative-tracker-popup"]')`,
+    'the initiative tracker overlay to open in the visualizer',
+    10_000,
+  );
+  const trackerContentVisible = await evaluate(`!!document.querySelector('[data-testid="initiative-tracker-test-content"]')`);
+  assert.equal(trackerContentVisible, true, 'The visualizer should render the shared initiative tracker content');
+  assertGeometryNear(await stableGeometry(), baselineGeometry, 'Initiative tracker open');
+  await click('combat-initiative-tracker-open');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-initiative-tracker-popup"]') === null`,
+    'the initiative tracker button to close its own overlay',
+  );
+  assertGeometryNear(await stableGeometry(), baselineGeometry, 'Initiative tracker close');
   const panels = [
     { name: 'Place', id: 'place', controlId: 'combat-visualizer-tool-place' },
     { name: 'Obstacles', id: 'obstacles', controlId: 'combat-visualizer-tool-obstacles' },
@@ -414,7 +437,7 @@ try {
   assert.ok(mobileHud.target.bottom <= mobileHud.attack.top + 1, 'Action rows should not overlap');
   assert.ok(mobileHud.endTurn.top >= mobileHud.attack.bottom - 1, 'End-turn button should be separated from the action grid');
   console.log(`Mobile combat HUD bounds: ${JSON.stringify(mobileHud)}`);
-  console.log('Browser panel interaction passed: five overlays, stable viewport and camera, panel scrolling, and map dragging outside the panel.');
+  console.log('Browser panel interaction passed: initiative tracker toggle, five tool panels, stable viewport and camera, panel scrolling, and map dragging outside the panel.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {
