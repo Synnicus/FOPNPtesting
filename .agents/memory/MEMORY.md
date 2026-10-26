@@ -44,3 +44,4 @@
 - [Campaign equipment tags](fallout-pnp-campaign-rule-tags.md) — tag IDs are stable references; rename labels only and retire definitions as portable tombstones.
 - [Combat one-shot audio interruptions](fallout-pnp-audio-interruptions.md) — Expo Audio may resume interrupted players at OS audio-focus recovery; explicitly cancel one-shot sounds across app lifecycle transitions.
 - [Burst audio tails](fallout-pnp-burst-audio-tails.md) — keep clip-duration metadata synced to weapon assets; multishot cues reserve separate players until tails finish.
+- [Combat HUD browser sizing](fallout-pnp-combat-hud-browser-sizing.md) — set viewport before page load; resizing an already-mounted RN Web page can leave dimensions stale.
