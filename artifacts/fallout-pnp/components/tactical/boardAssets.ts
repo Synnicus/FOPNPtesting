@@ -1,8 +1,10 @@
 import * as ImagePicker from 'expo-image-picker';
 import { File } from 'expo-file-system';
+import { Platform } from 'react-native';
 import { tr } from './i18n';
 import { translateText } from '@/data/localization';
 import { MAX_BOARD_ASSET_LENGTH, MAX_BOARD_TOTAL_ASSETS, isBoardImage, type TacticalBoard } from '@/data/tacticalBoard';
+import { bytesToBase64 } from './modelFormat';
 
 export type PickResult = { uri: string; name: string } | { error: string } | null;
 
@@ -10,6 +12,21 @@ export function boardAssetTotal(board: TacticalBoard): number {
   return (board.backgroundDataUri?.length ?? 0)
     + board.tokens.reduce((n, t) => n + (t.imageDataUri?.length ?? 0) + (t.mapIconDataUri?.length ?? 0) + (t.modelDataUri?.length ?? 0), 0)
     + board.obstacles.reduce((n, t) => n + (t.imageDataUri?.length ?? 0), 0);
+}
+
+/** Reads either a browser-served bundled asset or a native local file as base64. */
+export async function readBoardAssetBase64(uri: string): Promise<string> {
+  if (uri.startsWith('data:')) {
+    const comma = uri.indexOf(',');
+    if (comma < 0) throw new Error('Invalid image data URI.');
+    return uri.slice(comma + 1);
+  }
+  if (Platform.OS === 'web') {
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error(`Image request failed (${response.status}).`);
+    return bytesToBase64(new Uint8Array(await response.arrayBuffer()));
+  }
+  return new File(uri).base64();
 }
 
 /** Picks PNG/JPEG/WEBP/GIF, returns a validated data URI or an actionable error. */
@@ -22,7 +39,7 @@ export async function pickBoardImage(board: TacticalBoard, replacing = 0, qualit
   if (asset.uri.startsWith('data:image/')) uri = asset.uri;
   else {
     let b64 = asset.base64 ?? null;
-    if (!b64) { try { b64 = await new File(asset.uri).base64(); } catch { b64 = null; } }
+    if (!b64) { try { b64 = await readBoardAssetBase64(asset.uri); } catch { b64 = null; } }
     if (b64) {
     const ext = asset.uri.toLowerCase().split('?')[0].split('.').pop();
     const mime = asset.mimeType ?? (ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg');

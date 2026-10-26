@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Asset } from 'expo-asset';
-import { File } from 'expo-file-system';
 import { LocalizedText as Text, LocalizedTextInput as TextInput } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import {
@@ -10,7 +9,7 @@ import {
 } from '@/data/tacticalBoard';
 import { translateText } from '@/data/localization';
 import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
-import { boardAssetTotal, pickBoardImage } from './boardAssets';
+import { boardAssetTotal, pickBoardImage, readBoardAssetBase64 } from './boardAssets';
 import { tr } from './i18n';
 
 const SAMPLE_OBSTACLES = [
@@ -59,10 +58,14 @@ export default function ObstaclePanel(props: {
   };
 
   const uploadObstacle = async () => {
-    const result = await pickBoardImage(board);
-    if (!result) return;
-    if ('error' in result) { setMessage(result.error); return; }
-    addObstacle(result.name || translateText('Obstacle'), result.uri);
+    try {
+      const result = await pickBoardImage(board);
+      if (!result) return;
+      if ('error' in result) { setMessage(result.error); return; }
+      addObstacle(result.name || translateText('Obstacle'), result.uri);
+    } catch {
+      setMessage('Could not open the image picker. Try again or choose a PNG, JPEG, WEBP, or GIF.');
+    }
   };
 
   const addSample = async (sample: typeof SAMPLE_OBSTACLES[number]) => {
@@ -70,7 +73,7 @@ export default function ObstaclePanel(props: {
       const asset = Asset.fromModule(sample.image);
       await asset.downloadAsync();
       const uri = asset.localUri ?? asset.uri;
-      const base64 = await new File(uri).base64();
+      const base64 = await readBoardAssetBase64(uri);
       addObstacle(sample.name, `data:image/png;base64,${base64}`, sample.width, sample.length);
     } catch {
       setMessage('Could not load that sample image. Try uploading a PNG instead.');
