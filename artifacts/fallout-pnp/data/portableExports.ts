@@ -968,7 +968,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !((value.campaignChemTags ?? []) as unknown[]).every(tag => isRecord(tag)
       && typeof tag.id === 'string' && !!tag.id.trim()
       && typeof tag.label === 'string' && !!tag.label.trim()
-      && isStringArray(tag.chemIds))
+      && isStringArray(tag.chemIds)
+      && (tag.retired === undefined || typeof tag.retired === 'boolean'))
     || !value.initiativeEntries.every(isInitiativeRecord)) return false;
   return hasUniqueIds(value.characters)
     && hasUniqueIds(value.customWeapons)

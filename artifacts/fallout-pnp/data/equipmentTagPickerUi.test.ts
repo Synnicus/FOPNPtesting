@@ -63,6 +63,14 @@ test('campaign equipment tag manager supports stable-ID renames and explicit ret
   assert.match(tagMenuSource, /tag\.retired \? ' · RETIRED' : ''/);
 });
 
+test('campaign chem tags can be retired and saved perk conditions stay labeled and editable', () => {
+  assert.match(modPanelSource, /testID=\{`campaign-chem-tag-retire-\$\{tag\.id\}`\}/);
+  assert.match(modPanelSource, /tag\.retired \? 'RESTORE' : 'RETIRE'/);
+  assert.match(modPanelSource, /Existing perk conditions still match this tag/);
+  assert.match(modPanelSource, /perk\.conditions\?\.defenderChemTagLabels\?\.\[tagId\]/);
+  assert.match(modPanelSource, /setPerkDefenderChemTagLabels\(\{ \.\.\.\(perk\.conditions\?\.defenderChemTagLabels \?\? \{\}\) \}\)/);
+});
+
 test('weapon and armor catalog filters include a final custom-only option', () => {
   assert.match(equipmentSource, /testID="custom-weapon-tag-menu"/);
   assert.match(equipmentSource, /buttonLabel="SELECT WEAPON TAGS"/);

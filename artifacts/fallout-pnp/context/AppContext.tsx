@@ -130,6 +130,7 @@ import {
   type RadioStation,
 } from '@/data/radioStations';
 import {
+  snapshotSelectedChemTagLabels,
   snapshotSelectedRuleTagLabels,
   validateCustomPerk,
   validateCustomWeaponMod,
@@ -664,7 +665,8 @@ function hasValidCampaignImport(value: unknown): value is AppState {
       || !value.campaignChemTags.every(tag => isRecord(tag)
         && typeof tag.id === 'string' && !!tag.id.trim()
         && typeof tag.label === 'string' && !!tag.label.trim()
-        && isStringArray(tag.chemIds))
+        && isStringArray(tag.chemIds)
+        && (tag.retired === undefined || typeof tag.retired === 'boolean'))
       || new Set(value.campaignChemTags.map(tag => isRecord(tag) ? tag.id : null)).size !== value.campaignChemTags.length)) return false;
   if (value.builtInBestiaryOverrides !== undefined
     && (!Array.isArray(value.builtInBestiaryOverrides)
@@ -988,7 +990,8 @@ function normalizePersistedState(parsed: AppState): AppState {
     campaignChemTags: (normalized.campaignChemTags ?? []).filter(tag =>
       typeof tag?.id === 'string' && !!tag.id.trim()
       && typeof tag.label === 'string' && !!tag.label.trim()
-      && isStringArray(tag.chemIds)),
+      && isStringArray(tag.chemIds)
+      && (tag.retired === undefined || typeof tag.retired === 'boolean')),
     campaignRuleTags: (normalized.campaignRuleTags ?? []).filter(tag =>
       typeof tag?.id === 'string' && typeof tag.label === 'string'
       && ['weapon', 'armor', 'both'].includes(tag.appliesTo)
@@ -3446,6 +3449,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const defenderArmorTagLabels = snapshotSelectedRuleTagLabels(
           conditions.defenderArmorTags, conditions.defenderArmorTagLabels, ...tagSets,
         );
+        const defenderChemTagLabels = snapshotSelectedChemTagLabels(
+          conditions.defenderChemTags, conditions.defenderChemTagLabels,
+          s.campaignChemTags ?? [],
+        );
         return {
           ...perk,
           conditions: {
@@ -3456,6 +3463,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? { defenderWeaponTagLabels } : { defenderWeaponTagLabels: undefined }),
             ...(Object.keys(defenderArmorTagLabels).length
               ? { defenderArmorTagLabels } : { defenderArmorTagLabels: undefined }),
+            ...(Object.keys(defenderChemTagLabels).length
+              ? { defenderChemTagLabels } : { defenderChemTagLabels: undefined }),
           },
         };
       }).filter(validateCustomPerk);
@@ -3572,6 +3581,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!tag || typeof tag.id !== 'string' || !tag.id.trim()
         || typeof tag.label !== 'string' || !tag.label.trim()
         || !Array.isArray(tag.chemIds) || !tag.chemIds.every(chemId => typeof chemId === 'string')
+        || (tag.retired !== undefined && typeof tag.retired !== 'boolean')
         || seen.has(tag.id)) return false;
       seen.add(tag.id);
       return true;
@@ -3579,6 +3589,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: tag.id.trim().slice(0, 120),
       label: tag.label.trim().slice(0, 80),
       chemIds: [...new Set(tag.chemIds.filter(Boolean))],
+      ...(tag.retired ? { retired: true } : {}),
     })).filter(tag => !!tag.id && !!tag.label);
     setState(s => ({ ...s, campaignChemTags: validTags }));
   }, []);

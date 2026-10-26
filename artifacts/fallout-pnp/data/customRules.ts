@@ -336,6 +336,7 @@ export function getSelectableChemTags(
   selectedTags: readonly string[] = [],
   campaignChemTags: readonly CampaignChemTag[] = [],
   customChemProfiles: readonly CustomConsumable[] = [],
+  retainedLabels: Readonly<Record<string, string>> = {},
 ): { id: string; label: string }[] {
   const tags = new Map<string, { id: string; label: string }>([
     ['chem', { id: 'chem', label: 'Any active chem' }],
@@ -351,12 +352,29 @@ export function getSelectableChemTags(
   }
   for (const tag of campaignChemTags) {
     const id = getCampaignChemConditionTagId(tag.id);
-    if (id) tags.set(id, { id, label: tag.label });
+    if (tag.retired && !selectedTags.includes(id)) continue;
+    if (id) tags.set(id, { id, label: tag.retired ? `${tag.label} · RETIRED` : tag.label });
   }
   for (const tag of selectedTags) {
-    if (tag && !tags.has(tag)) tags.set(tag, { id: tag, label: tag });
+    if (tag && !tags.has(tag)) tags.set(tag, { id: tag, label: retainedLabels[tag] ?? tag });
   }
   return [...tags.values()];
+}
+
+/** Preserve the last-known campaign chem-tag label for each selected condition reference. */
+export function snapshotSelectedChemTagLabels(
+  selectedTagIds: readonly string[] = [],
+  retainedLabels: Readonly<Record<string, string>> = {},
+  campaignChemTags: readonly CampaignChemTag[] = [],
+): Record<string, string> {
+  const labels: Record<string, string> = {};
+  for (const tagId of selectedTagIds) {
+    const campaignTag = campaignChemTags.find(tag =>
+      getCampaignChemConditionTagId(tag.id) === tagId);
+    const label = campaignTag?.label ?? retainedLabels[tagId];
+    if (label?.trim()) labels[tagId] = label;
+  }
+  return labels;
 }
 
 function characterRuleStatusTags(character: Character): Set<string> {
@@ -940,6 +958,7 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
     && isStringMap(value.defenderArmorTagLabels)
     && isStringList(value.defenderStatuses)
     && isStringList(value.defenderChemTags)
+    && isStringMap(value.defenderChemTagLabels)
     && (value.hpBelowPercent === undefined
       || typeof value.hpBelowPercent === 'number'
         && Number.isInteger(value.hpBelowPercent)

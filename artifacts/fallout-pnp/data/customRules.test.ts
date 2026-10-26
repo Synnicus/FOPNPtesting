@@ -26,6 +26,7 @@ import {
   inferArmorTags,
   inferWeaponTags,
   reverseCustomPerkOneTimeGrants,
+  snapshotSelectedChemTagLabels,
   snapshotSelectedRuleTagLabels,
   syncCustomPerkOneTimeGrants,
   validateCustomPerk,
@@ -661,6 +662,23 @@ test('chem condition choices expose any-active-chem and stable per-chem tags', (
     getSelectableChemTags([], [campaignTag]).find(tag => tag.id === getCampaignChemConditionTagId(campaignTag.id))?.label,
     campaignTag.label,
   );
+  const retiredCampaignTag = { ...campaignTag, retired: true };
+  const retiredTagId = getCampaignChemConditionTagId(retiredCampaignTag.id);
+  assert.equal(getSelectableChemTags([], [retiredCampaignTag]).some(tag => tag.id === retiredTagId), false);
+  assert.equal(
+    getSelectableChemTags([retiredTagId], [retiredCampaignTag])
+      .find(tag => tag.id === retiredTagId)?.label,
+    `${retiredCampaignTag.label} · RETIRED`,
+  );
+  assert.deepEqual(
+    snapshotSelectedChemTagLabels([retiredTagId], {}, [retiredCampaignTag]),
+    { [retiredTagId]: retiredCampaignTag.label },
+  );
+  assert.deepEqual(
+    getSelectableChemTags([retiredTagId], [], [], { [retiredTagId]: retiredCampaignTag.label })
+      .find(tag => tag.id === retiredTagId),
+    { id: retiredTagId, label: retiredCampaignTag.label },
+  );
 
   const customChem: CustomConsumable = {
     id: 'campaign-battle-serum',
@@ -727,6 +745,7 @@ test('defender conditions match race, equipped weapon and armor, combat states, 
     id: 'combat-stimulants',
     label: 'Combat stimulants',
     chemIds: ['jet', 'psycho'],
+    retired: true,
   }];
   assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', condition, {
     character: defender, weapon, armor: [armor],

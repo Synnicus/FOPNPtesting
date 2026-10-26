@@ -124,6 +124,7 @@ export interface CampaignChemTag {
   id: string;
   label: string;
   chemIds: string[];
+  retired?: boolean;
 }
 
 /** Named, campaign-specific character status used by perk conditions. */
@@ -187,6 +188,8 @@ export interface CustomRuleCondition {
   defenderStatuses?: string[];
   /** Chem profile tags, including stable per-chem tags such as chem:jet. */
   defenderChemTags?: string[];
+  /** Last-known labels for campaign chem tags retained after definitions are removed. */
+  defenderChemTagLabels?: Record<string, string>;
 }
 
 export interface CustomRuleEffect {

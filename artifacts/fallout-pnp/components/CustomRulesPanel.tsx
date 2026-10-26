@@ -500,6 +500,7 @@ export default function CustomRulesPanel({
   const [perkDefenderArmorTagLabels, setPerkDefenderArmorTagLabels] = useState<Record<string, string>>({});
   const [perkDefenderStatuses, setPerkDefenderStatuses] = useState<string[]>([]);
   const [perkDefenderChemTags, setPerkDefenderChemTags] = useState<string[]>([]);
+  const [perkDefenderChemTagLabels, setPerkDefenderChemTagLabels] = useState<Record<string, string>>({});
   const [perkEffects, setPerkEffects] = useState<CustomRuleEffect[]>([]);
   const [perkTemplateUnsupportedEffects, setPerkTemplateUnsupportedEffects] = useState<string[]>([]);
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
@@ -530,7 +531,7 @@ export default function CustomRulesPanel({
   const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses, campaignStatuses);
   const chemProfileChoices = getChemProfileChoices(customConsumables);
   const visibleDefenderChemTags = getSelectableChemTags(
-    perkDefenderChemTags, campaignChemTags, customConsumables,
+    perkDefenderChemTags, campaignChemTags, customConsumables, perkDefenderChemTagLabels,
   );
   const visibleDefenderWeaponTags = getSelectableWeaponTags(
     campaignRuleTags, perkDefenderWeaponTags, perkDefenderWeaponTagLabels,
@@ -650,6 +651,7 @@ export default function CustomRulesPanel({
     setPerkDefenderRaceTags([]); setPerkDefenderWeaponTags([]); setPerkDefenderArmorTags([]);
     setPerkDefenderWeaponTagLabels({}); setPerkDefenderArmorTagLabels({});
     setPerkDefenderStatuses([]); setPerkDefenderChemTags([]);
+    setPerkDefenderChemTagLabels({});
   };
   const editPerk = (perk: CustomPerkDefinition) => {
     setEditingPerkId(perk.id); setPerkName(perk.name); setPerkDescription(perk.description);
@@ -685,6 +687,7 @@ export default function CustomRulesPanel({
     setPerkDefenderArmorTagLabels({ ...(perk.conditions?.defenderArmorTagLabels ?? {}) });
     setPerkDefenderStatuses([...(perk.conditions?.defenderStatuses ?? [])]);
     setPerkDefenderChemTags([...(perk.conditions?.defenderChemTags ?? [])]);
+    setPerkDefenderChemTagLabels({ ...(perk.conditions?.defenderChemTagLabels ?? {}) });
     setPerkEffects(perk.effects);
     setPerkTemplateUnsupportedEffects([...(perk.templateUnsupportedEffects ?? [])]);
   };
@@ -793,6 +796,7 @@ export default function CustomRulesPanel({
         ),
         defenderStatuses: perkDefenderStatuses,
         defenderChemTags: perkDefenderChemTags,
+        defenderChemTagLabels: perkDefenderChemTagLabels,
       }
       : undefined;
     const next: CustomPerkDefinition = {
@@ -875,6 +879,7 @@ export default function CustomRulesPanel({
       id: editingChemTagId ?? id('campaign-chem-tag'),
       label,
       chemIds: [...new Set(chemTagChemIds)],
+      ...(campaignChemTags.find(tag => tag.id === editingChemTagId)?.retired ? { retired: true } : {}),
     };
     saveCampaignChemTags(editingChemTagId
       ? campaignChemTags.map(tag => tag.id === editingChemTagId ? nextTag : tag)
@@ -929,7 +934,7 @@ export default function CustomRulesPanel({
           : section === 'statuses'
             ? 'Define named campaign statuses for characters and custom perk conditions. Status definitions do not add automatic effects.'
             : section === 'chems'
-              ? 'Group built-in chem profiles under reusable labels for defender perk conditions.'
+              ? 'Group chem profiles under reusable labels for defender perk conditions. Retired tags stay active in saved conditions and remain editable, but are hidden from new selections.'
               : 'Review weapon and armor tag definitions. Renaming keeps existing references intact; retiring hides a tag from new selections but keeps current selections editable.'}
       </Text>
       {tab === 'mods' && (
@@ -1198,7 +1203,9 @@ export default function CustomRulesPanel({
                 {perk.conditions?.defenderStatuses?.length ? ` · vs status ${perk.conditions.defenderStatuses.join('/')}` : ''}
                 {perk.conditions?.defenderChemTags?.length
                   ? ` · vs chem ${perk.conditions.defenderChemTags.map(tagId =>
-                    visibleDefenderChemTags.find(tag => tag.id === tagId)?.label ?? tagId).join('/')}`
+                     visibleDefenderChemTags.find(tag => tag.id === tagId)?.label
+                       ?? perk.conditions?.defenderChemTagLabels?.[tagId]
+                       ?? tagId).join('/')}`
                   : ''}
               </Text>
               {!!perk.templateUnsupportedEffects?.length && (
@@ -1272,7 +1279,9 @@ export default function CustomRulesPanel({
             <View key={tag.id} testID={`campaign-chem-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>{tag.label}</Text>
+                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>
+                    {tag.label}{tag.retired ? ' · RETIRED' : ''}
+                  </Text>
                   <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
                     {tag.chemIds.map(chemId => chemProfileChoices.find(chem => chem.id === chemId)?.name ?? chemId).join(', ')}
                   </Text>
@@ -1285,7 +1294,23 @@ export default function CustomRulesPanel({
                 >
                   <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`${tag.retired ? 'Restore' : 'Retire'} ${tag.label}`}
+                  testID={`campaign-chem-tag-retire-${tag.id}`}
+                  onPress={() => saveCampaignChemTags(campaignChemTags.map(item =>
+                    item.id === tag.id ? { ...item, retired: !item.retired } : item))}
+                >
+                  <Text style={{ color: tag.retired ? colors.primary : colors.destructive, paddingHorizontal: 5 }}>
+                    {tag.retired ? 'RESTORE' : 'RETIRE'}
+                  </Text>
+                </TouchableOpacity>
               </View>
+              {tag.retired && (
+                <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 4 }}>
+                  Existing perk conditions still match this tag. Edit those perks to remove the condition, or restore this tag for new selections.
+                </Text>
+              )}
             </View>
           ))}
         </ScrollView>

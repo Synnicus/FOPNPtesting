@@ -1389,6 +1389,9 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
       defenderArmorTagLabels: { 'campaign-insulated': 'Campaign Insulated' },
       defenderStatuses: ['exposed'],
       defenderChemTags: ['chem:jet', getCampaignChemConditionTagId('combat-stimulants')],
+      defenderChemTagLabels: {
+        [getCampaignChemConditionTagId('combat-stimulants')]: 'Combat Stimulants',
+      },
     },
     programmatic: false,
     effects: [],
@@ -1412,7 +1415,12 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     { id: 'campaign-large-target', label: 'Large Target' },
   ];
   const campaignChemTags: CampaignChemTag[] = [
-    { id: 'combat-stimulants', label: 'Combat Stimulants', chemIds: ['jet', 'psycho', 'campaign-battle-serum'] },
+    {
+      id: 'combat-stimulants',
+      label: 'Combat Stimulants',
+      chemIds: ['jet', 'psycho', 'campaign-battle-serum'],
+      retired: true,
+    },
   ];
   const customChem: CustomConsumable = {
     id: 'campaign-battle-serum',
