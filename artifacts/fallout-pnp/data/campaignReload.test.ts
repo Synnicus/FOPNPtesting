@@ -29,6 +29,7 @@ import {
   spawnVehicleCharacter,
 } from './vehicles.ts';
 import { resolveArmorAwareSheet } from './armorEffects.ts';
+import { armorHits, setArmorHits } from './armorCondition.ts';
 import {
   areaProfileRange,
   buildAreaDamageZones,
@@ -328,6 +329,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       naturalArmorClass: character.naturalProtection?.armorClass,
       equippedBodyArmorId: character.equippedBodyArmorId,
       equippedHelmetId: character.equippedHelmetId,
+      armorConditionStates: character.armorConditionStates,
       allArmor: [...BUILT_IN_ARMOR, ...customArmor],
     });
     // Prove the fixture would reproduce the reported inflated total without repair.
@@ -1853,6 +1855,154 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const readsBeforeReload = reads.length;
         assertCustomArmorAC(await mount(), 'imported save reload');
         assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY], 'fresh provider reads the imported custom armor save');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
+    await t.test('portable campaign transfer preserves linked NPC custom armor wear, repairs, and fractional protection', async () => {
+      storage.clear();
+      campaign = undefined;
+      const customBodyArmor: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'transfer-worn-custom-body',
+        name: 'Worn Transfer Coat',
+        dtNormal: 3.1,
+        dtLaser: 4.2,
+        dtFire: 5.3,
+        dtPlasma: 6.4,
+        dtExplosion: 7.5,
+        drNormal: 31.2,
+        drLaser: 32.3,
+        drFire: 33.4,
+        drPlasma: 34.5,
+        drExplosion: 35.6,
+        isCustom: true,
+      };
+      const customHelmet: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'metal_helmet')!,
+        id: 'transfer-worn-custom-helmet',
+        name: 'Worn Transfer Helmet',
+        dtNormal: 8.1,
+        dtLaser: 9.2,
+        dtFire: 10.3,
+        dtPlasma: 11.4,
+        dtExplosion: 12.5,
+        drNormal: 21.2,
+        drLaser: 22.3,
+        drFire: 23.4,
+        drPlasma: 24.5,
+        drExplosion: 25.6,
+        isCustom: true,
+      };
+      const template: BestiaryTemplate = {
+        ...legacyTemplate,
+        id: 'transfer-worn-custom-armor-template',
+        name: 'Custom-Armored Transfer NPC',
+        equippedBodyArmorId: customBodyArmor.id,
+        equippedHelmetId: customHelmet.id,
+      };
+      const wornNpc: Character = {
+        ...spawnBestiaryTemplate(template, BUILT_IN_WEAPONS, template.name, 'transfer-worn-custom-armor-npc'),
+        equippedBodyArmorId: customBodyArmor.id,
+        equippedHelmetId: customHelmet.id,
+        armorConditionStates: [
+          { armorId: customBodyArmor.id, hitSegments: 34 },
+          { armorId: customHelmet.id, hitSegments: 34 },
+        ],
+      };
+
+      const assertArmorState = (
+        state: Pick<ReturnType<typeof useApp>, 'characters' | 'customBestiaryTemplates' | 'customArmor'>,
+        stage: string,
+        expectedHits: number,
+        protectionMultiplier: number,
+      ) => {
+        assert.equal(state.customArmor.length, 2, `${stage}: custom body and helmet armor are present`);
+        const npc = state.characters.find(character => character.id === wornNpc.id);
+        assert.ok(npc, `${stage}: linked NPC is present`);
+        assert.equal(npc.bestiaryTemplateId, template.id, `${stage}: NPC remains linked to its custom template`);
+        assert.equal(npc.equippedBodyArmorId, customBodyArmor.id, `${stage}: custom body armor remains equipped`);
+        assert.equal(npc.equippedHelmetId, customHelmet.id, `${stage}: custom helmet remains equipped`);
+        assert.equal(armorHits(npc.armorConditionStates, customBodyArmor.id), expectedHits,
+          `${stage}: body armor wear is retained`);
+        assert.equal(armorHits(npc.armorConditionStates, customHelmet.id), expectedHits,
+          `${stage}: helmet wear is retained independently`);
+
+        const resolved = sheet(npc, state.customArmor);
+        const damageTypes = ['Normal', 'Laser', 'Fire', 'Plasma', 'Explosion'] as const;
+        for (const [slot, resolvedArmor, original] of [
+          ['body', resolved.bodyArmor, customBodyArmor],
+          ['helmet', resolved.helmet, customHelmet],
+        ] as const) {
+          assert.ok(resolvedArmor, `${stage}: ${slot} armor resolves`);
+          assert.deepEqual(
+            damageTypes.map(type => resolvedArmor[`dt${type}`]),
+            damageTypes.map(type => original[`dt${type}`] * protectionMultiplier),
+            `${stage}: ${slot} DT reflects wear without rounding fractional protection`,
+          );
+          assert.deepEqual(
+            damageTypes.map(type => resolvedArmor[`dr${type}`]),
+            damageTypes.map(type => original[`dr${type}`] * protectionMultiplier),
+            `${stage}: ${slot} DR reflects wear without rounding fractional protection`,
+          );
+        }
+      };
+
+      try {
+        const empty = await mount();
+        const exportedState = JSON.parse(empty.exportCampaign());
+        const portableBundle = createCampaignBundle({
+          ...exportedState,
+          characters: [wornNpc],
+          customBestiaryTemplates: [template],
+          customArmor: [customBodyArmor, customHelmet],
+          customWeapons: [],
+          customAmmo: [],
+          initiativeEntries: [],
+        }, []);
+        const portableImport = parseCampaignFile(JSON.stringify(portableBundle));
+        assert.equal(portableImport.ok, true, 'worn custom armor campaign exports as a valid portable transfer');
+        if (!portableImport.ok || portableImport.source !== 'portable') {
+          throw new Error('Expected a valid portable campaign transfer');
+        }
+
+        const writesBeforeImport = writes.length;
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify(portableImport.bundle.state)),
+            { ok: true },
+            'portable campaign import succeeds',
+          );
+        });
+        const importedCampaign = currentCampaign();
+        assertArmorState(importedCampaign, 'imported campaign', 34, 0.8);
+        assert.deepEqual(writes.slice(writesBeforeImport), [STORAGE_KEY], 'imported wear is saved back');
+        assertArmorState(JSON.parse(storage.get(STORAGE_KEY)!), 'saved imported campaign', 34, 0.8);
+
+        const importedNpc = importedCampaign.characters.find(character => character.id === wornNpc.id)!;
+        const repairedNpc: Character = {
+          ...importedNpc,
+          armorConditionStates: setArmorHits(
+            setArmorHits(importedNpc.armorConditionStates, customBodyArmor.id,
+              armorHits(importedNpc.armorConditionStates, customBodyArmor.id) - 10),
+            customHelmet.id,
+            armorHits(importedNpc.armorConditionStates, customHelmet.id) - 10,
+          ),
+        };
+        await act(async () => importedCampaign.updateCharacter(repairedNpc));
+        const repairedCampaign = currentCampaign();
+        assertArmorState(repairedCampaign, 'after successful two-box repairs', 24, 0.95);
+        assertArmorState(JSON.parse(storage.get(STORAGE_KEY)!), 'saved repaired campaign', 24, 0.95);
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const readsBeforeReload = reads.length;
+        assertArmorState(await mount(), 'fresh provider reload', 24, 0.95);
+        assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY],
+          'fresh provider reload reads the repaired campaign from storage');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

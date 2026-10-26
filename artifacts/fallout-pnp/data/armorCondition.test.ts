@@ -69,6 +69,15 @@ test('legacy saves default pristine; worn items survive switching, repair, and i
   assert.deepEqual(normalizeArmorCondition([{ armorId: 'coat', hitSegments: 99 }, { armorId: 'coat', hitSegments: 20 }]), [{ armorId: 'coat', hitSegments: 20 }]);
 });
 
+test('two-box armor repair preserves remaining hit segments and fractional protection', () => {
+  const worn = setArmorHits(undefined, body.id, 34);
+  const repaired = setArmorHits(worn, body.id, armorHits(worn, body.id) - 10);
+  assert.equal(armorHits(repaired, body.id), 24);
+  const effective = adjustedArmor(body, repaired)!;
+  assert.equal(effective.dtNormal, 4.75);
+  assert.equal(effective.drNormal, 47.5);
+});
+
 test('wear routes one piece per hit and excludes absorbed/zero-hit exposures', () => {
   const catalog = [body, helmet];
   assert.equal(armorHits(addArmorWear(character, catalog, 2).armorConditionStates, body.id), 2);
