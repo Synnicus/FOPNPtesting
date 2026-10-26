@@ -1861,6 +1861,146 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('editing worn custom armor immediately resolves linked NPC effects without changing saved base stats', async () => {
+      storage.clear();
+      campaign = undefined;
+      const customBodyArmor: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'edited-linked-npc-body',
+        name: 'Edited NPC Body Armor',
+        effects: {
+          special: { strength: 1 },
+          skills: { sneak: -10 },
+          gasResistance: 5,
+          poisonResistance: 2,
+          radiationResistance: 3,
+          electricityResistance: 4,
+        },
+        isCustom: true,
+      };
+      const customHelmet: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'metal_helmet')!,
+        id: 'edited-linked-npc-helmet',
+        name: 'Edited NPC Helmet',
+        effects: {
+          special: { perception: 1 },
+          skills: { sneak: -5 },
+          gasResistance: 7,
+          poisonResistance: 3,
+          radiationResistance: 4,
+          electricityResistance: 2,
+        },
+        isCustom: true,
+      };
+      const template: BestiaryTemplate = {
+        ...legacyTemplate,
+        id: 'edited-linked-npc-template',
+        name: 'Edited Linked NPC',
+        equippedBodyArmorId: customBodyArmor.id,
+        equippedHelmetId: customHelmet.id,
+      };
+      const npc: Character = {
+        ...spawnBestiaryTemplate(template, BUILT_IN_WEAPONS, template.name, 'edited-linked-npc'),
+        equippedBodyArmorId: customBodyArmor.id,
+        equippedHelmetId: customHelmet.id,
+        skills: { ...legacyNpc.skills, sneak: 50 },
+      };
+      const savedBaseSpecial = { ...npc.special };
+      const savedBaseSkills = { ...npc.skills };
+      storage.set(STORAGE_KEY, JSON.stringify({
+        characters: [npc],
+        customBestiaryTemplates: [template],
+        customWeapons: [],
+        customArmor: [customBodyArmor, customHelmet],
+        customAmmo: [],
+        initiativeEntries: [],
+      }));
+
+      const assertResolvedEffects = (
+        stage: string,
+        expectedSpecialEffects: { strength: number; perception: number },
+        expectedSneakEffect: number,
+        resistanceBonuses: [number, number, number, number],
+      ) => {
+        const state = currentCampaign();
+        const linkedNpc = state.characters.find(character => character.id === npc.id)!;
+        assert.ok(linkedNpc, `${stage}: linked NPC remains loaded`);
+        assert.equal(linkedNpc.bestiaryTemplateId, template.id, `${stage}: NPC remains linked`);
+        assert.deepEqual(linkedNpc.special, savedBaseSpecial, `${stage}: base SPECIAL remains unchanged`);
+        assert.deepEqual(linkedNpc.skills, savedBaseSkills, `${stage}: base skills remain unchanged`);
+        const resolved = sheet(linkedNpc, state.customArmor);
+        assert.deepEqual(resolved.armorEffects.special, expectedSpecialEffects, `${stage}: worn SPECIAL effects resolve`);
+        assert.deepEqual(resolved.armorEffects.skills, { sneak: expectedSneakEffect }, `${stage}: worn skill effects resolve`);
+        assert.equal(resolved.effectiveSpecial.strength, savedBaseSpecial.strength + expectedSpecialEffects.strength,
+          `${stage}: body effect applies to resolved SPECIAL`);
+        assert.equal(resolved.effectiveSpecial.perception, savedBaseSpecial.perception + expectedSpecialEffects.perception,
+          `${stage}: helmet effect applies to resolved SPECIAL`);
+        assert.equal(resolved.effectiveSkills.sneak, savedBaseSkills.sneak + expectedSneakEffect,
+          `${stage}: worn effects apply to resolved skills`);
+        assert.deepEqual(
+          [resolved.gasResistance, resolved.poisonResistance, resolved.radiationResistance, resolved.electricityResistance],
+          resistanceBonuses,
+          `${stage}: worn resistance effects resolve`,
+        );
+      };
+
+      try {
+        await mount();
+        const editedBodyArmor: Armor = {
+          ...customBodyArmor,
+          effects: {
+            special: { strength: 2 },
+            skills: { sneak: -25 },
+            gasResistance: 12,
+            poisonResistance: 8,
+            radiationResistance: 9,
+            electricityResistance: 10,
+          },
+        };
+        const editedHelmet: Armor = {
+          ...customHelmet,
+          effects: {
+            special: { perception: 2 },
+            skills: { sneak: -7 },
+            gasResistance: 6,
+            poisonResistance: 5,
+            radiationResistance: 4,
+            electricityResistance: 3,
+          },
+        };
+
+        await act(async () => currentCampaign().updateCustomArmor(editedBodyArmor));
+        assertResolvedEffects('after body armor edit', { strength: 2, perception: 1 }, -30, [19, 11, 13, 12]);
+        await act(async () => currentCampaign().updateCustomArmor(editedHelmet));
+        assertResolvedEffects('after helmet edit', { strength: 2, perception: 2 }, -32, [18, 13, 13, 13]);
+
+        const savedState = JSON.parse(storage.get(STORAGE_KEY)!);
+        assert.deepEqual(savedState.characters[0].special, savedBaseSpecial, 'saved base SPECIAL is not modified');
+        assert.deepEqual(savedState.characters[0].skills, savedBaseSkills, 'saved base skills are not modified');
+        assert.deepEqual(
+          savedState.customArmor.find((armor: Armor) => armor.id === customBodyArmor.id)?.effects,
+          editedBodyArmor.effects,
+          'edited body armor effects are saved',
+        );
+        assert.deepEqual(
+          savedState.customArmor.find((armor: Armor) => armor.id === customHelmet.id)?.effects,
+          editedHelmet.effects,
+          'edited helmet effects are saved',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        await mount();
+        assert.deepEqual(currentCampaign().characters[0].special, savedBaseSpecial, 'reloaded base SPECIAL remains unchanged');
+        assert.deepEqual(currentCampaign().characters[0].skills, savedBaseSkills, 'reloaded base skills remain unchanged');
+        assertResolvedEffects('reloaded sheet', { strength: 2, perception: 2 }, -32, [18, 13, 13, 13]);
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
     await t.test('portable campaign transfer preserves linked NPC custom armor wear, repairs, and fractional protection', async () => {
       storage.clear();
       campaign = undefined;
