@@ -27,6 +27,7 @@
 - [Campaign library archives](fallout-pnp-campaign-library.md) — embed portraits, map backgrounds, and custom map-marker icons so campaign and map exports remain portable.
 - [Node test imports](node-test-imports.md) — direct `node:test` TypeScript runs need relative paths with explicit `.ts`; app `@/` aliases and extensionless imports fail.
 - [Expo workflow restarts](expo-workflow-restarts.md) — check for an existing Metro process before restarting; duplicate Expo sessions can prompt to move off the injected port.
+- [Browser multitouch tests](fallout-pnp-browser-multitouch.md) — make CDP touch tests move from contact to a distinct baseline while keeping the gesture midpoint fixed.
 - [Vehicle AC default](fallout-pnp-vehicle-ac.md) — built-in manual vehicles start at editable AC 0 when no printed model AC exists.
 - [NOz tank availability](fallout-pnp-noz-tanks.md) — NOz requires an explicit available Nitrous-tanks flag; older profiles without it cannot boost until confirmed.
 - [Vehicle targeting](fallout-pnp-vehicle-targeting.md) — targeted parts follow the defender; moving vehicles default to −10% to hit, with no carryover to nonvehicles.

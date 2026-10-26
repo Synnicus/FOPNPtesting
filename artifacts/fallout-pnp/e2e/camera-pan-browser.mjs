@@ -128,7 +128,8 @@ async function waitForPoseChange(start, description) {
   } catch (error) {
     const output = await evaluate(`document.querySelector('[data-testid="camera-test-pose"]')?.textContent`);
     const events = await evaluate('window.__cameraMouseEvents');
-    throw new Error(`${error.message}; start ${JSON.stringify(start)}, output ${output}, mouse events ${JSON.stringify(events)}`);
+    const touches = await evaluate('window.__cameraTouchEvents');
+    throw new Error(`${error.message}; start ${JSON.stringify(start)}, output ${output}, mouse events ${JSON.stringify(events)}, touch events ${JSON.stringify(touches)}`);
   }
   return pose();
 }
@@ -163,10 +164,50 @@ async function drag(dx, dy, xRatio = 0.18, yRatio = 0.82) {
   return rect.height;
 }
 
+async function pinch(startDistance, endDistance, xRatio = 0.56, yRatio = 0.58) {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible for a pinch');
+  const midpoint = { x: rect.left + rect.width * xRatio, y: rect.top + rect.height * yRatio };
+  const points = distance => [
+    { x: midpoint.x - distance / 2, y: midpoint.y, id: 0, radiusX: 1, radiusY: 1, force: 1 },
+    { x: midpoint.x + distance / 2, y: midpoint.y, id: 1, radiusX: 1, radiusY: 1, force: 1 },
+  ];
+  const first = points(startDistance);
+  const contacts = [{ ...first[0], x: first[0].x - 1 }, { ...first[1], x: first[1].x + 1 }];
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [contacts[0]] });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: contacts });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: first });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(endDistance) });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await delay(200);
+  return rect.height;
+}
+
 function assertPoseNear(actual, expected, message) {
   for (const key of ['theta', 'phi', 'distance', 'x', 'z']) {
     assert.ok(Math.abs(actual[key] - expected[key]) < 1e-4, `${message}: ${key} expected ${expected[key]}, got ${actual[key]}`);
   }
+}
+
+async function assertPinchPair(mode, description) {
+  const activeMode = await evaluate(`document.querySelector('[data-testid="camera-test-mode"]')?.textContent`);
+  assert.equal(activeMode, mode, `${description}: expected ${mode} mode to be selected`);
+  const beforeIn = await pose();
+  await pinch(100, 200);
+  const zoomedIn = await waitForPoseChange(beforeIn, `${description} spread pinch`);
+  assertPoseNear(zoomedIn, { ...beforeIn, distance: beforeIn.distance / 2 }, `${description} spread pinch should zoom in without shifting focus or angles`);
+  assert.ok(zoomedIn.distance < beforeIn.distance, `${description}: spreading fingers should zoom in`);
+
+  const beforeOut = await pose();
+  await pinch(200, 100);
+  const zoomedOut = await waitForPoseChange(beforeOut, `${description} pinch-together`);
+  assertPoseNear(zoomedOut, { ...beforeOut, distance: beforeOut.distance * 2 }, `${description} pinch-together should zoom out without shifting focus or angles`);
+  assert.ok(zoomedOut.distance > beforeOut.distance, `${description}: bringing fingers together should zoom out`);
 }
 
 function expectedPan(start, dx, dy, height) {
@@ -223,6 +264,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
   });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   await cdp('Page.navigate', { url: `${baseUrl}/camera-test?platform=web` });
 
   await waitFor(
@@ -239,11 +281,35 @@ try {
   );
   await evaluate(`(() => {
     window.__cameraMouseEvents = [];
+    window.__cameraTouchEvents = [];
     const input = document.querySelector('[data-testid="tactical-3d-board-input"]');
     for (const type of ['pointerdown', 'mousedown', 'pointermove', 'mousemove', 'pointerup', 'mouseup']) {
       input.addEventListener(type, event => window.__cameraMouseEvents.push({ type, buttons: event.buttons, x: event.clientX, y: event.clientY }));
     }
+    for (const type of ['touchstart', 'touchmove', 'touchend']) {
+      input.addEventListener(type, event => window.__cameraTouchEvents.push({
+        type, touches: event.touches.length,
+        points: Array.from(event.touches, touch => ({ x: touch.clientX, y: touch.clientY })),
+      }), { passive: true });
+    }
   })()`);
+
+  // Two-touch gestures must zoom without introducing pan/orbit motion in either
+  // control mode, both at the exact reset pose and after tilting the camera.
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the exact top-down camera reset before pinch testing',
+  );
+  await assertPinchPair('orbit', 'Reset pose in orbit mode');
+  await click('camera-test-pan');
+  await assertPinchPair('pan', 'Reset pose in pan mode');
+  const touchEvents = await evaluate('window.__cameraTouchEvents');
+  assert.ok(touchEvents.some(event => event.type === 'touchstart' && event.touches === 2)
+    && touchEvents.some(event => event.type === 'touchmove' && event.touches === 2)
+    && touchEvents.some(event => event.type === 'touchend' && event.touches === 0),
+  `The browser must deliver real two-finger touch events; got ${JSON.stringify(touchEvents)}`);
+  await click('camera-test-orbit');
 
   // Orbit with a mouse drag to set a real tilted pose; orbit must change only angles.
   const initialPose = await pose();
@@ -258,9 +324,11 @@ try {
   assert.ok(Math.abs(orbitPose.phi - initialPose.phi) > 0.2, 'Orbit drag should visibly tilt the camera');
   assert.equal(orbitPose.x, initialPose.x, 'Orbit must preserve the initial board focus x');
   assert.equal(orbitPose.z, initialPose.z, 'Orbit must preserve the initial board focus z');
+  await assertPinchPair('orbit', 'Tilted pose in orbit mode');
+  await click('camera-test-pan');
+  await assertPinchPair('pan', 'Tilted pose in pan mode');
 
   // Pan at the first tilted angle and check the actual camera focus follows the expected board-plane mapping.
-  await click('camera-test-pan');
   let start = await pose();
   let height = await drag(94, 68);
   let actual = await waitForPoseChange(start, 'panning at the first tilt');
@@ -364,7 +432,7 @@ try {
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
-  console.log('Browser mouse interaction passed: combatant drag isolation, orbit, pan at two tilted angles, and placement lock.');
+  console.log('Browser touch and mouse interactions passed: pinch zoom at reset and tilted poses in orbit and pan modes, combatant drag isolation, pan, orbit, and placement lock.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {

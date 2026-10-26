@@ -44,6 +44,9 @@ export default function CameraTestScreen() {
         <TestButton testID="camera-test-orbit" label="Orbit" onPress={() => setPanMode(false)} />
         <TestButton testID="camera-test-reset" label="Reset" onPress={() => cameraRef.current?.fit()} />
         <TestButton testID="camera-test-lock" label={locked ? 'Unlock' : 'Placement lock'} onPress={() => setLocked(value => !value)} />
+        <Text testID="camera-test-mode" style={{ color: 'white', alignSelf: 'center' }}>
+          {panMode ? 'pan' : 'orbit'}
+        </Text>
         <Text testID="camera-test-token-cell" style={{ color: 'white', alignSelf: 'center' }}>
           {`${token.q},${token.r}`}
         </Text>
