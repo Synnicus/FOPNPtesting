@@ -20,6 +20,91 @@ const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta
 const equipmentScreen = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
 const combatSoundAssets = readFileSync(new URL('./combatSoundAssets.ts', import.meta.url), 'utf8');
 
+function getEncodedMp3DurationMs(assetPath: string): number {
+  const bytes = readFileSync(new URL(`../assets/combat-generated/${assetPath}`, import.meta.url));
+  let offset = 0;
+  if (bytes.toString('ascii', 0, 3) === 'ID3') {
+    const tagSize = (bytes[6] << 21) | (bytes[7] << 14) | (bytes[8] << 7) | bytes[9];
+    offset = 10 + tagSize + ((bytes[5] & 0x10) !== 0 ? 10 : 0);
+  }
+
+  const mpeg1Layer3Bitrates = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+  const mpeg2Layer3Bitrates = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+  const sampleRates: Record<number, readonly number[]> = {
+    0: [11025, 12000, 8000],
+    2: [22050, 24000, 16000],
+    3: [44100, 48000, 32000],
+  };
+  let frameCount = 0;
+  let declaredFrameCount: number | undefined;
+  let declaredSampleRate: number | undefined;
+  let declaredSamplesPerFrame: number | undefined;
+
+  while (offset + 4 <= bytes.length) {
+    const header = bytes.readUInt32BE(offset);
+    const version = (header >>> 19) & 0b11;
+    const layer = (header >>> 17) & 0b11;
+    const bitrateIndex = (header >>> 12) & 0b1111;
+    const sampleRateIndex = (header >>> 10) & 0b11;
+    const padding = (header >>> 9) & 0b1;
+
+    if ((header >>> 21) !== 0b11111111111
+      || version === 0b01
+      || layer !== 0b01
+      || bitrateIndex === 0
+      || bitrateIndex === 0b1111
+      || sampleRateIndex === 0b11) {
+      offset += 1;
+      continue;
+    }
+
+    const mpegVersion = version === 0b11 ? 3 : version;
+    const sampleRate = sampleRates[mpegVersion][sampleRateIndex];
+    const bitrateTable = mpegVersion === 3 ? mpeg1Layer3Bitrates : mpeg2Layer3Bitrates;
+    const bitrate = bitrateTable[bitrateIndex] * 1000;
+    const samplesPerFrame = mpegVersion === 3 ? 1152 : 576;
+    const frameLength = Math.floor((mpegVersion === 3 ? 144 : 72) * bitrate / sampleRate) + padding;
+    if (offset + frameLength > bytes.length) break;
+
+    if (frameCount === 0) {
+      const channelMode = (header >>> 6) & 0b11;
+      const crcLength = ((header >>> 16) & 0b1) === 0 ? 2 : 0;
+      const sideInformationLength = mpegVersion === 3
+        ? channelMode === 0b11 ? 17 : 32
+        : channelMode === 0b11 ? 9 : 17;
+      const xingOffset = offset + 4 + crcLength + sideInformationLength;
+      const xingMarker = bytes.toString('ascii', xingOffset, xingOffset + 4);
+      if (xingMarker === 'Xing' || xingMarker === 'Info') {
+        const flags = bytes.readUInt32BE(xingOffset + 4);
+        if ((flags & 0b1) !== 0) {
+          declaredFrameCount = bytes.readUInt32BE(xingOffset + 8);
+          declaredSampleRate = sampleRate;
+          declaredSamplesPerFrame = samplesPerFrame;
+        }
+      }
+    }
+
+    frameCount += 1;
+    offset += frameLength;
+  }
+
+  assert.ok(frameCount > 0, `${assetPath} has no readable MPEG Layer III audio frames`);
+  assert.ok(
+    declaredFrameCount && declaredSampleRate && declaredSamplesPerFrame,
+    `${assetPath} has no Xing/Info frame count for its encoded duration`,
+  );
+  return declaredFrameCount * declaredSamplesPerFrame * 1000 / declaredSampleRate;
+}
+
+function getWeaponSoundAssetFiles(): Map<string, string> {
+  const mapStart = combatSoundAssets.indexOf('export const COMBAT_WEAPON_SOUND_ASSETS');
+  const mapEnd = combatSoundAssets.indexOf('\n};', mapStart);
+  assert.ok(mapStart >= 0 && mapEnd >= 0, 'Expected the built-in weapon sound asset map');
+  const mapSource = combatSoundAssets.slice(mapStart, mapEnd);
+  return new Map([...mapSource.matchAll(/^\s*(\w+): require\('\.\.\/assets\/combat-generated\/([^']+\.mp3)'\),?$/gm)]
+    .map(([, profileId, assetPath]) => [profileId, assetPath]));
+}
+
 test('attack sounds map explosive attacks, thrown items, and existing weapon families', () => {
   assert.equal(getCombatAttackSoundFamily({
     category: 'smallGuns', damageType: 'normal', name: 'Pipe Rifle',
@@ -133,6 +218,25 @@ test('every weapon sound profile has measured tail timing and burst playback use
   assert.match(combatScreen, /playerChoice\.playerIndex === null[\s\S]*?setTimeout\(\(\) => playShot\(shotIndex\), playerChoice\.delayMs\)/);
   assert.match(combatScreen, /const combatAttackSfxPlayers = \[\s*combatAttackSfxPlayer0,\s*combatAttackSfxPlayer1,\s*combatAttackSfxPlayer2/);
   assert.match(combatScreen, /attackPlayerIndex === undefined[\s\S]*?combatAttackSfxPlayers\[attackPlayerIndex % combatAttackSfxPlayers\.length\]/);
+});
+
+test('every mapped weapon clip duration matches its recorded tail timing', () => {
+  const assetFiles = getWeaponSoundAssetFiles();
+  assert.deepEqual(
+    [...assetFiles.keys()].sort(),
+    Object.keys(COMBAT_WEAPON_SOUND_TAIL_MS).sort(),
+    'Every built-in weapon sound profile must map to exactly one clip with recorded tail timing',
+  );
+
+  for (const [profileId, assetPath] of assetFiles) {
+    const encodedDurationMs = Math.ceil(getEncodedMp3DurationMs(assetPath));
+    const recordedTailMs = COMBAT_WEAPON_SOUND_TAIL_MS[profileId as keyof typeof COMBAT_WEAPON_SOUND_TAIL_MS];
+    assert.equal(
+      recordedTailMs,
+      encodedDurationMs,
+      `${profileId} asset ${assetPath} encodes ${encodedDurationMs}ms but records a ${recordedTailMs}ms tail; update the tail timing when replacing the clip`,
+    );
+  }
 });
 
 test('grenade launcher, mortar, and rocket launcher profiles use previewable clips with the existing blast appended', () => {
