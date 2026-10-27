@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useApp } from '@/context/AppContext';
 import { useAppTour } from '@/context/AppTourContext';
 import { AppTourTarget } from '@/components/AppTourTarget';
@@ -68,6 +69,7 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const mobileWebLandscape = useMobileWebLandscape();
   const [customName, setCustomName] = useState('');
   const [cropDragging, setCropDragging] = useState(false);
   useEffect(() => {
@@ -93,8 +95,8 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
 
   return (
     <Modal visible={visible} transparent={false} animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.border }}>
+      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: mobileWebLandscape ? 6 : insets.top }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: mobileWebLandscape ? 10 : 16, paddingVertical: mobileWebLandscape ? 5 : 12, borderBottomWidth: 1, borderColor: colors.border }}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to Bestiary" onPress={onClose} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
             <Feather name="arrow-left" size={21} color={colors.primary} />
           </TouchableOpacity>
@@ -109,7 +111,7 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
 
         <ScrollView
           scrollEnabled={!cropDragging}
-          contentContainerStyle={{ padding: 16, paddingBottom: 24, gap: 14 }}
+          contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, paddingBottom: 24, gap: mobileWebLandscape ? 10 : 14 }}
         >
           <CatalogImageEditor
             uri={template.portrait}
@@ -204,9 +206,9 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
           </View>
         </ScrollView>
 
-        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 12), gap: 10, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
+        <View style={{ paddingHorizontal: mobileWebLandscape ? 10 : 16, paddingTop: mobileWebLandscape ? 6 : 10, paddingBottom: Math.max(insets.bottom, mobileWebLandscape ? 6 : 12), gap: mobileWebLandscape ? 6 : 10, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
           <TextInput
-            style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 14, paddingVertical: 10, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
+            style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 14, paddingVertical: mobileWebLandscape ? 6 : 10, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
             placeholder={`Custom name (default: ${template.name})`}
             placeholderTextColor={colors.mutedForeground}
             value={customName}
@@ -242,7 +244,7 @@ function BestiaryDetailModal({ template, visible, onClose, onSpawn, onSetPortrai
 
           <AppTourTarget id="bestiary.spawn">
             <TouchableOpacity
-              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: colors.radius, backgroundColor: colors.primary }}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: mobileWebLandscape ? 9 : 14, borderRadius: colors.radius, backgroundColor: colors.primary }}
               onPress={() => { onSpawn(spawnName); setCustomName(''); onClose(); }}
             >
               <Feather name="plus-circle" size={16} color={colors.primaryForeground} />
@@ -268,6 +270,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
   campaignRaceTags: CampaignRaceTag[];
 }) {
   const colors = useColors();
+  const mobileWebLandscape = useMobileWebLandscape();
   const [name, setName] = useState(editTemplate?.name ?? '');
   const [category, setCategory] = useState<BestiaryCategory>(editTemplate?.category ?? 'custom');
   const [description, setDescription] = useState(editTemplate?.description ?? '');
@@ -404,9 +407,9 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
   return (
     <>
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'flex-end' }}>
-        <View style={{ maxHeight: '95%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: mobileWebLandscape ? 'center' : 'flex-end', padding: mobileWebLandscape ? 8 : 0 }}>
+        <View style={{ maxHeight: mobileWebLandscape ? '98%' : '95%', width: mobileWebLandscape ? '96%' : undefined, alignSelf: mobileWebLandscape ? 'center' : 'stretch', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: mobileWebLandscape ? 8 : 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
               {editTemplate ? (editTemplate.isCustom ? 'EDIT CUSTOM NPC' : 'EDIT PRE-MADE NPC') : 'CREATE CUSTOM NPC'}
             </Text>
@@ -414,7 +417,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
           </View>
 
           {/* Copy from template */}
-          <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+          <View style={{ paddingHorizontal: mobileWebLandscape ? 10 : 16, paddingTop: mobileWebLandscape ? 6 : 12, gap: 8 }}>
             <TouchableOpacity
               style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}
               onPress={() => setShowPreset(v => !v)}
@@ -445,7 +448,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
             ))}
           </View>
 
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 100 }}>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, gap: 12, paddingBottom: 100 }}>
             {tab === 'basics' && (
               <>
                 <TextInput
@@ -865,6 +868,7 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
 export default function BestiaryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const mobileWebLandscape = useMobileWebLandscape();
   const {
     addCharacter, customBestiaryTemplates, builtInBestiaryOverrides,
     removedBuiltInBestiaryTemplateIds, bestiaryPortraits, bestiaryPortraitSettings, setBestiaryPortrait,
@@ -1024,11 +1028,11 @@ export default function BestiaryScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? 67 : 0 }}>
+    <View testID="landscape-screen-bestiary" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? (mobileWebLandscape ? 8 : 67) : 0 }}>
       {/* Header */}
-      <View style={{ padding: 16, paddingBottom: 8, gap: 10 }}>
+      <View style={{ padding: mobileWebLandscape ? 8 : 16, paddingBottom: mobileWebLandscape ? 4 : 8, gap: mobileWebLandscape ? 6 : 10 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>BESTIARY</Text>
+          <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>BESTIARY</Text>
           <TouchableOpacity
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => { setEditingTemplate(null); setShowCustomForm(true); }}
@@ -1042,7 +1046,7 @@ export default function BestiaryScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, gap: 8 }}>
           <Feather name="search" size={16} color={colors.mutedForeground} />
           <TextInput
-            style={{ flex: 1, paddingVertical: 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
+            style={{ flex: 1, paddingVertical: mobileWebLandscape ? 5 : 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
             placeholder="Search…" placeholderTextColor={colors.mutedForeground}
             value={search} onChangeText={setSearch}
           />

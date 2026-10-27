@@ -36,6 +36,7 @@ import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
 import CombatHudDock, { type CombatHudWeaponSlot } from './tactical/CombatHudDock';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 
 type Tab = 'token' | 'crew' | 'drive' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 export interface CombatVisualizerModalProps {
@@ -74,7 +75,8 @@ export interface CombatVisualizerModalProps {
 export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const { width: winW } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
+  const mobileLandscape = useMobileWebLandscape();
   const narrow = winW < 560;
   const app = useApp();
   const board: TacticalBoard = app.tacticalBoard;
@@ -127,10 +129,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [mapMenuOpen, setMapMenuOpen] = useState(false);
   const [mapSaveNotice, setMapSaveNotice] = useState('');
 
-  const topPad = narrow
-    ? Math.max(insets.top + 8, 48)
-    : Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
+  const topPad = mobileLandscape
+    ? Math.max(insets.top, 4)
+    : narrow
+      ? Math.max(insets.top + 8, 48)
+      : Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
   const sideL = insets.left, sideR = insets.right;
+  const landscapeContentWidth = Math.max(320, winW - sideL - sideR);
+  const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const patch = (id: string, pt: Partial<BoardToken>) => {
     if (pendingPlacement?.characterId === id) {
@@ -197,6 +203,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       }),
     }));
   };
+  const placedCharacterIds = new Set(board.tokens.map(token => token.characterId));
+  const offBoardCharacters = chars.filter(character =>
+    !character.vehicle && !character.inStorage && !placedCharacterIds.has(character.id),
+  );
   const sel = selectedId ? boardTokenFor(selectedId, board, chars) : undefined;
   const gmActionToken = gm && !pendingPlacement
     ? board.tokens.find(token => token.characterId === selectedId)
@@ -788,11 +798,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
           {targetingStep ?? ''}
         </Text>
-        <View style={{ gap: 6, paddingHorizontal: 10, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
+        <View testID="combat-visualizer-header" style={{ gap: mobileLandscape ? 2 : 6, paddingHorizontal: mobileLandscape ? 7 : 10, paddingBottom: mobileLandscape ? 4 : 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('COMBAT VISUALIZER')}</Text>
-              <Text numberOfLines={1} style={{ color: c.mutedForeground, fontSize: 10 }}>
+              <Text numberOfLines={1} style={{ color: c.primary, fontSize: mobileLandscape ? 10 : 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('COMBAT VISUALIZER')}</Text>
+              <Text numberOfLines={1} style={{ display: mobileLandscape ? 'none' : 'flex', color: c.mutedForeground, fontSize: 10 }}>
                 {targetingStep
                   ? (notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'))
                   : dist !== null
@@ -822,8 +832,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 }
               }}
               style={{
-                width: 36,
-                height: 36,
+                width: mobileLandscape ? 30 : 36,
+                height: mobileLandscape ? 30 : 36,
                 alignItems: 'center',
                 justifyContent: 'center',
                 borderWidth: 1,
@@ -839,7 +849,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               accessibilityRole="button"
               accessibilityLabel={tr('Return to calculator')}
               onPress={closeBoard}
-              style={{ padding: 8 }}
+              style={{ padding: mobileLandscape ? 5 : 8 }}
             >
               <MaterialCommunityIcons name="calculator" size={20} color={c.primary} />
             </Touch>
@@ -849,12 +859,19 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           <View
             testID="combat-visualizer-map-panel"
             style={{
-              height: narrow ? '32%' : '34%',
-              maxHeight: narrow ? '32%' : '34%',
+              position: mobileLandscape ? 'absolute' : undefined,
+              top: mobileLandscape ? topPad + 92 : undefined,
+              left: undefined,
+              right: mobileLandscape ? 8 : undefined,
+              width: mobileLandscape ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4))) : undefined,
+              height: mobileLandscape ? Math.min(320, Math.round(winH * 0.68)) : narrow ? '32%' : '34%',
+              maxHeight: mobileLandscape ? Math.min(320, Math.round(winH * 0.68)) : narrow ? '32%' : '34%',
               flexShrink: 0,
               borderBottomWidth: 1,
               borderBottomColor: c.border,
               backgroundColor: c.background,
+              zIndex: mobileLandscape ? 30 : undefined,
+              elevation: mobileLandscape ? 20 : undefined,
             }}
           >
             <ScrollView
@@ -933,13 +950,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </ScrollView>
           </View>
         ) : null}
-        <View style={{ flexDirection: 'row', alignItems: 'stretch', minHeight: 88, borderBottomWidth: 1, borderBottomColor: c.border }}>
+        <View testID="combat-visualizer-initiative-strip" style={{ flexDirection: 'row', alignItems: 'stretch', minHeight: mobileLandscape ? 50 : 88, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <ScrollView
             ref={initiativeScrollRef}
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ flex: 1, minWidth: 0, minHeight: 88 }}
-            contentContainerStyle={{ gap: 5, padding: 6, alignItems: 'center' }}
+            style={{ flex: 1, minWidth: 0, minHeight: mobileLandscape ? 50 : 88 }}
+            contentContainerStyle={{ gap: mobileLandscape ? 4 : 5, padding: mobileLandscape ? 3 : 6, alignItems: 'center' }}
             onLayout={event => {
               initiativeViewportWidthRef.current = event.nativeEvent.layout.width;
               followActiveInitiativeEntry();
@@ -1013,13 +1030,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 }}
                 onPress={() => { if (characterId) selectInitiativeCombatant(characterId); }}
                 style={{
-                  width: narrow ? 82 : 94,
-                  minHeight: 82,
-                  paddingHorizontal: 4,
-                  paddingVertical: 4,
+                  width: mobileLandscape ? 78 : narrow ? 82 : 94,
+                  minHeight: mobileLandscape ? 42 : 82,
+                  paddingHorizontal: mobileLandscape ? 3 : 4,
+                  paddingVertical: mobileLandscape ? 2 : 4,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: 2,
+                  gap: mobileLandscape ? 1 : 2,
                   borderRadius: 8,
                   borderWidth: role.isFocused || role.isActive ? 2 : 1,
                   borderColor: role.isFocused
@@ -1035,28 +1052,28 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   opacity: !characterId || pendingPlacement ? 0.45 : e.hasActed && !role.isActive ? 0.72 : 1,
                 }}
               >
-                <View style={{ width: '100%', minHeight: 11, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                <View style={{ width: '100%', minHeight: mobileLandscape ? 8 : 11, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
                   {badges.map((badge, index) => (
                     <View key={`${badge.label}-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
-                      <Feather name={badge.icon} size={8} color={badge.color} />
-                      <Text numberOfLines={1} style={{ color: badge.color, fontSize: 7, fontWeight: '900', letterSpacing: 0.15 }}>
+                      <Feather name={badge.icon} size={mobileLandscape ? 7 : 8} color={badge.color} />
+                      <Text numberOfLines={1} style={{ color: badge.color, fontSize: mobileLandscape ? 6 : 7, fontWeight: '900', letterSpacing: 0.15 }}>
                         {badge.label}
                       </Text>
                     </View>
                   ))}
                 </View>
                 <View style={{ position: 'relative' }}>
-                  <CombatantPortrait character={actor} size={34} active={role.isActive} />
+                  <CombatantPortrait character={actor} size={mobileLandscape ? 25 : 34} active={role.isActive} />
                   {role.isFocused ? (
                     <View style={{ position: 'absolute', top: -3, right: -4, padding: 2, borderRadius: 8, borderWidth: 1, borderColor: c.text, backgroundColor: c.card }}>
                       <Feather name="eye" size={8} color={c.text} />
                     </View>
                   ) : null}
                 </View>
-                <Text numberOfLines={1} style={{ width: '100%', color: c.text, textAlign: 'center', fontSize: 8, fontWeight: '800' }}>
+                  <Text numberOfLines={1} style={{ width: '100%', color: c.text, textAlign: 'center', fontSize: mobileLandscape ? 7 : 8, fontWeight: '800' }}>
                   {actor?.name ?? e.name}
                 </Text>
-                <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, textAlign: 'center', fontSize: 7 }}>
+                <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, textAlign: 'center', fontSize: mobileLandscape ? 6 : 7 }}>
                   {tr(t ? 'HP {0}/{1} AP {2}/{3}' : 'HP {0}/{1} AP {2}/{3} off board', e.currentHp, e.maxHp, e.currentAP, e.maxAP)}
                 </Text>
               </Touch>
@@ -1125,7 +1142,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             editingFootprint={editingObstacleFootprint}
             onFootprintEditChange={setEditingObstacleFootprint}
           />
-          <View style={{ position: 'absolute', right: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
+          <View style={{
+            position: 'absolute',
+            right: 8,
+            top: 8,
+            flexDirection: mobileLandscape ? 'row' : 'column',
+            flexWrap: mobileLandscape ? 'wrap' : 'nowrap',
+            justifyContent: mobileLandscape ? 'flex-end' : 'flex-start',
+            maxWidth: mobileLandscape ? 148 : undefined,
+            gap: mobileLandscape ? 4 : 6,
+            zIndex: 20,
+            elevation: 10,
+          }}>
             <Btn compact icon={threeD ? 'map' : 'box'} active={threeD}
               a11y={tr(threeD ? 'Switch to 2D board' : 'Switch to 3D board')}
               label={narrow ? '' : tr(threeD ? '2D' : '3D')}
@@ -1175,7 +1203,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </Touch>
           </View>
           {threeD ? (
-            <View style={{ position: 'absolute', left: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
+            <View style={{ position: 'absolute', left: 8, top: 8, flexDirection: mobileLandscape ? 'row' : 'column', gap: 6, zIndex: 20, elevation: 10 }}>
               <Btn compact icon="move" active={cameraPan} a11y={tr('Pan camera')} testID="combat-visualizer-camera-pan"
                 label={tr('PAN')} onPress={() => setCameraPan(true)} />
               <Btn compact icon="rotate-cw" active={!cameraPan} a11y={tr('Orbit camera')} testID="combat-visualizer-camera-orbit"
@@ -1199,7 +1227,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 position: 'absolute',
                 top: 8,
                 left: 8,
-                right: 56,
+                right: mobileLandscape ? 8 : 56,
                 bottom: 8,
                 justifyContent: 'flex-end',
                 alignItems: 'flex-end',
@@ -1210,9 +1238,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 pointerEvents="auto"
                 testID="combat-visualizer-tool-panel"
                 style={{
-                  width: narrow ? '100%' : 440,
+                  width: mobileLandscape
+                    ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4)))
+                    : narrow ? '100%' : 440,
                   maxWidth: '100%',
-                  maxHeight: '58%',
+                  maxHeight: mobileLandscape ? '68%' : '58%',
                   borderWidth: 1,
                   borderColor: c.border,
                   borderRadius: 8,
@@ -1228,18 +1258,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>{tr('PLACE CHARACTER')}</Text>
                   <Note>{tr('Place an existing character from the characters menu.')}</Note>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                    {chars.filter(character => !character.inStorage).map(character => (
+                    {offBoardCharacters.map(character => (
                       <Btn
                         key={character.id}
                         compact
-                        icon={character.vehicle ? 'truck' : 'user'}
+                        icon="user"
                         label={character.name}
                         testID={`combat-visualizer-place-character-${character.id}`}
-                        active={board.tokens.some(token => token.characterId === character.id)}
                         onPress={() => beginPlacement(character.id)}
                       />
                     ))}
-                    {!chars.some(character => !character.inStorage) ? <Note>{tr('No combatants are available to place.')}</Note> : null}
+                    {!offBoardCharacters.length ? <Note>{tr('No combatants are available to place.')}</Note> : null}
                   </View>
                 </>
               ) : null}
@@ -1421,50 +1450,65 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         ) : null}
 
         {!calc ? (
-          <CombatHudDock
-            attacker={hudCharacter}
-            calculatorAttackerId={p.attackerId}
-            active={hudCharacter?.id === activeId}
-            currentAP={hudCurrentAP}
-            maxAP={hudMaxAP}
-            weaponSlots={hudCharacter?.id === p.attackerId ? p.combatHudWeapons : []}
-            selectedWeaponId={hudCharacter?.id === p.attackerId ? p.selectedAttackWeaponId : null}
-            selectedFireMode={p.selectedFireMode}
-            logEntries={app.combatLogEntries.length
-              ? app.combatLogEntries.slice(-4).map(entry => entry.text)
-              : hudLogEntries}
-            onOpenCombatLog={() => setShowCombatLog(true)}
-            compact={narrow}
-            bottomInset={Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
-            onSelectWeapon={p.onAttackWeaponSelect}
-            onToggleWeapon={p.onToggleWeapon}
-            onReloadSelectedWeapon={p.onReloadSelectedWeapon}
-            onSelectFireMode={p.onFireModeSelect}
-            targeting={!!targetingStep}
-            canAttack={!!p.attackerId && hudCharacter?.id === p.attackerId}
-            onTarget={beginTargetSelection}
-            movementMode={movementMode}
-            canMove={canMove}
-            movementPreviewAP={movementPreview ? hudCurrentAP - movementPreview.cost : null}
-            movementPreviewInvalid={!!movementPreview?.error}
-            onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
-            onAttack={() => { cancelMovement(); setPopup('attack'); }}
-            onOpenActions={() => { cancelMovement(); setPopup('actions'); }}
-            onEndTurn={() => {
-              cancelMovement();
-              initiativeManualScrollRef.current = false;
-              app.nextTurn();
-              recordHudLog(tr('Turn advanced.'));
-            }}
-            endTurnLabel={activeTurnEntry?.turnKind === 'vehicle' ? 'END VEHICLE TURN' : 'END TURN'}
-            canEndTurn={app.initiativeEntries.length > 0 && hudCharacter?.id === activeId}
-            canOpenTokenControls={!!hudCharacter && !!boardTokenFor(hudCharacter.id, board, chars)}
-            onOpenTokenControls={openTokenSettings}
-            crewPanelOpen={tab === 'crew'}
-            drivingPanelOpen={tab === 'drive'}
-            onOpenCrew={() => openTab('crew')}
-            onOpenDriving={() => openTab('drive')}
-          />
+          <View
+            pointerEvents="box-none"
+            style={mobileLandscape ? {
+              position: 'absolute',
+              left: 8,
+              bottom: Math.max(insets.bottom, 4) + 4,
+              width: landscapeDockWidth,
+              zIndex: 40,
+              elevation: 18,
+            } : undefined}
+          >
+            <CombatHudDock
+              attacker={hudCharacter}
+              calculatorAttackerId={p.attackerId}
+              active={hudCharacter?.id === activeId}
+              currentAP={hudCurrentAP}
+              maxAP={hudMaxAP}
+              weaponSlots={hudCharacter?.id === p.attackerId ? p.combatHudWeapons : []}
+              selectedWeaponId={hudCharacter?.id === p.attackerId ? p.selectedAttackWeaponId : null}
+              selectedFireMode={p.selectedFireMode}
+              logEntries={app.combatLogEntries.length
+                ? app.combatLogEntries.slice(-4).map(entry => entry.text)
+                : hudLogEntries}
+              onOpenCombatLog={() => setShowCombatLog(true)}
+              compact={narrow}
+              landscape={mobileLandscape}
+              bottomInset={mobileLandscape
+                ? Math.max(insets.bottom, 4)
+                : Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
+              onSelectWeapon={p.onAttackWeaponSelect}
+              onToggleWeapon={p.onToggleWeapon}
+              onReloadSelectedWeapon={p.onReloadSelectedWeapon}
+              onSelectFireMode={p.onFireModeSelect}
+              targeting={!!targetingStep}
+              canAttack={!!p.attackerId && hudCharacter?.id === p.attackerId}
+              onTarget={beginTargetSelection}
+              movementMode={movementMode}
+              canMove={canMove}
+              movementPreviewAP={movementPreview ? hudCurrentAP - movementPreview.cost : null}
+              movementPreviewInvalid={!!movementPreview?.error}
+              onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
+              onAttack={() => { cancelMovement(); setPopup('attack'); }}
+              onOpenActions={() => { cancelMovement(); setPopup('actions'); }}
+              onEndTurn={() => {
+                cancelMovement();
+                initiativeManualScrollRef.current = false;
+                app.nextTurn();
+                recordHudLog(tr('Turn advanced.'));
+              }}
+              endTurnLabel={activeTurnEntry?.turnKind === 'vehicle' ? 'END VEHICLE TURN' : 'END TURN'}
+              canEndTurn={app.initiativeEntries.length > 0 && hudCharacter?.id === activeId}
+              canOpenTokenControls={!!hudCharacter && !!boardTokenFor(hudCharacter.id, board, chars)}
+              onOpenTokenControls={openTokenSettings}
+              crewPanelOpen={tab === 'crew'}
+              drivingPanelOpen={tab === 'drive'}
+              onOpenCrew={() => openTab('crew')}
+              onOpenDriving={() => openTab('drive')}
+            />
+          </View>
         ) : null}
 
         {initiativePopupOpen ? (
@@ -1472,21 +1516,21 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             testID="combat-initiative-tracker-popup"
             style={{
               position: 'absolute',
-              top: topPad + 135,
+              top: mobileLandscape ? topPad + 92 : topPad + 135,
               left: 0,
               right: 0,
               bottom: 0,
               zIndex: 50,
               alignItems: 'center',
               justifyContent: 'flex-start',
-              paddingHorizontal: 12,
+              paddingHorizontal: mobileLandscape ? 8 : 12,
               paddingTop: 0,
-              paddingBottom: 14,
+              paddingBottom: mobileLandscape ? 6 : 14,
               backgroundColor: 'rgba(0,0,0,0.72)',
             }}
           >
-            <View style={{ width: '100%', maxWidth: 720, maxHeight: '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
+            <View style={{ width: '100%', maxWidth: 720, maxHeight: mobileLandscape ? '94%' : '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: mobileLandscape ? 8 : 12, paddingVertical: mobileLandscape ? 6 : 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
                     {tr('INITIATIVE TRACKER')}
@@ -1521,8 +1565,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
         {!calc && popup ? (
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 14, backgroundColor: 'rgba(0,0,0,0.72)' }}>
-            <View style={{ width: '100%', maxWidth: 720, maxHeight: '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
+            <View style={{ width: '100%', maxWidth: 720, maxHeight: mobileLandscape ? '94%' : '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: mobileLandscape ? 8 : 12, paddingVertical: mobileLandscape ? 6 : 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
                   {tr(popup === 'attack' ? 'ATTACK' : popup === 'damage' ? 'ROLL FOR DAMAGE' : 'MOVEMENT / ACTIONS')}
                 </Text>

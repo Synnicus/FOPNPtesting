@@ -36,6 +36,7 @@ interface CombatHudDockProps {
   logEntries: string[];
   onOpenCombatLog: () => void;
   compact: boolean;
+  landscape: boolean;
   bottomInset: number;
   onSelectWeapon: (id: string) => void;
   onToggleWeapon: () => void;
@@ -64,7 +65,7 @@ interface CombatHudDockProps {
 
 export default function CombatHudDock({
   attacker, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
-  selectedFireMode, logEntries, onOpenCombatLog, compact, bottomInset, onSelectWeapon, onToggleWeapon,
+  selectedFireMode, logEntries, onOpenCombatLog, compact, landscape, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
@@ -73,9 +74,15 @@ export default function CombatHudDock({
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
   const isCalculatorAttacker = attacker?.id === calculatorAttackerId;
-  const logWidth = Math.min(190, Math.max(70, Math.round(viewportWidth * 0.18)));
-  const portraitWidth = Math.min(68, Math.max(44, Math.round(viewportWidth * 0.11)));
-  const actionWidth = Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
+  const logWidth = landscape
+    ? Math.min(110, Math.max(78, Math.round(viewportWidth * 0.115)))
+    : Math.min(190, Math.max(70, Math.round(viewportWidth * 0.18)));
+  const portraitWidth = landscape
+    ? Math.min(52, Math.max(44, Math.round(viewportWidth * 0.06)))
+    : Math.min(68, Math.max(44, Math.round(viewportWidth * 0.11)));
+  const actionWidth = landscape
+    ? Math.min(136, Math.max(124, Math.round(viewportWidth * 0.16)))
+    : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
   const ap = Math.max(0, currentAP);
   const apLimit = Math.max(1, maxAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
@@ -93,10 +100,14 @@ export default function CombatHudDock({
       style={{
         flexDirection: 'row',
         alignItems: 'stretch',
-        gap: compact ? 7 : 10,
-        paddingHorizontal: compact ? 7 : 12,
-        paddingTop: 7,
-        paddingBottom: Math.max(bottomInset, Platform.OS === 'web' ? 12 : 7),
+        width: landscape ? '100%' : undefined,
+        gap: landscape ? 6 : compact ? 7 : 10,
+        paddingHorizontal: landscape ? 6 : compact ? 7 : 12,
+        paddingTop: landscape ? 5 : 7,
+        paddingBottom: landscape ? Math.max(bottomInset, 4) : Math.max(bottomInset, Platform.OS === 'web' ? 12 : 7),
+        borderWidth: landscape ? 1 : 0,
+        borderColor: landscape ? colors.border : undefined,
+        borderRadius: landscape ? 8 : 0,
         borderTopWidth: 2,
         borderTopColor: colors.primary,
         backgroundColor: colors.card,
@@ -158,8 +169,8 @@ export default function CombatHudDock({
           opacity: canOpenTokenControls ? 1 : 0.5,
         }}
       >
-        <CombatantPortrait character={attacker ?? undefined} size={compact ? portraitWidth : 64} active={active} variant="portrait" />
-        <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
+        <CombatantPortrait character={attacker ?? undefined} size={landscape || compact ? portraitWidth : 64} active={active} variant="portrait" />
+        <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
           {attacker?.name ?? tr('No attacker')}
         </Text>
       </TouchableOpacity>

@@ -9,6 +9,7 @@ import * as Sharing from 'expo-sharing';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { confirmLargeJsonFile } from '@/components/confirmLargeJsonFile';
 import {
   LocalizedAlert as LocalizedAlert,
   LocalizedText as Text,
@@ -19,6 +20,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import type { Character, VehicleProfile } from '@/context/types';
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import {
   createCampaignBundle,
   parseCampaignFile,
@@ -260,7 +262,8 @@ export default function CampaignLibraryModal({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const modalTopInset = Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
+  const mobileWebLandscape = useMobileWebLandscape();
+  const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const { loaded, exportCampaign, importCampaign } = useApp();
   const [records, setRecords] = useState<SavedCampaignRecord[]>([]);
   const [status, setStatus] = useState('');
@@ -325,7 +328,13 @@ export default function CampaignLibraryModal({
     }
   };
 
-  const uploadCampaignJson = async (json: string, fileName?: string) => {
+  const uploadCampaignJson = async (
+    json: string,
+    fileName?: string,
+    sizeBytesOrTextLength = json.length,
+    sizeWarningAlreadyConfirmed = false,
+  ) => {
+    if (!sizeWarningAlreadyConfirmed && !await confirmLargeJsonFile(sizeBytesOrTextLength, 'upload')) return;
     const parsed = parseCampaignFile(json.trim());
     if (!parsed.ok) {
       setStatus(parsed.error);
@@ -364,7 +373,11 @@ export default function CampaignLibraryModal({
         input.onchange = async () => {
           try {
             const file = input.files?.[0];
-            if (file) await uploadCampaignJson(await file.text(), file.name);
+              if (!file) return;
+              const fileSize = typeof file.size === 'number' ? file.size : null;
+              if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
+              const json = await file.text();
+              await uploadCampaignJson(json, file.name, fileSize ?? json.length, fileSize !== null);
           } catch {
             setStatus('Could not open JSON file.');
           }
@@ -375,8 +388,11 @@ export default function CampaignLibraryModal({
       const picked = await ExpoFile.pickFileAsync(undefined, 'application/json');
       const file = Array.isArray(picked) ? picked[0] : picked;
       if (file) {
+        const fileSize = typeof file.size === 'number' ? file.size : null;
+        if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
         const filename = file.uri.split(/[\\/]/).pop();
-        await uploadCampaignJson(await file.text(), filename);
+        const json = await file.text();
+        await uploadCampaignJson(json, filename, fileSize ?? json.length, fileSize !== null);
       }
     } catch (error) {
       if (error instanceof Error && /cancel/i.test(error.message)) return;
@@ -396,6 +412,7 @@ export default function CampaignLibraryModal({
       const bundle = createCampaignBundle(state, assets);
       const json = JSON.stringify(bundle, null, 2);
       const filename = sanitizeFilename(record.name);
+      if (!await confirmLargeJsonFile(json.length, 'download')) return;
       if (Platform.OS === 'web') {
         webDownload(json, filename);
         setStatus('Campaign exported.');
@@ -449,6 +466,7 @@ export default function CampaignLibraryModal({
   const loadCampaign = (record: SavedCampaignRecord) => {
     const confirmLoad = async () => {
       if (busy) return;
+      if (!await confirmLargeJsonFile(record.campaignJson.length, 'load')) return;
       setBusy(true);
       let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
       try {
@@ -571,7 +589,7 @@ export default function CampaignLibraryModal({
           alignItems: 'center',
           justifyContent: 'space-between',
           paddingHorizontal: 18,
-          paddingVertical: 14,
+          paddingVertical: mobileWebLandscape ? 7 : 14,
           borderBottomWidth: 1,
           borderBottomColor: colors.border,
           backgroundColor: colors.card,

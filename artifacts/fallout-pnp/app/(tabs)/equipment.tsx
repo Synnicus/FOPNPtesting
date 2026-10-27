@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 import { useAudioPlayer } from 'expo-audio';
 import Svg, { G, Path } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useApp } from '@/context/AppContext';
 import type { CombatWeaponSoundProfileId, CustomCombatWeaponSoundProfile } from '@/context/types';
 import {
@@ -2825,6 +2826,7 @@ function EquipmentAllCustomFilter({ kind, selected, onSelect }: {
 export default function EquipmentScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const mobileWebLandscape = useMobileWebLandscape();
   const {
     customWeapons, customArmor, customAmmo, allAmmo, customConsumables, customTools, customVehicles, allVehicles,
     characters,
@@ -3087,11 +3089,11 @@ export default function EquipmentScreen() {
   ] as const;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? 67 : 0 }}>
+    <View testID="landscape-screen-equipment" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? (mobileWebLandscape ? 8 : 67) : 0 }}>
       {/* Header */}
-      <View style={{ padding: 16, gap: 10 }}>
+      <View style={{ padding: mobileWebLandscape ? 8 : 16, gap: mobileWebLandscape ? 5 : 10 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>EQUIPMENT</Text>
+          <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>EQUIPMENT</Text>
           <TouchableOpacity
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => {
@@ -3115,7 +3117,7 @@ export default function EquipmentScreen() {
           testID="equipment-manage-campaign-tags"
           accessibilityRole="button"
           onPress={() => setShowRuleTagManager(true)}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 11, paddingVertical: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 11, paddingVertical: mobileWebLandscape ? 5 : 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}
         >
           <Feather name="tag" size={14} color={colors.primary} />
           <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>MANAGE CAMPAIGN TAGS</Text>
@@ -3124,7 +3126,7 @@ export default function EquipmentScreen() {
           testID="equipment-manage-campaign-chem-tags"
           accessibilityRole="button"
           onPress={() => setShowChemTagManager(true)}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 11, paddingVertical: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, marginTop: 8 }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 11, paddingVertical: mobileWebLandscape ? 5 : 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, marginTop: mobileWebLandscape ? 0 : 8 }}
         >
           <Feather name="tag" size={14} color={colors.primary} />
           <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>MANAGE CHEM TAGS</Text>
@@ -3135,7 +3137,7 @@ export default function EquipmentScreen() {
           <Feather name="search" size={16} color={colors.mutedForeground} />
           <TextInput
             testID="equipment-search-input"
-            style={{ flex: 1, paddingVertical: 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
+            style={{ flex: 1, paddingVertical: mobileWebLandscape ? 5 : 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
             placeholder="Search…" placeholderTextColor={colors.mutedForeground}
             value={search} onChangeText={setSearch}
           />
@@ -3154,7 +3156,7 @@ export default function EquipmentScreen() {
                 testID={`equipment-tab-${item.key}`}
                 accessibilityRole="button"
                 accessibilityState={{ selected: tab === item.key }}
-                style={{ flexShrink: 0, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: tab === item.key ? colors.primary : colors.secondary, borderWidth: 1, borderColor: tab === item.key ? colors.primary : colors.border }}
+                style={{ flexShrink: 0, paddingHorizontal: 14, paddingVertical: mobileWebLandscape ? 6 : 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: tab === item.key ? colors.primary : colors.secondary, borderWidth: 1, borderColor: tab === item.key ? colors.primary : colors.border }}
                 onPress={() => setTab(item.key)}
               >
                 <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: tab === item.key ? colors.primaryForeground : colors.mutedForeground }}>

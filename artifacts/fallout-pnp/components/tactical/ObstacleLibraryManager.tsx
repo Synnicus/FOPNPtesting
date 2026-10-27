@@ -198,7 +198,7 @@ export function ObstacleLibraryManager(props: {
               · {(Math.max(0, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS - libraryBytes) / 1e6).toFixed(1)} MB remaining
             </Note>
             {libraryBytes >= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS * 0.8 ? (
-              <Note tone="warn">Obstacle media is nearing its campaign limit. Portable campaign files still have a 96 MiB total size limit.</Note>
+              <Note tone="warn">Obstacle media is nearing its campaign limit. Large campaign files can take longer to download and load.</Note>
             ) : null}
 
             {props.library.items.filter(item => !presetIds.has(item.id)).map(item => (

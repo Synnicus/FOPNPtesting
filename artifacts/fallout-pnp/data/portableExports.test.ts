@@ -46,8 +46,8 @@ import {
   createCharacterBundle,
   createEquipmentBundle,
   createVehicleBundle,
-  campaignFileExceedsImportLimit,
-  MAX_CAMPAIGN_FILE_CHARS,
+  portableFileNeedsSizeWarning,
+  PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES,
   parseCampaignFile,
   parseIndividualFile,
   portraitAsset,
@@ -567,17 +567,22 @@ test('invalid vehicle map icons are discarded without losing unrelated campaign 
   assert.equal(restored.state.customVehicles?.[0].portrait, `restored://${vehicle.id}`);
 });
 
-test('campaign exports at the import limit remain supported and larger exports are flagged', () => {
-  const jsonAtSize = (size: number) => ({ length: size }) as unknown as string;
-  const nearLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS - 1);
-  const atLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS);
-  const beyondLimit = jsonAtSize(MAX_CAMPAIGN_FILE_CHARS + 1);
-  assert.equal(nearLimit.length, MAX_CAMPAIGN_FILE_CHARS - 1);
-  assert.equal(atLimit.length, MAX_CAMPAIGN_FILE_CHARS);
-  assert.equal(beyondLimit.length, MAX_CAMPAIGN_FILE_CHARS + 1);
-  assert.equal(campaignFileExceedsImportLimit(nearLimit), false);
-  assert.equal(campaignFileExceedsImportLimit(atLimit), false);
-  assert.equal(campaignFileExceedsImportLimit(beyondLimit), true);
+test('large campaign files trigger a warning threshold but are not rejected by JSON parsing', () => {
+  const threshold = PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES;
+  assert.equal(portableFileNeedsSizeWarning(threshold - 1), false);
+  assert.equal(portableFileNeedsSizeWarning(threshold), false);
+  assert.equal(portableFileNeedsSizeWarning(threshold + 1), true);
+
+  const largeCampaignJson = {
+    length: threshold + 1,
+    toString: () => JSON.stringify(createCampaignBundle(state, [])),
+  } as unknown as string;
+  const largeIndividualJson = {
+    length: threshold + 1,
+    toString: () => JSON.stringify(createCharacterBundle(character, [], [])),
+  } as unknown as string;
+  assert.equal(parseCampaignFile(largeCampaignJson).ok, true);
+  assert.equal(parseIndividualFile(largeIndividualJson).ok, true);
 });
 
 test('combat voice and custom weapon sound selections survive portable exports', () => {

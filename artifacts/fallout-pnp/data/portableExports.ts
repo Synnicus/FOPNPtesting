@@ -61,10 +61,11 @@ export const PORTABLE_EXPORT_FORMAT = 'fallout-pnp-portable';
 export const PORTABLE_EXPORT_VERSION = 1;
 export const MAX_PORTRAIT_BYTES = 5 * 1024 * 1024;
 export const MAX_CAMPAIGN_PORTRAIT_BYTES = 25 * 1024 * 1024;
-export const MAX_CAMPAIGN_FILE_CHARS = 96 * 1024 * 1024;
+export const PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES = 96 * 1024 * 1024;
 
-export function campaignFileExceedsImportLimit(json: string): boolean {
-  return json.length > MAX_CAMPAIGN_FILE_CHARS;
+export function portableFileNeedsSizeWarning(sizeBytesOrTextLength: number): boolean {
+  return Number.isFinite(sizeBytesOrTextLength)
+    && sizeBytesOrTextLength > PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES;
 }
 const SUPPORTED_PORTRAIT_MIME_TYPES = new Set([
   'image/jpeg',
@@ -1084,10 +1085,6 @@ function isPortablePortraitAsset(value: unknown): value is PortablePortraitAsset
 }
 
 export function parseIndividualFile(json: string): IndividualFileParseResult {
-  if (json.length > MAX_CAMPAIGN_FILE_CHARS) {
-    return { ok: false, error: 'The selected file is too large to import safely.' };
-  }
-
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -1208,9 +1205,6 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
 }
 
 export function parseCampaignFile(json: string): CampaignParseResult {
-  if (campaignFileExceedsImportLimit(json)) {
-    return { ok: false, error: 'The campaign file is too large to import safely.' };
-  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);

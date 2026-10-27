@@ -7,6 +7,7 @@ import { useLocalization } from '@/context/LocalizationContext';
 import { translateText } from '@/data/localization';
 import { useSystemUiSounds } from '@/context/SystemSoundsContext';
 import { AppTourTarget } from '@/components/AppTourTarget';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 
 export default function TabLayout() {
   const colors = useColors();
@@ -14,10 +15,14 @@ export default function TabLayout() {
   const { locale } = useLocalization();
   const { playUiClick } = useSystemUiSounds();
   const { width } = useWindowDimensions();
-  const desktopWeb = Platform.OS === 'web' && width >= 900;
+  const mobileWebLandscape = useMobileWebLandscape();
+  const desktopWeb = Platform.OS === 'web' && width >= 900 && !mobileWebLandscape;
   // Respect the device's bottom safe area (home indicator / nav bar) so the
   // labels never get cut off, with a sensible minimum padding.
-  const bottomPad = Math.max(insets.bottom, Platform.OS === 'web' ? 14 : 20) + 6;
+  const bottomPad = Math.max(
+    insets.bottom,
+    mobileWebLandscape ? 4 : Platform.OS === 'web' ? 14 : 20,
+  ) + (mobileWebLandscape ? 2 : 6);
   const tabBarStyle = {
     backgroundColor: colors.card,
     ...(desktopWeb
@@ -34,9 +39,9 @@ export default function TabLayout() {
       : {
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 58 + bottomPad,
+          height: (mobileWebLandscape ? 38 : 58) + bottomPad,
           paddingBottom: bottomPad,
-          paddingTop: 8,
+          paddingTop: mobileWebLandscape ? 2 : 8,
         }),
   };
   const activeTint = colors.primary;
@@ -52,7 +57,7 @@ export default function TabLayout() {
   );
 
   return (
-    <Tabs screenListeners={{ tabPress: () => playUiClick() }} screenOptions={{ headerShown: false, tabBarPosition: desktopWeb ? 'left' : 'bottom', tabBarStyle, tabBarActiveTintColor: activeTint, tabBarInactiveTintColor: inactiveTint, tabBarActiveBackgroundColor: desktopWeb ? colors.secondary : undefined, tabBarInactiveBackgroundColor: desktopWeb ? colors.card : undefined, tabBarLabelStyle: { fontFamily: 'Inter_600SemiBold', fontSize: desktopWeb ? 12 : 10, letterSpacing: 0.5 }, tabBarItemStyle: desktopWeb ? { minHeight: 48, borderRadius: 4, marginVertical: 3 } : undefined, tabBarLabelPosition: desktopWeb ? 'beside-icon' : 'below-icon' }}>
+    <Tabs screenListeners={{ tabPress: () => playUiClick() }} screenOptions={{ headerShown: false, tabBarPosition: desktopWeb ? 'left' : 'bottom', tabBarStyle, tabBarActiveTintColor: activeTint, tabBarInactiveTintColor: inactiveTint, tabBarActiveBackgroundColor: desktopWeb ? colors.secondary : undefined, tabBarInactiveBackgroundColor: desktopWeb ? colors.card : undefined, tabBarLabelStyle: { fontFamily: 'Inter_600SemiBold', fontSize: desktopWeb ? 12 : mobileWebLandscape ? 9 : 10, letterSpacing: 0.5, marginHorizontal: mobileWebLandscape ? 3 : 0 }, tabBarItemStyle: desktopWeb ? { minHeight: 48, borderRadius: 4, marginVertical: 3 } : mobileWebLandscape ? { minHeight: 34, borderRadius: 4, marginHorizontal: 2 } : undefined, tabBarLabelPosition: desktopWeb || mobileWebLandscape ? 'beside-icon' : 'below-icon' }}>
       <Tabs.Screen name="index" options={{ title: translateText('Combat', locale), tabBarAccessibilityLabel: translateText('Combat', locale), tabBarIcon: ({ color, size }) => tourIcon('combat', '/(tabs)', 'crosshair', color, size) }} />
       <Tabs.Screen name="characters" options={{ title: translateText('Characters', locale), tabBarAccessibilityLabel: translateText('Characters', locale), tabBarIcon: ({ color, size }) => tourIcon('characters', '/(tabs)/characters', 'users', color, size) }} />
       <Tabs.Screen name="bestiary" options={{ title: translateText('Bestiary', locale), tabBarAccessibilityLabel: translateText('Bestiary', locale), tabBarIcon: ({ color, size }) => tourIcon('bestiary', '/(tabs)/bestiary', 'book-open', color, size) }} />

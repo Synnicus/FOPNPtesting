@@ -18,6 +18,7 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { useApp } from '@/context/AppContext';
 import { useLocalization } from '@/context/LocalizationContext';
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import { THEME_SWATCHES } from '@/constants/colors';
 import RadioStationsModal from '@/components/RadioStationsModal';
@@ -704,7 +705,8 @@ export default function CampaignOptionsModal({
 }) {
   const palette = useColors();
   const insets = useSafeAreaInsets();
-  const modalTopInset = Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
+  const mobileWebLandscape = useMobileWebLandscape();
+  const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
     hardcoreRadiationRules,
     setHardcoreRadiationRules,
@@ -803,7 +805,7 @@ export default function CampaignOptionsModal({
             alignItems: 'center',
             justifyContent: 'space-between',
             paddingHorizontal: 18,
-            paddingVertical: 14,
+            paddingVertical: mobileWebLandscape ? 7 : 14,
             borderBottomWidth: 1,
             borderBottomColor: palette.border,
             backgroundColor: palette.card,

@@ -35,7 +35,7 @@ test('initiative tracker is a clock icon in the visualizer header and highlights
   const button = visualizer.slice(start, end);
   const headerTitle = visualizer.indexOf("tr('COMBAT VISUALIZER')");
   const returnButton = visualizer.indexOf('testID="combat-visualizer-return-to-calculator"');
-  const initiativeStrip = visualizer.indexOf('minHeight: 88, borderBottomWidth: 1');
+  const initiativeStrip = visualizer.indexOf('minHeight: mobileLandscape ? 50 : 88, borderBottomWidth: 1');
   assert.ok(headerTitle < start && start < returnButton);
   assert.ok(start < initiativeStrip);
   assert.match(button, /Feather name="clock" size=\{20\}/);
@@ -61,21 +61,21 @@ test('map configuration panel uses the concise settings heading', () => {
 });
 
 test('calculator header uses compact title and icon controls matching the visualizer header', () => {
-  assert.match(mainScreen, /fontSize: 11, fontWeight: '900'.*letterSpacing: 1\.4/);
+  assert.match(mainScreen, /fontSize: mobileWebLandscape \? 10 : 11, fontWeight: '900'.*letterSpacing: mobileWebLandscape \? 0\.7 : 1\.4/);
   const trackerStart = mainScreen.indexOf('testID="initiative-round-tracker-toggle"');
   const trackerEnd = mainScreen.indexOf('</TouchableOpacity>', trackerStart);
   assert.ok(trackerStart >= 0 && trackerEnd > trackerStart);
   const trackerButton = mainScreen.slice(trackerStart, trackerEnd);
-  assert.match(trackerButton, /width: 36, height: 36/);
+  assert.match(trackerButton, /width: mobileWebLandscape \? 30 : 36, height: mobileWebLandscape \? 30 : 36/);
   assert.match(trackerButton, /borderColor: colors\.primary/);
-  assert.match(trackerButton, /Feather name="clock" size=\{20\} color=\{colors\.primary\}/);
+  assert.match(trackerButton, /Feather name="clock" size=\{mobileWebLandscape \? 18 : 20\} color=\{colors\.primary\}/);
   assert.doesNotMatch(trackerButton, /<Text/);
   const visualizerButtonStart = mainScreen.indexOf('testID="open-combat-visualizer"');
   const visualizerButtonEnd = mainScreen.indexOf('</TouchableOpacity>', visualizerButtonStart);
   const visualizerButton = mainScreen.slice(visualizerButtonStart, visualizerButtonEnd);
   assert.ok(trackerStart < visualizerButtonStart, 'round tracker should appear before the visualizer button');
-  assert.match(visualizerButton, /width: 36, height: 36/);
-  assert.match(visualizerButton, /Feather name="image" size=\{20\}/);
+  assert.match(visualizerButton, /width: mobileWebLandscape \? 30 : 36, height: mobileWebLandscape \? 30 : 36/);
+  assert.match(visualizerButton, /Feather name="image" size=\{mobileWebLandscape \? 18 : 20\}/);
 });
 
 test('combat visualizer spawn button uses a car icon and opens the vehicle spawn panel', () => {
@@ -89,7 +89,7 @@ test('initiative tracker popup starts directly below the tracker bar', () => {
   const end = visualizer.indexOf('</View>', start);
   assert.ok(start >= 0 && end > start);
   const popup = visualizer.slice(start, end);
-  assert.match(popup, /top: topPad \+ 135/);
+  assert.match(popup, /top: mobileLandscape \? topPad \+ 92 : topPad \+ 135/);
   assert.match(popup, /justifyContent: 'flex-start'/);
   assert.match(popup, /paddingTop: 0/);
 });

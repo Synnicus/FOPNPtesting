@@ -15,6 +15,8 @@ import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
+import { confirmLargeJsonFile } from '@/components/confirmLargeJsonFile';
 import { useApp } from '@/context/AppContext';
 import CampaignLibraryModal from '@/components/CampaignLibraryModal';
 import CampaignOptionsModal from '@/components/CampaignOptionsModal';
@@ -24,9 +26,7 @@ import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import {
   CampaignStateSnapshot,
-  MAX_CAMPAIGN_FILE_CHARS,
   PortablePortraitAsset,
-  campaignFileExceedsImportLimit,
   createCampaignBundle,
   createCharacterBundle,
   createEquipmentBundle,
@@ -241,6 +241,7 @@ function createPortraitImportSession(): {
 export default function CampaignScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const mobileWebLandscape = useMobileWebLandscape();
   const {
     campaignName,
     characters,
@@ -276,12 +277,6 @@ export default function CampaignScreen() {
   const [expandedExportCategory, setExpandedExportCategory] = useState<CampaignExportCategory | null>(null);
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportName, setExportName] = useState(defaultExportName(campaignName));
-  const [oversizedExport, setOversizedExport] = useState<{
-    json: string;
-    filename: string;
-    portraitNote: string;
-    size: number;
-  } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [conflictPrompt, setConflictPrompt] = useState<{
     title: string;
@@ -314,7 +309,8 @@ export default function CampaignScreen() {
     resolve?.(choice);
   };
 
-  const saveJsonFile = async (json: string, filename: string): Promise<string> => {
+  const saveJsonFile = async (json: string, filename: string): Promise<string | null> => {
+    if (!await confirmLargeJsonFile(json.length, 'download')) return null;
     if (Platform.OS === 'web') {
       webDownload(json, filename);
       return `Saved to Downloads as ${filename}.`;
@@ -327,21 +323,6 @@ export default function CampaignScreen() {
       await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json' });
     }
     return `Saved to ${file.uri}`;
-  };
-
-  const saveCampaignExport = async (exportFile: NonNullable<typeof oversizedExport>) => {
-    setBusyAction('campaign');
-    setOversizedExport(null);
-    try {
-      const saved = await saveJsonFile(exportFile.json, exportFile.filename);
-      const sizeWarning = ` This file is ${(exportFile.size / (1024 * 1024)).toFixed(1)} MiB, above the ${(MAX_CAMPAIGN_FILE_CHARS / (1024 * 1024)).toFixed(0)} MiB campaign import limit, so it may not be importable.`;
-      showStatus('success', `${saved}${exportFile.portraitNote}${sizeWarning}`);
-    } catch {
-      showStatus('error', 'Campaign export failed. Try again.');
-    } finally {
-      setBusyAction(null);
-      setOversizedExport(null);
-    }
   };
 
   const handleExport = async () => {
@@ -360,11 +341,8 @@ export default function CampaignScreen() {
       const warning = omittedPortraits > 0
         ? ` ${omittedPortraits} portrait${omittedPortraits === 1 ? '' : 's'} could not be included.`
         : '';
-      if (campaignFileExceedsImportLimit(json)) {
-        setOversizedExport({ json, filename, portraitNote: `${portraitNote}${warning}`, size: json.length });
-        return;
-      }
       const saved = await saveJsonFile(json, filename);
+      if (saved === null) return;
       showStatus('success', `${saved}${portraitNote}${warning}`);
     } catch {
       showStatus('error', 'Campaign export failed. Try again.');
@@ -662,7 +640,12 @@ export default function CampaignScreen() {
     }
   };
 
-  const importJsonFile = async (json: string) => {
+  const importJsonFile = async (
+    json: string,
+    sizeBytesOrTextLength = json.length,
+    sizeWarningAlreadyConfirmed = false,
+  ) => {
+    if (!sizeWarningAlreadyConfirmed && !await confirmLargeJsonFile(sizeBytesOrTextLength, 'upload')) return;
     const trimmed = json.trim();
     const campaign = parseCampaignFile(trimmed);
     if (campaign.ok) {
@@ -689,7 +672,11 @@ export default function CampaignScreen() {
         input.onchange = async () => {
           try {
             const file = input.files?.[0];
-            if (file) await importJsonFile(await file.text());
+            if (!file) return;
+            const fileSize = typeof file.size === 'number' ? file.size : null;
+            if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
+            const json = await file.text();
+            await importJsonFile(json, fileSize ?? json.length, fileSize !== null);
           } catch {
             showStatus('error', 'The JSON file could not be opened.');
           }
@@ -699,7 +686,12 @@ export default function CampaignScreen() {
       }
       const picked = await ExpoFile.pickFileAsync(undefined, 'application/json');
       const file = Array.isArray(picked) ? picked[0] : picked;
-      if (file) await importJsonFile(await file.text());
+      if (file) {
+        const fileSize = typeof file.size === 'number' ? file.size : null;
+        if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
+        const json = await file.text();
+        await importJsonFile(json, fileSize ?? json.length, fileSize !== null);
+      }
     } catch (error) {
       if (error instanceof Error && /cancel/i.test(error.message)) return;
       showStatus('error', 'The JSON file could not be opened.');
@@ -715,6 +707,7 @@ export default function CampaignScreen() {
       const bundle = createCharacterBundle(character, customWeapons, customArmor, asset, campaignRaceTags);
       const filename = sanitizeFilename(`${character.vehicle ? 'fallout-vehicle' : 'fallout-character'}-${character.name}`);
       const saved = await saveJsonFile(JSON.stringify(bundle, null, 2), filename);
+      if (saved === null) return;
       const dependencyCount = bundle.customWeapons.length + bundle.customArmor.length;
       const portraitNote = asset
         ? ' Portrait included.'
@@ -735,6 +728,7 @@ export default function CampaignScreen() {
       const bundle = createEquipmentBundle(equipmentType, item);
       const filename = sanitizeFilename(`fallout-${equipmentType}-${item.name}`);
       const saved = await saveJsonFile(JSON.stringify(bundle, null, 2), filename);
+      if (saved === null) return;
       showStatus('success', saved);
     } catch {
       showStatus('error', `Could not export ${item.name}.`);
@@ -751,6 +745,7 @@ export default function CampaignScreen() {
       const bundle = createVehicleBundle(vehicle, customWeapons, asset);
       const filename = sanitizeFilename(`fallout-vehicle-${vehicle.name}`);
       const saved = await saveJsonFile(JSON.stringify(bundle, null, 2), filename);
+      if (saved === null) return;
       const portraitNote = asset ? ' Picture included.' : vehicle.portrait ? ' Picture could not be read and was omitted.' : '';
       showStatus('success', `${saved}${portraitNote}`);
     } catch {
@@ -883,13 +878,13 @@ export default function CampaignScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? 67 : 0 }}>
+    <View testID="landscape-screen-campaign" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? (mobileWebLandscape ? 8 : 67) : 0 }}>
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 100 }}
+        contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, paddingBottom: insets.bottom + 100 }}
         showsVerticalScrollIndicator={false}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 8, marginBottom: 4 }}>
-          <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CAMPAIGN</Text>
+          <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CAMPAIGN</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -929,7 +924,7 @@ export default function CampaignScreen() {
             </AppTourTarget>
           </View>
         </View>
-        <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, letterSpacing: 1, marginBottom: 20 }}>
+        <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, letterSpacing: 1, marginBottom: mobileWebLandscape ? 10 : 20 }}>
           Manage campaign assets, save/load campaigns, and use campaign tools.
         </Text>
 
@@ -1186,59 +1181,6 @@ export default function CampaignScreen() {
                 style={{ paddingHorizontal: 14, paddingVertical: 11, borderRadius: colors.radius, backgroundColor: busyAction === null && exportName.trim() ? colors.primary : colors.secondary }}
               >
                 <Text style={{ color: busyAction === null && exportName.trim() ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>Export Campaign</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={oversizedExport !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setOversizedExport(null)}
-        testID="campaign-export-size-warning"
-      >
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.85)' }}>
-          <View style={{ width: '100%', maxWidth: 440, backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '88', padding: 18 }}>
-            <Text accessibilityRole="header" style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.destructive, letterSpacing: 1, marginBottom: 10 }}>
-              Campaign export may be too large to import
-            </Text>
-            <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.foreground, lineHeight: 20, marginBottom: 10 }}>
-              This file is {oversizedExport ? (oversizedExport.size / (1024 * 1024)).toFixed(1) : '0.0'} MiB. Campaign imports support up to {(MAX_CAMPAIGN_FILE_CHARS / (1024 * 1024)).toFixed(0)} MiB, so this export may not be importable.
-            </Text>
-            <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 20, marginBottom: 16 }}>
-              Review maps in the Campaign Tool Chest and remove or replace large map images, then export again. You can still save this file anyway.
-            </Text>
-            <View style={{ gap: 8 }}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                testID="campaign-export-review-maps"
-                onPress={() => {
-                  setOversizedExport(null);
-                  setShowExportModal(false);
-                  setShowCampaignToolChest(true);
-                }}
-                style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingVertical: 12, alignItems: 'center' }}
-              >
-                <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>Review maps</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                testID="campaign-export-anyway"
-                onPress={() => {
-                  if (oversizedExport) void saveCampaignExport(oversizedExport);
-                }}
-                style={{ backgroundColor: colors.primary, borderRadius: colors.radius, paddingVertical: 12, alignItems: 'center' }}
-              >
-                <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>Export anyway</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => setOversizedExport(null)}
-                style={{ paddingVertical: 10, alignItems: 'center' }}
-              >
-                <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>Cancel export</Text>
               </TouchableOpacity>
             </View>
           </View>

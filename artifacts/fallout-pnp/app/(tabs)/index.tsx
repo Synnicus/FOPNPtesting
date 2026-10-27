@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { useAudioPlayer } from 'expo-audio';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useApp } from '@/context/AppContext';
 import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
@@ -888,6 +889,7 @@ export default function CombatScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, fontScale } = useWindowDimensions();
+  const mobileWebLandscape = useMobileWebLandscape();
   const stackCombatantCards = windowWidth < 420 || fontScale > 1.2;
   const app = useApp();
   const combatScrollRef = useRef<ScrollView>(null);
@@ -3855,8 +3857,17 @@ export default function CombatScreen() {
   };
   let initiativeTrackerContent: React.ReactNode = null;
   const combatPanel = (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? 67 : 0 }}>
-      <ScrollView ref={combatScrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 100, gap: 12 }} showsVerticalScrollIndicator={false}>
+    <View testID="landscape-screen-combat-calculator" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? (mobileWebLandscape ? 8 : 67) : 0 }}>
+      <ScrollView
+        ref={combatScrollRef}
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          padding: mobileWebLandscape ? 10 : 16,
+          paddingBottom: insets.bottom + (mobileWebLandscape ? 64 : 100),
+          gap: mobileWebLandscape ? 8 : 12,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
         {!!app.tacticalError && <Text style={{ color: colors.destructive }}>{app.tacticalError}</Text>}
         {!!boardAttackBlock && <Text style={{ color: colors.destructive }}>{boardAttackBlock}</Text>}
         {boardDistance !== null && isBurst && (
@@ -3878,27 +3889,27 @@ export default function CombatScreen() {
             <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11 }}>GLOWING ONE — APPLY 1 HOUR OF EXPOSURE</Text>
           </TouchableOpacity>
         )}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ flex: 1, fontSize: 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>COMBAT CALCULATOR</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: mobileWebLandscape ? 5 : 8 }}>
+          <Text style={{ flex: 1, fontSize: mobileWebLandscape ? 10 : 11, fontWeight: '900', color: colors.primary, letterSpacing: mobileWebLandscape ? 0.7 : 1.4 }}>COMBAT CALCULATOR</Text>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={combatActive ? `Round ${currentRound} tracker` : 'Initiative and round tracker'}
             testID="initiative-round-tracker-toggle"
-            style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}
+            style={{ width: mobileWebLandscape ? 30 : 36, height: mobileWebLandscape ? 30 : 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => {
               if (showRoundTracker) closeInitiativeTracker();
               else openInitiativeTracker();
             }}
           >
-            <Feather name="clock" size={20} color={colors.primary} />
+            <Feather name="clock" size={mobileWebLandscape ? 18 : 20} color={colors.primary} />
           </TouchableOpacity>
           {!showBoard && (
             <AppTourTarget
               id="combat.openVisualizer"
               onTourPress={() => { setUseBoardRange(true); setShowBoard(true); }}
             >
-              <TouchableOpacity testID="open-combat-visualizer" accessibilityLabel="Open combat visualizer" onPress={() => { setUseBoardRange(true); setShowBoard(true); }} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
-                <Feather name="image" size={20} color={colors.primary} />
+              <TouchableOpacity testID="open-combat-visualizer" accessibilityLabel="Open combat visualizer" onPress={() => { setUseBoardRange(true); setShowBoard(true); }} style={{ width: mobileWebLandscape ? 30 : 36, height: mobileWebLandscape ? 30 : 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
+                <Feather name="image" size={mobileWebLandscape ? 18 : 20} color={colors.primary} />
               </TouchableOpacity>
             </AppTourTarget>
           )}

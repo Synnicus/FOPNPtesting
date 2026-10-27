@@ -53,6 +53,19 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
   }
 });
 
+test('place-character menu lists only off-board, non-vehicle characters', () => {
+  assert.match(combat, /const placedCharacterIds = new Set\(board\.tokens\.map\(token => token\.characterId\)\)/);
+  assert.match(combat, /const offBoardCharacters = chars\.filter\(character =>\s*!character\.vehicle && !character\.inStorage && !placedCharacterIds\.has\(character\.id\)/);
+
+  const placeMenuStart = combat.indexOf("{tab === 'place' ? (");
+  const placeMenuEnd = combat.indexOf("{tab === 'token' ?", placeMenuStart);
+  const placeMenu = combat.slice(placeMenuStart, placeMenuEnd);
+  assert.ok(placeMenuStart >= 0 && placeMenuEnd > placeMenuStart);
+  assert.match(placeMenu, /offBoardCharacters\.map\(character/);
+  assert.match(placeMenu, /!offBoardCharacters\.length/);
+  assert.doesNotMatch(placeMenu, /character\.vehicle|board\.tokens\.some/);
+});
+
 test('the bottom portrait is the only token-settings opener', () => {
   const dock = readFileSync(new URL('../components/tactical/CombatHudDock.tsx', import.meta.url), 'utf8');
   assert.match(combat, /const openTokenSettings = \(\) =>/);
@@ -106,7 +119,7 @@ test('tool panels overlay the map viewport without resizing it or obscuring came
   assert.ok(nextMapSibling > panelStart);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /pointerEvents="box-none"/);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /position: 'absolute'/);
-  assert.match(combat.slice(panelStart - 100, panelStart + 600), /maxHeight: '58%'/);
+  assert.match(combat.slice(panelStart - 100, panelStart + 600), /maxHeight: mobileLandscape \? '68%' : '58%'/);
   assert.match(combat, /style=\{\{ flex: 1, position: 'relative' \}\}/);
   assert.doesNotMatch(combat, /Drag to pan or orbit using the selected mode\. Pinch or use the zoom buttons to zoom\./);
   assert.match(board3D, /accessibilityHint=\{tr\('Drag to pan or orbit using the selected mode/);

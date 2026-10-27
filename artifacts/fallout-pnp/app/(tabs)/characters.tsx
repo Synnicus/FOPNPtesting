@@ -10,6 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { useAudioPlayer } from 'expo-audio';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import CharacterSkillCheckModal, { type CharacterSkillCheckProfile } from '@/components/CharacterSkillCheckModal';
 import { useApp } from '@/context/AppContext';
 import { useAppTour } from '@/context/AppTourContext';
@@ -392,11 +393,12 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean;
 }) {
   const colors = useColors();
+  const mobileWebLandscape = useMobileWebLandscape();
   const { width: windowWidth } = useWindowDimensions();
   const { completeAction } = useAppTour();
   const combatVoicePreviewPlayer = useAudioPlayer(null);
   const insets = useSafeAreaInsets();
-  const modalTopInset = Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
+  const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
     allWeapons, allArmor, allAmmo, ammoWeightProfiles, setAmmoWeightProfile,
     customConsumables, customTools, customPerks, hardcoreRadiationRules,
@@ -1306,9 +1308,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   return (
     <>
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={handleSystemBack}>
-      <View style={{ flex: 1, paddingTop: modalTopInset, backgroundColor: colors.background }}>
+        <View style={{ flex: 1, paddingTop: modalTopInset, backgroundColor: colors.background }}>
         {/* Header */}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: mobileWebLandscape ? 8 : 16, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card }}>
           <TouchableOpacity testID="character-editor-close" accessibilityRole="button" accessibilityLabel="Close character editor" onPress={requestClose}><Feather name="x" size={24} color={colors.mutedForeground} /></TouchableOpacity>
           <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
             {character ? 'EDIT CHARACTER' : 'NEW CHARACTER'}
@@ -1330,7 +1332,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           contentContainerStyle={{ paddingHorizontal: 8 }}
         >
           {TABS.map((t, i) => (
-            <TouchableOpacity key={t} testID={t === 'Effects' ? 'character-editor-tab-effects' : undefined} style={{ paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === i ? colors.primary : 'transparent' }} onPress={() => { setCropDragging(false); setActiveTab(i); }}>
+            <TouchableOpacity key={t} testID={t === 'Effects' ? 'character-editor-tab-effects' : undefined} style={{ paddingHorizontal: mobileWebLandscape ? 10 : 14, paddingVertical: mobileWebLandscape ? 8 : 12, borderBottomWidth: 2, borderBottomColor: activeTab === i ? colors.primary : 'transparent' }} onPress={() => { setCropDragging(false); setActiveTab(i); }}>
               <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: activeTab === i ? colors.primary : colors.mutedForeground }}>{t.toUpperCase()}</Text>
             </TouchableOpacity>
           ))}
@@ -3399,6 +3401,7 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
 export default function CharactersScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const mobileWebLandscape = useMobileWebLandscape();
   const {
     characters, addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, healCharacter,
     allWeapons, allArmor, ammoWeightProfiles, customTools, useCustomToolForAutomaticSuccess, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
@@ -3826,10 +3829,10 @@ export default function CharactersScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? 67 : 0 }}>
+    <View testID="landscape-screen-characters" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? (mobileWebLandscape ? 8 : 67) : 0 }}>
       {/* Header */}
-      <View style={{ padding: 16, gap: 10 }}>
-        <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CHARACTERS</Text>
+      <View style={{ padding: mobileWebLandscape ? 8 : 16, gap: mobileWebLandscape ? 6 : 10 }}>
+        <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CHARACTERS</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
             <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66' }} onPress={() => setShowPremades(true)}>
               <Feather name="users" size={14} color={colors.primary} />
@@ -3847,7 +3850,7 @@ export default function CharactersScreen() {
           <TextInput style={{ flex: 1, paddingVertical: 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }} placeholder="Search…" placeholderTextColor={colors.mutedForeground} value={search} onChangeText={setSearch} />
           {search ? <TouchableOpacity onPress={() => setSearch('')}><Feather name="x" size={16} color={colors.mutedForeground} /></TouchableOpacity> : null}
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: mobileWebLandscape ? 5 : 8 }}>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Heal All Characters"

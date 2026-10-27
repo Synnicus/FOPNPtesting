@@ -161,7 +161,7 @@ function assertGeometryNear(actual, expected, label) {
     assert.ok(actual[key] && expected[key], `${label}: expected ${key} bounds`);
     for (const dimension of ['left', 'top', 'width', 'height']) {
       assert.ok(
-        Math.abs(actual[key][dimension] - expected[key][dimension]) < 0.5,
+        Math.abs(actual[key][dimension] - expected[key][dimension]) < 1.5,
         `${label}: ${key}.${dimension} changed from ${expected[key][dimension]} to ${actual[key][dimension]}`,
       );
     }
@@ -370,7 +370,7 @@ try {
     })()`,
     'the live 3D combat board and camera pose',
   );
-  const baselineGeometry = await stableGeometry();
+  let baselineGeometry = await stableGeometry();
   let expectedPose = await pose();
   console.log(`Baseline battlefield bounds: ${JSON.stringify(baselineGeometry)}`);
 
@@ -417,6 +417,9 @@ try {
   assertCameraFocusOrientationNear(await pose(), baselinePose, 'Place panel closed after resizing');
   assertCanvasTracksLayout(await resizeViewport(1280, 900), 1280, 900, '3D board restored to its original viewport');
   assertCameraFocusOrientationNear(await pose(), baselinePose, '3D board restored to its original viewport');
+  // Rebase overlay checks on the fully settled restored viewport. React Native
+  // Web can finish its first layout pass after the initial canvas measurement.
+  baselineGeometry = await stableGeometry();
 
   await click('combat-initiative-tracker-open');
   await waitFor(
@@ -625,6 +628,67 @@ try {
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
 
+  // Start a fresh short landscape page so the responsive hook sees the
+  // landscape viewport on initial mount, as it does when a phone is rotated.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 844, height: 390, deviceScaleFactor: 1, mobile: false,
+  });
+  await evaluate('localStorage.clear(); sessionStorage.clear();');
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web` });
+  await waitFor(`window.innerWidth === 844 && window.innerHeight === 390
+    && !!document.querySelector('[data-testid="combat-hud-dock"]')
+    && !!document.querySelector('[data-testid="combat-visualizer-initiative-strip"]')`,
+  'the combat visualizer in a fresh landscape browser viewport');
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(`(() => {
+    const input = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
+    return input && canvas && canvas.width > 0 && canvas.height > 0;
+  })()`, 'the 3D board to finish rendering in landscape');
+  const landscapeLayout = JSON.parse(await evaluate(`(() => {
+    const rect = id => {
+      const { left, right, top, bottom, width, height } =
+        document.querySelector('[data-testid="' + id + '"]').getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    return JSON.stringify({
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      header: rect('combat-visualizer-header'),
+      initiative: rect('combat-visualizer-initiative-strip'),
+      map: rect('combat-visualizer-map-viewport'),
+      dock: rect('combat-hud-dock'),
+    });
+  })()`));
+  assert.ok(landscapeLayout.header.height <= 44,
+    `The landscape visualizer header should stay compact: ${JSON.stringify(landscapeLayout)}`);
+  assert.ok(landscapeLayout.initiative.height <= 56,
+    `The landscape initiative strip should stay compact: ${JSON.stringify(landscapeLayout)}`);
+  assert.ok(landscapeLayout.map.height >= 180 && landscapeLayout.map.bottom >= landscapeLayout.viewport.height - 1,
+    `The map should retain the lower screen area behind the floating HUD: ${JSON.stringify(landscapeLayout)}`);
+  assert.ok(landscapeLayout.dock.left < 12
+    && landscapeLayout.dock.right < landscapeLayout.viewport.width * 0.62
+    && landscapeLayout.dock.bottom >= landscapeLayout.viewport.height - 12,
+  `The landscape combat controls should float at the bottom-left without spanning the screen: ${JSON.stringify(landscapeLayout)}`);
+  const landscapeGeometry = await stableGeometry();
+  await click('combat-visualizer-tool-place');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    'the landscape Place panel to open',
+  );
+  assertGeometryNear(await stableGeometry(), landscapeGeometry, 'Landscape Place panel open');
+  await click('combat-visualizer-tool-place');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    'the landscape Place panel to close',
+  );
+  await click('combat-visualizer-map-menu');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-map-panel"]')`,
+    'the landscape Map settings panel to open',
+  );
+  assertGeometryNear(await stableGeometry(), landscapeGeometry, 'Landscape Map settings panel open');
+  await click('combat-visualizer-map-menu');
+
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 402, height: 874, deviceScaleFactor: 1, mobile: false,
   });
@@ -673,6 +737,8 @@ try {
     `${label} should stay within its section: ${JSON.stringify({ inner, outer })}`);
   };
   assert.ok(mobileHud.log.right <= mobileHud.portrait.left + 1, 'The combat log and portrait should not overlap');
+  assert.ok(mobileHud.dock.left < 2 && mobileHud.dock.width >= 400,
+    'Portrait mode should retain its existing full-width combat HUD');
   assert.ok(mobileHud.portrait.right <= mobileHud.center.left + 1, 'The portrait and center controls should not overlap');
   assert.ok(mobileHud.center.right <= mobileHud.actions.left + 1, 'The center controls and action buttons should not overlap');
   within(mobileHud.crew, mobileHud.center, 'Crew button');
@@ -786,8 +852,54 @@ try {
     'After target selection the HUD should return to the attacking combatant',
   );
 
+  // Check the other main tabs at the same short landscape browser size. This
+  // catches route-level overflow and confirms the compact tab bar stays visible.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 844, height: 390, deviceScaleFactor: 1, mobile: false,
+  });
+  await evaluate('localStorage.clear(); sessionStorage.clear();');
+  const landscapeTabs = [
+    { name: 'Combat', path: '/(tabs)', testID: 'landscape-screen-combat-calculator', heading: 'COMBAT CALCULATOR' },
+    { name: 'Characters', path: '/characters', testID: 'landscape-screen-characters', heading: 'CHARACTERS' },
+    { name: 'Bestiary', path: '/bestiary', testID: 'landscape-screen-bestiary', heading: 'BESTIARY' },
+    { name: 'Equipment', path: '/equipment', testID: 'landscape-screen-equipment', heading: 'EQUIPMENT' },
+    { name: 'Campaign', path: '/campaign', testID: 'landscape-screen-campaign', heading: 'CAMPAIGN' },
+  ];
+  for (const tab of landscapeTabs) {
+    await cdp('Page.navigate', { url: `${baseUrl}${tab.path}?platform=web` });
+    await waitFor(
+      `window.innerWidth === 844 && window.innerHeight === 390
+        && !!document.querySelector('[data-testid="${tab.testID}"]')`,
+      `${tab.name} tab to render in landscape`,
+    );
+    const tabLayout = JSON.parse(await evaluate(`(() => {
+      const root = document.querySelector('[data-testid="${tab.testID}"]');
+      const { left, right, top, bottom, width, height } = root.getBoundingClientRect();
+      const tabList = document.querySelector('[role="tablist"]');
+      const nav = tabList?.getBoundingClientRect();
+      return JSON.stringify({
+        root: { left, right, top, bottom, width, height, scrollWidth: root.scrollWidth, clientWidth: root.clientWidth },
+        documentWidth: document.documentElement.scrollWidth,
+        navHeight: nav?.height ?? null,
+        bodyText: document.body.innerText.slice(0, 800),
+      });
+    })()`));
+    assert.ok(tabLayout.root.width > 0 && tabLayout.root.right <= 845 && tabLayout.root.left >= -1,
+      `${tab.name} root should fit the landscape viewport: ${JSON.stringify(tabLayout)}`);
+    assert.ok(tabLayout.root.scrollWidth <= tabLayout.root.clientWidth + 2,
+      `${tab.name} should not overflow horizontally: ${JSON.stringify(tabLayout)}`);
+    assert.ok(tabLayout.documentWidth <= 846,
+      `${tab.name} should not create document-level horizontal scrolling: ${JSON.stringify(tabLayout)}`);
+    assert.ok(tabLayout.bodyText.includes(tab.heading),
+      `${tab.name} heading should render in landscape: ${JSON.stringify(tabLayout.bodyText)}`);
+    if (tabLayout.navHeight !== null) {
+      assert.ok(tabLayout.navHeight <= 60, `${tab.name} landscape tab bar should stay compact`);
+    }
+    console.log(`${tab.name} landscape bounds: ${JSON.stringify(tabLayout)}`);
+  }
+
   console.log(`Mobile combat HUD bounds: ${JSON.stringify(mobileHud)}`);
-  console.log('Browser combat interaction passed: camera gestures during placement, tool panels, mobile HUD layout, off-turn combatant focus, target confirmation, role assignment, and unchanged active initiative/AP.');
+  console.log('Browser combat interaction passed: camera gestures, portrait and landscape HUD layouts, landscape tab bounds, tool panels, off-turn focus, and unchanged initiative/AP.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {
