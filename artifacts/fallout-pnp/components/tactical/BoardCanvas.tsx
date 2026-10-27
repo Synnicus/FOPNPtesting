@@ -373,7 +373,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   } : {};
 
   return (
-    <View onLayout={onLayout} style={[{ flex: 1, overflow: 'hidden', backgroundColor: c.background }, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]} {...(webWheel as object)}>
+    <View testID="tactical-2d-board-input" onLayout={onLayout}
+      style={[{ flex: 1, overflow: 'hidden', backgroundColor: c.background }, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]}
+      {...(webWheel as object)}>
       <Svg width={size.w} height={size.h} pointerEvents="none">
         <Defs>
           <ClipPath id={backgroundClipId}>

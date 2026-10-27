@@ -10,6 +10,7 @@
     "test:rules": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --experimental-strip-types data/*.test.ts",
     "test:camera-browser": "node e2e/camera-pan-browser.mjs",
     "test:combat-panels-browser": "node e2e/combat-tool-panels-browser.mjs",
+    "test:obstacle-gestures-browser": "node e2e/obstacle-gestures-browser.mjs",
     "check:expo-compat": "CI=1 pnpm exec expo install --check && CI=1 pnpm exec expo-doctor",
     "validate": "pnpm run typecheck && pnpm run test:rules && pnpm run check:expo-compat",
     "test:native:karma": "maestro test -e APP_ID=com.pnpcalculator.app -e \"TEST_NAME=Karma regression $(date +%s)\" e2e/karma-native.yaml",

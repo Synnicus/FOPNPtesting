@@ -1176,8 +1176,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
           {threeD ? (
             <View style={{ position: 'absolute', left: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
-              <Btn compact icon="move" active={cameraPan} a11y={tr('Pan camera')} label={tr('PAN')} onPress={() => setCameraPan(true)} />
-              <Btn compact icon="rotate-cw" active={!cameraPan} a11y={tr('Orbit camera')} label={tr('ORBIT')} onPress={() => setCameraPan(false)} />
+              <Btn compact icon="move" active={cameraPan} a11y={tr('Pan camera')} testID="combat-visualizer-camera-pan"
+                label={tr('PAN')} onPress={() => setCameraPan(true)} />
+              <Btn compact icon="rotate-cw" active={!cameraPan} a11y={tr('Orbit camera')} testID="combat-visualizer-camera-orbit"
+                label={tr('ORBIT')} onPress={() => setCameraPan(false)} />
             </View>
           ) : null}
           <View pointerEvents="none" style={{ position: 'absolute', left: 8, top: threeD ? 100 : 8, gap: 4, maxWidth: '70%', zIndex: 15 }}>
