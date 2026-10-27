@@ -27,10 +27,12 @@ import gasMaskUi from './locales/gas-mask.json';
 import automaticInventoryUi from './locales/automatic-inventory.json';
 import inventoryLibraryUi from './locales/inventory-library-ui.json';
 import mapEditorUi from './locales/map-editor.json';
+import gridLineStyleUi from './locales/grid-style.json';
 import combatVisualizerUi from './locales/combat-visualizer.json';
 import combatVisualizerExtraUi from './locales/combat-visualizer-extra.json';
 import combatVisualizer3dUi from './locales/combat-visualizer-3d.json';
 import combatVisualizerHudUi from './locales/combat-visualizer-hud.json';
+import vehiclePlacementUi from './locales/vehicle-placement.json';
 import patternsFr from './locales/patterns-fr.json';
 import patternsIt from './locales/patterns-it.json';
 import patternsDe from './locales/patterns-de.json';
@@ -629,6 +631,8 @@ const automaticInventoryUiTranslations = automaticInventoryUi as Partial<Record<
 
 const ammoDeleteUiTranslations = ammoDeleteUi as Partial<Record<AppLocale, Record<string, string>>>;
 const inventoryLibraryUiTranslations = inventoryLibraryUi as Partial<Record<AppLocale, Record<string, string>>>;
+const gridLineStyleUiTranslations = gridLineStyleUi as Partial<Record<AppLocale, Record<string, string>>>;
+const vehiclePlacementUiTranslations = vehiclePlacementUi as Partial<Record<AppLocale, Record<string, string>>>;
 const mapEditorTranslationData = mapEditorUi as { keys: string[] } & Record<string, string[]>;
 const mapEditorUiTranslations = Object.fromEntries(
   APP_LANGUAGES.filter(({ locale }) => locale !== 'en').map(({ locale }) => [
@@ -689,7 +693,9 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(inventoryLibraryUiTranslations[locale] ?? {}),
       ...(tacticalBoardBudgetTranslations[locale] ?? {}),
       ...(mapEditorUiTranslations[locale] ?? {}),
+      ...(gridLineStyleUiTranslations[locale] ?? {}),
       ...(combatVisualizerUiTranslations[locale] ?? {}),
+      ...(vehiclePlacementUiTranslations[locale] ?? {}),
       ...Object.fromEntries(combatVisualizerExtraUi.keys.map((key, index) => [
         key, (combatVisualizerExtraUi as { keys: string[] } & Record<string, string[]>)[locale]?.[index] ?? key,
       ])),

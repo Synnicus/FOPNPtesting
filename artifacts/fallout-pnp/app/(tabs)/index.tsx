@@ -3394,6 +3394,47 @@ export default function CombatScreen() {
     </View>
   ) : <Text style={{ color: colors.mutedForeground }}>Select a player character to view movement and actions.</Text>;
 
+  const attackModifierSummary = canConfigureAttack ? (
+    <View testID="combat-visualizer-to-hit-breakdown" style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 12, borderWidth: 1, borderColor: colors.border, gap: 3 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+        <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.4 }}>CHANCE TO HIT MODIFIERS</Text>
+        <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: shotChances[0] >= 60 ? '#4a8c3f' : shotChances[0] >= 35 ? colors.primary : colors.destructive }}>{shotChances[0]}%</Text>
+      </View>
+      <FormulaLine label="Base skill" value={`${baseSkill}%`} color={colors.primary} />
+      {loadedAmmo && ammoAccuracyModifier && (
+        <View style={{ paddingVertical: 2, gap: 1 }}>
+          <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{ammoAccuracyModifier.category} · {loadedAmmo.name}</Text>
+          <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: ammoToHitAdjust > 0 ? '#4a8c3f' : colors.destructive }}>{ammoAccuracyModifier.adjustmentText}</Text>
+        </View>
+      )}
+      {rangeMod !== 0 && <FormulaLine label={`Range · weapon range ${effectiveRange}`} value={`${rangeMod >= 0 ? '+' : ''}${rangeMod}%`} color={rangeMod > 0 ? '#4a8c3f' : colors.destructive} />}
+      {effectiveLightPenalty !== 0 && <FormulaLine label={`Light${perkBonuses.lightReduction > 0 ? ' (reduced by perk)' : ''}`} value={`−${effectiveLightPenalty}%`} color={colors.destructive} />}
+      {specialUnarmedAttack?.armorClassPiercing
+        ? <FormulaLine label="Armor Class (piercing technique)" value="IGNORED" color="#4a8c3f" />
+        : <FormulaLine label="Target Armor Class" value={`−${defenderAC}%`} color={colors.destructive} />}
+      {defender?.tempAC && defender.tempAC > 0 ? <FormulaLine label="Temporary AC" value={`+${defender.tempAC} from unspent AP`} color={colors.mutedForeground} /> : null}
+      {vehicleMotionPenalty !== 0 && <FormulaLine label="Moving target vehicle" value={`${vehicleMotionPenalty}%`} color={colors.destructive} />}
+      {crewAttackPenalty !== 0 && <FormulaLine label="Attacking from moving vehicle" value={`${crewAttackPenalty}%`} color={colors.destructive} />}
+      {coverPenalty !== 0 && <FormulaLine label="Cover" value={`−${coverPenalty}%`} color={colors.destructive} />}
+      {weaponBonus !== 0 && <FormulaLine label="Manual to-hit adjustment" value={`${weaponBonus >= 0 ? '+' : ''}${weaponBonus}%`} color={weaponBonus > 0 ? '#4a8c3f' : colors.destructive} />}
+      {modBonuses.toHit !== 0 && <FormulaLine label="Weapon modifications" value={`${modBonuses.toHit >= 0 ? '+' : ''}${modBonuses.toHit}%`} color={modBonuses.toHit > 0 ? '#4a8c3f' : colors.destructive} />}
+      {conditionPenalty > 0 && <FormulaLine label="Weapon condition" value={`−${conditionPenalty}%`} color={colors.destructive} />}
+      {positionBonus !== 0 && <FormulaLine label={`Position · ${POSITION_OPTIONS[posIdxFromChar].label}`} value={`+${positionBonus}%`} color="#4a8c3f" />}
+      {targetedPenalty !== 0 && <FormulaLine label={`Targeted · ${TARGETED_OPTIONS[effTargetedIdx].label}`} value={`−${targetedPenalty}%`} color={colors.destructive} />}
+      {perkBonuses.toHit !== 0 && <FormulaLine label="Perk bonus" value={`+${perkBonuses.toHit}%`} color="#4a8c3f" />}
+      {(traitEffects.toHitBonus ?? 0) !== 0 && <FormulaLine label="Trait bonus" value={`+${traitEffects.toHitBonus}%`} color="#4a8c3f" />}
+      {oneHanderToHit !== 0 && <FormulaLine label={weaponHands === 1 ? 'One Hander · one-handed weapon' : 'One Hander · two-handed weapon'} value={`${oneHanderToHit > 0 ? '+' : ''}${oneHanderToHit}%`} color={oneHanderToHit > 0 ? '#4a8c3f' : colors.destructive} />}
+      {strReqPenalty > 0 && <FormulaLine label={`Strength requirement · ${attackerStr}/${effectiveMinStr}`} value={`−${strReqPenalty}%`} color={colors.destructive} />}
+      {isBurst && effectiveBurstShots > 1 && <FormulaLine label="Burst penalties" value={burstPenalties.slice(1).map(value => `${value}%`).join(', ')} color={colors.destructive} />}
+      <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
+      <FormulaLine label="Chance to hit" value={`${shotChances[0]}%`} color={shotChances[0] >= 60 ? '#4a8c3f' : shotChances[0] >= 35 ? colors.primary : colors.destructive} />
+      <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.primary, marginTop: 2 }}>
+        Critical chance: {totalCritChance}% (base {attackerBaseCrit}%{aimCritBonus > 0 ? ` + aimed ${aimCritBonus}%` : ''}{perkBonuses.critChance > 0 ? ` + perks ${perkBonuses.critChance}%` : ''}{specialCritBonus > 0 ? ` + ${specialUnarmedAttack?.name} ${specialCritBonus}%` : ''}{helmetHeadCritReduction > 0 ? ` − helmet ${helmetHeadCritReduction}%` : ''})
+      </Text>
+      {luckPerkApplies && <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.primary }}>{sniperApplies ? 'Sniper' : 'Slayer'}: on a hit, also crit if 1d10 ≤ Luck ({attackerLuck})</Text>}
+    </View>
+  ) : null;
+
   const attackRollPopup = canRoll && !usesAreaAttackProfile && (!isBurst || burstMode === 'complex') ? (
     <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>PERCENTILE ROLL (d10 × 10 + d10)</Text>
@@ -3414,6 +3455,23 @@ export default function CombatScreen() {
           </View>
         )}
       </View>
+      {attackResolved && (
+        <View testID="combat-visualizer-attack-outcome" style={{ alignItems: 'center', gap: 3, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: shotResults[0]?.hit ? '#4a8c3f' : colors.destructive, backgroundColor: shotResults[0]?.hit ? '#4a8c3f18' : colors.destructive + '18' }}>
+          {shotResults.map((shot, index) => (
+            <View key={shot.index} style={{ alignItems: 'center', gap: 2 }}>
+              <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: shot.hit ? '#4a8c3f' : colors.destructive }}>
+                {shot.isCrit ? 'CRITICAL HIT' : shot.isCritFail ? 'CRITICAL FAILURE' : shot.hit ? (physicalHitConfirmed ? 'HIT CONFIRMED' : 'HIT') : 'MISS'}
+              </Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>
+                {shot.roll === null ? (shot.hit ? 'Manual hit confirmation' : 'Manual critical-failure confirmation') : `Roll ${String(shot.roll).padStart(2, '0')} vs ${shot.chanceToHit}%`}
+                {shot.penalty !== 0 ? ` · ${shot.penalty}% burst penalty` : ''}
+                {shot.roll !== null && shot.hit ? ` · beat by ${shot.margin}%` : ''}
+              </Text>
+              {index < shotResults.length - 1 ? <View style={{ height: 1, alignSelf: 'stretch', backgroundColor: colors.border, marginVertical: 5 }} /> : null}
+            </View>
+          ))}
+        </View>
+      )}
       <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked) ? 1 : 0.5 }} onPress={rollDice} disabled={!canRoll || attackBlocked}>
         <Feather name="crosshair" size={16} color={canRoll ? colors.primaryForeground : colors.mutedForeground} />
         <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
@@ -3594,6 +3652,7 @@ export default function CombatScreen() {
         </TouchableOpacity>
       )}
       {attackTargetPopup}
+      {attackModifierSummary}
       {usesAreaAttackProfile ? (
         <TouchableOpacity onPress={openWeaponAreaAttack} disabled={!weaponAreaAttack} style={{ paddingVertical: 12, borderRadius: colors.radius, alignItems: 'center', backgroundColor: colors.destructive, opacity: weaponAreaAttack ? 1 : 0.45 }}>
           <Text style={{ color: '#fff', fontSize: 12, fontFamily: 'Inter_700Bold' }}>OPEN BLAST ZONE ASSIGNMENT</Text>
@@ -3602,6 +3661,131 @@ export default function CombatScreen() {
       {!canRoll && <Text style={{ color: colors.mutedForeground, textAlign: 'center', fontSize: 11 }}>Select an attacker, a defender, and a usable weapon first.</Text>}
     </View>
   );
+
+  const damageCalculationPanel = attackResolved && !usesAreaAttackProfile && !isVehicleCannonAreaAttack && shotResults.some(s => s.hit) && weapon && (!isBurst || burstMode === 'complex') ? (
+    <View testID="combat-visualizer-damage-panel" style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
+      <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>DAMAGE CALCULATION</Text>
+      <View style={{ gap: 2 }}>
+        <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+          {doubleShotActive ? `Double-shot: ${weapon.damageDieCount * 2}` : weapon.damageDieCount}d{weapon.damageDie}{weapon.damageBonus > 0 ? `+${weapon.damageBonus}` : ''} · {weapon.damageType.toUpperCase()}
+        </Text>
+        <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>
+          {DAMAGE_TYPE_LABELS[weapon.damageType]} PROTECTION
+        </Text>
+        <ProtectionBreakdownLines protection={displayProtectionBreakdown} ammoName={loadedAmmo?.name} />
+        <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+          Formula: max(0,(base−DT)×(1−DR%))
+        </Text>
+        {perkBonuses.damage > 0 && <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: '#4a8c3f' }}>Perk damage bonus: +{perkBonuses.damage}</Text>}
+      </View>
+
+      <View style={{ gap: 6 }}>
+        <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.5 }}>PHYSICAL DAMAGE DICE (OPTIONAL)</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput
+            value={damageOverride}
+            editable={!damageApplied}
+            onChangeText={(value) => {
+              setDamageOverride(value.replace(/[^0-9]/g, ''));
+              setShotDamages(null);
+              setDamageApplied(false);
+            }}
+            keyboardType="number-pad"
+            placeholder="Enter weapon + ammo dice total"
+            placeholderTextColor={colors.mutedForeground}
+            style={{ flex: 1, color: colors.foreground, backgroundColor: colors.secondary, borderWidth: 1, borderColor: damageOverride ? colors.primary : colors.border, borderRadius: colors.radius, paddingHorizontal: 12, paddingVertical: 10, fontFamily: 'Inter_600SemiBold', fontSize: 13 }}
+          />
+          {damageOverride !== '' && (
+            <TouchableOpacity
+              disabled={damageApplied}
+              onPress={() => {
+                setDamageOverride('');
+                setShotDamages(null);
+                setDamageApplied(false);
+              }}
+              style={{ paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
+            >
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>CLEAR</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+          {loadedAmmo?.components?.length
+            ? 'Replaces the weapon’s initial dice. Custom ammunition components remain independently rolled; critical multipliers, traits, flat bonuses, DT, and DR still apply.'
+            : 'Replaces only the initial weapon and ammunition dice. Critical multipliers, flat bonuses, DT, and DR still apply.'}
+        </Text>
+      </View>
+
+      {!shotDamages ? (
+        <TouchableOpacity testID="combat-visualizer-roll-damage" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary }} onPress={calculateDamage}>
+          <Feather name="zap" size={16} color={colors.primary} />
+          <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primary }}>ROLL DAMAGE{primaryIsCrit ? ' (CRIT)' : ''}</Text>
+        </TouchableOpacity>
+      ) : (
+        <>
+          {shotDamages.map((dmg, i) => !dmg ? (
+            <View key={i} style={{ borderWidth: 1, borderRadius: colors.radius, padding: 10, borderColor: colors.border }}>
+              <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>Shot {i + 1}: MISS</Text>
+            </View>
+          ) : (
+            <View key={i} style={{ borderWidth: 1, borderRadius: colors.radius, padding: 10, borderColor: colors.border, gap: 4 }}>
+              <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primary }}>Shot {i + 1}{dmg.critMultiplier > 1 ? ` ⚡ ×${dmg.critMultiplier} CRIT` : ''}</Text>
+              <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.foreground }}>
+                {dmg.manualBaseDamage !== null ? `Physical dice total: ${dmg.manualBaseDamage}` : `Weapon/ammo dice: [${dmg.baseRolls.join(', ')}]`}{weapon.damageBonus > 0 ? ` +${weapon.damageBonus} wpn` : ''}
+                {dmg.meleeDmgBonus > 0 ? ` +${dmg.meleeDmgBonus} MD` : ''}{modBonuses.damage > 0 ? ` +${modBonuses.damage} mods` : ''}{perkBonuses.damage > 0 ? ` +${perkBonuses.damage} perks` : ''}{dmg.critMultiplier > 1 ? ` ×${dmg.critMultiplier}` : ''} = {dmg.baseDmg}
+              </Text>
+              {dmg.critNotes.length > 0 && dmg.critNotes.map((n, k) => <Text key={k} style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.primary }}>⚡ {n}</Text>)}
+              <ProtectionBreakdownLines protection={dmg.protection} ammoName={loadedAmmo?.name} />
+              <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>− DT {dmg.combinedDT} → {dmg.afterDT}</Text>
+              {dmg.combinedDR > 0 && <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>× (1 − DR {dmg.combinedDR}%) → {dmg.physicalDmg}</Text>}
+              {dmg.componentBreakdown.map((line, index) => <Text key={index} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.primary }}>{line}</Text>)}
+              {dmg.radiationExposure > 0 && <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary }}>Resolved radiation: {dmg.radiationExposure}</Text>}
+              {dmg.poisonResults.map(result => (
+                <Text key={result.poison.type} style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: result.applied ? colors.destructive : '#4a8c3f' }}>
+                  Poison Type {result.poison.type}: rolled {result.roll} vs {result.resistance}% — {result.applied ? `NOT RESISTED${result.hourlyDamage > 0 ? ` · ${result.hourlyDamage} HP/hour is recorded in the poison status` : ' · status applied'}` : 'RESISTED'}
+                </Text>
+              ))}
+              <Text style={{ fontSize: 15, fontFamily: 'Inter_700Bold', color: dmg.finalDmg > 0 ? colors.destructive : colors.mutedForeground }}>= {dmg.finalDmg} damage</Text>
+            </View>
+          ))}
+
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 }}>
+            <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>TOTAL DAMAGE</Text>
+            <Text style={{ fontSize: 36, fontFamily: 'Inter_700Bold', color: colors.destructive }}>{totalDamage}</Text>
+          </View>
+          {totalRadiationExposure > 0 && (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>RADIATION TO APPLY</Text>
+              <Text style={{ fontSize: 24, fontFamily: 'Inter_700Bold', color: colors.primary }}>{totalRadiationExposure}</Text>
+            </View>
+          )}
+          {isMeleeOrUnarmed && defender?.special && totalPhysicalDamage > 0 && (
+            <KnockdownCard
+              damage={totalPhysicalDamage}
+              defenderStr={defenderEffSpecial?.strength ?? defender.special.strength}
+              defenderEnd={defenderEffSpecial?.endurance ?? defender.special.endurance}
+              onProne={() => { setPosition(defender.id, 'prone'); }}
+            />
+          )}
+          {!damageApplied ? (
+            <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 14, gap: 8, backgroundColor: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? colors.secondary : colors.destructive, opacity: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? 0.5 : 1 }} onPress={handleApplyDamage} disabled={totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison}>
+              <Feather name="activity" size={16} color="#fff" />
+              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: '#fff' }}>APPLY {totalDamage} DMG{totalRadiationExposure > 0 ? ` + ${totalRadiationExposure} RAD` : ''}{hasAppliedPoison ? ' + POISON' : ''} → {defender?.name?.toUpperCase()}</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: colors.radius, borderWidth: 1, backgroundColor: '#4a8c3f22', borderColor: '#4a8c3f' }}>
+              <Feather name="check-circle" size={16} color="#4a8c3f" />
+              <Text style={{ color: '#4a8c3f', fontFamily: 'Inter_600SemiBold', marginLeft: 8 }}>{totalDamage > 0 ? 'Damage' : 'Hit'}{totalRadiationExposure > 0 ? ' and radiation' : ''}{hasAppliedPoison ? ' and poison' : ''} applied to {defender?.name}</Text>
+            </View>
+          )}
+          <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, borderWidth: 1, borderRadius: colors.radius, borderColor: colors.border }} onPress={calculateDamage}>
+            <Feather name="refresh-cw" size={14} color={colors.mutedForeground} />
+            <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Re-roll damage</Text>
+          </TouchableOpacity>
+        </>
+      )}
+    </View>
+  ) : null;
 
   const openInitiativeTracker = () => {
     setShowRoundTracker(true);
@@ -3725,7 +3909,7 @@ export default function CombatScreen() {
             <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: combatActive ? '#4a8c3f88' : colors.border, padding: 14, gap: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <View>
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>ROUND TRACKER</Text>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>INITIATIVE TRACKER</Text>
                 {combatActive && <Text style={{ fontSize: 20, fontFamily: 'Inter_700Bold', color: '#4a8c3f' }}>Round {currentRound}</Text>}
               </View>
               <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -5180,134 +5364,7 @@ export default function CombatScreen() {
         )}
 
         {/* ─── Damage ─── */}
-        {attackResolved && !usesAreaAttackProfile && !isVehicleCannonAreaAttack && shotResults.some(s => s.hit) && weapon && (!isBurst || burstMode === 'complex') && (
-          <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
-            <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>DAMAGE CALCULATION</Text>
-            <View style={{ gap: 2 }}>
-              <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-                {doubleShotActive ? `Double-shot: ${weapon.damageDieCount * 2}` : weapon.damageDieCount}d{weapon.damageDie}{weapon.damageBonus > 0 ? `+${weapon.damageBonus}` : ''} · {weapon.damageType.toUpperCase()}
-              </Text>
-              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>
-                {DAMAGE_TYPE_LABELS[weapon.damageType]} PROTECTION
-              </Text>
-              <ProtectionBreakdownLines protection={displayProtectionBreakdown} ammoName={loadedAmmo?.name} />
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-                Formula: max(0,(base−DT)×(1−DR%))
-              </Text>
-              {perkBonuses.damage > 0 && <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: '#4a8c3f' }}>Perk damage bonus: +{perkBonuses.damage}</Text>}
-            </View>
-
-            <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.5 }}>PHYSICAL DAMAGE DICE (OPTIONAL)</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  value={damageOverride}
-                  editable={!damageApplied}
-                  onChangeText={(value) => {
-                    setDamageOverride(value.replace(/[^0-9]/g, ''));
-                    setShotDamages(null);
-                    setDamageApplied(false);
-                  }}
-                  keyboardType="number-pad"
-                  placeholder="Enter weapon + ammo dice total"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={{ flex: 1, color: colors.foreground, backgroundColor: colors.secondary, borderWidth: 1, borderColor: damageOverride ? colors.primary : colors.border, borderRadius: colors.radius, paddingHorizontal: 12, paddingVertical: 10, fontFamily: 'Inter_600SemiBold', fontSize: 13 }}
-                />
-                {damageOverride !== '' && (
-                  <TouchableOpacity
-                    disabled={damageApplied}
-                    onPress={() => {
-                      setDamageOverride('');
-                      setShotDamages(null);
-                      setDamageApplied(false);
-                    }}
-                    style={{ paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
-                  >
-                    <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>CLEAR</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-              <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-                {loadedAmmo?.components?.length
-                  ? 'Replaces the weapon’s initial dice. Custom ammunition components remain independently rolled; critical multipliers, traits, flat bonuses, DT, and DR still apply.'
-                  : 'Replaces only the initial weapon and ammunition dice. Critical multipliers, flat bonuses, DT, and DR still apply.'}
-              </Text>
-            </View>
-
-            {!shotDamages ? (
-              <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary }} onPress={calculateDamage}>
-                <Feather name="zap" size={16} color={colors.primary} />
-                <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primary }}>ROLL DAMAGE{primaryIsCrit ? ' (CRIT)' : ''}</Text>
-              </TouchableOpacity>
-            ) : (
-              <>
-                {shotDamages.map((dmg, i) => !dmg ? (
-                  <View key={i} style={{ borderWidth: 1, borderRadius: colors.radius, padding: 10, borderColor: colors.border }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>Shot {i + 1}: MISS</Text>
-                  </View>
-                ) : (
-                  <View key={i} style={{ borderWidth: 1, borderRadius: colors.radius, padding: 10, borderColor: colors.border, gap: 4 }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primary }}>Shot {i + 1}{dmg.critMultiplier > 1 ? ` ⚡ ×${dmg.critMultiplier} CRIT` : ''}</Text>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.foreground }}>
-                      {dmg.manualBaseDamage !== null ? `Physical dice total: ${dmg.manualBaseDamage}` : `Weapon/ammo dice: [${dmg.baseRolls.join(', ')}]`}{weapon.damageBonus > 0 ? ` +${weapon.damageBonus} wpn` : ''}
-                      {dmg.meleeDmgBonus > 0 ? ` +${dmg.meleeDmgBonus} MD` : ''}{modBonuses.damage > 0 ? ` +${modBonuses.damage} mods` : ''}{perkBonuses.damage > 0 ? ` +${perkBonuses.damage} perks` : ''}{dmg.critMultiplier > 1 ? ` ×${dmg.critMultiplier}` : ''} = {dmg.baseDmg}
-                    </Text>
-                    {dmg.critNotes.length > 0 && dmg.critNotes.map((n, k) => <Text key={k} style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.primary }}>⚡ {n}</Text>)}
-                    <ProtectionBreakdownLines protection={dmg.protection} ammoName={loadedAmmo?.name} />
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>− DT {dmg.combinedDT} → {dmg.afterDT}</Text>
-                    {dmg.combinedDR > 0 && <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>× (1 − DR {dmg.combinedDR}%) → {dmg.physicalDmg}</Text>}
-                    {dmg.componentBreakdown.map((line, index) => <Text key={index} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.primary }}>{line}</Text>)}
-                    {dmg.radiationExposure > 0 && <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary }}>Resolved radiation: {dmg.radiationExposure}</Text>}
-                    {dmg.poisonResults.map(result => (
-                      <Text key={result.poison.type} style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: result.applied ? colors.destructive : '#4a8c3f' }}>
-                        Poison Type {result.poison.type}: rolled {result.roll} vs {result.resistance}% — {result.applied ? `NOT RESISTED${result.hourlyDamage > 0 ? ` · ${result.hourlyDamage} HP/hour is recorded in the poison status` : ' · status applied'}` : 'RESISTED'}
-                      </Text>
-                    ))}
-                    <Text style={{ fontSize: 15, fontFamily: 'Inter_700Bold', color: dmg.finalDmg > 0 ? colors.destructive : colors.mutedForeground }}>= {dmg.finalDmg} damage</Text>
-                  </View>
-                ))}
-
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 }}>
-                  <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>TOTAL DAMAGE</Text>
-                  <Text style={{ fontSize: 36, fontFamily: 'Inter_700Bold', color: colors.destructive }}>{totalDamage}</Text>
-                </View>
-                {totalRadiationExposure > 0 && (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>RADIATION TO APPLY</Text>
-                    <Text style={{ fontSize: 24, fontFamily: 'Inter_700Bold', color: colors.primary }}>{totalRadiationExposure}</Text>
-                  </View>
-                )}
-
-                {/* Knockdown check (melee) */}
-                {isMeleeOrUnarmed && defender?.special && totalPhysicalDamage > 0 && (
-                  <KnockdownCard
-                    damage={totalPhysicalDamage}
-                    defenderStr={defenderEffSpecial?.strength ?? defender.special.strength}
-                    defenderEnd={defenderEffSpecial?.endurance ?? defender.special.endurance}
-                    onProne={() => { setPosition(defender.id, 'prone'); }}
-                  />
-                )}
-
-                {!damageApplied ? (
-                  <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 14, gap: 8, backgroundColor: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? colors.secondary : colors.destructive, opacity: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? 0.5 : 1 }} onPress={handleApplyDamage} disabled={totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison}>
-                    <Feather name="activity" size={16} color="#fff" />
-                    <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: '#fff' }}>APPLY {totalDamage} DMG{totalRadiationExposure > 0 ? ` + ${totalRadiationExposure} RAD` : ''}{hasAppliedPoison ? ' + POISON' : ''} → {defender?.name?.toUpperCase()}</Text>
-                  </TouchableOpacity>
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: colors.radius, borderWidth: 1, backgroundColor: '#4a8c3f22', borderColor: '#4a8c3f' }}>
-                    <Feather name="check-circle" size={16} color="#4a8c3f" />
-                    <Text style={{ color: '#4a8c3f', fontFamily: 'Inter_600SemiBold', marginLeft: 8 }}>{totalDamage > 0 ? 'Damage' : 'Hit'}{totalRadiationExposure > 0 ? ' and radiation' : ''}{hasAppliedPoison ? ' and poison' : ''} applied to {defender?.name}</Text>
-                  </View>
-                )}
-
-                <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, borderWidth: 1, borderRadius: colors.radius, borderColor: colors.border }} onPress={calculateDamage}>
-                  <Feather name="refresh-cw" size={14} color={colors.mutedForeground} />
-                  <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Re-roll damage</Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
-        )}
+        {damageCalculationPanel}
 
         {shotDamages !== null && (
           <TouchableOpacity
@@ -5912,6 +5969,8 @@ export default function CombatScreen() {
       }}
       actionsPopup={apActionsPopup}
       attackPopup={attackPopup}
+      damagePopup={damageCalculationPanel}
+      damageReady={attackResolved && shotResults.some(shot => shot.hit) && !!weapon && !usesAreaAttackProfile && !isVehicleCannonAreaAttack && (!isBurst || burstMode === 'complex')}
       isBurst={isBurst}
       burstRangeCells={Math.ceil((effectiveRange + statRange) / app.tacticalBoard.metersPerCell)}
       areaProfiles={[...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule), ...createCustomAmmoAreaDamageProfiles(allAmmo), ...createCustomWeaponAreaDamageProfiles(allWeapons)]}

@@ -9,11 +9,23 @@ Obstacle art never implies mechanics. Every obstacle remains visual-only unless 
 
 **How to apply:** Never infer collision from image pixels. Preserve missing flags as false for old campaigns, render authored cells consistently in 2D/3D, and route cover through the calculator instead of adding a second to-hit rule.
 
-Obstacle artwork belongs to a campaign-wide library, while each map keeps its own placed obstacle instances and their geometry/rules. Removing a premade library item hides it for that campaign but does not erase placed instances.
+Obstacle artwork and optional STL models belong to a campaign-wide library, while each map keeps its own placed obstacle instances and their geometry/rules. Removing a used library item hides it but preserves the asset for existing placements.
 
-**Why:** The user chose campaign-wide obstacle artwork so uploaded images can be reused on every map without coupling per-map placement or mechanics.
+**Why:** The user chose campaign-wide storage for both obstacle artwork and STL models so assets can be reused across maps without coupling per-map placement or mechanics.
 
-**How to apply:** Serialize the library with the portable campaign state; keep position, footprint, height, elevation, and rule flags on each map's obstacle instances.
+**How to apply:** Store each artwork/model once in the portable campaign library and reference it from map placements. Keep position, footprint, sight height, elevation, and rule flags on each map; 3D display height is visual-only. Continue accepting legacy inline obstacle images.
+
+Selecting a placed obstacle opens a floating editor that does not cover the entire map. Keep pan, pinch, orbit, and wheel zoom available during obstacle placement and editing; move a selected obstacle with an explicit move action followed by a destination tap, not by dragging.
+
+**Why:** The user asked to edit placed obstacles from their map selection and to keep camera controls available while placing or editing.
+
+**How to apply:** Let taps place obstacles or edit affected hexes, keep gestures dedicated to camera movement, and make the editor intercept input only within its own panel.
+
+Obstacle width and length scale artwork only; without a manually authored affected-cell list, an obstacle affects only its anchor hex. Resizing must never expand movement, sight, cover, or terrain cells.
+
+**Why:** The user wants obstacles to follow the vehicle rule: displayed size is independent of occupied hexes.
+
+**How to apply:** Default new and legacy obstacles to one affected hex, preserve explicitly edited cells across artwork resizing, and let the footprint editor be the only way to change affected hexes.
 
 The optional 3D board is a second renderer of the same tactical state, available on phones and web. Keep orbit, pan and zoom controls, support transparent image standees plus GLB/STL models, and retain a 2D fallback. Board-only assets must not overwrite character portraits.
 
@@ -26,6 +38,12 @@ The exact north-up 90° view is a camera reset, not a manual orbit endpoint. The
 **Why:** The user reported that orbiting to 90° locked the view and that fitting the full 80×60 board made the battle too small to see.
 
 **How to apply:** Keep free orbit short of the straight-down singular angle; reserve exact top-down orientation for the fit/reset control, and keep uploaded map imagery 1:1 with 2D placement.
+
+On first load, center both 2D and 3D cameras on the active initiative combatant when that character has a placed token; otherwise fall back to the first placed combatant. Keep the fit/reset control focused on the placed battlefield, not the whole empty map.
+
+**Why:** The user asked for the visualizer to open centered on the current initiative character rather than an unrelated token or empty board.
+
+**How to apply:** Use initiative state only for initial framing; preserve manual camera movement and the existing tactical-battlefield fit behavior.
 
 The 3D board must use the same staggered-row hex coordinates and board bounds as the 2D renderer. Clip map imagery to those playable bounds, and translate pan gestures onto the flat board plane using the camera angle and perspective.
 

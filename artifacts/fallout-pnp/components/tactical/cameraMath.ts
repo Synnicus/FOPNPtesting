@@ -4,6 +4,13 @@ const CAMERA_FOV_RADIANS = 42 * Math.PI / 180;
 export const RESET_CAMERA_PHI = Math.PI / 2;
 const MAX_ORBIT_PHI = RESET_CAMERA_PHI - 0.1;
 
+export function initialCameraFocus<T extends { characterId: string }>(
+  tokens: readonly T[],
+  activeId: string | null,
+): T | undefined {
+  return tokens.find(token => token.characterId === activeId) ?? tokens[0];
+}
+
 export function clampCameraPhi(phi: number): number {
   // Keep manual orbit just shy of straight overhead. The exact bird's-eye
   // pose is reserved for the map-fit/reset button to avoid the orbit singularity.

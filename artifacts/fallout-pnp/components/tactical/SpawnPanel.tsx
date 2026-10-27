@@ -9,7 +9,7 @@ import { PLAYABLE_RACES } from '@/data/races';
 import { createVehiclePilotCharacter } from '@/data/vehiclePilots';
 import { Btn, Label, Note, NumInput, Row, Section } from './ui';
 import { tr } from './i18n';
-import { assignCrewExclusive, boardedIds } from './crew';
+import { assignCrewExclusive } from './crew';
 
 const newId = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const pilotRaceOptions = PLAYABLE_RACES.filter(race => race.id !== 'customRace');
@@ -90,9 +90,10 @@ export default function SpawnPanel(props: {
       setPilotError(error instanceof Error ? error.message : 'Could not create pilot.');
     }
   };
-  const boarded = boardedIds(props.characters);
-  const people = props.characters.filter(x => !x.vehicle && !x.inStorage && !onBoard.has(x.id) && !boarded.has(x.id));
-  const devices = people.filter(x => x.combatDevice);
+  const availableVehicleCharacters = props.characters.filter(
+    (character): character is Character & { vehicle: VehicleProfile } =>
+      !!character.vehicle && !character.inStorage && !onBoard.has(character.id),
+  );
   const vehs = props.vehicles.filter(v => v.name.toLowerCase().includes(q.toLowerCase()));
   const crewCandidates = props.characters.filter(x => !x.vehicle && !x.inStorage && !x.combatDevice);
   const selectedPilotRace = pilotRaceOptions.find(race => race.id === pilotRace) ?? pilotRaceOptions[0];
@@ -176,11 +177,16 @@ export default function SpawnPanel(props: {
         </View>
       ) : (
         <>
-          <Section title="ADD EXISTING TO BOARD">
-            <Note>Tap a character or vehicle below to add its icon at the map center. Drag it to a starting hex; combatants may share a cell, but movement-blocking obstacles still prevent placement.</Note>
-            {people.length ? <Row>{people.map(p => <Btn key={p.id} compact portrait={p} icon="plus" label={p.name} onPress={() => addToken(p.id, false)} />)}</Row>
-              : <Note>Every active character is already on the board.</Note>}
-            {devices.length ? <Label>Placed mines and traps appear in the list above.</Label> : null}
+          <Section title={tr('PLACE VEHICLES')}>
+            <Note>{tr('Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.')}</Note>
+            {availableVehicleCharacters.length ? (
+              <Row>
+                {availableVehicleCharacters.map(vehicle => (
+                  <Btn key={vehicle.id} compact portrait={vehicle} portraitVehicle icon="car" label={vehicle.name}
+                    onPress={() => addToken(vehicle.id, true, vehicle.vehicle)} />
+                ))}
+              </Row>
+            ) : <Note>{tr('No existing vehicles are available to place.')}</Note>}
             {spawnErr ? <Note tone="error">{spawnErr}</Note> : null}
           </Section>
           <Section title="VEHICLE LIBRARY">

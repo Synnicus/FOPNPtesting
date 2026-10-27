@@ -3,12 +3,13 @@ import { AccessibilityInfo, PanResponder, Platform, View, type LayoutChangeEvent
 import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { visibleTokens } from './crew';
+import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import type { Character } from '@/context/types';
 import {
-  boardPlaneDimensions, cellPoint, footprint, obstacleOccupiedCells, pointCell,
-  type BoardCell, type BoardToken, type TacticalBoard,
+  DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleImageDataUri, obstacleOccupiedCells, pointCell,
+  type BoardCell, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 
 export const CELL = 32;
@@ -23,6 +24,7 @@ export interface BoardRing { radius: number; color: string }
 
 interface Props {
   board: TacticalBoard;
+  obstacleLibrary: ObstacleLibrary;
   characters: readonly Character[];
   selectedId: string | null;
   attackerId: string | null;
@@ -39,12 +41,10 @@ interface Props {
   selectedObstacleId?: string | null;
   dragEnabled: boolean;
   dragTokenId?: string | null;
-  obstacleDragEnabled?: boolean;
   cameraControlsEnabled: boolean;
   centerRef: React.MutableRefObject<BoardCell>;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
-  onObstacleDrop?: (obstacleId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
 }
 
@@ -61,7 +61,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const { width: boardW, height: boardH } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
-  const [drag, setDrag] = useState<{ kind: 'token' | 'obstacle'; id: string; cell: BoardCell } | null>(null);
+  const [drag, setDrag] = useState<{ kind: 'token'; id: string; cell: BoardCell } | null>(null);
   const viewRef = useRef(view); viewRef.current = view;
   const propsRef = useRef(props); propsRef.current = props;
   const sizeRef = useRef(size); sizeRef.current = size;
@@ -84,7 +84,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   useEffect(() => {
     if (!size.w || fitted.current) return;
     fitted.current = true;
-    const focus = board.tokens[0] ?? { q: 5, r: 5 };
+    const focus = initialCameraFocus(board.tokens, props.activeId) ?? { q: 5, r: 5 };
     const p = cellPoint(focus, board.grid, CELL);
     // Start at a usable token scale, rather than fitting 80 columns into a phone.
     setView({ z: 0.85, x: size.w / 2 - p.x * 0.85, y: size.h / 2 - p.y * 0.85 });
@@ -132,7 +132,18 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const selected = overlapping.find(item => item.characterId === propsRef.current.selectedId);
     const t = selected ?? overlapping.at(-1);
     if (t) return { kind: 'token', id: t.characterId };
-    const o = [...b.obstacles].reverse().find(ob => obstacleOccupiedCells(ob, b.grid).some(f => f.q === cell.q && f.r === cell.r));
+    const o = [...b.obstacles].reverse().find(ob => {
+      const point = cellPoint(ob, b.grid, CELL);
+      const dx = wx - point.x, dy = wy - point.y;
+      const angle = ob.facing * Math.PI / 180;
+      const localX = dx * Math.cos(angle) + dy * Math.sin(angle);
+      const localY = -dx * Math.sin(angle) + dy * Math.cos(angle);
+      const left = (-Math.floor(ob.width / 2) - 0.5) * CELL;
+      const top = (-Math.floor(ob.length / 2) - 0.5) * CELL;
+      const artworkHit = localX >= left && localX <= left + ob.width * CELL
+        && localY >= top && localY <= top + ob.length * CELL;
+      return artworkHit || obstacleOccupiedCells(ob, b.grid).some(f => f.q === cell.q && f.r === cell.r);
+    });
     return o ? { kind: 'obstacle', id: o.id } : null;
   };
 
@@ -160,8 +171,6 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       if (g.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === g.hit.id)) {
         setDrag({ kind: 'token', id: g.hit.id, cell: toCell(g.sx + gs.dx, g.sy + gs.dy) });
-      } else if (g.hit?.kind === 'obstacle' && propsRef.current.obstacleDragEnabled) {
-        setDrag({ kind: 'obstacle', id: g.hit.id, cell: toCell(g.sx + gs.dx, g.sy + gs.dy) });
       } else if (propsRef.current.cameraControlsEnabled) {
         setView({ ...g.start, x: g.start.x + gs.dx, y: g.start.y + gs.dy });
       }
@@ -172,8 +181,6 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       else if (g.hit?.kind === 'token' && p.dragEnabled
         && (p.dragTokenId == null || p.dragTokenId === g.hit.id) && !g.pinch) {
         p.onDrop(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
-      } else if (g.hit?.kind === 'obstacle' && p.obstacleDragEnabled && !g.pinch) {
-        p.onObstacleDrop?.(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
       }
       g.moved = false; g.pinch = null; setDrag(null);
     },
@@ -376,26 +383,23 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         <G testID="tactical-board-camera-transform" transform={`translate(${view.x} ${view.y}) scale(${view.z})`}>
           {bg ? <SvgImage href={bg} x={-CELL / 2} y={-CELL / 2} width={boardW * bgS} height={boardH * bgS}
             preserveAspectRatio="none" clipPath={`url(#${backgroundClipId})`} /> : null}
-          <Path d={gridPath} stroke={c.text} strokeOpacity={0.28} strokeWidth={0.7 / Math.max(0.6, view.z)} fill="none" />
+          <Path
+            d={gridPath}
+            stroke={board.gridLineColor ?? c.text}
+            strokeOpacity={0.28}
+            strokeWidth={(board.gridLineWidth ?? DEFAULT_TACTICAL_GRID_LINE_WIDTH) / Math.max(0.6, view.z)}
+            fill="none"
+          />
           {board.obstacles.map(o => {
             const p = cellPoint(o, board.grid, CELL);
+            const imageUri = obstacleImageDataUri(o, props.obstacleLibrary);
             return (
-              <G key={o.id} opacity={drag?.kind === 'obstacle' && drag.id === o.id ? 0.35 : 1} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`}>
-                <SvgImage href={o.imageDataUri} x={(-Math.floor(o.width / 2) - 0.5) * CELL} y={(-Math.floor(o.length / 2) - 0.5) * CELL}
-                  width={o.width * CELL} height={o.length * CELL} preserveAspectRatio="xMidYMid meet" />
+              <G key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`}>
+                {imageUri ? <SvgImage href={imageUri} x={(-Math.floor(o.width / 2) - 0.5) * CELL} y={(-Math.floor(o.length / 2) - 0.5) * CELL}
+                  width={o.width * CELL} height={o.length * CELL} preserveAspectRatio="xMidYMid meet" /> : null}
               </G>
             );
           })}
-          {drag?.kind === 'obstacle' ? (() => {
-            const obstacle = board.obstacles.find(item => item.id === drag.id);
-            if (!obstacle) return null;
-            const p = cellPoint(drag.cell, board.grid, CELL);
-            return <G opacity={0.72} transform={`translate(${p.x} ${p.y}) rotate(${obstacle.facing})`}>
-              <SvgImage href={obstacle.imageDataUri} x={(-Math.floor(obstacle.width / 2) - 0.5) * CELL}
-                y={(-Math.floor(obstacle.length / 2) - 0.5) * CELL} width={obstacle.width * CELL}
-                height={obstacle.length * CELL} preserveAspectRatio="xMidYMid meet" />
-            </G>;
-          })() : null}
           {board.obstacles.flatMap(o => {
             const fill = o.blocksMovement ? c.destructive : o.blocksSight ? c.primary
               : o.providesCover ? c.text : o.difficultTerrain ? c.secondary : null;

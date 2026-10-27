@@ -28,6 +28,7 @@ import TokenPanel from './tactical/TokenPanel';
 import SpawnPanel from './tactical/SpawnPanel';
 import SettingsPanel from './tactical/SettingsPanel';
 import ObstaclePanel from './tactical/ObstaclePanel';
+import ObstacleEditorPopup from './tactical/ObstacleEditorPopup';
 import { Btn, Note, type FeatherName } from './tactical/ui';
 import { effectivePilotSkill } from './tactical/pilotSheet';
 import { tr } from './tactical/i18n';
@@ -51,6 +52,8 @@ export interface CombatVisualizerModalProps {
   onFireModeSelect: (mode: CombatHudWeaponSlot['modes'][number]['key']) => void;
   actionsPopup: React.ReactNode;
   attackPopup: React.ReactNode;
+  damagePopup?: React.ReactNode;
+  damageReady?: boolean;
   onAreaAttack: (profileId: string, assignments: Record<string, string>) => void;
   areaProfiles: readonly AreaDamageProfile[];
   /** Parent-provided follow-up for rounds that missed during a burst; the board never starts attacks itself. */
@@ -93,12 +96,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [movementDestination, setMovementDestination] = useState<BoardCell | null>(null);
   const [movementHoverCell, setMovementHoverCell] = useState<BoardCell | null>(null);
   const [obstacleId, setObstacleId] = useState<string | null>(null);
-  const [obstacleEditorEnabled, setObstacleEditorEnabled] = useState(false);
+  const [movingObstacleId, setMovingObstacleId] = useState<string | null>(null);
   const [editingObstacleFootprint, setEditingObstacleFootprint] = useState(false);
   const [pendingObstaclePlacement, setPendingObstaclePlacement] = useState<ObstacleLibraryItem | null>(null);
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
   const [targetingAttackerId, setTargetingAttackerId] = useState<string | null>(null);
-  const [popup, setPopup] = useState<'actions' | 'attack' | null>(null);
+  const [popup, setPopup] = useState<'actions' | 'attack' | 'damage' | null>(null);
   const [initiativePopupOpen, setInitiativePopupOpen] = useState(false);
   useEffect(() => {
     if (initiativePopupOpen && !p.initiativeTrackerContent) {
@@ -218,6 +221,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const hudCharacter = (selectedId ? chars.find(x => x.id === selectedId) : null) ?? calculatorAttacker;
   const hudVehicleToken = hudCharacter?.vehicle ? boardTokenFor(hudCharacter.id, board, chars) : undefined;
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
+  const referencedObstacleItemIds = new Set([
+    ...board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id),
+    ...app.tacticalMaps.flatMap(map => map.board.obstacles
+      .map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id)),
+  ]);
   const activeId = activeTurnEntry?.characterId ?? null;
   const followActiveInitiativeEntry = () => {
     if (!activeId || initiativeManualScrollRef.current) return;
@@ -286,8 +294,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     };
   }, [board, pendingPlacement]);
   const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep
-    && tab !== 'place' && tab !== 'spawn'
-    && (tab !== 'obstacles' || obstacleEditorEnabled || !!pendingObstaclePlacement);
+    && tab !== 'place' && tab !== 'spawn';
   const tokenDragEnabled = pendingPlacement
     ? true
     : !gm && !gmTokenMoveId && !movementMode && !targetingStep && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
@@ -300,6 +307,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setTargetingAttackerId(null);
   };
   const beginDefenderSelection = (characterId: string) => {
+    setObstacleId(null);
+    setMovingObstacleId(null);
+    setEditingObstacleFootprint(false);
     setTargetingAttackerId(characterId);
     setTargetingStep('defender');
     setNotice(tr('Tap a token to set the target.'));
@@ -374,7 +384,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           obstacles: [...current.obstacles, {
             id,
             name: pendingObstaclePlacement.name,
-            imageDataUri: pendingObstaclePlacement.imageDataUri,
+            libraryItemId: pendingObstaclePlacement.id,
             q: cell.q,
             r: cell.r,
             width: pendingObstaclePlacement.width,
@@ -394,25 +404,32 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       }
       setObstacleId(id);
       setPendingObstaclePlacement(null);
-      setObstacleEditorEnabled(true);
+      setMovingObstacleId(null);
       setEditingObstacleFootprint(false);
       setNotice('');
       return;
     }
-    if (tab === 'obstacles' && obstacleEditorEnabled) {
-      if (editingObstacleFootprint && obstacleId) {
-        toggleObstacleFootprintCell(cell);
-        return;
-      }
-      if (hit?.kind === 'obstacle') {
-        setObstacleId(hit.id);
-        setNotice('');
-        return;
-      }
-      if (hit?.kind !== 'token' && hit?.kind !== 'crew') {
-        setObstacleId(null);
-        return;
-      }
+    if (editingObstacleFootprint && obstacleId) {
+      toggleObstacleFootprintCell(cell);
+      return;
+    }
+    if (movingObstacleId) {
+      moveObstacle(movingObstacleId, cell);
+      setMovingObstacleId(null);
+      setNotice('');
+      return;
+    }
+    if ((tab === null || tab === 'obstacles') && !targetingStep && hit?.kind === 'obstacle') {
+      setObstacleId(hit.id);
+      setMovingObstacleId(null);
+      setEditingObstacleFootprint(false);
+      setNotice('');
+      return;
+    }
+    if ((tab === null || tab === 'obstacles') && !targetingStep && obstacleId) {
+      setObstacleId(null);
+      setMovingObstacleId(null);
+      setEditingObstacleFootprint(false);
     }
     if (tab === 'blast' && pendingTrapPlacementId) {
       const placementToken = makeBoardToken(`pending-${pendingTrapPlacementId}`, cell);
@@ -552,6 +569,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const beginMovement = () => {
     if (!canMove) return;
+    setObstacleId(null);
+    setMovingObstacleId(null);
+    setEditingObstacleFootprint(false);
     setGmTokenMoveId(null);
     setMovementDestination(null);
     setMovementHoverCell(null);
@@ -578,9 +598,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (nextTab !== 'blast') setPendingTrapPlacementId(null);
     if (nextTab !== 'obstacles') {
       setPendingObstaclePlacement(null);
-      setObstacleEditorEnabled(false);
       setEditingObstacleFootprint(false);
+      setMovingObstacleId(null);
     }
+    if (nextTab !== null) setObstacleId(null);
     setTab(nextTab);
     setPathCells(null);
   };
@@ -594,6 +615,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPopup(null);
     clearTargetSelection();
     setObstacleId(null);
+    setMovingObstacleId(null);
+    setEditingObstacleFootprint(false);
     setSelectedId(token.characterId);
     setTab('token');
     setNotice('');
@@ -678,7 +701,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setShowCombatLog(false);
     setPendingTrapPlacementId(null);
     setPendingObstaclePlacement(null);
-    setObstacleEditorEnabled(false);
+    setObstacleId(null);
+    setMovingObstacleId(null);
     setEditingObstacleFootprint(false);
     setCalc(false);
     p.onClose();
@@ -1044,13 +1068,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
         <View testID="combat-visualizer-map-viewport" style={{ flex: 1, position: 'relative' }}>
           {threeD ? (
-            <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
+            <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
+              selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               activeId={activeId} pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
-              obstacleDragEnabled={tab === 'obstacles' && obstacleEditorEnabled && !editingObstacleFootprint}
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
               dragTokenId={pendingPlacement?.characterId ?? null} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
@@ -1059,17 +1083,16 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 if (pendingPlacement?.characterId === id) move(id, cell);
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
               }}
-              onObstacleDrop={moveObstacle}
               onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }}
               onCameraPoseChange={p.onCameraPoseChange} />
           ) : (
-            <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
+            <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
+              selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               activeId={activeId} pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCells={burst?.cells} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
-              obstacleDragEnabled={tab === 'obstacles' && obstacleEditorEnabled && !editingObstacleFootprint}
               dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? null}
               cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}
@@ -1078,8 +1101,30 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 if (pendingPlacement?.characterId === id) move(id, cell);
                 else if (move(id, cell)) recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(id), cell.q, cell.r));
               }}
-              onObstacleDrop={moveObstacle} />
+              />
           )}
+          <ObstacleEditorPopup
+            visible={!!obstacleId}
+            narrow={narrow}
+            topOffset={threeD ? 84 : 8}
+            board={board}
+            obstacle={board.obstacles.find(item => item.id === obstacleId) ?? null}
+            update={update}
+            onClose={() => {
+              setObstacleId(null);
+              setMovingObstacleId(null);
+              setEditingObstacleFootprint(false);
+            }}
+            moving={!!obstacleId && movingObstacleId === obstacleId}
+            onMoveStart={() => {
+              if (!obstacleId) return;
+              setMovingObstacleId(obstacleId);
+              setEditingObstacleFootprint(false);
+            }}
+            onMoveCancel={() => setMovingObstacleId(null)}
+            editingFootprint={editingObstacleFootprint}
+            onFootprintEditChange={setEditingObstacleFootprint}
+          />
           <View style={{ position: 'absolute', right: 8, top: 8, gap: 6, zIndex: 20, elevation: 10 }}>
             <Btn compact icon={threeD ? 'map' : 'box'} active={threeD}
               a11y={tr(threeD ? 'Switch to 2D board' : 'Switch to 3D board')}
@@ -1240,26 +1285,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   <ObstaclePanel
                     board={board}
                     update={update}
-                    obstacleId={obstacleId}
-                    onObstacle={setObstacleId}
                     library={app.obstacleLibrary}
+                    referencedItemIds={referencedObstacleItemIds}
                     updateLibrary={app.updateObstacleLibrary}
                     pendingPlacement={pendingObstaclePlacement}
                     onBeginPlacement={item => {
                       setPendingObstaclePlacement(item);
                       setObstacleId(null);
-                      setObstacleEditorEnabled(false);
+                      setMovingObstacleId(null);
                       setEditingObstacleFootprint(false);
                     }}
                     onCancelPlacement={() => setPendingObstaclePlacement(null)}
-                    editorEnabled={obstacleEditorEnabled}
-                    onToggleEditor={() => {
-                      setObstacleEditorEnabled(enabled => !enabled);
-                      setPendingObstaclePlacement(null);
-                      setEditingObstacleFootprint(false);
-                    }}
-                    editingFootprint={editingObstacleFootprint}
-                    onFootprintEditChange={setEditingObstacleFootprint}
+                    menuVisible
                   />
                 </> : null}
                 </ScrollView>
@@ -1485,14 +1522,31 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <View style={{ width: '100%', maxWidth: 720, maxHeight: '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
-                  {tr(popup === 'attack' ? 'ATTACK' : 'MOVEMENT / ACTIONS')}
+                  {tr(popup === 'attack' ? 'ATTACK' : popup === 'damage' ? 'ROLL FOR DAMAGE' : 'MOVEMENT / ACTIONS')}
                 </Text>
                 <Touch accessibilityLabel={tr('Close popup')} onPress={() => setPopup(null)} style={{ padding: 4 }}>
                   <Feather name="x" size={20} color={c.primary} />
                 </Touch>
               </View>
               <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: Math.max(insets.bottom, 12) + 12, gap: 10 }} keyboardShouldPersistTaps="handled">
-                {popup === 'attack' ? p.attackPopup : p.actionsPopup}
+                {popup === 'attack' ? (
+                  <>
+                    {p.attackPopup}
+                    {p.damageReady && (
+                      <Touch
+                        testID="combat-visualizer-roll-damage"
+                        accessibilityRole="button"
+                        accessibilityLabel={tr('Roll Damage')}
+                        onPress={() => setPopup('damage')}
+                        style={{ minHeight: 42, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: c.primary, borderRadius: 7, backgroundColor: c.primary, paddingHorizontal: 12, marginTop: 2 }}
+                      >
+                        <Text style={{ color: c.primaryForeground, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
+                          {tr('ROLL DAMAGE')}
+                        </Text>
+                      </Touch>
+                    )}
+                  </>
+                ) : popup === 'damage' ? p.damagePopup : p.actionsPopup}
               </ScrollView>
             </View>
           </View>

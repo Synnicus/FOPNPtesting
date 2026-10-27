@@ -109,20 +109,25 @@ test('visualizer calculator icon closes the board and returns to the existing ca
 
 test('obstacle rules default off, expose independent movement, sight, cover, and custom-cell controls', () => {
   const obstaclePanel = readFileSync(resolve(testDirectory, '../components/tactical/ObstaclePanel.tsx'), 'utf8');
+  const obstacleEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleEditorPopup.tsx'), 'utf8');
   const obstacleLibrary = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryManager.tsx'), 'utf8');
   const tacticalBoard = readFileSync(resolve(testDirectory, './tacticalBoard.ts'), 'utf8');
   assert.match(obstaclePanel, /OBSTACLE LIBRARY/);
-  assert.match(obstaclePanel, /OBSTACLE EDITOR/);
-  assert.match(obstaclePanel, /BLOCK MOVEMENT/);
-  assert.match(obstaclePanel, /BLOCK LINE OF SIGHT/);
-  assert.match(obstaclePanel, /COUNTS AS COVER/);
-  assert.match(obstaclePanel, /DIFFICULT TERRAIN/);
-  assert.match(obstaclePanel, /EDIT AFFECTED HEXES/);
-  assert.match(obstaclePanel, /onFootprintEditChange/);
+  assert.doesNotMatch(obstaclePanel, /OBSTACLE EDITOR/);
+  assert.match(obstacleEditor, /BLOCK MOVEMENT/);
+  assert.match(obstacleEditor, /BLOCK LINE OF SIGHT/);
+  assert.match(obstacleEditor, /COUNTS AS COVER/);
+  assert.match(obstacleEditor, /DIFFICULT TERRAIN/);
+  assert.match(obstacleEditor, /EDIT AFFECTED HEXES/);
+  assert.match(obstacleEditor, /MOVE ON MAP/);
+  assert.match(obstacleEditor, /obstacle-editor-popup/);
   assert.match(obstacleLibrary, /PREMADE OBSTACLES/);
   assert.match(obstacleLibrary, /RESTORE PREMADE/);
   assert.match(visualizer, /app\.obstacleLibrary/);
-  assert.match(visualizer, /onObstacleDrop=\{moveObstacle\}/);
+  assert.match(visualizer, /hit\?\.kind === 'obstacle'/);
+  assert.match(visualizer, /<ObstacleEditorPopup/);
+  assert.doesNotMatch(visualizer, /obstacleDragEnabled|onObstacleDrop/);
+  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
   assert.match(tacticalBoard, /export function isObstacleLibrary/);
   assert.match(tacticalBoard, /obstacle\.difficultTerrain/);
   assert.match(tacticalBoard, /boardSightline/);

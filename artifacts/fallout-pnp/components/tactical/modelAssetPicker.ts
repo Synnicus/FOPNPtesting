@@ -30,14 +30,18 @@ function modelError(error: unknown): string {
   return tr('Could not read the model file on this device.');
 }
 
-export async function pickBoardModel(): Promise<{ model: PickedBoardModel } | { error: string } | null> {
+export async function pickBoardModel(
+  allowedFormats: readonly ('glb' | 'stl')[] = ['glb', 'stl'],
+): Promise<{ model: PickedBoardModel } | { error: string } | null> {
   try {
     const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
     if (result.canceled || !result.assets?.[0]) return null;
     const asset = result.assets[0];
     const extension = asset.name.toLowerCase().split('.').pop();
-    if (extension !== 'glb' && extension !== 'stl') {
-      return { error: tr('Choose a self-contained GLB or STL file.') };
+    if ((extension !== 'glb' && extension !== 'stl') || !allowedFormats.includes(extension)) {
+      return { error: allowedFormats.length === 1 && allowedFormats[0] === 'stl'
+        ? tr('Choose an STL file.')
+        : tr('Choose a self-contained GLB or STL file.') };
     }
     if (asset.size && asset.size > MAX_BOARD_MODEL_BYTES) return { error: tr('Models are limited to 1.5 MB and 25,000 triangles.') };
     const format = extension;

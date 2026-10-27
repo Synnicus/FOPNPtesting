@@ -5,10 +5,18 @@ import {
   fitCameraDistance,
   fitCameraDistanceForArea,
   floorTextureLayout,
+  initialCameraFocus,
   panCameraFocus,
   pinchCameraDistance,
   RESET_CAMERA_PHI,
 } from '../components/tactical/cameraMath.ts';
+
+test('initial combat camera centers on the active initiative combatant when placed', () => {
+  const tokens = [{ characterId: 'first' }, { characterId: 'active' }, { characterId: 'last' }];
+  assert.equal(initialCameraFocus(tokens, 'active')?.characterId, 'active');
+  assert.equal(initialCameraFocus(tokens, 'off-board')?.characterId, 'first');
+  assert.equal(initialCameraFocus([], 'active'), undefined);
+});
 
 test('manual 3D orbit stays short of the top-down singularity; reset has an exact 90 degree pose', () => {
   assert.equal(RESET_CAMERA_PHI, Math.PI / 2);

@@ -64,6 +64,7 @@ export default function CameraTestScreen() {
         ref={cameraRef}
         board={testBoard}
         characters={[testVehicle]}
+        obstacleLibrary={{ items: [], removedPresetIds: [] }}
         selectedId={null}
         attackerId={null}
         defenderId={null}

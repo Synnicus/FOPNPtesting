@@ -3,7 +3,9 @@ import test from 'node:test';
 import UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
-  isBoardImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
+  isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
+  obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
+  MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
@@ -132,6 +134,15 @@ test('obstacle geometry supports explicit rotated occupied cells and rejects inv
   assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, height: 101 }] }), false);
   assert.equal(isTacticalBoard({ ...board, obstacles: [{ ...custom, elevation: -101 }] }), false);
   assert.equal(isTacticalBoard({ ...board, tokens: [{ ...token, elevation: 101 }] }), false);
+});
+test('obstacle width and length size artwork but default affected geometry stays on its anchor hex', () => {
+  const wide = { id: 'wide', name: 'Wide barrier', q: 8, r: 9, width: 4, length: 2, facing: 45, imageDataUri: png };
+  assert.deepEqual(obstacleOccupiedCells(wide, 'square'), [{ q: 8, r: 9 }]);
+  assert.deepEqual(obstacleOccupiedCells({ ...wide, width: 1, length: 1 }, 'square'), [{ q: 8, r: 9 }]);
+  assert.deepEqual(obstacleOccupiedCells({
+    ...wide,
+    occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+  }, 'square'), [{ q: 8, r: 9 }, { q: 9, r: 10 }]);
 });
 test('sight lines honor blocking, cover remains advisory, and unflagged images do not block', () => {
   const source = makeBoardToken('source', { q: 0, r: 2 });
@@ -386,6 +397,74 @@ test('campaign obstacle library validates custom artwork and retired premade IDs
   assert.equal(isObstacleLibrary(library), true);
   assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], width: 0 }] }), false);
   assert.equal(isObstacleLibrary({ ...library, removedPresetIds: [42] }), false);
+});
+test('obstacle library accepts larger artwork and optional STL models within its media contract', () => {
+  const prefix = 'data:image/png;base64,';
+  const base64Prefix = 'iVBORw0KGgo';
+  const payloadLength = Math.ceil((MAX_BOARD_ASSET_LENGTH + 4 - prefix.length) / 4) * 4;
+  const largeImage = `${prefix}${base64Prefix}${'A'.repeat(payloadLength - base64Prefix.length)}`;
+  const library = {
+    items: [{
+      id: 'large-barricade', name: 'Large Barricade', imageDataUri: largeImage, width: 2, length: 1,
+      modelDataUri: 'data:model/stl;base64,AAAA', modelFormat: 'stl', modelName: 'barricade',
+    }],
+    removedPresetIds: [],
+  };
+  assert.ok(largeImage.length > MAX_BOARD_ASSET_LENGTH && largeImage.length <= MAX_OBSTACLE_IMAGE_LENGTH);
+  assert.equal(isBoardImage(largeImage), false);
+  assert.equal(isObstacleImage(largeImage), true);
+  assert.equal(isObstacleLibrary(library), true);
+  assert.equal(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS, 48_000_000);
+  assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], modelFormat: 'glb' }] }), false);
+});
+test('map obstacles can reference one reusable campaign library image and STL', () => {
+  const library = {
+    items: [{
+      id: 'campaign-obstacle-1', name: 'Barricade', imageDataUri: png, width: 2, length: 1,
+      modelDataUri: 'data:model/stl;base64,AAAA', modelFormat: 'stl' as const,
+    }],
+    removedPresetIds: [],
+  };
+  const linkedObstacle = {
+    id: 'placed-barricade', name: 'Barricade', libraryItemId: 'campaign-obstacle-1',
+    q: 2, r: 3, width: 2, length: 1, facing: 0,
+  };
+  const tacticalBoard = { ...createTacticalBoard(), obstacles: [linkedObstacle] };
+  const otherMap = { id: 'map-two', name: 'Second map', board: { ...createTacticalBoard(), obstacles: [linkedObstacle] }, crewLinks: {} };
+  const maps = [
+    { id: 'map-one', name: 'First map', board: tacticalBoard, crewLinks: {} },
+    otherMap,
+  ];
+  assert.equal(isTacticalBoard(tacticalBoard), true);
+  assert.equal(obstacleLibraryReferencesValidInCampaign(tacticalBoard, maps, library), true);
+  assert.equal(obstacleLibraryReferencesValidInCampaign(tacticalBoard, maps, { items: [], removedPresetIds: [] }), false);
+
+  const state = {
+    campaignName: 'Shared obstacle assets',
+    tacticalBoard,
+    tacticalMaps: maps,
+    activeTacticalMapId: 'map-one',
+    obstacleLibrary: library,
+    characters: [driver],
+    customWeapons: [],
+    customArmor: [],
+    customBestiaryTemplates: [],
+    initiativeEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    activeEntryId: null,
+  };
+  const bundle = createCampaignBundle(state, []);
+  assert.equal(bundle.state.tacticalBoard?.obstacles[0].imageDataUri, undefined);
+  assert.equal(bundle.state.obstacleLibrary?.items[0].imageDataUri, png);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (parsed.ok && parsed.source === 'portable') {
+    assert.equal(parsed.bundle.state.tacticalMaps?.[1].board.obstacles[0].libraryItemId, 'campaign-obstacle-1');
+  }
+  const broken = structuredClone(bundle);
+  broken.state.obstacleLibrary!.items = [];
+  assert.equal(parseCampaignFile(JSON.stringify(broken)).ok, false);
 });
 test('campaign JSON round-trips board skins, terrain, obstacles, queued paths and crew links', async () => {
   const vc = { ...spawnVehicleCharacter(vehicle, 'v'), vehicleCrew: { pilotCharacterId: driver.id } };

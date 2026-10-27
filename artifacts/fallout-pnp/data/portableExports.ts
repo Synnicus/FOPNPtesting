@@ -1,5 +1,5 @@
 import {
-  isBoardImage, isObstacleLibrary, isTacticalBoard, isTacticalMapCollection,
+  isBoardImage, isObstacleLibrary, isTacticalBoard, isTacticalMapCollection, obstacleLibraryReferencesValidInCampaign,
   type ObstacleLibrary, type TacticalBoard, type TacticalMap,
 } from './tacticalBoard.ts';
 import type {
@@ -507,6 +507,7 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
     && (value.tacticalBoard === undefined || isTacticalBoard(value.tacticalBoard))
     && (value.obstacleLibrary === undefined || isObstacleLibrary(value.obstacleLibrary))
     && (value.tacticalMaps === undefined || isTacticalMapCollection(value.tacticalMaps))
+    && obstacleLibraryReferencesValidInCampaign(value.tacticalBoard, value.tacticalMaps, value.obstacleLibrary)
     && (value.activeTacticalMapId === undefined
       || typeof value.activeTacticalMapId === 'string'
         && value.tacticalMaps !== undefined
@@ -900,6 +901,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.tacticalBoard !== undefined && !isTacticalBoard(value.tacticalBoard))
     || (value.obstacleLibrary !== undefined && !isObstacleLibrary(value.obstacleLibrary))
     || (value.tacticalMaps !== undefined && !isTacticalMapCollection(value.tacticalMaps))
+    || !obstacleLibraryReferencesValidInCampaign(value.tacticalBoard, value.tacticalMaps, value.obstacleLibrary)
     || (value.activeTacticalMapId !== undefined
       && (typeof value.activeTacticalMapId !== 'string'
         || value.tacticalMaps === undefined

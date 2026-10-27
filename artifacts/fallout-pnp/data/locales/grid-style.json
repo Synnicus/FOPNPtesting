@@ -1,0 +1,68 @@
+{
+  "fr": {
+    "GRID LINE WIDTH": "ÉPAISSEUR DES LIGNES",
+    "GRID LINE COLOR": "COULEUR DES LIGNES",
+    "Default": "Par défaut",
+    "Grid line color {0}": "Couleur de la grille {0}"
+  },
+  "it": {
+    "GRID LINE WIDTH": "SPESSORE LINEE GRIGLIA",
+    "GRID LINE COLOR": "COLORE LINEE GRIGLIA",
+    "Default": "Predefinito",
+    "Grid line color {0}": "Colore linee griglia {0}"
+  },
+  "de": {
+    "GRID LINE WIDTH": "RASTERLINIENSTÄRKE",
+    "GRID LINE COLOR": "RASTERLINIENFARBE",
+    "Default": "Standard",
+    "Grid line color {0}": "Rasterlinienfarbe {0}"
+  },
+  "es-ES": {
+    "GRID LINE WIDTH": "GROSOR DE LAS LÍNEAS",
+    "GRID LINE COLOR": "COLOR DE LAS LÍNEAS",
+    "Default": "Predeterminado",
+    "Grid line color {0}": "Color de línea de cuadrícula {0}"
+  },
+  "es-MX": {
+    "GRID LINE WIDTH": "GROSOR DE LÍNEA",
+    "GRID LINE COLOR": "COLOR DE LÍNEA",
+    "Default": "Predeterminado",
+    "Grid line color {0}": "Color de línea de cuadrícula {0}"
+  },
+  "ja": {
+    "GRID LINE WIDTH": "グリッド線の太さ",
+    "GRID LINE COLOR": "グリッド線の色",
+    "Default": "既定",
+    "Grid line color {0}": "グリッド線の色 {0}"
+  },
+  "pl": {
+    "GRID LINE WIDTH": "GRUBOŚĆ LINII SIATKI",
+    "GRID LINE COLOR": "KOLOR LINII SIATKI",
+    "Default": "Domyślny",
+    "Grid line color {0}": "Kolor linii siatki {0}"
+  },
+  "pt-BR": {
+    "GRID LINE WIDTH": "ESPESSURA DA GRADE",
+    "GRID LINE COLOR": "COR DA GRADE",
+    "Default": "Padrão",
+    "Grid line color {0}": "Cor da linha da grade {0}"
+  },
+  "ru": {
+    "GRID LINE WIDTH": "ТОЛЩИНА ЛИНИЙ СЕТКИ",
+    "GRID LINE COLOR": "ЦВЕТ ЛИНИЙ СЕТКИ",
+    "Default": "По умолчанию",
+    "Grid line color {0}": "Цвет линий сетки {0}"
+  },
+  "zh-Hans": {
+    "GRID LINE WIDTH": "网格线粗细",
+    "GRID LINE COLOR": "网格线颜色",
+    "Default": "默认",
+    "Grid line color {0}": "网格线颜色 {0}"
+  },
+  "zh-Hant": {
+    "GRID LINE WIDTH": "網格線粗細",
+    "GRID LINE COLOR": "網格線顏色",
+    "Default": "預設",
+    "Grid line color {0}": "網格線顏色 {0}"
+  }
+}

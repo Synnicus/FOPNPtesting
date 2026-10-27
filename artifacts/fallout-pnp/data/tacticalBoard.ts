@@ -50,7 +50,9 @@ export interface BoardToken extends BoardCell {
 export interface BoardObstacle extends BoardCell {
   id: string;
   name: string;
-  imageDataUri: string;
+  /** New placements point at the campaign-wide library; older placements may keep inline art. */
+  libraryItemId?: string;
+  imageDataUri?: string;
   width: number;
   length: number;
   facing: number;
@@ -58,7 +60,9 @@ export interface BoardObstacle extends BoardCell {
   elevation?: number;
   /** Vertical size in meters. Missing height preserves legacy full-height sight blockers. */
   height?: number;
-  /** Optional local cell offsets from the obstacle anchor; omitted means the rectangular width/length footprint. */
+  /** Artwork/model display thickness in meters; visual only and independent of sight rules. */
+  extrusionHeight?: number;
+  /** Optional local cell offsets from the obstacle anchor; omitted means the anchor hex only. */
   occupiedCells?: BoardCell[];
   /** All obstacle rules are opt-in so legacy sticker records remain visual only. */
   blocksMovement?: boolean;
@@ -72,10 +76,15 @@ export interface ObstacleLibraryItem {
   imageDataUri: string;
   width: number;
   length: number;
+  modelDataUri?: string;
+  modelFormat?: 'stl';
+  modelName?: string;
 }
 export interface ObstacleLibrary {
   items: ObstacleLibraryItem[];
   removedPresetIds: string[];
+  /** Hidden custom entries stay available to existing map placements until no longer referenced. */
+  removedItemIds?: string[];
 }
 export interface BoardSightline {
   cells: BoardCell[];
@@ -88,6 +97,10 @@ export const BOARD_SIGHT_EYE_HEIGHT_METERS = 1.5;
 export interface TacticalBoard {
   version: 1;
   grid: BoardGrid;
+  /** Visual outline width; older campaigns omit it and use the default. */
+  gridLineWidth?: number;
+  /** Optional campaign/map-specific grid color; omitted follows the active theme. */
+  gridLineColor?: string;
   metersPerCell: number;
   columns: number;
   rows: number;
@@ -110,6 +123,11 @@ export interface TacticalMap {
 }
 export const MAX_TACTICAL_MAPS = 50;
 export const MAX_OBSTACLE_LIBRARY_ITEMS = 50;
+export const MAX_OBSTACLE_IMAGE_LENGTH = 16_000_000;
+export const MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS = 48_000_000;
+export const DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS = 1.25;
+export const MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS = 0.1;
+export const MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS = 10;
 export function isTacticalMap(value: unknown): value is TacticalMap {
   if (!value || typeof value !== 'object') return false;
   const map = value as TacticalMap;
@@ -157,8 +175,12 @@ export const MAX_BOARD_TOTAL_ASSETS = 18_000_000;
 export const MAX_BOARD_MODEL_BYTES = 1_500_000;
 export const MAX_BOARD_MODEL_LENGTH = 2_100_000;
 export const MAX_BOARD_MODEL_TRIANGLES = 25_000;
+export const DEFAULT_TACTICAL_GRID_LINE_WIDTH = 0.7;
+export const MIN_TACTICAL_GRID_LINE_WIDTH = 0.25;
+export const MAX_TACTICAL_GRID_LINE_WIDTH = 3;
 export const createTacticalBoard = (): TacticalBoard => ({
   version: 1, grid: 'hex', metersPerCell: 1, columns: 80, rows: 60,
+  gridLineWidth: DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
 });
 /** Shared 2D/3D board bounds, including the hex row spacing used by cellPoint. */
@@ -174,8 +196,8 @@ export function boardPlaneDimensions(
     height: ((rows - 1) * rowStep + 1) * cellSize,
   };
 }
-export function isBoardImage(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length > MAX_BOARD_ASSET_LENGTH) return false;
+function isBoardImageWithLimit(value: unknown, maxLength: number): value is string {
+  if (typeof value !== 'string' || value.length > maxLength) return false;
   const match = value.match(/^data:image\/(png|jpeg|webp|gif);base64,([a-z0-9+/]+={0,2})$/i);
   if (!match || match[2].length % 4 !== 0) return false;
   // Verify the file header too; a MIME label alone is not validation.
@@ -184,6 +206,12 @@ export function isBoardImage(value: unknown): value is string {
     : match[1].toLowerCase() === 'jpeg' ? header.startsWith('/9j/')
       : match[1].toLowerCase() === 'gif' ? /^R0lGOD[dl]h/.test(header)
         : header.startsWith('UklGR');
+}
+export function isBoardImage(value: unknown): value is string {
+  return isBoardImageWithLimit(value, MAX_BOARD_ASSET_LENGTH);
+}
+export function isObstacleImage(value: unknown): value is string {
+  return isBoardImageWithLimit(value, MAX_OBSTACLE_IMAGE_LENGTH);
 }
 export function isBoardModel(value: unknown, format: unknown): value is string {
   if (typeof value !== 'string' || value.length > MAX_BOARD_MODEL_LENGTH) return false;
@@ -200,14 +228,16 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
   if (b.version !== 1 || !['hex', 'square'].includes(b.grid)
     || !finite(b.metersPerCell, 0.25, 100) || !finite(b.columns, 10, 200) || !finite(b.rows, 10, 200)
     || !Number.isInteger(b.columns) || !Number.isInteger(b.rows)
+    || (b.gridLineWidth !== undefined && !finite(b.gridLineWidth, MIN_TACTICAL_GRID_LINE_WIDTH, MAX_TACTICAL_GRID_LINE_WIDTH))
+    || (b.gridLineColor !== undefined && (typeof b.gridLineColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(b.gridLineColor)))
     || !finite(b.backgroundScale, 0.1, 10) || ![1, 2, 3].includes(b.movementTerrain)
     || (b.backgroundDataUri !== undefined && !isBoardImage(b.backgroundDataUri))
     || !Array.isArray(b.tokens) || b.tokens.length > 200
     || !Array.isArray(b.obstacles) || b.obstacles.length > 100) return false;
-  const shape = (t: BoardToken | BoardObstacle) => cellValid(t)
+  const shape = (t: BoardToken | BoardObstacle, imageValidator = isBoardImage) => cellValid(t)
     && finite(t.width, 1, 20) && finite(t.length, 1, 20)
     && Number.isInteger(t.width) && Number.isInteger(t.length) && finite(t.facing, -3600, 3600)
-    && (t.imageDataUri === undefined || isBoardImage(t.imageDataUri));
+    && (t.imageDataUri === undefined || imageValidator(t.imageDataUri));
   if (!b.tokens.every(t => t && shape(t) && typeof t.characterId === 'string' && t.characterId.length > 0
     && (t.mapIconDataUri === undefined || isBoardImage(t.mapIconDataUri))
     && (t.modelDataUri === undefined || isBoardModel(t.modelDataUri, t.modelFormat))
@@ -232,7 +262,11 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && (t.path.driverAttackPenalty === undefined || typeof t.path.driverAttackPenalty === 'boolean')
       && (t.path.roll === undefined || (Number.isInteger(t.path.roll) && finite(t.path.roll, 1, 100)))
       && Array.isArray(t.path.cells) && t.path.cells.length > 0 && t.path.cells.length <= 1024 && t.path.cells.every(cellValid))))) return false;
-  if (!b.obstacles.every(o => o && shape(o) && isBoardImage(o.imageDataUri) && typeof o.id === 'string' && typeof o.name === 'string'
+  if (!b.obstacles.every(o => o && shape(o, isObstacleImage)
+    && ((typeof o.libraryItemId === 'string' && !!o.libraryItemId && o.libraryItemId.length <= 128)
+      || isObstacleImage(o.imageDataUri))
+    && typeof o.id === 'string' && !!o.id && o.id.length <= 128
+    && typeof o.name === 'string' && o.name.length <= 60
     && (o.occupiedCells === undefined || (Array.isArray(o.occupiedCells) && o.occupiedCells.length > 0
       && o.occupiedCells.length <= 100 && o.occupiedCells.every(cellValid)
       && new Set(o.occupiedCells.map(c => `${c.q}:${c.r}`)).size === o.occupiedCells.length))
@@ -241,7 +275,10 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (o.providesCover === undefined || typeof o.providesCover === 'boolean')
      && (o.difficultTerrain === undefined || typeof o.difficultTerrain === 'boolean')
     && (o.elevation === undefined || finite(o.elevation, -100, 100))
-    && (o.height === undefined || finite(o.height, 0, 100)))) return false;
+    && (o.height === undefined || finite(o.height, 0, 100))
+    && (o.extrusionHeight === undefined || finite(
+      o.extrusionHeight, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS, MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    )))) return false;
   if (new Set(b.tokens.map(t => t.characterId)).size !== b.tokens.length || new Set(b.obstacles.map(o => o.id)).size !== b.obstacles.length) return false;
   return (b.backgroundDataUri?.length ?? 0) + [...b.tokens, ...b.obstacles].reduce((n, t) =>
     n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0)
@@ -253,14 +290,60 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
   if (!Array.isArray(library.items) || library.items.length > MAX_OBSTACLE_LIBRARY_ITEMS
     || !Array.isArray(library.removedPresetIds) || library.removedPresetIds.length > 100
     || !library.removedPresetIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)
-    || new Set(library.removedPresetIds).size !== library.removedPresetIds.length) return false;
+    || new Set(library.removedPresetIds).size !== library.removedPresetIds.length
+    || (library.removedItemIds !== undefined
+      && (!Array.isArray(library.removedItemIds) || library.removedItemIds.length > MAX_OBSTACLE_LIBRARY_ITEMS
+        || !library.removedItemIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)
+        || new Set(library.removedItemIds).size !== library.removedItemIds.length))) return false;
   if (!library.items.every(item => item && typeof item.id === 'string' && !!item.id && item.id.length <= 128
     && typeof item.name === 'string' && !!item.name.trim() && item.name.length <= 60
-    && isBoardImage(item.imageDataUri) && item.imageDataUri.length <= MAX_BOARD_ASSET_LENGTH
+    && isObstacleImage(item.imageDataUri)
     && finite(item.width, 1, 20) && Number.isInteger(item.width)
-    && finite(item.length, 1, 20) && Number.isInteger(item.length))) return false;
+    && finite(item.length, 1, 20) && Number.isInteger(item.length)
+    && (item.modelDataUri === undefined
+      ? item.modelFormat === undefined && item.modelName === undefined
+      : item.modelFormat === 'stl' && isBoardModel(item.modelDataUri, item.modelFormat))
+    && (item.modelName === undefined || typeof item.modelName === 'string' && item.modelName.length <= 60))) return false;
   return new Set(library.items.map(item => item.id)).size === library.items.length
-    && library.items.reduce((total, item) => total + item.imageDataUri.length, 0) <= MAX_BOARD_TOTAL_ASSETS;
+    && (library.removedItemIds ?? []).every(id => library.items.some(item => item.id === id))
+    && library.items.reduce((total, item) =>
+      total + item.imageDataUri.length + (item.modelDataUri?.length ?? 0), 0) <= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS;
+}
+
+export function obstacleLibraryItemFor(
+  obstacle: BoardObstacle,
+  library: ObstacleLibrary,
+): ObstacleLibraryItem | undefined {
+  return obstacle.libraryItemId
+    ? library.items.find(item => item.id === obstacle.libraryItemId)
+    : undefined;
+}
+
+export function obstacleImageDataUri(
+  obstacle: BoardObstacle,
+  library: ObstacleLibrary,
+): string | undefined {
+  return obstacleLibraryItemFor(obstacle, library)?.imageDataUri ?? obstacle.imageDataUri;
+}
+
+export function obstacleLibraryReferencesValid(board: TacticalBoard, library: ObstacleLibrary): boolean {
+  const itemIds = new Set(library.items.map(item => item.id));
+  return board.obstacles.every(obstacle => !obstacle.libraryItemId || itemIds.has(obstacle.libraryItemId));
+}
+
+export function obstacleLibraryReferencesValidInCampaign(
+  boardValue: unknown,
+  mapsValue: unknown,
+  libraryValue: unknown,
+): boolean {
+  const library = libraryValue === undefined ? { items: [], removedPresetIds: [] } : libraryValue;
+  if (!isObstacleLibrary(library)) return false;
+  if (boardValue !== undefined
+    && (!isTacticalBoard(boardValue) || !obstacleLibraryReferencesValid(boardValue, library))) return false;
+  if (mapsValue !== undefined
+    && (!isTacticalMapCollection(mapsValue)
+      || !mapsValue.every(map => obstacleLibraryReferencesValid(map.board, library)))) return false;
+  return true;
 }
 export function makeBoardToken(
   characterId: string,
@@ -335,9 +418,9 @@ export function obstacleLocalOffsetAtCell(obstacle: BoardObstacle, cell: BoardCe
   const angle = -obstacle.facing * Math.PI / 180;
   return pointCell(world.x * Math.cos(angle) - world.y * Math.sin(angle), world.x * Math.sin(angle) + world.y * Math.cos(angle), grid);
 }
-/** Resolve authored local cells (or the backwards-compatible rectangle) to board cells. */
+/** Resolve authored local cells, defaulting to the single anchor hex regardless of artwork dimensions. */
 export function obstacleOccupiedCells(obstacle: BoardObstacle, grid: BoardGrid): BoardCell[] {
-  if (!obstacle.occupiedCells) return rectangularCells(obstacle as unknown as BoardToken, grid);
+  if (!obstacle.occupiedCells) return [{ q: obstacle.q, r: obstacle.r }];
   const result: BoardCell[] = [];
   for (const local of obstacle.occupiedCells) {
     const offset = rotateOffset(local, obstacle.facing, grid);

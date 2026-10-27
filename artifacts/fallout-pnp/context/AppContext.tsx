@@ -3,6 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { saveCampaignSnapshot } from '@/data/campaignPersistence';
 import {
   createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
+  MAX_BOARD_ASSET_LENGTH, MAX_BOARD_TOTAL_ASSETS, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
+  obstacleLibraryReferencesValidInCampaign,
   planWalking, boardTokenFor, makeBoardToken,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells,
   isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap, type BoardCell,
@@ -618,6 +620,8 @@ function hasValidCampaignImport(value: unknown): value is AppState {
           || !value.tacticalMaps.some(map => map.id === value.activeTacticalMapId))))) return false;
   if (isRecord(value) && value.activeTacticalMapId !== undefined && value.tacticalMaps === undefined) return false;
   if (isRecord(value) && value.obstacleLibrary !== undefined && !isObstacleLibrary(value.obstacleLibrary)) return false;
+  if (isRecord(value)
+    && !obstacleLibraryReferencesValidInCampaign(value.tacticalBoard, value.tacticalMaps, value.obstacleLibrary)) return false;
   if (!isRecord(value) || !Array.isArray(value.characters)
     || !value.characters.every(hasValidCharacterRecord)) return false;
   for (const field of CAMPAIGN_COLLECTIONS) {
@@ -1210,7 +1214,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   vehicleCatalogPortraits: {},
   bestiaryPortraitSettings: {},
   vehicleCatalogPortraitSettings: {},
-  obstacleLibrary: { items: [], removedPresetIds: [] },
+  obstacleLibrary: { items: [], removedPresetIds: [], removedItemIds: [] },
   customWeaponMods: [],
   customPerks: [],
   customCombatVoiceProfiles: [],
@@ -1325,12 +1329,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const previous = latestState.current.tacticalBoard;
     if ((board.grid !== previous.grid || board.metersPerCell !== previous.metersPerCell)
       && previous.tokens.some(t => t.path)) throw new Error('Cancel queued driving paths before changing the grid or its scale.');
-    if (!isTacticalBoard(board)) throw new Error('Invalid board settings or image budget exceeded (4.5 MB per image, 13.5 MB total).');
+    if (!isTacticalBoard(board)
+      || !obstacleLibraryReferencesValidInCampaign(board, latestState.current.tacticalMaps, latestState.current.obstacleLibrary)) {
+      throw new Error(`Invalid board settings or image budget exceeded (${(MAX_BOARD_ASSET_LENGTH / 1e6).toFixed(0)} MB per board image, ${(MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0)} MB per map).`);
+    }
     setState(s => ({ ...s, tacticalBoard: board, tacticalError: null }));
   }, [setState]);
   const updateObstacleLibrary = useCallback((update: (library: ObstacleLibrary) => ObstacleLibrary) => {
     const library = update(latestState.current.obstacleLibrary);
-    if (!isObstacleLibrary(library)) throw new Error('Invalid obstacle library or image budget exceeded.');
+    if (!isObstacleLibrary(library)
+      || !obstacleLibraryReferencesValidInCampaign(
+        latestState.current.tacticalBoard, latestState.current.tacticalMaps, library,
+      )) {
+      throw new Error(`Invalid obstacle library; each image may use up to ${(MAX_OBSTACLE_IMAGE_LENGTH / 1e6).toFixed(0)} MB and library media up to ${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB. Keep items used on a map in the library.`);
+    }
     setState(state => ({ ...state, obstacleLibrary: library }));
   }, [setState]);
   const createTacticalMap = useCallback((name: string) => {

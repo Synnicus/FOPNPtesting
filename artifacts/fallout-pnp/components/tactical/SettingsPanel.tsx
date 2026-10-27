@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
+import { LocalizedText as Text, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
-import { MAX_BOARD_TOTAL_ASSETS, type TacticalBoard } from '@/data/tacticalBoard';
+import {
+  DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_BOARD_TOTAL_ASSETS, MAX_TACTICAL_GRID_LINE_WIDTH,
+  MIN_TACTICAL_GRID_LINE_WIDTH, type TacticalBoard,
+} from '@/data/tacticalBoard';
 import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { boardAssetTotal, pickBoardImage } from './boardAssets';
+
+const GRID_LINE_COLORS = ['#F2E6C9', '#A7CD8A', '#8DC3D6', '#D7A750', '#D97869', '#AB8FD0'];
 
 export default function SettingsPanel(props: {
   board: TacticalBoard; update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
@@ -29,6 +35,47 @@ export default function SettingsPanel(props: {
           <NumInput label="COLUMNS" value={board.columns} onChange={n => Number.isInteger(n) && n >= 10 && n <= 200 && set({ columns: n })} />
           <NumInput label="ROWS" value={board.rows} onChange={n => Number.isInteger(n) && n >= 10 && n <= 200 && set({ rows: n })} />
         </Row>
+        <Stepper
+          label={tr('GRID LINE WIDTH')}
+          value={board.gridLineWidth ?? DEFAULT_TACTICAL_GRID_LINE_WIDTH}
+          min={MIN_TACTICAL_GRID_LINE_WIDTH}
+          max={MAX_TACTICAL_GRID_LINE_WIDTH}
+          step={0.1}
+          fmt={n => n.toFixed(1)}
+          onChange={n => set({ gridLineWidth: n })}
+        />
+        <View style={{ gap: 5 }}>
+          <Label>{tr('GRID LINE COLOR')}</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            <Touch
+              testID="combat-map-grid-color-default"
+              accessibilityRole="radio"
+              accessibilityLabel={tr('Grid line color {0}', tr('Default'))}
+              accessibilityState={{ selected: !board.gridLineColor }}
+              onPress={() => set({ gridLineColor: undefined })}
+              style={{ minWidth: 48, minHeight: 36, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 5, borderWidth: 1, borderColor: !board.gridLineColor ? c.primary : c.border, borderRadius: 7, backgroundColor: c.background }}
+            >
+              <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c.text, borderWidth: 1, borderColor: c.border }} />
+              <Text style={{ color: c.mutedForeground, fontSize: 8, fontWeight: '700' }}>{tr('Default')}</Text>
+            </Touch>
+            {GRID_LINE_COLORS.map(color => {
+              const selected = board.gridLineColor?.toLowerCase() === color.toLowerCase();
+              return (
+                <Touch
+                  key={color}
+                  testID={`combat-map-grid-color-${color.slice(1).toLowerCase()}`}
+                  accessibilityRole="radio"
+                  accessibilityLabel={tr('Grid line color {0}', color)}
+                  accessibilityState={{ selected }}
+                  onPress={() => set({ gridLineColor: color })}
+                  style={{ minWidth: 38, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: selected ? c.primary : c.border, borderRadius: 7, backgroundColor: c.background }}
+                >
+                  <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: color, borderWidth: selected ? 2 : 1, borderColor: selected ? c.primary : c.border }} />
+                </Touch>
+              );
+            })}
+          </View>
+        </View>
         <Label>MOVEMENT TERRAIN (AP MULTIPLIER)</Label>
         <Row>{([1, 2, 3] as const).map(t => <Btn key={t} compact label={`x${t}`} active={board.movementTerrain === t} onPress={() => set({ movementTerrain: t })} />)}</Row>
         <Note>{board.grid === 'square' ? 'Square grids count diagonal steps as one cell (Chebyshev distance).' : 'Hex distance counts cells center to center; range uses the nearest footprint cells.'}</Note>

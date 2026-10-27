@@ -20,14 +20,37 @@ test('staged placement checks blocking obstacles before moving the combatant to 
   assert.match(combat, /boardPlacementBlocker\(pendingPlacement, board/);
 });
 
-test('spawning permits shared combatant cells and token settings contain no movement actions', () => {
+test('vehicle spawning checks obstacle blockers and token settings contain no movement actions', () => {
   const spawn = readFileSync(new URL('../components/tactical/SpawnPanel.tsx', import.meta.url), 'utf8');
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
   assert.match(spawn, /boardPlacementBlocker\(token, props\.board\)/);
-  assert.match(spawn, /combatants may share a cell/);
+  assert.match(spawn, /availableVehicleCharacters/);
   assert.match(tokenPanel, /every combatant occupies one cell/);
   assert.doesNotMatch(tokenPanel, /props\.move|REMOVE FROM BOARD|VEHICLE 2D MAP ICON|CREW/);
   assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
+});
+
+test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles section', () => {
+  const spawn = readFileSync(new URL('../components/tactical/SpawnPanel.tsx', import.meta.url), 'utf8');
+  assert.match(spawn, /title=\{tr\('PLACE VEHICLES'\)\}/);
+  assert.match(spawn, /const availableVehicleCharacters = props\.characters\.filter/);
+  assert.match(spawn, /!!character\.vehicle && !character\.inStorage && !onBoard\.has\(character\.id\)/);
+  assert.match(spawn, /availableVehicleCharacters\.map\(vehicle/);
+  assert.match(spawn, /addToken\(vehicle\.id, true, vehicle\.vehicle\)/);
+  assert.doesNotMatch(spawn, /people\.map|ADD EXISTING TO BOARD/);
+
+  const localizedKeys = [
+    'PLACE VEHICLES',
+    'Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.',
+    'No existing vehicles are available to place.',
+  ];
+  const translations = JSON.parse(readFileSync(new URL('./locales/vehicle-placement.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>;
+  for (const locale of ['fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant']) {
+    for (const key of localizedKeys) {
+      assert.ok(translations[locale]?.[key], `${locale} should translate "${key}"`);
+      assert.notEqual(translations[locale][key], key, `${locale} should translate "${key}"`);
+    }
+  }
 });
 
 test('the bottom portrait is the only token-settings opener', () => {

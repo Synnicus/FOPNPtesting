@@ -20,8 +20,10 @@ import {
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
-  BOARD_SIGHT_EYE_HEIGHT_METERS, boardPlaneDimensions, cellPoint, footprint, obstacleOccupiedCells, pointCell,
-  type BoardCell, type BoardToken, type TacticalBoard,
+  BOARD_SIGHT_EYE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_TACTICAL_GRID_LINE_WIDTH,
+  MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell,
+  type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
@@ -29,7 +31,7 @@ import { localTextureUri } from './modelAssetPicker';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
 import {
-  clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, panCameraFocus, pinchCameraDistance, RESET_CAMERA_PHI,
+  clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, initialCameraFocus, panCameraFocus, pinchCameraDistance, RESET_CAMERA_PHI,
 } from './cameraMath';
 
 const CELL = 1;
@@ -38,6 +40,7 @@ const DEFAULT_TERRAIN = require('../../assets/images/combat-desert.jpg');
 interface Props {
   board: TacticalBoard;
   characters: readonly Character[];
+  obstacleLibrary: ObstacleLibrary;
   selectedId: string | null;
   attackerId: string | null;
   defenderId: string | null;
@@ -56,11 +59,9 @@ interface Props {
   cameraControlsEnabled: boolean;
   dragEnabled: boolean;
   dragTokenId?: string | null;
-  obstacleDragEnabled?: boolean;
   onCameraPoseChange?: (pose: CameraPose) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
-  onObstacleDrop?: (obstacleId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
   onFallback: (reason: string) => void;
 }
@@ -101,9 +102,16 @@ function battlefieldFitArea(props: Props) {
     includeBounds(point.x, point.y, Math.max(halfCellX, token.width / 2), Math.max(halfCellZ, token.length / 2));
   }
   for (const obstacle of board.obstacles) {
+    const point = cellPoint(obstacle, board.grid, CELL);
+    const angle = obstacle.facing * Math.PI / 180;
+    const halfWidth = (Math.abs(Math.cos(angle)) * obstacle.width
+      + Math.abs(Math.sin(angle)) * obstacle.length) / 2;
+    const halfLength = (Math.abs(Math.sin(angle)) * obstacle.width
+      + Math.abs(Math.cos(angle)) * obstacle.length) / 2;
+    includeBounds(point.x, point.y, halfWidth, halfLength);
     for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
-      const point = cellPoint(cell, board.grid, CELL);
-      includeBounds(point.x, point.y, halfCellX, halfCellZ);
+      const affectedPoint = cellPoint(cell, board.grid, CELL);
+      includeBounds(affectedPoint.x, affectedPoint.y, halfCellX, halfCellZ);
     }
   }
   const mapCenter = cellPoint(
@@ -172,7 +180,7 @@ function createArtworkTexture(artwork: { width: number; height: number; pixels: 
 }
 
 function vehicleArtworkDimensions(
-  token: BoardToken,
+  token: Pick<BoardToken, 'width' | 'length'>,
   artworkWidth: number,
   artworkHeight: number,
   grid: TacticalBoard['grid'],
@@ -316,20 +324,33 @@ function addCells(
   parent.add(mesh);
 }
 
-function addBoardGrid(parent: THREE.Group, board: TacticalBoard, color: string) {
+function addBoardGrid(parent: THREE.Group, board: TacticalBoard, fallbackColor: string) {
   const isHex = board.grid === 'hex';
-  const pointsPerCell = isHex ? 18 : 0;
-  const gridLineCount = isHex ? 0 : board.columns + board.rows + 2;
-  const vertices = new Float32Array(isHex
-    ? board.columns * board.rows * pointsPerCell
-    : gridLineCount * 6);
+  const segmentCount = isHex ? board.columns * board.rows * 3 : board.columns + board.rows + 2;
+  const vertices = new Float32Array(segmentCount * 18);
+  const halfThickness = ((board.gridLineWidth ?? DEFAULT_TACTICAL_GRID_LINE_WIDTH) * 0.02) / 2;
   let offset = 0;
+  const addSegment = (x1: number, z1: number, x2: number, z2: number) => {
+    const length = Math.hypot(x2 - x1, z2 - z1) || 1;
+    const px = (z2 - z1) / length * halfThickness;
+    const pz = -(x2 - x1) / length * halfThickness;
+    const y = 0.018;
+    vertices.set([
+      x1 + px, y, z1 + pz,
+      x1 - px, y, z1 - pz,
+      x2 + px, y, z2 + pz,
+      x2 + px, y, z2 + pz,
+      x1 - px, y, z1 - pz,
+      x2 - px, y, z2 - pz,
+    ], offset);
+    offset += 18;
+  };
   if (!isHex) {
     for (let column = 0; column <= board.columns; column++) {
-      vertices.set([column - 0.5, 0.018, -0.5, column - 0.5, 0.018, board.rows - 0.5], offset); offset += 6;
+      addSegment(column - 0.5, -0.5, column - 0.5, board.rows - 0.5);
     }
     for (let row = 0; row <= board.rows; row++) {
-      vertices.set([-0.5, 0.018, row - 0.5, board.columns - 0.5, 0.018, row - 0.5], offset); offset += 6;
+      addSegment(-0.5, row - 0.5, board.columns - 0.5, row - 0.5);
     }
   } else {
     const radius = 1 / Math.sqrt(3);
@@ -339,17 +360,20 @@ function addBoardGrid(parent: THREE.Group, board: TacticalBoard, color: string) 
       for (let edge = 0; edge < 3; edge++) {
         const a = (60 * edge - 30) * Math.PI / 180;
         const b = (60 * (edge + 1) - 30) * Math.PI / 180;
-        vertices.set([
-          cx + radius * Math.cos(a), 0.018, cz + radius * Math.sin(a),
-          cx + radius * Math.cos(b), 0.018, cz + radius * Math.sin(b),
-        ], offset);
-        offset += 6;
+        addSegment(cx + radius * Math.cos(a), cz + radius * Math.sin(a), cx + radius * Math.cos(b), cz + radius * Math.sin(b));
       }
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-  const gridLines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.36 }));
+  const gridLines = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: board.gridLineColor ?? fallbackColor,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  gridLines.renderOrder = 1;
   parent.add(gridLines);
 }
 
@@ -542,6 +566,121 @@ function installModel(parent: THREE.Group, token: BoardToken, generation: number
       parent.add(model);
     }, () => fallback());
   } catch { fallback(); }
+}
+
+function addObstacleArtworkFallback(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  obstacle: BoardObstacle,
+  sourceUri: string | undefined,
+  generation: number,
+) {
+  if (!runtime.running || runtime.generation !== generation) return;
+  if (!sourceUri) return;
+  addTexture(runtime, sourceUri, generation, texture => {
+    const image = texture.image as { width?: number; height?: number } | null;
+    const aspect = image?.width && image?.height ? image.width / image.height : 1;
+    const size = vehicleArtworkDimensions(obstacle, aspect, 1, board.grid, true);
+    const surface = new THREE.Mesh(
+      new THREE.PlaneGeometry(size.width, size.length),
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    surface.rotation.x = -Math.PI / 2;
+    surface.position.y = 0.06;
+    parent.add(surface);
+  });
+}
+
+function addObstacleArtworkExtrusion(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  obstacle: BoardObstacle,
+  sourceUri: string | undefined,
+  generation: number,
+  tint: string,
+) {
+  const fallback = () => addObstacleArtworkFallback(parent, runtime, board, obstacle, sourceUri, generation);
+  if (!sourceUri) return fallback();
+  void Promise.resolve().then(() => decodeVehicleArtworkDataUri(sourceUri)).then(artwork => {
+    if (!runtime.running || runtime.generation !== generation) return;
+    if (!artwork) return fallback();
+    const mask = sampleVehicleArtworkMask(artwork);
+    const hasSolid = mask.pixels.some(pixel => pixel > 0);
+    const hasTransparent = mask.pixels.some(pixel => pixel === 0);
+    if (!hasSolid || !hasTransparent) return fallback();
+    const dimensions = vehicleArtworkDimensions(obstacle, artwork.width, artwork.height, board.grid, true);
+    const meters = Math.min(
+      MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+      Math.max(MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS, obstacle.extrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS),
+    );
+    const height = meters / board.metersPerCell * CELL;
+    const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
+    if (!buffers) return fallback();
+    const texture = createArtworkTexture(artwork);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uvs, 2));
+    geometry.setIndex(new THREE.BufferAttribute(buffers.indices, 1));
+    geometry.addGroup(0, buffers.sideIndexCount, 0);
+    geometry.addGroup(buffers.sideIndexCount, buffers.topIndexCount, 1);
+    geometry.computeVertexNormals();
+    const model = new THREE.Mesh(geometry, [
+      new THREE.MeshStandardMaterial({ color: tint, roughness: 0.9, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: true }),
+    ]);
+    model.castShadow = false;
+    model.receiveShadow = false;
+    parent.add(model);
+  }).catch(fallback);
+}
+
+function installObstacleStl(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  obstacle: BoardObstacle,
+  modelUri: string,
+  generation: number,
+  tint: string,
+): boolean {
+  try {
+    if (!isBoardModel(modelUri, 'stl')) return false;
+    const bytes = decodeModelDataUri(modelUri);
+    validateModelBytes(bytes, 'stl');
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const geometry = new STLLoader().parse(buffer);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox;
+    if (!bounds) { geometry.dispose(); return false; }
+    const size = bounds.getSize(new THREE.Vector3());
+    if ([size.x, size.y, size.z].some(value => !Number.isFinite(value) || value <= 0)) {
+      geometry.dispose();
+      return false;
+    }
+    const targetHeight = (obstacle.extrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS)
+      / board.metersPerCell * CELL;
+    const scale = Math.min(obstacle.width / size.x, targetHeight / size.y, obstacle.length / size.z);
+    if (!Number.isFinite(scale) || scale <= 0) { geometry.dispose(); return false; }
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      color: tint, roughness: 0.88, metalness: 0.04, side: THREE.DoubleSide,
+    }));
+    mesh.scale.setScalar(scale);
+    mesh.position.set(
+      -(bounds.min.x + bounds.max.x) * 0.5 * scale,
+      0.06 - bounds.min.y * scale,
+      -(bounds.min.z + bounds.max.z) * 0.5 * scale,
+    );
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    if (!runtime.running || runtime.generation !== generation) { disposeObject(mesh); return true; }
+    parent.add(mesh);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
@@ -753,17 +892,23 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       }
     }
     const position = cellPoint(obstacle, board.grid, CELL);
+    const libraryItem = obstacleLibraryItemFor(obstacle, props.obstacleLibrary);
+    const imageUri = libraryItem?.imageDataUri ?? obstacle.imageDataUri;
     const obstacleGroup = new THREE.Group();
-    obstacleGroup.position.set(position.x, 0, position.y);
+    obstacleGroup.position.set(
+      position.x,
+      (obstacle.elevation ?? 0) / board.metersPerCell * CELL,
+      position.y,
+    );
     obstacleGroup.rotation.y = -obstacle.facing * Math.PI / 180;
     obstacleGroup.userData.boardHit = { kind: 'obstacle', id: obstacle.id } satisfies BoardHit;
-    const sticker = new THREE.Mesh(new THREE.PlaneGeometry(obstacle.width, obstacle.length),
-      new THREE.MeshBasicMaterial({ color: color.muted, transparent: true, opacity: 0.28, side: THREE.DoubleSide }));
-    sticker.rotation.x = -Math.PI / 2; sticker.position.y = 0.07; obstacleGroup.add(sticker);
-    addTexture(runtime, obstacle.imageDataUri, generation, texture => {
-      const material = sticker.material as THREE.MeshBasicMaterial;
-      material.map?.dispose(); material.map = texture; material.color.set(0xffffff); material.opacity = 1; material.needsUpdate = true;
-    });
+    const hasModel = !!libraryItem?.modelDataUri && libraryItem.modelFormat === 'stl'
+      && installObstacleStl(
+        obstacleGroup, runtime, board, obstacle, libraryItem.modelDataUri, generation, color.muted,
+      );
+    if (!hasModel) {
+      addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted);
+    }
     const hit = new THREE.Mesh(new THREE.PlaneGeometry(obstacle.width, obstacle.length),
       new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
     hit.rotation.x = -Math.PI / 2; hit.position.y = 0.075;
@@ -845,7 +990,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         layoutRef.current.width, layoutRef.current.height, area.areaWidth, area.areaHeight,
       );
     } else {
-      const focus = board.tokens[0] ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
+      const focus = initialCameraFocus(board.tokens, props.activeId)
+        ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
       const point = cellPoint(focus, board.grid, CELL);
       pose.x = point.x; pose.z = point.y;
       pose.distance = board.tokens.length ? 18 : Math.max(board.columns, board.rows) * 0.62;
@@ -1030,7 +1176,6 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (!state.moved) return;
       if (state.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) return;
-      if (state.hit?.kind === 'obstacle' && propsRef.current.obstacleDragEnabled) return;
       if (!propsRef.current.cameraControlsEnabled) return;
       if (propsRef.current.panMode) panPose(poseRef.current, start, gesture.dx, gesture.dy, runtime.size.height);
       else {
@@ -1050,10 +1195,6 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
           propsRef.current.board, propsRef.current.selectedId);
         propsRef.current.onDrop(state.hit.id, cell);
-      } else if (runtime && state.hit?.kind === 'obstacle' && propsRef.current.obstacleDragEnabled && !state.startMid) {
-        const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,
-          propsRef.current.board, propsRef.current.selectedId);
-        propsRef.current.onObstacleDrop?.(state.hit.id, cell);
       }
       state.moved = false; state.startDistance = 0; state.startMid = null; state.pinchActive = false; state.touchCount = 0; state.hit = null;
     },
