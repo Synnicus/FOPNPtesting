@@ -30,10 +30,10 @@ export default function ObstacleGesturesTestScreen() {
       ...createTacticalBoard(),
       obstacles: [{
         id: 'browser-gesture-existing-obstacle',
-        name: 'Browser Gesture Obstacle',
+        name: 'Existing Browser Obstacle',
         libraryItemId: obstacleItem.id,
-        q: 8,
-        r: 8,
+        q: 40,
+        r: 20,
         width: 1,
         length: 1,
         facing: 0,
@@ -54,6 +54,9 @@ export default function ObstacleGesturesTestScreen() {
       </Text>
       <Text testID="obstacle-gestures-board-state" style={{ display: 'none' }}>
         {JSON.stringify(app.tacticalBoard)}
+      </Text>
+      <Text testID="obstacle-gestures-map-state" style={{ display: 'none' }}>
+        {JSON.stringify(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.board ?? null)}
       </Text>
       <CombatVisualizerModal
         visible

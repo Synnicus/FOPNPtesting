@@ -84,7 +84,8 @@ export default function ObstacleEditorPopup(props: {
       >
         <ScrollView contentContainerStyle={{ padding: 10, gap: 8 }} keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <Text numberOfLines={1} style={{ color: colors.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1, flex: 1 }}>
+            <Text numberOfLines={1} testID="obstacle-editor-title"
+              style={{ color: colors.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1, flex: 1 }}>
               EDIT {obstacle.name.toUpperCase()}
             </Text>
             <Btn compact icon="x" a11y="Close obstacle editor" testID="obstacle-editor-close" label=""
@@ -102,17 +103,21 @@ export default function ObstacleEditorPopup(props: {
 
           <Row>
             <Btn compact icon={obstacle.blocksMovement ? 'check-square' : 'square'} label="BLOCK MOVEMENT"
+              testID="obstacle-rule-blocks-movement"
               active={obstacle.blocksMovement === true}
               onPress={() => patchObstacle({ blocksMovement: !obstacle.blocksMovement })} />
             <Btn compact icon={obstacle.blocksSight ? 'check-square' : 'square'} label="BLOCK LINE OF SIGHT"
+              testID="obstacle-rule-blocks-sight"
               active={obstacle.blocksSight === true}
               onPress={() => patchObstacle({ blocksSight: !obstacle.blocksSight })} />
           </Row>
           <Row>
             <Btn compact icon={obstacle.providesCover ? 'check-square' : 'square'} label="COUNTS AS COVER"
+              testID="obstacle-rule-provides-cover"
               active={obstacle.providesCover === true}
               onPress={() => patchObstacle({ providesCover: !obstacle.providesCover })} />
             <Btn compact icon={obstacle.difficultTerrain ? 'check-square' : 'square'} label="DIFFICULT TERRAIN"
+              testID="obstacle-rule-difficult-terrain"
               active={obstacle.difficultTerrain === true}
               onPress={() => patchObstacle({ difficultTerrain: !obstacle.difficultTerrain })} />
           </Row>
@@ -121,7 +126,8 @@ export default function ObstacleEditorPopup(props: {
             : null}
 
           <Row>
-            <Stepper label="WIDTH" value={obstacle.width} min={1} max={20} onChange={width => patchObstacle({ width })} />
+            <Stepper label="WIDTH" value={obstacle.width} min={1} max={20}
+              testIDPrefix="obstacle-width" onChange={width => patchObstacle({ width })} />
             <Stepper label="LENGTH" value={obstacle.length} min={1} max={20} onChange={length => patchObstacle({ length })} />
             <Stepper label="ROTATE" value={obstacle.facing} min={-3600} max={3600} step={15} onChange={facing => patchObstacle({ facing })} />
           </Row>
@@ -135,7 +141,8 @@ export default function ObstacleEditorPopup(props: {
           <Row>
             <Stepper label="3D DISPLAY HEIGHT (M)" value={obstacle.extrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS}
               min={MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS} max={MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS} step={0.1}
-              fmt={value => value.toFixed(1)} onChange={extrusionHeight => patchObstacle({ extrusionHeight })} />
+              testIDPrefix="obstacle-display-height" fmt={value => value.toFixed(1)}
+              onChange={extrusionHeight => patchObstacle({ extrusionHeight })} />
           </Row>
           <Note>Sight checks use a 1.5 m eye height. Height and elevation affect sight; 3D display height only changes the visual model.</Note>
 

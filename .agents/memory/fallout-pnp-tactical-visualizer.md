@@ -21,6 +21,12 @@ Selecting a placed obstacle opens a floating editor that does not cover the enti
 
 **How to apply:** Let taps place obstacles or edit affected hexes, keep gestures dedicated to camera movement, and make the editor intercept input only within its own panel.
 
+Browser checks for obstacle selection must project cells through the current renderer camera. On narrow screens, choose an affected map cell outside the floating editor instead of assuming a neighboring hex is tappable.
+
+**Why:** Fixed screen coordinates miss placed obstacles after camera changes, and the phone-sized editor can cover every neighboring hex around a selected obstacle.
+
+**How to apply:** Derive 3D taps from the live camera pose; on mobile, test footprint edits using an unobscured map point.
+
 Obstacle width and length scale artwork only; without a manually authored affected-cell list, an obstacle affects only its anchor hex. Resizing must never expand movement, sight, cover, or terrain cells.
 
 **Why:** The user wants obstacles to follow the vehicle rule: displayed size is independent of occupied hexes.

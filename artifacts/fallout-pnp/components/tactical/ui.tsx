@@ -96,8 +96,9 @@ export function NumInput({ label, value, onChange, width = 70 }: {
   );
 }
 
-export function Stepper({ label, value, onChange, min, max, step = 1, fmt }: {
+export function Stepper({ label, value, onChange, min, max, step = 1, fmt, testIDPrefix }: {
   label: string; value: number; onChange: (n: number) => void; min: number; max: number; step?: number; fmt?: (n: number) => string;
+  testIDPrefix?: string;
 }) {
   const c = useColors();
   const set = (n: number) => onChange(Math.min(max, Math.max(min, Math.round(n * 1000) / 1000)));
@@ -105,9 +106,11 @@ export function Stepper({ label, value, onChange, min, max, step = 1, fmt }: {
     <View style={{ gap: 3 }}>
       <Label>{label}</Label>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        <Btn compact icon="minus" onPress={() => set(value - step)} disabled={value <= min} label="" />
+        <Btn compact icon="minus" onPress={() => set(value - step)} disabled={value <= min} label=""
+          testID={testIDPrefix ? `${testIDPrefix}-minus` : undefined} />
         <Text style={{ color: c.text, minWidth: 40, textAlign: 'center', fontWeight: '700' }}>{fmt ? fmt(value) : String(value)}</Text>
-        <Btn compact icon="plus" onPress={() => set(value + step)} disabled={value >= max} label="" />
+        <Btn compact icon="plus" onPress={() => set(value + step)} disabled={value >= max} label=""
+          testID={testIDPrefix ? `${testIDPrefix}-plus` : undefined} />
       </View>
     </View>
   );

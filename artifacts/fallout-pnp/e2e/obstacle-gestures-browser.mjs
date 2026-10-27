@@ -124,6 +124,12 @@ async function boardState() {
   ));
 }
 
+async function savedMapState() {
+  return JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="obstacle-gestures-map-state"]').textContent`,
+  ));
+}
+
 async function rect(selector) {
   return evaluate(`(() => {
     const element = document.querySelector('[data-testid="${selector}"]');
@@ -184,6 +190,11 @@ async function tap(x, y) {
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   await delay(150);
+}
+
+async function tap3DCell(cell) {
+  const point = await projectBoardCell(cell);
+  await tap(point.x, point.y);
 }
 
 async function wheel(deltaY = -120) {
@@ -509,6 +520,82 @@ async function runViewport(width, height, label) {
   let placed = state.obstacles.find(obstacle => obstacle.id !== 'browser-gesture-existing-obstacle');
   assert.ok(placed && placed.q === placementCell.q && placed.r === placementCell.r,
     `${label}: the obstacle should be placed at the tapped hex`);
+  await waitFor(`!!document.querySelector('[data-testid="obstacle-editor-title"]')`,
+    `${label}: the newly placed obstacle editor to open`);
+  assert.equal(await evaluate(`document.querySelector('[data-testid="obstacle-editor-title"]').textContent.trim()`),
+    'EDIT BROWSER GESTURE OBSTACLE', `${label}: the new placement should be selected for editing`);
+  assert.equal(await evaluate(`!!document.querySelector('[data-testid="obstacle-editor-open"]')`), false,
+    `${label}: the placement panel must not contain an editor-opening button`);
+  await click('obstacle-editor-close');
+  await waitFor(`!document.querySelector('[data-testid="obstacle-editor-popup"]')`,
+    `${label}: closing the editor to dismiss it`);
+  await click('combat-visualizer-tool-obstacles');
+  await waitFor(`!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: the obstacle placement panel to close`);
+
+  const existingObstacle = state.obstacles.find(obstacle => obstacle.id === 'browser-gesture-existing-obstacle');
+  assert.ok(existingObstacle);
+  await tap3DCell(existingObstacle);
+  await waitFor(
+    `document.querySelector('[data-testid="obstacle-editor-title"]')?.textContent.trim() === 'EDIT EXISTING BROWSER OBSTACLE'`,
+    `${label}: selecting an existing placed obstacle to open its editor`,
+  );
+  await click('obstacle-editor-close');
+  await waitFor(`!document.querySelector('[data-testid="obstacle-editor-popup"]')`,
+    `${label}: closing the selected obstacle editor`);
+
+  const emptyMapCandidates = [
+    { q: placed.q + 5, r: placed.r + 5 },
+    { q: placed.q - 5, r: placed.r + 5 },
+    { q: placed.q + 5, r: placed.r - 5 },
+    { q: placed.q - 5, r: placed.r - 5 },
+  ];
+  await tapUncoveredCell(emptyMapCandidates, `${label}: empty map dismissal`);
+  await waitFor(`!document.querySelector('[data-testid="obstacle-editor-popup"]')`,
+    `${label}: tapping empty map space to dismiss the editor`);
+
+  await tap3DCell(placed);
+  await waitFor(
+    `document.querySelector('[data-testid="obstacle-editor-title"]')?.textContent.trim() === 'EDIT BROWSER GESTURE OBSTACLE'`,
+    `${label}: selecting a different obstacle to switch editor targets`,
+  );
+  await click('obstacle-rule-blocks-movement');
+  await click('obstacle-width-plus');
+  await click('obstacle-display-height-plus');
+  await waitFor(
+    `(() => {
+      const obstacle = JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)
+        .obstacles.find(item => item.id === ${JSON.stringify(placed.id)});
+      return obstacle?.blocksMovement === true && obstacle.width === 2 && obstacle.extrusionHeight > 0;
+    })()`,
+    `${label}: rule, artwork size, and display-height edits to update the obstacle`,
+  );
+  await click('obstacle-footprint-edit-toggle');
+  await waitFor(`document.body.innerText.includes('Tap map hexes to add or remove affected cells')`,
+    `${label}: affected-cell editing to start from the selected obstacle`);
+  const beforeSelectedFootprint = (await boardState()).obstacles.find(item => item.id === placed.id);
+  const beforeCellCount = beforeSelectedFootprint.occupiedCells?.length ?? 1;
+  await tapUncoveredMapPoint();
+  await waitFor(
+    `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)`
+      + `.obstacles.find(item => item.id === ${JSON.stringify(placed.id)}).occupiedCells.length === ${beforeCellCount + 1}`,
+    `${label}: affected-cell edits to update the selected obstacle`,
+  );
+  await click('obstacle-footprint-edit-toggle');
+  const editedBoard = await boardState();
+  assert.deepEqual(await savedMapState(), editedBoard,
+    `${label}: rule, size, affected cells, and display height must persist with the active map`);
+  await click('obstacle-editor-close');
+  await waitFor(`!document.querySelector('[data-testid="obstacle-editor-popup"]')`,
+    `${label}: edited obstacle editor to close`);
+  await click('combat-visualizer-tool-obstacles');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: obstacle panel to reopen for the remaining gesture checks`);
+  await tap3DCell(placed);
+  await waitFor(
+    `document.querySelector('[data-testid="obstacle-editor-title"]')?.textContent.trim() === 'EDIT BROWSER GESTURE OBSTACLE'`,
+    `${label}: the edited obstacle to reopen for move checks`,
+  );
   await assertEditorDoesNotCoverCameraControls();
 
   await click('obstacle-move-start');
@@ -617,7 +704,17 @@ async function runViewport(width, height, label) {
       + `.obstacles.find(item => item.id === ${JSON.stringify(placed.id)}).occupiedCells.length === ${affectedCount + 1}`,
     `${label}: 2D tap to add an affected hex`,
   );
-  console.log(`${label}: 2D placement, move, affected-hex edit, pan, pinch, and wheel zoom passed`);
+  await click('obstacle-delete-instance');
+  await waitFor(
+    `!JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)`
+      + `.obstacles.some(item => item.id === ${JSON.stringify(placed.id)})`,
+    `${label}: deleting the selected obstacle`,
+  );
+  await waitFor(`!document.querySelector('[data-testid="obstacle-editor-popup"]')`,
+    `${label}: deleting an obstacle to close its editor`);
+  assert.deepEqual(await savedMapState(), await boardState(),
+    `${label}: obstacle deletion must persist with the active map`);
+  console.log(`${label}: 2D placement, move, affected-hex edit, delete, pan, pinch, and wheel zoom passed`);
 }
 
 async function stopProcess(child) {
