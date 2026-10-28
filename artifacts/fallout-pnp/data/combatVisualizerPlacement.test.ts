@@ -76,6 +76,18 @@ test('the bottom portrait is the only token-settings opener', () => {
   assert.match(dock, /variant="portrait"/);
 });
 
+test('2D combat tokens and the lower HUD show tag-aware fallback character artwork', () => {
+  const hudPortrait = readFileSync(new URL('../components/tactical/CombatantPortrait.tsx', import.meta.url), 'utf8');
+  assert.match(board2D, /defaultRaceStandee\(ch\.race, getCharacterRaceTagIds\(ch\)\)/);
+  assert.match(board2D, /const customArtwork = t\.imageDataUri \|\| ch\?\.portrait/);
+  assert.match(board2D, /customArtwork \|\| \(ch \? defaultRaceStandee/);
+  assert.match(board2D, /fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'/);
+  assert.match(hudPortrait, /showFallbackCharacterArtwork && character && !isVehicle/);
+  assert.match(hudPortrait, /defaultRaceStandee\(character\.race, getCharacterRaceTagIds\(character\)\)/);
+  assert.match(hudPortrait, /showFallbackCharacterArtwork/);
+  assert.match(hudPortrait, /resizeMode="contain"/);
+});
+
 test('overlapping combatants remain selectable after choosing one from initiative', () => {
   assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
   assert.match(board3D, /const selectedHit = resolvedHits\.find/);

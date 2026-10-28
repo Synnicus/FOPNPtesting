@@ -8,6 +8,7 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { defaultRaceStandee } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
+import { firstFrameArtworkUri } from '@/data/firstFrameArtwork';
 import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
@@ -144,8 +145,10 @@ const disposeObject = (root: THREE.Object3D) => root.traverse(object => {
   else if (mesh.material) disposeMaterial(mesh.material);
 });
 
-function addTexture(runtime: Runtime, uri: string | number, generation: number, onLoaded: (texture: THREE.Texture) => void) {
-  void localTextureUri(uri).then(source => {
+function addTexture(runtime: Runtime, uri: string | number, generation: number, onLoaded: (texture: THREE.Texture) => void, staticFirstFrame = false) {
+  void (async () => {
+    const artworkUri = staticFirstFrame ? await firstFrameArtworkUri(uri) : uri;
+    const source = await localTextureUri(artworkUri);
     if (!runtime.running || runtime.generation !== generation) return;
     new TextureLoader().load(
       source as string,
@@ -158,7 +161,7 @@ function addTexture(runtime: Runtime, uri: string | number, generation: number, 
       undefined,
       () => undefined,
     );
-  }).catch(() => undefined);
+  })().catch(() => undefined);
 }
 
 function createArtworkTexture(artwork: { width: number; height: number; pixels: Uint8Array }): THREE.DataTexture {
@@ -847,7 +850,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           material.rotation = -token.facing * Math.PI / 180;
           image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
           tokenGroup.add(image);
-        });
+        }, true);
       } else makeFallbackStandee(tokenGroup, character, colorHex(color.primary), token);
     }
     if (attacker || defender) {

@@ -2619,6 +2619,7 @@ function VehicleRow({ vehicle, onView, onCopy, onEdit, onDelete }: {
         fit={vehicle.portraitFit ?? 'cover'}
         offset={vehicle.portraitOffset}
         scrimColor={colors.card}
+        animated
       />
       {!vehicle.portrait && <VehicleCategoryFallbackArtwork category={vehicle.category} />}
       <TouchableOpacity

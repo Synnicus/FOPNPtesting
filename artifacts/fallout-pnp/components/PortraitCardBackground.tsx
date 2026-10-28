@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Image, type ImageSourcePropType, LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import type { PortraitFitMode, PortraitOffset } from '@/context/types';
+import { useStaticArtworkUri } from './useStaticArtworkUri';
 
 interface Props {
   uri?: string | null;
@@ -10,6 +12,7 @@ interface Props {
   scrimColor: string;
   imageOpacity?: number;
   scrimOpacity?: number;
+  animated?: boolean;
 }
 
 export function PortraitCardBackground({
@@ -20,9 +23,12 @@ export function PortraitCardBackground({
   scrimColor,
   imageOpacity = 0.72,
   scrimOpacity = 0.68,
+  animated = false,
 }: Props) {
   const [frame, setFrame] = useState({ width: 0, height: 0 });
-  const imageSource = source ?? (uri ? { uri } : undefined);
+  const staticUri = useStaticArtworkUri(uri, !animated);
+  const displayUri = typeof staticUri === 'string' ? staticUri : null;
+  const imageSource = source ?? (displayUri ? { uri: displayUri } : undefined);
   if (!imageSource) return null;
 
   const onLayout = (event: LayoutChangeEvent) => {
@@ -54,9 +60,17 @@ export function PortraitCardBackground({
       style={StyleSheet.absoluteFill}
     >
       {/* Keep bundled sources in RN Image; only explicit URIs use the web <img> path. */}
-      {Platform.OS === 'web' && uri ? (
+      {animated && uri ? (
+        <ExpoImage
+          source={{ uri }}
+          autoplay
+          contentFit={fit}
+          contentPosition={{ left: `${Math.round(cropX * 100)}%`, top: `${Math.round(cropY * 100)}%` }}
+          style={{ ...StyleSheet.absoluteFillObject, opacity: imageOpacity }}
+        />
+      ) : Platform.OS === 'web' && displayUri ? (
         <img
-          src={uri}
+          src={displayUri}
           aria-hidden="true"
           style={{
             position: 'absolute',

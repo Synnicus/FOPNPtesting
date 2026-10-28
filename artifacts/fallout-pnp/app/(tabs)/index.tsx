@@ -17,7 +17,7 @@ import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
-import { TacticalHeaderIconButton } from '@/components/tactical/ui';
+import { TacticalHeaderContainer, TacticalHeaderIconButton } from '@/components/tactical/ui';
 import { boardSightline, boardTokenFor, tokenDistance, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
 import { tr } from '@/components/tactical/i18n';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
@@ -3859,14 +3859,9 @@ export default function CombatScreen() {
   let initiativeTrackerContent: React.ReactNode = null;
   const combatPanel = (
     <View testID="landscape-screen-combat-calculator" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? (mobileWebLandscape ? 8 : 67) : 0 }}>
-      <View
+      <TacticalHeaderContainer
+        compact={mobileWebLandscape}
         testID="combat-calculator-header"
-        style={{
-          paddingHorizontal: mobileWebLandscape ? 7 : 10,
-          paddingBottom: mobileWebLandscape ? 4 : 6,
-          borderBottomWidth: 1,
-          borderBottomColor: colors.border,
-        }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: mobileWebLandscape ? 10 : 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>
@@ -3899,7 +3894,7 @@ export default function CombatScreen() {
             </AppTourTarget>
           )}
         </View>
-      </View>
+      </TacticalHeaderContainer>
       <ScrollView
         ref={combatScrollRef}
         style={{ flex: 1 }}

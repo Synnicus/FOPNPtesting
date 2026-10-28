@@ -14,6 +14,31 @@ export type FeatherName = React.ComponentProps<typeof Feather>['name'];
 type TacticalIconName = FeatherName | 'calculator' | 'car';
 type TacticalHeaderIconName = 'clock' | 'settings' | 'image' | 'calculator';
 
+export function TacticalHeaderContainer({
+  children, compact, testID,
+}: {
+  children: React.ReactNode;
+  compact?: boolean;
+  testID: string;
+}) {
+  const c = useColors();
+  return (
+    <View
+      testID={testID}
+      style={{
+        height: compact ? 35 : 43,
+        gap: compact ? 2 : 6,
+        paddingHorizontal: compact ? 7 : 10,
+        paddingBottom: compact ? 4 : 6,
+        borderBottomWidth: 1,
+        borderBottomColor: c.border,
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+
 export function TacticalHeaderIconButton({
   icon, onPress, a11y, testID, compact, active, expanded,
 }: {

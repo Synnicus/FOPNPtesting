@@ -29,7 +29,7 @@ import SpawnPanel from './tactical/SpawnPanel';
 import SettingsPanel from './tactical/SettingsPanel';
 import ObstaclePanel from './tactical/ObstaclePanel';
 import ObstacleEditorPopup from './tactical/ObstacleEditorPopup';
-import { Btn, Note, TacticalHeaderIconButton, type FeatherName } from './tactical/ui';
+import { Btn, Note, TacticalHeaderContainer, TacticalHeaderIconButton, type FeatherName } from './tactical/ui';
 import { effectivePilotSkill } from './tactical/pilotSheet';
 import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
@@ -798,17 +798,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
           {targetingStep ?? ''}
         </Text>
-        <View testID="combat-visualizer-header" style={{ gap: mobileLandscape ? 2 : 6, paddingHorizontal: mobileLandscape ? 7 : 10, paddingBottom: mobileLandscape ? 4 : 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
+        <TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ color: c.primary, fontSize: mobileLandscape ? 10 : 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('COMBAT VISUALIZER')}</Text>
-              <Text numberOfLines={1} style={{ display: mobileLandscape ? 'none' : 'flex', color: c.mutedForeground, fontSize: 10 }}>
-                {targetingStep
-                  ? (notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'))
-                  : dist !== null
-                    ? tr('Edge to edge: {0} m', dist)
-                    : tr('Pick an attacker and a target')}
-              </Text>
             </View>
             <TacticalHeaderIconButton
               icon="settings"
@@ -848,7 +841,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onPress={closeBoard}
             />
           </View>
-        </View>
+        </TacticalHeaderContainer>
         {mapMenuOpen ? (
           <View
             testID="combat-visualizer-map-panel"
@@ -1455,6 +1448,42 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               elevation: 18,
             } : undefined}
           >
+            {(targetingStep || dist !== null) ? (
+              <View
+                testID="combat-visualizer-hud-prompt"
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  bottom: '100%',
+                  left: mobileLandscape ? 0 : undefined,
+                  alignSelf: mobileLandscape ? 'flex-start' : 'center',
+                  width: Math.min(360, mobileLandscape ? landscapeDockWidth : winW - sideL - sideR - 24),
+                  marginBottom: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 7,
+                  borderWidth: 1,
+                  borderColor: targetingStep ? c.primary : c.border,
+                  borderRadius: 8,
+                  backgroundColor: c.card,
+                  zIndex: 45,
+                  elevation: 20,
+                }}
+              >
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    color: targetingStep ? c.primary : c.text,
+                    textAlign: 'center',
+                    fontSize: mobileLandscape ? 9 : 10,
+                    fontWeight: targetingStep ? '700' : '500',
+                  }}
+                >
+                  {targetingStep
+                    ? (notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'))
+                    : dist !== null ? tr('Edge to edge: {0} m', dist) : null}
+                </Text>
+              </View>
+            ) : null}
             <CombatHudDock
               attacker={hudCharacter}
               calculatorAttackerId={p.attackerId}

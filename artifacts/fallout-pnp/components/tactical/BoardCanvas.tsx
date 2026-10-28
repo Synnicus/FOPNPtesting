@@ -6,6 +6,9 @@ import { visibleTokens } from './crew';
 import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
+import { defaultRaceStandee } from '@/data/raceStandees';
+import { getCharacterRaceTagIds } from '@/data/races';
+import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleImageDataUri, obstacleOccupiedCells, pointCell,
@@ -53,6 +56,30 @@ const hexPoints = (cx: number, cy: number, r = HEX_R) =>
     const a = (60 * k - 30) * Math.PI / 180;
     return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
   }).join(' ');
+
+function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, clipPath }: {
+  source: string | number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  preserveAspectRatio: string;
+  clipPath?: string;
+}) {
+  const staticSource = useStaticArtworkUri(source);
+  if (staticSource === null) return null;
+  return (
+    <SvgImage
+      href={staticSource}
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      preserveAspectRatio={preserveAspectRatio}
+      clipPath={clipPath}
+    />
+  );
+}
 
 const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(props, ref) {
   const c = useColors();
@@ -265,7 +292,11 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const role = props.attackerId === t.characterId ? c.destructive : props.defenderId === t.characterId ? c.text : null;
     const burst = props.burstTargetIds?.includes(t.characterId);
     const r = CELL * 0.44 * Math.max(t.width, t.length);
-    const uri = veh ? (t.mapIconDataUri ?? t.imageDataUri) : (t.imageDataUri ?? ch?.portrait);
+    const customArtwork = t.imageDataUri || ch?.portrait;
+    const uri = veh
+      ? (t.mapIconDataUri ?? t.imageDataUri)
+      : (customArtwork || (ch ? defaultRaceStandee(ch.race, getCharacterRaceTagIds(ch)) : undefined));
+    const fallbackCharacterArtwork = !veh && !!ch && !customArtwork;
     const sc = t.imageScale ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);
     const iconH = Math.max(16, t.length * (board.grid === 'hex' ? CELL * Math.sqrt(3) / 2 : CELL) - 6);
@@ -302,7 +333,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             <Defs><ClipPath id={`clip-${t.characterId}`}><Circle cx={p.x} cy={p.y} r={r} /></ClipPath></Defs>
             <Circle cx={p.x} cy={p.y} r={r} fill={c.card} />
             {uri ? (
-              <SvgImage href={uri} clipPath={`url(#clip-${t.characterId})`} preserveAspectRatio="xMidYMid slice"
+              <StaticTokenImage source={uri} clipPath={`url(#clip-${t.characterId})`}
+                preserveAspectRatio={fallbackCharacterArtwork ? 'xMidYMid meet' : 'xMidYMid slice'}
                 x={p.x - r * sc + (t.imageOffsetX ?? 0) * r} y={p.y - r * sc + (t.imageOffsetY ?? 0) * r} width={2 * r * sc} height={2 * r * sc} />
             ) : (
               <G transform={`translate(${p.x - r * 0.75} ${p.y - r * 0.75}) scale(${(r * 1.5) / 24})`}>

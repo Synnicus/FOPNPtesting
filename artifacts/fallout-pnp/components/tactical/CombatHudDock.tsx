@@ -169,7 +169,14 @@ export default function CombatHudDock({
           opacity: canOpenTokenControls ? 1 : 0.5,
         }}
       >
-        <CombatantPortrait character={attacker ?? undefined} size={landscape || compact ? portraitWidth : 64} active={active} variant="portrait" />
+        <CombatantPortrait
+          character={attacker ?? undefined}
+          size={landscape || compact ? portraitWidth : 64}
+          active={active}
+          variant="portrait"
+          showFallbackCharacterArtwork
+          animated={!!attacker && !attacker.vehicle}
+        />
         <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
           {attacker?.name ?? tr('No attacker')}
         </Text>

@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import { makeCatalogImageDataUri } from '@/data/catalogImages';
 import { translateText } from '@/data/localization';
 import CharacterAvatar from '@/components/CharacterAvatar';
@@ -32,6 +33,8 @@ export function CatalogImageEditor({
   testID: string;
 }) {
   const colors = useColors();
+  const staticUri = useStaticArtworkUri(uri);
+  const displayUri = typeof staticUri === 'string' ? staticUri : null;
   const [busy, setBusy] = useState(false);
   const [fit, setFit] = useState<PortraitFitMode>(portraitFit ?? 'cover');
   const [offset, setOffset] = useState<PortraitOffset>(portraitOffset ?? CENTER);
@@ -64,9 +67,9 @@ export function CatalogImageEditor({
       }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        allowsEditing: true,
+        allowsEditing: false,
         aspect,
-        quality: 0.68,
+        quality: 1,
         base64: true,
       });
       if (result.canceled) return;
@@ -160,9 +163,9 @@ export function CatalogImageEditor({
             overflow: 'hidden',
           }}
         >
-          {Platform.OS === 'web' ? (
+          {displayUri && Platform.OS === 'web' ? (
             <img
-              src={uri}
+              src={displayUri}
               alt={translateText('User-supplied catalog photo')}
               draggable={false}
               style={{
@@ -174,9 +177,9 @@ export function CatalogImageEditor({
                 pointerEvents: 'none',
               }}
             />
-          ) : (
+          ) : displayUri ? (
             <Image
-              source={{ uri }}
+              source={{ uri: displayUri }}
               resizeMode="cover"
               style={{
                 position: 'absolute',
@@ -186,7 +189,7 @@ export function CatalogImageEditor({
                 top: -offset.y * previewSize.height * 0.6,
               }}
             />
-          )}
+          ) : null}
           <View
             pointerEvents="none"
             style={{
@@ -214,19 +217,21 @@ export function CatalogImageEditor({
           onPress={() => void chooseImage()}
           testID={`${testID}-crop-preview`}
         >
-          <Image
-            accessibilityLabel={translateText('User-supplied catalog photo')}
-            source={{ uri }}
-            resizeMode="contain"
-            style={{
-              width: '100%',
-              height: 210,
-              borderRadius: colors.radius,
-              backgroundColor: colors.secondary,
-              borderWidth: 1,
-              borderColor: colors.border,
-            }}
-          />
+          {displayUri ? (
+            <Image
+              accessibilityLabel={translateText('User-supplied catalog photo')}
+              source={{ uri: displayUri }}
+              resizeMode="contain"
+              style={{
+                width: '100%',
+                height: 210,
+                borderRadius: colors.radius,
+                backgroundColor: colors.secondary,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            />
+          ) : <View style={{ height: 210 }} />}
         </TouchableOpacity>
       ) : (
         <TouchableOpacity

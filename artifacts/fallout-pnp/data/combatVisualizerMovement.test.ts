@@ -60,16 +60,33 @@ test('map configuration panel uses the concise settings heading', () => {
   assert.doesNotMatch(visualizer, /MAP & GRID CONTROLS/);
 });
 
+test('targeting and range prompts float above the lower combat controls', () => {
+  assert.doesNotMatch(visualizer, /Pick an attacker and a target/);
+  const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
+  const headerEnd = visualizer.indexOf('</TacticalHeaderContainer>', headerStart);
+  const header = visualizer.slice(headerStart, headerEnd);
+  assert.doesNotMatch(header, /Tap a token|Edge to edge/);
+  const promptStart = visualizer.indexOf('testID="combat-visualizer-hud-prompt"');
+  const dockStart = visualizer.indexOf('<CombatHudDock', promptStart);
+  assert.ok(promptStart >= 0 && dockStart > promptStart);
+  const prompt = visualizer.slice(promptStart, dockStart);
+  assert.match(prompt, /bottom: '100%'/);
+  assert.match(visualizer, /\{\(targetingStep \|\| dist !== null\) \?/);
+  assert.match(prompt, /Tap a token to set the target\./);
+  assert.match(prompt, /Edge to edge: \{0\} m/);
+});
+
 test('calculator has a fixed header with controls aligned to the visualizer header', () => {
   const headerStart = mainScreen.indexOf('testID="combat-calculator-header"');
+  const headerComponentStart = mainScreen.lastIndexOf('<TacticalHeaderContainer', headerStart);
   const scrollStart = mainScreen.indexOf('<ScrollView', headerStart);
-  assert.ok(headerStart >= 0 && scrollStart > headerStart, 'calculator header should sit outside the scrolling content');
-  const header = mainScreen.slice(headerStart, scrollStart);
-  assert.match(header, /paddingHorizontal: mobileWebLandscape \? 7 : 10/);
-  assert.match(header, /paddingBottom: mobileWebLandscape \? 4 : 6/);
-  assert.match(header, /borderBottomColor: colors\.border/);
+  assert.ok(headerStart >= 0 && headerComponentStart >= 0 && scrollStart > headerStart, 'calculator header should sit outside the scrolling content');
+  const header = mainScreen.slice(headerComponentStart, scrollStart);
+  assert.match(header, /TacticalHeaderContainer/);
+  assert.match(header, /compact=\{mobileWebLandscape\}/);
   assert.match(header, /COMBAT CALCULATOR/);
   assert.match(header, /letterSpacing: 1\.4/);
+  assert.match(visualizer, /TacticalHeaderContainer compact=\{mobileLandscape\} testID="combat-visualizer-header"/);
   const trackerTestId = mainScreen.indexOf('testID="initiative-round-tracker-toggle"');
   const trackerStart = mainScreen.lastIndexOf('<TacticalHeaderIconButton', trackerTestId);
   const trackerEnd = mainScreen.indexOf('/>', trackerStart);
@@ -86,7 +103,10 @@ test('calculator has a fixed header with controls aligned to the visualizer head
   assert.match(visualizerButton, /TacticalHeaderIconButton/);
   assert.match(visualizerButton, /icon="image"/);
   assert.match(visualizerButton, /compact=\{mobileWebLandscape\}/);
-  assert.match(tacticalUI, /width: size,\s*height: size/);
+  assert.match(tacticalUI, /height: compact \? 35 : 43/);
+  assert.match(tacticalUI, /paddingHorizontal: compact \? 7 : 10/);
+  assert.match(tacticalUI, /paddingBottom: compact \? 4 : 6/);
+  assert.match(tacticalUI, /borderBottomColor: c\.border/);
   assert.match(tacticalUI, /const size = compact \? 30 : 36/);
   assert.match(tacticalUI, /<Feather name=\{icon\} size=\{20\} color=\{tint\}/);
   assert.match(visualizer, /icon="calculator"[\s\S]*?testID="combat-visualizer-return-to-calculator"/);

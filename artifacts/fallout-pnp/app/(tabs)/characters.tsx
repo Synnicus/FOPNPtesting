@@ -32,6 +32,7 @@ import FactionReputationTracker from '@/components/FactionReputationTracker';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
+import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import { defaultRaceCardBackground } from '@/data/raceStandees';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
@@ -413,6 +414,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     return custom ? customPerkAsPerk(custom) : undefined;
   }, [customPerks]);
   const [char, setChar] = useState<Character>(character ?? makeDefaultCharacter());
+  const staticPortrait = useStaticArtworkUri(char.portrait);
   const initialDraftRef = useRef<unknown>(snapshotCharacterDraft(char));
   const [showUnsavedChangesPrompt, setShowUnsavedChangesPrompt] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
@@ -1034,8 +1036,22 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const pickPortrait = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') return;
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: true, aspect: [1, 1], quality: 0.7 });
-    if (!result.canceled) setChar(c => ({ ...c, portrait: result.assets[0].uri }));
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: false,
+      quality: 1,
+      base64: true,
+    });
+    if (!result.canceled) {
+      const asset = result.assets[0];
+      const extension = asset.fileName?.split('.').pop()?.toLowerCase();
+      const mimeType = asset.mimeType?.toLowerCase()
+        ?? (extension === 'gif' ? 'image/gif' : undefined);
+      const portrait = mimeType === 'image/gif' && asset.base64
+        ? `data:image/gif;base64,${asset.base64}`
+        : asset.uri;
+      setChar(c => ({ ...c, portrait }));
+    }
   }, []);
 
   const toggleTrait = useCallback((traitId: string) => {
@@ -1359,15 +1375,15 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                       onLayout={e => { bannerLayout.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height }; }}
                       style={{ width: '100%', height: 260, borderRadius: 14, borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.secondary, overflow: 'hidden' }}
                     >
-                      {Platform.OS === 'web' ? (
+                      {typeof staticPortrait === 'string' && (Platform.OS === 'web' ? (
                         <img
-                          src={char.portrait}
+                          src={staticPortrait}
                           style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${Math.round((char.portraitOffset?.x ?? 0.5) * 100)}% ${Math.round((char.portraitOffset?.y ?? 0.5) * 100)}%` } as any}
                           draggable={false}
                         />
                       ) : (
                         <Image
-                          source={{ uri: char.portrait }}
+                          source={{ uri: staticPortrait }}
                           resizeMode="cover"
                           style={{
                             width: bannerLayout.current.width * 1.6,
@@ -1376,7 +1392,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                             marginTop: -(char.portraitOffset?.y ?? 0.5) * (260 * 0.6),
                           }}
                         />
-                      )}
+                      ))}
                       <View style={{ position: 'absolute', bottom: 8, left: 8, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 6 }} pointerEvents="none">
                         <Feather name="move" size={11} color="#fff" />
                         <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: '#fff' }}>Drag to reposition · tap to change</Text>
@@ -1385,7 +1401,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   ) : (
                     <TouchableOpacity activeOpacity={0.85} onPress={pickPortrait}>
                       <Image
-                        source={{ uri: char.portrait }}
+                        source={{ uri: typeof staticPortrait === 'string' ? staticPortrait : '' }}
                         resizeMode="contain"
                         style={{ width: '100%', height: 260, borderRadius: 14, borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.secondary }}
                       />

@@ -126,7 +126,7 @@ export default function InitiativeSetupPanel({
       ))}
       {vehicles.map(vehicle => (
         <View key={vehicle.id} style={{ flexDirection: 'row', alignItems: 'center', gap: mobileWebLandscape ? 5 : 8, paddingVertical: mobileWebLandscape ? 3 : 6, paddingHorizontal: mobileWebLandscape ? 5 : 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.primary + '0a' }}>
-          <CharacterAvatar portrait={vehicle.portrait ?? null} name={vehicle.name} size={mobileWebLandscape ? 24 : 32} />
+          <CharacterAvatar portrait={vehicle.portrait ?? null} name={vehicle.name} size={mobileWebLandscape ? 24 : 32} animated />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={{ fontSize: mobileWebLandscape ? 11 : 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>
               {vehicle.name}

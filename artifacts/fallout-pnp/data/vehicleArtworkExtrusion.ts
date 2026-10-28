@@ -73,6 +73,21 @@ function decodeBase64(value: string): Uint8Array {
   return output.subarray(0, out);
 }
 
+function encodeBase64(value: Uint8Array): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let output = '';
+  for (let index = 0; index < value.length; index += 3) {
+    const first = value[index];
+    const second = value[index + 1];
+    const third = value[index + 2];
+    output += alphabet[first >> 2];
+    output += alphabet[((first & 3) << 4) | ((second ?? 0) >> 4)];
+    output += second === undefined ? '=' : alphabet[((second & 15) << 2) | ((third ?? 0) >> 6)];
+    output += third === undefined ? '=' : alphabet[third & 63];
+  }
+  return output;
+}
+
 function exactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
@@ -165,6 +180,19 @@ export function decodeVehicleArtworkDataUri(uri: string): RgbaArtwork | null {
   } catch {
     return null;
   }
+}
+
+/** Converts an animated GIF data URI to a PNG containing only its first frame. */
+export function firstFramePngDataUri(uri: string): string | null {
+  if (!/^data:image\/gif;base64,/i.test(uri)) return null;
+  const artwork = decodeVehicleArtworkDataUri(uri);
+  if (!artwork) return null;
+  const pixels = artwork.pixels.buffer.slice(
+    artwork.pixels.byteOffset,
+    artwork.pixels.byteOffset + artwork.pixels.byteLength,
+  ) as ArrayBuffer;
+  const png = UPNG.encode([pixels], artwork.width, artwork.height, 0);
+  return `data:image/png;base64,${encodeBase64(new Uint8Array(png))}`;
 }
 
 /** Reports whether artwork can produce a useful alpha-shaped extrusion. */

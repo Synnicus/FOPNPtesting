@@ -1,7 +1,9 @@
 import React from 'react';
 import { Image, Platform, StyleSheet, View } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { useStaticArtworkUri } from './useStaticArtworkUri';
 
 interface Props {
   portrait: string | null | undefined;
@@ -11,10 +13,14 @@ interface Props {
   fit?: 'cover' | 'contain';
   /** Crop focus when fit is 'cover': 0–1 in each axis (0.5 = centered). */
   offset?: { x: number; y: number };
+  /** Keep animated sources moving when this avatar represents a vehicle. */
+  animated?: boolean;
 }
 
-export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cover', offset }: Props) {
+export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cover', offset, animated = false }: Props) {
   const colors = useColors();
+  const staticPortrait = useStaticArtworkUri(portrait, !animated);
+  const displayPortrait = typeof staticPortrait === 'string' ? staticPortrait : null;
   const initials = name
     .split(' ')
     .map(w => w[0])
@@ -22,7 +28,29 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
     .toUpperCase()
     .slice(0, 2);
 
-  if (portrait) {
+  if (portrait && displayPortrait) {
+    if (animated) {
+      return (
+        <ExpoImage
+          source={{ uri: portrait }}
+          autoplay
+          contentFit={fit}
+          contentPosition={{
+            left: `${Math.round((offset?.x ?? 0.5) * 100)}%`,
+            top: `${Math.round((offset?.y ?? 0.5) * 100)}%`,
+          }}
+          style={[
+            styles.avatar,
+            {
+              width: size,
+              height: size,
+              borderRadius: size / 2,
+              borderColor: colors.primary,
+            },
+          ]}
+        />
+      );
+    }
     // When cropping (cover) and a focus offset is provided, position the crop.
     if (fit === 'cover' && offset) {
       const px = Math.round((offset.x ?? 0.5) * 100);
@@ -35,8 +63,8 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
               { width: size, height: size, borderRadius: size / 2, borderColor: colors.primary },
             ]}
           >
-            <Image
-              source={{ uri: portrait }}
+              <Image
+                source={{ uri: displayPortrait }}
               style={{ width: '100%', height: '100%' }}
               // @ts-ignore web-only style prop for crop focus
               resizeMode="cover"
@@ -44,7 +72,7 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
             {/* Overlay web objectPosition via absolute image on web */}
             <View style={StyleSheet.absoluteFill} pointerEvents="none">
               <img
-                src={portrait}
+                  src={displayPortrait}
                 style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${px}% ${py}%` } as any}
               />
             </View>
@@ -63,7 +91,7 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
           ]}
         >
           <Image
-            source={{ uri: portrait }}
+            source={{ uri: displayPortrait }}
             resizeMode="cover"
             style={{
               width: big,
@@ -77,7 +105,7 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
     }
     return (
       <Image
-        source={{ uri: portrait }}
+        source={{ uri: displayPortrait }}
         resizeMode={fit}
         style={[
           styles.avatar,
