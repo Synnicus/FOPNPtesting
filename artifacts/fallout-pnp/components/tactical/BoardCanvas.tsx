@@ -447,10 +447,11 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               shape(cell, 'none', c.primary, `obstacle-selected-${selected.id}-${index}`, 0)) : null;
           })() : null}
           {props.sightlineCells && props.sightlineCells.length > 1 ? (
-            <Path d={props.sightlineCells.map((cell, index) => {
-              const point = cellPoint(cell, board.grid, CELL);
-              return `${index ? 'L' : 'M'}${point.x} ${point.y}`;
-            }).join(' ')}
+            <Path d={(() => {
+              const start = cellPoint(props.sightlineCells![0], board.grid, CELL);
+              const end = cellPoint(props.sightlineCells![props.sightlineCells!.length - 1], board.grid, CELL);
+              return `M${start.x} ${start.y}L${end.x} ${end.y}`;
+            })()}
               stroke={props.sightlineColor ?? c.primary} strokeWidth={2.5 / Math.max(0.6, view.z)}
               strokeDasharray="5 4" fill="none" />
           ) : null}

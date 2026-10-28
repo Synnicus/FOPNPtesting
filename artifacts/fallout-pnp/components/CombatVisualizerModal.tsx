@@ -430,6 +430,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       return;
     }
     if ((tab === null || tab === 'obstacles') && !targetingStep && hit?.kind === 'obstacle') {
+      setSelectedId(null);
       setObstacleId(hit.id);
       setMovingObstacleId(null);
       setEditingObstacleFootprint(false);
@@ -501,7 +502,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       recordHudLog(tr('Selected: {0}', nameOf(hit.id)), false);
       setSelectedId(hit.id); setObstacleId(null);
       if (tab === 'token') setTab(null);
-    } else if (hit?.kind === 'obstacle') { setObstacleId(hit.id); setTab('obstacles'); }
+    } else if (hit?.kind === 'obstacle') { setSelectedId(null); setObstacleId(hit.id); setTab('obstacles'); }
     else { setSelectedId(null); setObstacleId(null); }
   };
   const cancelMovement = () => {
@@ -937,6 +938,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </ScrollView>
           </View>
         ) : null}
+        {app.initiativeEntries.length > 0 ? (
         <View testID="combat-visualizer-initiative-strip" style={{ flexDirection: 'row', alignItems: 'stretch', minHeight: mobileLandscape ? 50 : 88, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <ScrollView
             ref={initiativeScrollRef}
@@ -1066,9 +1068,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               </Touch>
             );
           })}
-            {!app.initiativeEntries.length ? <Text style={{ color: c.mutedForeground, fontSize: 11 }}>{tr('Open the initiative tracker to set turn order.')}</Text> : null}
           </ScrollView>
         </View>
+        ) : null}
 
         <View testID="combat-visualizer-map-viewport" style={{ flex: 1, position: 'relative' }}>
           {threeD ? (
@@ -1129,21 +1131,25 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             editingFootprint={editingObstacleFootprint}
             onFootprintEditChange={setEditingObstacleFootprint}
           />
-          <View style={{
+          <View
+            testID="combat-visualizer-tool-toolbar"
+            style={{
             position: 'absolute',
             right: 8,
             top: 8,
             flexDirection: mobileLandscape ? 'row' : 'column',
             flexWrap: mobileLandscape ? 'wrap' : 'nowrap',
             justifyContent: mobileLandscape ? 'flex-end' : 'flex-start',
-            maxWidth: mobileLandscape ? 148 : undefined,
+            width: mobileLandscape ? 88 : undefined,
+            maxWidth: mobileLandscape ? 88 : undefined,
             gap: mobileLandscape ? 4 : 6,
             zIndex: 20,
             elevation: 10,
-          }}>
+          }}
+          >
             <Btn compact icon={threeD ? 'map' : 'box'} active={threeD}
               a11y={tr(threeD ? 'Switch to 2D board' : 'Switch to 3D board')}
-              label={narrow ? '' : tr(threeD ? '2D' : '3D')}
+              label={mobileLandscape || narrow ? '' : tr(threeD ? '2D' : '3D')}
               testID="combat-visualizer-toggle-3d"
               onPress={() => { setThreeD(!threeD); setCameraPan(false); }} />
             {tools.map(x => {
@@ -1443,7 +1449,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               position: 'absolute',
               left: 8,
               bottom: Math.max(insets.bottom, 4) + 4,
-              width: landscapeDockWidth,
+              width: selectedId ? landscapeDockWidth : undefined,
               zIndex: 40,
               elevation: 18,
             } : undefined}
@@ -1480,12 +1486,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 >
                   {targetingStep
                     ? (notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'))
-                    : dist !== null ? tr('Edge to edge: {0} m', dist) : null}
+                    : dist !== null ? tr('Shot distance: {0} m', dist) : null}
                 </Text>
               </View>
             ) : null}
             <CombatHudDock
               attacker={hudCharacter}
+              hasSelectedCharacter={!!selectedId}
               calculatorAttackerId={p.attackerId}
               active={hudCharacter?.id === activeId}
               currentAP={hudCurrentAP}

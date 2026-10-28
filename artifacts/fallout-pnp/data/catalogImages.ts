@@ -19,8 +19,10 @@ export function makeCatalogImageDataUri(
   mimeType: string | null | undefined,
   base64: string | null | undefined,
 ): string | null {
-  const mime = mimeType?.toLowerCase() ?? '';
   const normalized = base64?.replace(/\s+/g, '') ?? '';
+  const mime = normalized.startsWith('R0lGOD')
+    ? 'image/gif'
+    : mimeType?.toLowerCase() ?? '';
   const bytes = decodedBase64Bytes(normalized);
   if (!SUPPORTED_IMAGE_TYPES.has(mime) || bytes === null || bytes > MAX_CATALOG_IMAGE_BYTES) return null;
   return `data:${mime};base64,${normalized}`;

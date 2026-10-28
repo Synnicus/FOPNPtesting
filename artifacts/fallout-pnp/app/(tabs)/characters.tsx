@@ -1047,7 +1047,10 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       const extension = asset.fileName?.split('.').pop()?.toLowerCase();
       const mimeType = asset.mimeType?.toLowerCase()
         ?? (extension === 'gif' ? 'image/gif' : undefined);
-      const portrait = mimeType === 'image/gif' && asset.base64
+      const isGif = asset.base64?.replace(/\s+/g, '').startsWith('R0lGOD')
+        || mimeType === 'image/gif'
+        || extension === 'gif';
+      const portrait = isGif && asset.base64
         ? `data:image/gif;base64,${asset.base64}`
         : asset.uri;
       setChar(c => ({ ...c, portrait }));

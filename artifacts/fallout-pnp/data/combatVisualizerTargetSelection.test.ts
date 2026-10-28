@@ -54,8 +54,19 @@ test('out-of-turn target selection warns without changing initiative or remainin
 test('the lower HUD follows focused combatants while keeping attacker-only controls disabled', () => {
   assert.match(modalSource, /const hudCharacter = .*selectedId.*calculatorAttacker/);
   assert.match(modalSource, /attacker=\{hudCharacter\}/);
+  assert.match(modalSource, /hasSelectedCharacter=\{!!selectedId\}/);
   assert.match(dockSource, /const isCalculatorAttacker = attacker\?\.id === calculatorAttackerId/);
   assert.match(dockSource, /disabled=\{!canMove \|\| !isCalculatorAttacker\}/);
   assert.match(dockSource, /disabled=\{!isCalculatorAttacker\}/);
   assert.match(dockSource, /HP \{0\}\/\{1\}/);
+});
+
+test('clearing board focus hides character controls while keeping the combat log available', () => {
+  assert.match(tapHandler, /else \{ setSelectedId\(null\); setObstacleId\(null\); \}/);
+  assert.match(tapHandler, /setSelectedId\(null\);\s*setObstacleId\(hit\.id\);/);
+  const logStart = dockSource.indexOf('testID="combat-hud-log"');
+  const characterControlsStart = dockSource.indexOf('{hasSelectedCharacter ? (');
+  assert.ok(logStart >= 0 && characterControlsStart > logStart);
+  assert.match(dockSource.slice(characterControlsStart), /testID="combat-hud-token-settings"/);
+  assert.match(dockSource.slice(characterControlsStart), /testID="combat-hud-action-controls"/);
 });

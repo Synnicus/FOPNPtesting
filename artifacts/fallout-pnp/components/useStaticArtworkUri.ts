@@ -5,7 +5,7 @@ export function useStaticArtworkUri(
   source: string | number | null | undefined,
   enabled = true,
 ): string | number | null {
-  const [resolved, setResolved] = useState<{ uri: string; value: string | number } | null>(null);
+  const [resolved, setResolved] = useState<{ uri: string; value: string | number | null } | null>(null);
   const uri = typeof source === 'string' ? source : null;
   const animatedGif = !!uri && isAnimatedGifArtwork(uri);
 

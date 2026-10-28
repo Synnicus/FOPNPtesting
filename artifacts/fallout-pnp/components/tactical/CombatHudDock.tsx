@@ -26,6 +26,7 @@ export interface CombatHudWeaponSlot {
 
 interface CombatHudDockProps {
   attacker: Character | null;
+  hasSelectedCharacter: boolean;
   calculatorAttackerId: string | null;
   active: boolean;
   currentAP: number;
@@ -64,7 +65,7 @@ interface CombatHudDockProps {
 }
 
 export default function CombatHudDock({
-  attacker, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
+  attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
   selectedFireMode, logEntries, onOpenCombatLog, compact, landscape, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
@@ -100,7 +101,7 @@ export default function CombatHudDock({
       style={{
         flexDirection: 'row',
         alignItems: 'stretch',
-        width: landscape ? '100%' : undefined,
+        width: landscape && hasSelectedCharacter ? '100%' : undefined,
         gap: landscape ? 6 : compact ? 7 : 10,
         paddingHorizontal: landscape ? 6 : compact ? 7 : 12,
         paddingTop: landscape ? 5 : 7,
@@ -137,7 +138,7 @@ export default function CombatHudDock({
           <Feather name="maximize-2" size={compact ? 9 : 11} color={colors.primary} />
         </View>
         <View style={{ marginTop: 3, gap: 2 }}>
-          {(logEntries.length ? logEntries.slice(-2).reverse() : [tr('Select a combatant to view controls.')]).map((entry, index) => (
+          {logEntries.slice(-2).reverse().map((entry, index) => (
             <Text
               key={`${index}-${entry}`}
               numberOfLines={compact ? 2 : 1}
@@ -154,6 +155,8 @@ export default function CombatHudDock({
         </View>
       </TouchableOpacity>
 
+      {hasSelectedCharacter ? (
+        <>
       <TouchableOpacity
         testID="combat-hud-token-settings"
         accessibilityRole="button"
@@ -526,6 +529,8 @@ export default function CombatHudDock({
           </Text>
         </TouchableOpacity>
       </View>
+        </>
+      ) : null}
     </View>
   );
 }

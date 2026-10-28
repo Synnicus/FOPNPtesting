@@ -14,6 +14,7 @@ import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
   decodeVehicleArtworkDataUri,
+  firstFramePngDataUri,
   inspectVehicleArtworkTransparency,
   sampleVehicleArtworkMask,
 } from './vehicleArtworkExtrusion.ts';
@@ -79,6 +80,14 @@ test('legacy vehicle dimensions size its art without changing its one-cell posit
   assert.equal(tokenDistance(token, big, { ...board, metersPerCell: 5 }), 20);
   assert.equal(isTacticalBoard({ ...board, tokens: [big] }), true,
     'older campaign records with multi-cell dimensions remain valid');
+});
+test('hex shot distance uses the straight line length in hex-width meters', () => {
+  const source = makeBoardToken('source', { q: 0, r: 0 });
+  const target = makeBoardToken('target', { q: 4, r: -2 });
+  assert.equal(tokenDistance(source, target, { ...board, grid: 'hex', metersPerCell: 1 }), 3.5);
+  assert.equal(tokenDistance(source, target, { ...board, grid: 'hex', metersPerCell: 2 }), 6.9);
+  assert.equal(tokenDistance(source, target, { ...board, grid: 'square', metersPerCell: 1 }), 4,
+    'square-grid distance retains its existing Chebyshev cell measurement');
 });
 test('passenger location is inherited from the assigned vehicle', () => {
   const v = { ...spawnVehicleCharacter(vehicle, 'vehicle'), vehicleCrew: { pilotCharacterId: 'driver' } };
@@ -297,6 +306,11 @@ test('vehicle artwork decoder uses PNG alpha and freezes animated GIFs on their 
   assert.deepEqual([...decodedPng.pixels], [...pngPixels], 'transparent PNG pixels remain transparent');
   assert.ok(decodedGif && decodedGif.width === 1 && decodedGif.height === 1);
   assert.deepEqual([...decodedGif.pixels], [255, 0, 0, 255], 'the second green frame is not used');
+  const frozenGif = firstFramePngDataUri(twoFrameGif);
+  assert.ok(frozenGif?.startsWith('data:image/png;base64,'));
+  const frozenPngBytes = Buffer.from(frozenGif!.slice('data:image/png;base64,'.length), 'base64');
+  assert.deepEqual([...frozenPngBytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10],
+    'the static first frame is encoded as a PNG');
   assert.equal(decodeVehicleArtworkDataUri('data:image/jpeg;base64,AAAA'), null);
 });
 test('vehicle artwork transparency check matches usable extrusion alpha and flags opaque or unsupported images', () => {

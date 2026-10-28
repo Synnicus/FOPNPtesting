@@ -51,6 +51,18 @@ On first load, center both 2D and 3D cameras on the active initiative combatant 
 
 **How to apply:** Use initiative state only for initial framing; preserve manual camera movement and the existing tactical-battlefield fit behavior.
 
+For hex-grid attacks, show a straight center-to-center sightline and measure shot distance from its geometric length using the hex spacing as the meter scale. Keep stepped cell sampling for obstacle and cover checks only.
+
+**Why:** The user asked for a straight attack line and distance measured by comparing line length with hex width, rather than counting a zigzag cell path.
+
+**How to apply:** Use the unquantized endpoint geometry for the displayed segment and distance; retain quantized cells for checking blockers and cover.
+
+Animated character GIFs should move only in the selected character portrait on the combat HUD. Other character views, including tokens and 3D standees, use the first frame as a static image.
+
+**Why:** The user requested animation only in the combat visualizer portrait so animated art does not move in character cards, menus, icons, or standees.
+
+**How to apply:** Keep the original GIF for the HUD portrait and resolve a first-frame PNG before rendering it anywhere else.
+
 The 3D board must use the same staggered-row hex coordinates and board bounds as the 2D renderer. Clip map imagery to those playable bounds, and translate pan gestures onto the flat board plane using the camera angle and perspective.
 
 **Why:** Different hex row coordinates widened the 3D map independently of its grid, and direct screen-axis offsets lost alignment at tilted camera angles.

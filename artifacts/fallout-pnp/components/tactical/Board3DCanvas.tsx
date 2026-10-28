@@ -148,6 +148,7 @@ const disposeObject = (root: THREE.Object3D) => root.traverse(object => {
 function addTexture(runtime: Runtime, uri: string | number, generation: number, onLoaded: (texture: THREE.Texture) => void, staticFirstFrame = false) {
   void (async () => {
     const artworkUri = staticFirstFrame ? await firstFrameArtworkUri(uri) : uri;
+    if (artworkUri === null) return;
     const source = await localTextureUri(artworkUri);
     if (!runtime.running || runtime.generation !== generation) return;
     new TextureLoader().load(
@@ -752,11 +753,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const sightTarget = board.tokens.find(token => token.characterId === props.defenderId);
     const sourceHeight = ((sightSource?.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS) / board.metersPerCell * CELL;
     const targetHeight = ((sightTarget?.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS) / board.metersPerCell * CELL;
-    const points = props.sightlineCells.map(cell => {
-      const point = cellPoint(cell, board.grid, CELL);
-      const t = props.sightlineCells!.length <= 1 ? 0 : props.sightlineCells!.indexOf(cell) / (props.sightlineCells!.length - 1);
-      return new THREE.Vector3(point.x, sourceHeight + (targetHeight - sourceHeight) * t, point.y);
-    });
+    const firstCell = props.sightlineCells[0];
+    const lastCell = props.sightlineCells[props.sightlineCells.length - 1];
+    const start = cellPoint(firstCell, board.grid, CELL);
+    const end = cellPoint(lastCell, board.grid, CELL);
+    const points = [
+      new THREE.Vector3(start.x, sourceHeight, start.y),
+      new THREE.Vector3(end.x, targetHeight, end.y),
+    ];
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
     const sightline = new THREE.Line(geometry, new THREE.LineDashedMaterial({
       color: props.sightlineColor ?? color.primary, dashSize: 0.3, gapSize: 0.2, transparent: true, opacity: 0.95,

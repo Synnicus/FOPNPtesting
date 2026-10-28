@@ -13,6 +13,12 @@ test('catalog image data URIs accept supported image types and normalize base64 
   assert.equal(isCatalogImageDataUri(uri), true);
 });
 
+test('catalog image imports preserve GIF data even when picker MIME metadata is missing or wrong', () => {
+  const gifBase64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  assert.equal(makeCatalogImageDataUri(undefined, gifBase64), `data:image/gif;base64,${gifBase64}`);
+  assert.equal(makeCatalogImageDataUri('image/jpeg', gifBase64), `data:image/gif;base64,${gifBase64}`);
+});
+
 test('catalog image data URIs reject unsupported types and malformed payloads', () => {
   assert.equal(makeCatalogImageDataUri('image/svg+xml', 'PHN2Zz4='), null);
   assert.equal(makeCatalogImageDataUri('image/jpeg', 'not-base64!'), null);

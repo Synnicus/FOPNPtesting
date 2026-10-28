@@ -544,7 +544,14 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
   };
 }
 export function tokenDistance(a: BoardToken, b: BoardToken, board: TacticalBoard): number {
-  return Math.min(...footprint(a, board.grid).flatMap(c => footprint(b, board.grid).map(d => cellDistance(c, d, board.grid)))) * board.metersPerCell;
+  const distances = footprint(a, board.grid).flatMap(from => footprint(b, board.grid).map(to => {
+    if (board.grid !== 'hex') return cellDistance(from, to, board.grid) * board.metersPerCell;
+    const aPoint = cellPoint(from, board.grid, board.metersPerCell);
+    const bPoint = cellPoint(to, board.grid, board.metersPerCell);
+    return Math.hypot(bPoint.x - aPoint.x, bPoint.y - aPoint.y);
+  }));
+  const nearest = Math.min(...distances);
+  return board.grid === 'hex' ? Math.round(nearest * 10) / 10 : nearest;
 }
 /** Crew remain real characters; their tactical position is inherited, not copied. */
 export function boardTokenFor(id: string, board: TacticalBoard, characters: readonly Character[]): BoardToken | undefined {

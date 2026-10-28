@@ -2,7 +2,7 @@ import { File as ExpoFile } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { firstFramePngDataUri } from './vehicleArtworkExtrusion';
 
-const firstFrameCache = new Map<string, Promise<string>>();
+const firstFrameCache = new Map<string, Promise<string | null>>();
 const GIF_DATA_URI = /^data:image\/gif;base64,/i;
 const GIF_FILE_SUFFIX = /\.gif(?:$|[?#])/i;
 const GIF_SIGNATURE = [0x47, 0x49, 0x46, 0x38];
@@ -43,17 +43,17 @@ async function readGifDataUri(uri: string): Promise<string | null> {
   return `data:image/gif;base64,${base64}`;
 }
 
-async function createFirstFrame(uri: string): Promise<string> {
+async function createFirstFrame(uri: string): Promise<string | null> {
   try {
     const gifDataUri = await readGifDataUri(uri);
-    return gifDataUri ? firstFramePngDataUri(gifDataUri) ?? uri : uri;
+    return gifDataUri ? firstFramePngDataUri(gifDataUri) : uri;
   } catch {
-    return uri;
+    return null;
   }
 }
 
 /** Resolves GIF artwork to a cached PNG of frame one; other image sources pass through. */
-export function firstFrameArtworkUri(uri: string | number): Promise<string | number> {
+export function firstFrameArtworkUri(uri: string | number): Promise<string | number | null> {
   if (typeof uri !== 'string' || !isAnimatedGifArtwork(uri)) return Promise.resolve(uri);
   const cached = firstFrameCache.get(uri);
   if (cached) return cached;

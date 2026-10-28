@@ -28,6 +28,18 @@ test('obstacle placement has its own toolbar panel directly after combatant plac
   assert.doesNotMatch(settings, /OBSTACLE|UPLOAD IMAGE/);
 });
 
+test('landscape visualizer tools wrap into two-button rows while portrait stays vertical', () => {
+  const toolbarStart = visualizer.indexOf('testID="combat-visualizer-tool-toolbar"');
+  const toolbarEnd = visualizer.indexOf('</View>', toolbarStart);
+  assert.ok(toolbarStart >= 0 && toolbarEnd > toolbarStart);
+  const toolbar = visualizer.slice(toolbarStart, toolbarEnd);
+  assert.match(toolbar, /flexDirection: mobileLandscape \? 'row' : 'column'/);
+  assert.match(toolbar, /flexWrap: mobileLandscape \? 'wrap' : 'nowrap'/);
+  assert.match(toolbar, /width: mobileLandscape \? 88 : undefined/);
+  assert.match(toolbar, /maxWidth: mobileLandscape \? 88 : undefined/);
+  assert.match(visualizer, /label=\{mobileLandscape \|\| narrow \? '' : tr\(threeD \? '2D' : '3D'\)\}/);
+});
+
 test('initiative tracker is a clock icon in the visualizer header and highlights its open state', () => {
   const start = visualizer.lastIndexOf('<TacticalHeaderIconButton', visualizer.indexOf('testID="combat-initiative-tracker-open"'));
   const end = visualizer.indexOf('/>', start);
@@ -60,6 +72,14 @@ test('map configuration panel uses the concise settings heading', () => {
   assert.doesNotMatch(visualizer, /MAP & GRID CONTROLS/);
 });
 
+test('initiative strip is omitted when no initiative order exists', () => {
+  assert.match(
+    visualizer,
+    /\{app\.initiativeEntries\.length > 0 \? \(\s*<View testID="combat-visualizer-initiative-strip"/,
+  );
+  assert.doesNotMatch(visualizer, /Open the initiative tracker to set turn order\./);
+});
+
 test('targeting and range prompts float above the lower combat controls', () => {
   assert.doesNotMatch(visualizer, /Pick an attacker and a target/);
   const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
@@ -73,7 +93,7 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(prompt, /bottom: '100%'/);
   assert.match(visualizer, /\{\(targetingStep \|\| dist !== null\) \?/);
   assert.match(prompt, /Tap a token to set the target\./);
-  assert.match(prompt, /Edge to edge: \{0\} m/);
+  assert.match(prompt, /Shot distance: \{0\} m/);
 });
 
 test('calculator has a fixed header with controls aligned to the visualizer header', () => {
