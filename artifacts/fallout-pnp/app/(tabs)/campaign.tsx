@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { router } from 'expo-router';
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   ScrollView,
@@ -183,11 +184,23 @@ async function readVehiclePortrait(vehicle: VehicleProfile): Promise<PortablePor
   }
 }
 
-async function collectPortraitAssets(characters: readonly Character[], vehicles: readonly VehicleProfile[] = []) {
-  const results = await Promise.all([
-    ...characters.map(readPortrait),
-    ...vehicles.map(readVehiclePortrait),
-  ]);
+async function collectPortraitAssets(
+  characters: readonly Character[],
+  vehicles: readonly VehicleProfile[] = [],
+  onProgress?: (completed: number, total: number) => void,
+) {
+  const items = [
+    ...characters.filter(character => character.portrait).map(character => () => readPortrait(character)),
+    ...vehicles.filter(vehicle => vehicle.portrait).map(vehicle => () => readVehiclePortrait(vehicle)),
+  ];
+  const results: (PortablePortraitAsset | null)[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    onProgress?.(index, items.length);
+    if (onProgress) await new Promise<void>(resolve => setTimeout(resolve, 0));
+    results.push(await items[index]());
+    onProgress?.(index + 1, items.length);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }
   return {
     assets: results.filter((asset): asset is PortablePortraitAsset => !!asset),
     failed: characters.filter(character => character.portrait).length
@@ -238,6 +251,8 @@ function createPortraitImportSession(): {
   };
 }
 
+const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
 export default function CampaignScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -278,6 +293,7 @@ export default function CampaignScreen() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportName, setExportName] = useState(defaultExportName(campaignName));
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [operationProgress, setOperationProgress] = useState<string | null>(null);
   const [conflictPrompt, setConflictPrompt] = useState<{
     title: string;
     message: string;
@@ -328,9 +344,18 @@ export default function CampaignScreen() {
   const handleExport = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setBusyAction('campaign');
+    setOperationProgress('Preparing campaign export…');
+    await yieldToUi();
     try {
       const state = JSON.parse(exportCampaign()) as CampaignStateSnapshot;
-      const portraits = await collectPortraitAssets(state.characters, state.customVehicles ?? []);
+      setOperationProgress('Collecting campaign portraits…');
+      const portraits = await collectPortraitAssets(
+        state.characters,
+        state.customVehicles ?? [],
+        (completed, total) => setOperationProgress(`Collecting campaign portraits (${completed}/${total})…`),
+      );
+      setOperationProgress('Building export file…');
+      await yieldToUi();
       const bundle = createCampaignBundle(state, portraits.assets);
       const filename = sanitizeFilename(exportName);
       const json = JSON.stringify(bundle, null, 2);
@@ -341,6 +366,7 @@ export default function CampaignScreen() {
       const warning = omittedPortraits > 0
         ? ` ${omittedPortraits} portrait${omittedPortraits === 1 ? '' : 's'} could not be included.`
         : '';
+      setOperationProgress('Saving campaign file…');
       const saved = await saveJsonFile(json, filename);
       if (saved === null) return;
       showStatus('success', `${saved}${portraitNote}${warning}`);
@@ -348,16 +374,13 @@ export default function CampaignScreen() {
       showStatus('error', 'Campaign export failed. Try again.');
     } finally {
       setBusyAction(null);
+      setOperationProgress(null);
     }
   };
 
-  const importCampaignJson = async (json: string) => {
-    const parsed = parseCampaignFile(json.trim());
-    if (!parsed.ok) {
-      showStatus('error', parsed.error);
-      return;
-    }
+  const importCampaignJson = async (parsed: Extract<ReturnType<typeof parseCampaignFile>, { ok: true }>) => {
     setBusyAction('import');
+    setOperationProgress('Checking campaign data…');
     let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
     try {
       let restored = 0;
@@ -375,12 +398,16 @@ export default function CampaignScreen() {
             ok: false,
             message: `${failedCount} campaign portrait${failedCount === 1 ? '' : 's'} could not be restored. The current campaign was kept.`,
           }),
+          progress => setOperationProgress(progress.stage === 'commit'
+            ? 'Saving campaign…'
+            : `Restoring campaign portraits (${progress.completed}/${progress.total})…`),
         );
         restored = outcome.restoration.restored;
         failed = outcome.restoration.failed;
         result = outcome.result;
         ignored = parsed.ignoredAssets;
       } else {
+        setOperationProgress('Saving campaign…');
         result = await importCampaign(JSON.stringify(parsed.state));
       }
 
@@ -406,6 +433,7 @@ export default function CampaignScreen() {
       showStatus('error', 'The campaign file could not be restored safely.');
     } finally {
       setBusyAction(null);
+      setOperationProgress(null);
     }
   };
 
@@ -450,6 +478,7 @@ export default function CampaignScreen() {
       if (weaponChoice === 'cancel') return;
 
       setBusyAction('import');
+      setOperationProgress('Restoring vehicle picture…');
       let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
       try {
         let importedVehicle = vehicle;
@@ -491,6 +520,7 @@ export default function CampaignScreen() {
         showStatus('error', `Could not import ${vehicle.name}.`);
       } finally {
         setBusyAction(null);
+        setOperationProgress(null);
       }
       return;
     }
@@ -522,6 +552,7 @@ export default function CampaignScreen() {
       }
 
       setBusyAction('import');
+      setOperationProgress('Importing equipment…');
       try {
         if (equipmentType === 'weapon') {
           const weapon = item as Weapon;
@@ -540,6 +571,7 @@ export default function CampaignScreen() {
         showStatus('error', `Could not import ${item.name}.`);
       } finally {
         setBusyAction(null);
+        setOperationProgress(null);
       }
       return;
     }
@@ -578,6 +610,7 @@ export default function CampaignScreen() {
 
     const willImportCharacter = !characterExists || choice === 'replace';
     setBusyAction('import');
+    setOperationProgress('Restoring character portrait…');
     let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
     try {
       let importedCharacter = bundle.character;
@@ -637,6 +670,7 @@ export default function CampaignScreen() {
       showStatus('error', `Could not import ${bundle.character.name}.`);
     } finally {
       setBusyAction(null);
+      setOperationProgress(null);
     }
   };
 
@@ -646,17 +680,26 @@ export default function CampaignScreen() {
     sizeWarningAlreadyConfirmed = false,
   ) => {
     if (!sizeWarningAlreadyConfirmed && !await confirmLargeJsonFile(sizeBytesOrTextLength, 'upload')) return;
+    setBusyAction('import');
+    setOperationProgress('Checking JSON file…');
+    await yieldToUi();
     const trimmed = json.trim();
     const campaign = parseCampaignFile(trimmed);
     if (campaign.ok) {
-      await importCampaignJson(trimmed);
+      setBusyAction(null);
+      setOperationProgress(null);
+      await importCampaignJson(campaign);
       return;
     }
     const individual = parseIndividualFile(trimmed);
     if (individual.ok) {
+      setBusyAction(null);
+      setOperationProgress(null);
       await importIndividualJson(individual);
       return;
     }
+    setBusyAction(null);
+    setOperationProgress(null);
     const error = campaign.error.includes('individual asset file')
       ? individual.error
       : campaign.error;
@@ -675,10 +718,16 @@ export default function CampaignScreen() {
             if (!file) return;
             const fileSize = typeof file.size === 'number' ? file.size : null;
             if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
+            setBusyAction('import');
+            setOperationProgress('Reading JSON file…');
+            await yieldToUi();
             const json = await file.text();
             await importJsonFile(json, fileSize ?? json.length, fileSize !== null);
           } catch {
             showStatus('error', 'The JSON file could not be opened.');
+          } finally {
+            setBusyAction(null);
+            setOperationProgress(null);
           }
         };
         input.click();
@@ -689,10 +738,15 @@ export default function CampaignScreen() {
       if (file) {
         const fileSize = typeof file.size === 'number' ? file.size : null;
         if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
+        setBusyAction('import');
+        setOperationProgress('Reading JSON file…');
+        await yieldToUi();
         const json = await file.text();
         await importJsonFile(json, fileSize ?? json.length, fileSize !== null);
       }
     } catch (error) {
+      setBusyAction(null);
+      setOperationProgress(null);
       if (error instanceof Error && /cancel/i.test(error.message)) return;
       showStatus('error', 'The JSON file could not be opened.');
     }
@@ -702,10 +756,15 @@ export default function CampaignScreen() {
 
   const exportCharacter = async (character: Character) => {
     setBusyAction(`character:${character.id}`);
+    setOperationProgress(`Preparing ${character.name} export…`);
+    await yieldToUi();
     try {
+      setOperationProgress(`Collecting ${character.name}'s portrait…`);
       const asset = await readPortrait(character);
       const bundle = createCharacterBundle(character, customWeapons, customArmor, asset, campaignRaceTags);
       const filename = sanitizeFilename(`${character.vehicle ? 'fallout-vehicle' : 'fallout-character'}-${character.name}`);
+      setOperationProgress('Building export file…');
+      await yieldToUi();
       const saved = await saveJsonFile(JSON.stringify(bundle, null, 2), filename);
       if (saved === null) return;
       const dependencyCount = bundle.customWeapons.length + bundle.customArmor.length;
@@ -719,11 +778,14 @@ export default function CampaignScreen() {
       showStatus('error', `Could not export ${character.name}.`);
     } finally {
       setBusyAction(null);
+      setOperationProgress(null);
     }
   };
 
   const exportEquipment = async (equipmentType: 'weapon' | 'armor', item: Weapon | Armor) => {
     setBusyAction(`${equipmentType}:${item.id}`);
+    setOperationProgress(`Preparing ${item.name} export…`);
+    await yieldToUi();
     try {
       const bundle = createEquipmentBundle(equipmentType, item);
       const filename = sanitizeFilename(`fallout-${equipmentType}-${item.name}`);
@@ -734,11 +796,14 @@ export default function CampaignScreen() {
       showStatus('error', `Could not export ${item.name}.`);
     } finally {
       setBusyAction(null);
+      setOperationProgress(null);
     }
   };
 
   const exportVehicle = async (vehicle: VehicleProfile) => {
     setBusyAction(`vehicle:${vehicle.id}`);
+    setOperationProgress(`Collecting ${vehicle.name}'s picture…`);
+    await yieldToUi();
     try {
       const portrait = await readVehiclePortrait(vehicle);
       const asset = portrait?.kind === 'vehicle-portrait' ? portrait : null;
@@ -752,6 +817,7 @@ export default function CampaignScreen() {
       showStatus('error', `Could not export ${vehicle.name}.`);
     } finally {
       setBusyAction(null);
+      setOperationProgress(null);
     }
   };
 
@@ -1109,6 +1175,15 @@ export default function CampaignScreen() {
             </View>
           </TouchableOpacity>
         </View>
+
+        {operationProgress ? (
+          <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 9, padding: 12, borderRadius: colors.radius, backgroundColor: colors.secondary }}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text testID="campaign-operation-progress" style={{ flex: 1, fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>
+              {operationProgress}
+            </Text>
+          </View>
+        ) : null}
 
         <QuickRulesReference />
       </ScrollView>

@@ -196,6 +196,14 @@ export type IndividualFileParseResult =
   | { ok: true; kind: 'vehicle'; bundle: PortableVehicleBundle; ignoredAssets: number }
   | { ok: false; error: string };
 
+export interface CampaignRestoreProgress {
+  stage: 'portraits' | 'commit';
+  completed: number;
+  total: number;
+}
+
+const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
 export type CampaignParseResult =
   | { ok: true; source: 'portable'; bundle: PortableCampaignBundle; ignoredAssets: number }
   | { ok: true; source: 'legacy'; state: CampaignStateSnapshot }
@@ -1319,6 +1327,7 @@ export async function restoreVehiclePortrait(
 export async function restoreCampaignPortraits(
   bundle: PortableCampaignBundle,
   materialize: (asset: PortablePortraitAsset) => Promise<string>,
+  onProgress?: (progress: CampaignRestoreProgress) => void,
 ): Promise<{ state: CampaignStateSnapshot; restored: number; failed: number }> {
   const assetsByCharacter = new Map<string, PortablePortraitAsset>();
   const assetsByVehicle = new Map<string, PortablePortraitAsset>();
@@ -1332,12 +1341,18 @@ export async function restoreCampaignPortraits(
 
   let restored = 0;
   let failed = 0;
+  const total = bundle.assets.length;
+  let completed = 0;
   const characters: Character[] = [];
   for (const character of bundle.state.characters) {
     const asset = assetsByCharacter.get(character.id);
     if (!asset) {
       characters.push(character);
       continue;
+    }
+    if (onProgress) {
+      onProgress({ stage: 'portraits', completed, total });
+      await yieldToUi();
     }
     try {
       const portrait = await materialize(asset);
@@ -1352,6 +1367,8 @@ export async function restoreCampaignPortraits(
       failed += 1;
       characters.push(character);
     }
+    completed += 1;
+    onProgress?.({ stage: 'portraits', completed, total });
   }
 
   const customVehicles: VehicleProfile[] = [];
@@ -1360,6 +1377,10 @@ export async function restoreCampaignPortraits(
     if (!asset) {
       customVehicles.push(vehicle);
       continue;
+    }
+    if (onProgress) {
+      onProgress({ stage: 'portraits', completed, total });
+      await yieldToUi();
     }
     try {
       const portrait = await materialize(asset);
@@ -1370,6 +1391,8 @@ export async function restoreCampaignPortraits(
       failed += 1;
       customVehicles.push(vehicle);
     }
+    completed += 1;
+    onProgress?.({ stage: 'portraits', completed, total });
   }
 
   return {
@@ -1385,11 +1408,12 @@ export async function restoreAndCommitCampaign<T extends { ok: boolean }>(
   commit: (state: CampaignStateSnapshot) => Promise<T>,
   cleanup: () => void,
   restoreFailure: (failedCount: number) => T,
+  onProgress?: (progress: CampaignRestoreProgress) => void,
 ): Promise<{
   restoration: Awaited<ReturnType<typeof restoreCampaignPortraits>>;
   result: T;
 }> {
-  const restoration = await restoreCampaignPortraits(bundle, materialize);
+  const restoration = await restoreCampaignPortraits(bundle, materialize, onProgress);
   if (restoration.failed > 0) {
     cleanup();
     return { restoration, result: restoreFailure(restoration.failed) };
@@ -1397,6 +1421,8 @@ export async function restoreAndCommitCampaign<T extends { ok: boolean }>(
 
   let result: T;
   try {
+    onProgress?.({ stage: 'commit', completed: restoration.restored, total: bundle.assets.length });
+    if (onProgress) await yieldToUi();
     result = await commit(restoration.state);
   } catch (error) {
     cleanup();

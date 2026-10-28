@@ -911,6 +911,41 @@ test('campaign portrait assets restore only to their matching character id', asy
   assert.equal(restored.state.characters[1].portrait, undefined);
 });
 
+test('campaign portrait restoration reports progress before committing the imported state', async () => {
+  const first = portraitAsset(character.id, 'image/jpeg', 'AQID');
+  const second = portraitAsset('character-2', 'image/jpeg', 'BAUG');
+  assert.ok(first && second);
+  const bundle = createCampaignBundle({
+    ...state,
+    characters: [character, { ...character, id: 'character-2', name: 'Second Courier' }],
+  }, [first, second]);
+  const progress: string[] = [];
+  let committed = false;
+
+  await restoreAndCommitCampaign(
+    bundle,
+    async asset => `restored://${portraitOwnerId(asset)}`,
+    async (importedState): Promise<{ ok: boolean }> => {
+      committed = true;
+      assert.equal(importedState.characters[0].portrait, 'restored://character-1');
+      assert.equal(importedState.characters[1].portrait, 'restored://character-2');
+      return { ok: true };
+    },
+    () => {},
+    (): { ok: boolean } => ({ ok: false }),
+    update => progress.push(`${update.stage}:${update.completed}/${update.total}`),
+  );
+
+  assert.equal(committed, true);
+  assert.deepEqual(progress, [
+    'portraits:0/2',
+    'portraits:1/2',
+    'portraits:1/2',
+    'portraits:2/2',
+    'commit:2/2',
+  ]);
+});
+
 test('an unreadable portrait does not block the rest of a campaign import', async () => {
   const asset = portraitAsset(character.id, 'image/png', 'AQID');
   assert.ok(asset);

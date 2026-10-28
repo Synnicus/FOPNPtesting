@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   View,
@@ -64,7 +65,11 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-async function collectPortraitAssets(characters: readonly Character[], vehicles: readonly VehicleProfile[] = []) {
+async function collectPortraitAssets(
+  characters: readonly Character[],
+  vehicles: readonly VehicleProfile[] = [],
+  onProgress?: (completed: number, total: number) => void,
+) {
   const readCharacter = async (character: Character) => {
     if (!character.portrait) return null;
     const embedded = parsePortraitDataUri(character.portrait);
@@ -105,12 +110,22 @@ async function collectPortraitAssets(characters: readonly Character[], vehicles:
       return null;
     }
   };
-  const assets = await Promise.all([
-    ...characters.map(readCharacter),
-    ...vehicles.map(readVehicle),
-  ]);
+  const readers = [
+    ...characters.filter(character => character.portrait).map(character => () => readCharacter(character)),
+    ...vehicles.filter(vehicle => vehicle.portrait).map(vehicle => () => readVehicle(vehicle)),
+  ];
+  const assets: (PortablePortraitAsset | null)[] = [];
+  for (let index = 0; index < readers.length; index += 1) {
+    onProgress?.(index, readers.length);
+    if (onProgress) await yieldToUi();
+    assets.push(await readers[index]());
+    onProgress?.(index + 1, readers.length);
+    await yieldToUi();
+  }
   return assets.filter((asset): asset is NonNullable<typeof asset> => asset !== null);
 }
+
+const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 function createPortraitImportSession(): {
   materialize: (asset: PortablePortraitAsset) => Promise<string>;
@@ -180,13 +195,25 @@ function campaignStateFromJson(json: string): CampaignStateSnapshot | null {
   }
 }
 
-async function makePortableCampaignJson(json: string): Promise<string> {
+async function makePortableCampaignJson(
+  json: string,
+  onProgress?: (message: string) => void,
+): Promise<string> {
+  onProgress?.('Checking campaign data…');
+  if (onProgress) await yieldToUi();
   const parsed = parseCampaignFile(json);
   if (!parsed.ok) throw new Error('Could not save campaign.');
   const state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
+  onProgress?.('Collecting campaign portraits…');
   const assets = parsed.source === 'portable'
     ? parsed.bundle.assets
-    : await collectPortraitAssets(state.characters, state.customVehicles ?? []);
+    : await collectPortraitAssets(
+      state.characters,
+      state.customVehicles ?? [],
+      (completed, total) => onProgress?.(`Collecting campaign portraits (${completed}/${total})…`),
+    );
+  onProgress?.('Building campaign archive…');
+  if (onProgress) await yieldToUi();
   return JSON.stringify(createCampaignBundle(state, assets));
 }
 
@@ -268,6 +295,7 @@ export default function CampaignLibraryModal({
   const [records, setRecords] = useState<SavedCampaignRecord[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [operationProgress, setOperationProgress] = useState<string | null>(null);
   const [showSaveForm, setShowSaveForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDescription, setNewDescription] = useState('');
@@ -307,8 +335,10 @@ export default function CampaignLibraryModal({
       return;
     }
     setBusy(true);
+    setOperationProgress('Preparing saved campaign…');
     try {
-      const campaignJson = await makePortableCampaignJson(exportCampaign());
+      await yieldToUi();
+      const campaignJson = await makePortableCampaignJson(exportCampaign(), setOperationProgress);
       const record: SavedCampaignRecord = {
         id: newId(),
         name,
@@ -316,6 +346,7 @@ export default function CampaignLibraryModal({
         updatedAt: Date.now(),
         campaignJson,
       };
+      setOperationProgress('Saving campaign to library…');
       await saveRecord(record);
       setNewName('');
       setNewDescription('');
@@ -325,6 +356,7 @@ export default function CampaignLibraryModal({
       setStatus(error instanceof Error ? error.message : 'Could not save campaign.');
     } finally {
       setBusy(false);
+      setOperationProgress(null);
     }
   };
 
@@ -335,17 +367,26 @@ export default function CampaignLibraryModal({
     sizeWarningAlreadyConfirmed = false,
   ) => {
     if (!sizeWarningAlreadyConfirmed && !await confirmLargeJsonFile(sizeBytesOrTextLength, 'upload')) return;
-    const parsed = parseCampaignFile(json.trim());
-    if (!parsed.ok) {
-      setStatus(parsed.error);
-      return;
-    }
     setBusy(true);
+    setOperationProgress('Checking campaign file…');
     try {
+      await yieldToUi();
+      const parsed = parseCampaignFile(json.trim());
+      if (!parsed.ok) {
+        setStatus(parsed.error);
+        return;
+      }
       const state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
+      setOperationProgress('Collecting campaign portraits…');
       const assets = parsed.source === 'portable'
         ? parsed.bundle.assets
-        : await collectPortraitAssets(state.characters, state.customVehicles ?? []);
+        : await collectPortraitAssets(
+          state.characters,
+          state.customVehicles ?? [],
+          (completed, total) => setOperationProgress(`Collecting campaign portraits (${completed}/${total})…`),
+        );
+      setOperationProgress('Building campaign archive…');
+      await yieldToUi();
       const filenameName = fileName?.replace(/\.json$/i, '').trim();
       const baseName = filenameName && filenameName.length > 0 ? filenameName : 'Imported campaign';
       const record: SavedCampaignRecord = {
@@ -355,12 +396,14 @@ export default function CampaignLibraryModal({
         updatedAt: Date.now(),
         campaignJson: JSON.stringify(createCampaignBundle(state, assets)),
       };
+      setOperationProgress('Saving campaign to library…');
       await saveRecord(record);
       setStatus('Campaign imported.');
     } catch {
       setStatus('Could not save campaign.');
     } finally {
       setBusy(false);
+      setOperationProgress(null);
     }
   };
 
@@ -376,10 +419,16 @@ export default function CampaignLibraryModal({
               if (!file) return;
               const fileSize = typeof file.size === 'number' ? file.size : null;
               if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
+              setBusy(true);
+              setOperationProgress('Reading JSON file…');
+              await yieldToUi();
               const json = await file.text();
               await uploadCampaignJson(json, file.name, fileSize ?? json.length, fileSize !== null);
           } catch {
             setStatus('Could not open JSON file.');
+          } finally {
+            setBusy(false);
+            setOperationProgress(null);
           }
         };
         input.click();
@@ -390,11 +439,16 @@ export default function CampaignLibraryModal({
       if (file) {
         const fileSize = typeof file.size === 'number' ? file.size : null;
         if (fileSize !== null && !await confirmLargeJsonFile(fileSize, 'upload')) return;
+        setBusy(true);
+        setOperationProgress('Reading JSON file…');
+        await yieldToUi();
         const filename = file.uri.split(/[\\/]/).pop();
         const json = await file.text();
         await uploadCampaignJson(json, filename, fileSize ?? json.length, fileSize !== null);
       }
     } catch (error) {
+      setBusy(false);
+      setOperationProgress(null);
       if (error instanceof Error && /cancel/i.test(error.message)) return;
       setStatus('Could not open JSON file.');
     }
@@ -402,17 +456,27 @@ export default function CampaignLibraryModal({
 
   const exportSavedCampaign = async (record: SavedCampaignRecord) => {
     setBusy(true);
+    setOperationProgress('Checking saved campaign…');
     try {
+      await yieldToUi();
       const parsed = parseCampaignFile(record.campaignJson);
       if (!parsed.ok) throw new Error(parsed.error);
       const state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
+      setOperationProgress('Collecting campaign portraits…');
       const assets = parsed.source === 'portable'
         ? parsed.bundle.assets
-        : await collectPortraitAssets(state.characters, state.customVehicles ?? []);
+        : await collectPortraitAssets(
+          state.characters,
+          state.customVehicles ?? [],
+          (completed, total) => setOperationProgress(`Collecting campaign portraits (${completed}/${total})…`),
+        );
+      setOperationProgress('Building export file…');
+      await yieldToUi();
       const bundle = createCampaignBundle(state, assets);
       const json = JSON.stringify(bundle, null, 2);
       const filename = sanitizeFilename(record.name);
       if (!await confirmLargeJsonFile(json.length, 'download')) return;
+      setOperationProgress('Saving campaign file…');
       if (Platform.OS === 'web') {
         webDownload(json, filename);
         setStatus('Campaign exported.');
@@ -429,6 +493,7 @@ export default function CampaignLibraryModal({
       setStatus('Could not export campaign.');
     } finally {
       setBusy(false);
+      setOperationProgress(null);
     }
   };
 
@@ -438,10 +503,13 @@ export default function CampaignLibraryModal({
       if (overwriteInFlight.current) return;
       overwriteInFlight.current = true;
       setBusy(true);
+      setOperationProgress('Updating saved campaign…');
       try {
+        await yieldToUi();
         // Rebuild the portable bundle so the current portraits and map artwork
         // are archived, rather than retaining device-local image references.
-        const campaignJson = await makePortableCampaignJson(exportCampaign());
+        const campaignJson = await makePortableCampaignJson(exportCampaign(), setOperationProgress);
+        setOperationProgress('Saving campaign to library…');
         await saveRecord({ ...record, campaignJson, updatedAt: Date.now() });
         setStatus('Campaign saved.');
       } catch (error) {
@@ -449,6 +517,7 @@ export default function CampaignLibraryModal({
       } finally {
         overwriteInFlight.current = false;
         setBusy(false);
+        setOperationProgress(null);
       }
     };
     const title = 'Overwrite saved campaign?';
@@ -468,8 +537,10 @@ export default function CampaignLibraryModal({
       if (busy) return;
       if (!await confirmLargeJsonFile(record.campaignJson.length, 'load')) return;
       setBusy(true);
+      setOperationProgress('Checking saved campaign…');
       let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
       try {
+        await yieldToUi();
         const parsed = parseCampaignFile(record.campaignJson);
         if (!parsed.ok) {
           setStatus(parsed.error);
@@ -490,9 +561,13 @@ export default function CampaignLibraryModal({
               ok: false,
               message: `${failedCount} campaign portrait${failedCount === 1 ? '' : 's'} could not be restored. The current campaign was kept.`,
             }),
+            progress => setOperationProgress(progress.stage === 'commit'
+              ? 'Saving campaign…'
+              : `Restoring campaign portraits (${progress.completed}/${progress.total})…`),
           );
           imported = outcome.result;
         } else {
+          setOperationProgress('Saving campaign…');
           imported = await importCampaign(JSON.stringify({
             ...parsed.state,
             campaignName: record.name,
@@ -509,6 +584,7 @@ export default function CampaignLibraryModal({
         setStatus('Campaign could not be loaded.');
       } finally {
         setBusy(false);
+        setOperationProgress(null);
       }
     };
     const title = 'Are you sure?';
@@ -679,6 +755,14 @@ export default function CampaignLibraryModal({
             <Text accessibilityRole="alert" testID="campaign-library-status" style={{ fontSize: 12, lineHeight: 17, color: colors.primary, fontFamily: 'Inter_600SemiBold' }}>
               {status}
             </Text>
+          ) : null}
+          {operationProgress ? (
+            <View accessibilityLiveRegion="polite" testID="campaign-library-progress" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: colors.radius, backgroundColor: colors.secondary }}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={{ flex: 1, fontSize: 11, lineHeight: 16, color: colors.foreground, fontFamily: 'Inter_600SemiBold' }}>
+                {operationProgress}
+              </Text>
+            </View>
           ) : null}
 
           {!loaded ? (
