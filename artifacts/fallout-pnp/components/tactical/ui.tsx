@@ -12,9 +12,49 @@ import CombatantPortrait from './CombatantPortrait';
 
 export type FeatherName = React.ComponentProps<typeof Feather>['name'];
 type TacticalIconName = FeatherName | 'calculator' | 'car';
+type TacticalHeaderIconName = 'clock' | 'settings' | 'image' | 'calculator';
 
-export function Btn({ label, onPress, icon, active, danger, disabled, compact, testID, a11y, portrait, portraitImageUri, portraitVehicle }: {
-  label?: string; onPress: () => void; icon?: TacticalIconName; active?: boolean; danger?: boolean;
+export function TacticalHeaderIconButton({
+  icon, onPress, a11y, testID, compact, active, expanded,
+}: {
+  icon: TacticalHeaderIconName;
+  onPress: () => void;
+  a11y: string;
+  testID: string;
+  compact?: boolean;
+  active?: boolean;
+  expanded?: boolean;
+}) {
+  const c = useColors();
+  const size = compact ? 30 : 36;
+  const tint = active ? c.primaryForeground : c.primary;
+  return (
+    <Touch
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      onPress={onPress}
+      style={{
+        width: size,
+        height: size,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderRadius: c.radius,
+        borderColor: active ? c.primary : c.border,
+        backgroundColor: active ? c.primary : c.card,
+      }}
+    >
+      {icon === 'calculator'
+        ? <MaterialCommunityIcons name="calculator" size={20} color={tint} />
+        : <Feather name={icon} size={20} color={tint} />}
+    </Touch>
+  );
+}
+
+export function Btn({ label, onPress, icon, iconSize, active, danger, disabled, compact, testID, a11y, portrait, portraitImageUri, portraitVehicle }: {
+  label?: string; onPress: () => void; icon?: TacticalIconName; iconSize?: number; active?: boolean; danger?: boolean;
   disabled?: boolean; compact?: boolean; testID?: string; a11y?: string;
   portrait?: Character | null;
   portraitImageUri?: string;
@@ -38,10 +78,10 @@ export function Btn({ label, onPress, icon, active, danger, disabled, compact, t
     >
       {portrait || portraitImageUri || portraitVehicle ? <CombatantPortrait character={portrait} imageUri={portraitImageUri} vehicle={portraitVehicle} size={compact ? 22 : 26} active={active} /> : null}
       {icon === 'calculator'
-        ? <MaterialCommunityIcons name="calculator" size={16} color={tint} />
+        ? <MaterialCommunityIcons name="calculator" size={iconSize ?? 16} color={tint} />
         : icon === 'car'
-          ? <MaterialCommunityIcons name="car" size={16} color={tint} />
-        : icon ? <Feather name={icon} size={14} color={tint} /> : null}
+          ? <MaterialCommunityIcons name="car" size={iconSize ?? 16} color={tint} />
+        : icon ? <Feather name={icon} size={iconSize ?? 14} color={tint} /> : null}
       {label ? <Text numberOfLines={1} style={{ color: tint, fontSize: 10, fontWeight: '800', letterSpacing: 0.6, flexShrink: 1, minWidth: 0 }}>{label}</Text> : null}
     </Touch>
   );

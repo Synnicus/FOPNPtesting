@@ -29,7 +29,7 @@ import SpawnPanel from './tactical/SpawnPanel';
 import SettingsPanel from './tactical/SettingsPanel';
 import ObstaclePanel from './tactical/ObstaclePanel';
 import ObstacleEditorPopup from './tactical/ObstacleEditorPopup';
-import { Btn, Note, type FeatherName } from './tactical/ui';
+import { Btn, Note, TacticalHeaderIconButton, type FeatherName } from './tactical/ui';
 import { effectivePilotSkill } from './tactical/pilotSheet';
 import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
@@ -810,13 +810,21 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                     : tr('Pick an attacker and a target')}
               </Text>
             </View>
-            <Btn compact icon="settings" a11y={tr('Map and grid controls')} active={mapMenuOpen} testID="combat-visualizer-map-menu"
-              onPress={toggleMapMenu} />
-            <Touch
+            <TacticalHeaderIconButton
+              icon="settings"
+              a11y={tr('Map and grid controls')}
+              active={mapMenuOpen}
+              compact={mobileLandscape}
+              testID="combat-visualizer-map-menu"
+              onPress={toggleMapMenu}
+            />
+            <TacticalHeaderIconButton
+              icon="clock"
+              a11y={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
+              active={initiativePopupOpen}
+              expanded={initiativePopupOpen}
+              compact={mobileLandscape}
               testID="combat-initiative-tracker-open"
-              accessibilityRole="button"
-              accessibilityLabel={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
-              accessibilityState={{ expanded: initiativePopupOpen }}
               onPress={() => {
                 cancelMovement();
                 if (initiativePopupOpen) {
@@ -831,28 +839,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   setInitiativePopupOpen(true);
                 }
               }}
-              style={{
-                width: mobileLandscape ? 30 : 36,
-                height: mobileLandscape ? 30 : 36,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderWidth: 1,
-                borderRadius: 8,
-                borderColor: initiativePopupOpen ? c.primary : c.border,
-                backgroundColor: initiativePopupOpen ? c.primary : c.card,
-              }}
-            >
-              <Feather name="clock" size={20} color={initiativePopupOpen ? c.primaryForeground : c.primary} />
-            </Touch>
-            <Touch
+            />
+            <TacticalHeaderIconButton
+              icon="calculator"
+              a11y={tr('Return to calculator')}
+              compact={mobileLandscape}
               testID="combat-visualizer-return-to-calculator"
-              accessibilityRole="button"
-              accessibilityLabel={tr('Return to calculator')}
               onPress={closeBoard}
-              style={{ padding: mobileLandscape ? 5 : 8 }}
-            >
-              <MaterialCommunityIcons name="calculator" size={20} color={c.primary} />
-            </Touch>
+            />
           </View>
         </View>
         {mapMenuOpen ? (
