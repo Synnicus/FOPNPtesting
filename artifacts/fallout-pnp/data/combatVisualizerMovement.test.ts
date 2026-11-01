@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
+const board3d = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
 const tacticalUI = readFileSync(resolve(testDirectory, '../components/tactical/ui.tsx'), 'utf8');
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const settings = readFileSync(resolve(testDirectory, '../components/tactical/SettingsPanel.tsx'), 'utf8');
@@ -38,6 +39,17 @@ test('landscape visualizer tools wrap into two-button rows while portrait stays 
   assert.match(toolbar, /width: mobileLandscape \? 88 : undefined/);
   assert.match(toolbar, /maxWidth: mobileLandscape \? 88 : undefined/);
   assert.match(visualizer, /label=\{mobileLandscape \|\| narrow \? '' : tr\(threeD \? '2D' : '3D'\)\}/);
+});
+
+test('3D middle mouse uses the opposite camera mode without replacing the mode buttons', () => {
+  assert.match(board3d, /onStartShouldSetPanResponder: event => \(event\.nativeEvent as \{ button\?: number \}\)\.button !== 1/);
+  assert.match(board3d, /onPointerDown: \(event: any\) => \{\s*const pointer = event\.nativeEvent;\s*if \(pointer\.button !== 1\) return;\s*event\.preventDefault\?\.\(\);/);
+  assert.match(board3d, /panMode: !propsRef\.current\.panMode/);
+  assert.match(board3d, /applyCameraDrag\(\s*poseRef\.current,\s*middleDrag\.start,[\s\S]*?middleDrag\.panMode/);
+  assert.match(board3d, /onPointerUp: \(event: any\) => \{[\s\S]*?middleMouseRef\.current = null/);
+  assert.match(board3d, /onAuxClick: \(event: any\) => \{\s*if \(event\.nativeEvent\.button === 1\) event\.preventDefault\?\.\(\);/);
+  assert.match(visualizer, /testID="combat-visualizer-camera-pan"[\s\S]*?onPress=\{\(\) => setCameraPan\(true\)\}/);
+  assert.match(visualizer, /testID="combat-visualizer-camera-orbit"[\s\S]*?onPress=\{\(\) => setCameraPan\(false\)\}/);
 });
 
 test('initiative tracker is a clock icon in the visualizer header and highlights its open state', () => {

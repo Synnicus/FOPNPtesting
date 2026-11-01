@@ -173,6 +173,19 @@ async function drag(dx, dy, xRatio = 0.18, yRatio = 0.82) {
   return rect.height;
 }
 
+async function middleDrag(dx, dy, xRatio = 0.5, yRatio = 0.5) {
+  const rect = await boardRect();
+  assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible');
+  const x = rect.left + rect.width * xRatio;
+  const y = rect.top + rect.height * yRatio;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'middle', buttons: 4, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button: 'middle', buttons: 4 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + dx, y: y + dy, button: 'middle', buttons: 0, clickCount: 1 });
+  await delay(150);
+  return rect.height;
+}
+
 async function projectBoardCell(pose, cell) {
   const rect = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
@@ -457,6 +470,34 @@ try {
   assert.ok(Math.abs(orbitPose.phi - initialPose.phi) > 0.2, 'Orbit drag should visibly tilt the camera');
   assert.equal(orbitPose.x, initialPose.x, 'Orbit must preserve the initial board focus x');
   assert.equal(orbitPose.z, initialPose.z, 'Orbit must preserve the initial board focus z');
+
+  // Middle mouse always uses the camera mode opposite the selected toolbar mode,
+  // even when the gesture starts over the combatant token.
+  const tokenBeforeMiddleDrag = await evaluate(
+    `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
+  );
+  let middleStart = await pose();
+  let middleHeight = await middleDrag(52, 34);
+  let middleResult = await waitForPoseChange(middleStart, 'middle-mouse panning while orbit mode is selected');
+  assertPoseNear(middleResult, expectedPan(middleStart, 52, 34, middleHeight),
+    'Middle mouse in orbit mode should pan the board');
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
+    tokenBeforeMiddleDrag,
+    'Middle mouse camera movement must not move the combatant token',
+  );
+
+  await click('camera-test-pan');
+  middleStart = await pose();
+  await middleDrag(43, -31);
+  middleResult = await waitForPoseChange(middleStart, 'middle-mouse orbiting while pan mode is selected');
+  assert.ok(Math.abs(middleResult.theta - middleStart.theta) > 0.1
+    && Math.abs(middleResult.phi - middleStart.phi) > 0.1,
+  'Middle mouse in pan mode should orbit the camera');
+  assert.equal(middleResult.x, middleStart.x, 'Middle mouse orbit should preserve board focus x');
+  assert.equal(middleResult.z, middleStart.z, 'Middle mouse orbit should preserve board focus z');
+  await click('camera-test-orbit');
+
   await assertPinchPair('orbit', 'Tilted pose in orbit mode');
   await click('camera-test-pan');
   await assertPinchPair('pan', 'Tilted pose in pan mode');

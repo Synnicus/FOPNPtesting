@@ -979,6 +979,13 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     moved: false, startDistance: 0, startMid: null as null | { x: number; y: number }, pinchActive: false, touchCount: 0,
     hit: null as BoardHit | null,
   });
+  const middleMouseRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    start: CameraPose;
+    panMode: boolean;
+  } | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const buildRef = useRef<(runtime: Runtime) => void>(() => undefined);
@@ -1129,7 +1136,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   };
 
   const responder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
+    onStartShouldSetPanResponder: event => (event.nativeEvent as { button?: number }).button !== 1,
     onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) + Math.abs(gesture.dy) > 2,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: event => {
@@ -1184,11 +1191,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (state.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) return;
       if (!propsRef.current.cameraControlsEnabled) return;
-      if (propsRef.current.panMode) panPose(poseRef.current, start, gesture.dx, gesture.dy, runtime.size.height);
-      else {
-        poseRef.current.theta = start.theta - gesture.dx * 0.008;
-        poseRef.current.phi = clampCameraPhi(start.phi + gesture.dy * 0.006);
-      }
+      applyCameraDrag(poseRef.current, start, gesture.dx, gesture.dy, propsRef.current.panMode, runtime.size.height);
     },
     onPanResponderRelease: (event, gesture) => {
       const state = gestureRef.current, runtime = runtimeRef.current;
@@ -1217,15 +1220,65 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     },
   })).current;
   const webHover = Platform.OS === 'web' ? {
-    onPointerMove: (event: { nativeEvent: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number } }) => {
+    onPointerDown: (event: any) => {
+      const pointer = event.nativeEvent;
+      if (pointer.button !== 1) return;
+      event.preventDefault?.();
+      const currentTarget = event.currentTarget as { setPointerCapture?: (pointerId: number) => void } | null;
+      currentTarget?.setPointerCapture?.(pointer.pointerId);
+      if (!propsRef.current.cameraControlsEnabled) {
+        middleMouseRef.current = null;
+        return;
+      }
+      middleMouseRef.current = {
+        pointerId: pointer.pointerId,
+        x: pointer.clientX,
+        y: pointer.clientY,
+        start: { ...poseRef.current },
+        panMode: !propsRef.current.panMode,
+      };
+    },
+    onPointerMove: (event: any) => {
+      const pointer = event.nativeEvent;
+      const middleDrag = middleMouseRef.current;
+      if (middleDrag && pointer.pointerId === middleDrag.pointerId) {
+        event.preventDefault?.();
+        const runtime = runtimeRef.current;
+        if (!runtime || !propsRef.current.cameraControlsEnabled) return;
+        applyCameraDrag(
+          poseRef.current,
+          middleDrag.start,
+          pointer.clientX - middleDrag.x,
+          pointer.clientY - middleDrag.y,
+          middleDrag.panMode,
+          runtime.size.height,
+        );
+        return;
+      }
       const current = propsRef.current;
       const runtime = runtimeRef.current;
       if (!current.onHover || !runtime) return;
-      const x = event.nativeEvent.locationX ?? event.nativeEvent.offsetX;
-      const y = event.nativeEvent.locationY ?? event.nativeEvent.offsetY;
+      const x = pointer.locationX ?? pointer.offsetX;
+      const y = pointer.locationY ?? pointer.offsetY;
       if (x === undefined || y === undefined) return;
       const picked = pickAt(runtime, x, y, current.board, current.selectedId);
       current.onHover(picked.cell, picked.hit);
+    },
+    onPointerUp: (event: any) => {
+      const pointer = event.nativeEvent;
+      if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
+      event.preventDefault?.();
+      middleMouseRef.current = null;
+      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+    },
+    onPointerCancel: (event: any) => {
+      const pointer = event.nativeEvent;
+      if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
+      middleMouseRef.current = null;
+      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+    },
+    onAuxClick: (event: any) => {
+      if (event.nativeEvent.button === 1) event.preventDefault?.();
     },
   } : {};
 
@@ -1266,6 +1319,21 @@ function panPose(pose: CameraPose, start: CameraPose, dx: number, dy: number, he
   const focus = panCameraFocus(start, dx, dy, height);
   pose.x = focus.x;
   pose.z = focus.z;
+}
+
+function applyCameraDrag(
+  pose: CameraPose,
+  start: CameraPose,
+  dx: number,
+  dy: number,
+  panMode: boolean,
+  height: number,
+) {
+  if (panMode) panPose(pose, start, dx, dy, height);
+  else {
+    pose.theta = start.theta - dx * 0.008;
+    pose.phi = clampCameraPhi(start.phi + dy * 0.006);
+  }
 }
 
 export default Board3DCanvas;

@@ -76,7 +76,7 @@ export default function SettingsPanel(props: {
             })}
           </View>
         </View>
-        <Label>MOVEMENT TERRAIN (AP MULTIPLIER)</Label>
+        <Label>DIFFICULT TERRAIN (AP MULTIPLIER)</Label>
         <Row>{([1, 2, 3] as const).map(t => <Btn key={t} compact label={`x${t}`} active={board.movementTerrain === t} onPress={() => set({ movementTerrain: t })} />)}</Row>
         <Note>{board.grid === 'square' ? 'Square grids count diagonal steps as one cell (Chebyshev distance).' : 'Hex distance counts cells center to center; range uses the nearest footprint cells.'}</Note>
       </Section>

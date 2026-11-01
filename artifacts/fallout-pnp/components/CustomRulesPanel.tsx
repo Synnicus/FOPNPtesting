@@ -40,7 +40,7 @@ import {
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 
-type Section = 'mods' | 'perks' | 'statuses' | 'tags' | 'chems';
+type Section = 'mods' | 'perks' | 'statuses' | 'tags' | 'chems' | 'campaign-tags';
 
 const MOD_EFFECTS: { kind: CustomRuleEffectKind; label: string }[] = [
   { kind: 'toHit', label: 'To-hit' },
@@ -466,7 +466,8 @@ export default function CustomRulesPanel({
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
     campaignStatuses, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
   } = useApp();
-  const tab = section;
+  const [campaignTagManagerTab, setCampaignTagManagerTab] = useState<'tags' | 'chems'>('tags');
+  const tab = section === 'campaign-tags' ? campaignTagManagerTab : section;
   const [editingModId, setEditingModId] = useState<string | null>(null);
   const [modName, setModName] = useState('');
   const [modDescription, setModDescription] = useState('');
@@ -924,16 +925,16 @@ export default function CustomRulesPanel({
   const panel = (
     <View style={sectionStyle}>
       <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 2, marginBottom: 4 }}>
-        {section === 'mods' ? 'CUSTOM WEAPON MODS' : section === 'perks' ? 'CUSTOM PERKS' : section === 'statuses' ? 'CAMPAIGN STATUSES' : section === 'chems' ? 'CAMPAIGN CHEM TAGS' : 'CAMPAIGN EQUIPMENT TAGS'}
+        {tab === 'mods' ? 'CUSTOM WEAPON MODS' : tab === 'perks' ? 'CUSTOM PERKS' : tab === 'statuses' ? 'CAMPAIGN STATUSES' : tab === 'chems' ? 'CAMPAIGN CHEM TAGS' : 'CAMPAIGN EQUIPMENT TAGS'}
       </Text>
       <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 12 }}>
-        {section === 'mods'
+        {tab === 'mods'
           ? 'Create direct weapon adjustments or description-only modifications.'
-          : section === 'perks'
+          : tab === 'perks'
             ? 'Create perks with automatic effects or roleplay-only descriptions. Conditions are checked when the perk applies.'
-          : section === 'statuses'
+          : tab === 'statuses'
             ? 'Define named campaign statuses for characters and custom perk conditions. Status definitions do not add automatic effects.'
-            : section === 'chems'
+            : tab === 'chems'
               ? 'Group chem profiles under reusable labels for defender perk conditions. Retired tags stay active in saved conditions and remain editable, but are hidden from new selections.'
               : 'Review weapon and armor tag definitions. Renaming keeps existing references intact; retiring hides a tag from new selections but keeps current selections editable.'}
       </Text>
@@ -1394,9 +1395,9 @@ export default function CustomRulesPanel({
         <View style={{ flex: 1, paddingTop: Math.max(insets.top, Platform.OS === 'web' ? 12 : 36), paddingBottom: insets.bottom, backgroundColor: colors.background }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card }}>
             <TouchableOpacity
-              testID="custom-perk-manager-close"
+              testID={section === 'campaign-tags' ? 'campaign-tag-manager-close' : 'custom-perk-manager-close'}
               accessibilityRole="button"
-              accessibilityLabel="Close custom perk manager"
+              accessibilityLabel={section === 'campaign-tags' ? 'Close campaign tag manager' : 'Close custom rules manager'}
               onPress={onClose}
               style={{ padding: 4, marginRight: 10 }}
             >
@@ -1404,10 +1405,12 @@ export default function CustomRulesPanel({
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.5 }}>
-                {section === 'perks' ? 'CUSTOM PERK MANAGER' : section === 'statuses' ? 'CAMPAIGN STATUS MANAGER' : section === 'chems' ? 'CAMPAIGN CHEM TAG MANAGER' : 'CAMPAIGN EQUIPMENT TAG MANAGER'}
+                {section === 'campaign-tags' ? 'CAMPAIGN TAG MANAGER' : section === 'perks' ? 'CUSTOM PERK MANAGER' : section === 'statuses' ? 'CAMPAIGN STATUS MANAGER' : section === 'chems' ? 'CAMPAIGN CHEM TAG MANAGER' : 'CAMPAIGN EQUIPMENT TAG MANAGER'}
               </Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
-                {section === 'perks'
+                {section === 'campaign-tags'
+                  ? 'Manage campaign equipment tags and chem condition tags.'
+                  : section === 'perks'
                   ? 'Create, edit, and manage campaign perks.'
                   : section === 'statuses'
                     ? 'Add, rename, and remove campaign-specific statuses.'
@@ -1418,6 +1421,35 @@ export default function CustomRulesPanel({
             </View>
           </View>
           <View style={{ flex: 1, padding: 12 }}>
+            {section === 'campaign-tags' && (
+              <View testID="campaign-tag-manager-tabs" style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                {([
+                  { id: 'tags', label: 'EQUIPMENT TAGS', testID: 'campaign-tag-manager-equipment-tab' },
+                  { id: 'chems', label: 'CHEM TAGS', testID: 'campaign-tag-manager-chem-tab' },
+                ] as const).map(item => {
+                  const selected = tab === item.id;
+                  return (
+                    <TouchableOpacity
+                      key={item.id}
+                      testID={item.testID}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => setCampaignTagManagerTab(item.id)}
+                      style={{
+                        flex: 1, alignItems: 'center', justifyContent: 'center',
+                        paddingVertical: 10, borderRadius: colors.radius, borderWidth: 1,
+                        borderColor: selected ? colors.primary : colors.border,
+                        backgroundColor: selected ? `${colors.primary}22` : colors.card,
+                      }}
+                    >
+                      <Text style={{ color: selected ? colors.primary : colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
             {panel}
           </View>
         </View>

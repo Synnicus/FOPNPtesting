@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const modPanelSource = readFileSync(resolve(testDirectory, '../components/CustomRulesPanel.tsx'), 'utf8');
 const equipmentSource = readFileSync(resolve(testDirectory, '../app/(tabs)/equipment.tsx'), 'utf8');
+const campaignSource = readFileSync(resolve(testDirectory, '../app/(tabs)/campaign.tsx'), 'utf8');
 const tagMenuSource = readFileSync(resolve(testDirectory, '../components/SelectableTagMenu.tsx'), 'utf8');
 
 test('custom weapon mods select registered and campaign weapon tags from a button menu', () => {
@@ -53,9 +54,16 @@ test('selectable tag menus expose tag buttons and custom tag creation inside the
   assert.match(modPanelSource, /selectedTagIds=\{perkArmorTags\}\s+searchable/);
 });
 
-test('campaign equipment tag manager supports stable-ID renames and explicit retirement', () => {
-  assert.match(equipmentSource, /testID="equipment-manage-campaign-tags"/);
-  assert.match(equipmentSource, /section="tags"/);
+test('campaign tag managers share one campaign-page entry and retain stable tag management', () => {
+  assert.doesNotMatch(equipmentSource, /equipment-manage-campaign-tags|equipment-manage-campaign-chem-tags|section="tags"|section="chems"/);
+  assert.match(campaignSource, /testID="campaign-manage-tags-open"/);
+  assert.match(campaignSource, /section="campaign-tags"/);
+  const toolChest = campaignSource.indexOf('testID="campaign-tool-chest-open"');
+  const managerButton = campaignSource.indexOf('testID="campaign-manage-tags-open"');
+  assert.ok(toolChest >= 0 && managerButton > toolChest, 'campaign tag manager should appear below Campaign Tool Chest');
+  assert.match(modPanelSource, /testID: 'campaign-tag-manager-equipment-tab'/);
+  assert.match(modPanelSource, /testID: 'campaign-tag-manager-chem-tab'/);
+  assert.match(modPanelSource, /section === 'campaign-tags' \? campaignTagManagerTab : section/);
   assert.match(modPanelSource, /CAMPAIGN EQUIPMENT TAG MANAGER/);
   assert.match(modPanelSource, /campaignRuleTags\.map\(tag =>\s*tag\.id === editingRuleTagId \? \{ \.\.\.tag, label \}/);
   assert.match(modPanelSource, /testID=\{`campaign-rule-tag-retire-\$\{tag\.id\}`\}/);
