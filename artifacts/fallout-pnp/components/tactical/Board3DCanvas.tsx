@@ -81,6 +81,7 @@ interface Runtime {
   running: boolean;
   generation: number;
   interactive: THREE.Object3D[];
+  billboards: THREE.Group[];
 }
 
 function battlefieldFitArea(props: Props) {
@@ -692,6 +693,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   for (const child of runtime.content.children) disposeObject(child);
   runtime.content.clear();
   runtime.interactive.length = 0;
+  runtime.billboards.length = 0;
   const { board, characters } = props;
   const maxR = Math.max(board.rows, board.columns);
   const { width, height } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
@@ -779,11 +781,28 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const defender = props.defenderId === character.id;
     const roleColor = attacker ? color.destructive : defender ? color.text : color.primary;
     const tokenGroup = new THREE.Group();
-    tokenGroup.position.set(position.x, (token.elevation ?? 0) / board.metersPerCell * CELL, position.y);
+    const groundY = (token.elevation ?? 0) / board.metersPerCell * CELL;
+    tokenGroup.position.set(position.x, groundY, position.y);
     tokenGroup.rotation.y = -token.facing * Math.PI / 180;
     tokenGroup.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
     runtime.content.add(tokenGroup);
     runtime.interactive.push(tokenGroup);
+
+    const figureGroup = new THREE.Group();
+    if (!isVehicle) {
+      const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.86, metalness: 0.04 });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 24), baseMaterial);
+      base.position.y = 0.04;
+      tokenGroup.add(base);
+      const baseLip = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.445, 0.445, 0.018, 24),
+        new THREE.MeshStandardMaterial({ color: 0x292929, roughness: 0.72, metalness: 0.08 }),
+      );
+      baseLip.position.y = 0.085;
+      tokenGroup.add(baseLip);
+      figureGroup.position.y = 0.095;
+    }
+    tokenGroup.add(figureGroup);
 
     const cells = footprint(token, board.grid);
     const footprintColor = selected || active ? color.primary : color.border;
@@ -803,14 +822,78 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     runtime.content.add(outline);
 
     const hp = Math.max(0, Math.min(1, character.currentHp / Math.max(1, character.maxHp)));
-    const barBg = new THREE.Mesh(new THREE.BoxGeometry(Math.max(token.width, token.length) * 0.75, 0.05, 0.06),
-      new THREE.MeshBasicMaterial({ color: color.border }));
-    barBg.position.set(position.x, 0.09, position.y);
-    runtime.content.add(barBg);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.02, Math.max(token.width, token.length) * 0.75 * hp), 0.052, 0.07),
-      new THREE.MeshBasicMaterial({ color: hp > 0.5 ? color.primary : color.destructive }));
-    bar.position.set(position.x - (1 - hp) * Math.max(token.width, token.length) * 0.375, 0.10, position.y);
-    runtime.content.add(bar);
+    const apCount = isVehicle ? 0 : Math.max(0, Math.min(20, Math.floor(character.currentAP)));
+    const visualSize = Math.max(token.width, token.length);
+    const characterImage = !isVehicle
+      ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character))
+      : undefined;
+    const modelHeight = token.modelDataUri
+      ? Math.min(8, Math.max(0.4, visualSize * 0.9)) * (token.modelScale ?? 1)
+      : undefined;
+    const artHeight = isVehicle
+      ? token.modelDataUri
+        ? modelHeight!
+        : token.extrusionHeight !== undefined
+          ? Math.max(0.9, token.extrusionHeight / board.metersPerCell * CELL)
+          : 0.95
+      : modelHeight !== undefined
+        ? figureGroup.position.y + modelHeight
+        : characterImage
+          ? figureGroup.position.y + 0.55 + (token.imageOffsetY ?? 0) * 0.42
+            + Math.min(1.55, 0.85 * (token.imageScale ?? 1)) * visualSize / 2
+          : figureGroup.position.y + (/super.?mutant|behemoth/i.test(character.race) ? 1.35 : 1.05);
+    const statusWidth = isVehicle ? Math.max(0.8, visualSize * 0.75) : 0.84;
+    const statusGroup = new THREE.Group();
+    statusGroup.position.set(position.x, groundY + artHeight + 0.16, position.y);
+    statusGroup.quaternion.copy(runtime.camera.quaternion);
+    runtime.billboards.push(statusGroup);
+    runtime.content.add(statusGroup);
+    const statusMaterial = (hex: number) => new THREE.MeshBasicMaterial({
+      color: hex,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const missingHealth = new THREE.Mesh(
+      new THREE.PlaneGeometry(statusWidth, 0.065),
+      statusMaterial(0xb84237),
+    );
+    missingHealth.renderOrder = 20;
+    statusGroup.add(missingHealth);
+    const healthWidth = statusWidth * hp;
+    if (healthWidth > 0.005) {
+      const currentHealth = new THREE.Mesh(
+        new THREE.PlaneGeometry(healthWidth, 0.065),
+        statusMaterial(0x54a960),
+      );
+      currentHealth.position.x = -statusWidth / 2 + healthWidth / 2;
+      currentHealth.renderOrder = 21;
+      statusGroup.add(currentHealth);
+    }
+    if (apCount > 0) {
+      const spacing = Math.min(0.105, 0.78 / apCount);
+      const radius = Math.min(0.038, spacing * 0.36);
+      const dotPositions: number[] = [];
+      const segments = 8;
+      for (let index = 0; index < apCount; index += 1) {
+        const centerX = (index - (apCount - 1) / 2) * spacing;
+        for (let segment = 0; segment < segments; segment += 1) {
+          const firstAngle = segment / segments * Math.PI * 2;
+          const secondAngle = (segment + 1) / segments * Math.PI * 2;
+          dotPositions.push(
+            centerX, -0.11, 0,
+            centerX + Math.cos(firstAngle) * radius, -0.11 + Math.sin(firstAngle) * radius, 0,
+            centerX + Math.cos(secondAngle) * radius, -0.11 + Math.sin(secondAngle) * radius, 0,
+          );
+        }
+      }
+      const dotsGeometry = new THREE.BufferGeometry();
+      dotsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dotPositions, 3));
+      dotsGeometry.computeVertexNormals();
+      const dots = new THREE.Mesh(dotsGeometry, statusMaterial(0x54a960));
+      dots.renderOrder = 21;
+      statusGroup.add(dots);
+    }
 
     const hit = new THREE.Mesh(
       new THREE.PlaneGeometry(Math.max(0.9, token.width), Math.max(0.9, token.length)),
@@ -827,18 +910,16 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           tokenGroup, runtime, board, token, character, color.primary, color.background,
           token.mapIconDataUri ?? token.imageDataUri, generation,
         )
-        : makeFallbackStandee(tokenGroup, character, colorHex(color.primary), token);
-      installModel(tokenGroup, token, generation, runtime, colorHex(color.primary), fallback);
+        : makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
+      installModel(isVehicle ? tokenGroup : figureGroup, token, generation, runtime, colorHex(color.primary), fallback);
     } else if (isVehicle) {
       addVehicleArtworkExtrusion(
         tokenGroup, runtime, board, token, character, color.primary, color.background,
         token.mapIconDataUri ?? token.imageDataUri, generation,
       );
     } else {
-      const imageUri = token.imageDataUri ?? character.portrait
-        ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character));
-      if (imageUri) {
-        addTexture(runtime, imageUri, generation, texture => {
+      if (characterImage) {
+        addTexture(runtime, characterImage, generation, texture => {
           const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: 0.02 });
           const image = new THREE.Sprite(material);
           const textureImage = texture.image as { width?: number; height?: number } | null;
@@ -853,9 +934,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           image.position.set((token.imageOffsetX ?? 0) * 0.42, 0.55 + (token.imageOffsetY ?? 0) * 0.42, 0);
           material.rotation = -token.facing * Math.PI / 180;
           image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
-          tokenGroup.add(image);
+          figureGroup.add(image);
         }, true);
-      } else makeFallbackStandee(tokenGroup, character, colorHex(color.primary), token);
+      } else makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
     }
     if (attacker || defender) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 40),
@@ -1041,7 +1122,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthWrite: false }));
       background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
-        gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0, interactive: [],
+        gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0, interactive: [], billboards: [],
       };
       runtimeRef.current = runtime;
       focusBoard(false);
@@ -1065,6 +1146,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           pose.z + horizontal * Math.cos(pose.theta),
         );
         camera.lookAt(pose.x, 0, pose.z);
+        for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         renderer.render(scene, camera);
         gl.endFrameEXP();
       };

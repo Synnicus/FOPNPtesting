@@ -98,6 +98,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [movementDestination, setMovementDestination] = useState<BoardCell | null>(null);
   const [movementHoverCell, setMovementHoverCell] = useState<BoardCell | null>(null);
   const [obstacleId, setObstacleId] = useState<string | null>(null);
+  const [mapViewportTop, setMapViewportTop] = useState(0);
+  const [rightToolbarHeight, setRightToolbarHeight] = useState(0);
   const [movingObstacleId, setMovingObstacleId] = useState<string | null>(null);
   const [editingObstacleFootprint, setEditingObstacleFootprint] = useState(false);
   const [pendingObstaclePlacement, setPendingObstaclePlacement] = useState<ObstacleLibraryItem | null>(null);
@@ -137,6 +139,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const sideL = insets.left, sideR = insets.right;
   const landscapeContentWidth = Math.max(320, winW - sideL - sideR);
   const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
+  const toolPanelTop = mapViewportTop + 16 + rightToolbarHeight;
+  const toolPanelBottom = Math.max(insets.bottom, 8) + 8;
+  const toolPanelRight = mobileLandscape ? 96 : 56;
+  const toolPanelWidth = mobileLandscape
+    ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4)))
+    : narrow ? '100%' as const : 440;
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const patch = (id: string, pt: Partial<BoardToken>) => {
     if (pendingPlacement?.characterId === id) {
@@ -412,7 +420,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         setNotice(error instanceof Error ? error.message : tr('Obstacle placement could not be saved.'));
         return;
       }
-      setObstacleId(id);
       setPendingObstaclePlacement(null);
       setMovingObstacleId(null);
       setEditingObstacleFootprint(false);
@@ -432,6 +439,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if ((tab === null || tab === 'obstacles') && !targetingStep && hit?.kind === 'obstacle') {
       setSelectedId(null);
       setObstacleId(hit.id);
+      setTab(null);
       setMovingObstacleId(null);
       setEditingObstacleFootprint(false);
       setNotice('');
@@ -847,19 +855,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           <View
             testID="combat-visualizer-map-panel"
             style={{
-              position: mobileLandscape ? 'absolute' : undefined,
-              top: mobileLandscape ? topPad + 92 : undefined,
-              left: undefined,
-              right: mobileLandscape ? 8 : undefined,
-              width: mobileLandscape ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4))) : undefined,
+              position: 'absolute',
+              top: topPad,
+              left: 0,
+              right: 0,
               height: mobileLandscape ? Math.min(320, Math.round(winH * 0.68)) : narrow ? '32%' : '34%',
               maxHeight: mobileLandscape ? Math.min(320, Math.round(winH * 0.68)) : narrow ? '32%' : '34%',
               flexShrink: 0,
               borderBottomWidth: 1,
               borderBottomColor: c.border,
               backgroundColor: c.background,
-              zIndex: mobileLandscape ? 30 : undefined,
-              elevation: mobileLandscape ? 20 : undefined,
+              zIndex: 60,
+              elevation: 40,
             }}
           >
             <ScrollView
@@ -1072,7 +1079,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         </View>
         ) : null}
 
-        <View testID="combat-visualizer-map-viewport" style={{ flex: 1, position: 'relative' }}>
+        <View
+          testID="combat-visualizer-map-viewport"
+          onLayout={event => {
+            const top = Math.round(event.nativeEvent.layout.y);
+            setMapViewportTop(current => current === top ? current : top);
+          }}
+          style={{ flex: 1, position: 'relative' }}
+        >
           {threeD ? (
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
@@ -1109,30 +1123,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               }}
               />
           )}
-          <ObstacleEditorPopup
-            visible={!!obstacleId}
-            narrow={narrow}
-            topOffset={threeD ? 84 : 8}
-            board={board}
-            obstacle={board.obstacles.find(item => item.id === obstacleId) ?? null}
-            update={update}
-            onClose={() => {
-              setObstacleId(null);
-              setMovingObstacleId(null);
-              setEditingObstacleFootprint(false);
-            }}
-            moving={!!obstacleId && movingObstacleId === obstacleId}
-            onMoveStart={() => {
-              if (!obstacleId) return;
-              setMovingObstacleId(obstacleId);
-              setEditingObstacleFootprint(false);
-            }}
-            onMoveCancel={() => setMovingObstacleId(null)}
-            editingFootprint={editingObstacleFootprint}
-            onFootprintEditChange={setEditingObstacleFootprint}
-          />
           <View
             testID="combat-visualizer-tool-toolbar"
+            onLayout={event => setRightToolbarHeight(Math.ceil(event.nativeEvent.layout.height))}
             style={{
             position: 'absolute',
             right: 8,
@@ -1212,30 +1205,54 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             {sightline?.coverObstacleIds.length ? <Note tone="warn">{tr('Line crosses marked cover. Adjust cover manually in the calculator if appropriate.')}</Note> : null}
             {err ? <Note tone="error">{err}</Note> : null}
           </View>
+        </View>
+        <ObstacleEditorPopup
+          visible={!!obstacleId}
+          narrow={narrow}
+          topOffset={toolPanelTop}
+          rightOffset={toolPanelRight}
+          bottomOffset={toolPanelBottom}
+          board={board}
+          obstacle={board.obstacles.find(item => item.id === obstacleId) ?? null}
+          update={update}
+          onClose={() => {
+            setObstacleId(null);
+            setMovingObstacleId(null);
+            setEditingObstacleFootprint(false);
+          }}
+          moving={!!obstacleId && movingObstacleId === obstacleId}
+          onMoveStart={() => {
+            if (!obstacleId) return;
+            setMovingObstacleId(obstacleId);
+            setEditingObstacleFootprint(false);
+          }}
+          onMoveCancel={() => setMovingObstacleId(null)}
+          editingFootprint={editingObstacleFootprint}
+          onFootprintEditChange={setEditingObstacleFootprint}
+        />
           {tab ? (
             <View
               pointerEvents="box-none"
               testID="combat-visualizer-tool-overlay"
               style={{
                 position: 'absolute',
-                top: 8,
+                top: toolPanelTop,
                 left: 8,
-                right: mobileLandscape ? 8 : 56,
-                bottom: 8,
+                right: toolPanelRight,
+                bottom: toolPanelBottom,
                 justifyContent: 'flex-end',
-                alignItems: 'flex-end',
-                zIndex: 10,
+                alignItems: 'center',
+                zIndex: 50,
+                elevation: 30,
               }}
             >
               <View
                 pointerEvents="auto"
                 testID="combat-visualizer-tool-panel"
                 style={{
-                  width: mobileLandscape
-                    ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4)))
-                    : narrow ? '100%' : 440,
+                  width: toolPanelWidth,
                   maxWidth: '100%',
-                  maxHeight: mobileLandscape ? '68%' : '58%',
+                  maxHeight: '100%',
                   borderWidth: 1,
                   borderColor: c.border,
                   borderRadius: 8,
@@ -1327,7 +1344,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               </View>
             </View>
           ) : null}
-        </View>
 
         {!calc && pendingPlacement ? (
           <View testID="combat-visualizer-placement-toolbar" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.secondary }}>

@@ -303,6 +303,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const tokenR = veh ? Math.max(iconW, iconH) / 2 : r;
     const vehiclePaths = veh ? vehicleTopDownSilhouette(ch?.vehicle?.category) : null;
     const hpPct = ch ? Math.max(0, Math.min(1, ch.currentHp / Math.max(1, ch.maxHp))) : 1;
+    const apCount = ch && !veh ? Math.max(0, Math.min(20, Math.floor(ch.currentAP))) : 0;
     const act = props.activeId === t.characterId;
     const hue = c.secondary;
     const off = offsetFor(t.characterId, p);
@@ -345,9 +346,24 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           </G>
         )}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
-        <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3} fill={c.border} />
-        <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3} fill={hpPct > 0.5 ? c.primary : c.destructive} />
-        <SvgText x={p.x} y={p.y + tokenR + 14} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
+        <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3.5} fill="#b84237" rx={1.5} />
+        {hpPct > 0 ? <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3.5} fill="#54a960" rx={1.5} /> : null}
+        {apCount > 0 ? Array.from({ length: apCount }, (_, index) => {
+          const spacing = Math.min(3.2, (2 * tokenR) / apCount);
+          const radius = Math.min(1.25, Math.max(0.55, spacing * 0.38));
+          return (
+            <Circle
+              key={`${t.characterId}-ap-${index}`}
+              cx={p.x + (index - (apCount - 1) / 2) * spacing}
+              cy={p.y + tokenR + 9}
+              r={radius}
+              fill="#54a960"
+              stroke={c.background}
+              strokeWidth={0.35}
+            />
+          );
+        }) : null}
+        <SvgText x={p.x} y={p.y + tokenR + (apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
           {(ch?.name ?? '?').slice(0, 14)}
         </SvgText>
         {crew.map((m, i) => {

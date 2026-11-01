@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { View } from 'react-native';
-import { LocalizedText as Text } from '@/components/LocalizedText';
+import { Image, Modal, ScrollView, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
 import type { BoardToken, TacticalBoard } from '@/data/tacticalBoard';
+import { defaultRaceStandee } from '@/data/raceStandees';
+import { getCharacterRaceTagIds } from '@/data/races';
 import { Btn, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { pickBoardImage } from './boardAssets';
@@ -25,8 +29,13 @@ export default function TokenPanel(props: {
   const c = useColors();
   const { token, board } = props;
   const [msg, setMsg] = useState('');
+  const [portraitEditorOpen, setPortraitEditorOpen] = useState(false);
   const ch = token ? props.characters.find(x => x.id === token.characterId) : undefined;
   const veh = !!ch?.vehicle;
+  const portraitSource = token && !veh
+    ? token.imageDataUri ?? ch?.portrait ?? (ch ? defaultRaceStandee(ch.race, getCharacterRaceTagIds(ch)) : undefined)
+    : undefined;
+  const staticPortrait = useStaticArtworkUri(portraitSource);
   const textureNotice = useMemo(() => {
     if (!token?.modelDataUri || token.modelFormat !== 'glb') return '';
     try {
@@ -91,20 +100,18 @@ export default function TokenPanel(props: {
           <Btn compact label="+90" onPress={() => props.patch(token.characterId, { facing: token.facing + 90 })} />
           <Btn compact label="NORTH" onPress={() => props.patch(token.characterId, { facing: 0 })} />
         </Row>
-        {!veh ? (
-          <Row>
-            <Stepper label={tr('PORTRAIT ZOOM')} value={token.imageScale ?? 1} min={0.25} max={4} step={0.25}
-              onChange={n => props.patch(token.characterId, { imageScale: n })} />
-            <Stepper label={tr('SHIFT X')} value={token.imageOffsetX ?? 0} min={-1} max={1} step={0.1}
-              onChange={n => props.patch(token.characterId, { imageOffsetX: n })} />
-            <Stepper label={tr('SHIFT Y')} value={token.imageOffsetY ?? 0} min={-1} max={1} step={0.1}
-              onChange={n => props.patch(token.characterId, { imageOffsetY: n })} />
-          </Row>
-        ) : null}
         <Row>
-          <Btn icon="image" label={veh ? tr('UPLOAD SKIN (PNG/GIF)') : tr('BOARD PORTRAIT')}
-            onPress={() => void pickSkin()} />
-          {token.imageDataUri ? <Btn icon="trash-2" danger label={tr('CLEAR')}
+          {veh ? (
+            <Btn icon="image" label={tr('UPLOAD SKIN (PNG/GIF)')} onPress={() => void pickSkin()} />
+          ) : (
+            <Btn
+              icon="image"
+              label={tr('BOARD PORTRAIT')}
+              testID="board-portrait-editor-open"
+              onPress={() => setPortraitEditorOpen(true)}
+            />
+          )}
+          {veh && token.imageDataUri ? <Btn icon="trash-2" danger label={tr('CLEAR')}
             onPress={() => props.patch(token.characterId, { imageDataUri: undefined })} /> : null}
         </Row>
         {veh && artworkTransparency ? (
@@ -134,6 +141,142 @@ export default function TokenPanel(props: {
         {textureNotice ? <Note tone="warn">{textureNotice}</Note> : null}
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
+      {!veh ? (
+        <Modal
+          visible={portraitEditorOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPortraitEditorOpen(false)}
+        >
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.68)' }}>
+            <View
+              testID="board-portrait-editor"
+              style={{
+                width: '100%',
+                maxWidth: 520,
+                maxHeight: '90%',
+                overflow: 'hidden',
+                borderRadius: c.radius,
+                borderWidth: 1,
+                borderColor: c.border,
+                backgroundColor: c.background,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: c.primary, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
+                    {tr('BOARD PORTRAIT')}
+                  </Text>
+                  <Text style={{ color: c.text, fontSize: 10, marginTop: 3 }}>
+                    {ch?.name ?? token.characterId}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  testID="board-portrait-editor-close"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Close board portrait editor')}
+                  onPress={() => setPortraitEditorOpen(false)}
+                  style={{ padding: 5 }}
+                >
+                  <Feather name="x" size={20} color={c.text} />
+                </TouchableOpacity>
+              </View>
+              <ScrollView contentContainerStyle={{ padding: 12, gap: 9 }} keyboardShouldPersistTaps="handled">
+                <Section title={tr('BOARD ARTWORK')}>
+                  <View
+                    testID="board-portrait-crop-preview"
+                    accessibilityLabel={tr('Board portrait crop preview')}
+                    style={{
+                      width: 128,
+                      height: 128,
+                      alignSelf: 'center',
+                      overflow: 'hidden',
+                      borderRadius: 64,
+                      borderWidth: 2,
+                      borderColor: c.primary,
+                      backgroundColor: c.card,
+                      marginBottom: 9,
+                    }}
+                  >
+                    {staticPortrait !== null ? (
+                      <Image
+                        source={typeof staticPortrait === 'number' ? staticPortrait : { uri: staticPortrait }}
+                        resizeMode={token.imageDataUri || ch?.portrait ? 'cover' : 'contain'}
+                        style={{
+                          position: 'absolute',
+                          width: `${(token.imageScale ?? 1) * 100}%`,
+                          height: `${(token.imageScale ?? 1) * 100}%`,
+                          left: `${50 - (token.imageScale ?? 1) * 50 + (token.imageOffsetX ?? 0) * 50}%`,
+                          top: `${50 - (token.imageScale ?? 1) * 50 + (token.imageOffsetY ?? 0) * 50}%`,
+                        }}
+                      />
+                    ) : (
+                      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                        <Feather name="user" size={34} color={c.text} />
+                      </View>
+                    )}
+                  </View>
+                  <Note>
+                    {token.imageDataUri
+                      ? tr('This artwork is used only on the combat board. Zoom and crop position change how it fits the token.')
+                      : tr('The board currently uses the character portrait or race fallback. Upload artwork to override it on the board only.')}
+                  </Note>
+                  <Row>
+                    <Btn
+                      icon="image"
+                      label={tr(token.imageDataUri ? 'REPLACE BOARD ARTWORK' : 'UPLOAD BOARD ARTWORK')}
+                      testID="board-portrait-upload"
+                      onPress={() => void pickSkin()}
+                    />
+                    {token.imageDataUri ? (
+                      <Btn
+                        icon="trash-2"
+                        danger
+                        label={tr('CLEAR ARTWORK')}
+                        testID="board-portrait-clear"
+                        onPress={() => {
+                          props.patch(token.characterId, { imageDataUri: undefined });
+                          setMsg('');
+                        }}
+                      />
+                    ) : null}
+                  </Row>
+                  <Note>{tr('Adjust the crop for the board portrait. These controls do not change the character-sheet portrait.')}</Note>
+                  <Row>
+                    <Stepper
+                      label={tr('PORTRAIT ZOOM')}
+                      value={token.imageScale ?? 1}
+                      min={0.25}
+                      max={4}
+                      step={0.25}
+                      onChange={imageScale => props.patch(token.characterId, { imageScale })}
+                    />
+                  </Row>
+                  <Row>
+                    <Stepper
+                      label={tr('CROP X')}
+                      value={token.imageOffsetX ?? 0}
+                      min={-1}
+                      max={1}
+                      step={0.1}
+                      onChange={imageOffsetX => props.patch(token.characterId, { imageOffsetX })}
+                    />
+                    <Stepper
+                      label={tr('CROP Y')}
+                      value={token.imageOffsetY ?? 0}
+                      min={-1}
+                      max={1}
+                      step={0.1}
+                      onChange={imageOffsetY => props.patch(token.characterId, { imageOffsetY })}
+                    />
+                  </Row>
+                  {msg ? <Note tone="error">{msg}</Note> : null}
+                </Section>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }

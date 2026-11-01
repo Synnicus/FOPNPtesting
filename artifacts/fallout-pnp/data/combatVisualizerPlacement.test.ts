@@ -121,7 +121,7 @@ test('camera gestures remain available during placement without dragging the pen
   assert.match(board3D, /propsRef\.current\.dragTokenId == null \|\| propsRef\.current\.dragTokenId === state\.hit\.id/);
 });
 
-test('tool panels overlay the map viewport without resizing it or obscuring camera controls', () => {
+test('tool panels anchor over the lower HUD and stay below the right-side toolbar', () => {
   const viewportStart = combat.indexOf('testID="combat-visualizer-map-viewport"');
   const overlayStart = combat.indexOf('testID="combat-visualizer-tool-overlay"');
   const panelStart = combat.indexOf('testID="combat-visualizer-tool-panel"');
@@ -129,9 +129,17 @@ test('tool panels overlay the map viewport without resizing it or obscuring came
 
   assert.ok(viewportStart >= 0 && overlayStart > viewportStart && panelStart > overlayStart);
   assert.ok(nextMapSibling > panelStart);
+  assert.match(combat, /const toolPanelTop = mapViewportTop \+ 16 \+ rightToolbarHeight/);
+  assert.match(combat, /onLayout=\{event => setRightToolbarHeight\(Math\.ceil\(event\.nativeEvent\.layout\.height\)\)\}/);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /pointerEvents="box-none"/);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /position: 'absolute'/);
-  assert.match(combat.slice(panelStart - 100, panelStart + 600), /maxHeight: mobileLandscape \? '68%' : '58%'/);
+  assert.match(combat.slice(panelStart - 100, panelStart + 600), /maxHeight: '100%'/);
+  assert.match(combat.slice(overlayStart, panelStart), /top: toolPanelTop/);
+  assert.match(combat.slice(overlayStart, panelStart), /bottom: toolPanelBottom/);
+  assert.match(combat.slice(overlayStart, panelStart), /alignItems: 'center'/);
+  assert.match(combat.slice(overlayStart, panelStart), /justifyContent: 'flex-end'/);
+  assert.match(combat, /rightOffset=\{toolPanelRight\}/);
+  assert.match(combat, /bottomOffset=\{toolPanelBottom\}/);
   assert.match(combat, /style=\{\{ flex: 1, position: 'relative' \}\}/);
   assert.doesNotMatch(combat, /Drag to pan or orbit using the selected mode\. Pinch or use the zoom buttons to zoom\./);
   assert.match(board3D, /accessibilityHint=\{tr\('Drag to pan or orbit using the selected mode/);

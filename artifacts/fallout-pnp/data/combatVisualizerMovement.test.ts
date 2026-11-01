@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
 const board3d = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
+const board2d = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
+const tokenPanel = readFileSync(resolve(testDirectory, '../components/tactical/TokenPanel.tsx'), 'utf8');
 const tacticalUI = readFileSync(resolve(testDirectory, '../components/tactical/ui.tsx'), 'utf8');
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const settings = readFileSync(resolve(testDirectory, '../components/tactical/SettingsPanel.tsx'), 'utf8');
@@ -84,6 +86,18 @@ test('map configuration panel uses the concise settings heading', () => {
   assert.doesNotMatch(visualizer, /MAP & GRID CONTROLS/);
 });
 
+test('map settings overlay covers the header and initiative strip without displacing them', () => {
+  const mapPanelStart = visualizer.indexOf('testID="combat-visualizer-map-panel"');
+  const initiativeStart = visualizer.indexOf('testID="combat-visualizer-initiative-strip"');
+  const panel = visualizer.slice(mapPanelStart, visualizer.indexOf('>\\n            <ScrollView', mapPanelStart));
+  assert.ok(mapPanelStart >= 0 && initiativeStart > mapPanelStart);
+  assert.match(panel, /position: 'absolute'/);
+  assert.match(panel, /top: topPad/);
+  assert.match(panel, /left: 0/);
+  assert.match(panel, /right: 0/);
+  assert.match(panel, /zIndex: 60/);
+});
+
 test('initiative strip is omitted when no initiative order exists', () => {
   assert.match(
     visualizer,
@@ -144,6 +158,32 @@ test('calculator has a fixed header with controls aligned to the visualizer head
   assert.match(visualizer, /icon="calculator"[\s\S]*?testID="combat-visualizer-return-to-calculator"/);
 });
 
+test('character board portraits open a focused upload and crop editor', () => {
+  assert.match(tokenPanel, /testID="board-portrait-editor-open"/);
+  assert.match(tokenPanel, /testID="board-portrait-editor"/);
+  assert.match(tokenPanel, /testID="board-portrait-crop-preview"/);
+  assert.match(tokenPanel, /testID="board-portrait-upload"/);
+  assert.match(tokenPanel, /testID="board-portrait-clear"/);
+  assert.match(tokenPanel, /label=\{tr\('PORTRAIT ZOOM'\)\}/);
+  assert.match(tokenPanel, /label=\{tr\('CROP X'\)\}/);
+  assert.match(tokenPanel, /label=\{tr\('CROP Y'\)\}/);
+  assert.match(tokenPanel, /character-sheet portrait/);
+});
+
+test('board tokens show green remaining health and AP dots, with elevated 3D status displays and miniature bases', () => {
+  assert.match(board2d, /fill="#b84237"/);
+  assert.match(board2d, /fill="#54a960"/);
+  assert.match(board2d, /key=\{\`\$\{t\.characterId\}-ap-\$\{index\}\`\}/);
+  assert.match(board3d, /new THREE\.CylinderGeometry\(0\.44, 0\.44, 0\.08, 24\)/);
+  assert.match(board3d, /groundY \+ artHeight \+ 0\.16/);
+  assert.match(board3d, /runtime\.billboards\.push\(statusGroup\)/);
+  assert.match(board3d, /statusMaterial\(0xb84237\)/);
+  assert.match(board3d, /statusMaterial\(0x54a960\)/);
+  assert.match(board3d, /const dotPositions: number\[\] = \[\]/);
+  assert.match(board3d, /dotPositions\.push\(/);
+  assert.match(board3d, /for \(const billboard of runtime\.billboards\) billboard\.quaternion\.copy\(camera\.quaternion\)/);
+});
+
 test('combat visualizer spawn button uses a car icon and opens the vehicle spawn panel', () => {
   assert.match(visualizer, /t: 'spawn', icon: 'car', label: 'SPAWN'/);
   assert.match(tacticalUI, /icon === 'car'\s*\? <MaterialCommunityIcons name="car"/);
@@ -200,6 +240,35 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(tacticalBoard, /movementObstacleOnPath/);
   assert.match(mainScreen, /Line of sight is blocked by/);
   assert.match(mainScreen, /Marked board cover on line · adjust this value manually/);
+});
+
+test('obstacle editor shares the bottom-bounded tool-panel layout', () => {
+  const obstacleEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleEditorPopup.tsx'), 'utf8');
+  assert.match(obstacleEditor, /top: props\.topOffset/);
+  assert.match(obstacleEditor, /right: props\.rightOffset/);
+  assert.match(obstacleEditor, /bottom: props\.bottomOffset/);
+  assert.match(obstacleEditor, /alignItems: 'center'/);
+  assert.match(obstacleEditor, /justifyContent: 'flex-end'/);
+  assert.match(visualizer, /setObstacleId\(hit\.id\);\s*setTab\(null\)/);
+});
+
+test('placing a new obstacle closes placement mode without opening the editor', () => {
+  const placementStart = visualizer.indexOf("if (tab === 'obstacles' && pendingObstaclePlacement)");
+  const placementEnd = visualizer.indexOf('if (editingObstacleFootprint && obstacleId)', placementStart);
+  assert.ok(placementStart >= 0 && placementEnd > placementStart);
+  const placement = visualizer.slice(placementStart, placementEnd);
+  assert.match(placement, /setPendingObstaclePlacement\(null\)/);
+  assert.doesNotMatch(placement, /setObstacleId\(/);
+
+  const existingObstacleBranch = visualizer.indexOf(
+    "if ((tab === null || tab === 'obstacles') && !targetingStep && hit?.kind === 'obstacle')",
+  );
+  const existingObstacleBranchEnd = visualizer.indexOf(
+    "if ((tab === null || tab === 'obstacles') && !targetingStep && obstacleId)",
+    existingObstacleBranch,
+  );
+  assert.ok(existingObstacleBranch >= 0 && existingObstacleBranchEnd > existingObstacleBranch);
+  assert.match(visualizer.slice(existingObstacleBranch, existingObstacleBranchEnd), /setObstacleId\(hit\.id\)/);
 });
 
 test('regular movement is no longer in the simplified Actions popup, but remains in the full calculator', () => {

@@ -17,6 +17,8 @@ export default function ObstacleEditorPopup(props: {
   visible: boolean;
   narrow: boolean;
   topOffset: number;
+  rightOffset: number;
+  bottomOffset: number;
   board: TacticalBoard;
   obstacle: BoardObstacle | null;
   update: (update: (board: TacticalBoard) => TacticalBoard) => void;
@@ -60,11 +62,12 @@ export default function ObstacleEditorPopup(props: {
         position: 'absolute',
         top: props.topOffset,
         left: 8,
-        right: 56,
-        bottom: 8,
-        alignItems: 'flex-start',
-        zIndex: 30,
-        elevation: 20,
+        right: props.rightOffset,
+        bottom: props.bottomOffset,
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        zIndex: 55,
+        elevation: 30,
       }}
     >
       <View
@@ -73,7 +76,7 @@ export default function ObstacleEditorPopup(props: {
         style={{
           width: props.narrow ? '100%' : 360,
           maxWidth: '100%',
-          maxHeight: '78%',
+          maxHeight: '100%',
           borderWidth: 1,
           borderColor: colors.border,
           borderRadius: 10,
