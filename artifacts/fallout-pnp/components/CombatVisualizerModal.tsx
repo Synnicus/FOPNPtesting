@@ -151,6 +151,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       : Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
   const sideL = insets.left, sideR = insets.right;
   const landscapeContentWidth = Math.max(320, winW - sideL - sideR);
+  const landscapeInitiativeWidth = Math.round(Math.max(0, winW - sideL - sideR) * 0.5);
   const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
   const toolPanelTop = mapViewportTop + 16 + rightToolbarHeight;
   const toolPanelBottom = Math.max(insets.bottom, 8) + 8;
@@ -767,6 +768,20 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     setMapMenuOpen(open => !open);
   };
+  const toggleInitiativeTracker = () => {
+    cancelMovement();
+    if (initiativePopupOpen) {
+      setInitiativePopupOpen(false);
+      p.onCloseInitiativeTracker();
+    } else {
+      setMapMenuOpen(false);
+      setMapEditor(null);
+      setPopup(null);
+      setTab(null);
+      p.onOpenInitiativeTracker();
+      setInitiativePopupOpen(true);
+    }
+  };
   const saveCurrentMap = () => {
     try {
       app.updateTacticalBoard(current => ({ ...current }));
@@ -826,56 +841,65 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
   };
 
+  const headerButtons = (
+    <View style={{ pointerEvents: 'box-none', flexDirection: 'row', alignItems: 'center', gap: mobileLandscape ? 4 : 8 }}>
+      <TacticalHeaderIconButton
+        icon="settings"
+        a11y={tr('Map and grid controls')}
+        active={mapMenuOpen}
+        compact={mobileLandscape}
+        testID="combat-visualizer-map-menu"
+        onPress={toggleMapMenu}
+      />
+      <TacticalHeaderIconButton
+        icon="clock"
+        a11y={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
+        active={initiativePopupOpen}
+        expanded={initiativePopupOpen}
+        compact={mobileLandscape}
+        testID="combat-initiative-tracker-open"
+        onPress={toggleInitiativeTracker}
+      />
+      <TacticalHeaderIconButton
+        icon="calculator"
+        a11y={tr('Return to calculator')}
+        compact={mobileLandscape}
+        testID="combat-visualizer-return-to-calculator"
+        onPress={closeBoard}
+      />
+    </View>
+  );
+
   return (
     <Modal visible={p.visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={closeBoard}>
       <View style={{ flex: 1, backgroundColor: c.background, paddingTop: topPad, paddingLeft: sideL, paddingRight: sideR }}>
         <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
           {targetingStep ?? ''}
         </Text>
-        <TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ color: c.primary, fontSize: mobileLandscape ? 10 : 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('COMBAT VISUALIZER')}</Text>
-            </View>
-            <TacticalHeaderIconButton
-              icon="settings"
-              a11y={tr('Map and grid controls')}
-              active={mapMenuOpen}
-              compact={mobileLandscape}
-              testID="combat-visualizer-map-menu"
-              onPress={toggleMapMenu}
-            />
-            <TacticalHeaderIconButton
-              icon="clock"
-              a11y={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
-              active={initiativePopupOpen}
-              expanded={initiativePopupOpen}
-              compact={mobileLandscape}
-              testID="combat-initiative-tracker-open"
-              onPress={() => {
-                cancelMovement();
-                if (initiativePopupOpen) {
-                  setInitiativePopupOpen(false);
-                  p.onCloseInitiativeTracker();
-                } else {
-                  setMapMenuOpen(false);
-                  setMapEditor(null);
-                  setPopup(null);
-                  setTab(null);
-                  p.onOpenInitiativeTracker();
-                  setInitiativePopupOpen(true);
-                }
-              }}
-            />
-            <TacticalHeaderIconButton
-              icon="calculator"
-              a11y={tr('Return to calculator')}
-              compact={mobileLandscape}
-              testID="combat-visualizer-return-to-calculator"
-              onPress={closeBoard}
-            />
+        {mobileLandscape ? (
+          <View
+            testID="combat-visualizer-landscape-header-controls"
+            style={{
+              pointerEvents: 'box-none',
+              position: 'absolute',
+              top: topPad,
+              left: app.initiativeEntries.length ? landscapeInitiativeWidth + 6 : 6,
+              zIndex: 32,
+              elevation: 18,
+            }}
+          >
+            {headerButtons}
           </View>
-        </TacticalHeaderContainer>
+        ) : (
+          <TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>{tr('COMBAT VISUALIZER')}</Text>
+              </View>
+              {headerButtons}
+            </View>
+          </TacticalHeaderContainer>
+        )}
         {mapMenuOpen ? (
           <View
             testID="combat-visualizer-map-panel"
@@ -971,13 +995,34 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
         {app.initiativeEntries.length > 0 ? (
-        <View testID="combat-visualizer-initiative-strip" style={{ flexDirection: 'row', alignItems: 'stretch', minHeight: mobileLandscape ? 50 : 88, borderBottomWidth: 1, borderBottomColor: c.border }}>
+        <View testID="combat-visualizer-initiative-strip" style={mobileLandscape ? {
+          position: 'absolute',
+          top: topPad,
+          left: 0,
+          width: landscapeInitiativeWidth,
+          height: 40,
+          zIndex: 31,
+          elevation: 16,
+          backgroundColor: c.background,
+        } : {
+          flexDirection: 'row',
+          alignItems: 'stretch',
+          minHeight: 88,
+          borderBottomWidth: 1,
+          borderBottomColor: c.border,
+        }}>
           <ScrollView
             ref={initiativeScrollRef}
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ flex: 1, minWidth: 0, minHeight: mobileLandscape ? 50 : 88 }}
-            contentContainerStyle={{ gap: mobileLandscape ? 4 : 5, padding: mobileLandscape ? 3 : 6, alignItems: 'center' }}
+            style={{ flex: 1, minWidth: 0, minHeight: mobileLandscape ? 40 : 88, height: mobileLandscape ? 40 : undefined }}
+            contentContainerStyle={{
+              gap: mobileLandscape ? 3 : 5,
+              paddingHorizontal: mobileLandscape ? 2 : 6,
+              paddingVertical: mobileLandscape ? 0 : 6,
+              alignItems: 'center',
+              height: mobileLandscape ? 40 : undefined,
+            }}
             onLayout={event => {
               initiativeViewportWidthRef.current = event.nativeEvent.layout.width;
               followActiveInitiativeEntry();
@@ -1051,13 +1096,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 }}
                 onPress={() => { if (characterId) selectInitiativeCombatant(characterId); }}
                 style={{
-                  width: mobileLandscape ? 78 : narrow ? 82 : 94,
-                  minHeight: mobileLandscape ? 42 : 82,
-                  paddingHorizontal: mobileLandscape ? 3 : 4,
-                  paddingVertical: mobileLandscape ? 2 : 4,
+                  width: mobileLandscape ? Math.round(78 * 0.8) : narrow ? 82 : 94,
+                  minHeight: mobileLandscape ? Math.round(42 * 0.8) : 82,
+                  paddingHorizontal: mobileLandscape ? 2 : 4,
+                  paddingVertical: mobileLandscape ? 0 : 4,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: mobileLandscape ? 1 : 2,
+                  gap: mobileLandscape ? 0 : 2,
                   borderRadius: 8,
                   borderWidth: role.isFocused || role.isActive ? 2 : 1,
                   borderColor: role.isFocused
@@ -1073,28 +1118,28 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   opacity: !characterId || pendingPlacement ? 0.45 : e.hasActed && !role.isActive ? 0.72 : 1,
                 }}
               >
-                <View style={{ width: '100%', minHeight: mobileLandscape ? 8 : 11, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                <View style={{ width: '100%', minHeight: mobileLandscape ? 6 : 11, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
                   {badges.map((badge, index) => (
                     <View key={`${badge.label}-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
-                      <Feather name={badge.icon} size={mobileLandscape ? 7 : 8} color={badge.color} />
-                      <Text numberOfLines={1} style={{ color: badge.color, fontSize: mobileLandscape ? 6 : 7, fontWeight: '900', letterSpacing: 0.15 }}>
+                      <Feather name={badge.icon} size={mobileLandscape ? 6 : 8} color={badge.color} />
+                      <Text numberOfLines={1} style={{ color: badge.color, fontSize: mobileLandscape ? 5 : 7, fontWeight: '900', letterSpacing: 0.15 }}>
                         {badge.label}
                       </Text>
                     </View>
                   ))}
                 </View>
                 <View style={{ position: 'relative' }}>
-                  <CombatantPortrait character={actor} size={mobileLandscape ? 25 : 34} active={role.isActive} />
+                  <CombatantPortrait character={actor} size={mobileLandscape ? 20 : 34} active={role.isActive} />
                   {role.isFocused ? (
                     <View style={{ position: 'absolute', top: -3, right: -4, padding: 2, borderRadius: 8, borderWidth: 1, borderColor: c.text, backgroundColor: c.card }}>
                       <Feather name="eye" size={8} color={c.text} />
                     </View>
                   ) : null}
                 </View>
-                  <Text numberOfLines={1} style={{ width: '100%', color: c.text, textAlign: 'center', fontSize: mobileLandscape ? 7 : 8, fontWeight: '800' }}>
+                  <Text numberOfLines={1} style={{ width: '100%', color: c.text, textAlign: 'center', fontSize: mobileLandscape ? 6 : 8, fontWeight: '800' }}>
                   {actor?.name ?? e.name}
                 </Text>
-                <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, textAlign: 'center', fontSize: mobileLandscape ? 6 : 7 }}>
+                <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, textAlign: 'center', fontSize: mobileLandscape ? 5 : 7 }}>
                   {tr(t ? 'HP {0}/{1} AP {2}/{3}' : 'HP {0}/{1} AP {2}/{3} off board', e.currentHp, e.maxHp, e.currentAP, e.maxAP)}
                 </Text>
               </Touch>
@@ -1592,7 +1637,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             testID="combat-initiative-tracker-popup"
             style={{
               position: 'absolute',
-              top: mobileLandscape ? topPad + 92 : topPad + 135,
+              top: mobileLandscape ? topPad + 44 : topPad + 135,
               left: 0,
               right: 0,
               bottom: 0,

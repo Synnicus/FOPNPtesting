@@ -54,16 +54,21 @@ test('3D middle mouse uses the opposite camera mode without replacing the mode b
   assert.match(visualizer, /testID="combat-visualizer-camera-orbit"[\s\S]*?onPress=\{\(\) => setCameraPan\(false\)\}/);
 });
 
-test('initiative tracker is a clock icon in the visualizer header and highlights its open state', () => {
+test('initiative tracker remains a clock action shared by the portrait header and landscape controls', () => {
   const start = visualizer.lastIndexOf('<TacticalHeaderIconButton', visualizer.indexOf('testID="combat-initiative-tracker-open"'));
   const end = visualizer.indexOf('/>', start);
   assert.ok(start >= 0 && end > start);
   const button = visualizer.slice(start, end);
-  const headerTitle = visualizer.indexOf("tr('COMBAT VISUALIZER')");
+  const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
+  const headerEnd = visualizer.indexOf('</TacticalHeaderContainer>', headerStart);
+  const headerTitle = visualizer.indexOf("tr('COMBAT VISUALIZER')", headerStart);
   const returnButton = visualizer.indexOf('testID="combat-visualizer-return-to-calculator"');
-  const initiativeStrip = visualizer.indexOf('minHeight: mobileLandscape ? 50 : 88, borderBottomWidth: 1');
-  assert.ok(headerTitle < start && start < returnButton);
-  assert.ok(start < initiativeStrip);
+  const initiativeStrip = visualizer.indexOf('testID="combat-visualizer-initiative-strip"');
+  assert.ok(headerStart >= 0 && headerTitle > headerStart && headerEnd > headerTitle);
+  assert.ok(start < returnButton && returnButton < headerStart);
+  assert.ok(headerEnd < initiativeStrip);
+  assert.match(visualizer.slice(headerStart, headerEnd), /\{headerButtons\}/);
+  assert.match(visualizer, /testID="combat-visualizer-landscape-header-controls"/);
   assert.match(button, /TacticalHeaderIconButton/);
   assert.match(button, /icon="clock"/);
   assert.match(button, /compact=\{mobileLandscape\}/);
@@ -96,6 +101,23 @@ test('map settings overlay covers the header and initiative strip without displa
   assert.match(panel, /left: 0/);
   assert.match(panel, /right: 0/);
   assert.match(panel, /zIndex: 60/);
+});
+
+test('landscape visualizer uses a compact top-left initiative strip with floating header actions', () => {
+  const landscapeControls = visualizer.indexOf('testID="combat-visualizer-landscape-header-controls"');
+  const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
+  const initiativeStart = visualizer.indexOf('testID="combat-visualizer-initiative-strip"');
+  assert.ok(landscapeControls >= 0 && headerStart > landscapeControls);
+  assert.ok(initiativeStart > headerStart);
+  const strip = visualizer.slice(initiativeStart, visualizer.indexOf('<ScrollView', initiativeStart));
+  assert.match(strip, /position: 'absolute'/);
+  assert.match(strip, /top: topPad/);
+  assert.match(strip, /left: 0/);
+  assert.match(strip, /width: landscapeInitiativeWidth/);
+  assert.match(strip, /height: 40/);
+  assert.match(visualizer, /landscapeInitiativeWidth = Math\.round\([\s\S]*? \* 0\.5\)/);
+  assert.match(visualizer, /width: mobileLandscape \? Math\.round\(78 \* 0\.8\)/);
+  assert.match(visualizer, /size=\{mobileLandscape \? 20 : 34\}/);
 });
 
 test('initiative strip is omitted when no initiative order exists', () => {
@@ -213,7 +235,7 @@ test('initiative tracker popup starts directly below the tracker bar', () => {
   const end = visualizer.indexOf('</View>', start);
   assert.ok(start >= 0 && end > start);
   const popup = visualizer.slice(start, end);
-  assert.match(popup, /top: mobileLandscape \? topPad \+ 92 : topPad \+ 135/);
+  assert.match(popup, /top: mobileLandscape \? topPad \+ 44 : topPad \+ 135/);
   assert.match(popup, /justifyContent: 'flex-start'/);
   assert.match(popup, /paddingTop: 0/);
 });

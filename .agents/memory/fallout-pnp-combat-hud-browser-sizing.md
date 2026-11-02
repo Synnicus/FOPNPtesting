@@ -8,3 +8,9 @@ For React Native Web browser checks, set the viewport before navigation when tes
 **Why:** A phone-width test stayed at desktop component dimensions until the page was reloaded, while a tactical board resized correctly in place. Enabling mobile emulation also broke mouse-based token placement despite correct element bounds.
 
 **How to apply:** For screen-level responsive tests, apply device metrics before navigation or reload after changing them. For mounted board resize tests, change metrics in place, wait for the board element bounds to update, then verify camera/grid behavior using browser coordinates.
+
+Combat visualizer landscape adaptations must stay gated to mobile web landscape; preserve the existing portrait layout.
+
+**Why:** The user explicitly clarified that landscape restructuring must not alter portrait orientation.
+
+**How to apply:** Keep portrait and native layouts on their existing path, and verify landscape-specific changes at a landscape mobile-browser viewport.

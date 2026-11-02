@@ -47,6 +47,6 @@
 - [Campaign chem tags](fallout-pnp-campaign-chem-tags.md) — retired tags stay active for saved perk conditions, but are hidden from new selections and editable by label.
 - [Combat one-shot audio interruptions](fallout-pnp-audio-interruptions.md) — Expo Audio may resume interrupted players at OS audio-focus recovery; explicitly cancel one-shot sounds across app lifecycle transitions.
 - [Burst audio tails](fallout-pnp-burst-audio-tails.md) — keep clip-duration metadata synced to weapon assets; multishot cues reserve separate players until tails finish.
-- [Combat HUD browser sizing](fallout-pnp-combat-hud-browser-sizing.md) — set viewport before page load; resizing an already-mounted RN Web page can leave dimensions stale.
+- [Combat HUD browser sizing](fallout-pnp-combat-hud-browser-sizing.md) — keep landscape-only layout changes gated; portrait stays unchanged, and browser tests need viewport setup before navigation.
 - [UPNG alpha test fixtures](fallout-pnp-upng-alpha-fixtures.md) — when encoding indexed PNG test fixtures, use opaque colored pixels and transparent black for reliable alpha decoding.
 - [Structured patch contexts](patch-contexts.md) — anchor each distant edit with surrounding text; prefixing `@@` makes it literal file content.
