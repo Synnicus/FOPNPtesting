@@ -115,6 +115,7 @@ function assertBaseContacts(contacts, label) {
     'base-portrait': 'portrait',
     'base-stl': 'stl',
     'base-glb': 'glb',
+    'base-glb-rotated-offset': 'glb',
   })) {
     const contact = contacts[characterId];
     assert.ok(contact, `${label}: ${characterId} should render in the browser`);
@@ -123,6 +124,9 @@ function assertBaseContacts(contacts, label) {
       `${label}: ${characterId} should report finite rendered bounds`);
     assert.ok(Math.abs(contact.visibleBottom - contact.baseTop) < 0.001,
       `${label}: ${characterId} bottom ${contact.visibleBottom} should meet base top ${contact.baseTop}`);
+    if (characterId.startsWith('base-glb')) {
+      assert.ok(Number.isFinite(contact.modelScale), `${label}: ${characterId} should report its model scale`);
+    }
   }
 }
 
@@ -158,9 +162,9 @@ try {
     `(() => {
       const canvas = document.querySelector('canvas');
       const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
-      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 4;
+      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 5;
     })()`,
-    'fallback, portrait, STL, and GLB figures in the live WebGL scene',
+    'fallback, portrait, STL, and transformed GLB figures in the live WebGL scene',
   );
 
   const initialContacts = JSON.parse(await evaluate(
@@ -175,6 +179,10 @@ try {
     'The portrait fixture should begin at its default zoom');
   assert.equal(initialContacts['base-portrait'].imageOffsetY, 0,
     'The portrait fixture should begin without a vertical crop offset');
+  for (const characterId of ['base-glb', 'base-glb-rotated-offset']) {
+    assert.equal(initialContacts[characterId].modelScale, 1,
+      `The ${characterId} fixture should begin at its default model scale`);
+  }
   const initialScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.ok(Buffer.from(initialScreenshot.data, 'base64').length > 1_000,
     'The browser should capture the rendered combat board');
@@ -209,10 +217,35 @@ try {
     ));
     assertBaseContacts(contacts, `Portrait adjustment ${adjustment.id}`);
   }
+  for (const modelScale of [0.65, 1.8]) {
+    const clicked = await evaluate(`(() => {
+      const button = document.querySelector('[data-testid="character-base-adjust-glb-scale-${modelScale}"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    assert.equal(clicked, true, `GLB scale adjustment control ${modelScale} should exist`);
+    await waitFor(
+      `(() => {
+        const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
+        const contacts = results && JSON.parse(results);
+        return contacts
+          && ['base-glb', 'base-glb-rotated-offset'].every(id =>
+            contacts[id]
+            && contacts[id].modelScale === ${modelScale}
+            && Math.abs(contacts[id].visibleBottom - contacts[id].baseTop) < 0.001);
+      })()`,
+      `both transformed GLB models at scale ${modelScale} to remain anchored to their bases`,
+    );
+    const contacts = JSON.parse(await evaluate(
+      `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
+    ));
+    assertBaseContacts(contacts, `GLB model scale ${modelScale}`);
+  }
   const adjustedScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.notEqual(adjustedScreenshot.data, initialScreenshot.data,
     'The portrait crop/zoom adjustments should visibly change the rendered board');
-  console.log('Browser character-base regression passed: transparent portrait pixels remain anchored at default scale and at positive/negative crop offsets across two zoom levels; fallback, STL, and GLB bottoms remain anchored.');
+  console.log('Browser character-base regression passed: transparent portrait pixels remain anchored at default scale and at positive/negative crop offsets across two zoom levels; nested, rotated, offset GLBs remain anchored at default and adjusted model scales alongside fallback and STL.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
