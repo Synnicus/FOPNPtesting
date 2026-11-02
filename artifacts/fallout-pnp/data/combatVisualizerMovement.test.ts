@@ -210,7 +210,12 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board3d, /new THREE\.CylinderGeometry\(0\.44, 0\.44, 0\.08, 24\)/);
   assert.match(board3d, /figureGroup\.position\.y = MINIATURE_BASE_TOP/);
   assert.match(board3d, /const characterImageHeight = characterImage/);
-  assert.match(board3d, /image\.position\.set\([\s\S]*?characterImageHeight \/ 2 \+ \(token\.imageOffsetY \?\? 0\) \* 0\.42/);
+  assert.match(board3d, /image\.position\.set\([\s\S]*?characterImageHeight \/ 2,\s*0,/);
+  assert.match(board3d, /texture\.offset\.y = \(token\.imageOffsetY \?\? 0\) \* 0\.42 \/ Math\.max\(0\.001, characterImageHeight\)/);
+  assert.match(board3d, /leg\.position\.set\(x, 0\.14, z\)/);
+  assert.match(board3d, /leg\.position\.set\(x, 0\.17 \* height, 0\)/);
+  assert.match(board3d, /visibleBottom: bounds\.min\.y/);
+  assert.match(board3d, /kind,\s*visibleBottom: bounds\.min\.y,\s*baseTop,/);
   assert.match(board3d, /groundY \+ artHeight \+ 0\.32/);
   assert.match(board3d, /statusGroup\.renderOrder = 10000/);
   assert.match(board3d, /transparent: true,[\s\S]*?opacity: 1,[\s\S]*?depthTest: false,[\s\S]*?depthWrite: false/);

@@ -64,6 +64,12 @@ interface Props {
   dragEnabled: boolean;
   dragTokenId?: string | null;
   onCameraPoseChange?: (pose: CameraPose) => void;
+  onVisualBaseContact?: (contact: {
+    characterId: string;
+    kind: 'fallback' | 'portrait' | 'glb' | 'stl';
+    visibleBottom: number;
+    baseTop: number;
+  }) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
@@ -482,7 +488,7 @@ function makeFallbackStandee(parent: THREE.Group, character: Character | undefin
     head.position.set(0, 0.36, 0.28); standee.add(head);
     for (const x of [-0.21, 0.21]) for (const z of [-0.1, 0.1]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 5), material);
-      leg.position.set(x, 0.13, z); standee.add(leg);
+      leg.position.set(x, 0.14, z); standee.add(leg);
     }
   } else {
     const height = /super.?mutant|behemoth/.test(race) ? 1.35 : 1;
@@ -492,7 +498,7 @@ function makeFallbackStandee(parent: THREE.Group, character: Character | undefin
     head.position.y = 0.82 * height; standee.add(head);
     for (const x of [-0.15, 0.15]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 0.34 * height, 6), material);
-      leg.position.set(x, 0.08 * height, 0); standee.add(leg);
+      leg.position.set(x, 0.17 * height, 0); standee.add(leg);
     }
   }
   standee.scale.set(Math.max(0.6, token.width * 0.82), 1, Math.max(0.6, token.length * 0.72));
@@ -536,7 +542,15 @@ class EmbeddedGlbTextureLoader extends THREE.Loader {
   }
 }
 
-function installModel(parent: THREE.Group, token: BoardToken, generation: number, runtime: Runtime, tint: THREE.Color, fallback: () => void) {
+function installModel(
+  parent: THREE.Group,
+  token: BoardToken,
+  generation: number,
+  runtime: Runtime,
+  tint: THREE.Color,
+  fallback: () => void,
+  onInstalled?: () => void,
+) {
   if (!token.modelDataUri || !token.modelFormat) return fallback();
   try {
     if (!isBoardModel(token.modelDataUri, token.modelFormat)) throw new Error('Invalid saved model.');
@@ -550,6 +564,7 @@ function installModel(parent: THREE.Group, token: BoardToken, generation: number
       fitModel(mesh, token);
       if (!runtime.running || runtime.generation !== generation) { disposeObject(mesh); return; }
       parent.add(mesh);
+      onInstalled?.();
       return;
     }
     const manager = new THREE.LoadingManager();
@@ -572,6 +587,7 @@ function installModel(parent: THREE.Group, token: BoardToken, generation: number
       try { fitModel(model, token); } catch { fallback(); return; }
       if (!runtime.running || runtime.generation !== generation) { disposeObject(model); return; }
       parent.add(model);
+      onInstalled?.();
     }, () => fallback());
   } catch { fallback(); }
 }
@@ -813,6 +829,32 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       figureGroup.position.y = MINIATURE_BASE_TOP;
     }
     tokenGroup.add(figureGroup);
+    const reportVisualBaseContact = (kind: 'fallback' | 'portrait' | 'glb' | 'stl') => {
+      if (!props.onVisualBaseContact || isVehicle) return;
+      figureGroup.updateMatrixWorld(true);
+      const bounds = new THREE.Box3();
+      figureGroup.traverse(object => {
+        const sprite = object as THREE.Sprite;
+        if (sprite.isSprite) {
+          const center = sprite.getWorldPosition(new THREE.Vector3());
+          const scale = sprite.getWorldScale(new THREE.Vector3());
+          bounds.expandByPoint(new THREE.Vector3(center.x, center.y - Math.abs(scale.y) / 2, center.z));
+          bounds.expandByPoint(new THREE.Vector3(center.x, center.y + Math.abs(scale.y) / 2, center.z));
+          return;
+        }
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry) return;
+        bounds.union(new THREE.Box3().setFromObject(mesh));
+      });
+      if (bounds.isEmpty()) return;
+      const baseTop = tokenGroup.localToWorld(new THREE.Vector3(0, MINIATURE_BASE_TOP, 0)).y;
+      props.onVisualBaseContact({
+        characterId: character.id,
+        kind,
+        visibleBottom: bounds.min.y,
+        baseTop,
+      });
+    };
 
     const cells = footprint(token, board.grid);
     const footprintColor = selected || active ? color.primary : color.border;
@@ -925,8 +967,17 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           tokenGroup, runtime, board, token, character, color.primary, color.background,
           token.mapIconDataUri ?? token.imageDataUri, generation,
         )
-        : makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
-      installModel(isVehicle ? tokenGroup : figureGroup, token, generation, runtime, colorHex(color.primary), fallback);
+        : (makeFallbackStandee(figureGroup, character, colorHex(color.primary), token),
+          reportVisualBaseContact('fallback'));
+      installModel(
+        isVehicle ? tokenGroup : figureGroup,
+        token,
+        generation,
+        runtime,
+        colorHex(color.primary),
+        fallback,
+        () => reportVisualBaseContact(token.modelFormat ?? 'stl'),
+      );
     } else if (isVehicle) {
       addVehicleArtworkExtrusion(
         tokenGroup, runtime, board, token, character, color.primary, color.background,
@@ -941,6 +992,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
           const scale = token.imageScale ?? 1;
           const visualSize = Math.max(token.width, token.length);
+          texture.offset.y = (token.imageOffsetY ?? 0) * 0.42 / Math.max(0.001, characterImageHeight);
+          texture.needsUpdate = true;
           image.scale.set(
             Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
             characterImageHeight,
@@ -948,14 +1001,18 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           );
           image.position.set(
             (token.imageOffsetX ?? 0) * 0.42,
-            characterImageHeight / 2 + (token.imageOffsetY ?? 0) * 0.42,
+            characterImageHeight / 2,
             0,
           );
           material.rotation = -token.facing * Math.PI / 180;
           image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
           figureGroup.add(image);
+          reportVisualBaseContact(token.imageDataUri || character.portrait ? 'portrait' : 'fallback');
         }, true);
-      } else makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
+      } else {
+        makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
+        reportVisualBaseContact('fallback');
+      }
     }
     if (attacker || defender) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 40),

@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const port = Number(process.env.CHARACTER_BASE_TEST_PORT ?? 8095);
+const baseUrl = process.env.CHARACTER_BASE_TEST_BASE_URL ?? `http://127.0.0.1:${port}`;
+const chromium = process.env.CHROMIUM_BIN
+  ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
+const profile = await mkdtemp(path.join(tmpdir(), 'fallout-character-base-'));
+let expo;
+let chrome;
+let socket;
+let nextId = 1;
+const pending = new Map();
+let serverOutput = '';
+
+async function waitForServer() {
+  const deadline = Date.now() + 120_000;
+  let lastError;
+  while (Date.now() < deadline) {
+    if (expo.exitCode !== null) throw new Error(`Expo exited with code ${expo.exitCode}\n${serverOutput}`);
+    try {
+      const response = await fetch(`${baseUrl}/character-base-test?platform=web`);
+      if (response.ok) return;
+      lastError = new Error(`Expo returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(500);
+  }
+  throw new Error(`Timed out waiting for Expo web: ${lastError}\n${serverOutput}`);
+}
+
+async function waitForCdpPort() {
+  const file = path.join(profile, 'DevToolsActivePort');
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    try {
+      return Number((await readFile(file, 'utf8')).split('\n')[0]);
+    } catch {
+      if (chrome.exitCode !== null) throw new Error(`Chromium exited with code ${chrome.exitCode}`);
+      await delay(100);
+    }
+  }
+  throw new Error('Chromium did not start its DevTools endpoint');
+}
+
+function connectCdp(url) {
+  socket = new WebSocket(url);
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (!message.id) return;
+    const waiter = pending.get(message.id);
+    if (!waiter) return;
+    pending.delete(message.id);
+    if (message.error) waiter.reject(new Error(message.error.message));
+    else waiter.resolve(message.result);
+  });
+  return new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+}
+
+function cdp(method, params = {}) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression) {
+  const result = await cdp('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  }
+  return result.result.value;
+}
+
+async function waitFor(expression, description, timeoutMs = 90_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const value = await evaluate(expression);
+      if (value) return value;
+    } catch {}
+    await delay(250);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
+async function stopProcess(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise(resolve => {
+    const forceKill = setTimeout(() => child.kill('SIGKILL'), 2_000);
+    child.once('exit', () => {
+      clearTimeout(forceKill);
+      resolve();
+    });
+    child.kill('SIGTERM');
+  });
+}
+
+function assertBaseContacts(contacts, label) {
+  for (const [characterId, expectedKind] of Object.entries({
+    'base-fallback': 'fallback',
+    'base-portrait': 'portrait',
+    'base-stl': 'stl',
+    'base-glb': 'glb',
+  })) {
+    const contact = contacts[characterId];
+    assert.ok(contact, `${label}: ${characterId} should render in the browser`);
+    assert.equal(contact.kind, expectedKind, `${label}: ${characterId} should use its intended artwork`);
+    assert.ok(Number.isFinite(contact.visibleBottom) && Number.isFinite(contact.baseTop),
+      `${label}: ${characterId} should report finite rendered bounds`);
+    assert.ok(Math.abs(contact.visibleBottom - contact.baseTop) < 0.001,
+      `${label}: ${characterId} bottom ${contact.visibleBottom} should meet base top ${contact.baseTop}`);
+  }
+}
+
+try {
+  if (!process.env.CHARACTER_BASE_TEST_BASE_URL) {
+    expo = spawn('pnpm', ['exec', 'expo', 'start', '--web', '--localhost', '--port', String(port)], {
+      cwd: process.cwd(),
+      env: { ...process.env, EXPO_PUBLIC_DOMAIN: process.env.EXPO_PUBLIC_DOMAIN ?? `127.0.0.1:${port}` },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    expo.stdout.on('data', chunk => { serverOutput += chunk.toString(); });
+    expo.stderr.on('data', chunk => { serverOutput += chunk.toString(); });
+    await waitForServer();
+  }
+
+  chrome = spawn(chromium, [
+    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl',
+    '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader',
+    '--remote-allow-origins=*', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+  ], { stdio: 'ignore' });
+  const debugPort = await waitForCdpPort();
+  const targetResponse = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: 'PUT' });
+  assert.ok(targetResponse.ok, `Could not create Chromium page: HTTP ${targetResponse.status}`);
+  const target = await targetResponse.json();
+  await connectCdp(target.webSocketDebuggerUrl);
+  await cdp('Page.enable');
+  await cdp('Runtime.enable');
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
+  await cdp('Page.navigate', { url: `${baseUrl}/character-base-test?platform=web` });
+  await waitFor(
+    `(() => {
+      const canvas = document.querySelector('canvas');
+      const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
+      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 4;
+    })()`,
+    'fallback, portrait, STL, and GLB figures in the live WebGL scene',
+  );
+
+  const initialContacts = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
+  ));
+  assertBaseContacts(initialContacts, 'Default artwork scale');
+  const initialScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  assert.ok(Buffer.from(initialScreenshot.data, 'base64').length > 1_000,
+    'The browser should capture the rendered combat board');
+  const adjusted = await evaluate(`(() => {
+    const button = document.querySelector('[data-testid="character-base-adjust-portrait"]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  assert.equal(adjusted, true, 'Portrait adjustment control should exist');
+  await waitFor(
+    `(() => {
+      const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
+      const portrait = results && JSON.parse(results)['base-portrait'];
+      return portrait && Math.abs(portrait.visibleBottom - portrait.baseTop) < 0.001;
+    })()`,
+    'the zoomed and vertically adjusted portrait to remain in contact with its base',
+  );
+  const adjustedContacts = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
+  ));
+  assertBaseContacts(adjustedContacts, 'After portrait adjustments');
+  const adjustedScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  assert.notEqual(adjustedScreenshot.data, initialScreenshot.data,
+    'The portrait crop/zoom adjustment should visibly change the rendered board');
+  console.log('Browser character-base regression passed: fallback, portrait, STL, and GLB bottoms meet their bases at default scale and after portrait adjustments.');
+} catch (error) {
+  if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
+  throw error;
+} finally {
+  socket?.close();
+  await stopProcess(chrome);
+  await stopProcess(expo);
+  await rm(profile, { recursive: true, force: true });
+}
