@@ -4,7 +4,13 @@ import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import { createTacticalBoard, makeBoardToken, type BoardToken } from '@/data/tacticalBoard';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 
-const portrait = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1iAAAAAASUVORK5CYII=';
+const portrait = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAICAYAAADeM14FAAAAGUlEQVR4nGP4H6DBgIwZsAn8R8ZkCuC3BQDLID7R9s0wxAAAAABJRU5ErkJggg==';
+const portraitAdjustments = [
+  { id: 'negative-small', imageScale: 0.75, imageOffsetY: -0.4 },
+  { id: 'positive-small', imageScale: 0.75, imageOffsetY: 0.4 },
+  { id: 'negative-large', imageScale: 1.5, imageOffsetY: -0.4 },
+  { id: 'positive-large', imageScale: 1.5, imageOffsetY: 0.4 },
+] as const;
 const stl = `data:model/stl;base64,${btoa(`solid base-test
 facet normal 0 0 1
 outer loop
@@ -83,26 +89,40 @@ export default function CharacterBaseTestScreen() {
     kind: string;
     visibleBottom: number;
     baseTop: number;
+    visibleAlphaTopInset?: number;
+    visibleAlphaBottomInset?: number;
+    imageScale?: number;
+    imageOffsetY?: number;
   }>>({});
   const centerRef = useMemo(() => ({ current: { q: 10, r: 8 } }), []);
-  const adjustPortrait = () => setBoard(current => ({
+  const adjustPortrait = (imageScale: number, imageOffsetY: number) => setBoard(current => ({
     ...current,
     tokens: current.tokens.map(token => token.characterId === portraitCharacter.id
-      ? { ...token, imageScale: 1.5, imageOffsetY: 0.4 }
+      ? { ...token, imageScale, imageOffsetY }
       : token),
   }));
 
   if (!__DEV__) return null;
   return (
     <View style={{ flex: 1, backgroundColor: '#101820' }}>
-      <TouchableOpacity
-        testID="character-base-adjust-portrait"
-        onPress={adjustPortrait}
-        style={{ position: 'absolute', zIndex: 2, top: 8, left: 8, padding: 10, backgroundColor: '#263b4d' }}
-      >
-        <Text style={{ color: 'white' }}>Adjust portrait</Text>
-      </TouchableOpacity>
-      <Text testID="character-base-contact-results" style={{ position: 'absolute', zIndex: 2, top: 55, left: 8, color: 'white' }}>
+      {portraitAdjustments.map((adjustment, index) => (
+        <TouchableOpacity
+          key={adjustment.id}
+          testID={`character-base-adjust-portrait-${adjustment.id}`}
+          onPress={() => adjustPortrait(adjustment.imageScale, adjustment.imageOffsetY)}
+          style={{
+            position: 'absolute',
+            zIndex: 2,
+            top: 8 + index * 42,
+            left: 8,
+            padding: 10,
+            backgroundColor: '#263b4d',
+          }}
+        >
+          <Text style={{ color: 'white' }}>{adjustment.id}</Text>
+        </TouchableOpacity>
+      ))}
+      <Text testID="character-base-contact-results" style={{ position: 'absolute', zIndex: 2, top: 190, left: 8, color: 'white' }}>
         {JSON.stringify(contacts)}
       </Text>
       <Board3DCanvas

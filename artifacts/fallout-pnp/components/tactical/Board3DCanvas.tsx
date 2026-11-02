@@ -69,6 +69,10 @@ interface Props {
     kind: 'fallback' | 'portrait' | 'glb' | 'stl';
     visibleBottom: number;
     baseTop: number;
+    visibleAlphaTopInset?: number;
+    visibleAlphaBottomInset?: number;
+    imageScale?: number;
+    imageOffsetY?: number;
   }) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
@@ -173,6 +177,55 @@ function addTexture(runtime: Runtime, uri: string | number, generation: number, 
       () => undefined,
     );
   })().catch(() => undefined);
+}
+
+function visibleAlphaVerticalInsets(texture: THREE.Texture): { top: number; bottom: number } | undefined {
+  const image = texture.image as { width?: number; height?: number } | null;
+  const width = image?.width;
+  const height = image?.height;
+  if (!width || !height || typeof document === 'undefined') return undefined;
+
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return undefined;
+    context.drawImage(image as CanvasImageSource, 0, 0, width, height);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    let top = 0;
+    let bottom = 0;
+    let foundVisiblePixel = false;
+    for (let y = 0; y < height; y += 1) {
+      let rowHasVisiblePixel = false;
+      for (let x = 0; x < width; x += 1) {
+        if (pixels[(y * width + x) * 4 + 3] > 5) {
+          rowHasVisiblePixel = true;
+          foundVisiblePixel = true;
+          break;
+        }
+      }
+      if (!foundVisiblePixel) top += 1;
+      else if (!rowHasVisiblePixel) break;
+    }
+    let foundVisibleBottom = false;
+    for (let y = height - 1; y >= 0; y -= 1) {
+      let rowHasVisiblePixel = false;
+      for (let x = 0; x < width; x += 1) {
+        if (pixels[(y * width + x) * 4 + 3] > 5) {
+          rowHasVisiblePixel = true;
+          foundVisibleBottom = true;
+          break;
+        }
+      }
+      if (!foundVisibleBottom) bottom += 1;
+      else if (!rowHasVisiblePixel) break;
+    }
+    if (foundVisiblePixel && foundVisibleBottom) return { top, bottom };
+  } catch {
+    // Cross-origin images may not expose their alpha channel; leave their plane unchanged.
+  }
+  return undefined;
 }
 
 function createArtworkTexture(artwork: { width: number; height: number; pixels: Uint8Array }): THREE.DataTexture {
@@ -838,7 +891,12 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         if (sprite.isSprite) {
           const center = sprite.getWorldPosition(new THREE.Vector3());
           const scale = sprite.getWorldScale(new THREE.Vector3());
-          bounds.expandByPoint(new THREE.Vector3(center.x, center.y - Math.abs(scale.y) / 2, center.z));
+          const visibleBottomOffset = sprite.userData.visibleBottomOffset as number | undefined;
+          bounds.expandByPoint(new THREE.Vector3(
+            center.x,
+            center.y + (visibleBottomOffset ?? -Math.abs(scale.y) / 2),
+            center.z,
+          ));
           bounds.expandByPoint(new THREE.Vector3(center.x, center.y + Math.abs(scale.y) / 2, center.z));
           return;
         }
@@ -853,6 +911,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         kind,
         visibleBottom: bounds.min.y,
         baseTop,
+        ...(typeof figureGroup.userData.visibleAlphaBottomInset === 'number'
+          ? {
+            visibleAlphaTopInset: figureGroup.userData.visibleAlphaTopInset as number,
+            visibleAlphaBottomInset: figureGroup.userData.visibleAlphaBottomInset,
+          }
+          : {}),
+        imageScale: token.imageScale ?? 1,
+        imageOffsetY: token.imageOffsetY ?? 0,
       });
     };
 
@@ -994,6 +1060,12 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           const visualSize = Math.max(token.width, token.length);
           texture.offset.y = (token.imageOffsetY ?? 0) * 0.42 / Math.max(0.001, characterImageHeight);
           texture.needsUpdate = true;
+          const alphaInsets = visibleAlphaVerticalInsets(texture);
+          const alphaBottomInset = alphaInsets?.bottom;
+          const imageHeight = textureImage?.height ?? 0;
+          const bottomGap = alphaBottomInset !== undefined && imageHeight > 0
+            ? Math.max(0, alphaBottomInset / imageHeight - texture.offset.y) * characterImageHeight
+            : 0;
           image.scale.set(
             Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
             characterImageHeight,
@@ -1001,9 +1073,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           );
           image.position.set(
             (token.imageOffsetX ?? 0) * 0.42,
-            characterImageHeight / 2,
+            characterImageHeight / 2 - bottomGap,
             0,
           );
+          if (alphaBottomInset !== undefined) {
+            image.userData.visibleBottomOffset = -characterImageHeight / 2 + bottomGap;
+            figureGroup.userData.visibleAlphaTopInset = alphaInsets!.top;
+            figureGroup.userData.visibleAlphaBottomInset = alphaBottomInset;
+          }
           material.rotation = -token.facing * Math.PI / 180;
           image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
           figureGroup.add(image);

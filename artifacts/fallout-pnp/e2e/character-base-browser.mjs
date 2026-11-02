@@ -167,32 +167,52 @@ try {
     `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
   ));
   assertBaseContacts(initialContacts, 'Default artwork scale');
+  assert.ok(initialContacts['base-portrait'].visibleAlphaTopInset >= 1,
+    'The portrait fixture should have transparent pixels above its visible artwork');
+  assert.ok(initialContacts['base-portrait'].visibleAlphaBottomInset >= 1,
+    'The portrait fixture should have transparent pixels below its visible artwork');
+  assert.equal(initialContacts['base-portrait'].imageScale, 1,
+    'The portrait fixture should begin at its default zoom');
+  assert.equal(initialContacts['base-portrait'].imageOffsetY, 0,
+    'The portrait fixture should begin without a vertical crop offset');
   const initialScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.ok(Buffer.from(initialScreenshot.data, 'base64').length > 1_000,
     'The browser should capture the rendered combat board');
-  const adjusted = await evaluate(`(() => {
-    const button = document.querySelector('[data-testid="character-base-adjust-portrait"]');
-    if (!button) return false;
-    button.click();
-    return true;
-  })()`);
-  assert.equal(adjusted, true, 'Portrait adjustment control should exist');
-  await waitFor(
-    `(() => {
-      const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
-      const portrait = results && JSON.parse(results)['base-portrait'];
-      return portrait && Math.abs(portrait.visibleBottom - portrait.baseTop) < 0.001;
-    })()`,
-    'the zoomed and vertically adjusted portrait to remain in contact with its base',
-  );
-  const adjustedContacts = JSON.parse(await evaluate(
-    `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
-  ));
-  assertBaseContacts(adjustedContacts, 'After portrait adjustments');
+  const adjustments = [
+    { id: 'negative-small', imageScale: 0.75, imageOffsetY: -0.4 },
+    { id: 'positive-small', imageScale: 0.75, imageOffsetY: 0.4 },
+    { id: 'negative-large', imageScale: 1.5, imageOffsetY: -0.4 },
+    { id: 'positive-large', imageScale: 1.5, imageOffsetY: 0.4 },
+  ];
+  for (const adjustment of adjustments) {
+    const clicked = await evaluate(`(() => {
+      const button = document.querySelector('[data-testid="character-base-adjust-portrait-${adjustment.id}"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    assert.equal(clicked, true, `Portrait adjustment control ${adjustment.id} should exist`);
+    await waitFor(
+      `(() => {
+        const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
+        const portrait = results && JSON.parse(results)['base-portrait'];
+        return portrait
+          && portrait.imageScale === ${adjustment.imageScale}
+          && portrait.imageOffsetY === ${adjustment.imageOffsetY}
+          && portrait.visibleAlphaBottomInset >= 1
+          && Math.abs(portrait.visibleBottom - portrait.baseTop) < 0.001;
+      })()`,
+      `${adjustment.id} portrait crop to remain anchored to its base`,
+    );
+    const contacts = JSON.parse(await evaluate(
+      `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
+    ));
+    assertBaseContacts(contacts, `Portrait adjustment ${adjustment.id}`);
+  }
   const adjustedScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.notEqual(adjustedScreenshot.data, initialScreenshot.data,
-    'The portrait crop/zoom adjustment should visibly change the rendered board');
-  console.log('Browser character-base regression passed: fallback, portrait, STL, and GLB bottoms meet their bases at default scale and after portrait adjustments.');
+    'The portrait crop/zoom adjustments should visibly change the rendered board');
+  console.log('Browser character-base regression passed: transparent portrait pixels remain anchored at default scale and at positive/negative crop offsets across two zoom levels; fallback, STL, and GLB bottoms remain anchored.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
