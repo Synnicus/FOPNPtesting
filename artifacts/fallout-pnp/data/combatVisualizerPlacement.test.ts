@@ -101,18 +101,25 @@ test('2D and 3D boards still route drags to placement while taps select grid cel
   assert.match(board3D, /propsRef\.current\.onDrop\(state\.hit\.id, cell\)/);
 });
 
-test('GM token controls use a click-to-move flow and remove only the board token', () => {
+test('GM token controls hug their buttons above the lower combat HUD', () => {
   assert.match(combat, /: !gm && !gmTokenMoveId && !movementMode/);
   assert.match(combat, /if \(gmTokenMoveId\) \{\s*moveSelectedGmToken\(cell\);\s*return;/);
   assert.match(combat, /const gmActionToken = gm && !pendingPlacement/);
   assert.match(combat, /testID="gm-token-actions"/);
   const tokenActionsStart = combat.indexOf('testID="gm-token-actions"');
-  const tokenActionsEnd = combat.indexOf('onPress={removeGmTokenFromBoard}', tokenActionsStart);
+  const tokenActionsEnd = combat.indexOf('{(targetingStep || dist !== null) ?', tokenActionsStart);
   const tokenActions = combat.slice(tokenActionsStart, tokenActionsEnd);
   assert.ok(tokenActionsStart >= 0 && tokenActionsEnd > tokenActionsStart);
   assert.match(tokenActions, /position: 'absolute'/);
-  assert.match(tokenActions, /top: mapViewportTop \+ 8/);
+  assert.match(tokenActions, /bottom: '100%'/);
+  assert.match(tokenActions, /alignSelf: 'center'/);
+  assert.match(tokenActions, /maxWidth: winW - sideL - sideR - 16/);
   assert.match(tokenActions, /zIndex: 45/);
+  assert.doesNotMatch(tokenActions, /Removing a token only clears|nameOf\(gmActionToken\.characterId\)|width: mobileLandscape/);
+  const hudWrapperStart = combat.lastIndexOf('pointerEvents="box-none"', tokenActionsStart);
+  const dockStart = combat.indexOf('<CombatHudDock', tokenActionsEnd);
+  assert.ok(hudWrapperStart >= 0 && dockStart > tokenActionsEnd);
+  assert.match(combat.slice(hudWrapperStart, tokenActionsStart), /: \{ position: 'relative' \}/);
   assert.match(combat, /onPress=\{beginGmTokenMove\}/);
   assert.match(combat, /onPress=\{removeGmTokenFromBoard\}/);
   assert.match(combat, /testID="gm-token-move-panel"/);

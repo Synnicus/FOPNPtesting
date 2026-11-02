@@ -1429,39 +1429,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
 
-        {!calc && !gmTokenMoveId && gmActionToken && !tab && !movementMode && !popup && !mapMenuOpen ? (
-          <View testID="gm-token-actions" style={{
-            position: 'absolute',
-            top: mapViewportTop + 8,
-            left: 8,
-            width: mobileLandscape
-              ? Math.min(420, Math.max(220, landscapeContentWidth - 112))
-              : Math.min(440, Math.max(260, landscapeContentWidth - 16)),
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 8,
-            padding: 8,
-            borderWidth: 1,
-            borderColor: c.border,
-            borderRadius: 8,
-            backgroundColor: c.card,
-            zIndex: 45,
-            elevation: 25,
-          }}>
-            <View style={{ flex: 1, minWidth: 145 }}>
-              <Text numberOfLines={1} style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 }}>
-                {nameOf(gmActionToken.characterId)}
-              </Text>
-              <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
-                {tr('Removing a token only clears its board placement; the character stays in the campaign.')}
-              </Text>
-            </View>
-            <Btn compact icon="move" label={tr('MOVE TOKEN')} onPress={beginGmTokenMove} />
-            <Btn compact icon="trash-2" danger label={tr('REMOVE FROM BOARD')} onPress={removeGmTokenFromBoard} />
-          </View>
-        ) : null}
-
         {!calc ? (
           <View
             pointerEvents="box-none"
@@ -1472,8 +1439,32 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               width: selectedId ? landscapeDockWidth : undefined,
               zIndex: 40,
               elevation: 18,
-            } : undefined}
+            } : { position: 'relative' }}
           >
+            {!gmTokenMoveId && gmActionToken && !tab && !movementMode && !popup && !mapMenuOpen ? (
+              <View testID="gm-token-actions" style={{
+                position: 'absolute',
+                bottom: '100%',
+                alignSelf: 'center',
+                maxWidth: winW - sideL - sideR - 16,
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                marginBottom: 6,
+                padding: 8,
+                borderWidth: 1,
+                borderColor: c.border,
+                borderRadius: 8,
+                backgroundColor: c.card,
+                zIndex: 45,
+                elevation: 25,
+              }}>
+                <Btn compact icon="move" label={tr('MOVE TOKEN')} onPress={beginGmTokenMove} />
+                <Btn compact icon="trash-2" danger label={tr('REMOVE FROM BOARD')} onPress={removeGmTokenFromBoard} />
+              </View>
+            ) : null}
             {(targetingStep || dist !== null) ? (
               <View
                 testID="combat-visualizer-hud-prompt"
