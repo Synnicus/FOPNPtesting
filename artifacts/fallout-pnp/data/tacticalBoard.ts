@@ -153,6 +153,18 @@ export function migratePremadeObstacleHeights(board: TacticalBoard): TacticalBoa
   });
   return changed ? { ...board, obstacles } : board;
 }
+export function migratePremadeObstacleHeightsInCampaign(
+  tacticalBoard: TacticalBoard,
+  tacticalMaps: TacticalMap[] | null,
+): { tacticalBoard: TacticalBoard; tacticalMaps: TacticalMap[] | null } {
+  return {
+    tacticalBoard: migratePremadeObstacleHeights(tacticalBoard),
+    tacticalMaps: tacticalMaps?.map(map => ({
+      ...map,
+      board: migratePremadeObstacleHeights(map.board),
+    })) ?? null,
+  };
+}
 export function isTacticalMap(value: unknown): value is TacticalMap {
   if (!value || typeof value !== 'object') return false;
   const map = value as TacticalMap;

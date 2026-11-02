@@ -5,7 +5,8 @@ import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
   isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
-  migratePremadeObstacleHeights, nearestObstacleOccupiedCell, obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
+  migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell,
+  obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
@@ -219,6 +220,85 @@ test('built-in obstacle support height matches its default 3D artwork, including
     obstacles: [{ ...boardWithLegacyBoulder.obstacles[0], extrusionHeight: 1.8 }],
   };
   assert.equal(migratePremadeObstacleHeights(explicitlyCustomized), explicitlyCustomized);
+});
+test('importing and reloading a campaign migrates all legacy preset heights once and preserves custom display height', () => {
+  const presetIds = [
+    'preset-cracked-boulder',
+    'preset-rock-formation',
+    'preset-junk-pile',
+    'preset-junk-fence',
+  ];
+  const legacyObstacles = [
+    ...presetIds.map((libraryItemId, index) => ({
+      id: `legacy-obstacle-${index}`, libraryItemId, name: `Legacy obstacle ${index}`,
+      q: 5 + index, r: 3, width: 2, length: 2, facing: 0, height: 2,
+    })),
+    {
+      id: 'custom-height-obstacle', libraryItemId: presetIds[0], name: 'Custom display height',
+      q: 10, r: 3, width: 2, length: 2, facing: 0, height: 2, extrusionHeight: 1.8,
+    },
+  ];
+  const legacyBoard = { ...board, obstacles: legacyObstacles };
+  const maps = [{ id: 'map-one', name: 'Battlefield', board: legacyBoard, crewLinks: {} }];
+  const obstacleLibrary = {
+    items: presetIds.map(id => ({ id, name: id, imageDataUri: png, width: 2, length: 2 })),
+    removedPresetIds: [],
+  };
+  const bundle = createCampaignBundle({
+    campaignName: 'Legacy obstacle campaign',
+    tacticalBoard: legacyBoard,
+    tacticalMaps: maps,
+    activeTacticalMapId: 'map-one',
+    obstacleLibrary,
+    characters: [driver],
+    customWeapons: [],
+    customArmor: [],
+    customBestiaryTemplates: [],
+    initiativeEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    activeEntryId: null,
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(imported.ok);
+  if (!imported.ok || imported.source !== 'portable') {
+    return assert.fail('Expected the legacy campaign to import as a portable bundle');
+  }
+
+  const normalizeCampaignBoards = (state: typeof imported.bundle.state) => {
+    const migrated = migratePremadeObstacleHeightsInCampaign(
+      state.tacticalBoard!,
+      state.tacticalMaps ?? null,
+    );
+    return {
+      ...state,
+      tacticalBoard: migrated.tacticalBoard,
+      ...(migrated.tacticalMaps ? { tacticalMaps: migrated.tacticalMaps } : {}),
+    };
+  };
+  const importedState = normalizeCampaignBoards(imported.bundle.state);
+  const saved = createCampaignBundle(importedState, []);
+  const reloaded = parseCampaignFile(JSON.stringify(saved));
+  assert.ok(reloaded.ok);
+  if (!reloaded.ok || reloaded.source !== 'portable') {
+    return assert.fail('Expected the saved campaign to reload as a portable bundle');
+  }
+  const reloadedState = normalizeCampaignBoards(reloaded.bundle.state);
+
+  for (const targetBoard of [reloadedState.tacticalBoard, reloadedState.tacticalMaps![0].board]) {
+    for (const obstacle of targetBoard.obstacles.slice(0, presetIds.length)) {
+      assert.equal(obstacle.height, DEFAULT_OBSTACLE_HEIGHT_METERS);
+      assert.equal(obstacle.extrusionHeight, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS);
+    }
+    const customized = targetBoard.obstacles[presetIds.length];
+    assert.equal(customized.height, 2, 'an explicitly authored support height remains unchanged');
+    assert.equal(customized.extrusionHeight, 1.8, 'an explicitly authored display height remains unchanged');
+  }
+  assert.equal(
+    migratePremadeObstacleHeightsInCampaign(reloadedState.tacticalBoard!, reloadedState.tacticalMaps!).tacticalBoard,
+    reloadedState.tacticalBoard,
+    'a second normalization does not rewrite already-migrated boards',
+  );
 });
 test('a raised obstacle hit snaps to its nearest occupied cell, not the ground-plane projection', () => {
   const obstacle = {
