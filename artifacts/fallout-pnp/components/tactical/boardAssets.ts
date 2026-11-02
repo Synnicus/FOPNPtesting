@@ -10,9 +10,9 @@ import { bytesToBase64 } from './modelFormat';
 
 export type PickResult = { uri: string; name: string } | { error: string } | null;
 
-export function boardAssetTotal(board: TacticalBoard): number {
+export function boardImageAssetTotal(board: TacticalBoard): number {
   return (board.backgroundDataUri?.length ?? 0)
-    + board.tokens.reduce((n, t) => n + (t.imageDataUri?.length ?? 0) + (t.mapIconDataUri?.length ?? 0) + (t.modelDataUri?.length ?? 0), 0)
+    + board.tokens.reduce((n, t) => n + (t.imageDataUri?.length ?? 0) + (t.mapIconDataUri?.length ?? 0), 0)
     + board.obstacles.reduce((n, t) => n + (t.imageDataUri?.length ?? 0), 0);
 }
 
@@ -61,7 +61,7 @@ export async function pickBoardImage(
   const validate = options.imageValidator ?? isBoardImage;
   if (!validate(uri)) return { error: translateText('Unsupported or corrupted image. Use a PNG, JPEG, WEBP, or GIF file.') };
   const totalLimit = options.totalLimit === undefined ? MAX_BOARD_TOTAL_ASSETS : options.totalLimit;
-  if (totalLimit !== null && boardAssetTotal(board) - replacing + uri.length > totalLimit) {
+  if (totalLimit !== null && boardImageAssetTotal(board) - replacing + uri.length > totalLimit) {
     return { error: tr('The board image budget ({0} MB total) would be exceeded. Remove an image first.', (totalLimit / 1e6).toFixed(0)) };
   }
   return { uri, name: (asset.fileName ?? translateText('Obstacle')).replace(/\.[^.]+$/, '').slice(0, 60) };

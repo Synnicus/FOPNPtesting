@@ -1,11 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
-import {
-  MAX_BOARD_MODEL_BYTES,
-  MAX_BOARD_MODEL_LENGTH,
-  isBoardModel,
-} from '@/data/tacticalBoard';
+import { isBoardModel } from '@/data/tacticalBoard';
 import { tr } from './i18n';
 import {
   base64ToBytes,
@@ -23,8 +19,8 @@ export interface PickedBoardModel {
 }
 
 function modelError(error: unknown): string {
-  if (error instanceof ModelFormatError && (error.code === 'size-limit' || error.code === 'triangle-limit')) {
-    return tr('Models are limited to 1.5 MB and 25,000 triangles.');
+  if (error instanceof ModelFormatError && error.code === 'triangle-limit') {
+    return tr('Models can be any file size, but may not exceed 25,000 triangles.');
   }
   if (error instanceof ModelFormatError) return tr('This model is invalid or uses an unsupported feature.');
   return tr('Could not read the model file on this device.');
@@ -43,7 +39,6 @@ export async function pickBoardModel(
         ? tr('Choose an STL file.')
         : tr('Choose a self-contained GLB or STL file.') };
     }
-    if (asset.size && asset.size > MAX_BOARD_MODEL_BYTES) return { error: tr('Models are limited to 1.5 MB and 25,000 triangles.') };
     const format = extension;
     let bytes: Uint8Array;
     if (Platform.OS === 'web') {
@@ -55,8 +50,8 @@ export async function pickBoardModel(
     }
     validateModelBytes(bytes, format);
     const uri = `data:${format === 'glb' ? 'model/gltf-binary' : 'model/stl'};base64,${bytesToBase64(bytes)}`;
-    if (!isBoardModel(uri, format) || uri.length > MAX_BOARD_MODEL_LENGTH) {
-      return { error: tr('Models are limited to 1.5 MB and 25,000 triangles.') };
+    if (!isBoardModel(uri, format)) {
+      return { error: tr('This model is invalid or uses an unsupported feature.') };
     }
     return { model: { uri, format, name: asset.name.replace(/\.(glb|stl)$/i, '').slice(0, 60) } };
   } catch (error) {

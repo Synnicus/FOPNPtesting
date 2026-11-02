@@ -1345,7 +1345,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       || !obstacleLibraryReferencesValidInCampaign(
         latestState.current.tacticalBoard, latestState.current.tacticalMaps, library,
       )) {
-      throw new Error(`Invalid obstacle library; each image may use up to ${(MAX_OBSTACLE_IMAGE_LENGTH / 1e6).toFixed(0)} MB and library media up to ${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB. Keep items used on a map in the library.`);
+      throw new Error(`Invalid obstacle library; each image may use up to ${(MAX_OBSTACLE_IMAGE_LENGTH / 1e6).toFixed(0)} MB and library images up to ${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB. Keep items used on a map in the library.`);
     }
     setState(state => ({ ...state, obstacleLibrary: library }));
   }, [setState]);

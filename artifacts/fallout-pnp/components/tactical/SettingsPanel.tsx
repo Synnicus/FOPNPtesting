@@ -8,7 +8,7 @@ import {
 } from '@/data/tacticalBoard';
 import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
-import { boardAssetTotal, pickBoardImage } from './boardAssets';
+import { boardImageAssetTotal, pickBoardImage } from './boardAssets';
 
 const GRID_LINE_COLORS = ['#F2E6C9', '#A7CD8A', '#8DC3D6', '#D7A750', '#D97869', '#AB8FD0'];
 
@@ -86,7 +86,7 @@ export default function SettingsPanel(props: {
           {board.backgroundDataUri ? <Btn icon="rotate-ccw" label="USE DEFAULT DESERT" onPress={() => set({ backgroundDataUri: undefined })} /> : null}
         </Row>
         <Stepper label="TERRAIN SCALE" value={board.backgroundScale} min={0.1} max={10} step={0.1} onChange={n => set({ backgroundScale: n })} />
-        <Label>{tr('Image budget {0} / {1} MB', (boardAssetTotal(board) / 1e6).toFixed(1), (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0))}</Label>
+        <Label>{tr('Image budget {0} / {1} MB', (boardImageAssetTotal(board) / 1e6).toFixed(1), (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0))}</Label>
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
     </View>

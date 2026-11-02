@@ -11,9 +11,7 @@ import { getCharacterRaceTagIds } from '@/data/races';
 import { Btn, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { pickBoardImage } from './boardAssets';
-import { boardAssetTotal } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
-import { MAX_BOARD_TOTAL_ASSETS } from '@/data/tacticalBoard';
 import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
 import {
   DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
@@ -64,10 +62,6 @@ export default function TokenPanel(props: {
     const result = await pickBoardModel();
     if (!result) return;
     if ('error' in result) { setMsg(result.error); return; }
-    if (boardAssetTotal(board) - (token.modelDataUri?.length ?? 0) + result.model.uri.length > MAX_BOARD_TOTAL_ASSETS) {
-      setMsg(tr('The board asset budget ({0} MB total) would be exceeded. Remove an asset first.', (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0)));
-      return;
-    }
     setMsg('');
     props.patch(token.characterId, {
       modelDataUri: result.model.uri,

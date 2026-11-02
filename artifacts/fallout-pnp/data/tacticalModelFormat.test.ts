@@ -49,7 +49,7 @@ test('base64 encoding round-trips arbitrary model bytes', () => {
   assert.deepEqual(base64ToBytes(bytesToBase64(bytes)), bytes);
 });
 
-test('accepts a bounded binary STL and rejects oversized triangle counts', () => {
+test('accepts binary STL geometry within the triangle budget', () => {
   assert.doesNotThrow(() => validateModelBytes(binaryStl(2), 'stl'));
   assert.throws(() => validateModelBytes(binaryStl(25_001), 'stl'), (error: unknown) =>
     error instanceof ModelFormatError && error.code === 'triangle-limit');
@@ -138,28 +138,41 @@ test('omits oversized, oversized-dimension, unsupported, and excessive texture p
   assert.equal(sanitizedJson.materials[1].pbrMetallicRoughness.baseColorTexture, undefined);
 });
 
-test('rejects external glTF resources, malformed headers, and models above the mobile budget', () => {
+test('rejects external resources and malformed headers but accepts large valid models', () => {
   const external = makeGlb({ ...smallGlbJson(), images: [{ uri: 'https://example.invalid/image.png' }] });
   assert.throws(() => validateModelBytes(external, 'glb'), (error: unknown) =>
     error instanceof ModelFormatError && error.code === 'unsupported-glb');
   assert.throws(() => validateModelBytes(new Uint8Array([1, 2, 3]), 'glb'), (error: unknown) =>
     error instanceof ModelFormatError && error.code === 'invalid-glb');
-  assert.throws(() => validateModelBytes(new Uint8Array(1_500_001), 'stl'), (error: unknown) =>
-    error instanceof ModelFormatError && error.code === 'size-limit');
+  const triangle = 'facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet';
+  const largeAsciiStl = new TextEncoder().encode(`solid large\n${'comment '.repeat(200_000)}\n${triangle}\nendsolid large`);
+  assert.ok(largeAsciiStl.length > 1_500_000);
+  assert.doesNotThrow(() => validateModelBytes(largeAsciiStl, 'stl'));
 });
 
-test('stores bounded GLB/STL board models as portable optional campaign-board fields', () => {
+test('stores large STL board models as portable optional campaign-board fields', () => {
   const board = createTacticalBoard();
-  const glb = bytesToBase64(makeGlb(smallGlbJson()));
+  const triangle = 'facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet';
+  const largeStl = new TextEncoder().encode(`solid large\n${'comment '.repeat(200_000)}\n${triangle}\nendsolid large`);
+  const glb = bytesToBase64(largeStl);
   board.tokens.push({
     characterId: 'portable-token', q: 2, r: 3, width: 1, length: 1, facing: 0, speedKph: 0,
-    modelDataUri: `data:model/gltf-binary;base64,${glb}`, modelFormat: 'glb', modelName: 'custom standee', modelScale: 1.2,
+    modelDataUri: `data:model/stl;base64,${glb}`, modelFormat: 'stl', modelName: 'custom standee', modelScale: 1.2,
   });
+  assert.ok(board.tokens[0].modelDataUri!.length > 2_100_000);
   assert.equal(isTacticalBoard(board), true);
   const invalid = structuredClone(board);
-  invalid.tokens[0].modelFormat = 'stl';
+  invalid.tokens[0].modelFormat = 'glb';
   assert.equal(isTacticalBoard(invalid), false);
   const oversized = structuredClone(board);
   oversized.tokens[0].modelScale = 9;
   assert.equal(isTacticalBoard(oversized), false);
+  const beyondImageBudget = createTacticalBoard();
+  beyondImageBudget.tokens.push({
+    characterId: 'large-model-token', q: 2, r: 3, width: 1, length: 1, facing: 0, speedKph: 0,
+    modelDataUri: `data:model/stl;base64,${'A'.repeat(24_000_000)}`,
+    modelFormat: 'stl',
+  });
+  assert.ok(beyondImageBudget.tokens[0].modelDataUri!.length > 18_000_000);
+  assert.equal(isTacticalBoard(beyondImageBudget), true);
 });

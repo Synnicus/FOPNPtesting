@@ -207,10 +207,9 @@ export function crewLinksForCharacters(
 export type BoardPlacementBlocker =
   | { kind: 'obstacle'; name: string; id: string };
 export const MAX_BOARD_ASSET_LENGTH = 6_000_000;
+/** Image-only budget; 3D model payloads are not constrained by this image budget. */
 export const MAX_BOARD_TOTAL_ASSETS = 18_000_000;
-/** 1.5 MB file limit before base64 encoding; keeps mobile scene memory bounded. */
-export const MAX_BOARD_MODEL_BYTES = 1_500_000;
-export const MAX_BOARD_MODEL_LENGTH = 2_100_000;
+/** Geometry complexity guard; model file size is not limited. */
 export const MAX_BOARD_MODEL_TRIANGLES = 25_000;
 export const DEFAULT_TACTICAL_GRID_LINE_WIDTH = 0.7;
 export const MIN_TACTICAL_GRID_LINE_WIDTH = 0.25;
@@ -251,7 +250,7 @@ export function isObstacleImage(value: unknown): value is string {
   return isBoardImageWithLimit(value, MAX_OBSTACLE_IMAGE_LENGTH);
 }
 export function isBoardModel(value: unknown, format: unknown): value is string {
-  if (typeof value !== 'string' || value.length > MAX_BOARD_MODEL_LENGTH) return false;
+  if (typeof value !== 'string') return false;
   if (format !== 'glb' && format !== 'stl') return false;
   const mime = format === 'glb' ? 'model/gltf-binary' : 'model/stl';
   const match = value.match(new RegExp(`^data:${mime};base64,([a-z0-9+/]+={0,2})$`, 'i'));
@@ -318,8 +317,8 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     )))) return false;
   if (new Set(b.tokens.map(t => t.characterId)).size !== b.tokens.length || new Set(b.obstacles.map(o => o.id)).size !== b.obstacles.length) return false;
   return (b.backgroundDataUri?.length ?? 0) + [...b.tokens, ...b.obstacles].reduce((n, t) =>
-    n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0)
-      + ('modelDataUri' in t ? t.modelDataUri?.length ?? 0 : 0), 0) <= MAX_BOARD_TOTAL_ASSETS;
+    n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0), 0)
+    <= MAX_BOARD_TOTAL_ASSETS;
 }
 export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -343,8 +342,7 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
     && (item.modelName === undefined || typeof item.modelName === 'string' && item.modelName.length <= 60))) return false;
   return new Set(library.items.map(item => item.id)).size === library.items.length
     && (library.removedItemIds ?? []).every(id => library.items.some(item => item.id === id))
-    && library.items.reduce((total, item) =>
-      total + item.imageDataUri.length + (item.modelDataUri?.length ?? 0), 0) <= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS;
+    && library.items.reduce((total, item) => total + item.imageDataUri.length, 0) <= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS;
 }
 
 export function obstacleLibraryItemFor(

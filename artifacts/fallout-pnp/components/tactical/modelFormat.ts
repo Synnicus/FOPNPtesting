@@ -1,7 +1,4 @@
-import {
-  MAX_BOARD_MODEL_BYTES,
-  MAX_BOARD_MODEL_TRIANGLES,
-} from '../../data/tacticalBoard.ts';
+import { MAX_BOARD_MODEL_TRIANGLES } from '../../data/tacticalBoard.ts';
 
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 export const MAX_BOARD_MODEL_TEXTURE_BYTES = 512 * 1024;
@@ -14,7 +11,7 @@ export interface GlbTextureReport {
 }
 
 export type ModelFormatErrorCode =
-  | 'size-limit' | 'invalid-base64' | 'invalid-glb' | 'unsupported-glb'
+  | 'invalid-base64' | 'invalid-glb' | 'unsupported-glb'
   | 'invalid-stl' | 'triangle-limit' | 'missing-geometry';
 
 export class ModelFormatError extends Error {
@@ -247,7 +244,6 @@ export function inspectGlbTextures(bytes: Uint8Array): GlbTextureReport {
 }
 
 export function validateModelBytes(bytes: Uint8Array, format: 'glb' | 'stl'): void {
-  if (!bytes.length || bytes.length > MAX_BOARD_MODEL_BYTES) throw new ModelFormatError('size-limit');
   if (format === 'stl') {
     if (bytes.length < 15) throw new ModelFormatError('invalid-stl');
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

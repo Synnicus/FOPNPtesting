@@ -47,8 +47,7 @@ export function ObstacleLibraryManager(props: {
   const hidden = new Set(props.library.removedPresetIds);
   const hiddenCustom = new Set(props.library.removedItemIds ?? []);
   const presetIds = new Set<string>(DEFAULT_OBSTACLE_PRESETS.map(preset => preset.id));
-  const libraryBytes = props.library.items.reduce((total, item) =>
-    total + item.imageDataUri.length + (item.modelDataUri?.length ?? 0), 0);
+  const libraryBytes = props.library.items.reduce((total, item) => total + item.imageDataUri.length, 0);
   const usedItemIds = props.referencedItemIds;
 
   const upload = async () => {
@@ -72,7 +71,7 @@ export function ObstacleLibraryManager(props: {
         length: 2,
       };
       if (libraryBytes + item.imageDataUri.length > MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS) {
-        setMessage(`The obstacle media budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded. Remove an unused item or choose a smaller file.`);
+        setMessage(`The obstacle image budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded. Remove an unused image or choose a smaller file.`);
         return;
       }
       props.updateLibrary(current => ({ ...current, items: [...current.items, item] }));
@@ -89,14 +88,13 @@ export function ObstacleLibraryManager(props: {
       if ('error' in result) { setMessage(result.error); return; }
       const baseItem = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
       if (!baseItem) { setMessage('Could not load the obstacle library item.'); return; }
-      const nextTotal = libraryBytes - (item?.modelDataUri?.length ?? 0)
-        + (item ? 0 : baseItem.imageDataUri.length) + result.model.uri.length;
+      const nextTotal = libraryBytes + (item ? 0 : baseItem.imageDataUri.length);
       if (!item && props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
         setMessage(`The obstacle library holds up to ${MAX_OBSTACLE_LIBRARY_ITEMS} items.`);
         return;
       }
       if (nextTotal > MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS) {
-        setMessage(`The obstacle media budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded. Remove an unused item or choose a smaller file.`);
+        setMessage(`The obstacle image budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded. Remove an unused image or choose a smaller file.`);
         return;
       }
       const updatedItem: ObstacleLibraryItem = {
@@ -194,7 +192,7 @@ export function ObstacleLibraryManager(props: {
               ) : null}
             </Row>
             <Note>
-              Obstacle media: {(libraryBytes / 1e6).toFixed(1)} / {(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB
+              Obstacle image budget: {(libraryBytes / 1e6).toFixed(1)} / {(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB
               · {(Math.max(0, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS - libraryBytes) / 1e6).toFixed(1)} MB remaining
             </Note>
             {libraryBytes >= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS * 0.8 ? (
