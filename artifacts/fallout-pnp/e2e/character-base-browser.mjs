@@ -242,10 +242,65 @@ try {
     ));
     assertBaseContacts(contacts, `GLB model scale ${modelScale}`);
   }
+  const savedModelsBeforeReload = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="character-base-campaign-models"]').textContent`,
+  ));
+  const saveClicked = await evaluate(`(() => {
+    const button = document.querySelector('[data-testid="character-base-save-campaign"]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  assert.equal(saveClicked, true, 'The campaign save control should exist');
+  await waitFor(
+    `document.querySelector('[data-testid="character-base-campaign-save-status"]')?.textContent === 'saved'`,
+    'the transformed GLB campaign to be saved',
+  );
+  const storedCampaign = await evaluate(
+    `JSON.parse(localStorage.getItem('character-base-regression-campaign'))`,
+  );
+  assert.equal(storedCampaign.kind, 'campaign', 'The saved model should be part of a portable campaign bundle');
+  assert.equal(storedCampaign.state.tacticalBoard.tokens.filter(token => token.modelFormat === 'glb').length, 2,
+    'The saved campaign should contain both transformed GLB models');
+  assert.deepEqual(
+    storedCampaign.state.tacticalBoard.tokens
+      .filter(token => token.modelFormat === 'glb')
+      .map(({ characterId, modelFormat, modelDataUri, modelScale }) => ({
+        characterId, modelFormat, modelDataUri, modelScale: modelScale ?? 1,
+      })),
+    savedModelsBeforeReload,
+    'Saving should retain each GLB data URI and its selected scale',
+  );
+
+  await cdp('Page.reload', { ignoreCache: true });
+  await waitFor(
+    `(() => {
+      const canvas = document.querySelector('canvas');
+      const contacts = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
+      const models = document.querySelector('[data-testid="character-base-campaign-models"]')?.textContent;
+      return canvas && canvas.width > 0 && canvas.height > 0
+        && contacts && Object.keys(JSON.parse(contacts)).length === 5
+        && models && JSON.parse(models).length === 2;
+    })()`,
+    'the saved campaign and transformed GLBs to reload into the WebGL scene',
+  );
+  const restoredModels = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="character-base-campaign-models"]').textContent`,
+  ));
+  assert.deepEqual(restoredModels, savedModelsBeforeReload,
+    'Reloading should restore the exact embedded GLB data and selected scales');
+  const restoredContacts = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
+  ));
+  assertBaseContacts(restoredContacts, 'Restored campaign');
+  for (const model of restoredModels) {
+    assert.equal(restoredContacts[model.characterId].modelScale, model.modelScale,
+      `The ${model.characterId} rendered scale should match its restored campaign scale`);
+  }
   const adjustedScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.notEqual(adjustedScreenshot.data, initialScreenshot.data,
     'The portrait crop/zoom adjustments should visibly change the rendered board');
-  console.log('Browser character-base regression passed: transparent portrait pixels remain anchored at default scale and at positive/negative crop offsets across two zoom levels; nested, rotated, offset GLBs remain anchored at default and adjusted model scales alongside fallback and STL.');
+  console.log('Browser character-base regression passed: transparent portraits and nested/rotated GLBs remain grounded; adjusted GLB bytes and scales survive portable campaign save and browser reload alongside fallback and STL.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

@@ -3,6 +3,7 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import { createTacticalBoard, makeBoardToken, type BoardToken } from '@/data/tacticalBoard';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
+import { createCampaignBundle, parseCampaignFile } from '@/data/portableExports';
 
 const portrait = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAICAYAAADeM14FAAAAGUlEQVR4nGP4H6DBgIwZsAn8R8ZkCuC3BQDLID7R9s0wxAAAAABJRU5ErkJggg==';
 const portraitAdjustments = [
@@ -106,9 +107,22 @@ const defaultBoard = {
     makeToken(rotatedGlbCharacter.id, 17, { modelDataUri: glbDataUri('rotated-offset'), modelFormat: 'glb' }),
   ],
 };
+const savedCampaignKey = 'character-base-regression-campaign';
+
+function boardFromSavedCampaign() {
+  if (typeof localStorage === 'undefined') return defaultBoard;
+  const saved = localStorage.getItem(savedCampaignKey);
+  if (!saved) return defaultBoard;
+  const parsed = parseCampaignFile(saved);
+  if (!parsed.ok || parsed.source !== 'portable' || !parsed.bundle.state.tacticalBoard) {
+    throw new Error('The saved character-base regression campaign could not be restored.');
+  }
+  return parsed.bundle.state.tacticalBoard;
+}
 
 export default function CharacterBaseTestScreen() {
-  const [board, setBoard] = useState(defaultBoard);
+  const [board, setBoard] = useState(boardFromSavedCampaign);
+  const [campaignSaveStatus, setCampaignSaveStatus] = useState('not-saved');
   const [contacts, setContacts] = useState<Record<string, {
     characterId: string;
     kind: string;
@@ -133,6 +147,23 @@ export default function CharacterBaseTestScreen() {
       ? { ...token, modelScale }
       : token),
   }));
+  const saveCampaign = () => {
+    if (typeof localStorage === 'undefined') throw new Error('Campaign storage is unavailable in this browser test.');
+    const bundle = createCampaignBundle({
+      campaignName: 'Character base GLB regression',
+      tacticalBoard: board,
+      characters,
+      customWeapons: [],
+      customArmor: [],
+      customBestiaryTemplates: [],
+      initiativeEntries: [],
+      currentRound: 1,
+      combatActive: false,
+      activeEntryId: null,
+    }, []);
+    localStorage.setItem(savedCampaignKey, JSON.stringify(bundle));
+    setCampaignSaveStatus('saved');
+  };
 
   if (!__DEV__) return null;
   return (
@@ -171,8 +202,23 @@ export default function CharacterBaseTestScreen() {
           <Text style={{ color: 'white' }}>glb-scale-{modelScale}</Text>
         </TouchableOpacity>
       ))}
+      <TouchableOpacity
+        testID="character-base-save-campaign"
+        onPress={saveCampaign}
+        style={{ position: 'absolute', zIndex: 2, top: 260, left: 8, padding: 10, backgroundColor: '#263b4d' }}
+      >
+        <Text style={{ color: 'white' }}>save-campaign</Text>
+      </TouchableOpacity>
       <Text testID="character-base-contact-results" style={{ position: 'absolute', zIndex: 2, top: 270, left: 8, color: 'white' }}>
         {JSON.stringify(contacts)}
+      </Text>
+      <Text testID="character-base-campaign-models" style={{ position: 'absolute', zIndex: 2, top: 300, left: 8, color: 'white' }}>
+        {JSON.stringify(board.tokens.filter(token => token.modelFormat === 'glb').map(({ characterId, modelFormat, modelDataUri, modelScale }) => ({
+          characterId, modelFormat, modelDataUri, modelScale: modelScale ?? 1,
+        })))}
+      </Text>
+      <Text testID="character-base-campaign-save-status" style={{ position: 'absolute', zIndex: 2, top: 330, left: 8, color: 'white' }}>
+        {campaignSaveStatus}
       </Text>
       <Board3DCanvas
         board={board}
