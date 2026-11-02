@@ -858,12 +858,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const statusGroup = new THREE.Group();
     statusGroup.position.set(position.x, groundY + artHeight + 0.32, position.y);
     statusGroup.quaternion.copy(runtime.camera.quaternion);
-    statusGroup.renderOrder = 1000;
+    statusGroup.renderOrder = 10000;
     runtime.billboards.push(statusGroup);
     runtime.content.add(statusGroup);
     const statusMaterial = (hex: number) => new THREE.MeshBasicMaterial({
       color: hex,
       side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 1,
       depthTest: false,
       depthWrite: false,
     });
@@ -871,7 +873,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       new THREE.PlaneGeometry(statusWidth, 0.065),
       statusMaterial(0xb84237),
     );
-    missingHealth.renderOrder = 1000;
+    missingHealth.renderOrder = 10001;
     statusGroup.add(missingHealth);
     const healthWidth = statusWidth * hp;
     if (healthWidth > 0.005) {
@@ -880,7 +882,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         statusMaterial(0x54a960),
       );
       currentHealth.position.x = -statusWidth / 2 + healthWidth / 2;
-      currentHealth.renderOrder = 1001;
+      currentHealth.renderOrder = 10002;
       statusGroup.add(currentHealth);
     }
     if (apCount > 0) {
@@ -904,7 +906,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       dotsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dotPositions, 3));
       dotsGeometry.computeVertexNormals();
       const dots = new THREE.Mesh(dotsGeometry, statusMaterial(0x54a960));
-      dots.renderOrder = 1001;
+      dots.renderOrder = 10002;
       statusGroup.add(dots);
     }
 

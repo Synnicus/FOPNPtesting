@@ -190,10 +190,10 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board3d, /const characterImageHeight = characterImage/);
   assert.match(board3d, /image\.position\.set\([\s\S]*?characterImageHeight \/ 2 \+ \(token\.imageOffsetY \?\? 0\) \* 0\.42/);
   assert.match(board3d, /groundY \+ artHeight \+ 0\.32/);
-  assert.match(board3d, /statusGroup\.renderOrder = 1000/);
-  assert.match(board3d, /depthTest: false,[\s\S]*?depthWrite: false/);
-  assert.match(board3d, /currentHealth\.renderOrder = 1001/);
-  assert.match(board3d, /dots\.renderOrder = 1001/);
+  assert.match(board3d, /statusGroup\.renderOrder = 10000/);
+  assert.match(board3d, /transparent: true,[\s\S]*?opacity: 1,[\s\S]*?depthTest: false,[\s\S]*?depthWrite: false/);
+  assert.match(board3d, /currentHealth\.renderOrder = 10002/);
+  assert.match(board3d, /dots\.renderOrder = 10002/);
   assert.match(board3d, /runtime\.billboards\.push\(statusGroup\)/);
   assert.match(board3d, /statusMaterial\(0xb84237\)/);
   assert.match(board3d, /statusMaterial\(0x54a960\)/);

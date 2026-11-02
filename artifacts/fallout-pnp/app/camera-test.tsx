@@ -3,15 +3,32 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import type { BoardCanvasHandle } from '@/components/tactical/BoardCanvas';
 import { createTacticalBoard, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
+import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 
 const testVehicle = spawnVehicleCharacter(BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman')!, 'camera-test-vehicle');
+const standeeCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(character => character.premadeId === 'harry')!, 'camera-test-standee'),
+  currentHp: 16,
+  currentAP: 7,
+};
+const tallModelCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(character => character.premadeId === 'maverick')!, 'camera-test-tall-model'),
+  currentHp: 13,
+  currentAP: 7,
+};
+const tallStlModel = 'data:model/stl;base64,c29saWQgdGFsbApmYWNldCBub3JtYWwgMCAwIDEKb3V0ZXIgbG9vcAp2ZXJ0ZXggLTEgMCAtMQp2ZXJ0ZXggMSAwIC0xCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgLTEKdmVydGV4IDEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgMQp2ZXJ0ZXggLTEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAtMSAwIDEKdmVydGV4IC0xIDAgLTEKdmVydGV4IDAgOCAwCmVuZGxvb3AKZW5kZmFjZXQKZW5kc29saWQgdGFsbA==';
 const board = {
   ...createTacticalBoard(),
   columns: 20,
   rows: 16,
-  tokens: [makeBoardToken(testVehicle.id, { q: 10, r: 8 }, true)],
+  tokens: [
+    makeBoardToken(testVehicle.id, { q: 10, r: 8 }, true),
+    makeBoardToken(standeeCharacter.id, { q: 8, r: 8 }),
+    { ...makeBoardToken(tallModelCharacter.id, { q: 12, r: 8 }), modelDataUri: tallStlModel, modelFormat: 'stl' as const, modelScale: 3 },
+  ],
 };
+const testCharacters = [testVehicle, standeeCharacter, tallModelCharacter];
 
 function TestButton({ testID, label, onPress }: { testID: string; label: string; onPress: () => void }) {
   return (
@@ -63,7 +80,7 @@ export default function CameraTestScreen() {
       <Board3DCanvas
         ref={cameraRef}
         board={testBoard}
-        characters={[testVehicle]}
+        characters={testCharacters}
         obstacleLibrary={{ items: [], removedPresetIds: [] }}
         selectedId={null}
         attackerId={null}

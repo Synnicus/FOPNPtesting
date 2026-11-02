@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { inflateSync } from 'node:zlib';
 
 const port = Number(process.env.CAMERA_TEST_PORT ?? 8091);
 const baseUrl = process.env.CAMERA_TEST_BASE_URL ?? `http://127.0.0.1:${port}`;
@@ -114,6 +115,127 @@ async function click(testID) {
 
 async function pose() {
   return JSON.parse(await evaluate(`document.querySelector('[data-testid="camera-test-pose"]').textContent`));
+}
+
+function decodePng(buffer) {
+  let width = 0, height = 0, bitDepth = 0, colorType = 0;
+  const imageChunks = [];
+  for (let offset = 8; offset < buffer.length;) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const data = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === 'IDAT') imageChunks.push(data);
+    offset += length + 12;
+    if (type === 'IEND') break;
+  }
+  assert.equal(bitDepth, 8, 'Expected an 8-bit browser screenshot');
+  assert.ok(colorType === 2 || colorType === 6, `Unsupported screenshot color type ${colorType}`);
+  const channels = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  const raw = inflateSync(Buffer.concat(imageChunks));
+  const rows = Buffer.alloc(height * stride);
+  let sourceOffset = 0;
+  const paeth = (a, b, c) => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[sourceOffset++];
+    const rowOffset = y * stride;
+    for (let x = 0; x < stride; x += 1) {
+      const value = raw[sourceOffset++];
+      const left = x >= channels ? rows[rowOffset + x - channels] : 0;
+      const above = y > 0 ? rows[rowOffset + x - stride] : 0;
+      const upperLeft = y > 0 && x >= channels ? rows[rowOffset + x - stride - channels] : 0;
+      rows[rowOffset + x] = filter === 0 ? value
+        : filter === 1 ? value + left
+          : filter === 2 ? value + above
+            : filter === 3 ? value + Math.floor((left + above) / 2)
+              : filter === 4 ? value + paeth(left, above, upperLeft)
+                : (() => { throw new Error(`Unsupported PNG filter ${filter}`); })();
+    }
+  }
+  return { width, height, channels, rows, stride };
+}
+
+async function captureScreenshot() {
+  const { data } = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  return decodePng(Buffer.from(data, 'base64'));
+}
+
+function projectStatusPoint(cameraPose, rect, cell, height, localX = 0, localY = 0) {
+  const horizontal = cameraPose.distance * Math.cos(cameraPose.phi);
+  const camera = {
+    x: cameraPose.x + horizontal * Math.sin(cameraPose.theta),
+    y: cameraPose.distance * Math.sin(cameraPose.phi),
+    z: cameraPose.z + horizontal * Math.cos(cameraPose.theta),
+  };
+  const target = { x: cameraPose.x, y: 0, z: cameraPose.z };
+  const normalize = vector => {
+    const length = Math.hypot(vector.x, vector.y, vector.z);
+    return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+  };
+  const forward = normalize({ x: target.x - camera.x, y: target.y - camera.y, z: target.z - camera.z });
+  const right = normalize({ x: -forward.z, y: 0, z: forward.x });
+  const up = {
+    x: right.y * forward.z - right.z * forward.y,
+    y: right.z * forward.x - right.x * forward.z,
+    z: right.x * forward.y - right.y * forward.x,
+  };
+  const point = {
+    x: cell.q + cell.r / 2 + right.x * localX + up.x * localY,
+    y: height + right.y * localX + up.y * localY,
+    z: cell.r * Math.sqrt(3) / 2 + right.z * localX + up.z * localY,
+  };
+  const offset = { x: point.x - camera.x, y: point.y - camera.y, z: point.z - camera.z };
+  const depth = offset.x * forward.x + offset.y * forward.y + offset.z * forward.z;
+  if (depth <= 0) return null;
+  const tangent = Math.tan(21 * Math.PI / 180);
+  const ndcX = (offset.x * right.x + offset.y * right.y + offset.z * right.z) / (depth * tangent * (rect.width / rect.height));
+  const ndcY = (offset.x * up.x + offset.y * up.y + offset.z * up.z) / (depth * tangent);
+  return {
+    x: rect.left + (ndcX + 1) * rect.width / 2,
+    y: rect.top + (1 - ndcY) * rect.height / 2,
+  };
+}
+
+function greenPixelsNear(image, point, radiusX = 10, radiusY = 6) {
+  if (!point) return 0;
+  const centerX = Math.round(point.x), centerY = Math.round(point.y);
+  let count = 0;
+  for (let y = Math.max(0, centerY - radiusY); y <= Math.min(image.height - 1, centerY + radiusY); y += 1) {
+    for (let x = Math.max(0, centerX - radiusX); x <= Math.min(image.width - 1, centerX + radiusX); x += 1) {
+      const index = y * image.stride + x * image.channels;
+      const red = image.rows[index], green = image.rows[index + 1], blue = image.rows[index + 2];
+      if (green > 70 && green > red * 1.2 && green > blue * 1.1) count += 1;
+    }
+  }
+  return count;
+}
+
+async function assertStatusIndicatorsVisible(description, cameraPose) {
+  const rect = await boardRect();
+  const image = await captureScreenshot();
+  const cases = [
+    { name: 'fallback standee', cell: { q: 8, r: 8 }, statusHeight: 0.094 + 0.85 + 0.32 },
+    { name: 'tall uploaded model', cell: { q: 12, r: 8 }, statusHeight: 0.094 + 2.7 + 0.32 },
+  ];
+  for (const fixture of cases) {
+    const health = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight, -0.21);
+    const ap = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight, 0, -0.11);
+    const healthPixels = greenPixelsNear(image, health, 10, 5);
+    const apPixels = greenPixelsNear(image, ap, 8, 7);
+    assert.ok(healthPixels > 0,
+      `${description}: green health bar should be visible in front of the ${fixture.name} (${healthPixels} pixels)`);
+    assert.ok(apPixels > 0,
+      `${description}: green AP dots should be visible in front of the ${fixture.name} (${apPixels} pixels)`);
+  }
 }
 
 async function boardRect() {
@@ -425,6 +547,17 @@ try {
     `document.querySelector('[data-testid="camera-test-pose"]')?.textContent !== 'No camera gesture recorded'`,
     'the initial camera pose',
   );
+  let statusPose = await pose();
+  await assertStatusIndicatorsVisible('the initial isometric view', statusPose);
+  const statusStartPose = statusPose;
+  await drag(70, -55);
+  statusPose = await waitForPoseChange(statusStartPose, 'the first status-bar camera tilt');
+  await assertStatusIndicatorsVisible('the first skewed view', statusPose);
+  const secondStatusStartPose = statusPose;
+  await drag(-110, 38);
+  statusPose = await waitForPoseChange(secondStatusStartPose, 'the second status-bar camera tilt');
+  await assertStatusIndicatorsVisible('the second skewed view', statusPose);
+
   await evaluate(`(() => {
     window.__cameraMouseEvents = [];
     window.__cameraTouchEvents = [];
