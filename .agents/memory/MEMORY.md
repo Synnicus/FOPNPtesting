@@ -38,7 +38,7 @@
 - [Catalog photo portability](fallout-pnp-catalog-images.md) — catalog images travel with campaigns; trucks and buses share one category and vector fallback.
 - [Expo web font loading](fallout-pnp-expo-web-font-fallback.md) — a pending font hook can leave the browser preview blank even when Metro is healthy; don't gate web rendering on fonts.
 - [Custom consumable mechanics](fallout-pnp-custom-consumables.md) — effect notes stay descriptive and GM-adjudicated until the user defines automated rules.
-- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — share 2D/3D geometry; obstacle artwork is campaign-wide, placements map-specific, and vehicles remain last in driver order.
+- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — share 2D/3D geometry; preset obstacle support-height defaults align with visible height.
 - [Vehicle crew seats](fallout-pnp-tactical-visualizer.md) — keep pilot/gunner roles plus passenger assignments based on printed capacity; ranges use their maximum.
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
 - [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.

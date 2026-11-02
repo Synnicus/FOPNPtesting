@@ -4,7 +4,7 @@ import { saveCampaignSnapshot } from '@/data/campaignPersistence';
 import {
   createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
   MAX_BOARD_ASSET_LENGTH, MAX_BOARD_TOTAL_ASSETS, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
-  obstacleLibraryReferencesValidInCampaign,
+  obstacleLibraryReferencesValidInCampaign, migratePremadeObstacleHeights,
   planWalking, boardTokenFor, makeBoardToken,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells,
   isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap, type BoardCell,
@@ -936,8 +936,12 @@ function normalizePersistedState(parsed: AppState): AppState {
   const customRaces = (normalized.customRaces ?? []).filter(validateCustomRace);
   const campaignRaceTags = (normalized.campaignRaceTags ?? []).filter(tag =>
     typeof tag?.id === 'string' && !!tag.id && typeof tag.label === 'string' && !!tag.label.trim());
-  const tacticalBoard = isTacticalBoard(normalized.tacticalBoard) ? normalized.tacticalBoard : createTacticalBoard();
-  const savedMaps = isTacticalMapCollection(normalized.tacticalMaps) ? normalized.tacticalMaps : null;
+  const tacticalBoard = migratePremadeObstacleHeights(
+    isTacticalBoard(normalized.tacticalBoard) ? normalized.tacticalBoard : createTacticalBoard(),
+  );
+  const savedMaps = isTacticalMapCollection(normalized.tacticalMaps)
+    ? normalized.tacticalMaps.map(map => ({ ...map, board: migratePremadeObstacleHeights(map.board) }))
+    : null;
   const tacticalMaps = savedMaps ?? [{
     id: 'map-default',
     name: 'Battlefield',

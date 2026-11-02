@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import {
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  DEFAULT_OBSTACLE_HEIGHT_METERS,
   MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   obstacleLocalOffsetAtCell,
@@ -136,7 +137,7 @@ export default function ObstacleEditorPopup(props: {
           </Row>
           <Note>Width and length change the artwork only. Use “Edit Affected Hexes” to change which hexes the obstacle affects.</Note>
           <Row>
-            <Stepper label="HEIGHT (M)" value={obstacle.height ?? 2} min={0} max={100} step={0.25}
+            <Stepper label="HEIGHT (M)" value={obstacle.height ?? DEFAULT_OBSTACLE_HEIGHT_METERS} min={0} max={100} step={0.25}
               onChange={height => patchObstacle({ height })} />
             <Stepper label="ELEVATION (M)" value={obstacle.elevation ?? 0} min={-100} max={100} step={0.25}
               onChange={elevation => patchObstacle({ elevation })} />

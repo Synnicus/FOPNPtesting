@@ -24,7 +24,7 @@ import type { Character } from '@/context/types';
 import {
   BOARD_SIGHT_EYE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
-  boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell, tokenObstacleSupportElevation,
+  boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
   type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
@@ -624,7 +624,7 @@ function addObstacleArtworkExtrusion(
       Math.max(MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS, obstacle.extrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS),
     );
     const height = meters / board.metersPerCell * CELL;
-    const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
+    const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height, 0);
     if (!buffers) return fallback();
     const texture = createArtworkTexture(artwork);
     const geometry = new THREE.BufferGeometry();
@@ -682,7 +682,7 @@ function installObstacleStl(
     mesh.scale.setScalar(scale);
     mesh.position.set(
       -(bounds.min.x + bounds.max.x) * 0.5 * scale,
-      0.06 - bounds.min.y * scale,
+      -bounds.min.y * scale,
       -(bounds.min.z + bounds.max.z) * 0.5 * scale,
     );
     mesh.castShadow = false;
@@ -992,7 +992,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           : new THREE.BoxGeometry(CELL, worldHeight, CELL);
         const volume = new THREE.Mesh(geometry, material);
         volume.position.set(center.x, bottom + worldHeight / 2, center.y);
-        if (board.grid === 'hex') volume.rotation.y = Math.PI / 6;
         runtime.content.add(volume);
       }
     }
@@ -1051,18 +1050,31 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, se
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2((x / Math.max(1, runtime.size.width)) * 2 - 1, -(y / Math.max(1, runtime.size.height)) * 2 + 1), runtime.camera);
   const hits = raycaster.intersectObjects(runtime.interactive, true);
-  const resolvedHits: BoardHit[] = [];
+  const resolvedHits: Array<{ hit: BoardHit; point: THREE.Vector3 }> = [];
   for (const intersection of hits) {
     let current: THREE.Object3D | null = intersection.object;
     while (current && !current.userData.boardHit) current = current.parent;
-    if (current?.userData.boardHit) resolvedHits.push(current.userData.boardHit as BoardHit);
+    if (current?.userData.boardHit) {
+      resolvedHits.push({ hit: current.userData.boardHit as BoardHit, point: intersection.point });
+    }
   }
   const selectedHit = resolvedHits.find(candidate =>
-    candidate.kind === 'token' && candidate.id === selectedId);
-  const hit = selectedHit ?? resolvedHits[0] ?? null;
+    candidate.hit.kind === 'token' && candidate.hit.id === selectedId);
+  const pickedHit = selectedHit ?? resolvedHits[0] ?? null;
+  const hit = pickedHit?.hit ?? null;
   const floorHit = raycaster.intersectObject(runtime.floor, false)[0];
-  const point = floorHit?.point ?? new THREE.Vector3(0, 0, 0);
-  return { cell: pointCell(point.x, point.z, board.grid, CELL), hit };
+  const surfacePoint = pickedHit?.point ?? floorHit?.point ?? new THREE.Vector3(0, 0, 0);
+  const groundPoint = floorHit?.point ?? surfacePoint;
+  return {
+    cell: resolveBoardPickCell(
+      board,
+      hit,
+      { x: surfacePoint.x, y: surfacePoint.z },
+      { x: groundPoint.x, y: groundPoint.z },
+      CELL,
+    ),
+    hit,
+  };
 }
 
 const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanvas(props, ref) {

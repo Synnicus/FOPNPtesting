@@ -126,8 +126,33 @@ export const MAX_OBSTACLE_LIBRARY_ITEMS = 50;
 export const MAX_OBSTACLE_IMAGE_LENGTH = 16_000_000;
 export const MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS = 48_000_000;
 export const DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS = 1.25;
+/** New obstacle rule/support boxes start at the same height as their default 3D artwork. */
+export const DEFAULT_OBSTACLE_HEIGHT_METERS = DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS;
 export const MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS = 0.1;
 export const MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS = 10;
+
+const PREMADE_OBSTACLE_PRESET_IDS = new Set([
+  'preset-cracked-boulder',
+  'preset-rock-formation',
+  'preset-junk-pile',
+  'preset-junk-fence',
+]);
+
+/** Migrates the old 2 m default on built-in obstacle placements to their default visible height. */
+export function migratePremadeObstacleHeights(board: TacticalBoard): TacticalBoard {
+  let changed = false;
+  const obstacles = board.obstacles.map(obstacle => {
+    if (!PREMADE_OBSTACLE_PRESET_IDS.has(obstacle.libraryItemId ?? '')
+      || obstacle.height !== 2 || obstacle.extrusionHeight !== undefined) return obstacle;
+    changed = true;
+    return {
+      ...obstacle,
+      height: DEFAULT_OBSTACLE_HEIGHT_METERS,
+      extrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    };
+  });
+  return changed ? { ...board, obstacles } : board;
+}
 export function isTacticalMap(value: unknown): value is TacticalMap {
   if (!value || typeof value !== 'object') return false;
   const map = value as TacticalMap;
@@ -428,6 +453,41 @@ export function obstacleOccupiedCells(obstacle: BoardObstacle, grid: BoardGrid):
     if (!result.some(other => other.q === cell.q && other.r === cell.r)) result.push(cell);
   }
   return result;
+}
+/** Snap a click on an obstacle's raised artwork to the nearest hex it actually occupies. */
+export function nearestObstacleOccupiedCell(
+  obstacle: BoardObstacle,
+  point: { x: number; y: number },
+  grid: BoardGrid,
+  size = 1,
+): BoardCell {
+  const cells = obstacleOccupiedCells(obstacle, grid);
+  return cells.reduce((closest, cell) => {
+    const center = cellPoint(cell, grid, size);
+    const nextDistance = Math.hypot(center.x - point.x, center.y - point.y);
+    const closestCenter = cellPoint(closest, grid, size);
+    const closestDistance = Math.hypot(closestCenter.x - point.x, closestCenter.y - point.y);
+    return nextDistance < closestDistance ? cell : closest;
+  }, cells[0] ?? { q: obstacle.q, r: obstacle.r });
+}
+/** Use the clicked object's world-space hit for picking; the ground projection shifts under raised art. */
+export function resolveBoardPickCell(
+  board: Pick<TacticalBoard, 'grid' | 'tokens' | 'obstacles'>,
+  hit: { kind: string; id: string } | null,
+  surfacePoint: { x: number; y: number },
+  groundPoint: { x: number; y: number },
+  size = 1,
+): BoardCell {
+  if (hit?.kind === 'token') {
+    const token = board.tokens.find(candidate => candidate.characterId === hit.id);
+    if (token) return { q: token.q, r: token.r };
+  }
+  const point = hit ? surfacePoint : groundPoint;
+  if (hit?.kind === 'obstacle') {
+    const obstacle = board.obstacles.find(candidate => candidate.id === hit.id);
+    if (obstacle) return nearestObstacleOccupiedCell(obstacle, point, board.grid, size);
+  }
+  return pointCell(point.x, point.y, board.grid, size);
 }
 /** Visual ground elevation for a token, raised to the highest occupied obstacle surface. */
 export function tokenObstacleSupportElevation(

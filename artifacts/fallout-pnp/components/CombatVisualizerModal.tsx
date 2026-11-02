@@ -14,7 +14,8 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useApp } from '@/context/AppContext';
 import type { AreaDamageProfile } from '@/data/areaEffects';
 import {
-  boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance, footprint, makeBoardToken,
+  boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  DEFAULT_OBSTACLE_HEIGHT_METERS, footprint, makeBoardToken, migratePremadeObstacleHeights,
   movementObstacleOnPath, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
@@ -119,6 +120,15 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [gm, setGm] = useState(false);
   const [calc, setCalc] = useState(false);
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const migratedBoard = migratePremadeObstacleHeights(board);
+    if (migratedBoard === board) return;
+    try {
+      app.updateTacticalBoard(current => migratePremadeObstacleHeights(current));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : tr('Obstacle defaults could not be updated.'));
+    }
+  }, [app.updateTacticalBoard, board]);
   const [pathCells, setPathCells] = useState<BoardCell[] | null>(null);
   const [pathBlocked, setPathBlocked] = useState(false);
   const [blastId, setBlastId] = useState<string | null>(null);
@@ -422,7 +432,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             width: pendingObstaclePlacement.width,
             length: pendingObstaclePlacement.length,
             facing: 0,
-            height: 2,
+            height: DEFAULT_OBSTACLE_HEIGHT_METERS,
+            extrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
             elevation: 0,
             blocksMovement: false,
             blocksSight: false,

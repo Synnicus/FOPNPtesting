@@ -91,7 +91,13 @@ test('2D combat tokens and the lower HUD show tag-aware fallback character artwo
 test('overlapping combatants remain selectable after choosing one from initiative', () => {
   assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
   assert.match(board3D, /const selectedHit = resolvedHits\.find/);
-  assert.match(board3D, /candidate\.kind === 'token' && candidate\.id === selectedId/);
+  assert.match(board3D, /candidate\.hit\.kind === 'token' && candidate\.hit\.id === selectedId/);
+});
+
+test('3D obstacle picking uses the raised surface hit and aligned hex volumes', () => {
+  assert.match(board3D, /point: intersection\.point/);
+  assert.match(board3D, /resolveBoardPickCell\(/);
+  assert.doesNotMatch(board3D, /volume\.rotation\.y\s*=/);
 });
 
 test('2D and 3D boards still route drags to placement while taps select grid cells', () => {

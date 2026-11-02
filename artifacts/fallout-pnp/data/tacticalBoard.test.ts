@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import UPNG from 'upng-js';
 import {
-  boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
+  boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
+  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
   isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
-  obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking,
+  migratePremadeObstacleHeights, nearestObstacleOccupiedCell, obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
+  planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
@@ -190,6 +192,51 @@ test('obstacle width and length size artwork but default affected geometry stays
     ...wide,
     occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
   }, 'square'), [{ q: 8, r: 9 }, { q: 9, r: 10 }]);
+});
+test('built-in obstacle support height matches its default 3D artwork, including legacy placements', () => {
+  assert.equal(DEFAULT_OBSTACLE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS);
+  const presetIds = [
+    'preset-cracked-boulder',
+    'preset-rock-formation',
+    'preset-junk-pile',
+    'preset-junk-fence',
+  ];
+  const boardWithLegacyBoulder = {
+    ...board,
+    obstacles: presetIds.map((libraryItemId, index) => ({
+      id: `obstacle-${index}`, libraryItemId, name: 'Obstacle',
+      q: 5 + index, r: 3, width: 2, length: 2, facing: 0, height: 2,
+    })),
+  };
+  const migrated = migratePremadeObstacleHeights(boardWithLegacyBoulder);
+  for (const obstacle of migrated.obstacles) {
+    assert.equal(obstacle.height, DEFAULT_OBSTACLE_HEIGHT_METERS);
+    assert.equal(obstacle.extrusionHeight, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS);
+  }
+  assert.equal(migratePremadeObstacleHeights(migrated), migrated, 'migration is idempotent');
+  const explicitlyCustomized = {
+    ...board,
+    obstacles: [{ ...boardWithLegacyBoulder.obstacles[0], extrusionHeight: 1.8 }],
+  };
+  assert.equal(migratePremadeObstacleHeights(explicitlyCustomized), explicitlyCustomized);
+});
+test('a raised obstacle hit snaps to its nearest occupied cell, not the ground-plane projection', () => {
+  const obstacle = {
+    id: 'wide', name: 'Wide obstacle', q: 4, r: 3, width: 2, length: 1, facing: 0,
+    occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+  };
+  const target = { q: 5, r: 3 };
+  const raisedHitPoint = cellPoint(target, 'hex', 1);
+  assert.deepEqual(nearestObstacleOccupiedCell(obstacle, raisedHitPoint, 'hex'), target);
+  const boardWithObstacle = { ...board, obstacles: [obstacle] };
+  const groundProjection = cellPoint({ q: 8, r: 9 }, 'hex', 1);
+  assert.deepEqual(resolveBoardPickCell(
+    boardWithObstacle, { kind: 'obstacle', id: obstacle.id }, raisedHitPoint, groundProjection,
+  ), target);
+  const token = makeBoardToken('selected-token', { q: 2, r: 2 });
+  assert.deepEqual(resolveBoardPickCell(
+    { ...board, tokens: [token] }, { kind: 'token', id: token.characterId }, raisedHitPoint, groundProjection,
+  ), { q: token.q, r: token.r });
 });
 test('sight lines honor blocking, cover remains advisory, and unflagged images do not block', () => {
   const source = makeBoardToken('source', { q: 0, r: 2 });
