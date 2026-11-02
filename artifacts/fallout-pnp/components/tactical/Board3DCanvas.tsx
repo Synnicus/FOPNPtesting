@@ -13,6 +13,7 @@ import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
   decodeVehicleArtworkDataUri,
+  dominantVisibleArtworkColor,
   DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
   MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
   MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
@@ -23,7 +24,7 @@ import type { Character } from '@/context/types';
 import {
   BOARD_SIGHT_EYE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
-  boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell,
+  boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell, tokenObstacleSupportElevation,
   type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
@@ -36,6 +37,7 @@ import {
 } from './cameraMath';
 
 const CELL = 1;
+const MINIATURE_BASE_TOP = 0.094;
 const DEFAULT_TERRAIN = require('../../assets/images/combat-desert.jpg');
 
 interface Props {
@@ -55,6 +57,7 @@ interface Props {
   burstCells?: BoardCell[];
   burstTargetIds?: string[];
   selectedObstacleId?: string | null;
+  editingObstacleFootprint?: boolean;
   centerRef: React.MutableRefObject<BoardCell>;
   panMode: boolean;
   cameraControlsEnabled: boolean;
@@ -632,7 +635,11 @@ function addObstacleArtworkExtrusion(
     geometry.addGroup(buffers.sideIndexCount, buffers.topIndexCount, 1);
     geometry.computeVertexNormals();
     const model = new THREE.Mesh(geometry, [
-      new THREE.MeshStandardMaterial({ color: tint, roughness: 0.9, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({
+        color: dominantVisibleArtworkColor(artwork) ?? tint,
+        roughness: 0.9,
+        side: THREE.DoubleSide,
+      }),
       new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: true }),
     ]);
     model.castShadow = false;
@@ -781,7 +788,10 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const defender = props.defenderId === character.id;
     const roleColor = attacker ? color.destructive : defender ? color.text : color.primary;
     const tokenGroup = new THREE.Group();
-    const groundY = (token.elevation ?? 0) / board.metersPerCell * CELL;
+    const visualElevation = isVehicle
+      ? token.elevation ?? 0
+      : tokenObstacleSupportElevation(token, board.obstacles, board.grid);
+    const groundY = visualElevation / board.metersPerCell * CELL;
     tokenGroup.position.set(position.x, groundY, position.y);
     tokenGroup.rotation.y = -token.facing * Math.PI / 180;
     tokenGroup.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
@@ -800,7 +810,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       );
       baseLip.position.y = 0.085;
       tokenGroup.add(baseLip);
-      figureGroup.position.y = 0.095;
+      figureGroup.position.y = MINIATURE_BASE_TOP;
     }
     tokenGroup.add(figureGroup);
 
@@ -827,6 +837,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const characterImage = !isVehicle
       ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character))
       : undefined;
+    const characterImageHeight = characterImage
+      ? Math.min(1.55, 0.85 * (token.imageScale ?? 1)) * visualSize
+      : 0;
     const modelHeight = token.modelDataUri
       ? Math.min(8, Math.max(0.4, visualSize * 0.9)) * (token.modelScale ?? 1)
       : undefined;
@@ -839,13 +852,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       : modelHeight !== undefined
         ? figureGroup.position.y + modelHeight
         : characterImage
-          ? figureGroup.position.y + 0.55 + (token.imageOffsetY ?? 0) * 0.42
-            + Math.min(1.55, 0.85 * (token.imageScale ?? 1)) * visualSize / 2
+          ? figureGroup.position.y + characterImageHeight + (token.imageOffsetY ?? 0) * 0.42
           : figureGroup.position.y + (/super.?mutant|behemoth/i.test(character.race) ? 1.35 : 1.05);
     const statusWidth = isVehicle ? Math.max(0.8, visualSize * 0.75) : 0.84;
     const statusGroup = new THREE.Group();
-    statusGroup.position.set(position.x, groundY + artHeight + 0.16, position.y);
+    statusGroup.position.set(position.x, groundY + artHeight + 0.32, position.y);
     statusGroup.quaternion.copy(runtime.camera.quaternion);
+    statusGroup.renderOrder = 1000;
     runtime.billboards.push(statusGroup);
     runtime.content.add(statusGroup);
     const statusMaterial = (hex: number) => new THREE.MeshBasicMaterial({
@@ -858,7 +871,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       new THREE.PlaneGeometry(statusWidth, 0.065),
       statusMaterial(0xb84237),
     );
-    missingHealth.renderOrder = 20;
+    missingHealth.renderOrder = 1000;
     statusGroup.add(missingHealth);
     const healthWidth = statusWidth * hp;
     if (healthWidth > 0.005) {
@@ -867,7 +880,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         statusMaterial(0x54a960),
       );
       currentHealth.position.x = -statusWidth / 2 + healthWidth / 2;
-      currentHealth.renderOrder = 21;
+      currentHealth.renderOrder = 1001;
       statusGroup.add(currentHealth);
     }
     if (apCount > 0) {
@@ -891,7 +904,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       dotsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dotPositions, 3));
       dotsGeometry.computeVertexNormals();
       const dots = new THREE.Mesh(dotsGeometry, statusMaterial(0x54a960));
-      dots.renderOrder = 21;
+      dots.renderOrder = 1001;
       statusGroup.add(dots);
     }
 
@@ -928,10 +941,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           const visualSize = Math.max(token.width, token.length);
           image.scale.set(
             Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
-            Math.min(1.55, 0.85 * scale) * visualSize,
+            characterImageHeight,
             1,
           );
-          image.position.set((token.imageOffsetX ?? 0) * 0.42, 0.55 + (token.imageOffsetY ?? 0) * 0.42, 0);
+          image.position.set(
+            (token.imageOffsetX ?? 0) * 0.42,
+            characterImageHeight / 2 + (token.imageOffsetY ?? 0) * 0.42,
+            0,
+          );
           material.rotation = -token.facing * Math.PI / 180;
           image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
           figureGroup.add(image);
@@ -962,7 +979,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
 
   for (const obstacle of board.obstacles) {
     const height = obstacle.height;
-    if (height !== undefined && height > 0) {
+    if (props.editingObstacleFootprint && props.selectedObstacleId === obstacle.id && height !== undefined && height > 0) {
       const bottom = (obstacle.elevation ?? 0) / board.metersPerCell * CELL;
       const worldHeight = height / board.metersPerCell * CELL;
       const material = new THREE.MeshStandardMaterial({
@@ -1162,7 +1179,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.impact, props.rings, props.burstCells, props.burstTargetIds, props.selectedObstacleId,
-    colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
+    props.editingObstacleFootprint, colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof WebGLRenderingContext !== 'undefined') return;

@@ -53,6 +53,42 @@ function colorChannel(value: number): number {
   return clampByte(value <= 1 ? value * 255 : value);
 }
 
+/** Returns the dominant 5-bit RGB color among visible artwork pixels as a hex value. */
+export function dominantVisibleArtworkColor(
+  artwork: Pick<RgbaArtwork, 'width' | 'height' | 'pixels'>,
+): number | null {
+  if (!Number.isInteger(artwork.width) || !Number.isInteger(artwork.height)
+    || artwork.width <= 0 || artwork.height <= 0
+    || artwork.pixels.length !== artwork.width * artwork.height * 4) return null;
+
+  const histogram = new Map<number, { weight: number; red: number; green: number; blue: number }>();
+  for (let offset = 0; offset < artwork.pixels.length; offset += 4) {
+    const alpha = artwork.pixels[offset + 3];
+    if (alpha < 32) continue;
+    const red = artwork.pixels[offset];
+    const green = artwork.pixels[offset + 1];
+    const blue = artwork.pixels[offset + 2];
+    const key = ((red >> 3) << 10) | ((green >> 3) << 5) | (blue >> 3);
+    const weight = alpha / 255;
+    const bin = histogram.get(key) ?? { weight: 0, red: 0, green: 0, blue: 0 };
+    bin.weight += weight;
+    bin.red += red * weight;
+    bin.green += green * weight;
+    bin.blue += blue * weight;
+    histogram.set(key, bin);
+  }
+
+  let dominant: { weight: number; red: number; green: number; blue: number } | null = null;
+  for (const bin of histogram.values()) {
+    if (!dominant || bin.weight > dominant.weight) dominant = bin;
+  }
+  if (!dominant) return null;
+  const red = clampByte(dominant.red / dominant.weight);
+  const green = clampByte(dominant.green / dominant.weight);
+  const blue = clampByte(dominant.blue / dominant.weight);
+  return (red << 16) | (green << 8) | blue;
+}
+
 function decodeBase64(value: string): Uint8Array {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   const output = new Uint8Array(Math.floor(value.length * 3 / 4));

@@ -4,7 +4,8 @@ import UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard, footprint,
   isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
-  obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking, walkingPathCells,
+  obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells, planDriving, planWalking, pointCell, previewWalking,
+  tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
@@ -14,6 +15,7 @@ import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
   decodeVehicleArtworkDataUri,
+  dominantVisibleArtworkColor,
   firstFramePngDataUri,
   inspectVehicleArtworkTransparency,
   sampleVehicleArtworkMask,
@@ -38,6 +40,42 @@ const token = makeBoardToken(driver.id, { q: 0, r: 0 });
 const board = createTacticalBoard();
 const input = { speedKph: 10, maneuver: 'straight' as const, pilotSkill: 75, terrainModifier: 0,
   weatherModifier: 0, night: false, driverAttacked: false, round: 1 };
+
+test('dominant visible artwork color ignores transparent pixels and uses the most common color family', () => {
+  const color = dominantVisibleArtworkColor({
+    width: 4,
+    height: 1,
+    pixels: new Uint8Array([
+      255, 0, 0, 255,
+      248, 0, 0, 255,
+      0, 0, 255, 255,
+      0, 255, 0, 0,
+    ]),
+  });
+  assert.ok(color !== null);
+  assert.ok((color >> 16) >= 248);
+  assert.equal(color & 0xffff, 0);
+  assert.equal(dominantVisibleArtworkColor({
+    width: 1,
+    height: 1,
+    pixels: new Uint8Array([12, 34, 56, 0]),
+  }), null);
+});
+
+test('character display elevation follows the highest overlapping obstacle surface', () => {
+  const characterToken = { ...makeBoardToken('character', { q: 4, r: 4 }), elevation: 0.5 };
+  const obstacle = (id: string, q: number, r: number, elevation: number, height: number | undefined) => ({
+    id, name: id, q, r, libraryItemId: id, width: 1, length: 1, facing: 0, elevation, height,
+  });
+  const obstacles = [
+    obstacle('low', 4, 4, 1, 1),
+    obstacle('high', 4, 4, 2, 2),
+    obstacle('elsewhere', 5, 4, 0, 20),
+    obstacle('legacy', 4, 4, 50, undefined),
+  ];
+  assert.equal(tokenObstacleSupportElevation(characterToken, obstacles, 'hex'), 4);
+  assert.equal(characterToken.elevation, 0.5, 'display elevation must not mutate the saved token');
+});
 
 test('default board is valid, hex-based, and uses manual one-meter hexes', () => {
   assert.equal(board.grid, 'hex'); assert.equal(board.metersPerCell, 1);

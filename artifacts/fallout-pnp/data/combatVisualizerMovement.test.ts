@@ -174,8 +174,16 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board2d, /fill="#b84237"/);
   assert.match(board2d, /fill="#54a960"/);
   assert.match(board2d, /key=\{\`\$\{t\.characterId\}-ap-\$\{index\}\`\}/);
+  assert.match(board3d, /const MINIATURE_BASE_TOP = 0\.094/);
   assert.match(board3d, /new THREE\.CylinderGeometry\(0\.44, 0\.44, 0\.08, 24\)/);
-  assert.match(board3d, /groundY \+ artHeight \+ 0\.16/);
+  assert.match(board3d, /figureGroup\.position\.y = MINIATURE_BASE_TOP/);
+  assert.match(board3d, /const characterImageHeight = characterImage/);
+  assert.match(board3d, /image\.position\.set\([\s\S]*?characterImageHeight \/ 2 \+ \(token\.imageOffsetY \?\? 0\) \* 0\.42/);
+  assert.match(board3d, /groundY \+ artHeight \+ 0\.32/);
+  assert.match(board3d, /statusGroup\.renderOrder = 1000/);
+  assert.match(board3d, /depthTest: false,[\s\S]*?depthWrite: false/);
+  assert.match(board3d, /currentHealth\.renderOrder = 1001/);
+  assert.match(board3d, /dots\.renderOrder = 1001/);
   assert.match(board3d, /runtime\.billboards\.push\(statusGroup\)/);
   assert.match(board3d, /statusMaterial\(0xb84237\)/);
   assert.match(board3d, /statusMaterial\(0x54a960\)/);
@@ -240,6 +248,19 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(tacticalBoard, /movementObstacleOnPath/);
   assert.match(mainScreen, /Line of sight is blocked by/);
   assert.match(mainScreen, /Marked board cover on line · adjust this value manually/);
+});
+
+test('3D obstacle volumes show only during affected-hex editing and characters stand on their tops', () => {
+  assert.match(visualizer, /selectedObstacleId=\{obstacleId\}\s+editingObstacleFootprint=\{editingObstacleFootprint\}/);
+  assert.match(board3d, /props\.editingObstacleFootprint && props\.selectedObstacleId === obstacle\.id && height !== undefined && height > 0/);
+  assert.match(board3d, /props\.selectedObstacleId,\s*props\.editingObstacleFootprint/);
+  assert.match(board3d, /tokenObstacleSupportElevation\(token, board\.obstacles, board\.grid\)/);
+  assert.match(board3d, /const worldHeight = height \/ board\.metersPerCell \* CELL/);
+});
+
+test('3D image-extrusion sides use the dominant visible artwork color', () => {
+  assert.match(board3d, /dominantVisibleArtworkColor\(artwork\) \?\? tint/);
+  assert.match(board3d, /new THREE\.MeshStandardMaterial\(\{[\s\S]*?color: dominantVisibleArtworkColor\(artwork\) \?\? tint/);
 });
 
 test('obstacle editor shares the bottom-bounded tool-panel layout', () => {

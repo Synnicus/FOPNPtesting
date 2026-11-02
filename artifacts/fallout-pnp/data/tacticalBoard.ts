@@ -429,6 +429,20 @@ export function obstacleOccupiedCells(obstacle: BoardObstacle, grid: BoardGrid):
   }
   return result;
 }
+/** Visual ground elevation for a token, raised to the highest occupied obstacle surface. */
+export function tokenObstacleSupportElevation(
+  token: BoardToken,
+  obstacles: readonly BoardObstacle[],
+  grid: BoardGrid,
+): number {
+  const tokenCells = footprint(token, grid);
+  return obstacles.reduce((highest, obstacle) => {
+    if (obstacle.height === undefined || obstacle.height <= 0) return highest;
+    const overlaps = obstacleOccupiedCells(obstacle, grid).some(obstacleCell =>
+      tokenCells.some(tokenCell => tokenCell.q === obstacleCell.q && tokenCell.r === obstacleCell.r));
+    return overlaps ? Math.max(highest, (obstacle.elevation ?? 0) + obstacle.height) : highest;
+  }, token.elevation ?? 0);
+}
 function sameCell(a: BoardCell, b: BoardCell) { return a.q === b.q && a.r === b.r; }
 function cellKey(cell: BoardCell) { return `${cell.q}:${cell.r}`; }
 /** Return the first movement-blocking obstacle crossed by the token's rotated footprint. */
