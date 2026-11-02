@@ -1431,19 +1431,23 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
         {!calc && !gmTokenMoveId && gmActionToken && !tab && !movementMode && !popup && !mapMenuOpen ? (
           <View testID="gm-token-actions" style={{
-            alignSelf: 'flex-start',
-            maxWidth: '100%',
+            position: 'absolute',
+            top: mapViewportTop + 8,
+            left: 8,
+            width: mobileLandscape
+              ? Math.min(420, Math.max(220, landscapeContentWidth - 112))
+              : Math.min(440, Math.max(260, landscapeContentWidth - 16)),
             flexDirection: 'row',
             flexWrap: 'wrap',
             alignItems: 'center',
             gap: 8,
-            marginHorizontal: 8,
-            marginBottom: 4,
             padding: 8,
             borderWidth: 1,
             borderColor: c.border,
             borderRadius: 8,
             backgroundColor: c.card,
+            zIndex: 45,
+            elevation: 25,
           }}>
             <View style={{ flex: 1, minWidth: 145 }}>
               <Text numberOfLines={1} style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 }}>

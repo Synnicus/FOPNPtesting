@@ -106,6 +106,13 @@ test('GM token controls use a click-to-move flow and remove only the board token
   assert.match(combat, /if \(gmTokenMoveId\) \{\s*moveSelectedGmToken\(cell\);\s*return;/);
   assert.match(combat, /const gmActionToken = gm && !pendingPlacement/);
   assert.match(combat, /testID="gm-token-actions"/);
+  const tokenActionsStart = combat.indexOf('testID="gm-token-actions"');
+  const tokenActionsEnd = combat.indexOf('onPress={removeGmTokenFromBoard}', tokenActionsStart);
+  const tokenActions = combat.slice(tokenActionsStart, tokenActionsEnd);
+  assert.ok(tokenActionsStart >= 0 && tokenActionsEnd > tokenActionsStart);
+  assert.match(tokenActions, /position: 'absolute'/);
+  assert.match(tokenActions, /top: mapViewportTop \+ 8/);
+  assert.match(tokenActions, /zIndex: 45/);
   assert.match(combat, /onPress=\{beginGmTokenMove\}/);
   assert.match(combat, /onPress=\{removeGmTokenFromBoard\}/);
   assert.match(combat, /testID="gm-token-move-panel"/);
