@@ -49,10 +49,22 @@ test('base64 encoding round-trips arbitrary model bytes', () => {
   assert.deepEqual(base64ToBytes(bytesToBase64(bytes)), bytes);
 });
 
-test('accepts binary STL geometry within the triangle budget', () => {
+test('accepts binary STL models above the former triangle limit', () => {
   assert.doesNotThrow(() => validateModelBytes(binaryStl(2), 'stl'));
-  assert.throws(() => validateModelBytes(binaryStl(25_001), 'stl'), (error: unknown) =>
-    error instanceof ModelFormatError && error.code === 'triangle-limit');
+  assert.doesNotThrow(() => validateModelBytes(binaryStl(25_001), 'stl'));
+});
+
+test('accepts GLB geometry above the former triangle limit', () => {
+  const vertexCount = 75_003;
+  const binary = new Uint8Array(vertexCount * 12);
+  const glb = makeGlb({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: binary.length }],
+    bufferViews: [{ buffer: 0, byteLength: binary.length }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: vertexCount, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  }, binary);
+  assert.doesNotThrow(() => validateModelBytes(glb, 'glb'));
 });
 
 test('accepts valid ASCII STL but rejects incomplete triangle data', () => {

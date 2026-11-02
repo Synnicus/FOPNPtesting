@@ -209,8 +209,6 @@ export type BoardPlacementBlocker =
 export const MAX_BOARD_ASSET_LENGTH = 6_000_000;
 /** Image-only budget; 3D model payloads are not constrained by this image budget. */
 export const MAX_BOARD_TOTAL_ASSETS = 18_000_000;
-/** Geometry complexity guard; model file size is not limited. */
-export const MAX_BOARD_MODEL_TRIANGLES = 25_000;
 export const DEFAULT_TACTICAL_GRID_LINE_WIDTH = 0.7;
 export const MIN_TACTICAL_GRID_LINE_WIDTH = 0.25;
 export const MAX_TACTICAL_GRID_LINE_WIDTH = 3;

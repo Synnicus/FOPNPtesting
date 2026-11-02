@@ -37,7 +37,7 @@ The optional 3D board is a second renderer of the same tactical state, available
 
 **Why:** The user approved 3D on mobile and web with free camera controls, those asset formats, and fallback when needed.
 
-**How to apply:** Do not fork combat or movement state for 3D. Keep model files portable with campaign data without app-imposed byte-size caps; retain structural validation, geometry/texture safeguards, and the 2D board fallback.
+**How to apply:** Do not fork combat or movement state for 3D. Keep model files portable with campaign data without app-imposed file-size or triangle-count caps; retain structural validation, texture safeguards, and the 2D board fallback.
 
 The exact north-up 90° view is a camera reset, not a manual orbit endpoint. The reset should frame the placed battlefield rather than the entire mostly-empty board. Uploaded map backgrounds should remain aligned with the 2D board, while decorative default terrain should not visually lock to the cell grid.
 

@@ -1,5 +1,3 @@
-import { MAX_BOARD_MODEL_TRIANGLES } from '../../data/tacticalBoard.ts';
-
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 export const MAX_BOARD_MODEL_TEXTURE_BYTES = 512 * 1024;
 export const MAX_BOARD_MODEL_TEXTURE_DIMENSION = 1024;
@@ -12,7 +10,7 @@ export interface GlbTextureReport {
 
 export type ModelFormatErrorCode =
   | 'invalid-base64' | 'invalid-glb' | 'unsupported-glb'
-  | 'invalid-stl' | 'triangle-limit' | 'missing-geometry';
+  | 'invalid-stl' | 'missing-geometry';
 
 export class ModelFormatError extends Error {
   readonly code: ModelFormatErrorCode;
@@ -96,7 +94,6 @@ function glbTriangleCount(json: Record<string, any>): number {
       if (!position || !Number.isInteger(position.count) || position.count < 3) throw new ModelFormatError('missing-geometry');
       const vertexCount = indices?.count ?? position.count;
       count += (primitive.mode ?? 4) === 4 ? Math.floor(vertexCount / 3) : Math.max(0, vertexCount - 2);
-      if (count > MAX_BOARD_MODEL_TRIANGLES) return count;
     }
   }
   return count;
@@ -257,7 +254,6 @@ export function validateModelBytes(bytes: Uint8Array, format: 'glb' | 'stl'): vo
       triangles = (source.match(/\bfacet\s+normal\b/gi) ?? []).length;
       if (!triangles || (source.match(/\bvertex\s+[-+\d.eE]+/gi) ?? []).length !== triangles * 3) throw new ModelFormatError('invalid-stl');
     }
-    if (triangles > MAX_BOARD_MODEL_TRIANGLES) throw new ModelFormatError('triangle-limit');
     return;
   }
 
@@ -281,7 +277,6 @@ export function validateModelBytes(bytes: Uint8Array, format: 'glb' | 'stl'): vo
   }
   const triangles = glbTriangleCount(value);
   if (!triangles) throw new ModelFormatError('missing-geometry');
-  if (triangles > MAX_BOARD_MODEL_TRIANGLES) throw new ModelFormatError('triangle-limit');
 }
 
 export function sanitizedGlbArrayBuffer(bytes: Uint8Array): ArrayBuffer {

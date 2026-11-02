@@ -19,9 +19,6 @@ export interface PickedBoardModel {
 }
 
 function modelError(error: unknown): string {
-  if (error instanceof ModelFormatError && error.code === 'triangle-limit') {
-    return tr('Models can be any file size, but may not exceed 25,000 triangles.');
-  }
   if (error instanceof ModelFormatError) return tr('This model is invalid or uses an unsupported feature.');
   return tr('Could not read the model file on this device.');
 }
