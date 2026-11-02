@@ -145,6 +145,24 @@ async function boardRect() {
   return value;
 }
 
+async function waitForStableBoardGeometry(label) {
+  await waitFor(`(() => {
+    const input = document.querySelector('[data-testid="tactical-3d-board-input"]')?.getBoundingClientRect();
+    const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas')?.getBoundingClientRect();
+    if (!input || !canvas || !input.width || !input.height) return false;
+    const sample = { left: input.left, top: input.top, width: input.width, height: input.height,
+      canvasLeft: canvas.left, canvasTop: canvas.top, canvasWidth: canvas.width, canvasHeight: canvas.height };
+    const previous = window.__obstacleBoardGeometrySample;
+    const stable = previous && Object.keys(sample).every(key => Math.abs(sample[key] - previous[key]) < 0.5);
+    const count = stable ? (previous.count ?? 0) + 1 : 0;
+    window.__obstacleBoardGeometrySample = { ...sample, count };
+    return count >= 2 && Math.abs(sample.left - sample.canvasLeft) < 0.5
+      && Math.abs(sample.top - sample.canvasTop) < 0.5
+      && Math.abs(sample.width - sample.canvasWidth) < 0.5
+      && Math.abs(sample.height - sample.canvasHeight) < 0.5;
+  })()`, `${label}: the 3D board layout to settle after its entrance animation`, 20_000);
+}
+
 async function board2DRect() {
   const value = await rect('tactical-2d-board-input');
   assert.ok(value && value.width > 0 && value.height > 0, 'Expected the rendered 2D board input');
@@ -192,9 +210,10 @@ async function tap(x, y) {
   await delay(150);
 }
 
-async function tap3DCell(cell) {
-  const point = await projectBoardCell(cell);
+async function tap3DCell(cell, height = 0) {
+  const point = await projectBoardCell(cell, height);
   await tap(point.x, point.y);
+  return point;
 }
 
 async function wheel(deltaY = -120) {
@@ -232,11 +251,11 @@ async function pinch(startDistance = 72, endDistance = 132) {
   await delay(180);
 }
 
-async function projectBoardCell(cell) {
+async function projectBoardCell(cell, height = 0) {
   const bounds = await boardRect();
   const cameraPose = await pose();
   const target = { x: cameraPose.x, y: 0, z: cameraPose.z };
-  const world = { x: cell.q + cell.r / 2, y: 0, z: cell.r * Math.sqrt(3) / 2 };
+  const world = { x: cell.q + cell.r / 2, y: height, z: cell.r * Math.sqrt(3) / 2 };
   const horizontal = cameraPose.distance * Math.cos(cameraPose.phi);
   const camera = {
     x: cameraPose.x + horizontal * Math.sin(cameraPose.theta),
@@ -275,6 +294,8 @@ async function tapUncoveredCell(candidates, label) {
     'obstacle-editor-popup',
     'combat-visualizer-camera-pan',
     'combat-visualizer-camera-orbit',
+    'gm-token-move-panel',
+    'combat-visualizer-placement-toolbar',
   ]) {
     const blocker = await rect(selector);
     if (blocker) blockers.push(blocker);
@@ -293,19 +314,170 @@ async function tapUncoveredCell(candidates, label) {
   throw new Error(`${label}: no visible test hex was available outside the floating panels; tested ${JSON.stringify(candidates)}`);
 }
 
+async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
+  const obstacleId = 'browser-gesture-existing-obstacle';
+  const characterId = 'browser-obstacle-placement-character';
+  const obstacle = (await boardState()).obstacles.find(item => item.id === obstacleId);
+  assert.ok(obstacle, `${label}: the raised obstacle should exist`);
+  const obstacleCell = { q: obstacle.q, r: obstacle.r };
+  const surfaceHeight = (obstacle.elevation ?? 0) + (obstacle.extrusionHeight ?? 2);
+
+  await click('combat-visualizer-tool-place');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: character placement panel to open`);
+  await click(`combat-visualizer-place-character-${characterId}`);
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')`,
+    `${label}: character placement mode to start`);
+  await waitForStableBoardGeometry(`${label}: placement mode`);
+  await tap3DCell(obstacleCell, surfaceHeight);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent.trim()`
+      + ` === ${JSON.stringify(`${obstacleCell.q},${obstacleCell.r}`)}`,
+    `${label}: a raised obstacle tap to stage the character in its anchor hex`,
+  );
+  await click('combat-visualizer-confirm-placement');
+  await waitFor(
+    `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)`
+      + `.tokens.some(token => token.characterId === ${JSON.stringify(characterId)}`
+      + ` && token.q === ${obstacleCell.q} && token.r === ${obstacleCell.r})`,
+    `${label}: the character to be placed on the obstacle`,
+  );
+  await click('gm-placement-toggle');
+  await waitFor(`!!document.querySelector('[data-testid="gm-token-actions"]')`,
+    `${label}: GM move controls to appear for the placed character`);
+
+  const assertSameHexIn2DAnd3D = async angleLabel => {
+    let state = await boardState();
+    const placedToken = state.tokens.find(token => token.characterId === characterId);
+    const currentObstacle = state.obstacles.find(item => item.id === obstacleId);
+    assert.deepEqual(
+      { q: placedToken?.q, r: placedToken?.r },
+      obstacleCell,
+      `${label} ${angleLabel}: the character should share the obstacle's hex in 3D`,
+    );
+    assert.deepEqual(
+      { q: currentObstacle?.q, r: currentObstacle?.r },
+      obstacleCell,
+      `${label} ${angleLabel}: the obstacle should remain in its original hex`,
+    );
+
+    await click('combat-visualizer-toggle-3d');
+    await waitFor(`!!document.querySelector('[data-testid="tactical-2d-board-input"]')`,
+      `${label} ${angleLabel}: the 2D board to render`);
+    state = await boardState();
+    const tokenIn2D = state.tokens.find(token => token.characterId === characterId);
+    const obstacleIn2D = state.obstacles.find(item => item.id === obstacleId);
+    assert.deepEqual(
+      { q: tokenIn2D?.q, r: tokenIn2D?.r },
+      { q: obstacleIn2D?.q, r: obstacleIn2D?.r },
+      `${label} ${angleLabel}: the character and obstacle should still share a hex in 2D`,
+    );
+    await click('combat-visualizer-toggle-3d');
+    await waitFor(
+      `!!document.querySelector('[data-testid="tactical-3d-board-input"]')`
+        + ` && document.querySelector('[data-testid="obstacle-gestures-camera-pose"]')?.textContent !== 'Waiting for camera'`,
+      `${label} ${angleLabel}: the 3D board to return`,
+    );
+    await waitForStableBoardGeometry(`${label} ${angleLabel}`);
+  };
+
+  await assertSameHexIn2DAnd3D('initial camera');
+
+  const groundCells = [
+    { q: obstacle.q + 5, r: obstacle.r + 3 },
+    { q: obstacle.q + 5, r: obstacle.r + 4 },
+    { q: obstacle.q + 4, r: obstacle.r + 4 },
+    { q: obstacle.q + 6, r: obstacle.r + 3 },
+    { q: obstacle.q + 4, r: obstacle.r + 3 },
+    { q: obstacle.q + 5, r: obstacle.r + 2 },
+    { q: obstacle.q + 2, r: obstacle.r + 6 },
+    { q: obstacle.q + 3, r: obstacle.r + 5 },
+    { q: obstacle.q - 5, r: obstacle.r + 4 },
+    { q: obstacle.q + 8, r: obstacle.r + 1 },
+    { q: obstacle.q + 2, r: obstacle.r + 3 },
+    { q: obstacle.q, r: obstacle.r + 2 },
+  ];
+  const moveCharacterTo = async (cells, description) => {
+    await click('gm-token-move-start');
+    await waitFor(`!!document.querySelector('[data-testid="gm-token-move-panel"]')`,
+      `${label}: character move mode to start`);
+    await waitForStableBoardGeometry(`${label}: ground move mode`);
+    const tappedCell = await tapUncoveredCell(Array.isArray(cells) ? cells : [cells], `${label}: ${description}`);
+    await delay(300);
+    const afterTap = await boardState();
+    const movedToken = afterTap.tokens.find(token => token.characterId === characterId);
+    if (movedToken?.q !== tappedCell.q || movedToken?.r !== tappedCell.r) {
+      throw new Error(`${label}: ${description} missed ${JSON.stringify(tappedCell)}; character=${JSON.stringify(movedToken)}`);
+    }
+    await waitFor(
+      `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)`
+        + `.tokens.some(token => token.characterId === ${JSON.stringify(characterId)}`
+        + ` && token.q === ${tappedCell.q} && token.r === ${tappedCell.r})`,
+      `${label}: ${description} to resolve to the tapped floor hex`,
+    );
+    return tappedCell;
+  };
+  const moveCharacterOntoObstacle = async angleIndex => {
+    await click('gm-token-move-start');
+    await waitFor(`!!document.querySelector('[data-testid="gm-token-move-panel"]')`,
+      `${label}: character move mode to start at orbit angle ${angleIndex}`);
+    await waitForStableBoardGeometry(`${label}: obstacle move mode at orbit angle ${angleIndex}`);
+    await tap3DCell(obstacleCell, surfaceHeight);
+    await delay(300);
+    const token = (await boardState()).tokens.find(item => item.characterId === characterId);
+    if (token?.q !== obstacleCell.q || token?.r !== obstacleCell.r) {
+      throw new Error(`${label}: obstacle move at angle ${angleIndex} missed ${JSON.stringify(obstacleCell)}; `
+        + `token=${JSON.stringify(token)}; pose=${JSON.stringify(await pose())}`);
+    }
+    await waitFor(
+      `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)`
+        + `.tokens.some(token => token.characterId === ${JSON.stringify(characterId)}`
+        + ` && token.q === ${obstacleCell.q} && token.r === ${obstacleCell.r})`,
+      `${label}: raised obstacle tap from orbit angle ${angleIndex} to move the character to its anchor hex`,
+    );
+  };
+
+  let groundCell = await moveCharacterTo(groundCells, 'ordinary ground tap');
+  for (const [index, delta] of [[1, [-58, 36]], [2, [74, -42]]]) {
+    const beforeOrbit = await pose();
+    await drag(delta[0], delta[1]);
+    const angledPose = await pose();
+    assertChanged(angledPose, beforeOrbit, ['theta', 'phi'], `${label}: orbit angle ${index}`);
+    assert.ok(Math.abs(angledPose.phi - Math.PI / 2) > 0.08,
+      `${label}: orbit angle ${index} should remain visibly tilted`);
+
+    await moveCharacterOntoObstacle(index);
+    await assertSameHexIn2DAnd3D(`orbit angle ${index}`);
+    groundCell = await moveCharacterTo([groundCell, ...groundCells], `move away after orbit angle ${index}`);
+  }
+
+  await click('gm-placement-toggle');
+  await waitFor(`!document.querySelector('[data-testid="gm-token-actions"]')`,
+    `${label}: GM placement to turn off`);
+  await click('obstacle-gestures-cleanup-character');
+  await waitFor(
+    `!JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)`
+      + `.tokens.some(token => token.characterId === ${JSON.stringify(characterId)})`,
+    `${label}: the browser-only placement fixture to be removed`,
+  );
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(`!!document.querySelector('[data-testid="tactical-2d-board-input"]')`,
+    `${label}: reset the browser fixture camera through the 2D board`);
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(
+    `!!document.querySelector('[data-testid="tactical-3d-board-input"]')`
+      + ` && document.querySelector('[data-testid="obstacle-gestures-camera-pose"]')?.textContent !== 'Waiting for camera'`,
+    `${label}: restore the default 3D camera`,
+  );
+  await waitForStableBoardGeometry(`${label}: default 3D camera`);
+  console.log(`${label}: raised-obstacle character placement, two orbit angles, 2D/3D alignment, and ground picking passed`);
+}
+
 async function tapUncoveredMapPoint() {
   const bounds = await boardRect();
   const phone = await evaluate('window.innerWidth < 560');
   const x = bounds.left + bounds.width * (phone ? 0.9 : 0.22);
   const y = bounds.top + bounds.height * (phone ? 0.82 : 0.84);
-  await tap(x, y);
-}
-
-async function tapUncovered2DMapPoint(yRatio) {
-  const bounds = await board2DRect();
-  const phone = await evaluate('window.innerWidth < 560');
-  const x = bounds.left + bounds.width * (phone ? 0.9 : 0.5);
-  const y = bounds.top + bounds.height * yRatio;
   await tap(x, y);
 }
 
@@ -347,27 +519,35 @@ async function tapAdjacent2DCell(obstacle, label) {
   throw new Error(`${label}: no visible neighboring hex was available outside the floating panels`);
 }
 
-async function dragOn2DBoard() {
+async function tap2DCell(cell) {
   const bounds = await board2DRect();
+  const transform = await board2DTransform();
+  const worldX = (cell.q + cell.r / 2) * 32;
+  const worldY = cell.r * Math.sqrt(3) / 2 * 32;
+  await tap(
+    bounds.left + transform.x + worldX * transform.scale,
+    bounds.top + transform.y + worldY * transform.scale,
+  );
+}
+
+async function dragOn2DBoard() {
+  const point = await uncovered2DPoint();
   const phone = await evaluate('window.innerWidth < 560');
-  const x = bounds.left + bounds.width * (phone ? 0.9 : 0.5);
-  const y = bounds.top + bounds.height * (phone ? 0.82 : 0.82);
   const dx = phone ? 18 : 58;
   const dy = phone ? 20 : 34;
-  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button: 'left', buttons: 1 });
-  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + dx, y: y + dy, button: 'left', buttons: 0, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + dx, y: point.y + dy, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + dx, y: point.y + dy, button: 'left', buttons: 0, clickCount: 1 });
   await delay(150);
 }
 
 async function wheelOn2DBoard() {
-  const bounds = await board2DRect();
-  const phone = await evaluate('window.innerWidth < 560');
+  const point = await uncovered2DPoint();
   await cdp('Input.dispatchMouseEvent', {
     type: 'mouseWheel',
-    x: bounds.left + bounds.width * (phone ? 0.9 : 0.5),
-    y: bounds.top + bounds.height * (phone ? 0.82 : 0.82),
+    x: point.x,
+    y: point.y,
     deltaY: -120,
     deltaX: 0,
   });
@@ -377,10 +557,7 @@ async function wheelOn2DBoard() {
 async function pinchOn2DBoard() {
   const bounds = await board2DRect();
   const phone = await evaluate('window.innerWidth < 560');
-  const midpoint = {
-    x: bounds.left + bounds.width * (phone ? 0.85 : 0.5),
-    y: bounds.top + bounds.height * (phone ? 0.82 : 0.82),
-  };
+  const midpoint = await uncovered2DPoint();
   const startDistance = phone ? 40 : 72;
   const endDistance = phone ? 64 : 132;
   const points = distance => [
@@ -412,6 +589,34 @@ async function assert2DGesturesRemainActive(label) {
   await pinchOn2DBoard();
   after = await board2DTransform();
   assertChanged(after, before, ['scale'], `${label}: 2D pinch zoom`);
+}
+
+async function uncovered2DPoint() {
+  const bounds = await board2DRect();
+  const phone = await evaluate('window.innerWidth < 560');
+  const blockers = [];
+  for (const selector of [
+    'combat-visualizer-tool-panel',
+    'obstacle-editor-popup',
+    'combat-visualizer-placement-toolbar',
+    'gm-token-move-panel',
+  ]) {
+    const blocker = await rect(selector);
+    if (blocker) blockers.push(blocker);
+  }
+  const fractions = phone
+    ? [[0.84, 0.64], [0.5, 0.5], [0.84, 0.42], [0.25, 0.72]]
+    : [[0.5, 0.35], [0.25, 0.5], [0.75, 0.5], [0.5, 0.72], [0.82, 0.82]];
+  for (const [xFraction, yFraction] of fractions) {
+    const point = {
+      x: bounds.left + bounds.width * xFraction,
+      y: bounds.top + bounds.height * yFraction,
+    };
+    const covered = blockers.some(blocker => point.x >= blocker.left && point.x <= blocker.left + blocker.width
+      && point.y >= blocker.top && point.y <= blocker.top + blocker.height);
+    if (!covered) return point;
+  }
+  throw new Error('No uncovered point was available for 2D camera gestures');
 }
 
 async function assertGesturesRemainActive(label) {
@@ -491,6 +696,8 @@ async function runViewport(width, height, label) {
     })()`,
     `${label}: 3D board to initialize`,
   );
+  await waitForStableBoardGeometry(label);
+  await placeCharacterOnRaisedObstacleFromDifferentAngles(label);
 
   await click('combat-visualizer-tool-obstacles');
   await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
@@ -520,15 +727,6 @@ async function runViewport(width, height, label) {
   let placed = state.obstacles.find(obstacle => obstacle.id !== 'browser-gesture-existing-obstacle');
   assert.ok(placed && placed.q === placementCell.q && placed.r === placementCell.r,
     `${label}: the obstacle should be placed at the tapped hex`);
-  await waitFor(`!!document.querySelector('[data-testid="obstacle-editor-title"]')`,
-    `${label}: the newly placed obstacle editor to open`);
-  assert.equal(await evaluate(`document.querySelector('[data-testid="obstacle-editor-title"]').textContent.trim()`),
-    'EDIT BROWSER GESTURE OBSTACLE', `${label}: the new placement should be selected for editing`);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="obstacle-editor-open"]')`), false,
-    `${label}: the placement panel must not contain an editor-opening button`);
-  await click('obstacle-editor-close');
-  await waitFor(`!document.querySelector('[data-testid="obstacle-editor-popup"]')`,
-    `${label}: closing the editor to dismiss it`);
   await click('combat-visualizer-tool-obstacles');
   await waitFor(`!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
     `${label}: the obstacle placement panel to close`);
@@ -649,7 +847,9 @@ async function runViewport(width, height, label) {
       + ` && !!document.querySelector('[data-testid="tactical-board-camera-transform"]')`,
     `${label}: 2D board to initialize`,
   );
-
+  await click('combat-visualizer-tool-obstacles');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: 2D obstacle placement panel to open`);
   await click('obstacle-place-browser-gesture-obstacle');
   await waitFor(
     `document.body.innerText.includes('Tap a map hex to place Browser Gesture Obstacle')`,
@@ -659,7 +859,8 @@ async function runViewport(width, height, label) {
   await assert2DGesturesRemainActive(`${label}: 2D placement mode active`);
   assert.equal((await boardState()).obstacles.length, before2DPlacement,
     `${label}: 2D camera gestures must not place an obstacle`);
-  await tapUncovered2DMapPoint(label === 'Phone-sized' ? 0.82 : 0.82);
+  const first2DPlacementPoint = await uncovered2DPoint();
+  await tap(first2DPlacementPoint.x, first2DPlacementPoint.y);
   await waitFor(
     `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent).obstacles.length === ${before2DPlacement + 1}`,
     `${label}: 2D tap to place one obstacle`,
@@ -667,6 +868,14 @@ async function runViewport(width, height, label) {
   state = await boardState();
   placed = state.obstacles.at(-1);
 
+  await click('combat-visualizer-tool-obstacles');
+  await waitFor(`!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: close the 2D obstacle placement panel`);
+  await tap2DCell(placed);
+  await waitFor(
+    `document.querySelector('[data-testid="obstacle-editor-title"]')?.textContent.includes('BROWSER GESTURE OBSTACLE')`,
+    `${label}: select the newly placed 2D obstacle`,
+  );
   await click('obstacle-move-start');
   await waitFor(`!!document.querySelector('[data-testid="obstacle-move-cancel"]')`,
     `${label}: 2D obstacle move mode to start`);
@@ -678,7 +887,8 @@ async function runViewport(width, height, label) {
     { q: placed.q, r: placed.r },
     `${label}: 2D camera drags must not move the obstacle`,
   );
-  await tapUncovered2DMapPoint(0.66);
+  const second2DPlacementPoint = await uncovered2DPoint();
+  await tap(second2DPlacementPoint.x, second2DPlacementPoint.y);
   await waitFor(
     `(() => {
       const obstacle = JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)

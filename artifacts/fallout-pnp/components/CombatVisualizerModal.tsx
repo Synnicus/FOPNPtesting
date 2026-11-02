@@ -1430,7 +1430,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               </Text>
             </View>
             <Btn compact icon="x" label={tr('Cancel placement')} testID="combat-visualizer-cancel-placement" onPress={cancelPlacement} />
-            <Btn compact icon="check" label={tr('Confirm placement')} onPress={confirmPlacement} active />
+            <Btn compact icon="check" label={tr('Confirm placement')} testID="combat-visualizer-confirm-placement"
+              onPress={confirmPlacement} active />
           </View>
         ) : null}
 
@@ -1532,7 +1533,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 zIndex: 45,
                 elevation: 25,
               }}>
-                <Btn compact icon="move" label={tr('MOVE TOKEN')} onPress={beginGmTokenMove} />
+                <Btn compact icon="move" label={tr('MOVE TOKEN')} testID="gm-token-move-start" onPress={beginGmTokenMove} />
                 <Btn compact icon="trash-2" danger label={tr('REMOVE FROM BOARD')} onPress={removeGmTokenFromBoard} />
               </View>
             ) : null}

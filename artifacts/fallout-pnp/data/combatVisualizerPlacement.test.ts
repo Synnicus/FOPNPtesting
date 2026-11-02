@@ -98,6 +98,8 @@ test('3D obstacle picking uses the raised surface hit and aligned hex volumes', 
   assert.match(board3D, /point: intersection\.point/);
   assert.match(board3D, /resolveBoardPickCell\(/);
   assert.doesNotMatch(board3D, /volume\.rotation\.y\s*=/);
+  assert.match(combat, /testID="combat-visualizer-confirm-placement"/);
+  assert.match(combat, /testID="gm-token-move-start"/);
 });
 
 test('2D and 3D boards still route drags to placement while taps select grid cells', () => {

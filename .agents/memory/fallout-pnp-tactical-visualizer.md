@@ -109,4 +109,4 @@ Browser geometry checks of the full-screen combat modal must wait for its slide-
 
 **Why:** An immediate measurement after WebGL initialization reported an intermediate viewport position and falsely looked like panel-induced movement.
 
-**How to apply:** Sample viewport and canvas bounds across consecutive frames before comparing the closed and open panel states.
+**How to apply:** Sample viewport and canvas bounds across consecutive frames before comparing the closed and open panel states. Before projecting a test tap into 3D, repeat the stability check after each panel or mode transition; WebGL can be ready before its input bounds finish resizing.
