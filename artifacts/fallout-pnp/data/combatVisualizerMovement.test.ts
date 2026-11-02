@@ -106,6 +106,16 @@ test('initiative strip is omitted when no initiative order exists', () => {
   assert.doesNotMatch(visualizer, /Open the initiative tracker to set turn order\./);
 });
 
+test('ending a visualizer turn selects the new active character in the lower controls', () => {
+  assert.match(visualizer, /pendingEndTurnSelectionRef = useRef/);
+  assert.match(visualizer, /if \(!pending \|\| app\.initiativeEntries === pending\.entries\) return;[\s\S]*?setSelectedId\(activeId\)/);
+  const endTurnStart = visualizer.indexOf('onEndTurn={() => {');
+  const endTurnEnd = visualizer.indexOf('\n              }}', endTurnStart);
+  const handler = visualizer.slice(endTurnStart, endTurnEnd);
+  assert.match(handler, /pendingEndTurnSelectionRef\.current = \{ entries: app\.initiativeEntries, requestId \}/);
+  assert.match(handler, /app\.nextTurn\(\)/);
+});
+
 test('targeting and range prompts float above the lower combat controls', () => {
   assert.doesNotMatch(visualizer, /Pick an attacker and a target/);
   const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');

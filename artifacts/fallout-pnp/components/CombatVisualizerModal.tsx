@@ -90,6 +90,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const initiativeManualScrollRef = useRef(false);
   const initiativeProgrammaticScrollUntilRef = useRef(0);
   const previousActiveIdRef = useRef<string | null>(null);
+  const pendingEndTurnSelectionRef = useRef<{ entries: typeof app.initiativeEntries; requestId: number } | null>(null);
+  const endTurnSelectionRequestIdRef = useRef(0);
+  const endTurnSelectionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<BoardToken | null>(null);
@@ -263,6 +266,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (!activeId || activeId === previousActiveId) return;
     followActiveInitiativeEntry();
   }, [activeId]);
+  useEffect(() => {
+    const pending = pendingEndTurnSelectionRef.current;
+    if (!pending || app.initiativeEntries === pending.entries) return;
+    pendingEndTurnSelectionRef.current = null;
+    if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
+    endTurnSelectionTimeoutRef.current = null;
+    setSelectedId(activeId);
+  }, [activeId, app.initiativeEntries]);
+  useEffect(() => () => {
+    if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
+  }, []);
   const hudInitiativeEntry = app.initiativeEntries.find(e => e.characterId === hudCharacter?.id);
   const hudCurrentAP = hudInitiativeEntry?.currentAP ?? hudCharacter?.currentAP ?? 0;
   const hudMaxAP = hudInitiativeEntry?.maxAP ?? hudCharacter?.maxAP ?? 0;
@@ -1538,6 +1552,15 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onEndTurn={() => {
                 cancelMovement();
                 initiativeManualScrollRef.current = false;
+                const requestId = ++endTurnSelectionRequestIdRef.current;
+                pendingEndTurnSelectionRef.current = { entries: app.initiativeEntries, requestId };
+                if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
+                endTurnSelectionTimeoutRef.current = setTimeout(() => {
+                  if (pendingEndTurnSelectionRef.current?.requestId === requestId) {
+                    pendingEndTurnSelectionRef.current = null;
+                    endTurnSelectionTimeoutRef.current = null;
+                  }
+                }, 1000);
                 app.nextTurn();
                 recordHudLog(tr('Turn advanced.'));
               }}
