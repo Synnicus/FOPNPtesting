@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import UPNG from 'upng-js';
 import {
-  boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
+  boardPlaneDimensions, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
   applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
   effectiveObstacleSupportHeight,
   isBoardImage, isCharacterBoardAppearance, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
-  mergeBoardTokenPatch, migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell,
+  mergeBoardTokenPatch, migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell, pointInBurstCone,
   mergeCharacterBoardAppearance,
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   obstacleImageDataUri, obstacleLibraryItemAssetBytes,
-  obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
+  obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, reachableWalkingCells, facingToward, resolveBoardPickCell,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
@@ -191,6 +191,28 @@ test('pixel/grid transforms round-trip in every quadrant for both grids', () => 
 test('hex uses axial distance; square supports adjacent diagonal movement', () => {
   assert.equal(cellDistance({ q: 0, r: 0 }, { q: 2, r: 2 }, 'hex'), 4);
   assert.equal(cellDistance({ q: 0, r: 0 }, { q: 2, r: 2 }, 'square'), 2);
+});
+test('facing bearings use north as zero and clockwise turns on both grids', () => {
+  assert.equal(facingToward({ q: 1, r: 1 }, { q: 1, r: 0 }, 'square'), 0);
+  assert.equal(facingToward({ q: 1, r: 1 }, { q: 2, r: 1 }, 'square'), 90);
+  assert.equal(facingToward({ q: 1, r: 1 }, { q: 1, r: 2 }, 'square'), 180);
+  assert.equal(facingToward({ q: 1, r: 1 }, { q: 0, r: 1 }, 'square'), 270);
+  assert.equal(facingToward({ q: 0, r: 0 }, { q: 0, r: 0 }, 'hex'), null);
+});
+test('reachable movement cells account for AP, board bounds, and movement blockers', () => {
+  const smallBoard = {
+    ...board, grid: 'square' as const, columns: 6, rows: 6,
+    obstacles: [{
+      id: 'wall', name: 'Wall', q: 2, r: 1, width: 1, length: 1, facing: 0,
+      blocksMovement: true, imageDataUri: png,
+    }],
+  };
+  const start = makeBoardToken(driver.id, { q: 1, r: 1 });
+  const reachable = reachableWalkingCells({ ...driver, currentAP: 1 }, start, smallBoard, '1:driver');
+  assert.ok(reachable.some(cell => cell.q === 1 && cell.r === 2));
+  assert.ok(!reachable.some(cell => cell.q === 2 && cell.r === 1), 'a blocking obstacle cell is never reachable');
+  assert.ok(!reachable.some(cell => cell.q === 3 && cell.r === 1), 'movement cannot pass through a blocking obstacle');
+  assert.ok(!reachable.some(cell => cell.q === 4 && cell.r === 1), 'cells beyond the AP range are excluded');
 });
 test('movement preview paths stay adjacent and end at the hovered grid cell', () => {
   for (const grid of ['hex', 'square'] as const) {
@@ -500,12 +522,25 @@ test('injured legs affect cost and both crippled legs cap total movement per tur
   const first = planWalking(c, token, { q: 1, r: 0 }, board, '1:driver');
   assert.throws(() => planWalking(c, first.token, { q: 2, r: 0 }, board, '1:driver'), /one meter/);
 });
-test('burst is one cell followed by a three-wide corridor, never a widening cone', () => {
+test('burst aiming lane uses a narrow first cell followed by a fixed three-wide corridor', () => {
   const corridor = burstCorridor(token, { q: 12, r: 0 }, 'hex', 12);
   assert.equal(corridor.length, 34);
   assert.ok(corridor.some(c => c.q === 1 && c.r === 0));
   assert.ok(!corridor.some(c => Math.abs(c.r) > 1));
   assert.deepEqual(burstCorridor(token, token, 'hex', 10), []);
+});
+test('stray-fire cone blooms behind its intended target and checks cell centers continuously', () => {
+  const source = { q: 0, r: 0 };
+  const target = { q: 4, r: 0 };
+  const cone = burstCone(source, target, 'square', 10);
+  assert.ok(cone);
+  assert.deepEqual(cone.apex, { x: 4.5, y: 0 });
+  assert.equal(pointInBurstCone({ x: 6, y: 0.4 }, cone), true);
+  assert.equal(pointInBurstCone({ x: 6, y: 0.5 }, cone), false);
+  assert.equal(burstConeContainsCell(source, target, { q: 4, r: 0 }, 'square', 10), false);
+  assert.equal(burstConeContainsCell(source, target, { q: 6, r: 0 }, 'square', 10), true);
+  assert.equal(burstConeContainsCell(source, target, { q: 6, r: 1 }, 'square', 10), false);
+  assert.equal(burstCone(source, target, 'square', 4.5), null);
 });
 test('driving previews use manual KPH-to-meters conversion and acceleration limits', () => {
   const vt = makeBoardToken('v', token, true);
@@ -557,6 +592,13 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
   assert.equal(done.tokens[0].q, 27); assert.equal(done.tokens[0].speedKph, 10);
   assert.equal(done.tokens[1].q, 5); assert.equal(done.tokens[1].speedKph, 0);
   assert.deepEqual(resolveDrivingVehicleTurn(done, 'v2', 1), done);
+  const turningPath = planDriving(vt, vehicle, { ...input, maneuver: 'left' }, board);
+  const turned = resolveDrivingVehicleTurn({
+    ...board,
+    tokens: [{ ...vt, path: { ...turningPath, check: 'success' as const } }],
+  }, 'v', 1);
+  assert.equal(turned.tokens[0].facing, turningPath.facing,
+    'the vehicle keeps the final heading from its resolved driving path');
 });
 test('a queued vehicle path is rejected if a movement-blocking obstacle is added before resolution', () => {
   const vt = makeBoardToken('v', token, true);

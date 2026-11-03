@@ -156,6 +156,8 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     // Rules movement spends AP once; repeating the same selected cell is a zero-distance update.
     await change(() => current().moveTacticalToken(runner.id, { q: 1, r: 0 }, false));
     assert.equal(current().characters.find(character => character.id === runner.id)?.currentAP, 6);
+    assert.equal(current().tacticalBoard.tokens.find(item => item.characterId === runner.id)?.facing, 90,
+      'movement turns the token toward its destination');
     await change(() => current().moveTacticalToken(runner.id, { q: 1, r: 0 }, false));
     assert.equal(current().characters.find(character => character.id === runner.id)?.currentAP, 6);
     const targetAp = current().characters.find(character => character.id === target.id)?.currentAP;

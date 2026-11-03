@@ -5,7 +5,7 @@ import {
   createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
   MAX_BOARD_ASSET_LENGTH, MAX_BOARD_TOTAL_ASSETS, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   obstacleLibraryReferencesValidInCampaign, migratePremadeObstacleHeightsInCampaign,
-  planWalking, boardTokenFor, makeBoardToken,
+  planWalking, boardTokenFor, makeBoardToken, facingToward,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, isCharacterBoardAppearance,
   isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap, type BoardCell,
 } from '@/data/tacticalBoard';
@@ -1459,11 +1459,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const character = s.characters.find(c => c.id === characterId && !c.inStorage);
     if (!token || !character || boardTokenFor(characterId, s.tacticalBoard, s.characters)?.characterId !== characterId) throw new Error('Disembark this crew member before moving them independently.');
     if (!gm && (!s.combatActive || !s.initiativeEntries.some(e => e.id === s.activeEntryId && e.characterId === characterId))) throw new Error('Rules-based movement requires this character’s active turn.');
-    const destination = { ...token, ...cell };
+    const facing = facingToward(token, cell, s.tacticalBoard.grid);
+    const destination = { ...token, ...cell, ...(facing === null ? {} : { facing }) };
     const blockingObstacle = movementObstacleOnPath(token, walkingPathCells(token, cell, s.tacticalBoard.grid), s.tacticalBoard);
     if (blockingObstacle) throw new Error(`Movement is blocked by ${blockingObstacle.name}.`);
     const movement = gm ? { cost: 0, token: destination } : planWalking(character, token, cell, s.tacticalBoard, `${s.currentRound}:${s.activeEntryId}`);
-    const tacticalBoard = { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => t.characterId === characterId ? movement.token : t) };
+    const movedToken = facing === null ? movement.token : { ...movement.token, facing };
+    const tacticalBoard = { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => t.characterId === characterId ? movedToken : t) };
     if (!isTacticalBoard(tacticalBoard)) throw new Error('Position is outside the supported board coordinates.');
     setState(current => ({
       ...current, tacticalBoard, tacticalError: null,

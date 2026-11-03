@@ -16,11 +16,46 @@ const mainScreen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'
 
 test('visualizer movement previews hover/tap paths in both board renderers and confirms or cancels at the HUD', () => {
   assert.equal((visualizer.match(/onHover=\{movementMode/g) ?? []).length, 2);
+  assert.equal((visualizer.match(/movementRangeCells=\{movementRangeCells\}/g) ?? []).length, 2);
   assert.match(visualizer, /movement-confirmation-panel/);
   assert.match(visualizer, /ConfirmMovement|confirmMovement/);
+  assert.match(visualizer, /onDrop=\{handleTokenDrop\}/);
+  assert.match(visualizer, /setMovementCharacterId\(characterId\);[\s\S]*?setMovementDestination\(cell\);[\s\S]*?setMovementMode\(true\)/);
+  assert.match(visualizer, /const tokenDragEnabled = pendingPlacement[\s\S]*?!!selectedId/);
   assert.match(dock, /testID="combat-hud-move"/);
   assert.match(dock, /AP AFTER MOVE/);
   assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
+  assert.match(visualizer, /reachableWalkingCells\(/);
+  assert.match(visualizer, /faceTokenToward\(attackerId, hit\.id\)/);
+  assert.match(visualizer, /faceTokenToward\(attackerId, characterId\)/);
+});
+
+test('placement and movement action panels float above the lower character controls', () => {
+  assert.match(visualizer, /!!gmTokenMoveId \|\| !!pendingPlacement \|\| movementMode/);
+  const dockStart = visualizer.indexOf('<CombatHudDock');
+  const hudWrapperStart = visualizer.lastIndexOf('pointerEvents="box-none"', dockStart);
+  assert.ok(hudWrapperStart >= 0 && dockStart > hudWrapperStart);
+  const hudWrapper = visualizer.slice(hudWrapperStart, dockStart);
+  for (const panelId of [
+    'combat-visualizer-placement-toolbar',
+    'movement-confirmation-panel',
+    'gm-token-move-panel',
+  ]) {
+    const panelStart = hudWrapper.indexOf(`testID="${panelId}"`);
+    assert.ok(panelStart >= 0, `${panelId} should be inside the lower HUD wrapper`);
+    const panelEnd = hudWrapper.indexOf('}}>', panelStart);
+    const panel = hudWrapper.slice(panelStart, panelEnd + 3);
+    assert.match(panel, /position: 'absolute'/, `${panelId} should overlay rather than displace the controls`);
+    assert.match(panel, /bottom: '100%'/, `${panelId} should sit above the character controls`);
+  }
+});
+
+test('token facing is a draggable, accessible dial rather than +/- facing buttons', () => {
+  assert.match(tokenPanel, /testID="token-facing-dial"/);
+  assert.match(tokenPanel, /PanResponder\.create/);
+  assert.match(tokenPanel, /accessibilityRole="adjustable"/);
+  assert.doesNotMatch(tokenPanel, /label="-90"|label="\+90"|label="NORTH"/);
+  assert.doesNotMatch(tokenPanel, /Stepper label=\{tr\('FACING'\)\}/);
 });
 
 test('obstacle placement has its own toolbar panel directly after combatant placement', () => {

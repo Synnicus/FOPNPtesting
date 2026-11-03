@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Image, Modal, ScrollView, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Modal, PanResponder, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
@@ -63,13 +63,8 @@ export default function TokenPanel(props: {
         <Row>
           <Stepper label={tr('ELEVATION (M)')} value={token.elevation ?? 0} min={-100} max={100} step={0.25}
             onChange={elevation => props.patch(token.characterId, { elevation })} />
-          <Stepper label={tr('FACING')} value={token.facing} min={-3600} max={3600} step={15} fmt={n => `${n}`}
-            onChange={n => props.patch(token.characterId, { facing: n })} />
-        </Row>
-        <Row>
-          <Btn compact label="-90" onPress={() => props.patch(token.characterId, { facing: token.facing - 90 })} />
-          <Btn compact label="+90" onPress={() => props.patch(token.characterId, { facing: token.facing + 90 })} />
-          <Btn compact label="NORTH" onPress={() => props.patch(token.characterId, { facing: 0 })} />
+          <FacingDial value={token.facing}
+            onChange={facing => props.patch(token.characterId, { facing })} />
         </Row>
         <Row>
           {veh ? (
@@ -257,6 +252,106 @@ export default function TokenPanel(props: {
           }}
         />
       ) : null}
+    </View>
+  );
+}
+
+function normalizeFacing(value: number) {
+  return ((Math.round(value) % 360) + 360) % 360;
+}
+
+function FacingDial({ value, onChange }: { value: number; onChange: (facing: number) => void }) {
+  const c = useColors();
+  const size = 92;
+  const center = size / 2;
+  const [facing, setFacing] = useState(() => normalizeFacing(value));
+  const facingRef = useRef(facing);
+  const draggingRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    if (draggingRef.current) return;
+    const next = normalizeFacing(value);
+    facingRef.current = next;
+    setFacing(next);
+  }, [value]);
+
+  const updateFromPoint = (x?: number, y?: number) => {
+    if (x === undefined || y === undefined) return;
+    const dx = x - center;
+    const dy = y - center;
+    if (Math.hypot(dx, dy) < 8) return;
+    const next = normalizeFacing(Math.atan2(dx, -dy) * 180 / Math.PI);
+    if (next === facingRef.current) return;
+    facingRef.current = next;
+    setFacing(next);
+  };
+  const responder = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: event => {
+      draggingRef.current = true;
+      updateFromPoint(event.nativeEvent.locationX, event.nativeEvent.locationY);
+    },
+    onPanResponderMove: event => updateFromPoint(event.nativeEvent.locationX, event.nativeEvent.locationY),
+    onPanResponderRelease: () => {
+      draggingRef.current = false;
+      onChangeRef.current(facingRef.current);
+    },
+    onPanResponderTerminate: () => {
+      draggingRef.current = false;
+      onChangeRef.current(facingRef.current);
+    },
+  })).current;
+
+  const adjustAccessible = (change: number) => {
+    const next = normalizeFacing(facingRef.current + change);
+    facingRef.current = next;
+    setFacing(next);
+    onChangeRef.current(next);
+  };
+
+  return (
+    <View style={{ alignItems: 'center', gap: 3 }}>
+      <Text style={{ color: c.primary, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 }}>
+        {tr('FACING')} · {facing}°
+      </Text>
+      <View
+        testID="token-facing-dial"
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={tr('FACING')}
+        accessibilityValue={{ min: 0, max: 359, now: facing, text: `${facing}°` }}
+        accessibilityActions={[{ name: 'increment', label: tr('FACING') }, { name: 'decrement', label: tr('FACING') }]}
+        onAccessibilityAction={event => adjustAccessible(event.nativeEvent.actionName === 'increment' ? 15 : -15)}
+        {...responder.panHandlers}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: center,
+          borderWidth: 2,
+          borderColor: c.border,
+          backgroundColor: c.background,
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+        }}
+      >
+        <View pointerEvents="none" style={{ position: 'absolute', width: 1, height: 68, backgroundColor: c.border }} />
+        <View pointerEvents="none" style={{ position: 'absolute', width: 68, height: 1, backgroundColor: c.border }} />
+        <Text pointerEvents="none" style={{ position: 'absolute', top: 3, color: c.primary, fontSize: 8, fontWeight: '900' }}>N</Text>
+        <Text pointerEvents="none" style={{ position: 'absolute', right: 4, color: c.mutedForeground, fontSize: 8 }}>E</Text>
+        <Text pointerEvents="none" style={{ position: 'absolute', bottom: 3, color: c.mutedForeground, fontSize: 8 }}>S</Text>
+        <Text pointerEvents="none" style={{ position: 'absolute', left: 4, color: c.mutedForeground, fontSize: 8 }}>W</Text>
+        <Feather
+          name="navigation"
+          size={24}
+          color={c.primary}
+          style={{ transform: [{ rotate: `${facing}deg` }] }}
+        />
+      </View>
     </View>
   );
 }

@@ -8,11 +8,15 @@ import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import { defaultRaceStandee } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
+import {
+  sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
+  type BoardShotAnimation,
+} from '@/data/combatShotVisuals';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleArtworkBounds, obstacleImageDataUri, obstacleOccupiedCells, pointCell,
-  type BoardCell, type BoardToken, type ObstacleLibrary, type TacticalBoard,
+  type BoardBurstCone, type BoardCell, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 
 export const CELL = 32;
@@ -33,13 +37,15 @@ interface Props {
   attackerId: string | null;
   defenderId: string | null;
   activeId: string | null;
+  movementRangeCells?: BoardCell[];
   pathCells?: BoardCell[] | null;
   pathColor?: string;
   sightlineCells?: BoardCell[] | null;
   sightlineColor?: string;
   impact?: BoardCell | null;
+  shotAnimations?: readonly BoardShotAnimation[];
   rings?: BoardRing[];
-  burstCells?: BoardCell[];
+  burstCone?: BoardBurstCone | null;
   burstTargetIds?: string[];
   selectedObstacleId?: string | null;
   dragEnabled: boolean;
@@ -192,7 +198,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         setView(v => { const s = sizeRef.current; const k = z / v.z; return { z, x: s.w / 2 - (s.w / 2 - v.x) * k, y: s.h / 2 - (s.h / 2 - v.y) * k }; });
         return;
       }
-      if (Math.abs(gs.dx) + Math.abs(gs.dy) > 7) g.moved = true;
+       if (Math.hypot(gs.dx, gs.dy) > 10) g.moved = true;
       if (!g.moved || g.pinch) return;
       if (g.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === g.hit.id)) {
@@ -219,10 +225,15 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const anim = useRef(new Map<string, { fx: number; fy: number; tx: number; ty: number; t0: number }>()).current;
   const lastPos = useRef(new Map<string, { x: number; y: number }>()).current;
   const raf = useRef<number | null>(null);
+  const shotRaf = useRef<number | null>(null);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled?.().then(setReduceMotion).catch(() => undefined);
     const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReduceMotion);
-    return () => { sub?.remove?.(); if (raf.current !== null) cancelAnimationFrame(raf.current); };
+    return () => {
+      sub?.remove?.();
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+      if (shotRaf.current !== null) cancelAnimationFrame(shotRaf.current);
+    };
   }, []);
   const easeAt = (a: { t0: number }, now: number) => { const k = Math.min(1, (now - a.t0) / 280); return { k, e: 1 - Math.pow(1 - k, 3) }; };
   useEffect(() => {
@@ -250,6 +261,30 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     };
     if (anim.size && raf.current === null) raf.current = requestAnimationFrame(step);
   }, [board.tokens, board.grid, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (reduceMotion || !props.shotAnimations?.length) return;
+    let active = true;
+    const frame = () => {
+      if (!active) return;
+      const now = Date.now();
+      const hasVisibleEffect = props.shotAnimations?.some(shot => {
+        const sample = sampleShotAnimation(shot, now);
+        return sample.visible || sample.flashOpacity > 0;
+      });
+      if (!hasVisibleEffect) {
+        shotRaf.current = null;
+        return;
+      }
+      tick(value => value + 1);
+      shotRaf.current = requestAnimationFrame(frame);
+    };
+    shotRaf.current = requestAnimationFrame(frame);
+    return () => {
+      active = false;
+      if (shotRaf.current !== null) cancelAnimationFrame(shotRaf.current);
+      shotRaf.current = null;
+    };
+  }, [props.shotAnimations, reduceMotion]);
   const offsetFor = (id: string, p: { x: number; y: number }) => {
     const a = anim.get(id);
     if (!a) return { x: 0, y: 0 };
@@ -279,6 +314,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   };
 
   const charOf = (id: string) => props.characters.find(ch => ch.id === id);
+  const frameNow = Date.now();
   const bg = board.backgroundDataUri ?? DEFAULT_TERRAIN;
   const bgS = board.backgroundScale;
 
@@ -306,6 +342,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const act = props.activeId === t.characterId;
     const hue = c.secondary;
     const off = offsetFor(t.characterId, p);
+    const hitFlashOpacity = (props.shotAnimations ?? []).reduce((max, shot) => shot.defenderId === t.characterId
+      ? Math.max(max, sampleShotAnimation(shot, frameNow).flashOpacity) : max, 0);
     const crew = ch?.vehicle ? [ch.vehicleCrew?.pilotCharacterId, ch.vehicleCrew?.gunnerCharacterId].filter(Boolean).map(id => charOf(id as string)).filter(m => !!m && !m.inStorage) as Character[] : [];
     return (
       <G key={t.characterId} opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1} transform={`translate(${off.x} ${off.y})`}>
@@ -344,6 +382,13 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             <Circle cx={p.x} cy={p.y} r={r} fill="none" stroke={sel ? c.primary : c.background} strokeWidth={2} />
           </G>
         )}
+        {hitFlashOpacity > 0 ? (
+          veh
+            ? <Rect x={p.x - tokenR} y={p.y - tokenR} width={tokenR * 2} height={tokenR * 2} rx={3}
+              fill="#ff3038" fillOpacity={hitFlashOpacity * 0.42} stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
+            : <Circle cx={p.x} cy={p.y} r={r} fill="#ff3038" fillOpacity={hitFlashOpacity * 0.42}
+              stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
+        ) : null}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
         <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3.5} fill="#b84237" rx={1.5} />
         {hpPct > 0 ? <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3.5} fill="#54a960" rx={1.5} /> : null}
@@ -439,6 +484,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             strokeWidth={(board.gridLineWidth ?? DEFAULT_TACTICAL_GRID_LINE_WIDTH) / Math.max(0.6, view.z)}
             fill="none"
           />
+          {(props.movementRangeCells ?? []).map((cell, index) =>
+            shape(cell, '#39c96a', '#73e79a', `movement-range-${index}-${cell.q}-${cell.r}`, 0.24))}
           {board.obstacles.map(o => {
             const p = cellPoint(o, board.grid, CELL);
             const bounds = obstacleArtworkBounds(o, CELL);
@@ -471,9 +518,52 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               stroke={props.sightlineColor ?? c.primary} strokeWidth={2.5 / Math.max(0.6, view.z)}
               strokeDasharray="5 4" fill="none" />
           ) : null}
-          {(props.burstCells ?? []).map((cl, i) => shape(cl, c.destructive, c.destructive, `b${i}`, 0.22))}
+          {props.burstCone ? (
+            <Path
+              d={`M${props.burstCone.apex.x * CELL} ${props.burstCone.apex.y * CELL}L${props.burstCone.baseLeft.x * CELL} ${props.burstCone.baseLeft.y * CELL}L${props.burstCone.baseRight.x * CELL} ${props.burstCone.baseRight.y * CELL}Z`}
+              fill={c.destructive}
+              fillOpacity={0.2}
+              stroke={c.destructive}
+              strokeWidth={2 / Math.max(0.6, view.z)}
+            />
+          ) : null}
           {(props.pathCells ?? []).map((cl, i) => shape(cl, props.pathColor ?? c.primary, props.pathColor ?? c.primary, `pp${i}`, 0.38))}
           {visibleTokens(board, props.characters).map(renderToken)}
+          {(props.shotAnimations ?? []).map(shot => {
+            const sample = sampleShotAnimation(shot, frameNow);
+            if (!sample.visible) return null;
+            const start = cellPoint(shot.from, board.grid, CELL);
+            const target = cellPoint(shot.to, board.grid, CELL);
+            const distance = Math.hypot(target.x - start.x, target.y - start.y) || 1;
+            const ux = (target.x - start.x) / distance, uy = (target.y - start.y) / distance;
+            const end = shot.hit
+              ? target
+              : { x: target.x + ux * SHOT_MISS_OVERSHOOT_CELLS * CELL, y: target.y + uy * SHOT_MISS_OVERSHOOT_CELLS * CELL };
+            const x = start.x + (end.x - start.x) * sample.progress;
+            const y = start.y + (end.y - start.y) * sample.progress;
+            const tailX = x - ux * SHOT_TRACER_TAIL_CELLS * CELL;
+            const tailY = y - uy * SHOT_TRACER_TAIL_CELLS * CELL;
+            return (
+              <G key={shot.id} opacity={sample.opacity}>
+                {sample.beamVisible ? (
+                  <>
+                    <Path d={`M${start.x} ${start.y}L${x} ${y}`} stroke={shot.color}
+                      strokeWidth={5 / Math.max(0.6, view.z)} strokeLinecap="round" />
+                    <Path d={`M${start.x} ${start.y}L${x} ${y}`} stroke="#ffe4e4"
+                      strokeWidth={1.4 / Math.max(0.6, view.z)} strokeLinecap="round" />
+                  </>
+                ) : null}
+                {sample.projectileVisible ? (
+                  <>
+                    <Path d={`M${tailX} ${tailY}L${x} ${y}`} stroke={shot.color}
+                      strokeWidth={2.7 / Math.max(0.6, view.z)} strokeLinecap="round" />
+                    <Circle cx={x} cy={y} r={3.5 / Math.max(0.6, view.z)} fill={shot.color} />
+                    <Circle cx={x} cy={y} r={1.35 / Math.max(0.6, view.z)} fill="#fff8d8" />
+                  </>
+                ) : null}
+              </G>
+            );
+          })}
           {props.impact ? (() => {
             const p = cellPoint(props.impact, board.grid, CELL);
             return (

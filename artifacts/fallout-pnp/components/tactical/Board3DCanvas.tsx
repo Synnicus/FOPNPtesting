@@ -25,7 +25,7 @@ import {
   BOARD_SIGHT_EYE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
-  type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
+  type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
@@ -33,6 +33,10 @@ import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
+import {
+  sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
+  type BoardShotAnimation,
+} from '@/data/combatShotVisuals';
 import {
   clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, initialCameraFocus, panCameraFocus, pinchCameraDistance, RESET_CAMERA_PHI,
 } from './cameraMath';
@@ -49,13 +53,17 @@ interface Props {
   attackerId: string | null;
   defenderId: string | null;
   activeId: string | null;
+  movementRangeCells?: BoardCell[];
   pathCells?: BoardCell[] | null;
   pathColor?: string;
   sightlineCells?: BoardCell[] | null;
   sightlineColor?: string;
   impact?: BoardCell | null;
+  shotAnimations?: readonly BoardShotAnimation[];
+  /** Show the model's expected front direction in an isolated model preview only. */
+  previewOnlyFacingIndicator?: boolean;
   rings?: BoardRing[];
-  burstCells?: BoardCell[];
+  burstCone?: BoardBurstCone | null;
   burstTargetIds?: string[];
   selectedObstacleId?: string | null;
   editingObstacleFootprint?: boolean;
@@ -101,6 +109,19 @@ interface Runtime {
   interactive: THREE.Object3D[];
   billboards: THREE.Group[];
   modelCache: Map<string, Promise<ModelTemplate>>;
+  shotEffects: ShotEffectRuntime[];
+}
+
+interface ShotEffectRuntime {
+  animation: BoardShotAnimation;
+  start: THREE.Vector3;
+  target: THREE.Vector3;
+  end: THREE.Vector3;
+  projectile: THREE.Mesh | null;
+  tracer: THREE.Mesh | null;
+  beam: THREE.Mesh | null;
+  beamCore: THREE.Mesh | null;
+  flash: THREE.Mesh | null;
 }
 
 interface ModelTemplate {
@@ -419,6 +440,34 @@ function addCells(
   parent.add(mesh);
 }
 
+function addBurstCone(parent: THREE.Group, cone: BoardBurstCone | null | undefined, color: string) {
+  if (!cone) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    cone.apex.x, 0, cone.apex.y,
+    cone.baseLeft.x, 0, cone.baseLeft.y,
+    cone.baseRight.x, 0, cone.baseRight.y,
+  ], 3));
+  geometry.setIndex([0, 1, 2]);
+  geometry.computeVertexNormals();
+  const fill = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false,
+  }));
+  fill.position.y = 0.04;
+  parent.add(fill);
+
+  const outlineGeometry = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(cone.apex.x, 0, cone.apex.y),
+    new THREE.Vector3(cone.baseLeft.x, 0, cone.baseLeft.y),
+    new THREE.Vector3(cone.baseRight.x, 0, cone.baseRight.y),
+  ]);
+  const outline = new THREE.LineLoop(outlineGeometry, new THREE.LineBasicMaterial({
+    color, transparent: true, opacity: 0.9,
+  }));
+  outline.position.y = 0.045;
+  parent.add(outline);
+}
+
 function addBoardGrid(parent: THREE.Group, board: TacticalBoard, fallbackColor: string) {
   const isHex = board.grid === 'hex';
   const segmentCount = isHex ? board.columns * board.rows * 3 : board.columns + board.rows + 2;
@@ -586,18 +635,23 @@ function makeFallbackStandee(parent: THREE.Group, character: Character | undefin
   parent.add(standee);
 }
 
-function makeMiniatureFacingArrow(parent: THREE.Group, baseTint: string) {
+function makePreviewFacingArrow(
+  parent: THREE.Group,
+  baseTint: string,
+  position: { y: number; z: number },
+  scale = 1,
+) {
   const baseColor = new THREE.Color(baseTint);
   const luminance = baseColor.r * 0.2126 + baseColor.g * 0.7152 + baseColor.b * 0.0722;
   const arrowMaterial = new THREE.MeshBasicMaterial({
     color: luminance > 0.42 ? 0x2b2009 : 0xffd36a,
   });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.28, 8), arrowMaterial);
-  shaft.rotation.x = Math.PI / 2;
-  shaft.position.set(0, 0.105, 0.15);
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.078, 0.14, 7), arrowMaterial);
-  head.rotation.x = Math.PI / 2;
-  head.position.set(0, 0.105, 0.32);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022 * scale, 0.022 * scale, 0.28 * scale, 8), arrowMaterial);
+  shaft.rotation.x = -Math.PI / 2;
+  shaft.position.set(0, position.y, position.z - 0.15 * scale);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.078 * scale, 0.14 * scale, 7), arrowMaterial);
+  head.rotation.x = -Math.PI / 2;
+  head.position.set(0, position.y, position.z - 0.32 * scale);
   for (const part of [shaft, head]) {
     part.renderOrder = 2;
     part.castShadow = false;
@@ -909,6 +963,103 @@ function installObstacleStl(
   }
 }
 
+function orientShotCylinder(mesh: THREE.Mesh, start: THREE.Vector3, end: THREE.Vector3) {
+  const direction = end.clone().sub(start);
+  const length = direction.length();
+  mesh.position.copy(start).add(end).multiplyScalar(0.5);
+  mesh.scale.set(1, Math.max(0.001, length), 1);
+  if (length > 0.001) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+}
+
+function appendShotAnimations(runtime: Runtime, props: Props) {
+  const { board, characters } = props;
+  for (const animation of props.shotAnimations ?? []) {
+    const fromToken = board.tokens.find(token => token.characterId === animation.attackerId);
+    const toToken = board.tokens.find(token => token.characterId === animation.defenderId);
+    if (!fromToken || !toToken) continue;
+    const anchor = (token: BoardToken, isTarget: boolean) => {
+      const ch = characters.find(character => character.id === token.characterId);
+      const cell = cellPoint(token, board.grid, CELL);
+      const support = tokenObstacleSupportElevation(token, board, board.obstacles);
+      const groundY = support / Math.max(0.01, board.metersPerCell) * CELL;
+      const scale = Math.max(token.width, token.length);
+      const yOffset = ch?.vehicle
+        ? Math.max(0.36, Math.min(1.15, scale * 0.32))
+        : Math.max(0.52, Math.min(2.2, scale * (isTarget ? 0.68 : 0.62)));
+      return new THREE.Vector3(cell.x, groundY + yOffset, cell.y);
+    };
+    const start = anchor(fromToken, false);
+    const target = anchor(toToken, true);
+    const direction = target.clone().sub(start);
+    if (direction.lengthSq() < 0.001) direction.set(0, 0, 1);
+    direction.normalize();
+    const end = animation.hit
+      ? target.clone()
+      : target.clone().addScaledVector(direction, SHOT_MISS_OVERSHOOT_CELLS);
+    const material = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const shot: ShotEffectRuntime = {
+      animation, start, target, end,
+      projectile: null, tracer: null, beam: null, beamCore: null, flash: null,
+    };
+    if (animation.kind === 'laser') {
+      shot.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 8), material(animation.color));
+      shot.beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1, 6), material('#ffe4e4'));
+      shot.beam.renderOrder = 10_002;
+      shot.beamCore.renderOrder = 10_003;
+      runtime.content.add(shot.beam, shot.beamCore);
+    } else {
+      const radius = animation.kind === 'plasma' ? 0.055 : 0.04;
+      shot.projectile = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), material(animation.color));
+      shot.tracer = new THREE.Mesh(new THREE.CylinderGeometry(animation.kind === 'plasma' ? 0.016 : 0.011, animation.kind === 'plasma' ? 0.016 : 0.011, 1, 6), material(animation.color, 0.9));
+      shot.projectile.renderOrder = 10_003;
+      shot.tracer.renderOrder = 10_002;
+      runtime.content.add(shot.tracer, shot.projectile);
+    }
+    if (animation.hit) {
+      const size = Math.max(toToken.width, toToken.length);
+      shot.flash = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), material('#ff3038', 0));
+      shot.flash.position.copy(target);
+      shot.flash.scale.set(Math.max(0.28, size * 0.6), Math.max(0.45, size * 0.75), Math.max(0.28, size * 0.6));
+      shot.flash.renderOrder = 10_001;
+      runtime.content.add(shot.flash);
+    }
+    runtime.shotEffects.push(shot);
+  }
+}
+
+function updateShotAnimations(runtime: Runtime, now: number) {
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const shot of runtime.shotEffects) {
+    const sample = sampleShotAnimation(shot.animation, now);
+    const current = shot.start.clone().lerp(shot.end, sample.progress);
+    if (shot.projectile) {
+      shot.projectile.visible = sample.projectileVisible;
+      shot.projectile.position.copy(current);
+    }
+    if (shot.tracer) {
+      shot.tracer.visible = sample.projectileVisible;
+      const direction = shot.end.clone().sub(shot.start).normalize();
+      const tail = current.clone().addScaledVector(direction, -SHOT_TRACER_TAIL_CELLS);
+      orientShotCylinder(shot.tracer, tail, current);
+    }
+    if (shot.beam && shot.beamCore) {
+      const beamEnd = shot.start.clone().lerp(shot.end, sample.progress);
+      shot.beam.visible = sample.beamVisible;
+      shot.beamCore.visible = sample.beamVisible;
+      (shot.beam.material as THREE.MeshBasicMaterial).opacity = sample.opacity;
+      (shot.beamCore.material as THREE.MeshBasicMaterial).opacity = sample.opacity;
+      orientShotCylinder(shot.beam, shot.start, beamEnd);
+      orientShotCylinder(shot.beamCore, shot.start, beamEnd);
+    }
+    if (shot.flash) {
+      shot.flash.visible = sample.flashOpacity > 0;
+      (shot.flash.material as THREE.MeshBasicMaterial).opacity = sample.flashOpacity * 0.42;
+    }
+  }
+}
+
 function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
   const generation = ++runtime.generation;
   pruneModelCache(runtime, props.board);
@@ -916,6 +1067,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.content.clear();
   runtime.interactive.length = 0;
   runtime.billboards.length = 0;
+  runtime.shotEffects.length = 0;
   const { board, characters } = props;
   const maxR = Math.max(board.rows, board.columns);
   const { width, height } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
@@ -963,7 +1115,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   const chartCells = (cells: BoardCell[] | undefined, tint: string, opacity: number) => {
     if (cells?.length) addCells(runtime.content, cells, board.grid, tint, opacity);
   };
-  chartCells(props.burstCells, color.destructive, 0.25);
+  chartCells(props.movementRangeCells, '#39c96a', 0.16);
+  addBurstCone(runtime.content, props.burstCone, color.destructive);
   chartCells(props.pathCells ?? undefined, props.pathColor ?? color.primary, 0.38);
   for (const obstacle of board.obstacles) {
     const cells = obstacleOccupiedCells(obstacle, board.grid);
@@ -1030,8 +1183,17 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       );
       baseLip.position.y = 0.085;
       tokenGroup.add(baseLip);
-      makeMiniatureFacingArrow(tokenGroup, baseTint);
       figureGroup.position.y = MINIATURE_BASE_TOP;
+    }
+    if (props.previewOnlyFacingIndicator) {
+      makePreviewFacingArrow(
+        tokenGroup,
+        isVehicle ? '#111111' : token.baseColor ?? '#111111',
+        isVehicle
+          ? { y: 1.45, z: -(Math.max(token.width, token.length) * 0.45) }
+          : { y: MINIATURE_BASE_TOP + 0.011, z: 0 },
+        isVehicle ? 1.2 : 1,
+      );
     }
     tokenGroup.add(figureGroup);
     const reportVisualBaseContact = (kind: 'fallback' | 'portrait' | 'glb' | 'stl') => {
@@ -1335,6 +1497,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const line = new THREE.Line(geometry, new THREE.LineDashedMaterial({ color: color.primary, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0.9 }));
     line.computeLineDistances(); runtime.content.add(line);
   }
+  appendShotAnimations(runtime, props);
 }
 
 function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, selectedId?: string | null): { cell: BoardCell; hit: BoardHit | null } {
@@ -1432,9 +1595,12 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(42, Math.max(1, size.width) / Math.max(1, size.height), 0.05, 1000);
       camera.up.set(0, 1, 0);
-      scene.add(new THREE.AmbientLight(0xffffff, 1.55));
-      const sun = new THREE.DirectionalLight(0xffffff, 1.25);
+      // Keep diffuse fill below the key light so model facets retain visible depth.
+      scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.9);
       sun.position.set(-12, 24, 16); scene.add(sun);
+      const fill = new THREE.DirectionalLight(0xffffff, 0.35);
+      fill.position.set(12, 12, -10); scene.add(fill);
       const content = new THREE.Group(); scene.add(content);
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
         new THREE.MeshStandardMaterial({ color: colorsRef.current.card, roughness: 1, metalness: 0 }));
@@ -1444,7 +1610,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
         gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0,
-        interactive: [], billboards: [], modelCache: new Map(),
+        interactive: [], billboards: [], modelCache: new Map(), shotEffects: [],
       };
       runtimeRef.current = runtime;
       previewSnapshotAttemptedRef.current = false;
@@ -1470,6 +1636,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         );
         camera.lookAt(pose.x, 0, pose.z);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
+        updateShotAnimations(runtime, Date.now());
         renderer.render(scene, camera);
         gl.endFrameEXP();
         if (!previewSnapshotAttemptedRef.current && propsRef.current.onPreviewSnapshot) {
@@ -1495,8 +1662,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId,
-    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.impact, props.rings, props.burstCells, props.burstTargetIds, props.selectedObstacleId,
+  }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations,
+    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.impact, props.rings, props.burstCone, props.burstTargetIds, props.selectedObstacleId,
     props.editingObstacleFootprint, colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
 
   useEffect(() => {
@@ -1604,7 +1771,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         return;
       }
       if (state.pinchActive) { state.touchCount = touches.length; state.moved = true; return; }
-      if (Math.abs(gesture.dx) + Math.abs(gesture.dy) > 6) state.moved = true;
+       if (Math.hypot(gesture.dx, gesture.dy) > 10) state.moved = true;
       if (!state.moved) return;
       if (state.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) return;

@@ -18,7 +18,8 @@ import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { TacticalHeaderContainer, TacticalHeaderIconButton } from '@/components/tactical/ui';
-import { boardSightline, boardTokenFor, tokenDistance, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
+import { boardSightline, boardTokenFor, tokenDistance, burstConeContainsCell, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
+import { createBoardShotAnimations, shotAnimationDurationMs, type BoardShotAnimation } from '@/data/combatShotVisuals';
 import { tr } from '@/components/tactical/i18n';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import {
@@ -1109,7 +1110,7 @@ export default function CombatScreen() {
   const [useBoardRange, setUseBoardRange] = useState(false);
   const boardAttackBlockRef = useRef<string | null>(null);
   const [burstFollowup, setBurstFollowup] = useState<{
-    attackerId: string; weaponId: string; targetId: string; remaining: number;
+    attackerId: string; weaponId: string; targetId: string; aimTargetId: string; remaining: number;
     queued: string[]; aim: { q: number; r: number }; used: boolean;
   } | null>(null);
   const followupUsedRef = useRef(false);
@@ -1123,6 +1124,11 @@ export default function CombatScreen() {
   // Damage
   const [shotDamages, setShotDamages] = useState<(ShotDamage | null)[] | null>(null);
   const [damageApplied, setDamageApplied] = useState(false);
+  const [shotAnimations, setShotAnimations] = useState<BoardShotAnimation[]>([]);
+  const shotAnimationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (shotAnimationTimer.current) clearTimeout(shotAnimationTimer.current);
+  }, []);
   const attackReceipt = useRef('');
   const attackApplied = useRef(false);
   const attackOutcomeLoggedRef = useRef(false);
@@ -1573,6 +1579,28 @@ export default function CombatScreen() {
     : 0;
   const boardSource = attacker ? boardTokenFor(attacker.id, app.tacticalBoard, characters) : undefined;
   const boardTarget = defender ? boardTokenFor(defender.id, app.tacticalBoard, characters) : undefined;
+  const playShotSequence = useCallback((hits: readonly boolean[]) => {
+    if (!weapon || !attackerId || !defenderId || !boardSource || !boardTarget) return;
+    const startedAt = Date.now();
+    const sequenceId = attackReceipt.current || `shot-${startedAt}`;
+    const next = createBoardShotAnimations({
+      id: sequenceId,
+      attackerId,
+      defenderId,
+      from: { q: boardSource.q, r: boardSource.r },
+      to: { q: boardTarget.q, r: boardTarget.r },
+      weapon,
+      hits,
+      startedAt,
+    });
+    if (!next.length) return;
+    setShotAnimations(next);
+    if (shotAnimationTimer.current) clearTimeout(shotAnimationTimer.current);
+    shotAnimationTimer.current = setTimeout(() => {
+      setShotAnimations(current => current[0]?.id.startsWith(`${sequenceId}-`) ? [] : current);
+      shotAnimationTimer.current = null;
+    }, shotAnimationDurationMs(next) + 40);
+  }, [attackerId, defenderId, weapon, boardSource, boardTarget]);
   const boardDistance = showBoard && useBoardRange && boardSource && boardTarget
     ? tokenDistance(boardSource, boardTarget, app.tacticalBoard) : null;
   const boardLine = boardDistance !== null && boardSource && boardTarget
@@ -1602,7 +1630,7 @@ export default function CombatScreen() {
       ? `Line of sight is blocked by ${boardLine.blockingObstacleIds.map(id => app.tacticalBoard.obstacles.find(obstacle => obstacle.id === id)?.name ?? id).join(', ')}.`
     : boardDistance !== null && isMeleeOrUnarmed && boardDistance > Math.max(1, effectiveRange)
       ? 'Target is outside melee reach. Move closer before attacking.'
-      : !burstFollowup && nearerBurstTargets.length ? `Burst fire must target the nearest combatant in its corridor: ${nearerBurstTargets.sort((a, b) => tokenDistance(boardSource!, boardTokenFor(a.id, app.tacticalBoard, characters)!, app.tacticalBoard) - tokenDistance(boardSource!, boardTokenFor(b.id, app.tacticalBoard, characters)!, app.tacticalBoard))[0].name}.` : null;
+      : !burstFollowup && nearerBurstTargets.length ? `Burst fire must target the nearest combatant in its firing lane: ${nearerBurstTargets.sort((a, b) => tokenDistance(boardSource!, boardTokenFor(a.id, app.tacticalBoard, characters)!, app.tacticalBoard) - tokenDistance(boardSource!, boardTokenFor(b.id, app.tacticalBoard, characters)!, app.tacticalBoard))[0].name}.` : null;
   boardAttackBlockRef.current = boardAttackBlock;
   const occupiedVehicle = attackActor && characters.find(c => !c.inStorage && c.vehicle?.inMotion
     && (c.vehicleCrew?.pilotCharacterId === attackActor.id || c.vehicleCrew?.gunnerCharacterId === attackActor.id));
@@ -2112,6 +2140,13 @@ export default function CombatScreen() {
     setDivineFavorRoll(null);
     setApSpent(false);
     const roll = percentileRoll(t, u);
+    const hitSuccess = roll <= shotChances[0];
+    const projectileHits = isBurst && weaponCanBurst
+      ? shotChances.map(chance => roll <= chance)
+      : doubleShotActive
+        ? [hitSuccess, hitSuccess]
+        : [hitSuccess];
+    playShotSequence(projectileHits);
 
     // Spend ammo
     if (!burstFollowup && attacker && weapon && weapon.magazineSize > 0) {
@@ -2121,7 +2156,6 @@ export default function CombatScreen() {
     // ─── Manual critical check ──────────────────────────────────────────────────
     // On a successful hit, it's critical if roll <= critChance. Sniper/Slayer:
     // on a successful hit, also roll 1d10; if <= Luck the hit is critical.
-    const hitSuccess = roll <= shotChances[0];
     let awaitingDivineFavor = false;
     let criticalFailure = false;
     if (hitSuccess) {
@@ -2165,7 +2199,7 @@ export default function CombatScreen() {
       luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
       attackerLuck, spendAmmo, spendAP, reloadWeapon, playCombatAttackSounds,
       isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost,
-      recordAttackAttempt, recordAttackOutcome]);
+      playShotSequence, recordAttackAttempt, recordAttackOutcome]);
 
   const resolveDivineFavorChoice = useCallback((useFavor: boolean) => {
     const pending = divineFavorRoll;
@@ -2245,6 +2279,7 @@ export default function CombatScreen() {
     setUnitsFace(null);
     setPhysicalHitConfirmed(true);
     beginAttack();
+    playShotSequence(doubleShotActive ? [true, true] : [true]);
     setShotDamages(null);
     setDamageApplied(false);
     const isCustomCritical = customAttackPerkEffects.automaticCritical
@@ -2267,7 +2302,7 @@ export default function CombatScreen() {
     }
   }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo,
     customAttackPerkEffects.automaticCritical, customAttackPerkEffects.criticalOnLuckRoll,
-    attackerLuck, isAimed, targetedBodyPart, recordAttackAttempt]);
+    attackerLuck, isAimed, targetedBodyPart, doubleShotActive, playShotSequence, recordAttackAttempt]);
 
   const confirmManualCritical = useCallback((outcome: 'hit' | 'fail') => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2288,6 +2323,7 @@ export default function CombatScreen() {
     if (attackActor) app.recordTacticalAttack(attackActor.id);
     const confirmsHit = outcome === 'hit';
     beginAttack();
+    playShotSequence(confirmsHit ? (doubleShotActive ? [true, true] : [true]) : [false]);
     Haptics.notificationAsync(
       confirmsHit
         ? Haptics.NotificationFeedbackType.Success
@@ -2316,7 +2352,8 @@ export default function CombatScreen() {
       spendAmmo(attacker.id, weapon.id, attackAmmoCost);
     }
     if (!confirmsHit) recordAttackOutcome('critically fails', 0);
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo, recordAttackOutcome]);
+  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo,
+    doubleShotActive, playShotSequence, recordAttackAttempt, recordAttackOutcome, app.recordTacticalAttack]);
 
   const rollStreamlined = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -2346,6 +2383,7 @@ export default function CombatScreen() {
     const dice = Array.from({ length: effectiveBurstShots }, () => Math.floor(Math.random() * 10));
     const rolledHits = dice.filter(die => die > 0 && die <= streamlinedHitThreshold).length;
     beginAttack();
+    playShotSequence(dice.map(die => die > 0 && die <= streamlinedHitThreshold));
     setStreamlinedDice(dice);
     setStreamlinedRolled(true);
     setStreamlinedDmgResult(null);
@@ -2356,7 +2394,7 @@ export default function CombatScreen() {
     }
   }, [weaponBroken, hasAmmo, attacker, weapon, burstShots, spendAmmo, currentAmmo,
     playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots, attackAmmoCost, isBurst, doubleShotActive,
-    recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold]);
+     playShotSequence, recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold]);
 
   const calculateDamage = useCallback(() => {
     if (!weapon || shotResults.length === 0) return;
@@ -3314,13 +3352,24 @@ export default function CombatScreen() {
       .filter(t => t.characterId !== boardSource.characterId && t.characterId !== boardTarget.characterId
         && characters.some(c => c.id === t.characterId && !c.inStorage && c.currentHp > 0 && !c.combatDevice)
         && tokenDistance(boardSource, t, app.tacticalBoard) >= tokenDistance(boardSource, boardTarget, app.tacticalBoard)
-        && footprint(t, app.tacticalBoard.grid).some(cell => boardCorridor.some(p => p.q === cell.q && p.r === cell.r)))
+        && burstConeContainsCell(
+          boardSource,
+          burstFollowup?.aim ?? boardTarget,
+          t,
+          app.tacticalBoard.grid,
+          Math.ceil((effectiveRange + statRange) / app.tacticalBoard.metersPerCell),
+        ))
       .sort((a, b) => tokenDistance(boardSource, a, app.tacticalBoard) - tokenDistance(boardSource, b, app.tacticalBoard)).map(t => t.characterId);
     const next = order.find(id => characters.some(c => c.id === id && !c.inStorage && c.currentHp > 0));
-    if (!next) { notify('Burst follow-up', 'No further combatants lie in the burst corridor. The remaining rounds miss.'); return; }
+    if (!next) { notify('Burst follow-up', 'No further combatants lie in the burst cone. The remaining rounds miss.'); return; }
     if (requestedId && requestedId !== next) { notify('Burst follow-up', `Resolve the next nearest target first: ${characters.find(c => c.id === next)?.name}.`); return; }
     followupUsedRef.current = false;
-    setBurstFollowup({ attackerId: attacker.id, weaponId: weapon.id, targetId: next, remaining: misses, queued: order.slice(order.indexOf(next) + 1), aim: burstFollowup?.aim ?? { q: boardTarget.q, r: boardTarget.r }, used: false });
+    setBurstFollowup({
+      attackerId: attacker.id, weaponId: weapon.id, targetId: next,
+      aimTargetId: burstFollowup?.aimTargetId ?? defender.id,
+      remaining: misses, queued: order.slice(order.indexOf(next) + 1),
+      aim: burstFollowup?.aim ?? { q: boardTarget.q, r: boardTarget.r }, used: false,
+    });
     setDefenderId(next); setSelectedVehicleSystemSelection(null);
   };
 
@@ -3909,7 +3958,7 @@ export default function CombatScreen() {
         {!!boardAttackBlock && <Text style={{ color: colors.destructive }}>{boardAttackBlock}</Text>}
         {boardDistance !== null && isBurst && (
           <View style={{ padding: 10, gap: 8, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
-            <Text style={{ color: colors.primary }}>{burstFollowup ? tr('{0} already-fired rounds at this target. Do not spend AP or ammunition again.', burstFollowup.remaining) : 'Burst misses continue down the same three-hex-wide corridor, nearest target first.'}</Text>
+    <Text style={{ color: colors.primary }}>{burstFollowup ? tr('{0} already-fired rounds at this target. Do not spend AP or ammunition again.', burstFollowup.remaining) : 'Burst misses continue through the widening cone, nearest target first.'}</Text>
             <TouchableOpacity onPress={() => continueBurstAt()} style={{ padding: 10, backgroundColor: colors.secondary, borderRadius: colors.radius }}><Text style={{ color: colors.primary, textAlign: 'center' }}>RESOLVE MISSES AT NEXT TARGET</Text></TouchableOpacity>
             {!!burstFollowup && <TouchableOpacity onPress={() => { setBurstFollowup(null); followupUsedRef.current = false; resetAttackState(); }} style={{ padding: 10 }}><Text style={{ color: colors.foreground, textAlign: 'center' }}>FINISH BURST FOLLOW-UP</Text></TouchableOpacity>}
           </View>
@@ -5992,6 +6041,7 @@ export default function CombatScreen() {
       }}
       actionsPopup={apActionsPopup}
       attackPopup={attackPopup}
+      shotAnimations={shotAnimations}
       damagePopup={damageCalculationPanel}
       damageReady={attackResolved && shotResults.some(shot => shot.hit) && !!weapon && !usesAreaAttackProfile && !isVehicleCannonAreaAttack && (!isBurst || burstMode === 'complex')}
       isBurst={isBurst}
@@ -5999,6 +6049,7 @@ export default function CombatScreen() {
       areaProfiles={[...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule), ...createCustomAmmoAreaDamageProfiles(allAmmo), ...createCustomWeaponAreaDamageProfiles(allWeapons)]}
       onResolveStray={id => continueBurstAt(id)}
       burstAim={burstFollowup?.aim}
+      burstAimTargetId={burstFollowup?.aimTargetId}
       burstFollowupActive={!!burstFollowup}
       onAreaAttack={(profileId, assignments) => {
         const profile = [...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule), ...createCustomAmmoAreaDamageProfiles(allAmmo), ...createCustomWeaponAreaDamageProfiles(allWeapons)].find(p => p.id === profileId);

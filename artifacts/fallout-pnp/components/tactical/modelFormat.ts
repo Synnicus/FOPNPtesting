@@ -1,7 +1,4 @@
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-export const MAX_BOARD_MODEL_TEXTURE_BYTES = 512 * 1024;
-export const MAX_BOARD_MODEL_TEXTURE_DIMENSION = 1024;
-export const MAX_BOARD_MODEL_TEXTURES = 4;
 
 export interface GlbTextureReport {
   supportedTextureCount: number;
@@ -178,18 +175,15 @@ function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefi
     const texture = textures[oldTextureIndex];
     const imageIndex = texture?.source;
     const image = Number.isInteger(imageIndex) && imageIndex >= 0 ? images[imageIndex] : undefined;
-    const hasUnsupportedExtension = !!texture?.extensions && Object.keys(texture.extensions).length > 0;
     const payload = image ? imageBytes(image, bin, bufferViews) : null;
     const mimeType = image?.mimeType?.toLowerCase()
       ?? (typeof image?.uri === 'string' ? image.uri.match(/^data:(image\/(?:png|jpeg));/i)?.[1].toLowerCase() : undefined);
     const dimensions = payload && mimeType ? imageDimensions(payload, mimeType) : null;
-    const imageSupported = !!payload && payload.length <= MAX_BOARD_MODEL_TEXTURE_BYTES
-      && (mimeType === 'image/png' || mimeType === 'image/jpeg')
+    const imageSupported = !!payload && (mimeType === 'image/png' || mimeType === 'image/jpeg')
       && !!dimensions && dimensions.width > 0 && dimensions.height > 0
-      && dimensions.width <= MAX_BOARD_MODEL_TEXTURE_DIMENSION
-      && dimensions.height <= MAX_BOARD_MODEL_TEXTURE_DIMENSION;
+      && Number.isFinite(dimensions.width) && Number.isFinite(dimensions.height);
     const imageAlreadyKept = imageIndexMap.has(imageIndex);
-    if (hasUnsupportedExtension || !imageSupported || (!imageAlreadyKept && safeImages.length >= MAX_BOARD_MODEL_TEXTURES)) {
+    if (!imageSupported) {
       omittedTextureCount++;
       continue;
     }

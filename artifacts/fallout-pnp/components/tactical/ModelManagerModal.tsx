@@ -246,7 +246,7 @@ export default function ModelManagerModal({
     try {
       const report = inspectGlbTextures(decodeModelDataUri(draft.modelDataUri));
       return report.omittedTextureCount
-        ? tr('This model has {0} unsupported or oversized texture(s). They were omitted from 3D; the 2D image standee fallback remains available.', report.omittedTextureCount)
+        ? tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)
         : '';
     } catch {
       return '';
@@ -374,6 +374,7 @@ export default function ModelManagerModal({
                 cameraControlsEnabled
                 initialCameraDistance={6.5}
                 dragEnabled={false}
+                previewOnlyFacingIndicator
                 onTap={() => undefined}
                 onDrop={() => undefined}
                 onFallback={onPreviewFallback}
@@ -489,8 +490,8 @@ export default function ModelManagerModal({
                     </Section>
                   ) : (
                     <>
-                      <Note>{tr('GLB models retain up to four embedded PNG/JPEG textures (512 KB each, 1024 px maximum per side). Unsupported textures are omitted; the 2D image standee fallback remains available.')}</Note>
-                      <Note>{tr('GLB materials keep their original colors. Model color controls apply to STL files.')}</Note>
+                    <Note>{tr('Embedded PNG/JPEG textures in GLB files are shown in 3D; external or unsupported image formats are omitted.')}</Note>
+                    <Note>{tr('GLB materials keep their original colors. Model color controls apply to STL files.')}</Note>
                     </>
                   )}
                   {!character.vehicle ? (

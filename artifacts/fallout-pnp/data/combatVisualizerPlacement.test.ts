@@ -114,7 +114,7 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(modelManager, /MODEL_COLOR_SWATCHES/);
   assert.match(modelManager, /BASE_COLOR_SWATCHES/);
   assert.match(combat, /boardAppearance: mergeCharacterBoardAppearance/);
-  assert.match(combat, /applyCharacterBoardAppearance\(token, character\)/);
+  assert.match(combat, /applyCharacterBoardAppearance\(previewToken, character\)/);
   assert.match(combat, /boardAppearanceFromToken\(gmActionToken\)/);
   assert.match(combat, /token=\{selectedToken\}/);
   assert.match(combat, /mergeBoardTokenPatch\(t, tokenPatch\)/);
@@ -128,17 +128,26 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(board3D, /else \{\s*addCharacterStandee\(\);\s*\}/);
 });
 
-test('3D character miniature bases show the token facing in the model preview', () => {
+test('3D model facing indicators appear in previews only, including vehicle front previews', () => {
   const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
   const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
-  assert.match(board3D, /function makeMiniatureFacingArrow/);
+  assert.match(board3D, /function makePreviewFacingArrow/);
   assert.match(board3D, /tokenGroup\.rotation\.y = -token\.facing/);
-  const figureBlockStart = board3D.indexOf('const figureGroup = new THREE.Group();');
-  const figureBlockEnd = board3D.indexOf('tokenGroup.add(figureGroup);', figureBlockStart);
-  assert.ok(figureBlockStart >= 0 && figureBlockEnd > figureBlockStart);
-  assert.match(board3D.slice(figureBlockStart, figureBlockEnd), /if \(!isVehicle\)[\s\S]*makeMiniatureFacingArrow\(tokenGroup, baseTint\)/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator\) \{[\s\S]*makePreviewFacingArrow\(/);
+  assert.match(board3D, /isVehicle\s*\?\s*\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
+  assert.match(board3D, /: \{ y: MINIATURE_BASE_TOP \+ 0\.011, z: 0 \}/);
   assert.match(modelManager, /facing: 0,[\s\S]*elevation: 0/);
   assert.match(modelManager, /tokens: \[previewToken\]/);
+  assert.match(modelManager, /previewOnlyFacingIndicator/);
+});
+
+test('3D model lighting keeps clear directional contrast with a restrained fill', () => {
+  const ambient = board3D.match(/new THREE\.AmbientLight\(0xffffff,\s*([\d.]+)\)/);
+  const key = board3D.match(/new THREE\.DirectionalLight\(0xffffff,\s*([\d.]+)\)/);
+  const fill = board3D.match(/const fill = new THREE\.DirectionalLight\(0xffffff,\s*([\d.]+)\)/);
+  assert.ok(ambient && key && fill, 'the preview and board share the configured light rig');
+  assert.ok(Number(ambient[1]) < Number(key[1]) * 0.4, 'ambient light stays low enough to preserve model shading');
+  assert.ok(Number(fill[1]) < Number(key[1]) * 0.3, 'the fill light does not wash out sculpted details');
 });
 
 test('overlapping combatants remain selectable after choosing one from initiative', () => {
@@ -163,7 +172,7 @@ test('2D and 3D boards still route drags to placement while taps select grid cel
 });
 
 test('GM token controls hug their buttons above the lower combat HUD', () => {
-  assert.match(combat, /: !gm && !gmTokenMoveId && !movementMode/);
+  assert.match(combat, /!!selectedId && !gm && !gmTokenMoveId && !movementMode/);
   assert.match(combat, /if \(gmTokenMoveId\) \{\s*moveSelectedGmToken\(cell\);\s*return;/);
   assert.match(combat, /const gmActionToken = gm && !pendingPlacement/);
   assert.match(combat, /testID="gm-token-actions"/);

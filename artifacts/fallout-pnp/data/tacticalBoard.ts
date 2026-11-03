@@ -560,6 +560,16 @@ export function makeBoardToken(
 export function cellPoint(c: BoardCell, grid: BoardGrid, size = 1): { x: number; y: number } {
   return grid === 'hex' ? { x: size * (c.q + c.r / 2), y: size * Math.sqrt(3) / 2 * c.r } : { x: size * c.q, y: size * c.r };
 }
+/** Return a compass bearing where 0° is north and positive angles turn clockwise. */
+export function facingToward(from: BoardCell, to: BoardCell, grid: BoardGrid): number | null {
+  const start = cellPoint(from, grid);
+  const end = cellPoint(to, grid);
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (Math.hypot(dx, dy) < 1e-9) return null;
+  const angle = Math.atan2(dx, -dy) * 180 / Math.PI;
+  return ((Math.round(angle) % 360) + 360) % 360;
+}
 export function pointCell(x: number, y: number, grid: BoardGrid, size = 1): BoardCell {
   if (grid === 'square') return { q: Math.round(x / size) || 0, r: Math.round(y / size) || 0 };
   const r = y / size * 2 / Math.sqrt(3), q = x / size - r / 2;
@@ -869,6 +879,39 @@ export function previewWalking(character: Character, token: BoardToken, cell: Bo
     error,
   };
 }
+/** List in-bounds cells reachable with the character's current AP and movement rules. */
+export function reachableWalkingCells(
+  character: Character,
+  token: BoardToken,
+  board: TacticalBoard,
+  turn: string,
+): BoardCell[] {
+  if (character.vehicle || character.combatDevice || character.currentHp <= 0 || character.isKnockedOut) return [];
+  const injury = computeInjuryEffects(character);
+  const posture = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
+  const multiplier = Math.max(0.01, posture * board.movementTerrain * injury.movementApMultiplier);
+  const bonusMove = (character.perks?.find(perk => perk.perkId === 'bonus_move')?.rank ?? 0) * 2;
+  const alreadyMoved = token.movementTurn === turn ? token.movedMeters ?? 0 : 0;
+  const freeRemaining = Math.max(0, bonusMove - alreadyMoved);
+  const availableMeters = freeRemaining + Math.max(0, character.currentAP) / multiplier;
+  const maxCells = Math.min(
+    Math.max(board.columns, board.rows),
+    Math.floor(availableMeters / Math.max(0.001, board.metersPerCell) + 1e-9),
+  );
+  if (!maxCells) return [];
+
+  const result: BoardCell[] = [];
+  for (let r = Math.max(0, token.r - maxCells); r < Math.min(board.rows, token.r + maxCells + 1); r++) {
+    const firstQ = board.grid === 'hex' ? -Math.floor(r / 2) : 0;
+    for (let column = 0; column < board.columns; column++) {
+      const cell = { q: firstQ + column, r };
+      if (cell.q === token.q && cell.r === token.r) continue;
+      if (cellDistance(token, cell, board.grid) > maxCells) continue;
+      if (!previewWalking(character, token, cell, board, turn).error) result.push(cell);
+    }
+  }
+  return result;
+}
 export function planWalking(character: Character, token: BoardToken, cell: BoardCell, board: TacticalBoard, turn: string) {
   const preview = previewWalking(character, token, cell, board, turn);
   if (preview.error) throw new Error(preview.error);
@@ -891,6 +934,59 @@ export function burstCorridor(source: BoardCell, target: BoardCell, grid: BoardG
     }
   }
   return result;
+}
+export interface BoardBurstCone {
+  /** The cone starts just beyond the intended target, on the side facing away from the attacker. */
+  apex: { x: number; y: number };
+  baseLeft: { x: number; y: number };
+  baseRight: { x: number; y: number };
+}
+/**
+ * Continuous spray-fire area beyond the intended target. Its base reaches the
+ * weapon's maximum range and opens to three cell-widths, matching the manual's
+ * burst width while avoiding a hex-by-hex outline.
+ */
+export function burstCone(
+  source: BoardCell,
+  target: BoardCell,
+  grid: BoardGrid,
+  rangeCells: number,
+): BoardBurstCone | null {
+  const a = cellPoint(source, grid), b = cellPoint(target, grid);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const distance = Math.hypot(dx, dy);
+  if (!Number.isFinite(rangeCells) || rangeCells <= distance + 0.5 || distance <= 1e-9) return null;
+  const ux = dx / distance, uy = dy / distance;
+  const apex = { x: b.x + ux * 0.5, y: b.y + uy * 0.5 };
+  const base = { x: a.x + ux * rangeCells, y: a.y + uy * rangeCells };
+  const halfWidth = 1.5;
+  const px = -uy * halfWidth, py = ux * halfWidth;
+  return {
+    apex,
+    baseLeft: { x: base.x + px, y: base.y + py },
+    baseRight: { x: base.x - px, y: base.y - py },
+  };
+}
+export function pointInBurstCone(point: { x: number; y: number }, cone: BoardBurstCone): boolean {
+  const cross = (a: { x: number; y: number }, b: { x: number; y: number }, p: { x: number; y: number }) =>
+    (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  const sideA = cross(cone.apex, cone.baseLeft, point);
+  const sideB = cross(cone.baseLeft, cone.baseRight, point);
+  const sideC = cross(cone.baseRight, cone.apex, point);
+  const epsilon = 1e-7;
+  const hasNegative = sideA < -epsilon || sideB < -epsilon || sideC < -epsilon;
+  const hasPositive = sideA > epsilon || sideB > epsilon || sideC > epsilon;
+  return !(hasNegative && hasPositive);
+}
+export function burstConeContainsCell(
+  source: BoardCell,
+  target: BoardCell,
+  cell: BoardCell,
+  grid: BoardGrid,
+  rangeCells: number,
+): boolean {
+  const cone = burstCone(source, target, grid, rangeCells);
+  return !!cone && pointInBurstCone(cellPoint(cell, grid), cone);
 }
 export { PILOT_TERRAINS };
 export interface DrivingInput {

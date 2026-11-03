@@ -108,7 +108,7 @@ test('retains supported embedded artwork textures in the sanitized GLB', () => {
   assert.deepEqual(inspectGlbTextures(dataUriGlb), { supportedTextureCount: 1, omittedTextureCount: 0 });
 });
 
-test('omits oversized, oversized-dimension, unsupported, and excessive texture payloads', () => {
+test('retains large and high-resolution embedded textures without a count limit', () => {
   const png = (width: number, height: number, length = 24) => {
     const bytes = new Uint8Array(length);
     bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -141,13 +141,18 @@ test('omits oversized, oversized-dimension, unsupported, and excessive texture p
       ...imageBytes.slice(1).map((_, index) => ({ pbrMetallicRoughness: { baseColorTexture: { index: index + 1 } } }))],
   };
   const bytes = makeGlb(json, Uint8Array.from(imageBytes.flatMap(value => [...value])));
-  assert.deepEqual(inspectGlbTextures(bytes), { supportedTextureCount: 4, omittedTextureCount: 4 });
+  assert.deepEqual(inspectGlbTextures(bytes), { supportedTextureCount: 7, omittedTextureCount: 1 });
   const sanitized = new Uint8Array(sanitizedGlbArrayBuffer(bytes));
   const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
   const sanitizedJson = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
-  assert.equal(sanitizedJson.images.length, 4);
+  assert.equal(sanitizedJson.images.length, 7);
   assert.equal(sanitizedJson.materials[0].pbrMetallicRoughness.baseColorTexture.index, 0);
-  assert.equal(sanitizedJson.materials[1].pbrMetallicRoughness.baseColorTexture, undefined);
+  assert.equal(sanitizedJson.materials[1].pbrMetallicRoughness.baseColorTexture.index, 1);
+  assert.equal(sanitizedJson.materials[2].pbrMetallicRoughness.baseColorTexture.index, 2);
+  assert.equal(sanitizedJson.materials[3].pbrMetallicRoughness.baseColorTexture, undefined,
+    'unsupported WebP data remains omitted rather than being misrepresented as PNG');
+  assert.equal(sanitizedJson.materials[4].pbrMetallicRoughness.baseColorTexture.index, 3);
+  assert.equal(sanitizedJson.materials[7].pbrMetallicRoughness.baseColorTexture.index, 6);
 });
 
 test('rejects external resources and malformed headers but accepts large valid models', () => {

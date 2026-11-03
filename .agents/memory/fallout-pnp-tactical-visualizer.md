@@ -93,11 +93,11 @@ Vehicle paths can be declared on the driver's character turn or the vehicle's ow
 
 **How to apply:** Keep character AP/status timing unchanged. Do not advance the round while any vehicle entry remains unacted, and preserve this ordering when syncing or loading active combat state.
 
-Burst fire uses the manual drawing's first single hex followed by a fixed three-hex-wide corridor, not an ever-widening cone. Target the nearest combatant first and reroll only missed rounds against subsequent targets without charging ammunition or AP again.
+Burst fire uses a continuous stray-fire cone that begins just behind the intended target and opens to three cell-widths at maximum weapon range. Resolve missed rounds sequentially against the next living character in the cone, with the normal hit and damage flow and no extra AP or ammunition.
 
-**Why:** The user explicitly chose the diagram interpretation where the text and drawing could be read differently.
+**Why:** The user explicitly replaced the fixed-width corridor preview with a continuous cone blooming from behind the intended target.
 
-**How to apply:** Preserve the original burst direction and attack session while resolving downstream misses.
+**How to apply:** Keep the cone geometry identical in 2D and 3D and use the same geometry to find follow-up targets; preserve normal per-target combat resolution and the existing manual rule that only missed rounds move on.
 
 Vehicle crew assignments include separate Pilot and Gunner roles plus passenger slots derived from the printed passenger capacity. Sum separately listed seating groups and use the maximum endpoint for printed ranges. Keep each character assigned to at most one vehicle seat.
 
@@ -110,6 +110,12 @@ The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI infl
 **Why:** The user wants the familiar Fallout 2 feel while allowing modern influences for how the visualizer looks and feels.
 
 **How to apply:** Keep the Fallout-inspired palette, compact control-panel character, and persistent combat HUD; use modern patterns for clearer initiative states, subtle motion, and responsive feedback rather than switching to a generic futuristic HUD.
+
+Facing uses compass bearings: 0° is north and positive angles rotate clockwise. Characters turn toward selected attack targets and their movement destination; vehicles use their resolved driving-path heading. Show the front-direction marker only in the 3D model settings preview, never on the combat board.
+
+**Why:** The user requested a facing dial with automatic turning, vehicle orientation during driving, and a front marker restricted to model previews.
+
+**How to apply:** Derive bearings from shared board coordinates for both square and hex grids. Keep the preview marker separate from board rendering so it can guide model alignment without appearing during combat.
 
 Browser geometry checks of the full-screen combat modal must wait for its slide-in animation to settle. During the transition, the WebGL canvas can already be ready while its DOM bounds are still translated.
 
