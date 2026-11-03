@@ -128,6 +128,19 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(board3D, /else \{\s*addCharacterStandee\(\);\s*\}/);
 });
 
+test('3D character miniature bases show the token facing in the model preview', () => {
+  const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
+  const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
+  assert.match(board3D, /function makeMiniatureFacingArrow/);
+  assert.match(board3D, /tokenGroup\.rotation\.y = -token\.facing/);
+  const figureBlockStart = board3D.indexOf('const figureGroup = new THREE.Group();');
+  const figureBlockEnd = board3D.indexOf('tokenGroup.add(figureGroup);', figureBlockStart);
+  assert.ok(figureBlockStart >= 0 && figureBlockEnd > figureBlockStart);
+  assert.match(board3D.slice(figureBlockStart, figureBlockEnd), /if \(!isVehicle\)[\s\S]*makeMiniatureFacingArrow\(tokenGroup, baseTint\)/);
+  assert.match(modelManager, /facing: 0,[\s\S]*elevation: 0/);
+  assert.match(modelManager, /tokens: \[previewToken\]/);
+});
+
 test('overlapping combatants remain selectable after choosing one from initiative', () => {
   assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
   assert.match(board3D, /const selectedHit = resolvedHits\.find/);

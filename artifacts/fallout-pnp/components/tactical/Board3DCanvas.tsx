@@ -586,6 +586,26 @@ function makeFallbackStandee(parent: THREE.Group, character: Character | undefin
   parent.add(standee);
 }
 
+function makeMiniatureFacingArrow(parent: THREE.Group, baseTint: string) {
+  const baseColor = new THREE.Color(baseTint);
+  const luminance = baseColor.r * 0.2126 + baseColor.g * 0.7152 + baseColor.b * 0.0722;
+  const arrowMaterial = new THREE.MeshBasicMaterial({
+    color: luminance > 0.42 ? 0x2b2009 : 0xffd36a,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.28, 8), arrowMaterial);
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.set(0, 0.105, 0.15);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.078, 0.14, 7), arrowMaterial);
+  head.rotation.x = Math.PI / 2;
+  head.position.set(0, 0.105, 0.32);
+  for (const part of [shaft, head]) {
+    part.renderOrder = 2;
+    part.castShadow = false;
+    part.receiveShadow = false;
+  }
+  parent.add(shaft, head);
+}
+
 function transformedModel(model: THREE.Object3D, token: BoardToken, bounds: THREE.Box3) {
   const size = bounds.getSize(new THREE.Vector3());
   const maxSide = Math.max(size.x, size.y, size.z);
@@ -1010,6 +1030,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       );
       baseLip.position.y = 0.085;
       tokenGroup.add(baseLip);
+      makeMiniatureFacingArrow(tokenGroup, baseTint);
       figureGroup.position.y = MINIATURE_BASE_TOP;
     }
     tokenGroup.add(figureGroup);
