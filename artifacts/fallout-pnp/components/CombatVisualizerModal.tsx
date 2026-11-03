@@ -12,11 +12,15 @@ import { useColors } from '@/hooks/useColors';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useApp } from '@/context/AppContext';
+import type { CharacterBoardAppearance } from '@/context/types';
 import type { AreaDamageProfile } from '@/data/areaEffects';
 import {
-  boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
+  boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance,
+  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   DEFAULT_OBSTACLE_HEIGHT_METERS, footprint, makeBoardToken, migratePremadeObstacleHeights,
-  mergeBoardTokenPatch, movementObstacleOnPath, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking, tokenDistance, walkingPathCells,
+  mergeBoardTokenPatch, mergeCharacterBoardAppearance, movementObstacleOnPath,
+  obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { vehicleBoardFootprint } from '@/data/vehicles';
@@ -79,6 +83,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const { width: winW, height: winH } = useWindowDimensions();
   const mobileLandscape = useMobileWebLandscape();
   const narrow = winW < 560;
+  const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
   const board: TacticalBoard = app.tacticalBoard;
   const chars = app.characters;
@@ -146,13 +151,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const topPad = mobileLandscape
     ? 0
-    : narrow
-      ? Math.max(insets.top + 8, 48)
-      : Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
+    : Platform.OS === 'web'
+      ? narrow ? insets.top : Math.max(insets.top, 12)
+      : narrow ? Math.max(insets.top + 8, 48) : Math.max(insets.top, 8);
   const sideL = insets.left, sideR = insets.right;
   const landscapeContentWidth = Math.max(320, winW - sideL - sideR);
   const landscapeInitiativeWidth = Math.round(Math.max(0, winW - sideL - sideR) * 0.5);
   const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
+  const floatingHudWidth = mobileLandscape
+    ? landscapeDockWidth
+    : Math.min(320, Math.max(220, landscapeContentWidth - 104));
+  const floatingHudLeft = sideL + Math.max(0, (landscapeContentWidth - floatingHudWidth) / 2);
   const toolPanelTop = mapViewportTop + 16 + rightToolbarHeight;
   const toolPanelBottom = Math.max(insets.bottom, 8) + 8;
   const toolPanelRight = mobileLandscape ? 96 : 56;
@@ -161,11 +170,27 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     : narrow ? '100%' as const : 440;
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const patch = (id: string, pt: Partial<BoardToken>) => {
+    const appearancePatch = boardAppearancePatchFromTokenPatch(pt);
+    const character = chars.find(item => item.id === id);
+    if (character && Object.keys(appearancePatch).length) {
+      const legacyToken = pendingPlacement?.characterId === id
+        ? pendingPlacement
+        : board.tokens.find(token => token.characterId === id);
+      app.updateCharacter({
+        ...character,
+        boardAppearance: mergeCharacterBoardAppearance(character.boardAppearance, appearancePatch, legacyToken),
+      });
+    }
+    const tokenPatch = { ...pt };
+    for (const key of Object.keys(appearancePatch) as (keyof CharacterBoardAppearance)[]) {
+      delete tokenPatch[key];
+    }
+    if (!Object.keys(tokenPatch).length && character) return;
     if (pendingPlacement?.characterId === id) {
-      setPendingPlacement(current => current ? mergeBoardTokenPatch(current, pt) : current);
+      setPendingPlacement(current => current ? mergeBoardTokenPatch(current, tokenPatch) : current);
       return;
     }
-    update(b => ({ ...b, tokens: b.tokens.map(t => t.characterId === id ? mergeBoardTokenPatch(t, pt) : t) }));
+    update(b => ({ ...b, tokens: b.tokens.map(t => t.characterId === id ? mergeBoardTokenPatch(t, tokenPatch) : t) }));
   };
   const isVehicle = (id: string) => !!chars.find(x => x.id === id)?.vehicle;
   const explainBlocker = (blocker: NonNullable<ReturnType<typeof boardPlacementBlocker>>, action: 'Placement' | 'Movement') =>
@@ -230,6 +255,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     !character.vehicle && !character.inStorage && !placedCharacterIds.has(character.id),
   );
   const sel = selectedId ? boardTokenFor(selectedId, board, chars) : undefined;
+  const selectedTokenCharacter = sel ? chars.find(character => character.id === sel.characterId) : undefined;
+  const selectedToken = sel && selectedTokenCharacter
+    ? applyCharacterBoardAppearance(sel, selectedTokenCharacter)
+    : sel;
   const gmActionToken = gm && !pendingPlacement
     ? board.tokens.find(token => token.characterId === selectedId)
     : undefined;
@@ -327,15 +356,21 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     [aTok, dTok, board],
   );
   const renderedBoard = useMemo<TacticalBoard>(() => {
-    if (!pendingPlacement) return board;
-    return {
-      ...board,
-      tokens: [
-        ...board.tokens.filter(token => token.characterId !== pendingPlacement.characterId),
-        pendingPlacement,
-      ],
-    };
-  }, [board, pendingPlacement]);
+    const charactersById = new Map(chars.map(character => [character.id, character]));
+    const tokens = board.tokens.map(token => {
+      const character = charactersById.get(token.characterId);
+      return character ? applyCharacterBoardAppearance(token, character) : token;
+    });
+    if (pendingPlacement) {
+      const character = charactersById.get(pendingPlacement.characterId);
+      const previewToken = character ? applyCharacterBoardAppearance(pendingPlacement, character) : pendingPlacement;
+      return {
+        ...board,
+        tokens: [...tokens.filter(token => token.characterId !== pendingPlacement.characterId), previewToken],
+      };
+    }
+    return tokens.some((token, index) => token !== board.tokens[index]) ? { ...board, tokens } : board;
+  }, [board, chars, pendingPlacement]);
   const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep
     && tab !== 'place' && tab !== 'spawn';
   const tokenDragEnabled = pendingPlacement
@@ -594,6 +629,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (!gmActionToken) return;
     const characterId = gmActionToken.characterId;
     try {
+      const character = chars.find(candidate => candidate.id === characterId);
+      if (character && !character.boardAppearance) {
+        const legacyAppearance = boardAppearanceFromToken(gmActionToken);
+        if (legacyAppearance) app.updateCharacter({ ...character, boardAppearance: legacyAppearance });
+      }
       app.updateTacticalBoard(current => ({
         ...current,
         tokens: current.tokens.filter(token => token.characterId !== characterId),
@@ -1356,7 +1396,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   </View>
                 </>
               ) : null}
-              {tab === 'token' ? <TokenPanel board={board} characters={chars} token={sel} patch={patch} /> : null}
+              {tab === 'token' ? <TokenPanel board={board} characters={chars} token={selectedToken} patch={patch} /> : null}
               {tab === 'crew' ? (
                 hudCharacter?.vehicle
                   ? <CrewPanel vehicle={hudCharacter} characters={chars} updateCharacter={app.updateCharacter} updateBoard={update} />
@@ -1505,17 +1545,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         ) : null}
 
         {!calc && (
-          mobileLandscape
+          floatingHud
             ? (!!selectedId || !!targetingStep || dist !== null || !!gmActionToken || !!gmTokenMoveId)
             : true
         ) ? (
           <View
             pointerEvents="box-none"
-            style={mobileLandscape ? {
+            style={floatingHud ? {
               position: 'absolute',
-              left: sideL + Math.max(0, (landscapeContentWidth - landscapeDockWidth) / 2),
+              left: floatingHudLeft,
               bottom: Math.max(insets.bottom, 4) + 4,
-              width: landscapeDockWidth,
+              width: floatingHudWidth,
               zIndex: 40,
               elevation: 18,
             } : { position: 'relative' }}
@@ -1594,10 +1634,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 ? app.combatLogEntries.slice(-4).map(entry => entry.text)
                 : hudLogEntries}
               onOpenCombatLog={() => setShowCombatLog(true)}
-              showLogButton={!mobileLandscape}
+              showLogButton={!floatingHud}
               compact={narrow}
-              landscape={mobileLandscape}
-              bottomInset={mobileLandscape
+              landscape={floatingHud}
+              bottomInset={floatingHud
                 ? 4
                 : Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
               onSelectWeapon={p.onAttackWeaponSelect}
@@ -1641,7 +1681,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
 
-        {!calc && mobileLandscape ? (
+        {!calc && floatingHud ? (
           <View
             testID="combat-visualizer-floating-log"
             pointerEvents="box-none"
@@ -1659,7 +1699,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 : hudLogEntries}
               onPress={() => setShowCombatLog(true)}
               compact
-              landscape
+              landscape={mobileLandscape}
+              iconOnly={!mobileLandscape}
             />
           </View>
         ) : null}

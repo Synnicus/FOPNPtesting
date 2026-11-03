@@ -13,7 +13,7 @@ import {
 } from '@/data/tacticalBoard';
 import { BASE_COLOR_SWATCHES, MODEL_COLOR_SWATCHES } from '@/data/modelColorPalette';
 import Board3DCanvas from './Board3DCanvas';
-import { Btn, Label, Note, Row, Section, Stepper } from './ui';
+import { Btn, Label, Note, Row, Section } from './ui';
 import { tr } from './i18n';
 import { pickBoardModel } from './modelAssetPicker';
 import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
@@ -100,6 +100,90 @@ function ColorControl({
           alignSelf: 'flex-start',
         }}
       />
+    </View>
+  );
+}
+
+function ModelTransformSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  testID,
+  formatValue,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  testID: string;
+  formatValue: (value: number) => string;
+  onChange: (value: number) => void;
+}) {
+  const colors = useColors();
+  const trackWidth = useRef(1);
+  const percent = Math.max(0, Math.min(1, (value - min) / (max - min)));
+  const precision = Math.max(
+    step.toString().split('.')[1]?.length ?? 0,
+    min.toString().split('.')[1]?.length ?? 0,
+  );
+  const updateFromPosition = (x: number) => {
+    const ratio = Math.max(0, Math.min(1, x / trackWidth.current));
+    const raw = min + ratio * (max - min);
+    const rounded = min + Math.round((raw - min) / step) * step;
+    onChange(Number(Math.max(min, Math.min(max, rounded)).toFixed(precision)));
+  };
+  const adjustByStep = (direction: -1 | 1) => {
+    onChange(Number(Math.max(min, Math.min(max, value + step * direction)).toFixed(precision)));
+  };
+
+  return (
+    <View style={{ gap: 3 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={{ color: colors.foreground, fontSize: 9, fontWeight: '800' }}>{label}</Text>
+        <Text style={{ color: colors.primary, fontSize: 10, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
+          {formatValue(value)}
+        </Text>
+      </View>
+      <View
+        testID={testID}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityValue={{ min, max, now: value, text: formatValue(value) }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={event => adjustByStep(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
+        onLayout={event => { trackWidth.current = Math.max(1, event.nativeEvent.layout.width); }}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={event => updateFromPosition(event.nativeEvent.locationX)}
+        onResponderMove={event => updateFromPosition(event.nativeEvent.locationX)}
+        style={{ height: 34, justifyContent: 'center', marginHorizontal: 8 }}
+      >
+        <View pointerEvents="none" style={{
+          height: 6,
+          borderRadius: 3,
+          backgroundColor: colors.border,
+          overflow: 'hidden',
+        }}>
+          <View style={{ width: `${percent * 100}%`, height: '100%', backgroundColor: colors.primary }} />
+        </View>
+        <View pointerEvents="none" style={{
+          position: 'absolute',
+          left: `${percent * 100}%`,
+          width: 18,
+          height: 18,
+          marginLeft: -9,
+          borderRadius: 9,
+          borderWidth: 2,
+          borderColor: colors.primary,
+          backgroundColor: colors.card,
+        }} />
+      </View>
     </View>
   );
 }
@@ -338,48 +422,54 @@ export default function ModelManagerModal({
               {draft.modelDataUri ? (
                 <>
                   <Section title="MODEL TRANSFORM">
-                    <Row>
-                      <Stepper label={tr('MODEL SCALE')} value={draft.modelScale} min={0.2} max={3} step={0.1}
-                        fmt={value => value.toFixed(1)} onChange={modelScale => update({ modelScale })} />
-                    </Row>
+                    <ModelTransformSlider
+                      label={tr('MODEL SCALE')}
+                      value={draft.modelScale}
+                      min={0.2}
+                      max={3}
+                      step={0.1}
+                      testID="board-model-scale"
+                      formatValue={value => `${value.toFixed(1)}×`}
+                      onChange={modelScale => update({ modelScale })}
+                    />
                     <Label>{tr('POSITION (HEX UNITS)')}</Label>
-                    <Row>
+                    <View style={{ gap: 8 }}>
                       {(['X', 'Y', 'Z'] as const).map(axis => {
                         const key = `modelOffset${axis}` as const;
                         return (
-                          <Stepper
+                          <ModelTransformSlider
                             key={axis}
                             label={`${axis} ${tr('OFFSET')}`}
                             value={draft[key]}
                             min={-5}
                             max={5}
                             step={0.05}
-                            fmt={value => value.toFixed(2)}
-                            testIDPrefix={`board-model-offset-${axis.toLowerCase()}`}
+                            formatValue={value => value.toFixed(2)}
+                            testID={`board-model-offset-${axis.toLowerCase()}`}
                             onChange={value => update({ [key]: value })}
                           />
                         );
                       })}
-                    </Row>
+                    </View>
                     <Label>{tr('ROTATION (DEGREES)')}</Label>
-                    <Row>
+                    <View style={{ gap: 8 }}>
                       {(['X', 'Y', 'Z'] as const).map(axis => {
                         const key = `modelRotation${axis}` as const;
                         return (
-                          <Stepper
+                          <ModelTransformSlider
                             key={axis}
                             label={`${axis} ${tr('ROTATION')}`}
                             value={draft[key]}
                             min={-180}
                             max={180}
                             step={5}
-                            fmt={value => `${value}°`}
-                            testIDPrefix={`board-model-rotation-${axis.toLowerCase()}`}
+                            formatValue={value => `${value}°`}
+                            testID={`board-model-rotation-${axis.toLowerCase()}`}
                             onChange={value => update({ [key]: value })}
                           />
                         );
                       })}
-                    </Row>
+                    </View>
                     <Row>
                       <Btn icon="rotate-ccw" label={tr('RESET ORIENTATION')} testID="board-model-reset"
                         onPress={resetOrientation} />

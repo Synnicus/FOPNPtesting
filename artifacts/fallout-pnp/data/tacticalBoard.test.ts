@@ -4,9 +4,11 @@ import UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
+  applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
   effectiveObstacleSupportHeight,
-  isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
+  isBoardImage, isCharacterBoardAppearance, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
   mergeBoardTokenPatch, migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell,
+  mergeCharacterBoardAppearance,
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   obstacleImageDataUri, obstacleLibraryItemAssetBytes,
   obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
@@ -45,6 +47,60 @@ const token = makeBoardToken(driver.id, { q: 0, r: 0 });
 const board = createTacticalBoard();
 const input = { speedKph: 10, maneuver: 'straight' as const, pilotSkill: 75, terrainModifier: 0,
   weatherModifier: 0, night: false, driverAttacked: false, round: 1 };
+
+test('character-owned board appearance restores art and models after a token is recreated', () => {
+  const modelDataUri = 'data:model/stl;base64,AAAA';
+  const legacyToken = {
+    ...makeBoardToken('board-appearance-character', { q: 2, r: 3 }),
+    imageDataUri: gif,
+    imageScale: 1.5,
+    imageOffsetX: 0.2,
+    modelDataUri,
+    modelFormat: 'stl' as const,
+    modelName: 'tracked miniature',
+    modelScale: 1.2,
+    modelOffsetZ: 0.3,
+    modelRotationY: 90,
+    modelColor: '#996633',
+    baseColor: '#111111',
+  };
+  const appearance = boardAppearanceFromToken(legacyToken);
+  assert.ok(appearance);
+  assert.equal(isCharacterBoardAppearance(appearance), true);
+  assert.deepEqual(
+    boardAppearancePatchFromTokenPatch({ imageDataUri: undefined, modelDataUri: undefined }),
+    { imageDataUri: undefined, modelDataUri: undefined },
+  );
+
+  const character = { ...driver, id: legacyToken.characterId, boardAppearance: appearance };
+  const recreated = applyCharacterBoardAppearance(
+    makeBoardToken(character.id, { q: 8, r: 9 }),
+    character,
+  );
+  assert.equal(recreated.imageDataUri, gif);
+  assert.equal(recreated.modelDataUri, modelDataUri);
+  assert.equal(recreated.modelFormat, 'stl');
+  assert.equal(recreated.modelScale, 1.2);
+  assert.equal(recreated.modelRotationY, 90);
+
+  const clearedAppearance = mergeCharacterBoardAppearance(appearance, {
+    imageDataUri: undefined,
+    modelDataUri: undefined,
+    modelFormat: undefined,
+    modelName: undefined,
+    modelScale: undefined,
+    modelOffsetZ: undefined,
+    modelRotationY: undefined,
+  });
+  const clearedToken = applyCharacterBoardAppearance(legacyToken, {
+    ...character,
+    boardAppearance: clearedAppearance,
+  });
+  assert.equal(clearedToken.imageDataUri, undefined);
+  assert.equal(clearedToken.modelDataUri, undefined);
+  assert.equal(clearedToken.modelFormat, undefined);
+  assert.equal(isCharacterBoardAppearance({ ...appearance, modelOffsetX: Infinity }), false);
+});
 
 test('removing a board model clears only model fields and preserves the character artwork', () => {
   const artwork = twoFrameGif;
@@ -299,7 +355,16 @@ test('importing and reloading a campaign migrates all legacy preset heights once
     tacticalMaps: maps,
     activeTacticalMapId: 'map-one',
     obstacleLibrary,
-    characters: [driver],
+    characters: [{
+      ...driver,
+      boardAppearance: {
+        imageDataUri: gif,
+        imageScale: 1.4,
+        modelDataUri: 'data:model/stl;base64,AAAA',
+        modelFormat: 'stl',
+        modelName: 'saved board miniature',
+      },
+    }],
     customWeapons: [],
     customArmor: [],
     customBestiaryTemplates: [],
@@ -333,6 +398,13 @@ test('importing and reloading a campaign migrates all legacy preset heights once
     return assert.fail('Expected the saved campaign to reload as a portable bundle');
   }
   const reloadedState = normalizeCampaignBoards(reloaded.bundle.state);
+  assert.deepEqual(reloadedState.characters[0].boardAppearance, {
+    imageDataUri: gif,
+    imageScale: 1.4,
+    modelDataUri: 'data:model/stl;base64,AAAA',
+    modelFormat: 'stl',
+    modelName: 'saved board miniature',
+  });
 
   for (const targetBoard of [reloadedState.tacticalBoard, reloadedState.tacticalMaps![0].board]) {
     for (const obstacle of targetBoard.obstacles.slice(0, presetIds.length)) {

@@ -14,3 +14,9 @@ Individual character and equipment imports preserve exported IDs. Reject collisi
 **Why:** Stable IDs preserve character loadout references, while silent replacement can overwrite campaign-specific custom gear or characters.
 
 **How to apply:** Add non-conflicting linked equipment automatically. Apply one conflict choice consistently to matching character and equipment records, and never materialize an imported portrait when the character itself is being skipped.
+
+Character-specific board artwork and 3D miniature settings belong to the character record, not only to a placed token. Portable campaign and character transfers must retain those fields so removing or moving a token does not lose its appearance.
+
+**Why:** Board tokens are map placement state and may be deleted or recreated; the character's appearance should remain stable across board changes.
+
+**How to apply:** Save board appearance edits on the character, render them over legacy token-local data, and validate them when importing portable records.

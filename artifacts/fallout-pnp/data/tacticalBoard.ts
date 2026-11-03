@@ -1,4 +1,4 @@
-import type { Character, VehicleProfile } from '../context/types.ts';
+import type { Character, CharacterBoardAppearance, VehicleProfile } from '../context/types.ts';
 import { PILOT_TERRAINS, resolveVehiclePerformance, vehicleSystemStatus } from './vehicles.ts';
 import { computeInjuryEffects } from './injuries.ts';
 import {
@@ -56,6 +56,84 @@ export interface BoardToken extends BoardCell {
   movementTurn?: string;
   movedMeters?: number;
   driverAttackedRound?: number;
+}
+
+const CHARACTER_BOARD_APPEARANCE_KEYS = [
+  'imageDataUri', 'imageScale', 'imageOffsetX', 'imageOffsetY',
+  'modelDataUri', 'modelFormat', 'modelName', 'modelScale',
+  'modelOffsetX', 'modelOffsetY', 'modelOffsetZ',
+  'modelRotationX', 'modelRotationY', 'modelRotationZ',
+  'modelColor', 'baseColor',
+] as const satisfies readonly (keyof CharacterBoardAppearance)[];
+
+/** Extract board-only visual settings from a legacy token or a partial token patch. */
+export function boardAppearanceFromToken(
+  token: Partial<BoardToken> | undefined,
+): CharacterBoardAppearance | undefined {
+  if (!token) return undefined;
+  const appearance: CharacterBoardAppearance = {};
+  const target = appearance as unknown as Record<string, unknown>;
+  const source = token as unknown as Record<string, unknown>;
+  for (const key of CHARACTER_BOARD_APPEARANCE_KEYS) {
+    if (source[key] !== undefined) target[key] = source[key];
+  }
+  return Object.keys(appearance).length ? appearance : undefined;
+}
+
+/** Preserve explicit undefined values so a user can clear saved artwork or a model. */
+export function boardAppearancePatchFromTokenPatch(
+  patch: Partial<BoardToken>,
+): Partial<CharacterBoardAppearance> {
+  const appearance: Partial<CharacterBoardAppearance> = {};
+  const target = appearance as unknown as Record<string, unknown>;
+  const source = patch as unknown as Record<string, unknown>;
+  for (const key of CHARACTER_BOARD_APPEARANCE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) target[key] = source[key];
+  }
+  return appearance;
+}
+
+export function mergeCharacterBoardAppearance(
+  current: CharacterBoardAppearance | undefined,
+  patch: Partial<CharacterBoardAppearance>,
+  legacyToken?: Partial<BoardToken>,
+): CharacterBoardAppearance {
+  const merged: CharacterBoardAppearance = {
+    ...(current ?? boardAppearanceFromToken(legacyToken) ?? {}),
+  };
+  const target = merged as unknown as Record<string, unknown>;
+  const changes = patch as unknown as Record<string, unknown>;
+  for (const key of CHARACTER_BOARD_APPEARANCE_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(changes, key)) continue;
+    if (changes[key] === undefined) delete target[key];
+    else target[key] = changes[key];
+  }
+  return merged;
+}
+
+/**
+ * Character-owned appearance settings override older map-local token artwork.
+ * An empty appearance object is intentional: it also records that legacy art
+ * was cleared and should not reappear from a stale map token.
+ */
+export function applyCharacterBoardAppearance(token: BoardToken, character: Character): BoardToken {
+  const appearance = character.boardAppearance;
+  if (!appearance) return token;
+  let updated: BoardToken | undefined;
+  const current = token as unknown as Record<string, unknown>;
+  const source = appearance as unknown as Record<string, unknown>;
+  for (const key of CHARACTER_BOARD_APPEARANCE_KEYS) {
+    if (source[key] === undefined) {
+      if (Object.prototype.hasOwnProperty.call(current, key)) {
+        updated ??= { ...token };
+        delete (updated as unknown as Record<string, unknown>)[key];
+      }
+    } else if (current[key] !== source[key]) {
+      updated ??= { ...token };
+      (updated as unknown as Record<string, unknown>)[key] = source[key];
+    }
+  }
+  return updated ?? token;
 }
 
 /** Merge token edits while treating explicitly undefined optional values as removals. */
@@ -290,6 +368,34 @@ export function isBoardModel(value: unknown, format: unknown): value is string {
   const mime = format === 'glb' ? 'model/gltf-binary' : 'model/stl';
   const match = value.match(new RegExp(`^data:${mime};base64,([a-z0-9+/]+={0,2})$`, 'i'));
   return !!match && match[1].length % 4 === 0;
+}
+export function isCharacterBoardAppearance(value: unknown): value is CharacterBoardAppearance {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const appearance = value as Record<string, unknown>;
+  const finite = (field: string, min: number, max: number) => appearance[field] === undefined
+    || (typeof appearance[field] === 'number'
+      && Number.isFinite(appearance[field])
+      && (appearance[field] as number) >= min
+      && (appearance[field] as number) <= max);
+  const color = (field: string) => appearance[field] === undefined
+    || (typeof appearance[field] === 'string' && /^#[0-9a-f]{6}$/i.test(appearance[field] as string));
+  return (appearance.imageDataUri === undefined || isBoardImage(appearance.imageDataUri))
+    && (appearance.modelDataUri === undefined || isBoardModel(appearance.modelDataUri, appearance.modelFormat))
+    && (appearance.modelFormat === undefined || appearance.modelFormat === 'glb' || appearance.modelFormat === 'stl')
+    && (appearance.modelName === undefined
+      || (typeof appearance.modelName === 'string' && appearance.modelName.length <= 60))
+    && finite('imageScale', 0.25, 4)
+    && finite('imageOffsetX', -1, 1)
+    && finite('imageOffsetY', -1, 1)
+    && finite('modelScale', 0.2, 3)
+    && finite('modelOffsetX', -10, 10)
+    && finite('modelOffsetY', -10, 10)
+    && finite('modelOffsetZ', -10, 10)
+    && finite('modelRotationX', -3600, 3600)
+    && finite('modelRotationY', -3600, 3600)
+    && finite('modelRotationZ', -3600, 3600)
+    && color('modelColor')
+    && color('baseColor');
 }
 const finite = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
 const cellValid = (v: BoardCell) => v && Number.isInteger(v.q) && Number.isInteger(v.r) && finite(v.q, -4096, 4096) && finite(v.r, -4096, 4096);

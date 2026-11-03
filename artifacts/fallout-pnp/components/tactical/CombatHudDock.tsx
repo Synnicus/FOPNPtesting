@@ -70,11 +70,13 @@ export function CombatHudLogButton({
   onPress,
   compact,
   landscape,
+  iconOnly = false,
 }: {
   logEntries: string[];
   onPress: () => void;
   compact: boolean;
   landscape: boolean;
+  iconOnly?: boolean;
 }) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
@@ -89,8 +91,9 @@ export function CombatHudLogButton({
       onPress={onPress}
       activeOpacity={0.8}
       style={{
-        width: logWidth,
-        minWidth: logWidth,
+        width: iconOnly ? 40 : logWidth,
+        minWidth: iconOnly ? 40 : logWidth,
+        height: iconOnly ? 40 : undefined,
         paddingHorizontal: 6,
         paddingVertical: 5,
         borderWidth: 1,
@@ -98,30 +101,37 @@ export function CombatHudLogButton({
         borderRadius: 5,
         backgroundColor: colors.background,
         justifyContent: 'center',
+        alignItems: iconOnly ? 'center' : undefined,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
-        <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
-          {tr('COMBAT LOG')}
-        </Text>
-        <Feather name="maximize-2" size={compact ? 9 : 11} color={colors.primary} />
-      </View>
-      <View style={{ marginTop: 3, gap: 2 }}>
-        {logEntries.slice(-2).reverse().map((entry, index) => (
-          <Text
-            key={`${index}-${entry}`}
-            numberOfLines={compact ? 2 : 1}
-            style={{
-              color: index === 0 ? colors.foreground : colors.mutedForeground,
-              fontSize: compact ? 8 : 10,
-              lineHeight: compact ? 10 : 13,
-              opacity: index === 0 ? 1 : 0.72,
-            }}
-          >
-            {entry}
-          </Text>
-        ))}
-      </View>
+      {iconOnly ? (
+        <Feather name="book-open" size={17} color={colors.primary} />
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
+            <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
+              {tr('COMBAT LOG')}
+            </Text>
+            <Feather name="maximize-2" size={compact ? 9 : 11} color={colors.primary} />
+          </View>
+          <View style={{ marginTop: 3, gap: 2 }}>
+            {logEntries.slice(-2).reverse().map((entry, index) => (
+              <Text
+                key={`${index}-${entry}`}
+                numberOfLines={compact ? 2 : 1}
+                style={{
+                  color: index === 0 ? colors.foreground : colors.mutedForeground,
+                  fontSize: compact ? 8 : 10,
+                  lineHeight: compact ? 10 : 13,
+                  opacity: index === 0 ? 1 : 0.72,
+                }}
+              >
+                {entry}
+              </Text>
+            ))}
+          </View>
+        </>
+      )}
     </TouchableOpacity>
   );
 }

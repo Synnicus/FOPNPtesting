@@ -785,6 +785,26 @@ export interface CharacterInventoryItem {
   unitsPerBox?: number;
 }
 
+/** Character-owned board artwork and miniature model settings, reused whenever placed. */
+export interface CharacterBoardAppearance {
+  imageDataUri?: string;
+  imageScale?: number;
+  imageOffsetX?: number;
+  imageOffsetY?: number;
+  modelDataUri?: string;
+  modelFormat?: 'glb' | 'stl';
+  modelName?: string;
+  modelScale?: number;
+  modelOffsetX?: number;
+  modelOffsetY?: number;
+  modelOffsetZ?: number;
+  modelRotationX?: number;
+  modelRotationY?: number;
+  modelRotationZ?: number;
+  modelColor?: string;
+  baseColor?: string;
+}
+
 // ─── Character ────────────────────────────────────────────────────────────────
 export interface Character {
   id: string;
@@ -823,6 +843,8 @@ export interface Character {
   /** Crop focus when portraitFit is 'cover': 0–1 in each axis (0.5 = centered). */
 
   portraitOffset?: { x: number; y: number };
+  /** Board-only art and model configuration; independent of the character-sheet portrait. */
+  boardAppearance?: CharacterBoardAppearance;
   /** Present when this saved NPC-shaped combat record is a persistent vehicle. */
   vehicle?: VehicleProfile;
   /** Crew assignments belong to this deployed vehicle, not its reusable template. */

@@ -6,7 +6,7 @@ import {
   MAX_BOARD_ASSET_LENGTH, MAX_BOARD_TOTAL_ASSETS, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   obstacleLibraryReferencesValidInCampaign, migratePremadeObstacleHeightsInCampaign,
   planWalking, boardTokenFor, makeBoardToken,
-  movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells,
+  movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, isCharacterBoardAppearance,
   isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap, type BoardCell,
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
@@ -779,6 +779,10 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     : { ...armor, effects: { special: {}, skills: {} } };
   const normalizeCharacter = (character: Character): Character => {
     let normalized = migrateLegacyTraitPerks(character);
+    if (normalized.boardAppearance !== undefined && !isCharacterBoardAppearance(normalized.boardAppearance)) {
+      const { boardAppearance: _invalidBoardAppearance, ...withoutInvalidBoardAppearance } = normalized;
+      normalized = withoutInvalidBoardAppearance;
+    }
     if (normalized.ghoulRadiationHealingRemainder !== undefined
       && !isValidGhoulRadiationHealingRemainder(normalized.ghoulRadiationHealingRemainder)) {
       const { ghoulRadiationHealingRemainder: _invalidRemainder, ...withoutInvalidRemainder } = normalized;

@@ -9,14 +9,14 @@ For React Native Web browser checks, set the viewport before navigation when tes
 
 **How to apply:** For screen-level responsive tests, apply device metrics before navigation or reload after changing them. For mounted board resize tests, change metrics in place, wait for the board element bounds to update, then verify camera/grid behavior using browser coordinates.
 
-Combat visualizer landscape adaptations must stay gated to mobile web landscape; preserve the existing portrait layout.
+Mobile-web combat viewers may share the requested header-inset and floating-HUD fixes across phone orientations; preserve unrelated portrait and native layouts.
 
-**Why:** The user explicitly clarified that landscape restructuring must not alter portrait orientation.
+**Why:** The user’s portrait-browser screenshot showed the redundant top offset and dock band as defects after the earlier landscape-only pass.
 
-**How to apply:** Keep portrait and native layouts on their existing path, and verify landscape-specific changes at a landscape mobile-browser viewport.
+**How to apply:** Use the browser safe-area inset instead of fixed top padding, and float the log and selected-character dock independently on narrow mobile web screens. Keep other portrait and native layout changes gated separately.
 
-In mobile web landscape, keep the map as the full-screen backdrop: the combat log floats independently at bottom-left and the selected-character controls float at bottom-center. Keep the top header flush to the viewport and align its action buttons.
+On phone-sized mobile web screens, keep the map as the backdrop: the combat log floats independently at bottom-left and selected-character controls float near bottom-center. Keep the header flush to the browser viewport and align its action buttons.
 
-**Why:** The user wants landscape screen space reclaimed without changing portrait presentation.
+**Why:** Reserving a full-width dock row shrinks the map, while a fixed header offset duplicates browser chrome on phone viewports.
 
-**How to apply:** Only remove the extra top offset and use independent bottom overlays in the mobile-web landscape layout. Keep the portrait dock and header spacing unchanged.
+**How to apply:** Gate the overlay layout to mobile web phone-sized viewports, use safe-area insets only when present, and leave desktop and native layouts unchanged.

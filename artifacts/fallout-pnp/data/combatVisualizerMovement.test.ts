@@ -154,18 +154,21 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(prompt, /Shot distance: \{0\} m/);
 });
 
-test('landscape combat log and character controls float independently at opposite bottom positions', () => {
+test('mobile web combat log and character controls float independently without a reserved bottom band', () => {
   assert.match(visualizer, /testID="combat-visualizer-floating-log"/);
   assert.match(visualizer, /left: sideL \+ 8/);
   assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ 4/);
-  assert.match(visualizer, /showLogButton=\{!mobileLandscape\}/);
-  assert.match(visualizer, /left: sideL \+ Math\.max\(0, \(landscapeContentWidth - landscapeDockWidth\) \/ 2\)/);
-  assert.match(visualizer, /width: landscapeDockWidth/);
+  assert.match(visualizer, /const floatingHud = mobileLandscape \|\| \(Platform\.OS === 'web' && narrow\)/);
+  assert.match(visualizer, /showLogButton=\{!floatingHud\}/);
+  assert.match(visualizer, /left: floatingHudLeft/);
+  assert.match(visualizer, /width: floatingHudWidth/);
+  assert.match(visualizer, /iconOnly=\{!mobileLandscape\}/);
   assert.match(dock, /export function CombatHudLogButton/);
+  assert.match(dock, /iconOnly\?: boolean/);
   assert.match(dock, /showLogButton = true/);
-  assert.match(visualizer, /const topPad = mobileLandscape\s*\? 0/);
-  assert.match(mainScreen, /mobileWebLandscape \? 0 : 67/);
-  assert.match(visualizer, /: \{ position: 'relative' \}/);
+  assert.match(visualizer, /const topPad = mobileLandscape[\s\S]*?Platform\.OS === 'web'[\s\S]*?insets\.top/);
+  assert.match(mainScreen, /paddingTop: Platform\.OS === 'web' && !showBoard \? insets\.top : 0/);
+  assert.doesNotMatch(mainScreen, /mobileWebLandscape \? 0 : 67/);
 });
 
 test('calculator has a fixed header with controls aligned to the visualizer header', () => {

@@ -1,5 +1,5 @@
 import {
-  isBoardImage, isObstacleLibrary, isTacticalBoard, isTacticalMapCollection, obstacleLibraryReferencesValidInCampaign,
+  isBoardImage, isCharacterBoardAppearance, isObstacleLibrary, isTacticalBoard, isTacticalMapCollection, obstacleLibraryReferencesValidInCampaign,
   type ObstacleLibrary, type TacticalBoard, type TacticalMap,
 } from './tacticalBoard.ts';
 import type {
@@ -730,6 +730,7 @@ function isCharacterRecord(value: unknown): value is Character {
         && (value.customRaceId === undefined || value.customRaceProfile.id === value.customRaceId))
     && (value.raceTags === undefined || isStringArray(value.raceTags))
     && (value.raceNaturalWeaponIds === undefined || isStringArray(value.raceNaturalWeaponIds))
+    && (value.boardAppearance === undefined || isCharacterBoardAppearance(value.boardAppearance))
     && hasValidKarmaData(value)
     && hasValidFactionReputationData(value)
     && numericFields.every(field => isFiniteNumber(value[field]))
