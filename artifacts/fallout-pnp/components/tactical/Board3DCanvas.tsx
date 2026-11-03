@@ -742,9 +742,20 @@ function getModelTemplate(
 
       const manager = new THREE.LoadingManager();
       if (Platform.OS !== 'web') {
-        manager.addHandler(/^data:image\/(?:png|jpeg);base64,/i, new EmbeddedGlbTextureLoader(manager));
+        manager.addHandler(/^data:image\/(?:png|jpeg|webp);base64,/i, new EmbeddedGlbTextureLoader(manager));
       }
       const loader = new GLTFLoader(manager);
+      loader.register(parser => ({
+        name: 'EXT_texture_webp',
+        loadTexture: (textureIndex: number) => {
+          const texture = parser.json.textures[textureIndex];
+          const sourceIndex = texture?.extensions?.EXT_texture_webp?.source;
+          if (!Number.isInteger(sourceIndex)) return null;
+          const source = parser.json.images[sourceIndex];
+          const handler = source?.uri ? manager.getHandler(source.uri) : null;
+          return parser.loadTextureImage(textureIndex, sourceIndex, handler ?? parser.textureLoader);
+        },
+      }));
       loader.parse(sanitizedGlbArrayBuffer(bytes), '', gltf => {
         const object = gltf.scene;
         object.traverse(node => {

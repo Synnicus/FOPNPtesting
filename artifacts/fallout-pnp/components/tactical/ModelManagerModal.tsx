@@ -261,7 +261,7 @@ export default function ModelManagerModal({
     try {
       const report = inspectGlbTextures(decodeModelDataUri(draft.modelDataUri));
       return report.omittedTextureCount
-        ? tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)
+        ? `${tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)} (${report.unsupportedTextureFormats.join(', ') || tr('unknown image format or invalid image data')})`
         : '';
     } catch {
       return '';
@@ -505,7 +505,7 @@ export default function ModelManagerModal({
                     </Section>
                   ) : (
                     <>
-                    <Note>{tr('Embedded PNG/JPEG textures in GLB files are shown in 3D; external or unsupported image formats are omitted.')}</Note>
+                    <Note>{tr('Embedded PNG, JPEG, and WebP textures in GLB files are shown in 3D; KTX2/Basis, external, and other unsupported image formats are omitted.')}</Note>
                     <Note>{tr('GLB materials keep their original colors. Model color controls apply to STL files.')}</Note>
                     </>
                   )}

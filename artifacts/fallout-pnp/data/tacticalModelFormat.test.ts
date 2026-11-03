@@ -89,7 +89,9 @@ test('retains supported embedded artwork textures in the sanitized GLB', () => {
   };
   const bytes = makeGlb(json, png);
   assert.doesNotThrow(() => validateModelBytes(bytes, 'glb'));
-  assert.deepEqual(inspectGlbTextures(bytes), { supportedTextureCount: 1, omittedTextureCount: 0 });
+  assert.deepEqual(inspectGlbTextures(bytes), {
+    supportedTextureCount: 1, omittedTextureCount: 0, unsupportedTextureFormats: [],
+  });
   const sanitized = new Uint8Array(sanitizedGlbArrayBuffer(bytes));
   const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
   const sanitizedJson = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
@@ -105,7 +107,57 @@ test('retains supported embedded artwork textures in the sanitized GLB', () => {
     ...smallGlbJson(),
     images: [{ uri: `data:image/png;base64,${bytesToBase64(png)}` }],
   });
-  assert.deepEqual(inspectGlbTextures(dataUriGlb), { supportedTextureCount: 1, omittedTextureCount: 0 });
+  assert.deepEqual(inspectGlbTextures(dataUriGlb), {
+    supportedTextureCount: 1, omittedTextureCount: 0, unsupportedTextureFormats: [],
+  });
+});
+
+test('retains embedded WebP textures referenced by EXT_texture_webp', () => {
+  const webp = new Uint8Array(30);
+  webp.set(new TextEncoder().encode('RIFF'), 0);
+  webp.set(new TextEncoder().encode('WEBP'), 8);
+  webp.set(new TextEncoder().encode('VP8X'), 12);
+  webp[24] = 0;
+  webp[27] = 0;
+  const json = {
+    ...smallGlbJson(),
+    buffers: [{ byteLength: webp.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: webp.length }],
+    images: [{ bufferView: 0, mimeType: 'image/webp' }],
+    textures: [{ extensions: { EXT_texture_webp: { source: 0 } } }],
+    extensionsUsed: ['EXT_texture_webp'],
+    extensionsRequired: ['EXT_texture_webp'],
+  };
+  const bytes = makeGlb(json, webp);
+  assert.doesNotThrow(() => validateModelBytes(bytes, 'glb'));
+  assert.deepEqual(inspectGlbTextures(bytes), {
+    supportedTextureCount: 1, omittedTextureCount: 0, unsupportedTextureFormats: [],
+  });
+  const sanitized = new Uint8Array(sanitizedGlbArrayBuffer(bytes));
+  const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
+  const sanitizedJson = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
+  assert.equal(sanitizedJson.materials[0].pbrMetallicRoughness.baseColorTexture.index, 0);
+  assert.deepEqual(sanitizedJson.textures[0].extensions.EXT_texture_webp, { source: 0 });
+  assert.deepEqual(sanitizedJson.extensionsUsed, ['EXT_texture_webp']);
+  assert.deepEqual(sanitizedJson.extensionsRequired, ['EXT_texture_webp']);
+});
+
+test('reports KTX2/Basis textures clearly when no supported fallback image exists', () => {
+  const ktx2 = new Uint8Array([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 1, 2, 3, 4]);
+  const bytes = makeGlb({
+    ...smallGlbJson(),
+    buffers: [{ byteLength: ktx2.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: ktx2.length }],
+    images: [{ bufferView: 0, mimeType: 'image/ktx2' }],
+    textures: [{ extensions: { KHR_texture_basisu: { source: 0 } } }],
+    extensionsUsed: ['KHR_texture_basisu'],
+    extensionsRequired: ['KHR_texture_basisu'],
+  }, ktx2);
+  assert.deepEqual(inspectGlbTextures(bytes), {
+    supportedTextureCount: 0,
+    omittedTextureCount: 1,
+    unsupportedTextureFormats: ['KTX2 / Basis (KHR_texture_basisu)'],
+  });
 });
 
 test('retains large and high-resolution embedded textures without a count limit', () => {
@@ -141,7 +193,11 @@ test('retains large and high-resolution embedded textures without a count limit'
       ...imageBytes.slice(1).map((_, index) => ({ pbrMetallicRoughness: { baseColorTexture: { index: index + 1 } } }))],
   };
   const bytes = makeGlb(json, Uint8Array.from(imageBytes.flatMap(value => [...value])));
-  assert.deepEqual(inspectGlbTextures(bytes), { supportedTextureCount: 7, omittedTextureCount: 1 });
+  assert.deepEqual(inspectGlbTextures(bytes), {
+    supportedTextureCount: 7,
+    omittedTextureCount: 1,
+    unsupportedTextureFormats: ['image/webp'],
+  });
   const sanitized = new Uint8Array(sanitizedGlbArrayBuffer(bytes));
   const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
   const sanitizedJson = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());

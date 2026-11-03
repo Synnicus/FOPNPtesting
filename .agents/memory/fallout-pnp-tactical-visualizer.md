@@ -75,6 +75,12 @@ The 3D board must use the same staggered-row hex coordinates and board bounds as
 
 **How to apply:** Share board dimensions between renderers; keep terrain scaling inside the board surface rather than enlarging the playable grid.
 
+Embedded WebP GLB textures are supported in the shared 3D loader. KTX2/Basis textures remain omitted and must be identified by format until a compatible transcoder is available for Expo GL.
+
+**Why:** Three.js KTX2 transcoding needs a bundled Basis WASM decoder and worker setup that the current Expo GL loader does not provide; stripping such textures without a notice makes models appear silently untextured.
+
+**How to apply:** Preserve WebP extension metadata and native image handling. Keep KTX2/Basis omissions explicit until decoding works on both web and Expo.
+
 Obstacle height and elevation are explicit meters, independent of obstacle artwork. Sight checks use a 1.5 m eye point from each token's authored elevation; legacy sight blockers with no saved height remain full blockers until edited.
 
 **Why:** The user requested looking over low cover and resolving raised targets without deriving tactical rules from art.

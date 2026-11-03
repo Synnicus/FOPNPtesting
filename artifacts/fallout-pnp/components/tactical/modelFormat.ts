@@ -3,6 +3,7 @@ const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 export interface GlbTextureReport {
   supportedTextureCount: number;
   omittedTextureCount: number;
+  unsupportedTextureFormats: string[];
 }
 
 export type ModelFormatErrorCode =
@@ -106,7 +107,7 @@ const TEXTURE_SLOTS = [
 
 function imageBytes(image: Record<string, any>, bin: Uint8Array | undefined, bufferViews: any[]): Uint8Array | null {
   if (typeof image.uri === 'string') {
-    const match = image.uri.match(/^data:(image\/(?:png|jpeg));base64,([a-z0-9+/]+={0,2})$/i);
+    const match = image.uri.match(/^data:(image\/(?:png|jpeg|webp));base64,([a-z0-9+/]+={0,2})$/i);
     if (!match || (image.mimeType && match[1].toLowerCase() !== String(image.mimeType).toLowerCase())) return null;
     try { return base64ToBytes(match[2]); } catch { return null; }
   }
@@ -124,6 +125,30 @@ function imageDimensions(bytes: Uint8Array, mimeType: string): { width: number; 
       || textFromBytes(bytes.subarray(12, 16)) !== 'IHDR') return null;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     return { width: view.getUint32(16, false), height: view.getUint32(20, false) };
+  }
+  if (mimeType === 'image/webp') {
+    if (bytes.length < 30 || textFromBytes(bytes.subarray(0, 4)) !== 'RIFF'
+      || textFromBytes(bytes.subarray(8, 12)) !== 'WEBP') return null;
+    const chunk = textFromBytes(bytes.subarray(12, 16));
+    if (chunk === 'VP8X') {
+      return {
+        width: 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16),
+        height: 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16),
+      };
+    }
+    if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+      return {
+        width: 1 + bytes[21] + ((bytes[22] & 0x3f) << 8),
+        height: 1 + ((bytes[22] >> 6) & 0x03) + (bytes[23] << 2) + ((bytes[24] & 0x0f) << 10),
+      };
+    }
+    if (chunk === 'VP8 ' && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+      return {
+        width: ((bytes[26] << 8) | bytes[27]) & 0x3fff,
+        height: ((bytes[28] << 8) | bytes[29]) & 0x3fff,
+      };
+    }
+    return null;
   }
   if (mimeType !== 'image/jpeg' || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   const frameMarkers = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
@@ -153,6 +178,7 @@ function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefi
   const bufferViews = Array.isArray(value.bufferViews) ? value.bufferViews : [];
   const referenced = new Set<number>();
   let omittedTextureCount = 0;
+  const unsupportedTextureFormats = new Set<string>();
 
   for (const material of Array.isArray(value.materials) ? value.materials : []) {
     for (const [parentKey, slotKey] of TEXTURE_SLOTS) {
@@ -173,17 +199,52 @@ function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefi
   const safeImages: any[] = [];
   for (const oldTextureIndex of referenced) {
     const texture = textures[oldTextureIndex];
-    const imageIndex = texture?.source;
-    const image = Number.isInteger(imageIndex) && imageIndex >= 0 ? images[imageIndex] : undefined;
-    const payload = image ? imageBytes(image, bin, bufferViews) : null;
-    const mimeType = image?.mimeType?.toLowerCase()
-      ?? (typeof image?.uri === 'string' ? image.uri.match(/^data:(image\/(?:png|jpeg));/i)?.[1].toLowerCase() : undefined);
-    const dimensions = payload && mimeType ? imageDimensions(payload, mimeType) : null;
-    const imageSupported = !!payload && (mimeType === 'image/png' || mimeType === 'image/jpeg')
-      && !!dimensions && dimensions.width > 0 && dimensions.height > 0
-      && Number.isFinite(dimensions.width) && Number.isFinite(dimensions.height);
-    const imageAlreadyKept = imageIndexMap.has(imageIndex);
-    if (!imageSupported) {
+    const webpSource = texture?.extensions?.EXT_texture_webp?.source;
+    const basisSource = texture?.extensions?.KHR_texture_basisu?.source;
+    const imageIndices = [...new Set([webpSource, basisSource, texture?.source].filter(
+      (index): index is number => Number.isInteger(index) && index >= 0,
+    ))];
+    let imageIndex: number | undefined;
+    let image: Record<string, any> | undefined;
+    let payload: Uint8Array | null = null;
+    let mimeType: string | undefined;
+    for (const candidateIndex of imageIndices) {
+      const candidateImage = images[candidateIndex];
+      const candidatePayload = candidateImage ? imageBytes(candidateImage, bin, bufferViews) : null;
+      const candidateMimeType = candidateImage?.mimeType?.toLowerCase()
+        ?? (typeof candidateImage?.uri === 'string'
+          ? candidateImage.uri.match(/^data:(image\/(?:png|jpeg|webp));/i)?.[1].toLowerCase()
+          : undefined);
+      const dimensions = candidatePayload && candidateMimeType
+        ? imageDimensions(candidatePayload, candidateMimeType)
+        : null;
+      const candidateSupported = !!candidatePayload
+        && (candidateMimeType === 'image/png' || candidateMimeType === 'image/jpeg' || candidateMimeType === 'image/webp')
+        && !!dimensions && dimensions.width > 0 && dimensions.height > 0
+        && Number.isFinite(dimensions.width) && Number.isFinite(dimensions.height);
+      if (candidateSupported) {
+        imageIndex = candidateIndex;
+        image = candidateImage;
+        payload = candidatePayload;
+        mimeType = candidateMimeType;
+        break;
+      }
+      const unsupportedName = candidateImage?.mimeType?.toLowerCase()
+        ?? (candidateIndex === basisSource ? 'KTX2 / Basis (KHR_texture_basisu)' : undefined)
+        ?? (typeof candidateImage?.uri === 'string'
+          ? candidateImage.uri.match(/^data:([^;,]+)/i)?.[1].toLowerCase()
+          : undefined);
+      if (unsupportedName) {
+        unsupportedTextureFormats.add(unsupportedName === 'image/ktx2'
+          ? 'KTX2 / Basis (KHR_texture_basisu)'
+          : unsupportedName);
+      } else if (texture?.extensions?.KHR_texture_basisu) {
+        unsupportedTextureFormats.add('KTX2 / Basis (KHR_texture_basisu)');
+      } else {
+        unsupportedTextureFormats.add('unknown image format or invalid image data');
+      }
+    }
+    if (imageIndex === undefined || !image || !payload || !mimeType) {
       omittedTextureCount++;
       continue;
     }
@@ -193,13 +254,22 @@ function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefi
       mappedImageIndex = safeImages.length;
       imageIndexMap.set(imageIndex, mappedImageIndex);
       const safeImage = { ...image };
-      if (typeof safeImage.uri !== 'string' && payload && mimeType) {
+      if (typeof safeImage.uri !== 'string') {
         safeImage.uri = `data:${mimeType};base64,${bytesToBase64(payload)}`;
         delete safeImage.bufferView;
       }
       safeImages.push(safeImage);
     }
     const safeTexture = { ...texture, source: mappedImageIndex };
+    if (webpSource === imageIndex) {
+      safeTexture.extensions = {
+        ...safeTexture.extensions,
+        EXT_texture_webp: { ...safeTexture.extensions.EXT_texture_webp, source: mappedImageIndex },
+      };
+    } else if (safeTexture.extensions) {
+      const { EXT_texture_webp: _webp, KHR_texture_basisu: _basis, ...otherExtensions } = safeTexture.extensions;
+      safeTexture.extensions = Object.keys(otherExtensions).length ? otherExtensions : undefined;
+    }
     if (!Number.isInteger(safeTexture.sampler) || safeTexture.sampler < 0
       || safeTexture.sampler >= (Array.isArray(value.samplers) ? value.samplers.length : 0)) {
       delete safeTexture.sampler;
@@ -223,9 +293,18 @@ function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefi
   value.textures = safeTextures;
   if (!safeImages.length) delete value.images;
   if (!safeTextures.length) delete value.textures;
+  if (safeTextures.some(texture => texture.extensions?.EXT_texture_webp)) {
+    value.extensionsUsed = ['EXT_texture_webp'];
+    if (value.extensionsRequired?.includes('EXT_texture_webp')) value.extensionsRequired = ['EXT_texture_webp'];
+    else delete value.extensionsRequired;
+  } else {
+    delete value.extensionsUsed;
+    delete value.extensionsRequired;
+  }
   return {
     supportedTextureCount: safeImages.length,
     omittedTextureCount,
+    unsupportedTextureFormats: [...unsupportedTextureFormats].sort(),
   } satisfies GlbTextureReport;
 }
 
@@ -279,7 +358,6 @@ export function sanitizedGlbArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   for (const material of value.materials ?? []) {
     delete material.extensions;
   }
-  delete value.extensionsUsed; delete value.extensionsRequired;
   const rawJson = new TextEncoder().encode(JSON.stringify(value));
   const jsonLength = Math.ceil(rawJson.length / 4) * 4;
   const paddedJson = new Uint8Array(jsonLength).fill(0x20);

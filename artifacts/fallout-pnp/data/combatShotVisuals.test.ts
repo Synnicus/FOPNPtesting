@@ -10,7 +10,7 @@ import {
 const weapon = {
   category: 'smallGuns',
   damageType: 'normal',
-  tags: [],
+  tags: [] as string[],
 } as const;
 
 test('ranged gun tracers default to yellow and laser/plasma tags select their colors', () => {
