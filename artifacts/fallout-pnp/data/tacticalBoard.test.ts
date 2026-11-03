@@ -677,8 +677,8 @@ test('map obstacles can reference one reusable campaign library image and STL', 
   const library = {
     items: [{
       id: 'campaign-obstacle-1', name: 'Barricade', imageDataUri: png, width: 2, length: 1,
-      defaultHeight: 1.25, defaultExtrusionHeight: 0.625, customSupportHeight: true,
-      occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+      defaultHeight: 1.45, defaultExtrusionHeight: 0.9, customSupportHeight: true,
+      occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }],
       modelDataUri: 'data:model/stl;base64,AAAA', modelFormat: 'stl' as const,
     }],
     removedPresetIds: [],
@@ -686,6 +686,9 @@ test('map obstacles can reference one reusable campaign library image and STL', 
   const linkedObstacle = {
     id: 'placed-barricade', name: 'Barricade', libraryItemId: 'campaign-obstacle-1',
     q: 2, r: 3, width: 2, length: 1, facing: 0,
+    height: library.items[0].defaultHeight,
+    extrusionHeight: library.items[0].defaultExtrusionHeight,
+    occupiedCells: library.items[0].occupiedCells,
   };
   const modelOnlyLibrary = {
     items: [{
@@ -696,8 +699,12 @@ test('map obstacles can reference one reusable campaign library image and STL', 
     removedPresetIds: [],
   };
   assert.equal(obstacleImageDataUri(linkedObstacle, modelOnlyLibrary), undefined);
-  const tacticalBoard = { ...createTacticalBoard(), obstacles: [linkedObstacle] };
-  const otherMap = { id: 'map-two', name: 'Second map', board: { ...createTacticalBoard(), obstacles: [linkedObstacle] }, crewLinks: {} };
+  const tacticalBoard = { ...createTacticalBoard(), grid: 'square' as const, obstacles: [linkedObstacle] };
+  const otherMap = {
+    id: 'map-two', name: 'Second map',
+    board: { ...createTacticalBoard(), grid: 'square' as const, obstacles: [linkedObstacle] },
+    crewLinks: {},
+  };
   const maps = [
     { id: 'map-one', name: 'First map', board: tacticalBoard, crewLinks: {} },
     otherMap,
@@ -727,10 +734,32 @@ test('map obstacles can reference one reusable campaign library image and STL', 
   const parsed = parseCampaignFile(JSON.stringify(bundle));
   assert.ok(parsed.ok);
   if (parsed.ok && parsed.source === 'portable') {
-    assert.equal(parsed.bundle.state.tacticalMaps?.[1].board.obstacles[0].libraryItemId, 'campaign-obstacle-1');
-    assert.equal(parsed.bundle.state.obstacleLibrary?.items[0].defaultHeight, 1.25);
-    assert.equal(parsed.bundle.state.obstacleLibrary?.items[0].customSupportHeight, true);
-    assert.deepEqual(parsed.bundle.state.obstacleLibrary?.items[0].occupiedCells, [{ q: 0, r: 0 }, { q: 1, r: 0 }]);
+    const importedLibraryItem = parsed.bundle.state.obstacleLibrary?.items[0];
+    assert.equal(importedLibraryItem?.defaultHeight, 1.45, 'custom support height remains a library default');
+    assert.equal(importedLibraryItem?.defaultExtrusionHeight, 0.9, 'custom visual height remains a library default');
+    assert.equal(importedLibraryItem?.customSupportHeight, true);
+    assert.deepEqual(importedLibraryItem?.occupiedCells, [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }]);
+
+    const importedMap = parsed.bundle.state.tacticalMaps?.[1];
+    assert.equal(importedMap?.board.grid, 'square');
+    const importedObstacle = importedMap?.board.obstacles[0];
+    assert.equal(importedObstacle?.libraryItemId, 'campaign-obstacle-1');
+    assert.equal(importedObstacle?.height, 1.45, 'placed support height is retained');
+    assert.equal(importedObstacle?.extrusionHeight, 0.9, 'placed visual height is retained');
+    assert.deepEqual(importedObstacle?.occupiedCells, importedLibraryItem?.occupiedCells);
+    assert.deepEqual(obstacleOccupiedCells(importedObstacle!, 'square'), [
+      { q: 2, r: 3 }, { q: 3, r: 3 }, { q: 3, r: 4 },
+    ]);
+    assert.equal(tokenObstacleSupportElevation(
+      makeBoardToken('supported-character', { q: 3, r: 4 }),
+      [importedObstacle!],
+      'square',
+    ), 1.45, 'a character on the imported custom footprint stands at its custom support height');
+    assert.equal(tokenObstacleSupportElevation(
+      makeBoardToken('unaffected-character', { q: 4, r: 3 }),
+      [importedObstacle!],
+      'square',
+    ), 0, 'the restored footprint does not expand to the artwork dimensions');
   }
   const broken = structuredClone(bundle);
   broken.state.obstacleLibrary!.items = [];
