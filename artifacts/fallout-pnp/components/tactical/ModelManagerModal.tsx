@@ -61,7 +61,7 @@ function ColorControl({
             key={color}
             testID={`${testID}-swatch-${color.slice(1)}`}
             accessibilityRole="button"
-            accessibilityLabel={`${title} ${color}`}
+            accessibilityLabel={tr('Color option {0}: {1}', title, color)}
             accessibilityState={{ selected: value.toLowerCase() === color.toLowerCase() }}
             onPress={() => onChange(color)}
             style={{
@@ -77,7 +77,7 @@ function ColorControl({
       </View>
       <TextInput
         testID={`${testID}-hex-input`}
-        accessibilityLabel={`${title} custom hex color`}
+        accessibilityLabel={tr('{0} custom hex color', title)}
         value={text}
         onChangeText={next => {
           setText(next);

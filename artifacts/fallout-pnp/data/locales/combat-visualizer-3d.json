@@ -24,7 +24,28 @@
     "ORBIT",
     "Transparent pixels detected: artwork-based 3D vehicle shape follows the image.",
     "No transparent pixels detected: artwork-based 3D vehicle appears as a solid rectangular block. Use transparent PNG/GIF for a shape-matched outline.",
-    "Transparency could not be confirmed: artwork-based 3D uses a side-silhouette and flat-art fallback, not a shape-matched extrusion. Use transparent PNG/GIF."
+    "Transparency could not be confirmed: artwork-based 3D uses a side-silhouette and flat-art fallback, not a shape-matched extrusion. Use transparent PNG/GIF.",
+    "3D MODEL",
+    "Close 3D model manager",
+    "Drag the preview to orbit. Pinch or scroll to zoom.",
+    "MODEL FILE",
+    "No 3D model selected. Choose a GLB or STL file to preview it here.",
+    "MODEL TRANSFORM",
+    "POSITION (HEX UNITS)",
+    "OFFSET",
+    "ROTATION (DEGREES)",
+    "ROTATION",
+    "RESET ORIENTATION",
+    "Position offsets use board-world units. Rotate and orbit the model on each axis, then review the preview before saving.",
+    "STL MODEL COLOR",
+    "MODEL COLOR",
+    "GLB materials keep their original colors. Model color controls apply to STL files.",
+    "MINIATURE BASE COLOR",
+    "BASE COLOR",
+    "Upload a model to adjust its orientation, position, size, and colors.",
+    "SAVE MODEL SETTINGS",
+    "{0} custom hex color",
+    "Color option {0}: {1}"
   ],
   "fr": [
     "Passer au plateau 2D", "Passer au plateau 3D", "Faire pivoter la caméra", "Déplacer la caméra",
@@ -41,7 +62,18 @@
     "DÉPLACER", "ORBITE",
     "Pixels transparents détectés : la forme 3D basée sur l’image suit son contour.",
     "Aucun pixel transparent détecté : la forme 3D basée sur l’image devient un bloc rectangulaire plein. Utilisez un PNG/GIF transparent pour un contour fidèle.",
-    "Transparence non confirmée : la forme 3D basée sur l’image utilise une silhouette latérale et une image à plat, sans extrusion fidèle. Utilisez un PNG/GIF transparent."
+    "Transparence non confirmée : la forme 3D basée sur l’image utilise une silhouette latérale et une image à plat, sans extrusion fidèle. Utilisez un PNG/GIF transparent.",
+    "MODÈLE 3D", "Fermer le gestionnaire de modèles 3D",
+    "Faites glisser l’aperçu pour faire pivoter le modèle. Pincez ou faites défiler pour zoomer.",
+    "FICHIER DU MODÈLE", "Aucun modèle 3D sélectionné. Choisissez un fichier GLB ou STL pour le prévisualiser ici.",
+    "TRANSFORMATIONS DU MODÈLE", "POSITION (UNITÉS HEX.)", "DÉCALAGE", "ROTATION (DEGRÉS)", "ANGLE",
+    "RÉINITIALISER L’ORIENTATION",
+    "Les décalages de position utilisent les unités du plateau. Faites pivoter le modèle sur chaque axe, puis vérifiez l’aperçu avant d’enregistrer.",
+    "COULEUR DU MODÈLE STL", "COULEUR DU MODÈLE",
+    "Les matériaux GLB conservent leurs couleurs d’origine. Les commandes de couleur s’appliquent aux fichiers STL.",
+    "COULEUR DE LA BASE DE LA FIGURINE", "COULEUR DE BASE",
+    "Importez un modèle pour régler son orientation, sa position, sa taille et ses couleurs.",
+    "ENREGISTRER LES PARAMÈTRES DU MODÈLE", "{0} couleur hexadécimale personnalisée", "Option de couleur {0} : {1}"
   ],
   "it": [
     "Passa alla plancia 2D", "Passa alla plancia 3D", "Orbita la visuale", "Sposta la visuale",
@@ -58,7 +90,18 @@
     "SPOSTA", "ORBITA",
     "Pixel trasparenti rilevati: la forma 3D basata sull’immagine ne segue il contorno.",
     "Nessun pixel trasparente rilevato: la forma 3D basata sull’immagine diventa un blocco rettangolare pieno. Usa un PNG/GIF trasparente per un contorno sagomato.",
-    "Trasparenza non verificabile: la forma 3D basata sull’immagine usa una sagoma laterale e un’immagine piatta, senza estrusione sagomata. Usa un PNG/GIF trasparente."
+    "Trasparenza non verificabile: la forma 3D basata sull’immagine usa una sagoma laterale e un’immagine piatta, senza estrusione sagomata. Usa un PNG/GIF trasparente.",
+    "MODELLO 3D", "Chiudi il gestore dei modelli 3D",
+    "Trascina l’anteprima per orbitare attorno al modello. Pizzica o scorri per ingrandire.",
+    "FILE DEL MODELLO", "Nessun modello 3D selezionato. Scegli un file GLB o STL per visualizzarne l’anteprima qui.",
+    "TRASFORMA MODELLO", "POSIZIONE (UNITÀ ESAGONALI)", "SPOSTAMENTO", "ROTAZIONE (GRADI)", "ROTAZIONE",
+    "REIMPOSTA ORIENTAMENTO",
+    "Gli offset di posizione usano le unità della plancia. Ruota il modello su ogni asse e controlla l’anteprima prima di salvare.",
+    "COLORE MODELLO STL", "COLORE MODELLO",
+    "I materiali GLB mantengono i colori originali. I controlli del colore si applicano ai file STL.",
+    "COLORE BASE DELLA MINIATURA", "COLORE BASE",
+    "Carica un modello per regolarne orientamento, posizione, dimensioni e colori.",
+    "SALVA IMPOSTAZIONI MODELLO", "{0} colore esadecimale personalizzato", "Opzione colore {0}: {1}"
   ],
   "de": [
     "Zur 2D-Karte wechseln", "Zur 3D-Karte wechseln", "Kamera drehen", "Kamera verschieben",
@@ -75,7 +118,18 @@
     "VERSCHIEBEN", "UMKREISEN",
     "Transparente Pixel erkannt: Die bildbasierte 3D-Fahrzeugform folgt dem Bildumriss.",
     "Keine transparenten Pixel erkannt: Die bildbasierte 3D-Fahrzeugform wird zu einem massiven Rechteckblock. Verwende transparentes PNG/GIF für eine passende Kontur.",
-    "Transparenz konnte nicht bestätigt werden: Die bildbasierte 3D-Darstellung nutzt eine Seitenansicht-Silhouette mit flachem Bild statt einer passenden Extrusion. Verwende transparentes PNG/GIF."
+    "Transparenz konnte nicht bestätigt werden: Die bildbasierte 3D-Darstellung nutzt eine Seitenansicht-Silhouette mit flachem Bild statt einer passenden Extrusion. Verwende transparentes PNG/GIF.",
+    "3D-MODELL", "3D-Modellverwaltung schließen",
+    "Ziehe die Vorschau, um das Modell zu drehen. Zum Zoomen zusammenziehen oder scrollen.",
+    "MODELLDATEI", "Kein 3D-Modell ausgewählt. Wähle eine GLB- oder STL-Datei aus, um sie hier in der Vorschau anzuzeigen.",
+    "MODELLTRANSFORMATION", "POSITION (HEX-FELDEINHEITEN)", "VERSATZ", "DREHUNG (GRAD)", "DREHUNG",
+    "AUSRICHTUNG ZURÜCKSETZEN",
+    "Positionsversätze verwenden Einheiten der Spielfeldwelt. Drehe das Modell auf jeder Achse und prüfe die Vorschau vor dem Speichern.",
+    "STL-MODELLFARBE", "MODELLFARBE",
+    "GLB-Materialien behalten ihre Originalfarben. Die Farbregler gelten für STL-Dateien.",
+    "BASISFARBE DER MINIATUR", "BASISFARBE",
+    "Lade ein Modell hoch, um Ausrichtung, Position, Größe und Farben anzupassen.",
+    "MODELLEINSTELLUNGEN SPEICHERN", "{0} benutzerdefinierte Hex-Farbe", "Farboption {0}: {1}"
   ],
   "es-ES": [
     "Cambiar al tablero 2D", "Cambiar al tablero 3D", "Orbitar cámara", "Desplazar cámara",
@@ -92,7 +146,18 @@
     "DESPLAZAR", "ORBITAR",
     "Se detectaron píxeles transparentes: la forma 3D basada en la imagen sigue su contorno.",
     "No se detectaron píxeles transparentes: la forma 3D basada en la imagen aparece como un bloque rectangular sólido. Usa PNG/GIF transparente para obtener un contorno ajustado.",
-    "No se pudo confirmar la transparencia: la forma 3D basada en la imagen usa una silueta lateral y una imagen plana, no una extrusión ajustada. Usa PNG/GIF transparente."
+    "No se pudo confirmar la transparencia: la forma 3D basada en la imagen usa una silueta lateral y una imagen plana, no una extrusión ajustada. Usa PNG/GIF transparente.",
+    "MODELO 3D", "Cerrar el administrador de modelos 3D",
+    "Arrastra la vista previa para orbitar el modelo. Pellizca o desplázate para acercar.",
+    "ARCHIVO DEL MODELO", "No hay un modelo 3D seleccionado. Elige un archivo GLB o STL para previsualizarlo aquí.",
+    "TRANSFORMACIÓN DEL MODELO", "POSICIÓN (UNIDADES HEX.)", "DESPLAZAMIENTO", "ROTACIÓN (GRADOS)", "ROTACIÓN",
+    "RESTABLECER ORIENTACIÓN",
+    "Los desplazamientos de posición usan unidades del tablero. Gira el modelo en cada eje y revisa la vista previa antes de guardar.",
+    "COLOR DEL MODELO STL", "COLOR DEL MODELO",
+    "Los materiales GLB conservan sus colores originales. Los controles de color se aplican a archivos STL.",
+    "COLOR DE LA BASE DE LA MINIATURA", "COLOR DE LA BASE",
+    "Sube un modelo para ajustar su orientación, posición, tamaño y colores.",
+    "GUARDAR AJUSTES DEL MODELO", "color hexadecimal personalizado de {0}", "Opción de color {0}: {1}"
   ],
   "es-MX": [
     "Cambiar al tablero 2D", "Cambiar al tablero 3D", "Orbitar cámara", "Desplazar cámara",
@@ -109,7 +174,18 @@
     "DESPLAZAR", "ORBITAR",
     "Se detectaron píxeles transparentes: la forma 3D basada en la imagen sigue su contorno.",
     "No se detectaron píxeles transparentes: la forma 3D basada en la imagen aparece como un bloque rectangular sólido. Usa PNG/GIF transparente para obtener un contorno ajustado.",
-    "No se pudo confirmar la transparencia: la forma 3D basada en la imagen usa una silueta lateral y una imagen plana, no una extrusión ajustada. Usa PNG/GIF transparente."
+    "No se pudo confirmar la transparencia: la forma 3D basada en la imagen usa una silueta lateral y una imagen plana, no una extrusión ajustada. Usa PNG/GIF transparente.",
+    "MODELO 3D", "Cerrar el administrador de modelos 3D",
+    "Arrastra la vista previa para orbitar el modelo. Pellizca o desplázate para acercar.",
+    "ARCHIVO DEL MODELO", "No hay un modelo 3D seleccionado. Elige un archivo GLB o STL para previsualizarlo aquí.",
+    "TRANSFORMACIÓN DEL MODELO", "POSICIÓN (UNIDADES HEX.)", "DESPLAZAMIENTO", "ROTACIÓN (GRADOS)", "ROTACIÓN",
+    "RESTABLECER ORIENTACIÓN",
+    "Los desplazamientos de posición usan unidades del tablero. Gira el modelo en cada eje y revisa la vista previa antes de guardar.",
+    "COLOR DEL MODELO STL", "COLOR DEL MODELO",
+    "Los materiales GLB conservan sus colores originales. Los controles de color se aplican a archivos STL.",
+    "COLOR DE LA BASE DE LA MINIATURA", "COLOR DE LA BASE",
+    "Sube un modelo para ajustar su orientación, posición, tamaño y colores.",
+    "GUARDAR AJUSTES DEL MODELO", "color hexadecimal personalizado de {0}", "Opción de color {0}: {1}"
   ],
   "ja": [
     "2Dボードに切り替え", "3Dボードに切り替え", "カメラを回転", "カメラを移動",
@@ -126,7 +202,18 @@
     "移動", "回転",
     "透明ピクセルを検出しました。画像を使った3D車両の形状は画像の輪郭に沿います。",
     "透明ピクセルがありません。画像を使った3D車両は塗りつぶされた長方形になります。形状に沿った輪郭には透明PNG/GIFを使用してください。",
-    "透明度を確認できません。画像を使った3D表示では形状に沿った押し出しではなく、側面シルエットと平面画像を使用します。透明PNG/GIFを使用してください。"
+    "透明度を確認できません。画像を使った3D表示では形状に沿った押し出しではなく、側面シルエットと平面画像を使用します。透明PNG/GIFを使用してください。",
+    "3Dモデル", "3Dモデルマネージャーを閉じる",
+    "プレビューをドラッグしてモデルを回転します。ピンチまたはスクロールで拡大・縮小します。",
+    "モデルファイル", "3Dモデルが選択されていません。GLBまたはSTLファイルを選ぶと、ここにプレビューが表示されます。",
+    "モデルの変形", "位置（ヘックス単位）", "オフセット", "回転（度）", "回転",
+    "向きをリセット",
+    "位置オフセットにはボードのワールド単位を使用します。各軸でモデルを回転し、保存前にプレビューを確認してください。",
+    "STLモデルの色", "モデルの色",
+    "GLBマテリアルは元の色を保持します。色の設定はSTLファイルに適用されます。",
+    "ミニチュア台座の色", "台座の色",
+    "モデルをアップロードすると、向き、位置、サイズ、色を調整できます。",
+    "モデル設定を保存", "{0}のカスタム16進カラー", "色の選択肢 {0}：{1}"
   ],
   "pl": [
     "Przełącz na planszę 2D", "Przełącz na planszę 3D", "Obracaj kamerę", "Przesuń kamerę",
@@ -143,7 +230,18 @@
     "PRZESUŃ", "OBRÓĆ",
     "Wykryto przezroczyste piksele: kształt 3D oparty na grafice dopasowuje się do jej konturu.",
     "Nie wykryto przezroczystych pikseli: kształt 3D oparty na grafice będzie pełnym prostokątnym blokiem. Użyj przezroczystego PNG/GIF, aby uzyskać dopasowany kształt.",
-    "Nie można potwierdzić przezroczystości: widok 3D oparty na grafice użyje bocznej sylwetki i płaskiej grafiki zamiast dopasowanego wyciągnięcia. Użyj przezroczystego PNG/GIF."
+    "Nie można potwierdzić przezroczystości: widok 3D oparty na grafice użyje bocznej sylwetki i płaskiej grafiki zamiast dopasowanego wyciągnięcia. Użyj przezroczystego PNG/GIF.",
+    "MODEL 3D", "Zamknij menedżer modeli 3D",
+    "Przeciągnij podgląd, aby obracać model. Powiększaj gestem szczypania lub przewijaniem.",
+    "PLIK MODELU", "Nie wybrano modelu 3D. Wybierz plik GLB lub STL, aby wyświetlić tutaj podgląd.",
+    "TRANSFORMACJA MODELU", "POZYCJA (JEDNOSTKI HEKSÓW)", "PRZESUNIĘCIE", "OBRÓT (STOPNIE)", "OBRÓT",
+    "RESETUJ ORIENTACJĘ",
+    "Przesunięcia pozycji używają jednostek świata planszy. Obróć model na każdej osi i sprawdź podgląd przed zapisaniem.",
+    "KOLOR MODELU STL", "KOLOR MODELU",
+    "Materiały GLB zachowują oryginalne kolory. Ustawienia koloru dotyczą plików STL.",
+    "KOLOR PODSTAWKI MINIATURY", "KOLOR PODSTAWKI",
+    "Prześlij model, aby dostosować jego orientację, pozycję, rozmiar i kolory.",
+    "ZAPISZ USTAWIENIA MODELU", "niestandardowy kolor szesnastkowy: {0}", "Opcja koloru {0}: {1}"
   ],
   "pt-BR": [
     "Alternar para o tabuleiro 2D", "Alternar para o tabuleiro 3D", "Girar câmera", "Mover câmera",
@@ -160,7 +258,18 @@
     "MOVER", "GIRAR",
     "Pixels transparentes detectados: a forma 3D baseada na imagem acompanha seu contorno.",
     "Nenhum pixel transparente detectado: a forma 3D baseada na imagem aparece como um bloco retangular sólido. Use PNG/GIF transparente para obter um contorno fiel.",
-    "Não foi possível confirmar a transparência: a forma 3D baseada na imagem usa silhueta lateral e arte plana, sem extrusão com contorno correspondente. Use PNG/GIF transparente."
+    "Não foi possível confirmar a transparência: a forma 3D baseada na imagem usa silhueta lateral e arte plana, sem extrusão com contorno correspondente. Use PNG/GIF transparente.",
+    "MODELO 3D", "Fechar o gerenciador de modelos 3D",
+    "Arraste a prévia para girar o modelo. Faça o gesto de pinça ou role para ampliar.",
+    "ARQUIVO DO MODELO", "Nenhum modelo 3D selecionado. Escolha um arquivo GLB ou STL para visualizá-lo aqui.",
+    "TRANSFORMAÇÃO DO MODELO", "POSIÇÃO (UNIDADES HEX.)", "DESLOCAMENTO", "ROTAÇÃO (GRAUS)", "ROTAÇÃO",
+    "REDEFINIR ORIENTAÇÃO",
+    "Os deslocamentos de posição usam unidades do tabuleiro. Gire o modelo em cada eixo e confira a prévia antes de salvar.",
+    "COR DO MODELO STL", "COR DO MODELO",
+    "Os materiais GLB mantêm as cores originais. Os controles de cor se aplicam a arquivos STL.",
+    "COR DA BASE DA MINIATURA", "COR DA BASE",
+    "Envie um modelo para ajustar sua orientação, posição, tamanho e cores.",
+    "SALVAR CONFIGURAÇÕES DO MODELO", "cor hexadecimal personalizada de {0}", "Opção de cor {0}: {1}"
   ],
   "ru": [
     "Переключиться на поле 2D", "Переключиться на поле 3D", "Орбита камеры", "Перемещение камеры",
@@ -177,7 +286,18 @@
     "ПЕРЕМЕЩЕНИЕ", "ОРБИТА",
     "Обнаружены прозрачные пиксели: 3D-форма на основе изображения повторяет его контур.",
     "Прозрачные пиксели не обнаружены: 3D-форма на основе изображения будет сплошным прямоугольным блоком. Для точного контура используйте PNG/GIF с прозрачностью.",
-    "Не удалось подтвердить прозрачность: 3D-форма на основе изображения использует боковой силуэт и плоское изображение, а не точную экструзию. Используйте PNG/GIF с прозрачностью."
+    "Не удалось подтвердить прозрачность: 3D-форма на основе изображения использует боковой силуэт и плоское изображение, а не точную экструзию. Используйте PNG/GIF с прозрачностью.",
+    "3D-МОДЕЛЬ", "Закрыть менеджер 3D-моделей",
+    "Перетаскивайте предпросмотр, чтобы вращать модель. Масштабируйте щипком или прокруткой.",
+    "ФАЙЛ МОДЕЛИ", "Модель 3D не выбрана. Выберите файл GLB или STL, чтобы увидеть его здесь.",
+    "ТРАНСФОРМАЦИЯ МОДЕЛИ", "ПОЗИЦИЯ (В ЕДИНИЦАХ ГЕКСОВ)", "СМЕЩЕНИЕ", "ВРАЩЕНИЕ (ГРАДУСЫ)", "ВРАЩЕНИЕ",
+    "СБРОСИТЬ ОРИЕНТАЦИЮ",
+    "Для смещений позиции используются единицы игрового поля. Поверните модель по каждой оси и проверьте предпросмотр перед сохранением.",
+    "ЦВЕТ МОДЕЛИ STL", "ЦВЕТ МОДЕЛИ",
+    "Материалы GLB сохраняют исходные цвета. Настройки цвета применяются к файлам STL.",
+    "ЦВЕТ ОСНОВАНИЯ МИНИАТЮРЫ", "ЦВЕТ ОСНОВАНИЯ",
+    "Загрузите модель, чтобы настроить её ориентацию, позицию, размер и цвета.",
+    "СОХРАНИТЬ НАСТРОЙКИ МОДЕЛИ", "пользовательский HEX-цвет для {0}", "Вариант цвета {0}: {1}"
   ],
   "zh-Hans": [
     "切换到 2D 棋盘", "切换到 3D 棋盘", "旋转相机", "平移相机",
@@ -194,7 +314,18 @@
     "平移", "旋转",
     "检测到透明像素：基于图片的 3D 车辆形状会贴合图片轮廓。",
     "未检测到透明像素：基于图片的 3D 车辆会显示为实心长方体。请使用带透明背景的 PNG/GIF 以匹配图片轮廓。",
-    "无法确认透明度：基于图片的 3D 显示将使用侧面剪影和平面图片，而非匹配轮廓的挤出模型。请使用带透明背景的 PNG/GIF。"
+    "无法确认透明度：基于图片的 3D 显示将使用侧面剪影和平面图片，而非匹配轮廓的挤出模型。请使用带透明背景的 PNG/GIF。",
+    "3D 模型", "关闭 3D 模型管理器",
+    "拖动预览以旋转模型。使用双指捏合或滚动缩放。",
+    "模型文件", "尚未选择 3D 模型。选择 GLB 或 STL 文件后，可在此预览。",
+    "模型变换", "位置（六边形单位）", "偏移", "旋转（度）", "旋转",
+    "重置方向",
+    "位置偏移使用棋盘世界单位。请沿各个轴旋转模型，并在保存前查看预览。",
+    "STL 模型颜色", "模型颜色",
+    "GLB 材质会保留原始颜色。颜色控件仅适用于 STL 文件。",
+    "微缩模型底座颜色", "底座颜色",
+    "上传模型后即可调整其方向、位置、大小和颜色。",
+    "保存模型设置", "{0}的自定义十六进制颜色", "颜色选项 {0}：{1}"
   ],
   "zh-Hant": [
     "切換至 2D 棋盤", "切換至 3D 棋盤", "旋轉相機", "平移相機",
@@ -211,6 +342,17 @@
     "平移", "旋轉",
     "偵測到透明像素：以圖片為基礎的 3D 車輛形狀會貼合圖片輪廓。",
     "未偵測到透明像素：以圖片為基礎的 3D 車輛會顯示為實心長方體。請使用透明背景的 PNG/GIF 以符合圖片輪廓。",
-    "無法確認透明度：以圖片為基礎的 3D 顯示會使用側面剪影和平面圖片，而非符合輪廓的擠出模型。請使用透明背景的 PNG/GIF。"
+    "無法確認透明度：以圖片為基礎的 3D 顯示會使用側面剪影和平面圖片，而非符合輪廓的擠出模型。請使用透明背景的 PNG/GIF。",
+    "3D 模型", "關閉 3D 模型管理器",
+    "拖曳預覽以旋轉模型。使用雙指縮放或捲動來調整畫面。",
+    "模型檔案", "尚未選取 3D 模型。選擇 GLB 或 STL 檔案後，可在此預覽。",
+    "模型轉換", "位置（六角格單位）", "偏移", "旋轉（度）", "旋轉",
+    "重設方向",
+    "位置偏移使用棋盤世界單位。請沿各個軸旋轉模型，並在儲存前檢查預覽。",
+    "STL 模型顏色", "模型顏色",
+    "GLB 材質會保留原始顏色。顏色控制項僅適用於 STL 檔案。",
+    "微縮模型底座顏色", "底座顏色",
+    "上傳模型後即可調整其方向、位置、大小和顏色。",
+    "儲存模型設定", "{0} 的自訂十六進位顏色", "色彩選項 {0}：{1}"
   ]
 }

@@ -576,7 +576,33 @@ test('About and guided-tour copy is translated and wired for every supported loc
 });
 
 test('3D combat-board controls and upload messages are translated for every supported locale', () => {
+  const modelManagerSources = [
+    '3D MODEL',
+    'Close 3D model manager',
+    'Drag the preview to orbit. Pinch or scroll to zoom.',
+    'MODEL FILE',
+    'No 3D model selected. Choose a GLB or STL file to preview it here.',
+    'MODEL TRANSFORM',
+    'POSITION (HEX UNITS)',
+    'OFFSET',
+    'ROTATION (DEGREES)',
+    'ROTATION',
+    'RESET ORIENTATION',
+    'Position offsets use board-world units. Rotate and orbit the model on each axis, then review the preview before saving.',
+    'STL MODEL COLOR',
+    'MODEL COLOR',
+    'GLB materials keep their original colors. Model color controls apply to STL files.',
+    'MINIATURE BASE COLOR',
+    'BASE COLOR',
+    'Upload a model to adjust its orientation, position, size, and colors.',
+    'SAVE MODEL SETTINGS',
+    '{0} custom hex color',
+    'Color option {0}: {1}',
+  ];
   assert.equal(new Set(combatVisualizer3dTranslationData.keys).size, combatVisualizer3dTranslationData.keys.length);
+  for (const source of modelManagerSources) {
+    assert.ok(combatVisualizer3dTranslationData.keys.includes(source), `3D locale catalog includes model-manager text “${source}”`);
+  }
   for (const locale of localeIds) {
     const values = combatVisualizer3dTranslationData[locale];
     assert.ok(values, `${locale} has 3D-board translations`);
@@ -585,10 +611,15 @@ test('3D combat-board controls and upload messages are translated for every supp
       assert.ok(combatVisualizer3dRenderedSource.includes(source), `3D-board UI uses “${source}”`);
       assert.ok(values[index]?.trim(), `${locale} translates “${source}”`);
       assert.notEqual(values[index], source, `${locale} does not show English for “${source}”`);
-      const sample = source.replace('{0}', 'pan camera');
+      const sample = source.replace(/\{(\d+)\}/g, (_match, index: string) =>
+        index === '0' ? 'pan camera' : 'sample value');
       const runtimeValue = runtimeTranslateText(sample, locale);
       assert.notEqual(runtimeValue, sample, `${locale} resolves “${source}” at runtime`);
-      if (source.includes('{0}')) assert.equal(runtimeValue, values[index].replace('{0}', 'pan camera'));
+      if (/\{\d+\}/.test(source)) {
+        const expected = values[index].replace(/\{(\d+)\}/g, (_match, placeholder: string) =>
+          placeholder === '0' ? 'pan camera' : 'sample value');
+        assert.equal(runtimeValue, expected);
+      }
     });
     assert.notEqual(runtimeTranslateText('Board asset budget 1 / 18 MB', locale), 'Board asset budget 1 / 18 MB');
   }
