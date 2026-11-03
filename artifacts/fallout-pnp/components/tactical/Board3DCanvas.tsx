@@ -60,6 +60,8 @@ interface Props {
   sightlineColor?: string;
   impact?: BoardCell | null;
   shotAnimations?: readonly BoardShotAnimation[];
+  /** Show each board token's facing direction. */
+  showFacingIndicator?: boolean;
   /** Show the model's expected front direction in an isolated model preview only. */
   previewOnlyFacingIndicator?: boolean;
   rings?: BoardRing[];
@@ -645,6 +647,7 @@ function makePreviewFacingArrow(
   const luminance = baseColor.r * 0.2126 + baseColor.g * 0.7152 + baseColor.b * 0.0722;
   const arrowMaterial = new THREE.MeshBasicMaterial({
     color: luminance > 0.42 ? 0x2b2009 : 0xffd36a,
+    depthTest: false,
   });
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022 * scale, 0.022 * scale, 0.28 * scale, 8), arrowMaterial);
   shaft.rotation.x = -Math.PI / 2;
@@ -1172,18 +1175,21 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       : tokenObstacleSupportElevation(token, board.obstacles, board.grid);
     const groundY = visualElevation / board.metersPerCell * CELL;
     tokenGroup.position.set(position.x, groundY, position.y);
-    tokenGroup.rotation.y = -token.facing * Math.PI / 180;
     tokenGroup.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
     runtime.content.add(tokenGroup);
     runtime.interactive.push(tokenGroup);
 
+    const facingGroup = new THREE.Group();
+    facingGroup.rotation.y = -token.facing * Math.PI / 180;
+    tokenGroup.add(facingGroup);
     const figureGroup = new THREE.Group();
+    const modelGroup = new THREE.Group();
     if (!isVehicle) {
       const baseTint = token.baseColor ?? '#111111';
       const baseMaterial = new THREE.MeshStandardMaterial({ color: baseTint, roughness: 0.86, metalness: 0.04 });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 24), baseMaterial);
       base.position.y = 0.04;
-      tokenGroup.add(base);
+      facingGroup.add(base);
       const baseLip = new THREE.Mesh(
         new THREE.CylinderGeometry(0.445, 0.445, 0.018, 24),
         new THREE.MeshStandardMaterial({
@@ -1193,12 +1199,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         }),
       );
       baseLip.position.y = 0.085;
-      tokenGroup.add(baseLip);
+      facingGroup.add(baseLip);
       figureGroup.position.y = MINIATURE_BASE_TOP;
+      modelGroup.position.y = MINIATURE_BASE_TOP;
     }
-    if (props.previewOnlyFacingIndicator) {
+    if (props.showFacingIndicator || props.previewOnlyFacingIndicator) {
       makePreviewFacingArrow(
-        tokenGroup,
+        facingGroup,
         isVehicle ? '#111111' : token.baseColor ?? '#111111',
         isVehicle
           ? { y: 1.45, z: -(Math.max(token.width, token.length) * 0.45) }
@@ -1207,11 +1214,15 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       );
     }
     tokenGroup.add(figureGroup);
-    const reportVisualBaseContact = (kind: 'fallback' | 'portrait' | 'glb' | 'stl') => {
+    facingGroup.add(modelGroup);
+    const reportVisualBaseContact = (
+      kind: 'fallback' | 'portrait' | 'glb' | 'stl',
+      visualGroup: THREE.Group = figureGroup,
+    ) => {
       if (!props.onVisualBaseContact || isVehicle) return;
-      figureGroup.updateMatrixWorld(true);
+      visualGroup.updateMatrixWorld(true);
       const bounds = new THREE.Box3();
-      figureGroup.traverse(object => {
+      visualGroup.traverse(object => {
         const sprite = object as THREE.Sprite;
         if (sprite.isSprite) {
           const center = sprite.getWorldPosition(new THREE.Vector3());
@@ -1236,10 +1247,10 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         kind,
         visibleBottom: bounds.min.y,
         baseTop,
-        ...(typeof figureGroup.userData.visibleAlphaBottomInset === 'number'
+        ...(typeof visualGroup.userData.visibleAlphaBottomInset === 'number'
           ? {
-            visibleAlphaTopInset: figureGroup.userData.visibleAlphaTopInset as number,
-            visibleAlphaBottomInset: figureGroup.userData.visibleAlphaBottomInset,
+            visibleAlphaTopInset: visualGroup.userData.visibleAlphaTopInset as number,
+            visibleAlphaBottomInset: visualGroup.userData.visibleAlphaBottomInset,
           }
           : {}),
         imageScale: token.imageScale ?? 1,
@@ -1354,8 +1365,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
 
     const addCharacterStandee = () => {
       if (!characterImage) {
-        makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
-        reportVisualBaseContact('fallback');
+        makeFallbackStandee(modelGroup, character, colorHex(color.primary), token);
+        reportVisualBaseContact('fallback', modelGroup);
         return;
       }
       addTexture(runtime, characterImage, generation, texture => {
@@ -1388,7 +1399,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           figureGroup.userData.visibleAlphaTopInset = alphaInsets!.top;
           figureGroup.userData.visibleAlphaBottomInset = alphaBottomInset;
         }
-        material.rotation = -token.facing * Math.PI / 180;
         image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
         figureGroup.add(image);
         reportVisualBaseContact(token.imageDataUri || character.portrait ? 'portrait' : 'fallback');
@@ -1398,22 +1408,22 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     if (token.modelDataUri && token.modelFormat) {
       const fallback = () => isVehicle
         ? addVehicleArtworkExtrusion(
-          tokenGroup, runtime, board, token, character, color.primary, color.background,
+          modelGroup, runtime, board, token, character, color.primary, color.background,
           token.mapIconDataUri ?? token.imageDataUri, generation,
         )
         : addCharacterStandee();
       installModel(
-        isVehicle ? tokenGroup : figureGroup,
+        modelGroup,
         token,
         generation,
         runtime,
         colorHex(color.primary),
         fallback,
-        () => reportVisualBaseContact(token.modelFormat ?? 'stl'),
+        () => reportVisualBaseContact(token.modelFormat ?? 'stl', modelGroup),
       );
     } else if (isVehicle) {
       addVehicleArtworkExtrusion(
-        tokenGroup, runtime, board, token, character, color.primary, color.background,
+        modelGroup, runtime, board, token, character, color.primary, color.background,
         token.mapIconDataUri ?? token.imageDataUri, generation,
       );
     } else {
@@ -1436,7 +1446,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           new THREE.MeshStandardMaterial({ color: index === 0 ? color.primary : color.secondary, roughness: 0.7 }));
         crewMarker.position.set(index === 0 ? -0.22 : 0.22, 0.55, 0);
         crewMarker.userData.boardHit = { kind: 'crew', id } satisfies BoardHit;
-        tokenGroup.add(crewMarker);
+        facingGroup.add(crewMarker);
       });
     }
   }

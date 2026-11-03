@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Modal, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, ScrollView, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
@@ -125,7 +125,11 @@ function ModelTransformSlider({
 }) {
   const colors = useColors();
   const trackWidth = useRef(1);
-  const pointerOrigin = useRef<{ x: number; y: number } | null>(null);
+  const touchGesture = useRef<{
+    x: number;
+    y: number;
+    axis: 'pending' | 'horizontal' | 'vertical';
+  } | null>(null);
   const percent = Math.max(0, Math.min(1, (value - min) / (max - min)));
   const precision = Math.max(
     step.toString().split('.')[1]?.length ?? 0,
@@ -139,6 +143,49 @@ function ModelTransformSlider({
   };
   const adjustByStep = (direction: -1 | 1) => {
     onChange(Number(Math.max(min, Math.min(max, value + step * direction)).toFixed(precision)));
+  };
+  const readTouchPoint = (nativeEvent: unknown) => {
+    const event = nativeEvent as {
+      pageX?: number;
+      pageY?: number;
+      locationX?: number;
+      locationY?: number;
+      touches?: Array<{ pageX?: number; pageY?: number; locationX?: number; locationY?: number }>;
+      changedTouches?: Array<{ pageX?: number; pageY?: number; locationX?: number; locationY?: number }>;
+    };
+    const point = event.changedTouches?.[0] ?? event.touches?.[0] ?? event;
+    return {
+      x: point.pageX ?? event.pageX ?? point.locationX ?? event.locationX ?? 0,
+      y: point.pageY ?? event.pageY ?? point.locationY ?? event.locationY ?? 0,
+      locationX: point.locationX ?? event.locationX ?? 0,
+    };
+  };
+  const handleTouchMove = (nativeEvent: unknown) => {
+    const gesture = touchGesture.current;
+    if (!gesture) return;
+    const point = readTouchPoint(nativeEvent);
+    const dx = point.x - gesture.x;
+    const dy = point.y - gesture.y;
+    if (gesture.axis === 'pending') {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+        gesture.axis = 'vertical';
+        return;
+      }
+      if (Math.abs(dx) > Math.abs(dy) * 1.15) gesture.axis = 'horizontal';
+      else return;
+    }
+    if (gesture.axis === 'horizontal') updateFromPosition(point.locationX);
+  };
+  const finishTouch = (nativeEvent: unknown) => {
+    const gesture = touchGesture.current;
+    const point = readTouchPoint(nativeEvent);
+    if (gesture?.axis === 'pending'
+      && Math.abs(point.x - gesture.x) < 7
+      && Math.abs(point.y - gesture.y) < 7) {
+      updateFromPosition(point.locationX);
+    }
+    touchGesture.current = null;
   };
 
   return (
@@ -159,25 +206,22 @@ function ModelTransformSlider({
         onAccessibilityAction={event => adjustByStep(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
         onLayout={event => { trackWidth.current = Math.max(1, event.nativeEvent.layout.width); }}
         onTouchStart={event => {
-          pointerOrigin.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+          const point = readTouchPoint(event.nativeEvent);
+          touchGesture.current = { x: point.x, y: point.y, axis: 'pending' };
         }}
-        onTouchEnd={() => { pointerOrigin.current = null; }}
-        onTouchCancel={() => { pointerOrigin.current = null; }}
+        onTouchMove={event => handleTouchMove(event.nativeEvent)}
+        onTouchEnd={event => finishTouch(event.nativeEvent)}
+        onTouchCancel={() => { touchGesture.current = null; }}
         onStartShouldSetResponder={event =>
           (event.nativeEvent as { pointerType?: string }).pointerType === 'mouse'}
-        onMoveShouldSetResponder={event => {
-          const origin = pointerOrigin.current;
-          if (!origin) return false;
-          const dx = event.nativeEvent.pageX - origin.x;
-          const dy = event.nativeEvent.pageY - origin.y;
-          return Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) * 1.15;
-        }}
+        onMoveShouldSetResponder={() => false}
         onResponderTerminationRequest={() => true}
         onResponderGrant={event => updateFromPosition(event.nativeEvent.locationX)}
         onResponderMove={event => updateFromPosition(event.nativeEvent.locationX)}
-        onResponderRelease={() => { pointerOrigin.current = null; }}
-        onResponderTerminate={() => { pointerOrigin.current = null; }}
-        style={{ height: 34, justifyContent: 'center', marginHorizontal: 8 }}
+        style={[
+          { height: 34, justifyContent: 'center', marginHorizontal: 8 },
+          Platform.OS === 'web' ? { touchAction: 'pan-y' } as ViewStyle : null,
+        ]}
       >
         <View pointerEvents="none" style={{
           height: 6,

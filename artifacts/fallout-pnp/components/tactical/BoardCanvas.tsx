@@ -44,6 +44,7 @@ interface Props {
   sightlineColor?: string;
   impact?: BoardCell | null;
   shotAnimations?: readonly BoardShotAnimation[];
+  showFacingIndicator?: boolean;
   rings?: BoardRing[];
   burstCone?: BoardBurstCone | null;
   burstTargetIds?: string[];
@@ -390,6 +391,29 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
         ) : null}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
+        {props.showFacingIndicator ? (
+          <G transform={`translate(${p.x} ${p.y}) rotate(${t.facing})`}>
+            <Path
+              d={`M 0 ${-tokenR * 0.38} L 0 ${-tokenR - 5}`}
+              stroke={c.background}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <Path
+              d={`M 0 ${-tokenR - 12} L -5 ${-tokenR - 4} L 5 ${-tokenR - 4} Z`}
+              fill={c.primary}
+              stroke={c.background}
+              strokeWidth={1.5}
+              strokeLinejoin="round"
+            />
+            <Path
+              d={`M 0 ${-tokenR * 0.38} L 0 ${-tokenR - 5}`}
+              stroke={c.primary}
+              strokeWidth={2.4}
+              strokeLinecap="round"
+            />
+          </G>
+        ) : null}
         <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3.5} fill="#b84237" rx={1.5} />
         {hpPct > 0 ? <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3.5} fill="#54a960" rx={1.5} /> : null}
         {apCount > 0 ? Array.from({ length: apCount }, (_, index) => {

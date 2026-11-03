@@ -47,22 +47,36 @@ export default function TokenPanel(props: {
     if (!r) return;
     if ('error' in r) setMsg(r.error); else { setMsg(''); props.patch(token.characterId, { imageDataUri: r.uri }); }
   };
+  const resizeArtwork = (size: number) => {
+    const delta = size - Math.max(token.width, token.length);
+    props.patch(token.characterId, {
+      width: Math.max(1, Math.min(20, token.width + delta)),
+      length: Math.max(1, Math.min(20, token.length + delta)),
+    });
+  };
   return (
     <View style={{ gap: 8 }}>
       <Section title="TOKEN SETTINGS">
         <Text style={{ color: c.text, fontSize: 15, fontWeight: '800' }}>{ch?.name ?? token.characterId}</Text>
-        <Note>{tr('Size changes only the artwork; every combatant occupies one cell.')}</Note>
         <Row>
-          <Stepper label={tr('DISPLAY WIDTH')} value={token.width} min={1} max={20} onChange={n => props.patch(token.characterId, { width: n })} />
-          <Stepper label={tr('DISPLAY LENGTH')} value={token.length} min={1} max={20} onChange={n => props.patch(token.characterId, { length: n })} />
-          {veh ? <Stepper label={tr('DISPLAY HEIGHT (M)')} value={token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS}
-            min={MIN_VEHICLE_EXTRUSION_HEIGHT_METERS} max={MAX_VEHICLE_EXTRUSION_HEIGHT_METERS} step={0.1}
-            fmt={n => n.toFixed(1)} onChange={extrusionHeight => props.patch(token.characterId, { extrusionHeight })} /> : null}
-        </Row>
-        {veh ? <Note>{tr('Vehicle artwork height is visual only; it does not change elevation, cover, or occupied cells.')}</Note> : null}
-        <Row>
+          <Stepper
+            label={tr('DISPLAY SIZE')}
+            value={Math.max(token.width, token.length)}
+            min={1}
+            max={20}
+            fmt={() => token.width === token.length ? String(token.width) : `${token.width} × ${token.length}`}
+            onChange={resizeArtwork}
+          />
           <Stepper label={tr('ELEVATION (M)')} value={token.elevation ?? 0} min={-100} max={100} step={0.25}
             onChange={elevation => props.patch(token.characterId, { elevation })} />
+        </Row>
+        {veh ? (
+          <Stepper label={tr('DISPLAY HEIGHT (M)')} value={token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS}
+            min={MIN_VEHICLE_EXTRUSION_HEIGHT_METERS} max={MAX_VEHICLE_EXTRUSION_HEIGHT_METERS} step={0.1}
+            fmt={n => n.toFixed(1)} onChange={extrusionHeight => props.patch(token.characterId, { extrusionHeight })} />
+        ) : null}
+        {veh ? <Note>{tr('Vehicle artwork height is visual only; it does not change elevation, cover, or occupied cells.')}</Note> : null}
+        <Row>
           <FacingDial value={token.facing}
             onChange={facing => props.patch(token.characterId, { facing })} />
         </Row>
@@ -97,11 +111,11 @@ export default function TokenPanel(props: {
             onPress={() => setModelManagerOpen(true)}
           />
         </Row>
-        <Note>{token.modelDataUri
-          ? tr('{0} is active on the 3D board. Open 3D Model to preview and adjust it; the 2D board keeps the character standee.', token.modelName ?? token.modelFormat?.toUpperCase() ?? '3D model')
-          : veh
-            ? tr('Skins live only on the board. Transparent PNG and GIF are supported.')
-            : tr('Board framing never changes the character-sheet portrait.')}</Note>
+        {token.modelDataUri ? (
+          <Note>{tr('{0} is active on the 3D board. Open 3D Model to preview and adjust it; the 2D board keeps the character standee.', token.modelName ?? token.modelFormat?.toUpperCase() ?? '3D model')}</Note>
+        ) : veh ? (
+          <Note>{tr('Skins live only on the board. Transparent PNG and GIF are supported.')}</Note>
+        ) : null}
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
       {!veh ? (

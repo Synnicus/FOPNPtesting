@@ -1280,6 +1280,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               shotAnimations={p.shotAnimations}
+              showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
               pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}
@@ -1297,6 +1298,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               shotAnimations={p.shotAnimations}
+              showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
               pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}

@@ -117,11 +117,11 @@ The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI infl
 
 **How to apply:** Keep the Fallout-inspired palette, compact control-panel character, and persistent combat HUD; use modern patterns for clearer initiative states, subtle motion, and responsive feedback rather than switching to a generic futuristic HUD.
 
-Facing uses compass bearings: 0° is north and positive angles rotate clockwise. Characters turn toward selected attack targets and their movement destination; vehicles use their resolved driving-path heading. Show the front-direction marker only in the 3D model settings preview, never on the combat board.
+Facing uses compass bearings: 0° is north and positive angles rotate clockwise. Characters turn toward selected attack targets and their movement destination; vehicles use their resolved driving-path heading. Show facing arrows in both combat board views and model previews; rotate 3D bases/models, not standee artwork.
 
-**Why:** The user requested a facing dial with automatic turning, vehicle orientation during driving, and a front marker restricted to model previews.
+**Why:** The user requested a facing dial with automatic turning, vehicle orientation during driving, arrows on 2D and 3D combat boards, and upright standee artwork.
 
-**How to apply:** Derive bearings from shared board coordinates for both square and hex grids. Keep the preview marker separate from board rendering so it can guide model alignment without appearing during combat.
+**How to apply:** Derive bearings from shared board coordinates for both square and hex grids. Rotate the miniature base and 3D model as a unit, leave billboard standee textures unrotated, and render a board-direction arrow in both visualizer modes.
 
 Browser geometry checks of the full-screen combat modal must wait for its slide-in animation to settle. During the transition, the WebGL canvas can already be ready while its DOM bounds are still translated.
 

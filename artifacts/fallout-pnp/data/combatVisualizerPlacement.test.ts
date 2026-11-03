@@ -25,9 +25,23 @@ test('vehicle spawning checks obstacle blockers and token settings contain no mo
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
   assert.match(spawn, /boardPlacementBlocker\(token, props\.board\)/);
   assert.match(spawn, /availableVehicleCharacters/);
-  assert.match(tokenPanel, /every combatant occupies one cell/);
+  assert.doesNotMatch(tokenPanel, /every combatant occupies one cell/);
   assert.doesNotMatch(tokenPanel, /props\.move|REMOVE FROM BOARD|VEHICLE 2D MAP ICON|CREW/);
   assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
+});
+
+test('token settings combine width and length into display size beside elevation', () => {
+  const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
+  const rowStart = tokenPanel.indexOf('<Row>', tokenPanel.indexOf('<Section title="TOKEN SETTINGS">'));
+  const rowEnd = tokenPanel.indexOf('</Row>', rowStart);
+  assert.ok(rowStart >= 0 && rowEnd > rowStart);
+  const sizeRow = tokenPanel.slice(rowStart, rowEnd);
+  assert.match(sizeRow, /label=\{tr\('DISPLAY SIZE'\)\}/);
+  assert.match(sizeRow, /label=\{tr\('ELEVATION \(M\)'\)\}/);
+  assert.match(tokenPanel, /width: Math\.max\(1, Math\.min\(20, token\.width \+ delta\)\)/);
+  assert.match(tokenPanel, /length: Math\.max\(1, Math\.min\(20, token\.length \+ delta\)\)/);
+  assert.doesNotMatch(tokenPanel, /DISPLAY WIDTH|DISPLAY LENGTH/);
+  assert.doesNotMatch(tokenPanel, /Board framing never changes the character-sheet portrait/);
 });
 
 test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles section', () => {
@@ -111,6 +125,10 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(transform, /ModelTransformSlider/);
   assert.match(modelManager, /accessibilityRole="adjustable"/);
   assert.match(modelManager, /onResponderMove=\{event => updateFromPosition/);
+  assert.match(modelManager, /gesture\.axis = 'vertical';/);
+  assert.match(modelManager, /gesture\.axis === 'horizontal'\) updateFromPosition/);
+  assert.match(modelManager, /gesture\?\.axis === 'pending'/);
+  assert.match(modelManager, /touchAction: 'pan-y'/);
   assert.match(modelManager, /MODEL_COLOR_SWATCHES/);
   assert.match(modelManager, /BASE_COLOR_SWATCHES/);
   assert.match(combat, /boardAppearance: mergeCharacterBoardAppearance/);
@@ -128,12 +146,18 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(board3D, /else \{\s*addCharacterStandee\(\);\s*\}/);
 });
 
-test('3D model facing indicators appear in previews only, including vehicle front previews', () => {
+test('facing indicators appear in both board views while standee artwork stays upright', () => {
   const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
+  const board2D = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
+  const combat = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
   const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
   assert.match(board3D, /function makePreviewFacingArrow/);
-  assert.match(board3D, /tokenGroup\.rotation\.y = -token\.facing/);
-  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator\) \{[\s\S]*makePreviewFacingArrow\(/);
+  assert.match(board3D, /facingGroup\.rotation\.y = -token\.facing/);
+  assert.match(board3D, /facingGroup\.add\(base\)/);
+  assert.match(board3D, /if \(props\.showFacingIndicator \|\| props\.previewOnlyFacingIndicator\) \{[\s\S]*makePreviewFacingArrow\(/);
+  assert.equal(board3D.includes('material.rotation = -token.facing * Math.PI / 180;'), false);
+  assert.match(board2D, /props\.showFacingIndicator[\s\S]*rotate\(\$\{t\.facing\}\)/);
+  assert.match(combat, /<Board3DCanvas[\s\S]*?showFacingIndicator[\s\S]*?<BoardCanvas[\s\S]*?showFacingIndicator/);
   assert.match(board3D, /isVehicle\s*\?\s*\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
   assert.match(board3D, /: \{ y: MINIATURE_BASE_TOP \+ 0\.011, z: 0 \}/);
   assert.match(modelManager, /facing: 0,[\s\S]*elevation: 0/);
