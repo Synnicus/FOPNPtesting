@@ -253,12 +253,29 @@ export default function ModelManagerModal({
   token,
   onClose,
   onSave,
+  onVisualBaseContact,
+  onVisualTexturePixelSample,
 }: {
   board: TacticalBoard;
   character: Character;
   token: BoardToken;
   onClose: () => void;
   onSave: (patch: Partial<BoardToken>) => void;
+  onVisualBaseContact?: (contact: {
+    characterId: string;
+    kind: 'fallback' | 'portrait' | 'glb' | 'stl';
+    visibleBottom: number;
+    baseTop: number;
+    mappedMaterialCount?: number;
+    loadedTextureMapCount?: number;
+  }) => void;
+  onVisualTexturePixelSample?: (sample: {
+    characterId: string;
+    red: number;
+    green: number;
+    blue: number;
+    matchesExpectedTexture: boolean;
+  }) => void;
 }) {
   const colors = useColors();
   const { width, height } = useWindowDimensions();
@@ -434,6 +451,8 @@ export default function ModelManagerModal({
                 initialCameraDistance={6.5}
                 dragEnabled={false}
                 previewOnlyFacingIndicator
+                onVisualBaseContact={onVisualBaseContact}
+                onVisualTexturePixelSample={onVisualTexturePixelSample}
                 onTap={() => undefined}
                 onDrop={() => undefined}
                 onFallback={onPreviewFallback}

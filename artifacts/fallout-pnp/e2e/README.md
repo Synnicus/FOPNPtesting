@@ -113,3 +113,13 @@ pnpm --filter @workspace/fallout-pnp run test:native:campaign-cleanup
 ```
 
 The flow imports and saves an alternate campaign, imports a target campaign with active temporary effects and an injury, clears effects and heals injuries through the native Characters screen, and saves the cleaned campaign in the library. It then loads the alternate campaign and reloads the cleaned campaign, confirming the temporary states are gone, the injury remains as healed history, and the target character's HP and radiation are unchanged. This replaces the active campaign during the run and leaves both uniquely named campaigns in the local library; use a disposable campaign/device. The Android emulator CI job runs this flow against its cleared test emulator. A source-level or browser check is not a native pass.
+
+# Textured GLB preview and combat-board regression
+
+Run against an installed, launchable Android or iOS development build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:textured-model
+```
+
+The flow opens the development-only `character-base-test` route and checks that its embedded cyan PNG is mapped and sampled as the expected rendered pixel on both the combat board and model-manager preview. It does not import or modify a campaign. The browser version runs with `pnpm --filter @workspace/fallout-pnp run test:character-base-browser`; a native run must use Maestro and an installed native build.

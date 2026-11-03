@@ -4,6 +4,7 @@ import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import { createTacticalBoard, makeBoardToken, type BoardToken } from '@/data/tacticalBoard';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { createCampaignBundle, parseCampaignFile } from '@/data/portableExports';
+import ModelManagerModal from '@/components/tactical/ModelManagerModal';
 
 const portrait = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAICAYAAADeM14FAAAAGUlEQVR4nGP4H6DBgIwZsAn8R8ZkCuC3BQDLID7R9s0wxAAAAABJRU5ErkJggg==';
 const portraitAdjustments = [
@@ -74,6 +75,81 @@ function glbDataUri(variant: 'nested-offset' | 'rotated-offset') {
   return `data:model/gltf-binary;base64,${btoa(String.fromCharCode(...bytes))}`;
 }
 
+const embeddedTexturePng = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNg+Pr/PxjDGABkMAvNBRkC4QAAAABJRU5ErkJggg==';
+
+function texturedGlbDataUri() {
+  const faceCorners = [
+    { normal: [0, 0, 1], corners: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
+    { normal: [0, 0, -1], corners: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
+    { normal: [1, 0, 0], corners: [[0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5]] },
+    { normal: [-1, 0, 0], corners: [[-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5]] },
+    { normal: [0, 1, 0], corners: [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5]] },
+    { normal: [0, -1, 0], corners: [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5]] },
+  ];
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const faceUvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const triangleCorners = [0, 1, 2, 0, 2, 3];
+  for (const face of faceCorners) {
+    for (const cornerIndex of triangleCorners) {
+      positions.push(...face.corners[cornerIndex]);
+      normals.push(...face.normal);
+      uvs.push(...faceUvs[cornerIndex]);
+    }
+  }
+  const positionBytes = new Uint8Array(new Float32Array(positions).buffer);
+  const normalBytes = new Uint8Array(new Float32Array(normals).buffer);
+  const uvBytes = new Uint8Array(new Float32Array(uvs).buffer);
+  const binary = new Uint8Array(positionBytes.length + normalBytes.length + uvBytes.length);
+  binary.set(positionBytes);
+  binary.set(normalBytes, positionBytes.length);
+  binary.set(uvBytes, positionBytes.length + normalBytes.length);
+  const document = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: binary.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: positionBytes.length, target: 34962 },
+      { buffer: 0, byteOffset: positionBytes.length, byteLength: normalBytes.length, target: 34962 },
+      { buffer: 0, byteOffset: positionBytes.length + normalBytes.length, byteLength: uvBytes.length, target: 34962 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 36, type: 'VEC3', min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] },
+      { bufferView: 1, componentType: 5126, count: 36, type: 'VEC3' },
+      { bufferView: 2, componentType: 5126, count: 36, type: 'VEC2' },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: {
+      baseColorFactor: [1, 1, 1, 1],
+      baseColorTexture: { index: 0 },
+      metallicFactor: 0,
+      roughnessFactor: 1,
+    } }],
+    textures: [{ source: 0 }],
+    images: [{ uri: `data:image/png;base64,${embeddedTexturePng}`, mimeType: 'image/png' }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  };
+  const encodedJson = new TextEncoder().encode(JSON.stringify(document));
+  const jsonLength = Math.ceil(encodedJson.length / 4) * 4;
+  const binaryLength = Math.ceil(binary.length / 4) * 4;
+  const bytes = new Uint8Array(12 + 8 + jsonLength + 8 + binaryLength);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, bytes.length, true);
+  view.setUint32(12, jsonLength, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  bytes.fill(0x20, 20, 20 + jsonLength);
+  bytes.set(encodedJson, 20);
+  const binaryOffset = 20 + jsonLength;
+  view.setUint32(binaryOffset, binaryLength, true);
+  view.setUint32(binaryOffset + 4, 0x004e4942, true);
+  bytes.set(binary, binaryOffset + 8);
+  return `data:model/gltf-binary;base64,${btoa(String.fromCharCode(...bytes))}`;
+}
+
 const fallbackCharacter = {
   ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'harry')!, 'base-fallback'),
 };
@@ -90,7 +166,11 @@ const glbCharacter = {
 const rotatedGlbCharacter = {
   ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'maverick')!, 'base-glb-rotated-offset'),
 };
-const characters = [fallbackCharacter, portraitCharacter, stlCharacter, glbCharacter, rotatedGlbCharacter];
+const texturedGlbCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'harry')!, 'base-textured-glb'),
+  name: 'Textured GLB Fixture',
+};
+const characters = [fallbackCharacter, portraitCharacter, stlCharacter, glbCharacter, rotatedGlbCharacter, texturedGlbCharacter];
 const makeToken = (characterId: string, q: number, extra: Partial<BoardToken> = {}) => ({
   ...makeBoardToken(characterId, { q, r: 8 }),
   ...extra,
@@ -105,6 +185,12 @@ const defaultBoard = {
     makeToken(stlCharacter.id, 11, { modelDataUri: stl, modelFormat: 'stl' }),
     makeToken(glbCharacter.id, 14, { modelDataUri: glbDataUri('nested-offset'), modelFormat: 'glb' }),
     makeToken(rotatedGlbCharacter.id, 17, { modelDataUri: glbDataUri('rotated-offset'), modelFormat: 'glb' }),
+    makeToken(texturedGlbCharacter.id, 10, {
+      r: 10,
+      modelDataUri: texturedGlbDataUri(),
+      modelFormat: 'glb',
+      modelName: 'magenta-cyan embedded texture',
+    }),
   ],
 };
 const savedCampaignKey = 'character-base-regression-campaign';
@@ -123,6 +209,11 @@ function boardFromSavedCampaign() {
 export default function CharacterBaseTestScreen() {
   const [board, setBoard] = useState(boardFromSavedCampaign);
   const [campaignSaveStatus, setCampaignSaveStatus] = useState('not-saved');
+  const [modelManagerOpen, setModelManagerOpen] = useState(false);
+  const [boardTextureStatus, setBoardTextureStatus] = useState('pending');
+  const [previewTextureStatus, setPreviewTextureStatus] = useState('pending');
+  const [boardTexturePixelStatus, setBoardTexturePixelStatus] = useState('pending');
+  const [previewTexturePixelStatus, setPreviewTexturePixelStatus] = useState('pending');
   const [contacts, setContacts] = useState<Record<string, {
     characterId: string;
     kind: string;
@@ -135,6 +226,27 @@ export default function CharacterBaseTestScreen() {
     modelScale?: number;
   }>>({});
   const centerRef = useMemo(() => ({ current: { q: 10, r: 8 } }), []);
+  const texturedToken = board.tokens.find(token => token.characterId === texturedGlbCharacter.id)!;
+  const setTextureStatus = (setStatus: (status: string) => void) => (contact: {
+    characterId: string;
+    mappedMaterialCount?: number;
+    loadedTextureMapCount?: number;
+  }) => {
+    if (contact.characterId !== texturedGlbCharacter.id) return;
+    setStatus(`${contact.mappedMaterialCount ?? 0}/${contact.loadedTextureMapCount ?? 0}`);
+  };
+  const setTexturePixelStatus = (setStatus: (status: string) => void, location: 'board' | 'preview') => (sample: {
+    characterId: string;
+    red: number;
+    green: number;
+    blue: number;
+    matchesExpectedTexture: boolean;
+  }) => {
+    if (sample.characterId !== texturedGlbCharacter.id) return;
+    setStatus(sample.matchesExpectedTexture
+      ? `${location}-texture-pixel-visible`
+      : `${location}-pixel-${sample.red}-${sample.green}-${sample.blue}`);
+  };
   const adjustPortrait = (imageScale: number, imageOffsetY: number) => setBoard(current => ({
     ...current,
     tokens: current.tokens.map(token => token.characterId === portraitCharacter.id
@@ -203,6 +315,17 @@ export default function CharacterBaseTestScreen() {
         </TouchableOpacity>
       ))}
       <TouchableOpacity
+        testID="character-base-open-model-preview"
+        onPress={() => {
+          setPreviewTextureStatus('pending');
+          setPreviewTexturePixelStatus('pending');
+          setModelManagerOpen(true);
+        }}
+        style={{ position: 'absolute', zIndex: 2, top: 348, left: 8, padding: 10, backgroundColor: '#263b4d' }}
+      >
+        <Text style={{ color: 'white' }}>open-textured-model-preview</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
         testID="character-base-save-campaign"
         onPress={saveCampaign}
         style={{ position: 'absolute', zIndex: 2, top: 260, left: 8, padding: 10, backgroundColor: '#263b4d' }}
@@ -220,6 +343,18 @@ export default function CharacterBaseTestScreen() {
       <Text testID="character-base-campaign-save-status" style={{ position: 'absolute', zIndex: 2, top: 330, left: 8, color: 'white' }}>
         {campaignSaveStatus}
       </Text>
+      <Text testID="character-base-texture-board-status" style={{ position: 'absolute', zIndex: 2, top: 390, left: 8, color: 'white' }}>
+        {boardTextureStatus}
+      </Text>
+      <Text testID="character-base-texture-preview-status" style={{ position: 'absolute', zIndex: 2, top: 420, left: 8, color: 'white' }}>
+        {previewTextureStatus}
+      </Text>
+      <Text testID="character-base-texture-board-pixel-status" style={{ position: 'absolute', zIndex: 2, top: 450, left: 8, color: 'white' }}>
+        {boardTexturePixelStatus}
+      </Text>
+      <Text testID="character-base-texture-preview-pixel-status" style={{ position: 'absolute', zIndex: 2, top: 480, left: 8, color: 'white' }}>
+        {previewTexturePixelStatus}
+      </Text>
       <Board3DCanvas
         board={board}
         characters={characters}
@@ -229,17 +364,36 @@ export default function CharacterBaseTestScreen() {
         defenderId={null}
         activeId={null}
         centerRef={centerRef}
+        initialFocusCell={{ q: 10, r: 10 }}
         panMode={false}
         cameraControlsEnabled
         dragEnabled={false}
-        onVisualBaseContact={contact => setContacts(current => ({
-          ...current,
-          [contact.characterId]: { ...contact, modelScale: board.tokens.find(token => token.characterId === contact.characterId)?.modelScale ?? 1 },
-        }))}
+        onVisualBaseContact={contact => {
+          setContacts(current => ({
+            ...current,
+            [contact.characterId]: { ...contact, modelScale: board.tokens.find(token => token.characterId === contact.characterId)?.modelScale ?? 1 },
+          }));
+          setTextureStatus(setBoardTextureStatus)(contact);
+        }}
+        onVisualTexturePixelSample={setTexturePixelStatus(setBoardTexturePixelStatus, 'board')}
         onTap={() => {}}
         onDrop={() => {}}
         onFallback={() => {}}
       />
+      {modelManagerOpen ? (
+        <ModelManagerModal
+          board={board}
+          character={texturedGlbCharacter}
+          token={texturedToken}
+          onClose={() => setModelManagerOpen(false)}
+          onSave={patch => setBoard(current => ({
+            ...current,
+            tokens: current.tokens.map(token => token.characterId === texturedGlbCharacter.id ? { ...token, ...patch } : token),
+          }))}
+          onVisualBaseContact={setTextureStatus(setPreviewTextureStatus)}
+          onVisualTexturePixelSample={setTexturePixelStatus(setPreviewTexturePixelStatus, 'preview')}
+        />
+      ) : null}
     </View>
   );
 }

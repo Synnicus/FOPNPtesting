@@ -1,0 +1,26 @@
+appId: ${APP_ID}
+---
+- launchApp
+- openLink: "pnpcalculator://character-base-test"
+- assertVisible:
+    id: character-base-texture-board-status
+- extendedWaitUntil:
+    visible: "board-texture-pixel-visible"
+    timeout: 30000
+- assertVisible:
+    id: character-base-texture-board-pixel-status
+- tapOn:
+    id: character-base-open-model-preview
+- assertVisible:
+    id: board-model-manager
+- extendedWaitUntil:
+    visible: "preview-texture-pixel-visible"
+    timeout: 30000
+- assertVisible:
+    id: character-base-texture-preview-status
+- assertVisible:
+    id: character-base-texture-preview-pixel-status
+- tapOn:
+    id: board-model-manager-close
+- assertNotVisible:
+    id: board-model-manager

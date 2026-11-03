@@ -116,6 +116,7 @@ function assertBaseContacts(contacts, label) {
     'base-stl': 'stl',
     'base-glb': 'glb',
     'base-glb-rotated-offset': 'glb',
+    'base-textured-glb': 'glb',
   })) {
     const contact = contacts[characterId];
     assert.ok(contact, `${label}: ${characterId} should render in the browser`);
@@ -162,9 +163,9 @@ try {
     `(() => {
       const canvas = document.querySelector('canvas');
       const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
-      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 5;
+      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 6;
     })()`,
-    'fallback, portrait, STL, and transformed GLB figures in the live WebGL scene',
+    'fallback, portrait, STL, and transformed GLB figures including an embedded-texture model in the live WebGL scene',
   );
 
   const initialContacts = JSON.parse(await evaluate(
@@ -179,10 +180,39 @@ try {
     'The portrait fixture should begin at its default zoom');
   assert.equal(initialContacts['base-portrait'].imageOffsetY, 0,
     'The portrait fixture should begin without a vertical crop offset');
-  for (const characterId of ['base-glb', 'base-glb-rotated-offset']) {
+  for (const characterId of ['base-glb', 'base-glb-rotated-offset', 'base-textured-glb']) {
     assert.equal(initialContacts[characterId].modelScale, 1,
       `The ${characterId} fixture should begin at its default model scale`);
   }
+  await waitFor(
+    `document.querySelector('[data-testid="character-base-texture-board-status"]')?.textContent === '1/1'`,
+    'the combat board to render the embedded GLB texture through its material map',
+  );
+  await waitFor(
+    `document.querySelector('[data-testid="character-base-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible'`,
+    'the combat board to produce a rendered pixel from the embedded cyan texture',
+  );
+  const openPreview = await evaluate(`(() => {
+    const button = document.querySelector('[data-testid="character-base-open-model-preview"]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  assert.equal(openPreview, true, 'The textured GLB model manager preview control should exist');
+  await waitFor(
+    `document.querySelector('[data-testid="board-model-manager"]')
+      && document.querySelector('[data-testid="character-base-texture-preview-status"]')?.textContent === '1/1'`,
+    'the model manager preview to render the embedded GLB texture through its material map',
+  );
+  await waitFor(
+    `document.querySelector('[data-testid="character-base-texture-preview-pixel-status"]')?.textContent === 'preview-texture-pixel-visible'`,
+    'the model manager preview to produce a rendered pixel from the embedded cyan texture',
+  );
+  await evaluate(`document.querySelector('[data-testid="board-model-manager-close"]')?.click()`);
+  await waitFor(
+    `!document.querySelector('[data-testid="board-model-manager"]')`,
+    'the model manager preview to close before board interactions continue',
+  );
   const initialScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.ok(Buffer.from(initialScreenshot.data, 'base64').length > 1_000,
     'The browser should capture the rendered combat board');
@@ -260,8 +290,8 @@ try {
     `JSON.parse(localStorage.getItem('character-base-regression-campaign'))`,
   );
   assert.equal(storedCampaign.kind, 'campaign', 'The saved model should be part of a portable campaign bundle');
-  assert.equal(storedCampaign.state.tacticalBoard.tokens.filter(token => token.modelFormat === 'glb').length, 2,
-    'The saved campaign should contain both transformed GLB models');
+  assert.equal(storedCampaign.state.tacticalBoard.tokens.filter(token => token.modelFormat === 'glb').length, 3,
+    'The saved campaign should contain all three GLB models, including its embedded texture');
   assert.deepEqual(
     storedCampaign.state.tacticalBoard.tokens
       .filter(token => token.modelFormat === 'glb')
@@ -279,8 +309,9 @@ try {
       const contacts = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
       const models = document.querySelector('[data-testid="character-base-campaign-models"]')?.textContent;
       return canvas && canvas.width > 0 && canvas.height > 0
-        && contacts && Object.keys(JSON.parse(contacts)).length === 5
-        && models && JSON.parse(models).length === 2;
+        && contacts && Object.keys(JSON.parse(contacts)).length === 6
+        && models && JSON.parse(models).length === 3
+        && document.querySelector('[data-testid="character-base-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible';
     })()`,
     'the saved campaign and transformed GLBs to reload into the WebGL scene',
   );
@@ -300,7 +331,7 @@ try {
   const adjustedScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.notEqual(adjustedScreenshot.data, initialScreenshot.data,
     'The portrait crop/zoom adjustments should visibly change the rendered board');
-  console.log('Browser character-base regression passed: transparent portraits and nested/rotated GLBs remain grounded; adjusted GLB bytes and scales survive portable campaign save and browser reload alongside fallback and STL.');
+  console.log('Browser character-base regression passed: the embedded GLB texture produced the expected rendered cyan pixel on both the combat board and model-manager preview; transparent portraits and nested/rotated GLBs remain grounded; model bytes and scales survive portable campaign save/reload alongside fallback and STL.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

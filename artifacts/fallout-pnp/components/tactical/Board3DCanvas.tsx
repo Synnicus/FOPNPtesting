@@ -84,10 +84,19 @@ interface Props {
     kind: 'fallback' | 'portrait' | 'glb' | 'stl';
     visibleBottom: number;
     baseTop: number;
+    mappedMaterialCount?: number;
+    loadedTextureMapCount?: number;
     visibleAlphaTopInset?: number;
     visibleAlphaBottomInset?: number;
     imageScale?: number;
     imageOffsetY?: number;
+  }) => void;
+  onVisualTexturePixelSample?: (sample: {
+    characterId: string;
+    red: number;
+    green: number;
+    blue: number;
+    matchesExpectedTexture: boolean;
   }) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
@@ -110,6 +119,7 @@ interface Runtime {
   generation: number;
   interactive: THREE.Object3D[];
   billboards: THREE.Group[];
+  textureSampleTargets: Map<string, THREE.Vector3>;
   modelCache: Map<string, Promise<ModelTemplate>>;
   shotEffects: ShotEffectRuntime[];
 }
@@ -837,7 +847,7 @@ function installModel(
   runtime: Runtime,
   tint: THREE.Color,
   fallback: () => void,
-  onInstalled?: () => void,
+  onInstalled?: (model: THREE.Object3D) => void,
 ) {
   if (!token.modelDataUri || !token.modelFormat) return fallback();
   const modelDataUri = token.modelDataUri;
@@ -852,7 +862,7 @@ function installModel(
       return;
     }
     parent.add(transformed);
-    onInstalled?.();
+    onInstalled?.(transformed);
   }).catch(() => {
     if (runtime.running && runtime.generation === generation) fallback();
   });
@@ -1079,6 +1089,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   pruneModelCache(runtime, props.board);
   for (const child of runtime.content.children) disposeObject(child);
   runtime.content.clear();
+  runtime.textureSampleTargets.clear();
   runtime.interactive.length = 0;
   runtime.billboards.length = 0;
   runtime.shotEffects.length = 0;
@@ -1222,6 +1233,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       if (!props.onVisualBaseContact || isVehicle) return;
       visualGroup.updateMatrixWorld(true);
       const bounds = new THREE.Box3();
+      let mappedMaterialCount = 0;
+      let loadedTextureMapCount = 0;
       visualGroup.traverse(object => {
         const sprite = object as THREE.Sprite;
         if (sprite.isSprite) {
@@ -1238,6 +1251,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         }
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh || !mesh.geometry) return;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          const mappedMaterial = material as THREE.Material & { map?: THREE.Texture | null };
+          if (!mappedMaterial.map) continue;
+          mappedMaterialCount += 1;
+          if (mappedMaterial.map.image) loadedTextureMapCount += 1;
+        }
         bounds.union(new THREE.Box3().setFromObject(mesh));
       });
       if (bounds.isEmpty()) return;
@@ -1247,6 +1267,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         kind,
         visibleBottom: bounds.min.y,
         baseTop,
+        mappedMaterialCount,
+        loadedTextureMapCount,
         ...(typeof visualGroup.userData.visibleAlphaBottomInset === 'number'
           ? {
             visibleAlphaTopInset: visualGroup.userData.visibleAlphaTopInset as number,
@@ -1419,7 +1441,26 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         runtime,
         colorHex(color.primary),
         fallback,
-        () => reportVisualBaseContact(token.modelFormat ?? 'stl', modelGroup),
+        model => {
+          reportVisualBaseContact(token.modelFormat ?? 'stl', modelGroup);
+          if (!props.onVisualTexturePixelSample) return;
+          let hasLoadedTextureMap = false;
+          model.traverse(object => {
+            const mesh = object as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            if (materials.some(material => {
+              const map = (material as THREE.Material & { map?: THREE.Texture | null }).map;
+              return !!map?.image;
+            })) hasLoadedTextureMap = true;
+          });
+          if (!hasLoadedTextureMap) return;
+          model.updateMatrixWorld(true);
+          runtime.textureSampleTargets.set(
+            character.id,
+            new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3()),
+          );
+        },
       );
     } else if (isVehicle) {
       addVehicleArtworkExtrusion(
@@ -1631,7 +1672,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
         gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0,
-        interactive: [], billboards: [], modelCache: new Map(), shotEffects: [],
+        interactive: [], billboards: [], textureSampleTargets: new Map(), modelCache: new Map(), shotEffects: [],
       };
       runtimeRef.current = runtime;
       previewSnapshotAttemptedRef.current = false;
@@ -1659,6 +1700,24 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         updateShotAnimations(runtime, Date.now());
         renderer.render(scene, camera);
+        for (const [characterId, center] of runtime.textureSampleTargets) {
+          const target = center.clone().project(camera);
+          if (target.z < -1 || target.z > 1 || Math.abs(target.x) > 1 || Math.abs(target.y) > 1) continue;
+          const width = runtime.gl.drawingBufferWidth || size.width;
+          const height = runtime.gl.drawingBufferHeight || size.height;
+          const x = Math.max(0, Math.min(width - 1, Math.round((target.x * 0.5 + 0.5) * (width - 1))));
+          const y = Math.max(0, Math.min(height - 1, Math.round((target.y * 0.5 + 0.5) * (height - 1))));
+          const pixel = new Uint8Array(4);
+          runtime.gl.readPixels(x, y, 1, 1, runtime.gl.RGBA, runtime.gl.UNSIGNED_BYTE, pixel);
+          runtime.textureSampleTargets.delete(characterId);
+          propsRef.current.onVisualTexturePixelSample?.({
+            characterId,
+            red: pixel[0],
+            green: pixel[1],
+            blue: pixel[2],
+            matchesExpectedTexture: pixel[1] > 140 && pixel[2] > 170 && pixel[0] < 140,
+          });
+        }
         gl.endFrameEXP();
         if (!previewSnapshotAttemptedRef.current && propsRef.current.onPreviewSnapshot) {
           previewSnapshotAttemptedRef.current = true;
