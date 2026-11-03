@@ -1,0 +1,439 @@
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Modal, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
+import { useColors } from '@/hooks/useColors';
+import type { Character } from '@/context/types';
+import {
+  createTacticalBoard,
+  type BoardCell,
+  type BoardToken,
+  type ObstacleLibrary,
+  type TacticalBoard,
+} from '@/data/tacticalBoard';
+import { BASE_COLOR_SWATCHES, MODEL_COLOR_SWATCHES } from '@/data/modelColorPalette';
+import Board3DCanvas from './Board3DCanvas';
+import { Btn, Label, Note, Row, Section, Stepper } from './ui';
+import { tr } from './i18n';
+import { pickBoardModel } from './modelAssetPicker';
+import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
+
+type ModelDraft = {
+  modelDataUri?: string;
+  modelFormat?: 'glb' | 'stl';
+  modelName?: string;
+  modelScale: number;
+  modelOffsetX: number;
+  modelOffsetY: number;
+  modelOffsetZ: number;
+  modelRotationX: number;
+  modelRotationY: number;
+  modelRotationZ: number;
+  modelColor: string;
+  baseColor: string;
+};
+
+const EMPTY_LIBRARY: ObstacleLibrary = { items: [], removedPresetIds: [] };
+const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
+
+function ColorControl({
+  title,
+  value,
+  palette,
+  testID,
+  onChange,
+}: {
+  title: string;
+  value: string;
+  palette: readonly string[];
+  testID: string;
+  onChange: (color: string) => void;
+}) {
+  const colors = useColors();
+  const [text, setText] = useState(value);
+  React.useEffect(() => setText(value), [value]);
+  return (
+    <View style={{ gap: 7 }}>
+      <Label>{title}</Label>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+        {palette.map(color => (
+          <TouchableOpacity
+            key={color}
+            testID={`${testID}-swatch-${color.slice(1)}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${title} ${color}`}
+            accessibilityState={{ selected: value.toLowerCase() === color.toLowerCase() }}
+            onPress={() => onChange(color)}
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 14,
+              backgroundColor: color,
+              borderWidth: value.toLowerCase() === color.toLowerCase() ? 3 : 1,
+              borderColor: value.toLowerCase() === color.toLowerCase() ? colors.primary : colors.border,
+            }}
+          />
+        ))}
+      </View>
+      <TextInput
+        testID={`${testID}-hex-input`}
+        accessibilityLabel={`${title} custom hex color`}
+        value={text}
+        onChangeText={next => {
+          setText(next);
+          if (isHexColor(next)) onChange(next.toLowerCase());
+        }}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        maxLength={7}
+        placeholder="#RRGGBB"
+        placeholderTextColor={colors.mutedForeground}
+        style={{
+          color: colors.text,
+          borderWidth: 1,
+          borderColor: isHexColor(text) ? colors.border : colors.destructive,
+          borderRadius: 7,
+          paddingHorizontal: 9,
+          paddingVertical: 7,
+          backgroundColor: colors.background,
+          minWidth: 120,
+          alignSelf: 'flex-start',
+        }}
+      />
+    </View>
+  );
+}
+
+export default function ModelManagerModal({
+  board,
+  character,
+  token,
+  onClose,
+  onSave,
+}: {
+  board: TacticalBoard;
+  character: Character;
+  token: BoardToken;
+  onClose: () => void;
+  onSave: (patch: Partial<BoardToken>) => void;
+}) {
+  const colors = useColors();
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+  const [draft, setDraft] = useState<ModelDraft>(() => ({
+    modelDataUri: token.modelDataUri,
+    modelFormat: token.modelFormat,
+    modelName: token.modelName,
+    modelScale: token.modelScale ?? 1,
+    modelOffsetX: token.modelOffsetX ?? 0,
+    modelOffsetY: token.modelOffsetY ?? 0,
+    modelOffsetZ: token.modelOffsetZ ?? 0,
+    modelRotationX: token.modelRotationX ?? 0,
+    modelRotationY: token.modelRotationY ?? 0,
+    modelRotationZ: token.modelRotationZ ?? 0,
+    modelColor: token.modelColor ?? colors.primary,
+    baseColor: token.baseColor ?? '#111111',
+  }));
+  const [error, setError] = useState('');
+  const [previewError, setPreviewError] = useState('');
+  const previewCenter = useRef<BoardCell>({ q: 10, r: 10 });
+
+  const previewToken = useMemo<BoardToken>(() => ({
+    ...token,
+    ...draft,
+    q: 10,
+    r: 10,
+    facing: 0,
+    elevation: 0,
+  }), [token, draft]);
+  const previewBoard = useMemo<TacticalBoard>(() => ({
+    ...createTacticalBoard(),
+    grid: board.grid,
+    metersPerCell: board.metersPerCell,
+    columns: 20,
+    rows: 20,
+    backgroundDataUri: undefined,
+    backgroundScale: 1,
+    tokens: [previewToken],
+    obstacles: [],
+  }), [board.grid, board.metersPerCell, previewToken]);
+  const textureNotice = useMemo(() => {
+    if (!draft.modelDataUri || draft.modelFormat !== 'glb') return '';
+    try {
+      const report = inspectGlbTextures(decodeModelDataUri(draft.modelDataUri));
+      return report.omittedTextureCount
+        ? tr('This model has {0} unsupported or oversized texture(s). They were omitted from 3D; the 2D image standee fallback remains available.', report.omittedTextureCount)
+        : '';
+    } catch {
+      return '';
+    }
+  }, [draft.modelDataUri, draft.modelFormat]);
+  const onPreviewFallback = useCallback((reason: string) => setPreviewError(reason), []);
+  const update = (patch: Partial<ModelDraft>) => setDraft(current => ({ ...current, ...patch }));
+  const chooseModel = async () => {
+    const result = await pickBoardModel();
+    if (!result) return;
+    if ('error' in result) {
+      setError(result.error);
+      return;
+    }
+    setError('');
+    setPreviewError('');
+    update({
+      modelDataUri: result.model.uri,
+      modelFormat: result.model.format,
+      modelName: result.model.name,
+    });
+  };
+  const save = () => {
+    const hasModel = !!draft.modelDataUri && !!draft.modelFormat;
+    onSave({
+      modelDataUri: hasModel ? draft.modelDataUri : undefined,
+      modelFormat: hasModel ? draft.modelFormat : undefined,
+      modelName: hasModel ? draft.modelName : undefined,
+      modelScale: hasModel ? draft.modelScale : undefined,
+      modelOffsetX: hasModel ? draft.modelOffsetX : undefined,
+      modelOffsetY: hasModel ? draft.modelOffsetY : undefined,
+      modelOffsetZ: hasModel ? draft.modelOffsetZ : undefined,
+      modelRotationX: hasModel ? draft.modelRotationX : undefined,
+      modelRotationY: hasModel ? draft.modelRotationY : undefined,
+      modelRotationZ: hasModel ? draft.modelRotationZ : undefined,
+      modelColor: hasModel && draft.modelFormat === 'stl' ? draft.modelColor : undefined,
+      baseColor: !character.vehicle ? draft.baseColor : undefined,
+    });
+    onClose();
+  };
+  const resetOrientation = () => update({
+    modelRotationX: 0,
+    modelRotationY: 0,
+    modelRotationZ: 0,
+  });
+  const removeModel = () => update({
+    modelDataUri: undefined,
+    modelFormat: undefined,
+    modelName: undefined,
+    modelScale: 1,
+    modelOffsetX: 0,
+    modelOffsetY: 0,
+    modelOffsetZ: 0,
+    modelRotationX: 0,
+    modelRotationY: 0,
+    modelRotationZ: 0,
+    modelColor: colors.primary,
+  });
+  const previewLibrary = EMPTY_LIBRARY;
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: 'rgba(0,0,0,0.72)' }}>
+        <View
+          testID="board-model-manager"
+          style={{
+            width: '100%',
+            maxWidth: 1040,
+            height: '96%',
+            maxHeight: 900,
+            overflow: 'hidden',
+            borderRadius: colors.radius,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.background,
+          }}
+        >
+          <View style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+          }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
+                {tr('3D MODEL')}
+              </Text>
+              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 10, marginTop: 3 }}>
+                {character.name}{draft.modelName ? ` · ${draft.modelName}` : ''}
+              </Text>
+            </View>
+            <TouchableOpacity
+              testID="board-model-manager-close"
+              accessibilityRole="button"
+              accessibilityLabel={tr('Close 3D model manager')}
+              onPress={onClose}
+              style={{ padding: 5 }}
+            >
+              <Feather name="x" size={20} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={{ flex: 1, flexDirection: landscape ? 'row' : 'column', minHeight: 0 }}>
+            <View style={{
+              flex: landscape ? 1.05 : undefined,
+              height: landscape ? '100%' : Math.min(260, Math.max(170, height * 0.28)),
+              minWidth: 0,
+              borderRightWidth: landscape ? 1 : 0,
+              borderBottomWidth: landscape ? 0 : 1,
+              borderColor: colors.border,
+              backgroundColor: colors.card,
+            }}>
+              <Board3DCanvas
+                board={previewBoard}
+                characters={[character]}
+                obstacleLibrary={previewLibrary}
+                selectedId={null}
+                attackerId={null}
+                defenderId={null}
+                activeId={null}
+                centerRef={previewCenter}
+                panMode={false}
+                cameraControlsEnabled
+                initialCameraDistance={6.5}
+                dragEnabled={false}
+                onTap={() => undefined}
+                onDrop={() => undefined}
+                onFallback={onPreviewFallback}
+              />
+              {previewError ? (
+                <View style={{ position: 'absolute', left: 8, right: 8, bottom: 8, padding: 8, borderRadius: 7, backgroundColor: colors.background }}>
+                  <Text style={{ color: colors.destructive, fontSize: 10 }}>{previewError}</Text>
+                </View>
+              ) : null}
+              <View pointerEvents="none" style={{ position: 'absolute', left: 8, top: 8, padding: 6, borderRadius: 6, backgroundColor: colors.background }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{tr('Drag the preview to orbit. Pinch or scroll to zoom.')}</Text>
+              </View>
+            </View>
+
+            <ScrollView
+              style={{ flex: landscape ? 0.95 : 1, minHeight: 0 }}
+              contentContainerStyle={{ padding: 10, gap: 9 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Section title="MODEL FILE">
+                <Note>{draft.modelName
+                  ? `${draft.modelName} (${draft.modelFormat?.toUpperCase()})`
+                  : tr('No 3D model selected. Choose a GLB or STL file to preview it here.')}</Note>
+                {draft.modelDataUri ? (
+                  <Note>{tr('{0} is a board-only model. It is included in campaign JSON; the 2D fallback displays the image standee.', draft.modelName ?? draft.modelFormat?.toUpperCase() ?? '3D model')}</Note>
+                ) : null}
+                <Row>
+                  <Btn
+                    icon="upload"
+                    label={tr(draft.modelDataUri ? 'REPLACE 3D MODEL' : 'UPLOAD 3D MODEL (GLB / STL)')}
+                    testID="board-model-upload"
+                    onPress={() => void chooseModel()}
+                  />
+                  {draft.modelDataUri ? (
+                    <Btn
+                      icon="trash-2"
+                      danger
+                      label={tr('REMOVE MODEL')}
+                      testID="board-model-remove"
+                      onPress={removeModel}
+                    />
+                  ) : null}
+                </Row>
+              </Section>
+
+              {draft.modelDataUri ? (
+                <>
+                  <Section title="MODEL TRANSFORM">
+                    <Row>
+                      <Stepper label={tr('MODEL SCALE')} value={draft.modelScale} min={0.2} max={3} step={0.1}
+                        fmt={value => value.toFixed(1)} onChange={modelScale => update({ modelScale })} />
+                    </Row>
+                    <Label>{tr('POSITION (HEX UNITS)')}</Label>
+                    <Row>
+                      {(['X', 'Y', 'Z'] as const).map(axis => {
+                        const key = `modelOffset${axis}` as const;
+                        return (
+                          <Stepper
+                            key={axis}
+                            label={`${axis} ${tr('OFFSET')}`}
+                            value={draft[key]}
+                            min={-5}
+                            max={5}
+                            step={0.05}
+                            fmt={value => value.toFixed(2)}
+                            testIDPrefix={`board-model-offset-${axis.toLowerCase()}`}
+                            onChange={value => update({ [key]: value })}
+                          />
+                        );
+                      })}
+                    </Row>
+                    <Label>{tr('ROTATION (DEGREES)')}</Label>
+                    <Row>
+                      {(['X', 'Y', 'Z'] as const).map(axis => {
+                        const key = `modelRotation${axis}` as const;
+                        return (
+                          <Stepper
+                            key={axis}
+                            label={`${axis} ${tr('ROTATION')}`}
+                            value={draft[key]}
+                            min={-180}
+                            max={180}
+                            step={5}
+                            fmt={value => `${value}°`}
+                            testIDPrefix={`board-model-rotation-${axis.toLowerCase()}`}
+                            onChange={value => update({ [key]: value })}
+                          />
+                        );
+                      })}
+                    </Row>
+                    <Row>
+                      <Btn icon="rotate-ccw" label={tr('RESET ORIENTATION')} testID="board-model-reset"
+                        onPress={resetOrientation} />
+                    </Row>
+                    <Note>{tr('Position offsets use board-world units. Rotate and orbit the model on each axis, then review the preview before saving.')}</Note>
+                  </Section>
+
+                  {draft.modelFormat === 'stl' ? (
+                    <Section title="STL MODEL COLOR">
+                      <ColorControl
+                        title={tr('MODEL COLOR')}
+                        value={draft.modelColor}
+                        palette={MODEL_COLOR_SWATCHES}
+                        testID="board-model-color"
+                        onChange={modelColor => update({ modelColor })}
+                      />
+                    </Section>
+                  ) : (
+                    <>
+                      <Note>{tr('GLB models retain up to four embedded PNG/JPEG textures (512 KB each, 1024 px maximum per side). Unsupported textures are omitted; the 2D image standee fallback remains available.')}</Note>
+                      <Note>{tr('GLB materials keep their original colors. Model color controls apply to STL files.')}</Note>
+                    </>
+                  )}
+                  {!character.vehicle ? (
+                    <Section title="MINIATURE BASE COLOR">
+                      <ColorControl
+                        title={tr('BASE COLOR')}
+                        value={draft.baseColor}
+                        palette={BASE_COLOR_SWATCHES}
+                        testID="board-model-base-color"
+                        onChange={baseColor => update({ baseColor })}
+                      />
+                    </Section>
+                  ) : null}
+                  {textureNotice ? <Note tone="warn">{textureNotice}</Note> : null}
+                </>
+              ) : (
+                <Note>{tr('Upload a model to adjust its orientation, position, size, and colors.')}</Note>
+              )}
+              {error ? <Note tone="error">{error}</Note> : null}
+              <Row>
+                <Btn label={tr('CANCEL')} onPress={onClose} />
+                <Btn
+                  label={tr('SAVE MODEL SETTINGS')}
+                  active
+                  disabled={!draft.modelDataUri && !token.modelDataUri}
+                  testID="board-model-save"
+                  onPress={save}
+                />
+              </Row>
+            </ScrollView>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}

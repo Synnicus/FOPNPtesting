@@ -11,8 +11,7 @@ import { getCharacterRaceTagIds } from '@/data/races';
 import { Btn, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { pickBoardImage } from './boardAssets';
-import { pickBoardModel } from './modelAssetPicker';
-import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
+import ModelManagerModal from './ModelManagerModal';
 import {
   DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
   MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
@@ -28,23 +27,13 @@ export default function TokenPanel(props: {
   const { token, board } = props;
   const [msg, setMsg] = useState('');
   const [portraitEditorOpen, setPortraitEditorOpen] = useState(false);
+  const [modelManagerOpen, setModelManagerOpen] = useState(false);
   const ch = token ? props.characters.find(x => x.id === token.characterId) : undefined;
   const veh = !!ch?.vehicle;
   const portraitSource = token && !veh
     ? token.imageDataUri ?? ch?.portrait ?? (ch ? defaultRaceStandee(ch.race, getCharacterRaceTagIds(ch)) : undefined)
     : undefined;
   const staticPortrait = useStaticArtworkUri(portraitSource);
-  const textureNotice = useMemo(() => {
-    if (!token?.modelDataUri || token.modelFormat !== 'glb') return '';
-    try {
-      const report = inspectGlbTextures(decodeModelDataUri(token.modelDataUri));
-      return report.omittedTextureCount
-        ? tr('This model has {0} unsupported or oversized texture(s). They were omitted from 3D; the 2D image standee fallback remains available.', report.omittedTextureCount)
-        : '';
-    } catch {
-      return '';
-    }
-  }, [token?.modelDataUri, token?.modelFormat]);
   const artworkTransparency = useMemo(
     () => {
       const sourceUri = veh ? token?.mapIconDataUri ?? token?.imageDataUri : undefined;
@@ -57,18 +46,6 @@ export default function TokenPanel(props: {
     const r = await pickBoardImage(board, token.imageDataUri?.length ?? 0);
     if (!r) return;
     if ('error' in r) setMsg(r.error); else { setMsg(''); props.patch(token.characterId, { imageDataUri: r.uri }); }
-  };
-  const pickModel = async () => {
-    const result = await pickBoardModel();
-    if (!result) return;
-    if ('error' in result) { setMsg(result.error); return; }
-    setMsg('');
-    props.patch(token.characterId, {
-      modelDataUri: result.model.uri,
-      modelFormat: result.model.format,
-      modelName: result.model.name,
-      modelScale: token.modelScale ?? 1,
-    });
   };
   return (
     <View style={{ gap: 8 }}>
@@ -118,21 +95,18 @@ export default function TokenPanel(props: {
           </Note>
         ) : null}
         <Row>
-          <Btn icon="box" label={tr(token.modelName ? 'REPLACE 3D MODEL' : 'UPLOAD 3D MODEL (GLB / STL)')} onPress={() => void pickModel()} />
-          {token.modelDataUri ? <Btn icon="trash-2" danger label={tr('REMOVE MODEL')}
-            onPress={() => props.patch(token.characterId, { modelDataUri: undefined, modelFormat: undefined, modelName: undefined, modelScale: 1 })} /> : null}
+          <Btn
+            icon="box"
+            label={tr('3D MODEL')}
+            testID="board-model-manager-open"
+            onPress={() => setModelManagerOpen(true)}
+          />
         </Row>
-        {token.modelDataUri ? <Row>
-          <Stepper label={tr('MODEL SCALE')} value={token.modelScale ?? 1} min={0.2} max={3} step={0.1}
-            onChange={n => props.patch(token.characterId, { modelScale: n })} />
-        </Row> : null}
         <Note>{token.modelDataUri
-          ? tr('{0} is a board-only model. It is included in campaign JSON; the 2D fallback displays the image standee.', token.modelName ?? token.modelFormat?.toUpperCase() ?? '3D model')
+          ? tr('{0} is active on the 3D board. Open 3D Model to preview and adjust it; the 2D board keeps the character standee.', token.modelName ?? token.modelFormat?.toUpperCase() ?? '3D model')
           : veh
             ? tr('Skins live only on the board. Transparent PNG and GIF are supported.')
             : tr('Board framing never changes the character-sheet portrait.')}</Note>
-        {token.modelDataUri ? <Note>{tr('GLB models retain up to four embedded PNG/JPEG textures (512 KB each, 1024 px maximum per side). Unsupported textures are omitted; the 2D image standee fallback remains available.')}</Note> : null}
-        {textureNotice ? <Note tone="warn">{textureNotice}</Note> : null}
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
       {!veh ? (
@@ -270,6 +244,18 @@ export default function TokenPanel(props: {
             </View>
           </View>
         </Modal>
+      ) : null}
+      {modelManagerOpen && ch ? (
+        <ModelManagerModal
+          board={board}
+          character={ch}
+          token={token}
+          onClose={() => setModelManagerOpen(false)}
+          onSave={patch => {
+            props.patch(token.characterId, patch);
+            setMsg('');
+          }}
+        />
       ) : null}
     </View>
   );

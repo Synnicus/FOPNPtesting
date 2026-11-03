@@ -61,6 +61,7 @@ interface Props {
   centerRef: React.MutableRefObject<BoardCell>;
   panMode: boolean;
   cameraControlsEnabled: boolean;
+  initialCameraDistance?: number;
   dragEnabled: boolean;
   dragTokenId?: string | null;
   onCameraPoseChange?: (pose: CameraPose) => void;
@@ -573,6 +574,26 @@ function fitModel(model: THREE.Object3D, token: BoardToken) {
   model.position.y = -bounds.min.y * scale;
 }
 
+function transformedModel(model: THREE.Object3D, token: BoardToken) {
+  fitModel(model, token);
+  model.updateMatrixWorld(true);
+  const center = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+  model.position.sub(center);
+  const transform = new THREE.Group();
+  transform.position.set(
+    center.x + (token.modelOffsetX ?? 0),
+    center.y + (token.modelOffsetY ?? 0),
+    center.z + (token.modelOffsetZ ?? 0),
+  );
+  transform.rotation.set(
+    THREE.MathUtils.degToRad(token.modelRotationX ?? 0),
+    THREE.MathUtils.degToRad(token.modelRotationY ?? 0),
+    THREE.MathUtils.degToRad(token.modelRotationZ ?? 0),
+  );
+  transform.add(model);
+  return transform;
+}
+
 class EmbeddedGlbTextureLoader extends THREE.Loader {
   load(
     uri: string,
@@ -613,10 +634,15 @@ function installModel(
       const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       const geometry = new STLLoader().parse(buffer);
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.8, side: THREE.DoubleSide }));
-      fitModel(mesh, token);
-      if (!runtime.running || runtime.generation !== generation) { disposeObject(mesh); return; }
-      parent.add(mesh);
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+        color: token.modelColor ? colorHex(token.modelColor) : tint,
+        roughness: 0.8,
+        side: THREE.DoubleSide,
+      }));
+      let transformed: THREE.Group;
+      try { transformed = transformedModel(mesh, token); } catch { fallback(); return; }
+      if (!runtime.running || runtime.generation !== generation) { disposeObject(transformed); return; }
+      parent.add(transformed);
       onInstalled?.();
       return;
     }
@@ -637,9 +663,10 @@ function installModel(
           }
         }
       });
-      try { fitModel(model, token); } catch { fallback(); return; }
-      if (!runtime.running || runtime.generation !== generation) { disposeObject(model); return; }
-      parent.add(model);
+      let transformed: THREE.Group;
+      try { transformed = transformedModel(model, token); } catch { fallback(); return; }
+      if (!runtime.running || runtime.generation !== generation) { disposeObject(transformed); return; }
+      parent.add(transformed);
       onInstalled?.();
     }, () => fallback());
   } catch { fallback(); }
@@ -869,13 +896,18 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
 
     const figureGroup = new THREE.Group();
     if (!isVehicle) {
-      const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.86, metalness: 0.04 });
+      const baseTint = token.baseColor ?? '#111111';
+      const baseMaterial = new THREE.MeshStandardMaterial({ color: baseTint, roughness: 0.86, metalness: 0.04 });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 24), baseMaterial);
       base.position.y = 0.04;
       tokenGroup.add(base);
       const baseLip = new THREE.Mesh(
         new THREE.CylinderGeometry(0.445, 0.445, 0.018, 24),
-        new THREE.MeshStandardMaterial({ color: 0x292929, roughness: 0.72, metalness: 0.08 }),
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color(baseTint).multiplyScalar(0.72),
+          roughness: 0.72,
+          metalness: 0.08,
+        }),
       );
       baseLip.position.y = 0.085;
       tokenGroup.add(baseLip);
@@ -1249,7 +1281,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       pose.z = area.centerZ;
       pose.theta = 0;
       pose.phi = RESET_CAMERA_PHI;
-      pose.distance = fitCameraDistanceForArea(
+       pose.distance = fitCameraDistanceForArea(
         layoutRef.current.width, layoutRef.current.height, area.areaWidth, area.areaHeight,
       );
     } else {
@@ -1257,7 +1289,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
       const point = cellPoint(focus, board.grid, CELL);
       pose.x = point.x; pose.z = point.y;
-      pose.distance = board.tokens.length ? 18 : Math.max(board.columns, board.rows) * 0.62;
+       pose.distance = props.initialCameraDistance ?? (board.tokens.length ? 18 : Math.max(board.columns, board.rows) * 0.62);
     }
   };
   useImperativeHandle(ref, () => ({

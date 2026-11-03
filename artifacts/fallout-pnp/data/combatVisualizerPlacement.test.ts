@@ -90,8 +90,23 @@ test('2D combat tokens and the lower HUD show tag-aware fallback character artwo
 
 test('3D model fallback and model removal retain the character standee artwork', () => {
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
-  assert.match(tokenPanel, /modelDataUri: undefined, modelFormat: undefined, modelName: undefined, modelScale: 1/);
+  const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
+  assert.match(tokenPanel, /label=\{tr\('3D MODEL'\)\}/);
+  assert.match(tokenPanel, /testID="board-model-manager-open"/);
+  assert.match(tokenPanel, /<ModelManagerModal/);
+  assert.match(modelManager, /testID="board-model-upload"/);
+  assert.match(modelManager, /modelDataUri: undefined,[\s\S]*modelFormat: undefined,[\s\S]*modelName: undefined/);
+  assert.match(modelManager, /testID="board-model-save"/);
+  assert.match(modelManager, /testID="board-model-reset"/);
+  assert.match(modelManager, /POSITION \(HEX UNITS\)/);
+  assert.match(modelManager, /ROTATION \(DEGREES\)/);
+  assert.match(modelManager, /MODEL_COLOR_SWATCHES/);
+  assert.match(modelManager, /BASE_COLOR_SWATCHES/);
   assert.match(combat, /mergeBoardTokenPatch\(t, pt\)/);
+  assert.match(board3D, /modelOffsetX/);
+  assert.match(board3D, /modelRotationX/);
+  assert.match(board3D, /token\.modelColor \? colorHex\(token\.modelColor\) : tint/);
+  assert.match(board3D, /token\.baseColor \?\? '#111111'/);
   assert.match(board3D, /const addCharacterStandee = \(\) =>/);
   assert.match(board3D, /addTexture\(runtime, characterImage, generation,[\s\S]*?\}, true\);/);
   assert.match(board3D, /: addCharacterStandee\(\)/);

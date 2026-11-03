@@ -681,7 +681,23 @@ test('map obstacles can reference one reusable campaign library image and STL', 
 test('campaign JSON round-trips board skins, terrain, obstacles, queued paths and crew links', async () => {
   const vc = { ...spawnVehicleCharacter(vehicle, 'v'), vehicleCrew: { pilotCharacterId: driver.id } };
   const vt = { ...makeBoardToken(vc.id, { q: 4, r: 2 }, true), imageDataUri: gif, elevation: 2.25, extrusionHeight: 1.35 };
-  const tacticalBoard = { ...board, backgroundDataUri: png, tokens: [{ ...vt, path: planDriving(vt, vehicle, input, board) }],
+  const modelToken = {
+    ...makeBoardToken(driver.id, { q: 3, r: 2 }),
+    imageDataUri: png,
+    modelDataUri: 'data:model/stl;base64,AAAA',
+    modelFormat: 'stl' as const,
+    modelName: 'oriented miniature',
+    modelScale: 1.4,
+    modelOffsetX: 0.15,
+    modelOffsetY: -0.2,
+    modelOffsetZ: 0.35,
+    modelRotationX: 90,
+    modelRotationY: 180,
+    modelRotationZ: -45,
+    modelColor: '#b84237',
+    baseColor: '#397a44',
+  };
+  const tacticalBoard = { ...board, backgroundDataUri: png, tokens: [{ ...vt, path: planDriving(vt, vehicle, input, board) }, modelToken],
     obstacles: [{ id: 'obstacle', name: 'Rock', q: 2, r: 3, width: 2, length: 2, facing: 45, imageDataUri: png, elevation: 0.5, height: 1.75 }] };
   const state = { campaignName: 'Tactical regression', tacticalBoard, characters: [driver, vc], customWeapons: [], customArmor: [], customAmmo: [],
     customBestiaryTemplates: [], initiativeEntries: [], currentRound: 1, combatActive: false, activeEntryId: null };

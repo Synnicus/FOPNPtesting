@@ -40,6 +40,16 @@ export interface BoardToken extends BoardCell {
   modelFormat?: 'glb' | 'stl';
   modelName?: string;
   modelScale?: number;
+  /** Model transforms use board-world units for translation and degrees for rotation. */
+  modelOffsetX?: number;
+  modelOffsetY?: number;
+  modelOffsetZ?: number;
+  modelRotationX?: number;
+  modelRotationY?: number;
+  modelRotationZ?: number;
+  /** Optional STL tint and miniature base color, both #RRGGBB. */
+  modelColor?: string;
+  baseColor?: string;
   speedKph: number;
   path?: BoardPath;
   lastMovedRound?: number;
@@ -288,6 +298,14 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (t.modelFormat === undefined || t.modelFormat === 'glb' || t.modelFormat === 'stl')
     && (t.modelName === undefined || (typeof t.modelName === 'string' && t.modelName.length <= 60))
     && (t.modelScale === undefined || finite(t.modelScale, 0.2, 3))
+    && (t.modelOffsetX === undefined || finite(t.modelOffsetX, -10, 10))
+    && (t.modelOffsetY === undefined || finite(t.modelOffsetY, -10, 10))
+    && (t.modelOffsetZ === undefined || finite(t.modelOffsetZ, -10, 10))
+    && (t.modelRotationX === undefined || finite(t.modelRotationX, -3600, 3600))
+    && (t.modelRotationY === undefined || finite(t.modelRotationY, -3600, 3600))
+    && (t.modelRotationZ === undefined || finite(t.modelRotationZ, -3600, 3600))
+    && (t.modelColor === undefined || (typeof t.modelColor === 'string' && /^#[0-9a-f]{6}$/i.test(t.modelColor)))
+    && (t.baseColor === undefined || (typeof t.baseColor === 'string' && /^#[0-9a-f]{6}$/i.test(t.baseColor)))
     && finite(t.speedKph, 0, 2000) && (t.lastMovedRound === undefined || (Number.isInteger(t.lastMovedRound) && t.lastMovedRound >= 0))
     && (t.movementTurn === undefined || typeof t.movementTurn === 'string')
     && (t.movedMeters === undefined || finite(t.movedMeters, 0, 100000))
