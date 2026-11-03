@@ -658,6 +658,10 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
     && typeof value.name === 'string'
     && typeof value.description === 'string'
     && typeof value.category === 'string'
+    && (value.combatSoundProfileId === undefined
+      || typeof value.combatSoundProfileId === 'string'
+        && ['car', 'truck', 'motorcycle', 'boat', 'aircraft', 'apc', 'tank', 'trailer', 'artillery']
+          .includes(value.combatSoundProfileId))
     && isFiniteNumber(value.armorClass)
     && typeof value.passengers === 'string'
     && typeof value.carryingWeightLb === 'string'

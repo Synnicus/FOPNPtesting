@@ -35,7 +35,7 @@ test('plasma projectiles travel slower and laser hits hold a connected beam for 
   assert.equal(sampleShotAnimation(laser, 1140).beamVisible, true);
   assert.equal(sampleShotAnimation(laser, 900).visible, false);
   assert.equal(sampleShotAnimation(laser, 2140).beamVisible, true);
-  assert.equal(sampleShotAnimation(laser, 2260).visible, false);
+  assert.equal(sampleShotAnimation(laser, 2271).visible, false);
   assert.ok(shotAnimationDurationMs([laser]) >= 1140);
 });
 

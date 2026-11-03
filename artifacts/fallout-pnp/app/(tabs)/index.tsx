@@ -3,6 +3,7 @@ import {
 } from 'react-native';
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
 import { getActiveLocale, translateText } from '@/data/localization';
+import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useAudioPlayer } from 'expo-audio';
@@ -106,6 +107,13 @@ import {
   type CombatAudioSource,
 } from '@/data/combatSoundAssets';
 import { COMBAT_WEAPON_SOUND_BASE_VOLUME } from '@/data/combatSoundProfiles';
+import {
+  getVehicleCombatSoundProfileId,
+  getVehicleMovementSoundIds,
+  isVehicleCombatPlaybackAllowed,
+  isVehicleIdlePlaybackAllowed,
+} from '@/data/vehicleCombatSoundProfiles';
+import { getVehicleCombatSoundAssets } from '@/data/vehicleCombatSoundAssets';
 import { getCharacterHpSoundEvents } from '@/data/combatVoiceProfiles';
 import { submitAreaAttackOnce } from '@/data/areaAttackSubmission';
 import {
@@ -894,7 +902,17 @@ export default function CombatScreen() {
   const mobileWebLandscape = useMobileWebLandscape();
   const stackCombatantCards = windowWidth < 420 || fontScale > 1.2;
   const app = useApp();
+  const [isScreenFocused, setIsScreenFocused] = useState(false);
+  const [isAppActive, setIsAppActive] = useState(
+    AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
+  );
+  const vehicleIdlePlayer = useAudioPlayer(null);
+  const vehiclePositionsRef = useRef<Map<string, { q: number; r: number }> | null>(null);
   const combatScrollRef = useRef<ScrollView>(null);
+  useFocusEffect(useCallback(() => {
+    setIsScreenFocused(true);
+    return () => setIsScreenFocused(false);
+  }, []));
   const combatImpactPlayer = useAudioPlayer(require('../../assets/combat-impact.wav'));
   const combatMissPlayer = useAudioPlayer(require('../../assets/combat-miss.wav'));
   const combatCriticalHitPlayer = useAudioPlayer(require('../../assets/combat-critical-hit.wav'));
@@ -939,6 +957,7 @@ export default function CombatScreen() {
   useEffect(() => {
     let wasInterrupted = false;
     const subscription = AppState.addEventListener('change', state => {
+      setIsAppActive(state === 'active');
       if (state !== 'active') {
         wasInterrupted = true;
         combatImpactPlayback.interrupt();
@@ -1238,6 +1257,77 @@ export default function CombatScreen() {
     };
   });
   const activeInitiativeEntry = initiativeEntries.find(entry => entry.id === activeEntryId);
+  const activeVehicleCharacter = activeInitiativeEntry?.turnKind === 'vehicle' && activeInitiativeEntry.characterId
+    ? characters.find(character => character.id === activeInitiativeEntry.characterId && character.vehicle)
+    : undefined;
+  const activeVehicleSoundProfileId = activeVehicleCharacter?.vehicle
+    ? getVehicleCombatSoundProfileId(activeVehicleCharacter.vehicle)
+    : null;
+  const activeVehicleIdleSource = activeVehicleSoundProfileId
+    ? getVehicleCombatSoundAssets(activeVehicleSoundProfileId).idle
+    : undefined;
+
+  useEffect(() => {
+    const playbackContext = {
+      combatActive,
+      combatSoundsEnabled: app.combatSoundsEnabled,
+      screenFocused: isScreenFocused,
+      appActive: isAppActive,
+    };
+    const shouldPlayIdle = isVehicleIdlePlaybackAllowed(playbackContext, !!activeVehicleCharacter)
+      && activeVehicleIdleSource !== undefined
+      && !!activeVehicleCharacter;
+    if (!shouldPlayIdle || activeVehicleIdleSource === undefined) {
+      vehicleIdlePlayer.pause();
+      return;
+    }
+    vehicleIdlePlayer.loop = true;
+    vehicleIdlePlayer.volume = 0.2 * (app.combatSoundsVolume ?? 0.5);
+    vehicleIdlePlayer.replace(activeVehicleIdleSource);
+    vehicleIdlePlayer.play();
+    return () => vehicleIdlePlayer.pause();
+  }, [
+    activeVehicleCharacter?.id,
+    activeVehicleSoundProfileId,
+    activeVehicleIdleSource,
+    combatActive,
+    app.combatSoundsEnabled,
+    app.combatSoundsVolume,
+    isScreenFocused,
+    isAppActive,
+    vehicleIdlePlayer,
+  ]);
+
+  useEffect(() => {
+    const vehicleIds = new Set(characters.filter(character => !!character.vehicle).map(character => character.id));
+    const current = app.tacticalBoard.tokens
+      .filter(token => vehicleIds.has(token.characterId))
+      .map(({ characterId, q, r }) => ({ characterId, q, r }));
+    const previous = vehiclePositionsRef.current;
+    const movedVehicleIds = getVehicleMovementSoundIds(previous, current, vehicleIds);
+    vehiclePositionsRef.current = new Map(current.map(({ characterId, q, r }) => [characterId, { q, r }]));
+
+    if (!previous || !isVehicleCombatPlaybackAllowed({
+      combatActive,
+      combatSoundsEnabled: app.combatSoundsEnabled,
+      screenFocused: isScreenFocused,
+      appActive: isAppActive,
+    })) return;
+    for (const characterId of movedVehicleIds) {
+      const vehicleCharacter = characters.find(character => character.id === characterId && character.vehicle);
+      if (!vehicleCharacter?.vehicle) continue;
+      const profileId = getVehicleCombatSoundProfileId(vehicleCharacter.vehicle);
+      playCombatSfx(getVehicleCombatSoundAssets(profileId).rev, 0.42);
+    }
+  }, [
+    app.tacticalBoard.tokens,
+    characters,
+    combatActive,
+    app.combatSoundsEnabled,
+    isScreenFocused,
+    isAppActive,
+    playCombatSfx,
+  ]);
 
   // Derived values
   const attacker = characters.find(c => c.id === attackerId) ?? null;

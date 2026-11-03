@@ -69,6 +69,7 @@ export type ConsumableCategory = 'chem' | 'medical' | 'food' | 'drink' | 'other'
 export type CharacterType = 'pc' | 'npc';
 export type VehicleCategory =
   | 'car' | 'truck' | 'motorcycle' | 'boat' | 'aircraft' | 'apc' | 'tank' | 'trailer' | 'artillery';
+export type VehicleCombatSoundProfileId = VehicleCategory;
 export type VehicleSystemKind = 'structure' | 'engine' | 'controls' | 'drive' | 'tire' | 'tread' | 'other';
 export type RaceType =
   | 'human' | 'ghoul' | 'superMutant' | 'halfMutant' | 'robot'
@@ -711,6 +712,8 @@ export interface VehicleProfile {
   id: string;
   name: string;
   category: VehicleCategory;
+  /** Optional combat-audio override; unset vehicles use their category's default profile. */
+  combatSoundProfileId?: VehicleCombatSoundProfileId;
   description: string;
   isCustom?: boolean;
   portrait?: string;

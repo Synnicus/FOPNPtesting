@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Platform, ScrollView, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { useAudioPlayer } from 'expo-audio';
 import { Feather } from '@expo/vector-icons';
 import {
   LocalizedText as Text,
@@ -11,6 +12,8 @@ import { useColors } from '@/hooks/useColors';
 import { Character, VehicleCategory, VehicleProfile, VehicleSystem, VehicleSystemKind, Weapon } from '@/context/types';
 import { DEFAULT_VEHICLE_BOARD_FOOTPRINTS, vehicleBoardFootprint, vehicleWeaponSlotsFromNames, VEHICLE_CATEGORIES, VEHICLE_ENHANCEMENTS } from '@/data/vehicles';
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
+import { VEHICLE_COMBAT_SOUND_PROFILES, getVehicleCombatSoundProfileId } from '@/data/vehicleCombatSoundProfiles';
+import { getVehicleCombatSoundAssets } from '@/data/vehicleCombatSoundAssets';
 
 const DAMAGE_TYPES = [
   { id: 'normal', label: 'Normal' },
@@ -64,6 +67,18 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
   const [weaponPickerSearch, setWeaponPickerSearch] = useState('');
   const [enhancementsText, setEnhancementsText] = useState('');
   const [notesText, setNotesText] = useState('');
+  const [showVehicleSoundProfiles, setShowVehicleSoundProfiles] = useState(false);
+  const [idlePreviewPlaying, setIdlePreviewPlaying] = useState(false);
+  const soundPreviewIdlePlayer = useAudioPlayer(null);
+  const soundPreviewRevPlayer = useAudioPlayer(null);
+
+  useEffect(() => {
+    if (visible) return;
+    soundPreviewIdlePlayer.pause();
+    soundPreviewRevPlayer.pause();
+    setIdlePreviewPlaying(false);
+    setShowVehicleSoundProfiles(false);
+  }, [visible, soundPreviewIdlePlayer, soundPreviewRevPlayer]);
 
   useEffect(() => {
     if (!visible || !initial) {
@@ -173,6 +188,27 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
     weaponSlots: (current.weaponSlots ?? []).filter(slot => slot.id !== id),
   } : current);
 
+  const previewVehicleIdle = () => {
+    if (idlePreviewPlaying) {
+      soundPreviewIdlePlayer.pause();
+      setIdlePreviewPlaying(false);
+      return;
+    }
+    if (!draft) return;
+    soundPreviewIdlePlayer.loop = true;
+    soundPreviewIdlePlayer.volume = 0.45;
+    soundPreviewIdlePlayer.replace(getVehicleCombatSoundAssets(getVehicleCombatSoundProfileId(draft)).idle);
+    soundPreviewIdlePlayer.play();
+    setIdlePreviewPlaying(true);
+  };
+  const previewVehicleRev = () => {
+    if (!draft) return;
+    soundPreviewRevPlayer.loop = false;
+    soundPreviewRevPlayer.volume = 0.55;
+    soundPreviewRevPlayer.replace(getVehicleCombatSoundAssets(getVehicleCombatSoundProfileId(draft)).rev);
+    soundPreviewRevPlayer.play();
+  };
+
   const save = () => {
     if (!draft || !draft.name.trim() || draft.systems.length === 0) return;
     const dr = Object.fromEntries(DAMAGE_TYPES.map(type => [
@@ -280,13 +316,100 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                   {(Object.keys(VEHICLE_CATEGORIES) as VehicleCategory[]).map(category => (
                     <TouchableOpacity key={category} onPress={() => {
                       const footprint = DEFAULT_VEHICLE_BOARD_FOOTPRINTS[category];
-                      setDraft(current => current ? { ...current, category, boardHexWidth: footprint.width, boardHexLength: footprint.length } : current);
+                      setDraft(current => current ? {
+                        ...current,
+                        category,
+                        combatSoundProfileId: undefined,
+                        boardHexWidth: footprint.width,
+                        boardHexLength: footprint.length,
+                      } : current);
                       setNumeric(current => ({ ...current, boardHexWidth: String(footprint.width), boardHexLength: String(footprint.length) }));
                     }} style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6, backgroundColor: draft.category === category ? colors.primary : colors.secondary, borderWidth: 1, borderColor: draft.category === category ? colors.primary : colors.border }}>
                       <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: draft.category === category ? colors.primaryForeground : colors.mutedForeground }}>{VEHICLE_CATEGORIES[category]}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
+
+                {sectionTitle('COMBAT SOUND PROFILE')}
+                <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_400Regular' }}>
+                  {`Default: ${VEHICLE_CATEGORIES[draft.category]}. Choose a different engine profile or preview its idle and rev sounds.`}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  <TouchableOpacity
+                    testID="vehicle-sound-preview-idle"
+                    accessibilityRole="button"
+                    accessibilityLabel={idlePreviewPlaying ? 'Stop vehicle idle preview' : 'Preview vehicle idle sound'}
+                    onPress={previewVehicleIdle}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 6, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.secondary }}
+                  >
+                    <Feather name={idlePreviewPlaying ? 'square' : 'play'} size={13} color={colors.primary} />
+                    <Text style={{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>{idlePreviewPlaying ? 'STOP IDLE' : 'PREVIEW IDLE'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="vehicle-sound-preview-rev"
+                    accessibilityRole="button"
+                    accessibilityLabel="Preview vehicle acceleration sound"
+                    onPress={previewVehicleRev}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 6, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.secondary }}
+                  >
+                    <Feather name="play" size={13} color={colors.primary} />
+                    <Text style={{ color: colors.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>PREVIEW REV</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="vehicle-sound-profile-toggle"
+                    accessibilityRole="button"
+                    accessibilityLabel="Choose vehicle sound profile"
+                    accessibilityState={{ expanded: showVehicleSoundProfiles }}
+                    onPress={() => setShowVehicleSoundProfiles(open => !open)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 6, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}
+                  >
+                    <Feather name="volume-2" size={13} color={colors.primary} />
+                    <Text style={{ color: colors.foreground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>
+                      {VEHICLE_COMBAT_SOUND_PROFILES.find(profile => profile.id === getVehicleCombatSoundProfileId(draft))?.label ?? 'SOUND PROFILE'}
+                    </Text>
+                    <Feather name={showVehicleSoundProfiles ? 'chevron-up' : 'chevron-down'} size={13} color={colors.mutedForeground} />
+                  </TouchableOpacity>
+                </View>
+                {showVehicleSoundProfiles ? (
+                  <View style={{ gap: 5, padding: 8, borderRadius: 7, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
+                    <TouchableOpacity
+                      testID="vehicle-sound-profile-auto"
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: !draft.combatSoundProfileId }}
+                      onPress={() => {
+                        soundPreviewIdlePlayer.pause();
+                        setIdlePreviewPlaying(false);
+                        setDraft(current => current ? { ...current, combatSoundProfileId: undefined } : current);
+                      }}
+                      style={{ padding: 8, borderRadius: 5, borderWidth: 1, borderColor: !draft.combatSoundProfileId ? colors.primary : colors.border }}
+                    >
+                      <Text style={{ color: !draft.combatSoundProfileId ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>
+                        {`AUTO · ${VEHICLE_CATEGORIES[draft.category]}`}
+                      </Text>
+                      <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>Use the default profile for this vehicle class.</Text>
+                    </TouchableOpacity>
+                    {VEHICLE_COMBAT_SOUND_PROFILES.map(profile => {
+                      const selected = draft.combatSoundProfileId === profile.id;
+                      return (
+                        <TouchableOpacity
+                          key={profile.id}
+                          testID={`vehicle-sound-profile-${profile.id}`}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
+                          onPress={() => {
+                            soundPreviewIdlePlayer.pause();
+                            setIdlePreviewPlaying(false);
+                            setDraft(current => current ? { ...current, combatSoundProfileId: profile.id } : current);
+                          }}
+                          style={{ padding: 8, borderRadius: 5, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}
+                        >
+                          <Text style={{ color: selected ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>{profile.label}</Text>
+                          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{profile.description}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : null}
 
                 {sectionTitle('TACTICAL FOOTPRINT · HEXES')}
                 <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_400Regular' }}>

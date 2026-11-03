@@ -125,6 +125,7 @@ function ModelTransformSlider({
 }) {
   const colors = useColors();
   const trackWidth = useRef(1);
+  const pointerOrigin = useRef<{ x: number; y: number } | null>(null);
   const percent = Math.max(0, Math.min(1, (value - min) / (max - min)));
   const precision = Math.max(
     step.toString().split('.')[1]?.length ?? 0,
@@ -157,11 +158,25 @@ function ModelTransformSlider({
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={event => adjustByStep(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
         onLayout={event => { trackWidth.current = Math.max(1, event.nativeEvent.layout.width); }}
-        onStartShouldSetResponder={() => true}
-        onMoveShouldSetResponder={() => true}
-        onResponderTerminationRequest={() => false}
+        onTouchStart={event => {
+          pointerOrigin.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+        }}
+        onTouchEnd={() => { pointerOrigin.current = null; }}
+        onTouchCancel={() => { pointerOrigin.current = null; }}
+        onStartShouldSetResponder={event =>
+          (event.nativeEvent as { pointerType?: string }).pointerType === 'mouse'}
+        onMoveShouldSetResponder={event => {
+          const origin = pointerOrigin.current;
+          if (!origin) return false;
+          const dx = event.nativeEvent.pageX - origin.x;
+          const dy = event.nativeEvent.pageY - origin.y;
+          return Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) * 1.15;
+        }}
+        onResponderTerminationRequest={() => true}
         onResponderGrant={event => updateFromPosition(event.nativeEvent.locationX)}
         onResponderMove={event => updateFromPosition(event.nativeEvent.locationX)}
+        onResponderRelease={() => { pointerOrigin.current = null; }}
+        onResponderTerminate={() => { pointerOrigin.current = null; }}
         style={{ height: 34, justifyContent: 'center', marginHorizontal: 8 }}
       >
         <View pointerEvents="none" style={{

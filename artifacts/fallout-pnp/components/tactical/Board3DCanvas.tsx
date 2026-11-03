@@ -980,7 +980,7 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
     const anchor = (token: BoardToken, isTarget: boolean) => {
       const ch = characters.find(character => character.id === token.characterId);
       const cell = cellPoint(token, board.grid, CELL);
-      const support = tokenObstacleSupportElevation(token, board, board.obstacles);
+      const support = tokenObstacleSupportElevation(token, board.obstacles, board.grid);
       const groundY = support / Math.max(0.01, board.metersPerCell) * CELL;
       const scale = Math.max(token.width, token.length);
       const yOffset = ch?.vehicle

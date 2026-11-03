@@ -2058,6 +2058,7 @@ test('custom vehicle profiles and their portraits survive portable campaign roun
     id: 'custom-highwayman',
     name: 'Custom Highwayman',
     isCustom: true,
+    combatSoundProfileId: 'tank',
     portrait: 'file:///old-device/highwayman.png',
     systems: BUILT_IN_VEHICLES[0].systems.map(system => ({ ...system })),
   };
@@ -2076,6 +2077,7 @@ test('custom vehicle profiles and their portraits survive portable campaign roun
   assert.equal(restored.restored, 1);
   assert.equal(restored.state.customVehicles?.[0].portrait, `restored://${source.id}`);
   assert.equal(restored.state.customVehicles?.[0].armorClass, 0);
+  assert.equal(restored.state.customVehicles?.[0].combatSoundProfileId, 'tank');
 });
 
 test('damaged vehicle systems and repair results survive campaign JSON export and import', () => {
