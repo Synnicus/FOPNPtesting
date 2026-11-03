@@ -490,6 +490,15 @@ export function obstacleOccupiedCells(obstacle: BoardObstacle, grid: BoardGrid):
   }
   return result;
 }
+/** Artwork bounds are centered on the anchor hex for both odd and even display sizes. */
+export function obstacleArtworkBounds(obstacle: Pick<BoardObstacle, 'width' | 'length'>, cellSize: number) {
+  return {
+    x: -obstacle.width * cellSize / 2,
+    y: -obstacle.length * cellSize / 2,
+    width: obstacle.width * cellSize,
+    height: obstacle.length * cellSize,
+  };
+}
 /** Snap a click on an obstacle's raised artwork to the nearest hex it actually occupies. */
 export function nearestObstacleOccupiedCell(
   obstacle: BoardObstacle,

@@ -7,7 +7,7 @@ import {
   isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
   mergeBoardTokenPatch, migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell,
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
-  planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
+  obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
@@ -226,6 +226,15 @@ test('obstacle width and length size artwork but default affected geometry stays
     ...wide,
     occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
   }, 'square'), [{ q: 8, r: 9 }, { q: 9, r: 10 }]);
+});
+
+test('obstacle artwork bounds stay centered on the anchor for even and odd dimensions', () => {
+  assert.deepEqual(obstacleArtworkBounds({ width: 2, length: 2 }, 40), {
+    x: -40, y: -40, width: 80, height: 80,
+  });
+  assert.deepEqual(obstacleArtworkBounds({ width: 3, length: 1 }, 40), {
+    x: -60, y: -20, width: 120, height: 40,
+  });
 });
 test('built-in obstacle support height matches its default 3D artwork, including legacy placements', () => {
   assert.equal(DEFAULT_OBSTACLE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS);

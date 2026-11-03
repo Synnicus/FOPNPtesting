@@ -11,7 +11,7 @@ import { getCharacterRaceTagIds } from '@/data/races';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
 import {
-  DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleImageDataUri, obstacleOccupiedCells, pointCell,
+  DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleArtworkBounds, obstacleImageDataUri, obstacleOccupiedCells, pointCell,
   type BoardCell, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 
@@ -165,10 +165,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       const angle = ob.facing * Math.PI / 180;
       const localX = dx * Math.cos(angle) + dy * Math.sin(angle);
       const localY = -dx * Math.sin(angle) + dy * Math.cos(angle);
-      const left = (-Math.floor(ob.width / 2) - 0.5) * CELL;
-      const top = (-Math.floor(ob.length / 2) - 0.5) * CELL;
-      const artworkHit = localX >= left && localX <= left + ob.width * CELL
-        && localY >= top && localY <= top + ob.length * CELL;
+        const bounds = obstacleArtworkBounds(ob, CELL);
+        const artworkHit = localX >= bounds.x && localX <= bounds.x + bounds.width
+          && localY >= bounds.y && localY <= bounds.y + bounds.height;
       return artworkHit || obstacleOccupiedCells(ob, b.grid).some(f => f.q === cell.q && f.r === cell.r);
     });
     return o ? { kind: 'obstacle', id: o.id } : null;
@@ -442,11 +441,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           />
           {board.obstacles.map(o => {
             const p = cellPoint(o, board.grid, CELL);
+            const bounds = obstacleArtworkBounds(o, CELL);
             const imageUri = obstacleImageDataUri(o, props.obstacleLibrary);
             return (
               <G key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`}>
-                {imageUri ? <SvgImage href={imageUri} x={(-Math.floor(o.width / 2) - 0.5) * CELL} y={(-Math.floor(o.length / 2) - 0.5) * CELL}
-                  width={o.width * CELL} height={o.length * CELL} preserveAspectRatio="xMidYMid meet" /> : null}
+                {imageUri ? <SvgImage href={imageUri} x={bounds.x} y={bounds.y}
+                  width={bounds.width} height={bounds.height} preserveAspectRatio="xMidYMid meet" /> : null}
               </G>
             );
           })}
