@@ -145,10 +145,10 @@ export default function ObstacleEditorPopup(props: {
           <Row>
             <Stepper label="3D DISPLAY HEIGHT (M)" value={obstacle.extrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS}
               min={MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS} max={MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS} step={0.1}
-              testIDPrefix="obstacle-display-height" fmt={value => value.toFixed(1)}
-              onChange={extrusionHeight => patchObstacle({ extrusionHeight })} />
+              testIDPrefix="obstacle-display-height" fmt={value => `${Number(value.toFixed(3))}`}
+              onChange={extrusionHeight => patchObstacle({ extrusionHeight, height: extrusionHeight })} />
           </Row>
-          <Note>Sight checks use a 1.5 m eye height. Height and elevation affect sight; 3D display height only changes the visual model.</Note>
+          <Note>Sight checks use a 1.5 m eye height. Changing 3D display height also updates support height; you can still fine-tune support separately.</Note>
 
           <Row>
             <Btn compact icon={props.editingFootprint ? 'check' : 'grid'}

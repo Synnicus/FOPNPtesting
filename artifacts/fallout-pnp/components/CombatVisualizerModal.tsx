@@ -35,7 +35,7 @@ import { effectivePilotSkill } from './tactical/pilotSheet';
 import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
-import CombatHudDock, { type CombatHudWeaponSlot } from './tactical/CombatHudDock';
+import CombatHudDock, { CombatHudLogButton, type CombatHudWeaponSlot } from './tactical/CombatHudDock';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 
@@ -145,7 +145,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [mapSaveNotice, setMapSaveNotice] = useState('');
 
   const topPad = mobileLandscape
-    ? Math.max(insets.top, 4)
+    ? 0
     : narrow
       ? Math.max(insets.top + 8, 48)
       : Math.max(insets.top, Platform.OS === 'web' ? 12 : 8);
@@ -433,8 +433,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             width: pendingObstaclePlacement.width,
             length: pendingObstaclePlacement.length,
             facing: 0,
-            height: DEFAULT_OBSTACLE_HEIGHT_METERS,
-            extrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+            height: pendingObstaclePlacement.defaultHeight ?? DEFAULT_OBSTACLE_HEIGHT_METERS,
+            extrusionHeight: pendingObstaclePlacement.defaultExtrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+            ...(pendingObstaclePlacement.occupiedCells
+              ? { occupiedCells: pendingObstaclePlacement.occupiedCells.map(cell => ({ ...cell })) }
+              : {}),
             elevation: 0,
             blocksMovement: false,
             blocksSight: false,
@@ -1501,14 +1504,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
 
-        {!calc ? (
+        {!calc && (
+          mobileLandscape
+            ? (!!selectedId || !!targetingStep || dist !== null || !!gmActionToken || !!gmTokenMoveId)
+            : true
+        ) ? (
           <View
             pointerEvents="box-none"
             style={mobileLandscape ? {
               position: 'absolute',
-              left: 8,
+              left: sideL + Math.max(0, (landscapeContentWidth - landscapeDockWidth) / 2),
               bottom: Math.max(insets.bottom, 4) + 4,
-              width: selectedId ? landscapeDockWidth : undefined,
+              width: landscapeDockWidth,
               zIndex: 40,
               elevation: 18,
             } : { position: 'relative' }}
@@ -1573,7 +1580,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </Text>
               </View>
             ) : null}
-            <CombatHudDock
+            {(!mobileLandscape || selectedId) ? <CombatHudDock
               attacker={hudCharacter}
               hasSelectedCharacter={!!selectedId}
               calculatorAttackerId={p.attackerId}
@@ -1587,10 +1594,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 ? app.combatLogEntries.slice(-4).map(entry => entry.text)
                 : hudLogEntries}
               onOpenCombatLog={() => setShowCombatLog(true)}
+              showLogButton={!mobileLandscape}
               compact={narrow}
               landscape={mobileLandscape}
               bottomInset={mobileLandscape
-                ? Math.max(insets.bottom, 4)
+                ? 4
                 : Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
               onSelectWeapon={p.onAttackWeaponSelect}
               onToggleWeapon={p.onToggleWeapon}
@@ -1629,6 +1637,29 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               drivingPanelOpen={tab === 'drive'}
               onOpenCrew={() => openTab('crew')}
               onOpenDriving={() => openTab('drive')}
+            /> : null}
+          </View>
+        ) : null}
+
+        {!calc && mobileLandscape ? (
+          <View
+            testID="combat-visualizer-floating-log"
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              left: sideL + 8,
+              bottom: Math.max(insets.bottom, 4) + 4,
+              zIndex: 41,
+              elevation: 20,
+            }}
+          >
+            <CombatHudLogButton
+              logEntries={app.combatLogEntries.length
+                ? app.combatLogEntries.slice(-4).map(entry => entry.text)
+                : hudLogEntries}
+              onPress={() => setShowCombatLog(true)}
+              compact
+              landscape
             />
           </View>
         ) : null}

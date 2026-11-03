@@ -154,6 +154,20 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(prompt, /Shot distance: \{0\} m/);
 });
 
+test('landscape combat log and character controls float independently at opposite bottom positions', () => {
+  assert.match(visualizer, /testID="combat-visualizer-floating-log"/);
+  assert.match(visualizer, /left: sideL \+ 8/);
+  assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ 4/);
+  assert.match(visualizer, /showLogButton=\{!mobileLandscape\}/);
+  assert.match(visualizer, /left: sideL \+ Math\.max\(0, \(landscapeContentWidth - landscapeDockWidth\) \/ 2\)/);
+  assert.match(visualizer, /width: landscapeDockWidth/);
+  assert.match(dock, /export function CombatHudLogButton/);
+  assert.match(dock, /showLogButton = true/);
+  assert.match(visualizer, /const topPad = mobileLandscape\s*\? 0/);
+  assert.match(mainScreen, /mobileWebLandscape \? 0 : 67/);
+  assert.match(visualizer, /: \{ position: 'relative' \}/);
+});
+
 test('calculator has a fixed header with controls aligned to the visualizer header', () => {
   const headerStart = mainScreen.indexOf('testID="combat-calculator-header"');
   const headerComponentStart = mainScreen.lastIndexOf('<TacticalHeaderContainer', headerStart);
@@ -263,6 +277,9 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   const obstaclePanel = readFileSync(resolve(testDirectory, '../components/tactical/ObstaclePanel.tsx'), 'utf8');
   const obstacleEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleEditorPopup.tsx'), 'utf8');
   const obstacleLibrary = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryManager.tsx'), 'utf8');
+  const obstacleLibraryEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryItemEditor.tsx'), 'utf8');
+  const obstacleModelEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryModelEditor.tsx'), 'utf8');
+  const modelPreviewSnapshot = readFileSync(resolve(testDirectory, '../components/tactical/modelPreviewSnapshot.ts'), 'utf8');
   const tacticalBoard = readFileSync(resolve(testDirectory, './tacticalBoard.ts'), 'utf8');
   assert.match(obstaclePanel, /OBSTACLE LIBRARY/);
   assert.doesNotMatch(obstaclePanel, /OBSTACLE EDITOR/);
@@ -275,7 +292,34 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(obstacleEditor, /obstacle-editor-popup/);
   assert.match(obstacleLibrary, /PREMADE OBSTACLES/);
   assert.match(obstacleLibrary, /RESTORE PREMADE/);
+  assert.match(obstacleLibrary, /label="NEW OBSTACLE"/);
+  assert.match(obstacleLibrary, /UPLOAD 3D FILE \(STL\)/);
+  assert.match(obstacleLibrary, /ADD IMAGE/);
+  assert.match(obstacleLibrary, /ADD 3D OBJECT/);
+  assert.match(obstacleLibrary, /label={isHidden \? 'RESTORE' : 'DELETE'}/);
+  assert.match(obstacleLibrary, /icon="settings" label="SETTINGS"/);
+  assert.match(obstacleLibrary, /const copyObstacle/);
+  assert.match(obstacleLibraryEditor, /<Board3DCanvas/);
+  assert.match(obstacleLibraryEditor, /initialFocusCell=\{previewObstacle\}/);
+  assert.match(obstacleLibraryEditor, /editingObstacleFootprint/);
+  assert.match(obstacleLibraryEditor, /obstacle-library-3d-preview/);
+  assert.match(obstacleLibraryEditor, /obstacle-default-footprint-preview/);
+  assert.match(obstacleLibraryEditor, /DEFAULT WIDTH/);
+  assert.match(obstacleLibraryEditor, /DEFAULT LENGTH/);
+  assert.match(obstacleLibraryEditor, /3D VISUAL HEIGHT/);
+  assert.match(obstacleLibraryEditor, /CUSTOM SUPPORT HEIGHT/);
+  assert.match(obstacleLibraryEditor, /disabled=\{!customSupportHeight\}/);
+  assert.match(obstacleLibraryEditor, /supportHeightForPreview/);
+  assert.match(obstacleLibraryEditor, /occupiedCells: occupiedCells\.map/);
+  assert.match(obstacleLibraryEditor, /modelPreviewDataUri/);
+  assert.match(obstacleModelEditor, /onPreviewSnapshot=/);
+  assert.match(obstacleModelEditor, /SAVE 3D OBJECT/);
+  assert.match(modelPreviewSnapshot, /GLView\.takeSnapshotAsync/);
+  assert.match(obstacleEditor, /height: extrusionHeight/);
+  assert.match(tacticalBoard, /customSupportHeight/);
   assert.match(visualizer, /app\.obstacleLibrary/);
+  assert.match(visualizer, /pendingObstaclePlacement\.defaultHeight/);
+  assert.match(visualizer, /pendingObstaclePlacement\.occupiedCells/);
   assert.match(visualizer, /hit\?\.kind === 'obstacle'/);
   assert.match(visualizer, /<ObstacleEditorPopup/);
   assert.doesNotMatch(visualizer, /obstacleDragEnabled|onObstacleDrop/);

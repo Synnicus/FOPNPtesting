@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
 import { Image, Modal, ScrollView, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { Asset } from 'expo-asset';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import {
-  createTacticalBoard, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_ITEMS, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
-  isObstacleImage,
-  type ObstacleLibrary, type ObstacleLibraryItem,
+  createTacticalBoard, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS,
+  MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_ITEMS, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
+  isObstacleImage, obstacleLibraryItemAssetBytes,
+  type BoardGrid, type ObstacleLibrary, type ObstacleLibraryItem,
 } from '@/data/tacticalBoard';
 import { translateText } from '@/data/localization';
 import { Btn, Note, Row } from './ui';
 import { pickBoardImage, readBoardAssetBase64 } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
+import ObstacleLibraryItemEditor from './ObstacleLibraryItemEditor';
+import ObstacleLibraryModelEditor from './ObstacleLibraryModelEditor';
 
 export const DEFAULT_OBSTACLE_PRESETS = [
   { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2 },
@@ -32,27 +36,65 @@ export async function materializeObstaclePreset(preset: ObstaclePreset): Promise
     imageDataUri: `data:image/png;base64,${base64}`,
     width: preset.width,
     length: preset.length,
+    defaultHeight: DEFAULT_OBSTACLE_HEIGHT_METERS,
+    defaultExtrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    customSupportHeight: false,
   };
 }
 
 export function ObstacleLibraryManager(props: {
   visible: boolean;
   library: ObstacleLibrary;
+  grid: BoardGrid;
+  metersPerCell: number;
   referencedItemIds: ReadonlySet<string>;
   updateLibrary: (update: (library: ObstacleLibrary) => ObstacleLibrary) => void;
   onClose: () => void;
 }) {
   const colors = useColors();
   const [message, setMessage] = useState('');
+  const [editingItem, setEditingItem] = useState<ObstacleLibraryItem | null>(null);
+  const [editingModelItem, setEditingModelItem] = useState<ObstacleLibraryItem | null>(null);
+  const [newObstaclePrompt, setNewObstaclePrompt] = useState(false);
   const hidden = new Set(props.library.removedPresetIds);
   const hiddenCustom = new Set(props.library.removedItemIds ?? []);
   const presetIds = new Set<string>(DEFAULT_OBSTACLE_PRESETS.map(preset => preset.id));
-  const libraryBytes = props.library.items.reduce((total, item) => total + item.imageDataUri.length, 0);
+  const libraryBytes = props.library.items.reduce((total, item) => total + obstacleLibraryItemAssetBytes(item), 0);
   const usedItemIds = props.referencedItemIds;
 
-  const upload = async () => {
+  const saveLibraryItem = (updatedItem: ObstacleLibraryItem): string | undefined => {
+    const existingItem = props.library.items.find(item => item.id === updatedItem.id);
+    if (!existingItem && props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
+      return `The obstacle library holds up to ${MAX_OBSTACLE_LIBRARY_ITEMS} items.`;
+    }
+    const nextBytes = libraryBytes - (existingItem ? obstacleLibraryItemAssetBytes(existingItem) : 0)
+      + obstacleLibraryItemAssetBytes(updatedItem);
+    if (nextBytes > MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS) {
+      return `The obstacle image budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded.`;
+    }
+    props.updateLibrary(current => ({
+      ...current,
+      items: current.items.some(item => item.id === updatedItem.id)
+        ? current.items.map(item => item.id === updatedItem.id ? updatedItem : item)
+        : [...current.items, updatedItem],
+    }));
+    setMessage('');
+    return undefined;
+  };
+
+  const newObstacleDefaults = (name: string): ObstacleLibraryItem => ({
+    id: `obslib-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    name: name.slice(0, 60) || translateText('Obstacle'),
+    width: 2,
+    length: 2,
+    defaultHeight: DEFAULT_OBSTACLE_HEIGHT_METERS,
+    defaultExtrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    customSupportHeight: false,
+  });
+
+  const uploadImage = async (item?: ObstacleLibraryItem, preset?: ObstaclePreset) => {
     try {
-      if (props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
+      if (!item && !preset && props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
         setMessage(`The obstacle library holds up to ${MAX_OBSTACLE_LIBRARY_ITEMS} items.`);
         return;
       }
@@ -63,68 +105,35 @@ export function ObstacleLibraryManager(props: {
       });
       if (!result) return;
       if ('error' in result) { setMessage(result.error); return; }
-      const item: ObstacleLibraryItem = {
-        id: `obslib-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        name: (result.name || translateText('Obstacle')).slice(0, 60),
-        imageDataUri: result.uri,
-        width: 2,
-        length: 2,
-      };
-      if (libraryBytes + item.imageDataUri.length > MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS) {
-        setMessage(`The obstacle image budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded. Remove an unused image or choose a smaller file.`);
-        return;
-      }
-      props.updateLibrary(current => ({ ...current, items: [...current.items, item] }));
-      setMessage('');
+      const baseItem = item ?? (preset ? await materializeObstaclePreset(preset) : newObstacleDefaults(result.name));
+      const updatedItem = { ...baseItem, imageDataUri: result.uri, modelPreviewDataUri: undefined };
+      const error = saveLibraryItem(updatedItem);
+      if (error) setMessage(error);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not upload this obstacle image.');
     }
   };
 
-  const uploadModel = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
+  const createObstacleFromModel = async () => {
     try {
       const result = await pickBoardModel(['stl']);
       if (!result) return;
       if ('error' in result) { setMessage(result.error); return; }
-      const baseItem = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
-      if (!baseItem) { setMessage('Could not load the obstacle library item.'); return; }
-      const nextTotal = libraryBytes + (item ? 0 : baseItem.imageDataUri.length);
-      if (!item && props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
+      if (props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
         setMessage(`The obstacle library holds up to ${MAX_OBSTACLE_LIBRARY_ITEMS} items.`);
         return;
       }
-      if (nextTotal > MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS) {
-        setMessage(`The obstacle image budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded. Remove an unused image or choose a smaller file.`);
-        return;
-      }
-      const updatedItem: ObstacleLibraryItem = {
-        ...baseItem,
+      const draftItem: ObstacleLibraryItem = {
+        ...newObstacleDefaults(result.model.name),
         modelDataUri: result.model.uri,
         modelFormat: 'stl',
         modelName: result.model.name,
       };
-      props.updateLibrary(current => ({
-        ...current,
-        items: current.items.some(existing => existing.id === updatedItem.id)
-          ? current.items.map(existing => existing.id === updatedItem.id ? updatedItem : existing)
-          : [...current.items, updatedItem],
-      }));
+      setEditingModelItem(draftItem);
       setMessage('');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not add this STL model.');
     }
-  };
-
-  const removeModel = (id: string) => {
-    props.updateLibrary(current => ({
-      ...current,
-      items: current.items.map(item => {
-        if (item.id !== id) return item;
-        const { modelDataUri: _modelDataUri, modelFormat: _modelFormat, modelName: _modelName, ...withoutModel } = item;
-        return withoutModel;
-      }),
-    }));
-    setMessage('');
   };
 
   const rename = (id: string, name: string) => {
@@ -135,6 +144,81 @@ export function ObstacleLibraryManager(props: {
       }));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not update the obstacle name.');
+    }
+  };
+
+  const openDefaults = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
+    try {
+      const resolved = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      if (!resolved) {
+        setMessage('Could not load this obstacle preview.');
+        return;
+      }
+      setEditingItem(resolved);
+      setMessage('');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not load this obstacle preview.');
+    }
+  };
+
+  const openModelEditor = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
+    try {
+      const resolved = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      if (!resolved) {
+        setMessage('Could not load this obstacle model editor.');
+        return;
+      }
+      setEditingModelItem(resolved);
+      setMessage('');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not load this obstacle model editor.');
+    }
+  };
+
+  const saveDefaults = (updatedItem: ObstacleLibraryItem) => {
+    const error = saveLibraryItem(updatedItem);
+    if (!error) setEditingItem(null);
+    return error;
+  };
+
+  const closeLibrary = () => {
+    setEditingItem(null);
+    props.onClose();
+  };
+
+  const copyObstacle = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
+    try {
+      const source = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      if (!source) {
+        setMessage('Could not load this obstacle to copy.');
+        return;
+      }
+      if (props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
+        setMessage(`The obstacle library holds up to ${MAX_OBSTACLE_LIBRARY_ITEMS} items.`);
+        return;
+      }
+      if (libraryBytes + obstacleLibraryItemAssetBytes(source) > MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS) {
+        setMessage(`Copying this obstacle would exceed the ${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB image budget.`);
+        return;
+      }
+      const names = new Set(props.library.items.map(existing => existing.name.toLowerCase()));
+      const root = `Copy of ${source.name}`;
+      let name = root.slice(0, 60);
+      let suffix = 2;
+      while (names.has(name.toLowerCase())) {
+        const ending = ` ${suffix++}`;
+        name = `${root.slice(0, 60 - ending.length)}${ending}`;
+      }
+      const copy: ObstacleLibraryItem = {
+        ...source,
+        id: `obslib-copy-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        name,
+        ...(source.occupiedCells ? { occupiedCells: source.occupiedCells.map(cell => ({ ...cell })) } : {}),
+      };
+      props.updateLibrary(current => ({ ...current, items: [...current.items, copy] }));
+      setMessage('');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not copy this obstacle.');
     }
   };
 
@@ -161,29 +245,57 @@ export function ObstacleLibraryManager(props: {
     }));
   };
 
-  const modelControls = (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => (
-    <Row>
-      <Btn compact icon="box"
-        label={item?.modelName ? 'REPLACE STL' : 'ADD STL'}
-        onPress={() => void uploadModel(item, preset)} />
-      {item?.modelDataUri ? (
-        <Btn compact icon="trash-2" danger label="REMOVE STL" onPress={() => removeModel(item.id)} />
-      ) : null}
-    </Row>
+  const saveModelItem = (updatedItem: ObstacleLibraryItem) => {
+    const error = saveLibraryItem(updatedItem);
+    if (!error) setEditingModelItem(null);
+    return error;
+  };
+
+  const obstacleActions = (
+    item: ObstacleLibraryItem | undefined,
+    preset: ObstaclePreset | undefined,
+    isHidden: boolean,
+    onDelete: () => void,
+    onRestore: () => void,
+  ) => (
+    <View style={{ gap: 6 }}>
+      <Row>
+        <Btn compact icon={item?.imageDataUri || preset ? 'image' : 'upload'}
+          label={item?.imageDataUri || preset ? 'EDIT IMAGE' : 'ADD IMAGE'}
+          testID={`obstacle-image-${item?.id ?? preset?.id}`}
+          onPress={() => void uploadImage(item, preset)} />
+        <Btn compact icon="box"
+          label={item?.modelDataUri ? 'EDIT 3D OBJECT' : 'ADD 3D OBJECT'}
+          testID={`obstacle-model-${item?.id ?? preset?.id}`}
+          onPress={() => void openModelEditor(item, preset)} />
+      </Row>
+      <Row>
+        <Btn compact icon="settings" label="SETTINGS" testID={`obstacle-defaults-${item?.id ?? preset?.id}`}
+          onPress={() => void openDefaults(item, preset)} />
+        <Btn compact icon="copy" label="COPY" testID={`obstacle-copy-${item?.id ?? preset?.id}`}
+          onPress={() => void copyObstacle(item, preset)} />
+        <Btn compact icon={isHidden ? 'rotate-ccw' : 'trash-2'} danger={!isHidden}
+          label={isHidden ? 'RESTORE' : 'DELETE'}
+          onPress={isHidden ? onRestore : onDelete} />
+      </Row>
+    </View>
   );
 
   return (
-    <Modal visible={props.visible} transparent animationType="fade" onRequestClose={props.onClose}>
+    <>
+    <Modal visible={props.visible && !editingItem && !editingModelItem && !newObstaclePrompt}
+      transparent animationType="fade" onRequestClose={closeLibrary}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.72)' }}>
         <View style={{ width: '100%', maxWidth: 520, maxHeight: '88%', borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.card, overflow: 'hidden' }}>
           <View style={{ paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Text style={{ flex: 1, color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 }}>OBSTACLE LIBRARY</Text>
-            <Btn compact icon="x" label="CLOSE" onPress={props.onClose} />
+            <Btn compact icon="x" label="CLOSE" onPress={closeLibrary} />
           </View>
           <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
             <Note>Obstacle artwork and STL models are shared across this campaign’s maps. Hiding a used item keeps it available to existing placements.</Note>
             <Row>
-              <Btn icon="plus" label="UPLOAD IMAGE" onPress={() => void upload()} />
+              <Btn icon="plus" label="NEW OBSTACLE" testID="obstacle-library-new"
+                onPress={() => { setMessage(''); setNewObstaclePrompt(true); }} />
               {props.library.removedPresetIds.length ? (
                 <Btn compact icon="rotate-ccw" label="RESTORE PREMADE" onPress={() => {
                   props.updateLibrary(current => ({ ...current, removedPresetIds: [] }));
@@ -202,39 +314,46 @@ export function ObstacleLibraryManager(props: {
             {props.library.items.filter(item => !presetIds.has(item.id)).map(item => (
               <View key={item.id} style={{ gap: 6, padding: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 9 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-                  <Image source={{ uri: item.imageDataUri }} resizeMode="contain" style={{ width: 56, height: 42, borderRadius: 5, backgroundColor: colors.background }} />
+                  {item.imageDataUri || item.modelPreviewDataUri ? (
+                    <Image source={{ uri: item.imageDataUri ?? item.modelPreviewDataUri }} resizeMode="contain"
+                      style={{ width: 56, height: 42, borderRadius: 5, backgroundColor: colors.background }} />
+                  ) : (
+                    <View style={{ width: 56, height: 42, borderRadius: 5, backgroundColor: colors.background,
+                      alignItems: 'center', justifyContent: 'center' }}>
+                      <Feather name={item.modelDataUri ? 'box' : 'image'} size={21} color={colors.primary} />
+                    </View>
+                  )}
                   <TextInput
                     value={item.name}
                     onChangeText={name => rename(item.id, name)}
                     accessibilityLabel={`Obstacle library name ${item.name}`}
                     style={{ flex: 1, minWidth: 0, color: colors.text, borderWidth: 1, borderColor: colors.border, borderRadius: 7, padding: 7, backgroundColor: colors.background }}
                   />
-                  {hiddenCustom.has(item.id)
-                    ? <Btn compact icon="rotate-ccw" label="RESTORE" onPress={() => restoreCustom(item.id)} />
-                    : <Btn compact icon="trash-2" danger label={usedItemIds.has(item.id) ? 'HIDE' : 'DELETE'} onPress={() => removeCustom(item.id)} />}
                 </View>
                 {hiddenCustom.has(item.id) && usedItemIds.has(item.id)
                   ? <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>Still used on a map</Text>
                   : null}
-                {modelControls(item)}
+                {obstacleActions(item, undefined, hiddenCustom.has(item.id),
+                  () => removeCustom(item.id), () => restoreCustom(item.id))}
               </View>
             ))}
 
             <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>PREMADE OBSTACLES</Text>
             {DEFAULT_OBSTACLE_PRESETS.map(preset => {
               const item = props.library.items.find(entry => entry.id === preset.id);
+              const thumbnail = item?.imageDataUri ?? item?.modelPreviewDataUri;
               return (
                 <View key={preset.id} style={{ gap: 6, padding: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 9, opacity: hidden.has(preset.id) ? 0.55 : 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-                    <Image source={preset.image} resizeMode="contain" style={{ width: 56, height: 42, borderRadius: 5, backgroundColor: colors.background }} />
+                    <Image source={thumbnail ? { uri: thumbnail } : preset.image} resizeMode="contain"
+                      style={{ width: 56, height: 42, borderRadius: 5, backgroundColor: colors.background }} />
                     <Text style={{ flex: 1, color: colors.text, fontSize: 12, fontFamily: 'Inter_600SemiBold' }}>{preset.name}</Text>
-                    {hidden.has(preset.id)
-                      ? <Btn compact icon="rotate-ccw" label="RESTORE" onPress={() => props.updateLibrary(current => ({
-                        ...current, removedPresetIds: current.removedPresetIds.filter(id => id !== preset.id),
-                      }))} />
-                      : <Btn compact icon="trash-2" danger label="REMOVE" onPress={() => removePreset(preset.id)} />}
                   </View>
-                  {modelControls(item, preset)}
+                  {obstacleActions(item, preset, hidden.has(preset.id),
+                    () => removePreset(preset.id),
+                    () => props.updateLibrary(current => ({
+                      ...current, removedPresetIds: current.removedPresetIds.filter(id => id !== preset.id),
+                    })))}
                 </View>
               );
             })}
@@ -243,5 +362,45 @@ export function ObstacleLibraryManager(props: {
         </View>
       </View>
     </Modal>
+    {editingItem ? (
+      <ObstacleLibraryItemEditor
+        item={editingItem}
+        grid={props.grid}
+        metersPerCell={props.metersPerCell}
+        onClose={() => setEditingItem(null)}
+        onSave={saveDefaults}
+      />
+    ) : null}
+    {editingModelItem ? (
+      <ObstacleLibraryModelEditor
+        item={editingModelItem}
+        grid={props.grid}
+        metersPerCell={props.metersPerCell}
+        onClose={() => setEditingModelItem(null)}
+        onSave={saveModelItem}
+      />
+    ) : null}
+    <Modal
+      visible={props.visible && newObstaclePrompt}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setNewObstaclePrompt(false)}
+    >
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.72)' }}>
+        <View style={{ width: '100%', maxWidth: 420, padding: 14, gap: 10, borderWidth: 1,
+          borderColor: colors.border, borderRadius: 12, backgroundColor: colors.card }}>
+          <Text style={{ color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 }}>
+            NEW OBSTACLE
+          </Text>
+          <Note>Start with an image or an STL 3D object. You can add the other asset later.</Note>
+          <Btn icon="image" label="UPLOAD IMAGE" testID="obstacle-new-image"
+            onPress={() => { setNewObstaclePrompt(false); void uploadImage(); }} />
+          <Btn icon="box" label="UPLOAD 3D FILE (STL)" testID="obstacle-new-model"
+            onPress={() => { setNewObstaclePrompt(false); void createObstacleFromModel(); }} />
+          <Btn label="CANCEL" onPress={() => setNewObstaclePrompt(false)} />
+        </View>
+      </View>
+    </Modal>
+    </>
   );
 }

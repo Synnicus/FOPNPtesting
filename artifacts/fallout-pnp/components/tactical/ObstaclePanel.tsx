@@ -52,7 +52,7 @@ export default function ObstaclePanel(props: {
               onPress={() => void choosePreset(preset)} />
           ))}
           {availableItems.map(item => (
-            <Btn key={item.id} compact icon="image" label={item.name}
+            <Btn key={item.id} compact icon={item.imageDataUri ? 'image' : 'box'} label={item.name}
               active={props.pendingPlacement?.id === item.id}
               testID={`obstacle-place-${item.id}`}
               onPress={() => { props.onBeginPlacement(item); setMessage(''); }} />
@@ -65,7 +65,7 @@ export default function ObstaclePanel(props: {
           </View>
         ) : null}
         {!availablePresets.length && !props.library.items.length
-          ? <Note>No obstacle artwork is available. Open the library to restore premade art or upload an image.</Note>
+          ? <Note>No obstacle assets are available. Open the library to restore premade items or create an obstacle from an image or STL.</Note>
           : null}
 
         {message ? <Note tone="error">{message}</Note> : null}
@@ -74,6 +74,8 @@ export default function ObstaclePanel(props: {
       <ObstacleLibraryManager
         visible={libraryOpen}
         library={props.library}
+        grid={board.grid}
+        metersPerCell={board.metersPerCell}
         referencedItemIds={props.referencedItemIds}
         updateLibrary={props.updateLibrary}
         onClose={() => setLibraryOpen(false)}

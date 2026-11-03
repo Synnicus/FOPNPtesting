@@ -14,3 +14,9 @@ Combat visualizer landscape adaptations must stay gated to mobile web landscape;
 **Why:** The user explicitly clarified that landscape restructuring must not alter portrait orientation.
 
 **How to apply:** Keep portrait and native layouts on their existing path, and verify landscape-specific changes at a landscape mobile-browser viewport.
+
+In mobile web landscape, keep the map as the full-screen backdrop: the combat log floats independently at bottom-left and the selected-character controls float at bottom-center. Keep the top header flush to the viewport and align its action buttons.
+
+**Why:** The user wants landscape screen space reclaimed without changing portrait presentation.
+
+**How to apply:** Only remove the extra top offset and use independent bottom overlays in the mobile-web landscape layout. Keep the portrait dock and header spacing unchanged.

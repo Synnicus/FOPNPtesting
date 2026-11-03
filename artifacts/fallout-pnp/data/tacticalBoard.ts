@@ -93,12 +93,29 @@ export interface BoardObstacle extends BoardCell {
 export interface ObstacleLibraryItem {
   id: string;
   name: string;
-  imageDataUri: string;
+  imageDataUri?: string;
+  /** Captured 3D preview used as the library thumbnail when no authored image is available. */
+  modelPreviewDataUri?: string;
   width: number;
   length: number;
+  /** Defaults copied to each new map placement made from this library item. */
+  defaultHeight?: number;
+  defaultExtrusionHeight?: number;
+  customSupportHeight?: boolean;
+  occupiedCells?: BoardCell[];
   modelDataUri?: string;
   modelFormat?: 'stl';
   modelName?: string;
+}
+export function obstacleLibraryItemAssetBytes(item: Pick<ObstacleLibraryItem, 'imageDataUri' | 'modelPreviewDataUri'>): number {
+  return (item.imageDataUri?.length ?? 0) + (item.modelPreviewDataUri?.length ?? 0);
+}
+export function effectiveObstacleSupportHeight(
+  visualHeight: number,
+  customSupportHeight: boolean,
+  supportHeight: number,
+): number {
+  return customSupportHeight ? supportHeight : visualHeight;
 }
 export interface ObstacleLibrary {
   items: ObstacleLibraryItem[];
@@ -145,7 +162,7 @@ export const MAX_TACTICAL_MAPS = 50;
 export const MAX_OBSTACLE_LIBRARY_ITEMS = 50;
 export const MAX_OBSTACLE_IMAGE_LENGTH = 16_000_000;
 export const MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS = 48_000_000;
-export const DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS = 1.25;
+export const DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS = 0.625;
 /** New obstacle rule/support boxes start at the same height as their default 3D artwork. */
 export const DEFAULT_OBSTACLE_HEIGHT_METERS = DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS;
 export const MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS = 0.1;
@@ -357,18 +374,31 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
       && (!Array.isArray(library.removedItemIds) || library.removedItemIds.length > MAX_OBSTACLE_LIBRARY_ITEMS
         || !library.removedItemIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)
         || new Set(library.removedItemIds).size !== library.removedItemIds.length))) return false;
-  if (!library.items.every(item => item && typeof item.id === 'string' && !!item.id && item.id.length <= 128
-    && typeof item.name === 'string' && !!item.name.trim() && item.name.length <= 60
-    && isObstacleImage(item.imageDataUri)
-    && finite(item.width, 1, 20) && Number.isInteger(item.width)
-    && finite(item.length, 1, 20) && Number.isInteger(item.length)
+  if (!library.items.every(item => {
+    if (!item || typeof item.id !== 'string' || !item.id || item.id.length > 128
+      || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 60
+      || (item.imageDataUri !== undefined && !isObstacleImage(item.imageDataUri))
+      || (item.modelPreviewDataUri !== undefined && !isObstacleImage(item.modelPreviewDataUri))
+      || (item.modelPreviewDataUri !== undefined && item.modelDataUri === undefined)
+      || (item.imageDataUri === undefined && item.modelDataUri === undefined)
+      || !finite(item.width, 1, 20) || !Number.isInteger(item.width)
+      || !finite(item.length, 1, 20) || !Number.isInteger(item.length)) return false;
+    return (item.defaultHeight === undefined || finite(item.defaultHeight, 0, 100))
+    && (item.defaultExtrusionHeight === undefined || finite(
+      item.defaultExtrusionHeight, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS, MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    ))
+    && (item.customSupportHeight === undefined || typeof item.customSupportHeight === 'boolean')
+    && (item.occupiedCells === undefined || (Array.isArray(item.occupiedCells) && item.occupiedCells.length > 0
+      && item.occupiedCells.length <= 100 && item.occupiedCells.every(cellValid)
+      && new Set(item.occupiedCells.map(cell => `${cell.q}:${cell.r}`)).size === item.occupiedCells.length))
     && (item.modelDataUri === undefined
       ? item.modelFormat === undefined && item.modelName === undefined
       : item.modelFormat === 'stl' && isBoardModel(item.modelDataUri, item.modelFormat))
-    && (item.modelName === undefined || typeof item.modelName === 'string' && item.modelName.length <= 60))) return false;
+     && (item.modelName === undefined || typeof item.modelName === 'string' && item.modelName.length <= 60);
+  })) return false;
   return new Set(library.items.map(item => item.id)).size === library.items.length
     && (library.removedItemIds ?? []).every(id => library.items.some(item => item.id === id))
-    && library.items.reduce((total, item) => total + item.imageDataUri.length, 0) <= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS;
+    && library.items.reduce((total, item) => total + obstacleLibraryItemAssetBytes(item), 0) <= MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS;
 }
 
 export function obstacleLibraryItemFor(

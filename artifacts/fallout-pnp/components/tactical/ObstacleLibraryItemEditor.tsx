@@ -1,0 +1,389 @@
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Modal, ScrollView, useWindowDimensions, View } from 'react-native';
+import Svg, { Image as SvgImage, Polygon } from 'react-native-svg';
+import {
+  LocalizedText as Text,
+  LocalizedTextInput as TextInput,
+  LocalizedTouchableOpacity as Touch,
+} from '@/components/LocalizedText';
+import {
+  createTacticalBoard,
+  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  effectiveObstacleSupportHeight,
+  MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  type BoardCell,
+  type BoardGrid,
+  type ObstacleLibrary,
+  type ObstacleLibraryItem,
+  type TacticalBoard,
+} from '@/data/tacticalBoard';
+import { useColors } from '@/hooks/useColors';
+import { Btn, Note, Row, Section, Stepper } from './ui';
+import Board3DCanvas from './Board3DCanvas';
+
+const PREVIEW_HEX_RADIUS = 6;
+const MAX_DEFAULT_CELLS = 100;
+const HEX_PREVIEW_ANCHOR: BoardCell = { q: 3, r: PREVIEW_HEX_RADIUS };
+const SQUARE_PREVIEW_ANCHOR: BoardCell = { q: PREVIEW_HEX_RADIUS, r: PREVIEW_HEX_RADIUS };
+function previewCells(grid: BoardGrid): BoardCell[] {
+  const cells: BoardCell[] = [];
+  for (let r = -PREVIEW_HEX_RADIUS; r <= PREVIEW_HEX_RADIUS; r++) {
+    for (let q = -PREVIEW_HEX_RADIUS; q <= PREVIEW_HEX_RADIUS; q++) {
+      if (grid === 'square' || Math.abs(q + r) <= PREVIEW_HEX_RADIUS) cells.push({ q, r });
+    }
+  }
+  return cells;
+}
+
+function hexPolygon(cx: number, cy: number, radius: number): string {
+  return Array.from({ length: 6 }, (_, index) => {
+    const angle = (30 + 60 * index) * Math.PI / 180;
+    return `${cx + radius * Math.cos(angle)},${cy + radius * Math.sin(angle)}`;
+  }).join(' ');
+}
+
+function squarePolygon(cx: number, cy: number, size: number): string {
+  const half = size / 2;
+  return `${cx - half},${cy - half} ${cx + half},${cy - half} ${cx + half},${cy + half} ${cx - half},${cy + half}`;
+}
+
+export default function ObstacleLibraryItemEditor({
+  item,
+  grid,
+  metersPerCell,
+  onClose,
+  onSave,
+}: {
+  item: ObstacleLibraryItem;
+  grid: BoardGrid;
+  metersPerCell: number;
+  onClose: () => void;
+  onSave: (item: ObstacleLibraryItem) => string | undefined;
+}) {
+  const colors = useColors();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const [name, setName] = useState(item.name);
+  const [width, setWidth] = useState(item.width);
+  const [length, setLength] = useState(item.length);
+  const [visualHeight, setVisualHeight] = useState(
+    item.defaultExtrusionHeight ?? item.defaultHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  );
+  const [customSupportHeight, setCustomSupportHeight] = useState(item.customSupportHeight ?? false);
+  const [supportHeight, setSupportHeight] = useState(
+    item.defaultHeight ?? item.defaultExtrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  );
+  const [occupiedCells, setOccupiedCells] = useState<BoardCell[]>(
+    () => (item.occupiedCells ?? [{ q: 0, r: 0 }]).map(cell => ({ ...cell })),
+  );
+  const [message, setMessage] = useState('');
+  const [previewError, setPreviewError] = useState('');
+  const previewCenter = useRef<BoardCell>(HEX_PREVIEW_ANCHOR);
+  const previewAnchor = grid === 'hex' ? HEX_PREVIEW_ANCHOR : SQUARE_PREVIEW_ANCHOR;
+  const cellsInPreview = useMemo(() => previewCells(grid), [grid]);
+  const previewSize = Math.min(340, Math.max(250, screenWidth - 36));
+  const maxDimension = Math.max(width, length, PREVIEW_HEX_RADIUS * 2 + 1);
+  const cellSize = previewSize / maxDimension;
+  const hexRadius = cellSize / Math.sqrt(3);
+  const center = previewSize / 2;
+  const supportHeightForPreview = effectiveObstacleSupportHeight(visualHeight, customSupportHeight, supportHeight);
+  const previewObstacle = useMemo(() => ({
+    id: 'obstacle-default-preview',
+    name,
+    libraryItemId: item.id,
+    q: previewAnchor.q,
+    r: previewAnchor.r,
+    width,
+    length,
+    facing: 0,
+    elevation: 0,
+    height: supportHeightForPreview,
+    extrusionHeight: visualHeight,
+    occupiedCells: occupiedCells.map(cell => ({ ...cell })),
+  }), [item.id, name, width, length, supportHeightForPreview, visualHeight, occupiedCells, previewAnchor]);
+  const previewBoard = useMemo<TacticalBoard>(() => ({
+    ...createTacticalBoard(),
+    grid,
+    metersPerCell,
+    columns: PREVIEW_HEX_RADIUS * 2 + 1,
+    rows: PREVIEW_HEX_RADIUS * 2 + 1,
+    backgroundDataUri: undefined,
+    backgroundScale: 1,
+    tokens: [],
+    obstacles: [previewObstacle],
+  }), [grid, metersPerCell, previewObstacle]);
+  const previewLibrary = useMemo<ObstacleLibrary>(() => ({
+    items: [item],
+    removedPresetIds: [],
+  }), [item]);
+  const previewHeight = Math.min(270, Math.max(170, screenHeight * 0.3));
+  const onPreviewFallback = useCallback((reason: string) => setPreviewError(reason), []);
+
+  const toggleCell = (cell: BoardCell) => {
+    const exists = occupiedCells.some(entry => entry.q === cell.q && entry.r === cell.r);
+    if (exists) {
+      if (occupiedCells.length === 1) {
+        setMessage('At least one affected hex is required.');
+        return;
+      }
+      setOccupiedCells(current => current.filter(entry => entry.q !== cell.q || entry.r !== cell.r));
+    } else {
+      if (occupiedCells.length >= MAX_DEFAULT_CELLS) {
+        setMessage(`An obstacle can affect up to ${MAX_DEFAULT_CELLS} hexes.`);
+        return;
+      }
+      setOccupiedCells(current => [...current, cell]);
+    }
+    setMessage('');
+  };
+  const save = () => {
+    const error = onSave({
+      ...item,
+      name: name.trim().slice(0, 60) || item.name,
+      width,
+      length,
+      defaultHeight: supportHeightForPreview,
+      defaultExtrusionHeight: visualHeight,
+      customSupportHeight,
+      occupiedCells: occupiedCells.map(cell => ({ ...cell })),
+    });
+    if (error) {
+      setMessage(error);
+      return;
+    }
+    onClose();
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 12,
+        backgroundColor: 'rgba(0,0,0,0.72)',
+      }}>
+        <View
+          testID="obstacle-library-item-editor"
+          style={{
+            width: '100%',
+            maxWidth: 580,
+            maxHeight: '95%',
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            backgroundColor: colors.background,
+            overflow: 'hidden',
+          }}
+        >
+          <View style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+          }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
+                OBSTACLE PREVIEW & DEFAULTS
+              </Text>
+              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 11, marginTop: 3 }}>
+                {item.name}
+              </Text>
+            </View>
+            <Touch
+              testID="obstacle-library-editor-close"
+              accessibilityRole="button"
+              accessibilityLabel="Close obstacle preview"
+              onPress={onClose}
+              style={{ padding: 6 }}
+            >
+              <Text style={{ color: colors.text, fontSize: 19 }}>×</Text>
+            </Touch>
+          </View>
+          <ScrollView
+            style={{ maxHeight: Math.min(screenHeight * 0.82, 760) }}
+            contentContainerStyle={{ padding: 12, gap: 10 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Section title="PLACEMENT PREVIEW">
+              <View
+                testID="obstacle-library-3d-preview"
+                style={{
+                  height: previewHeight,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  overflow: 'hidden',
+                }}
+              >
+                <Board3DCanvas
+                  board={previewBoard}
+                  characters={[]}
+                  obstacleLibrary={previewLibrary}
+                  selectedId={null}
+                  attackerId={null}
+                  defenderId={null}
+                  activeId={null}
+                  selectedObstacleId={previewObstacle.id}
+                  editingObstacleFootprint
+                  initialFocusCell={previewObstacle}
+                  centerRef={previewCenter}
+                  panMode={false}
+                  cameraControlsEnabled
+                  initialCameraDistance={6.5}
+                  dragEnabled={false}
+                  onTap={() => undefined}
+                  onDrop={() => undefined}
+                  onFallback={onPreviewFallback}
+                />
+                {previewError ? (
+                  <View style={{
+                    position: 'absolute',
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    padding: 7,
+                    borderRadius: 6,
+                    backgroundColor: colors.background,
+                  }}>
+                    <Text style={{ color: colors.destructive, fontSize: 10 }}>{previewError}</Text>
+                  </View>
+                ) : null}
+                <View pointerEvents="none" style={{
+                  position: 'absolute',
+                  left: 8,
+                  top: 8,
+                  padding: 6,
+                  borderRadius: 6,
+                  backgroundColor: colors.background,
+                }}>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+                    Drag to orbit · pinch or scroll to zoom
+                  </Text>
+                </View>
+              </View>
+              <Text style={{ color: colors.mutedForeground, fontSize: 10, textAlign: 'center' }}>
+                Tap cells below to change the default affected area. The gold outline marks the placement anchor.
+              </Text>
+              <Text style={{ color: colors.primary, fontSize: 9, fontWeight: '800', letterSpacing: 1 }}>
+                AFFECTED {grid === 'hex' ? 'HEXES' : 'CELLS'}
+              </Text>
+              <Svg
+                testID="obstacle-default-footprint-preview"
+                width={previewSize}
+                height={previewSize}
+                style={{ alignSelf: 'center', backgroundColor: colors.card, borderRadius: 8 }}
+              >
+                <SvgImage
+                  href={item.imageDataUri ?? item.modelPreviewDataUri}
+                  x={center - width * cellSize / 2}
+                  y={center - length * cellSize / 2}
+                  width={width * cellSize}
+                  height={length * cellSize}
+                  opacity={0.72}
+                  preserveAspectRatio="xMidYMid meet"
+                />
+                {cellsInPreview.map(cell => {
+                  const x = grid === 'hex'
+                    ? center + (cell.q + cell.r / 2) * cellSize
+                    : center + cell.q * cellSize;
+                  const y = grid === 'hex'
+                    ? center + cell.r * Math.sqrt(3) / 2 * cellSize
+                    : center + cell.r * cellSize;
+                  const affected = occupiedCells.some(entry => entry.q === cell.q && entry.r === cell.r);
+                  const anchor = cell.q === 0 && cell.r === 0;
+                  return (
+                    <Polygon
+                      key={`${cell.q}:${cell.r}`}
+                      testID={`obstacle-default-hex-${cell.q}-${cell.r}`}
+                      accessibilityLabel={`Hex ${cell.q}, ${cell.r}${affected ? ', affected' : ''}`}
+                      points={grid === 'hex'
+                        ? hexPolygon(x, y, hexRadius)
+                        : squarePolygon(x, y, cellSize)}
+                      fill={affected ? colors.primary : colors.card}
+                      fillOpacity={affected ? 0.4 : 0.1}
+                      stroke={anchor ? colors.primary : affected ? colors.primary : colors.border}
+                      strokeWidth={anchor ? 2.5 : 1}
+                      onPress={() => toggleCell(cell)}
+                    />
+                  );
+                })}
+              </Svg>
+              <View style={{ gap: 6 }}>
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  maxLength={60}
+                  accessibilityLabel="Obstacle name"
+                  style={{
+                    color: colors.text,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderRadius: 7,
+                    padding: 8,
+                    backgroundColor: colors.card,
+                  }}
+                />
+                <Row>
+                  <Stepper label="DEFAULT WIDTH" value={width} min={1} max={20}
+                    testIDPrefix="obstacle-library-width" onChange={setWidth} />
+                  <Stepper label="DEFAULT LENGTH" value={length} min={1} max={20}
+                    testIDPrefix="obstacle-library-length" onChange={setLength} />
+                </Row>
+                <Stepper
+                  label="3D VISUAL HEIGHT (M)"
+                  value={visualHeight}
+                  min={MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS}
+                  max={MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS}
+                  step={0.125}
+                  fmt={value => `${Number(value.toFixed(3))}`}
+                  testIDPrefix="obstacle-library-visual-height"
+                  onChange={setVisualHeight}
+                />
+                <Btn
+                  compact
+                  icon={customSupportHeight ? 'check-square' : 'square'}
+                  label="CUSTOM SUPPORT HEIGHT"
+                  active={customSupportHeight}
+                  testID="obstacle-library-custom-support-toggle"
+                  onPress={() => {
+                    setSupportHeight(visualHeight);
+                    setCustomSupportHeight(current => !current);
+                  }}
+                />
+                <Stepper
+                  label="SUPPORT HEIGHT (M)"
+                  value={supportHeightForPreview}
+                  min={0}
+                  max={100}
+                  step={0.25}
+                  fmt={value => `${Number(value.toFixed(3))}`}
+                  testIDPrefix="obstacle-library-support-height"
+                  disabled={!customSupportHeight}
+                  onChange={setSupportHeight}
+                />
+                <Note>Support height matches the 3D visual height unless custom support height is enabled. These defaults apply to new placements.</Note>
+                <Note>{occupiedCells.length} affected hex{occupiedCells.length === 1 ? '' : 'es'} · {width} × {length} artwork size</Note>
+                <Row>
+                  <Btn compact icon="rotate-ccw" label="ANCHOR HEX ONLY"
+                    testID="obstacle-default-hex-reset"
+                    onPress={() => {
+                      setOccupiedCells([{ q: 0, r: 0 }]);
+                      setMessage('');
+                    }} />
+                </Row>
+                {message ? <Note tone="warn">{message}</Note> : null}
+              </View>
+            </Section>
+            <Row>
+              <Btn label="CANCEL" onPress={onClose} />
+              <Btn active label="SAVE DEFAULTS" testID="obstacle-library-defaults-save" onPress={save} />
+            </Row>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}

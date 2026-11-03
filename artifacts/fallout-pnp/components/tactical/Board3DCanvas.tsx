@@ -30,6 +30,7 @@ import {
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
 import { localTextureUri } from './modelAssetPicker';
+import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
 import {
@@ -62,9 +63,12 @@ interface Props {
   panMode: boolean;
   cameraControlsEnabled: boolean;
   initialCameraDistance?: number;
+  initialFocusCell?: BoardCell;
   dragEnabled: boolean;
   dragTokenId?: string | null;
   onCameraPoseChange?: (pose: CameraPose) => void;
+  onPreviewSnapshot?: (dataUri: string) => void;
+  onPreviewSnapshotError?: (message: string) => void;
   onVisualBaseContact?: (contact: {
     characterId: string;
     kind: 'fallback' | 'portrait' | 'glb' | 'stl';
@@ -1251,6 +1255,7 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, se
 const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanvas(props, ref) {
   const colors = useColors();
   const runtimeRef = useRef<Runtime | null>(null);
+  const previewSnapshotAttemptedRef = useRef(false);
   const propsRef = useRef(props); propsRef.current = props;
   const colorsRef = useRef(colors); colorsRef.current = colors;
   const poseRef = useRef<CameraPose>({ theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 });
@@ -1285,7 +1290,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         layoutRef.current.width, layoutRef.current.height, area.areaWidth, area.areaHeight,
       );
     } else {
-      const focus = initialCameraFocus(board.tokens, props.activeId)
+      const focus = props.initialFocusCell ?? initialCameraFocus(board.tokens, props.activeId)
         ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
       const point = cellPoint(focus, board.grid, CELL);
       pose.x = point.x; pose.z = point.y;
@@ -1325,6 +1330,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0, interactive: [], billboards: [],
       };
       runtimeRef.current = runtime;
+      previewSnapshotAttemptedRef.current = false;
       focusBoard(false);
       buildRef.current(runtime);
       propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
@@ -1349,6 +1355,18 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         renderer.render(scene, camera);
         gl.endFrameEXP();
+        if (!previewSnapshotAttemptedRef.current && propsRef.current.onPreviewSnapshot) {
+          previewSnapshotAttemptedRef.current = true;
+          void captureModelPreviewSnapshot(gl).then(dataUri => {
+            if (runtime.running) propsRef.current.onPreviewSnapshot?.(dataUri);
+          }).catch(error => {
+            if (runtime.running) {
+              propsRef.current.onPreviewSnapshotError?.(
+                error instanceof Error ? error.message : tr('Could not capture the 3D obstacle preview.'),
+              );
+            }
+          });
+        }
       };
       runtime.raf = requestAnimationFrame(animate);
     } catch (caught) {

@@ -3858,7 +3858,7 @@ export default function CombatScreen() {
   };
   let initiativeTrackerContent: React.ReactNode = null;
   const combatPanel = (
-    <View testID="landscape-screen-combat-calculator" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? (mobileWebLandscape ? 8 : 67) : 0 }}>
+    <View testID="landscape-screen-combat-calculator" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? (mobileWebLandscape ? 0 : 67) : 0 }}>
       <TacticalHeaderContainer
         compact={mobileWebLandscape}
         testID="combat-calculator-header"

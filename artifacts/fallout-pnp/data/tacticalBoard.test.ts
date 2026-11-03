@@ -4,9 +4,11 @@ import UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
+  effectiveObstacleSupportHeight,
   isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
   mergeBoardTokenPatch, migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell,
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
+  obstacleImageDataUri, obstacleLibraryItemAssetBytes,
   obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
@@ -238,6 +240,7 @@ test('obstacle artwork bounds stay centered on the anchor for even and odd dimen
 });
 test('built-in obstacle support height matches its default 3D artwork, including legacy placements', () => {
   assert.equal(DEFAULT_OBSTACLE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS);
+  assert.equal(DEFAULT_OBSTACLE_HEIGHT_METERS, 0.625, 'new obstacle defaults are half the former 1.25 m spawn height');
   const presetIds = [
     'preset-cracked-boulder',
     'preset-rock-formation',
@@ -262,6 +265,10 @@ test('built-in obstacle support height matches its default 3D artwork, including
     obstacles: [{ ...boardWithLegacyBoulder.obstacles[0], extrusionHeight: 1.8 }],
   };
   assert.equal(migratePremadeObstacleHeights(explicitlyCustomized), explicitlyCustomized);
+});
+test('library obstacle support height follows the visual height unless custom support is enabled', () => {
+  assert.equal(effectiveObstacleSupportHeight(0.625, false, 1.25), 0.625);
+  assert.equal(effectiveObstacleSupportHeight(0.625, true, 1.25), 1.25);
 });
 test('importing and reloading a campaign migrates all legacy preset heights once and preserves custom display height', () => {
   const presetIds = [
@@ -612,11 +619,21 @@ test('vehicle visual height is optional for legacy boards and range-checked when
 });
 test('campaign obstacle library validates custom artwork and retired premade IDs', () => {
   const library = {
-    items: [{ id: 'campaign-obstacle-1', name: 'Barricade', imageDataUri: png, width: 4, length: 1 }],
+    items: [{
+      id: 'campaign-obstacle-1', name: 'Barricade', imageDataUri: png, width: 4, length: 1,
+      defaultHeight: 1.25, defaultExtrusionHeight: 0.625, customSupportHeight: true,
+      occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+    }],
     removedPresetIds: ['preset-rock-formation'],
   };
   assert.equal(isObstacleLibrary(library), true);
   assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], width: 0 }] }), false);
+  assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], defaultExtrusionHeight: 11 }] }), false);
+  assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], customSupportHeight: 'yes' }] }), false);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...library.items[0], occupiedCells: [{ q: 0, r: 0 }, { q: 0, r: 0 }] }],
+  }), false);
   assert.equal(isObstacleLibrary({ ...library, removedPresetIds: [42] }), false);
 });
 test('obstacle library accepts larger artwork and optional STL models within its media contract', () => {
@@ -637,11 +654,31 @@ test('obstacle library accepts larger artwork and optional STL models within its
   assert.equal(isObstacleLibrary(library), true);
   assert.equal(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS, 48_000_000);
   assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], modelFormat: 'glb' }] }), false);
+  const modelOnly = {
+    items: [{
+      id: 'model-only', name: 'Model Only', width: 2, length: 2,
+      modelDataUri: 'data:model/stl;base64,AAAA', modelFormat: 'stl', modelName: 'model',
+      modelPreviewDataUri: png,
+    }],
+    removedPresetIds: [],
+  };
+  assert.equal(isObstacleLibrary(modelOnly), true);
+  assert.equal(obstacleLibraryItemAssetBytes(modelOnly.items[0]), png.length);
+  assert.equal(isObstacleLibrary({
+    ...modelOnly,
+    items: [{ ...modelOnly.items[0], modelDataUri: undefined, modelFormat: undefined, modelName: undefined }],
+  }), false);
+  assert.equal(isObstacleLibrary({
+    ...modelOnly,
+    items: [{ ...modelOnly.items[0], modelPreviewDataUri: undefined }],
+  }), true);
 });
 test('map obstacles can reference one reusable campaign library image and STL', () => {
   const library = {
     items: [{
       id: 'campaign-obstacle-1', name: 'Barricade', imageDataUri: png, width: 2, length: 1,
+      defaultHeight: 1.25, defaultExtrusionHeight: 0.625, customSupportHeight: true,
+      occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
       modelDataUri: 'data:model/stl;base64,AAAA', modelFormat: 'stl' as const,
     }],
     removedPresetIds: [],
@@ -650,6 +687,15 @@ test('map obstacles can reference one reusable campaign library image and STL', 
     id: 'placed-barricade', name: 'Barricade', libraryItemId: 'campaign-obstacle-1',
     q: 2, r: 3, width: 2, length: 1, facing: 0,
   };
+  const modelOnlyLibrary = {
+    items: [{
+      ...library.items[0],
+      imageDataUri: undefined,
+      modelPreviewDataUri: png,
+    }],
+    removedPresetIds: [],
+  };
+  assert.equal(obstacleImageDataUri(linkedObstacle, modelOnlyLibrary), undefined);
   const tacticalBoard = { ...createTacticalBoard(), obstacles: [linkedObstacle] };
   const otherMap = { id: 'map-two', name: 'Second map', board: { ...createTacticalBoard(), obstacles: [linkedObstacle] }, crewLinks: {} };
   const maps = [
@@ -682,6 +728,9 @@ test('map obstacles can reference one reusable campaign library image and STL', 
   assert.ok(parsed.ok);
   if (parsed.ok && parsed.source === 'portable') {
     assert.equal(parsed.bundle.state.tacticalMaps?.[1].board.obstacles[0].libraryItemId, 'campaign-obstacle-1');
+    assert.equal(parsed.bundle.state.obstacleLibrary?.items[0].defaultHeight, 1.25);
+    assert.equal(parsed.bundle.state.obstacleLibrary?.items[0].customSupportHeight, true);
+    assert.deepEqual(parsed.bundle.state.obstacleLibrary?.items[0].occupiedCells, [{ q: 0, r: 0 }, { q: 1, r: 0 }]);
   }
   const broken = structuredClone(bundle);
   broken.state.obstacleLibrary!.items = [];

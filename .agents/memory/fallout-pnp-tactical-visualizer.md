@@ -15,6 +15,12 @@ Obstacle artwork and optional STL models belong to a campaign-wide library, whil
 
 **How to apply:** Store each artwork/model once in the portable campaign library and reference it from map placements. Keep position, footprint, sight height, elevation, and rule flags on each map; 3D display height is visual-only. Continue accepting legacy inline obstacle images.
 
+For STL-only obstacle items, store a compact captured 3D image as the library-card thumbnail. Keep that snapshot separate from obstacle artwork so preview scenery or grid lines never become the 2D map image.
+
+**Why:** The 3D snapshot is for recognizing the model in the library; it can include preview context that does not belong inside a map obstacle's artwork.
+
+**How to apply:** Prefer authored obstacle artwork for 2D rendering. Use the captured snapshot only for the library thumbnail, and include it in campaign asset-size accounting.
+
 Selecting a placed obstacle opens a floating editor that does not cover the entire map. Keep pan, pinch, orbit, and wheel zoom available during obstacle placement and editing; move a selected obstacle with an explicit move action followed by a destination tap, not by dragging.
 
 **Why:** The user asked to edit placed obstacles from their map selection and to keep camera controls available while placing or editing.
@@ -75,11 +81,11 @@ Obstacle height and elevation are explicit meters, independent of obstacle artwo
 
 **How to apply:** Preserve optional height/elevation values in campaign data, render authored vertical obstacle volumes and token elevation in 3D, and keep 2D artwork decorative.
 
-For built-in obstacle presets, the default support/rules height matches the default visible 3D artwork height. After a user changes either value, support height and display height remain separate.
+Obstacle library settings preview each item in 3D and store default artwork dimensions and affected-cell offsets. Support height matches visual height by default; a custom-support option enables a separate value. New obstacle defaults are 0.625 m, half the former 1.25 m spawn height. Changing a placed obstacle's visual height also updates support height.
 
-**Why:** The user reported characters floating above the preset boulder and asked for every built-in obstacle's affected height to match its visible height, while retaining the existing distinction between rules and visual height.
+**Why:** The user requested per-library spawn defaults and 3D previews, halved both height defaults, and clarified that separate support height must be opt-in while visual changes keep automatic matching.
 
-**How to apply:** Keep preset defaults aligned, migrate only legacy preset placements with the old default height and no customized display height, and preserve explicitly edited values.
+**How to apply:** Copy library dimensions, affected cells, and both heights into new placements. Keep support matched unless the custom-support option is enabled; changing visual height on a placed obstacle also updates support. Preserve explicitly authored map values and migrate only legacy defaults.
 
 Vehicle paths can be declared on the driver's character turn or the vehicle's own turn, with no driving AP cost. Every vehicle gets a separate initiative entry after all characters; vehicle entries follow their assigned driver's initiative, with unassigned vehicles last. Ending a vehicle turn resolves only that vehicle's checked path. A moving vehicle without a path or a pending Pilot check blocks turn advancement. Vehicle entries have 0 AP and do not tick character statuses or temporary AC.
 

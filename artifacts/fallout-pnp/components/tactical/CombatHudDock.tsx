@@ -36,6 +36,7 @@ interface CombatHudDockProps {
   selectedFireMode: CombatHudModeCost['key'];
   logEntries: string[];
   onOpenCombatLog: () => void;
+  showLogButton?: boolean;
   compact: boolean;
   landscape: boolean;
   bottomInset: number;
@@ -64,9 +65,70 @@ interface CombatHudDockProps {
   onOpenDriving: () => void;
 }
 
+export function CombatHudLogButton({
+  logEntries,
+  onPress,
+  compact,
+  landscape,
+}: {
+  logEntries: string[];
+  onPress: () => void;
+  compact: boolean;
+  landscape: boolean;
+}) {
+  const colors = useColors();
+  const { width: viewportWidth } = useWindowDimensions();
+  const logWidth = landscape
+    ? Math.min(110, Math.max(78, Math.round(viewportWidth * 0.115)))
+    : Math.min(190, Math.max(70, Math.round(viewportWidth * 0.18)));
+  return (
+    <TouchableOpacity
+      testID="combat-hud-log"
+      accessibilityRole="button"
+      accessibilityLabel={tr('Open full combat log')}
+      onPress={onPress}
+      activeOpacity={0.8}
+      style={{
+        width: logWidth,
+        minWidth: logWidth,
+        paddingHorizontal: 6,
+        paddingVertical: 5,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 5,
+        backgroundColor: colors.background,
+        justifyContent: 'center',
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
+        <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
+          {tr('COMBAT LOG')}
+        </Text>
+        <Feather name="maximize-2" size={compact ? 9 : 11} color={colors.primary} />
+      </View>
+      <View style={{ marginTop: 3, gap: 2 }}>
+        {logEntries.slice(-2).reverse().map((entry, index) => (
+          <Text
+            key={`${index}-${entry}`}
+            numberOfLines={compact ? 2 : 1}
+            style={{
+              color: index === 0 ? colors.foreground : colors.mutedForeground,
+              fontSize: compact ? 8 : 10,
+              lineHeight: compact ? 10 : 13,
+              opacity: index === 0 ? 1 : 0.72,
+            }}
+          >
+            {entry}
+          </Text>
+        ))}
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 export default function CombatHudDock({
   attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
-  selectedFireMode, logEntries, onOpenCombatLog, compact, landscape, bottomInset, onSelectWeapon, onToggleWeapon,
+  selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
@@ -75,9 +137,6 @@ export default function CombatHudDock({
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
   const isCalculatorAttacker = attacker?.id === calculatorAttackerId;
-  const logWidth = landscape
-    ? Math.min(110, Math.max(78, Math.round(viewportWidth * 0.115)))
-    : Math.min(190, Math.max(70, Math.round(viewportWidth * 0.18)));
   const portraitWidth = landscape
     ? Math.min(52, Math.max(44, Math.round(viewportWidth * 0.06)))
     : Math.min(68, Math.max(44, Math.round(viewportWidth * 0.11)));
@@ -114,46 +173,9 @@ export default function CombatHudDock({
         backgroundColor: colors.card,
       }}
     >
-      <TouchableOpacity
-        testID="combat-hud-log"
-        accessibilityRole="button"
-        accessibilityLabel={tr('Open full combat log')}
-        onPress={onOpenCombatLog}
-        activeOpacity={0.8}
-        style={{
-        width: logWidth,
-        minWidth: logWidth,
-        paddingHorizontal: 6,
-        paddingVertical: 5,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 5,
-        backgroundColor: colors.background,
-        justifyContent: 'center',
-      }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
-          <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
-            {tr('COMBAT LOG')}
-          </Text>
-          <Feather name="maximize-2" size={compact ? 9 : 11} color={colors.primary} />
-        </View>
-        <View style={{ marginTop: 3, gap: 2 }}>
-          {logEntries.slice(-2).reverse().map((entry, index) => (
-            <Text
-              key={`${index}-${entry}`}
-              numberOfLines={compact ? 2 : 1}
-              style={{
-                color: index === 0 ? colors.foreground : colors.mutedForeground,
-                fontSize: compact ? 8 : 10,
-                lineHeight: compact ? 10 : 13,
-                opacity: index === 0 ? 1 : 0.72,
-              }}
-            >
-              {entry}
-            </Text>
-          ))}
-        </View>
-      </TouchableOpacity>
+      {showLogButton ? (
+        <CombatHudLogButton logEntries={logEntries} onPress={onOpenCombatLog} compact={compact} landscape={landscape} />
+      ) : null}
 
       {hasSelectedCharacter ? (
         <>
