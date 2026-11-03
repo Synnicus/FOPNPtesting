@@ -66,6 +66,9 @@ export default function ObstacleGesturesTestScreen() {
       <Text testID="obstacle-gestures-board-state" style={{ display: 'none' }}>
         {JSON.stringify(app.tacticalBoard)}
       </Text>
+      <Text testID="obstacle-gestures-library-state" style={{ display: 'none' }}>
+        {JSON.stringify(app.obstacleLibrary)}
+      </Text>
       <Text testID="obstacle-gestures-map-state" style={{ display: 'none' }}>
         {JSON.stringify(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.board ?? null)}
       </Text>

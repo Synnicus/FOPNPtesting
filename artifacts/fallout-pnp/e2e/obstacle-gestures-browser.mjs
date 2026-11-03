@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -106,7 +107,8 @@ async function click(testID) {
   const clicked = await evaluate(`(() => {
     const button = document.querySelector('[data-testid="${testID}"]');
     if (!button) return false;
-    button.click();
+    if (typeof button.click === 'function') button.click();
+    else button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
     return true;
   })()`);
   assert.equal(clicked, true, `Expected ${testID} control to exist`);
@@ -130,6 +132,12 @@ async function savedMapState() {
   ));
 }
 
+async function libraryState() {
+  return JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="obstacle-gestures-library-state"]').textContent`,
+  ));
+}
+
 async function rect(selector) {
   return evaluate(`(() => {
     const element = document.querySelector('[data-testid="${selector}"]');
@@ -137,6 +145,104 @@ async function rect(selector) {
     const { left, top, width, height } = element.getBoundingClientRect();
     return { left, top, width, height };
   })()`);
+}
+
+async function screenshotHash(selector) {
+  const bounds = await rect(selector);
+  assert.ok(bounds && bounds.width > 0 && bounds.height > 0, `Expected ${selector} to be visible`);
+  const screenshot = await cdp('Page.captureScreenshot', {
+    format: 'png',
+    clip: { x: bounds.left, y: bounds.top, width: bounds.width, height: bounds.height, scale: 1 },
+  });
+  return createHash('sha256').update(Buffer.from(screenshot.data, 'base64')).digest('hex');
+}
+
+async function dragIn(selector, dx = 56, dy = 34) {
+  const bounds = await rect(selector);
+  assert.ok(bounds && bounds.width > 0 && bounds.height > 0, `Expected ${selector} to receive camera input`);
+  const x = bounds.left + bounds.width * 0.55;
+  const y = bounds.top + bounds.height * 0.55;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + dx, y: y + dy, button: 'left', buttons: 0, clickCount: 1 });
+  await delay(250);
+}
+
+async function wheelIn(selector, deltaY = -120) {
+  const bounds = await rect(selector);
+  assert.ok(bounds && bounds.width > 0 && bounds.height > 0, `Expected ${selector} to receive zoom input`);
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: bounds.left + bounds.width * 0.55,
+    y: bounds.top + bounds.height * 0.55,
+    deltaY,
+    deltaX: 0,
+  });
+  await delay(250);
+}
+
+async function isDisabled(testID) {
+  return evaluate(`(() => {
+    const element = document.querySelector('[data-testid="${testID}"]');
+    return !element || element.disabled === true || element.getAttribute('aria-disabled') === 'true';
+  })()`);
+}
+
+async function verifyObstacleDefaults(testID, itemId, label) {
+  await click(testID);
+  await waitFor(
+    `!!document.querySelector('[data-testid="obstacle-library-item-editor"]')`
+      + ` && !!document.querySelector('[data-testid="obstacle-library-3d-preview"] canvas')`,
+    `${label}: settings to open with a rendered 3D preview`,
+  );
+  const preview = 'obstacle-library-3d-preview';
+  const canvas = 'obstacle-library-3d-preview';
+  const canvasSize = await evaluate(`(() => {
+    const node = document.querySelector('[data-testid="${preview}"] canvas');
+    return node ? { width: node.width, height: node.height } : null;
+  })()`);
+  assert.ok(canvasSize && canvasSize.width > 0 && canvasSize.height > 0,
+    `${label}: the preview WebGL canvas should be initialized`);
+
+  let beforeImage = await screenshotHash(preview);
+  await dragIn(canvas);
+  let afterImage = await screenshotHash(preview);
+  assert.notEqual(afterImage, beforeImage, `${label}: dragging should orbit the 3D preview`);
+  beforeImage = afterImage;
+  await wheelIn(canvas);
+  afterImage = await screenshotHash(preview);
+  assert.notEqual(afterImage, beforeImage, `${label}: mouse wheel should zoom the 3D preview`);
+
+  await click('obstacle-default-hex-reset');
+  await click('obstacle-default-hex-1-0');
+  await waitFor(
+    `document.querySelector('[data-testid="obstacle-library-item-editor"]').innerText.includes('2 affected hexes')`,
+    `${label}: footprint editing to add an affected cell`,
+  );
+
+  if (!await isDisabled('obstacle-library-support-height-plus')) {
+    await click('obstacle-library-custom-support-toggle');
+  }
+  assert.equal(await isDisabled('obstacle-library-support-height-plus'), true,
+    `${label}: support height should be disabled when custom support is off`);
+  await click('obstacle-library-custom-support-toggle');
+  assert.equal(await isDisabled('obstacle-library-support-height-plus'), false,
+    `${label}: enabling custom support should enable its height control`);
+  await click('obstacle-library-support-height-plus');
+  await click('obstacle-library-defaults-save');
+  await waitFor(
+    `!document.querySelector('[data-testid="obstacle-library-item-editor"]')`,
+    `${label}: edited defaults to save`,
+  );
+  const saved = (await libraryState()).items.find(item => item.id === itemId);
+  assert.ok(saved, `${label}: defaults should save into the obstacle library`);
+  assert.equal(saved.customSupportHeight, true, `${label}: custom support should remain enabled after saving`);
+  assert.ok(saved.defaultHeight > saved.defaultExtrusionHeight,
+    `${label}: the custom support height should be saved independently of the visual height`);
+  assert.ok(saved.occupiedCells.some(cell => cell.q === 1 && cell.r === 0),
+    `${label}: the affected cell should be saved`);
+  console.log(`${label}: 3D preview, orbit, zoom, footprint editing, and custom support passed`);
 }
 
 async function boardRect() {
@@ -697,6 +803,28 @@ async function runViewport(width, height, label) {
     `${label}: 3D board to initialize`,
   );
   await waitForStableBoardGeometry(label);
+  await click('combat-visualizer-tool-obstacles');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: obstacle tool to open before settings verification`);
+  await click('obstacle-library-open');
+  await waitFor(`!!document.querySelector('[data-testid="obstacle-defaults-preset-cracked-boulder"]')`,
+    `${label}: obstacle library to show premade settings controls`);
+  await verifyObstacleDefaults(
+    'obstacle-defaults-preset-cracked-boulder',
+    'preset-cracked-boulder',
+    `${label} premade obstacle`,
+  );
+  await verifyObstacleDefaults(
+    'obstacle-defaults-browser-gesture-obstacle',
+    'browser-gesture-obstacle',
+    `${label} custom obstacle`,
+  );
+  await evaluate(`Array.from(document.querySelectorAll('[aria-label="CLOSE"]')).at(-1)?.click()`);
+  await waitFor(`!document.querySelector('[data-testid="obstacle-library-item-editor"]')`,
+    `${label}: obstacle library to close after settings verification`);
+  await click('combat-visualizer-tool-obstacles');
+  await waitFor(`!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: obstacle tool to close after settings verification`);
   await placeCharacterOnRaisedObstacleFromDifferentAngles(label);
 
   await click('combat-visualizer-tool-obstacles');
@@ -984,5 +1112,5 @@ try {
   if (socket?.readyState === WebSocket.OPEN) socket.close();
   await stopProcess(chrome);
   await stopProcess(expo);
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
