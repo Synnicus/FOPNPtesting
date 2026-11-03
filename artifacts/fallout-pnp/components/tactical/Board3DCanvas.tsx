@@ -100,6 +100,12 @@ interface Runtime {
   generation: number;
   interactive: THREE.Object3D[];
   billboards: THREE.Group[];
+  modelCache: Map<string, Promise<ModelTemplate>>;
+}
+
+interface ModelTemplate {
+  object: THREE.Object3D;
+  bounds: THREE.Box3;
 }
 
 function battlefieldFitArea(props: Props) {
@@ -152,17 +158,34 @@ function battlefieldFitArea(props: Props) {
 }
 
 const colorHex = (color: string) => new THREE.Color(color);
-const disposeObject = (root: THREE.Object3D) => root.traverse(object => {
-  const mesh = object as THREE.Mesh;
-  mesh.geometry?.dispose?.();
-  const disposeMaterial = (material: THREE.Material) => {
-    const map = (material as THREE.Material & { map?: THREE.Texture }).map;
-    map?.dispose();
-    material.dispose();
+function disposeModelInstance(root: THREE.Object3D) {
+  root.traverse(object => {
+    const mesh = object as THREE.Mesh;
+    const disposeMaterial = (material: THREE.Material) => material.dispose();
+    if (Array.isArray(mesh.material)) mesh.material.forEach(disposeMaterial);
+    else if (mesh.material) disposeMaterial(mesh.material);
+  });
+}
+
+function disposeObject(root: THREE.Object3D) {
+  const dispose = (object: THREE.Object3D) => {
+    if (object.userData.sharedModelResources) {
+      disposeModelInstance(object);
+      return;
+    }
+    object.children.forEach(dispose);
+    const mesh = object as THREE.Mesh;
+    mesh.geometry?.dispose?.();
+    const disposeMaterial = (material: THREE.Material) => {
+      const map = (material as THREE.Material & { map?: THREE.Texture }).map;
+      map?.dispose();
+      material.dispose();
+    };
+    if (Array.isArray(mesh.material)) mesh.material.forEach(disposeMaterial);
+    else if (mesh.material) disposeMaterial(mesh.material);
   };
-  if (Array.isArray(mesh.material)) mesh.material.forEach(disposeMaterial);
-  else if (mesh.material) disposeMaterial(mesh.material);
-});
+  dispose(root);
+}
 
 function addTexture(runtime: Runtime, uri: string | number, generation: number, onLoaded: (texture: THREE.Texture) => void, staticFirstFrame = false) {
   void (async () => {
@@ -563,31 +586,20 @@ function makeFallbackStandee(parent: THREE.Group, character: Character | undefin
   parent.add(standee);
 }
 
-function fitModel(model: THREE.Object3D, token: BoardToken) {
-  model.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(model);
-  if (bounds.isEmpty()) throw new Error('The model has no visible geometry.');
+function transformedModel(model: THREE.Object3D, token: BoardToken, bounds: THREE.Box3) {
   const size = bounds.getSize(new THREE.Vector3());
   const maxSide = Math.max(size.x, size.y, size.z);
   if (!Number.isFinite(maxSide) || maxSide <= 0) throw new Error('The model has invalid dimensions.');
-    const desired = Math.min(8, Math.max(0.4, Math.max(token.width, token.length) * 0.9));
+  const desired = Math.min(8, Math.max(0.4, Math.max(token.width, token.length) * 0.9));
   const scale = desired / maxSide * (token.modelScale ?? 1);
   model.scale.setScalar(scale);
-  model.position.x = -(bounds.min.x + bounds.max.x) / 2 * scale;
-  model.position.z = -(bounds.min.z + bounds.max.z) / 2 * scale;
-  model.position.y = -bounds.min.y * scale;
-}
-
-function transformedModel(model: THREE.Object3D, token: BoardToken) {
-  fitModel(model, token);
-  model.updateMatrixWorld(true);
-  const center = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
-  model.position.sub(center);
+  const center = bounds.getCenter(new THREE.Vector3());
+  model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
   const transform = new THREE.Group();
   transform.position.set(
-    center.x + (token.modelOffsetX ?? 0),
-    center.y + (token.modelOffsetY ?? 0),
-    center.z + (token.modelOffsetZ ?? 0),
+    token.modelOffsetX ?? 0,
+    size.y * scale / 2 + (token.modelOffsetY ?? 0),
+    token.modelOffsetZ ?? 0,
   );
   transform.rotation.set(
     THREE.MathUtils.degToRad(token.modelRotationX ?? 0),
@@ -597,6 +609,8 @@ function transformedModel(model: THREE.Object3D, token: BoardToken) {
   transform.add(model);
   return transform;
 }
+
+const modelCacheKey = (format: 'glb' | 'stl', uri: string) => `${format}:${uri}`;
 
 class EmbeddedGlbTextureLoader extends THREE.Loader {
   load(
@@ -620,6 +634,114 @@ class EmbeddedGlbTextureLoader extends THREE.Loader {
   }
 }
 
+function getModelTemplate(
+  runtime: Runtime,
+  modelDataUri: string,
+  modelFormat: 'glb' | 'stl',
+): Promise<ModelTemplate> {
+  const key = modelCacheKey(modelFormat, modelDataUri);
+  const cached = runtime.modelCache.get(key);
+  if (cached) return cached;
+
+  const templatePromise = new Promise<ModelTemplate>((resolve, reject) => {
+    try {
+      if (!isBoardModel(modelDataUri, modelFormat)) throw new Error('Invalid saved model.');
+      const bytes = decodeModelDataUri(modelDataUri);
+      validateModelBytes(bytes, modelFormat);
+      if (modelFormat === 'stl') {
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const geometry = new STLLoader().parse(buffer);
+        geometry.computeVertexNormals();
+        geometry.computeBoundingBox();
+        if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) {
+          geometry.dispose();
+          throw new Error('The model has no visible geometry.');
+        }
+        resolve({
+          object: new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+            color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide,
+          })),
+          bounds: geometry.boundingBox.clone(),
+        });
+        return;
+      }
+
+      const manager = new THREE.LoadingManager();
+      if (Platform.OS !== 'web') {
+        manager.addHandler(/^data:image\/(?:png|jpeg);base64,/i, new EmbeddedGlbTextureLoader(manager));
+      }
+      const loader = new GLTFLoader(manager);
+      loader.parse(sanitizedGlbArrayBuffer(bytes), '', gltf => {
+        const object = gltf.scene;
+        object.traverse(node => {
+          const mesh = node as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = false;
+          mesh.receiveShadow = false;
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          materials.forEach(material => { material.needsUpdate = true; });
+        });
+        object.updateMatrixWorld(true);
+        const bounds = new THREE.Box3().setFromObject(object);
+        if (bounds.isEmpty()) {
+          disposeObject(object);
+          reject(new Error('The model has no visible geometry.'));
+          return;
+        }
+        resolve({ object, bounds });
+      }, error => reject(error ?? new Error('Could not parse the model.')));
+    } catch (error) {
+      reject(error);
+    }
+  });
+
+  const entry: { promise?: Promise<ModelTemplate> } = {};
+  const cachedPromise = templatePromise.catch(error => {
+    if (runtime.modelCache.get(key) === entry.promise) runtime.modelCache.delete(key);
+    throw error;
+  });
+  entry.promise = cachedPromise;
+  runtime.modelCache.set(key, cachedPromise);
+  return cachedPromise;
+}
+
+function pruneModelCache(runtime: Runtime, board: TacticalBoard) {
+  const neededKeys = new Set(board.tokens
+    .filter(token => token.modelDataUri && token.modelFormat)
+    .map(token => modelCacheKey(token.modelFormat!, token.modelDataUri!)));
+  for (const [key, templatePromise] of runtime.modelCache) {
+    if (neededKeys.has(key)) continue;
+    runtime.modelCache.delete(key);
+    void templatePromise.then(template => disposeObject(template.object)).catch(() => undefined);
+  }
+}
+
+function disposeCachedModels(runtime: Runtime) {
+  for (const templatePromise of runtime.modelCache.values()) {
+    void templatePromise.then(template => disposeObject(template.object)).catch(() => undefined);
+  }
+  runtime.modelCache.clear();
+}
+
+function cloneModelTemplate(template: ModelTemplate, modelFormat: 'glb' | 'stl', token: BoardToken, tint: THREE.Color) {
+  const model = template.object.clone(true);
+  model.traverse(node => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const cloneMaterial = (material: THREE.Material) => {
+      const cloned = material.clone();
+      if (modelFormat === 'stl' && cloned instanceof THREE.MeshStandardMaterial) {
+        cloned.color.copy(token.modelColor ? colorHex(token.modelColor) : tint);
+      }
+      return cloned;
+    };
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(cloneMaterial)
+      : cloneMaterial(mesh.material);
+  });
+  return model;
+}
+
 function installModel(
   parent: THREE.Group,
   token: BoardToken,
@@ -630,50 +752,22 @@ function installModel(
   onInstalled?: () => void,
 ) {
   if (!token.modelDataUri || !token.modelFormat) return fallback();
-  try {
-    if (!isBoardModel(token.modelDataUri, token.modelFormat)) throw new Error('Invalid saved model.');
-    const bytes = decodeModelDataUri(token.modelDataUri);
-    validateModelBytes(bytes, token.modelFormat);
-    if (token.modelFormat === 'stl') {
-      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      const geometry = new STLLoader().parse(buffer);
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        color: token.modelColor ? colorHex(token.modelColor) : tint,
-        roughness: 0.8,
-        side: THREE.DoubleSide,
-      }));
-      let transformed: THREE.Group;
-      try { transformed = transformedModel(mesh, token); } catch { fallback(); return; }
-      if (!runtime.running || runtime.generation !== generation) { disposeObject(transformed); return; }
-      parent.add(transformed);
-      onInstalled?.();
+  const modelDataUri = token.modelDataUri;
+  const modelFormat = token.modelFormat;
+  void getModelTemplate(runtime, modelDataUri, modelFormat).then(template => {
+    if (!runtime.running || runtime.generation !== generation) return;
+    const model = cloneModelTemplate(template, modelFormat, token, tint);
+    const transformed = transformedModel(model, token, template.bounds);
+    transformed.userData.sharedModelResources = true;
+    if (!runtime.running || runtime.generation !== generation) {
+      disposeObject(transformed);
       return;
     }
-    const manager = new THREE.LoadingManager();
-    if (Platform.OS !== 'web') {
-      manager.addHandler(/^data:image\/(?:png|jpeg);base64,/i, new EmbeddedGlbTextureLoader(manager));
-    }
-    const loader = new GLTFLoader(manager);
-    loader.parse(sanitizedGlbArrayBuffer(bytes), '', gltf => {
-      const model = gltf.scene;
-      model.traverse(node => {
-        const mesh = node as THREE.Mesh;
-        if (mesh.isMesh) {
-          mesh.castShadow = false; mesh.receiveShadow = false;
-          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const material of materials) {
-            material.needsUpdate = true;
-          }
-        }
-      });
-      let transformed: THREE.Group;
-      try { transformed = transformedModel(model, token); } catch { fallback(); return; }
-      if (!runtime.running || runtime.generation !== generation) { disposeObject(transformed); return; }
-      parent.add(transformed);
-      onInstalled?.();
-    }, () => fallback());
-  } catch { fallback(); }
+    parent.add(transformed);
+    onInstalled?.();
+  }).catch(() => {
+    if (runtime.running && runtime.generation === generation) fallback();
+  });
 }
 
 function addObstacleArtworkFallback(
@@ -797,6 +891,7 @@ function installObstacleStl(
 
 function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
   const generation = ++runtime.generation;
+  pruneModelCache(runtime, props.board);
   for (const child of runtime.content.children) disposeObject(child);
   runtime.content.clear();
   runtime.interactive.length = 0;
@@ -1327,7 +1422,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthWrite: false }));
       background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
-        gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0, interactive: [], billboards: [],
+        gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0,
+        interactive: [], billboards: [], modelCache: new Map(),
       };
       runtimeRef.current = runtime;
       previewSnapshotAttemptedRef.current = false;
@@ -1404,6 +1500,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     runtime.running = false;
     if (runtime.raf !== null) cancelAnimationFrame(runtime.raf);
     for (const child of runtime.content.children) disposeObject(child);
+    disposeCachedModels(runtime);
     runtime.floor.geometry.dispose();
     runtime.background.geometry.dispose();
     (runtime.floor.material as THREE.Material).dispose();
