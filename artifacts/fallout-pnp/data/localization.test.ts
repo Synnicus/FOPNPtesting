@@ -19,6 +19,9 @@ const appTourTranslationData = JSON.parse(
 const combatVisualizer3dTranslationData = JSON.parse(
   readFileSync(new URL('combat-visualizer-3d.json', localeDirectory), 'utf8'),
 ) as { keys: string[] } & Record<string, string[]>;
+const obstacleLibraryEditorTranslationData = JSON.parse(
+  readFileSync(new URL('obstacle-library-editor.json', localeDirectory), 'utf8'),
+) as { keys: string[] } & Record<string, string[]>;
 const combatVisualizer3dRenderedSource = [
   readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8'),
@@ -153,6 +156,28 @@ test('dynamic translations preserve every interpolation token', () => {
         [...translated.matchAll(tokenPattern)].map(match => match[0]).sort(),
         `${locale} preserves placeholders in “${source}”`,
       );
+    }
+  }
+});
+
+test('obstacle library preview, support controls, footprint, and errors are translated in every supported locale', () => {
+  for (const locale of localeIds) {
+    const values = obstacleLibraryEditorTranslationData[locale];
+    assert.ok(values, `${locale} has obstacle-library editor translations`);
+    assert.equal(values.length, obstacleLibraryEditorTranslationData.keys.length, `${locale} has a value for every obstacle UI string`);
+
+    for (const [index, source] of obstacleLibraryEditorTranslationData.keys.entries()) {
+      const translated = values[index];
+      assert.ok(translated.trim(), `${locale} translates “${source}”`);
+      assert.notEqual(translated, source, `${locale} does not leave “${source}” in English`);
+
+      const sourceTokens = [...source.matchAll(/\{\d+\}/g)].map(match => match[0]).sort();
+      const translatedTokens = [...translated.matchAll(/\{\d+\}/g)].map(match => match[0]).sort();
+      assert.deepEqual(translatedTokens, sourceTokens, `${locale} preserves placeholders in “${source}”`);
+
+      const sample = source.replace(/\{0\}/g, '3').replace(/\{1\}/g, '2').replace(/\{2\}/g, '4');
+      const expected = translated.replace(/\{0\}/g, '3').replace(/\{1\}/g, '2').replace(/\{2\}/g, '4');
+      assert.equal(runtimeTranslateText(sample, locale), expected, `${locale} renders “${source}” through the shared localization layer`);
     }
   }
 });

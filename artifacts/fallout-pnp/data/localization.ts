@@ -45,6 +45,7 @@ import patternsRu from './locales/patterns-ru.json';
 import patternsZhHans from './locales/patterns-zh-Hans.json';
 import patternsZhHant from './locales/patterns-zh-Hant.json';
 import ammoDeleteUi from './locales/ammo-delete.json';
+import obstacleLibraryEditorUi from './locales/obstacle-library-editor.json';
 
 export const APP_LANGUAGES = [
   { locale: 'en', label: 'English' },
@@ -633,6 +634,9 @@ const ammoDeleteUiTranslations = ammoDeleteUi as Partial<Record<AppLocale, Recor
 const inventoryLibraryUiTranslations = inventoryLibraryUi as Partial<Record<AppLocale, Record<string, string>>>;
 const gridLineStyleUiTranslations = gridLineStyleUi as Partial<Record<AppLocale, Record<string, string>>>;
 const vehiclePlacementUiTranslations = vehiclePlacementUi as Partial<Record<AppLocale, Record<string, string>>>;
+const obstacleLibraryEditorTranslationData = obstacleLibraryEditorUi as {
+  keys: string[];
+} & Partial<Record<AppLocale, string[]>>;
 const mapEditorTranslationData = mapEditorUi as { keys: string[] } & Record<string, string[]>;
 const mapEditorUiTranslations = Object.fromEntries(
   APP_LANGUAGES.filter(({ locale }) => locale !== 'en').map(({ locale }) => [
@@ -696,6 +700,15 @@ const uiSupplementalTranslations = Object.fromEntries(
       ...(gridLineStyleUiTranslations[locale] ?? {}),
       ...(combatVisualizerUiTranslations[locale] ?? {}),
       ...(vehiclePlacementUiTranslations[locale] ?? {}),
+      ...(() => {
+        const translatedValues = obstacleLibraryEditorTranslationData[locale];
+        if (!translatedValues || translatedValues.length !== obstacleLibraryEditorTranslationData.keys.length) {
+          throw new Error(`Incomplete obstacle-library editor translations for ${locale}`);
+        }
+        return Object.fromEntries(
+          obstacleLibraryEditorTranslationData.keys.map((key, index) => [key, translatedValues[index]]),
+        );
+      })(),
       ...Object.fromEntries(combatVisualizerExtraUi.keys.map((key, index) => [
         key, (combatVisualizerExtraUi as { keys: string[] } & Record<string, string[]>)[locale]?.[index] ?? key,
       ])),

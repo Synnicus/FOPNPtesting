@@ -18,6 +18,7 @@ import {
   type ObstacleLibraryItem,
   type TacticalBoard,
 } from '@/data/tacticalBoard';
+import { translateText } from '@/data/localization';
 import { useColors } from '@/hooks/useColors';
 import { Btn, Note, Row, Section, Stepper } from './ui';
 import Board3DCanvas from './Board3DCanvas';
@@ -123,13 +124,17 @@ export default function ObstacleLibraryItemEditor({
     const exists = occupiedCells.some(entry => entry.q === cell.q && entry.r === cell.r);
     if (exists) {
       if (occupiedCells.length === 1) {
-        setMessage('At least one affected hex is required.');
+        setMessage(grid === 'hex'
+          ? 'At least one affected hex is required.'
+          : 'At least one affected cell is required.');
         return;
       }
       setOccupiedCells(current => current.filter(entry => entry.q !== cell.q || entry.r !== cell.r));
     } else {
       if (occupiedCells.length >= MAX_DEFAULT_CELLS) {
-        setMessage(`An obstacle can affect up to ${MAX_DEFAULT_CELLS} hexes.`);
+        setMessage(grid === 'hex'
+          ? `An obstacle can affect up to ${MAX_DEFAULT_CELLS} hexes.`
+          : `An obstacle can affect up to ${MAX_DEFAULT_CELLS} cells.`);
         return;
       }
       setOccupiedCells(current => [...current, cell]);
@@ -268,7 +273,7 @@ export default function ObstacleLibraryItemEditor({
                 Tap cells below to change the default affected area. The gold outline marks the placement anchor.
               </Text>
               <Text style={{ color: colors.primary, fontSize: 9, fontWeight: '800', letterSpacing: 1 }}>
-                AFFECTED {grid === 'hex' ? 'HEXES' : 'CELLS'}
+                {grid === 'hex' ? 'AFFECTED HEXES' : 'AFFECTED CELLS'}
               </Text>
               <Svg
                 testID="obstacle-default-footprint-preview"
@@ -298,7 +303,9 @@ export default function ObstacleLibraryItemEditor({
                     <Polygon
                       key={`${cell.q}:${cell.r}`}
                       testID={`obstacle-default-hex-${cell.q}-${cell.r}`}
-                      accessibilityLabel={`Hex ${cell.q}, ${cell.r}${affected ? ', affected' : ''}`}
+                      accessibilityLabel={translateText(
+                        `${grid === 'hex' ? 'Hex' : 'Cell'} ${cell.q}, ${cell.r}${affected ? ', affected' : ''}`,
+                      )}
                       points={grid === 'hex'
                         ? hexPolygon(x, y, hexRadius)
                         : squarePolygon(x, y, cellSize)}
@@ -345,7 +352,7 @@ export default function ObstacleLibraryItemEditor({
                 <Btn
                   compact
                   icon={customSupportHeight ? 'check-square' : 'square'}
-                  label="CUSTOM SUPPORT HEIGHT"
+                  label="USE CUSTOM SUPPORT HEIGHT"
                   active={customSupportHeight}
                   testID="obstacle-library-custom-support-toggle"
                   onPress={() => {
@@ -365,9 +372,13 @@ export default function ObstacleLibraryItemEditor({
                   onChange={setSupportHeight}
                 />
                 <Note>Support height matches the 3D visual height unless custom support height is enabled. These defaults apply to new placements.</Note>
-                <Note>{occupiedCells.length} affected hex{occupiedCells.length === 1 ? '' : 'es'} · {width} × {length} artwork size</Note>
+                <Note>
+                  {`${occupiedCells.length} affected ${grid === 'hex'
+                    ? occupiedCells.length === 1 ? 'hex' : 'hexes'
+                    : occupiedCells.length === 1 ? 'cell' : 'cells'} · ${width} × ${length} artwork size`}
+                </Note>
                 <Row>
-                  <Btn compact icon="rotate-ccw" label="ANCHOR HEX ONLY"
+                  <Btn compact icon="rotate-ccw" label={grid === 'hex' ? 'ANCHOR HEX ONLY' : 'ANCHOR CELL ONLY'}
                     testID="obstacle-default-hex-reset"
                     onPress={() => {
                       setOccupiedCells([{ q: 0, r: 0 }]);

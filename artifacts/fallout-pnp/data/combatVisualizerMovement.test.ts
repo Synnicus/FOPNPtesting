@@ -310,6 +310,11 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(obstacleLibraryEditor, /CUSTOM SUPPORT HEIGHT/);
   assert.match(obstacleLibraryEditor, /disabled=\{!customSupportHeight\}/);
   assert.match(obstacleLibraryEditor, /supportHeightForPreview/);
+  assert.match(obstacleLibraryEditor, /translateText\(/);
+  assert.match(obstacleLibraryEditor, /AFFECTED CELLS/);
+  assert.match(obstacleLibraryEditor, /ANCHOR CELL ONLY/);
+  assert.match(obstacleLibraryEditor, /USE CUSTOM SUPPORT HEIGHT/);
+  assert.match(obstacleLibraryEditor, /affected \$\{grid === 'hex'/);
   assert.match(obstacleLibraryEditor, /occupiedCells: occupiedCells\.map/);
   assert.match(obstacleLibraryEditor, /modelPreviewDataUri/);
   assert.match(obstacleModelEditor, /onPreviewSnapshot=/);
