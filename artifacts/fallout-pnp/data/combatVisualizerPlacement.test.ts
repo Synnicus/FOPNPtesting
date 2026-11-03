@@ -88,6 +88,16 @@ test('2D combat tokens and the lower HUD show tag-aware fallback character artwo
   assert.match(hudPortrait, /resizeMode="contain"/);
 });
 
+test('3D model fallback and model removal retain the character standee artwork', () => {
+  const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
+  assert.match(tokenPanel, /modelDataUri: undefined, modelFormat: undefined, modelName: undefined, modelScale: 1/);
+  assert.match(combat, /mergeBoardTokenPatch\(t, pt\)/);
+  assert.match(board3D, /const addCharacterStandee = \(\) =>/);
+  assert.match(board3D, /addTexture\(runtime, characterImage, generation,[\s\S]*?\}, true\);/);
+  assert.match(board3D, /: addCharacterStandee\(\)/);
+  assert.match(board3D, /else \{\s*addCharacterStandee\(\);\s*\}/);
+});
+
 test('overlapping combatants remain selectable after choosing one from initiative', () => {
   assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
   assert.match(board3D, /const selectedHit = resolvedHits\.find/);

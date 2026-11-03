@@ -47,6 +47,16 @@ export interface BoardToken extends BoardCell {
   movedMeters?: number;
   driverAttackedRound?: number;
 }
+
+/** Merge token edits while treating explicitly undefined optional values as removals. */
+export function mergeBoardTokenPatch(token: BoardToken, patch: Partial<BoardToken>): BoardToken {
+  const merged = { ...token, ...patch } as BoardToken & Record<string, unknown>;
+  for (const key of Object.keys(patch) as (keyof BoardToken)[]) {
+    if (patch[key] === undefined) delete merged[key];
+  }
+  return merged;
+}
+
 export interface BoardObstacle extends BoardCell {
   id: string;
   name: string;

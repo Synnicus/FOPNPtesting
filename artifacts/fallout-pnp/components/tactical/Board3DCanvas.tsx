@@ -1027,14 +1027,56 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     hit.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
     tokenGroup.add(hit);
 
+    const addCharacterStandee = () => {
+      if (!characterImage) {
+        makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
+        reportVisualBaseContact('fallback');
+        return;
+      }
+      addTexture(runtime, characterImage, generation, texture => {
+        const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: 0.02 });
+        const image = new THREE.Sprite(material);
+        const textureImage = texture.image as { width?: number; height?: number } | null;
+        const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
+        const scale = token.imageScale ?? 1;
+        const visualSize = Math.max(token.width, token.length);
+        texture.offset.y = (token.imageOffsetY ?? 0) * 0.42 / Math.max(0.001, characterImageHeight);
+        texture.needsUpdate = true;
+        const alphaInsets = visibleAlphaVerticalInsets(texture);
+        const alphaBottomInset = alphaInsets?.bottom;
+        const imageHeight = textureImage?.height ?? 0;
+        const bottomGap = alphaBottomInset !== undefined && imageHeight > 0
+          ? Math.max(0, alphaBottomInset / imageHeight - texture.offset.y) * characterImageHeight
+          : 0;
+        image.scale.set(
+          Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
+          characterImageHeight,
+          1,
+        );
+        image.position.set(
+          (token.imageOffsetX ?? 0) * 0.42,
+          characterImageHeight / 2 - bottomGap,
+          0,
+        );
+        if (alphaBottomInset !== undefined) {
+          image.userData.visibleBottomOffset = -characterImageHeight / 2 + bottomGap;
+          figureGroup.userData.visibleAlphaTopInset = alphaInsets!.top;
+          figureGroup.userData.visibleAlphaBottomInset = alphaBottomInset;
+        }
+        material.rotation = -token.facing * Math.PI / 180;
+        image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
+        figureGroup.add(image);
+        reportVisualBaseContact(token.imageDataUri || character.portrait ? 'portrait' : 'fallback');
+      }, true);
+    };
+
     if (token.modelDataUri && token.modelFormat) {
       const fallback = () => isVehicle
         ? addVehicleArtworkExtrusion(
           tokenGroup, runtime, board, token, character, color.primary, color.background,
           token.mapIconDataUri ?? token.imageDataUri, generation,
         )
-        : (makeFallbackStandee(figureGroup, character, colorHex(color.primary), token),
-          reportVisualBaseContact('fallback'));
+        : addCharacterStandee();
       installModel(
         isVehicle ? tokenGroup : figureGroup,
         token,
@@ -1050,46 +1092,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         token.mapIconDataUri ?? token.imageDataUri, generation,
       );
     } else {
-      if (characterImage) {
-        addTexture(runtime, characterImage, generation, texture => {
-          const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: 0.02 });
-          const image = new THREE.Sprite(material);
-          const textureImage = texture.image as { width?: number; height?: number } | null;
-          const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
-          const scale = token.imageScale ?? 1;
-          const visualSize = Math.max(token.width, token.length);
-          texture.offset.y = (token.imageOffsetY ?? 0) * 0.42 / Math.max(0.001, characterImageHeight);
-          texture.needsUpdate = true;
-          const alphaInsets = visibleAlphaVerticalInsets(texture);
-          const alphaBottomInset = alphaInsets?.bottom;
-          const imageHeight = textureImage?.height ?? 0;
-          const bottomGap = alphaBottomInset !== undefined && imageHeight > 0
-            ? Math.max(0, alphaBottomInset / imageHeight - texture.offset.y) * characterImageHeight
-            : 0;
-          image.scale.set(
-            Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
-            characterImageHeight,
-            1,
-          );
-          image.position.set(
-            (token.imageOffsetX ?? 0) * 0.42,
-            characterImageHeight / 2 - bottomGap,
-            0,
-          );
-          if (alphaBottomInset !== undefined) {
-            image.userData.visibleBottomOffset = -characterImageHeight / 2 + bottomGap;
-            figureGroup.userData.visibleAlphaTopInset = alphaInsets!.top;
-            figureGroup.userData.visibleAlphaBottomInset = alphaBottomInset;
-          }
-          material.rotation = -token.facing * Math.PI / 180;
-          image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
-          figureGroup.add(image);
-          reportVisualBaseContact(token.imageDataUri || character.portrait ? 'portrait' : 'fallback');
-        }, true);
-      } else {
-        makeFallbackStandee(figureGroup, character, colorHex(color.primary), token);
-        reportVisualBaseContact('fallback');
-      }
+      addCharacterStandee();
     }
     if (attacker || defender) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 40),

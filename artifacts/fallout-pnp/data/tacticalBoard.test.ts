@@ -5,7 +5,7 @@ import {
   boardPlaneDimensions, boardSightline, boardTokenFor, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
   isBoardImage, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
-  migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell,
+  mergeBoardTokenPatch, migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell,
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   planDriving, planWalking, pointCell, previewWalking, resolveBoardPickCell,
   tokenObstacleSupportElevation, walkingPathCells,
@@ -43,6 +43,39 @@ const token = makeBoardToken(driver.id, { q: 0, r: 0 });
 const board = createTacticalBoard();
 const input = { speedKph: 10, maneuver: 'straight' as const, pilotSkill: 75, terrainModifier: 0,
   weatherModifier: 0, night: false, driverAttacked: false, round: 1 };
+
+test('removing a board model clears only model fields and preserves the character artwork', () => {
+  const artwork = twoFrameGif;
+  const withArtwork = {
+    ...makeBoardToken('character-with-board-art', { q: 3, r: 4 }),
+    imageDataUri: artwork,
+    imageScale: 1.4,
+  };
+  const withModel = mergeBoardTokenPatch(withArtwork, {
+    modelDataUri: 'data:model/stl;base64,AAAA',
+    modelFormat: 'stl',
+    modelName: 'custom standee',
+    modelScale: 1.2,
+  });
+  assert.equal(withModel.imageDataUri, artwork, 'adding a model must not replace board artwork');
+
+  const withoutModel = mergeBoardTokenPatch(withModel, {
+    modelDataUri: undefined,
+    modelFormat: undefined,
+    modelName: undefined,
+    modelScale: 1,
+  });
+
+  assert.equal(withoutModel.imageDataUri, artwork);
+  assert.equal(withoutModel.imageScale, 1.4);
+  assert.equal(withoutModel.modelDataUri, undefined);
+  assert.equal(withoutModel.modelFormat, undefined);
+  assert.equal(withoutModel.modelName, undefined);
+  assert.equal(withoutModel.modelScale, 1);
+  assert.equal(Object.hasOwn(withoutModel, 'modelDataUri'), false);
+  assert.equal(Object.hasOwn(withoutModel, 'modelFormat'), false);
+  assert.equal(Object.hasOwn(withoutModel, 'modelName'), false);
+});
 
 test('dominant visible artwork color ignores transparent pixels and uses the most common color family', () => {
   const color = dominantVisibleArtworkColor({

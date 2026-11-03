@@ -16,7 +16,7 @@ import type { AreaDamageProfile } from '@/data/areaEffects';
 import {
   boardPlacementBlocker, boardSightline, boardTokenFor, burstCorridor, cellDistance, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   DEFAULT_OBSTACLE_HEIGHT_METERS, footprint, makeBoardToken, migratePremadeObstacleHeights,
-  movementObstacleOnPath, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking, tokenDistance, walkingPathCells,
+  mergeBoardTokenPatch, movementObstacleOnPath, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { vehicleBoardFootprint } from '@/data/vehicles';
@@ -162,10 +162,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const patch = (id: string, pt: Partial<BoardToken>) => {
     if (pendingPlacement?.characterId === id) {
-      setPendingPlacement(current => current ? { ...current, ...pt } : current);
+      setPendingPlacement(current => current ? mergeBoardTokenPatch(current, pt) : current);
       return;
     }
-    update(b => ({ ...b, tokens: b.tokens.map(t => t.characterId === id ? { ...t, ...pt } : t) }));
+    update(b => ({ ...b, tokens: b.tokens.map(t => t.characterId === id ? mergeBoardTokenPatch(t, pt) : t) }));
   };
   const isVehicle = (id: string) => !!chars.find(x => x.id === id)?.vehicle;
   const explainBlocker = (blocker: NonNullable<ReturnType<typeof boardPlacementBlocker>>, action: 'Placement' | 'Movement') =>
