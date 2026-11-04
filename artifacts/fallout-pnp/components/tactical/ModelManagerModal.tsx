@@ -128,6 +128,8 @@ function ModelTransformSlider({
   const touchGesture = useRef<{
     x: number;
     y: number;
+    startLocalX: number;
+    hasLocalStart: boolean;
     axis: 'pending' | 'horizontal' | 'vertical';
   } | null>(null);
   const percent = Math.max(0, Math.min(1, (value - min) / (max - min)));
@@ -144,26 +146,48 @@ function ModelTransformSlider({
   const adjustByStep = (direction: -1 | 1) => {
     onChange(Number(Math.max(min, Math.min(max, value + step * direction)).toFixed(precision)));
   };
-  const readTouchPoint = (nativeEvent: unknown) => {
-    const event = nativeEvent as {
+  const readTouchPoint = (input: unknown) => {
+    const wrapper = input as {
+      nativeEvent?: {
+        pageX?: number;
+        pageY?: number;
+        clientX?: number;
+        clientY?: number;
+        locationX?: number;
+        locationY?: number;
+        touches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
+        changedTouches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
+      };
+      currentTarget?: { getBoundingClientRect?: () => { left: number } };
+    };
+    const event = wrapper.nativeEvent ?? input as {
       pageX?: number;
       pageY?: number;
+      clientX?: number;
+      clientY?: number;
       locationX?: number;
       locationY?: number;
-      touches?: Array<{ pageX?: number; pageY?: number; locationX?: number; locationY?: number }>;
-      changedTouches?: Array<{ pageX?: number; pageY?: number; locationX?: number; locationY?: number }>;
+      touches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
+      changedTouches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
     };
     const point = event.changedTouches?.[0] ?? event.touches?.[0] ?? event;
+    const clientX = point.clientX ?? event.clientX;
+    const clientY = point.clientY ?? event.clientY;
+    let locationX = point.locationX ?? event.locationX;
+    if (locationX === undefined && clientX !== undefined) {
+      const left = wrapper.currentTarget?.getBoundingClientRect?.().left;
+      if (left !== undefined) locationX = clientX - left;
+    }
     return {
-      x: point.pageX ?? event.pageX ?? point.locationX ?? event.locationX ?? 0,
-      y: point.pageY ?? event.pageY ?? point.locationY ?? event.locationY ?? 0,
-      locationX: point.locationX ?? event.locationX ?? 0,
+      x: point.pageX ?? event.pageX ?? clientX ?? locationX ?? 0,
+      y: point.pageY ?? event.pageY ?? clientY ?? point.locationY ?? event.locationY ?? 0,
+      locationX: locationX !== undefined && Number.isFinite(locationX) ? locationX : undefined,
     };
   };
-  const handleTouchMove = (nativeEvent: unknown) => {
+  const handleTouchMove = (input: unknown) => {
     const gesture = touchGesture.current;
     if (!gesture) return;
-    const point = readTouchPoint(nativeEvent);
+    const point = readTouchPoint(input);
     const dx = point.x - gesture.x;
     const dy = point.y - gesture.y;
     if (gesture.axis === 'pending') {
@@ -175,15 +199,20 @@ function ModelTransformSlider({
       if (Math.abs(dx) > Math.abs(dy) * 1.15) gesture.axis = 'horizontal';
       else return;
     }
-    if (gesture.axis === 'horizontal') updateFromPosition(point.locationX);
+    if (gesture.axis === 'horizontal') updateFromPosition(gesture.startLocalX + dx);
   };
-  const finishTouch = (nativeEvent: unknown) => {
+  const finishTouch = (input: unknown) => {
     const gesture = touchGesture.current;
-    const point = readTouchPoint(nativeEvent);
+    const point = readTouchPoint(input);
+    const dx = point.x - (gesture?.x ?? point.x);
+    const dy = point.y - (gesture?.y ?? point.y);
     if (gesture?.axis === 'pending'
-      && Math.abs(point.x - gesture.x) < 7
-      && Math.abs(point.y - gesture.y) < 7) {
-      updateFromPosition(point.locationX);
+      && Math.abs(dx) < 7
+      && Math.abs(dy) < 7
+      && gesture.hasLocalStart) {
+      updateFromPosition(gesture.startLocalX);
+    } else if (gesture?.axis === 'horizontal') {
+      updateFromPosition(gesture.startLocalX + dx);
     }
     touchGesture.current = null;
   };
@@ -206,18 +235,25 @@ function ModelTransformSlider({
         onAccessibilityAction={event => adjustByStep(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
         onLayout={event => { trackWidth.current = Math.max(1, event.nativeEvent.layout.width); }}
         onTouchStart={event => {
-          const point = readTouchPoint(event.nativeEvent);
-          touchGesture.current = { x: point.x, y: point.y, axis: 'pending' };
+          const point = readTouchPoint(event);
+          const hasLocalStart = point.locationX !== undefined;
+          touchGesture.current = {
+            x: point.x,
+            y: point.y,
+            startLocalX: point.locationX ?? percent * trackWidth.current,
+            hasLocalStart,
+            axis: 'pending',
+          };
         }}
-        onTouchMove={event => handleTouchMove(event.nativeEvent)}
-        onTouchEnd={event => finishTouch(event.nativeEvent)}
+        onTouchMove={event => handleTouchMove(event)}
+        onTouchEnd={event => finishTouch(event)}
         onTouchCancel={() => { touchGesture.current = null; }}
         onStartShouldSetResponder={event =>
           (event.nativeEvent as { pointerType?: string }).pointerType === 'mouse'}
         onMoveShouldSetResponder={() => false}
         onResponderTerminationRequest={() => true}
-        onResponderGrant={event => updateFromPosition(event.nativeEvent.locationX)}
-        onResponderMove={event => updateFromPosition(event.nativeEvent.locationX)}
+        onResponderGrant={event => updateFromPosition(readTouchPoint(event).locationX ?? percent * trackWidth.current)}
+        onResponderMove={event => updateFromPosition(readTouchPoint(event).locationX ?? percent * trackWidth.current)}
         style={[
           { height: 34, justifyContent: 'center', marginHorizontal: 8 },
           Platform.OS === 'web' ? { touchAction: 'pan-y' } as ViewStyle : null,

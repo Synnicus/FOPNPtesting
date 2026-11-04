@@ -1056,7 +1056,7 @@ interface AppContextValue extends AppState {
   duplicateTacticalMap: (mapId: string) => void;
   deleteTacticalMap: (mapId: string) => void;
   selectTacticalMap: (mapId: string) => void;
-  moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean) => void;
+  moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean, allowOutOfTurn?: boolean) => void;
   recordTacticalAttack: (actorId: string) => void;
   addCombatLogEntry: (text: string, kind?: CombatLogEntry['kind'], attackerId?: string, defenderId?: string) => void;
   loaded: boolean;
@@ -1095,6 +1095,13 @@ interface AppContextValue extends AppState {
   saveRadioStations: (stations: RadioStation[]) => void;
   selectRadioStation: (stationId: string) => void;
   spendAP: (characterId: string, amount: number) => boolean;
+  spendAttackResources: (
+    apCharacterId: string,
+    ammoCharacterId: string,
+    weaponId: string | null,
+    apCost: number,
+    ammoCost: number,
+  ) => boolean;
   restoreAP: (characterId: string, amount?: number) => void;
   /** Start a GM-timed combat skill. See TimedSkillActionRequest for AP/round timing. */
   startTimedSkillAction: (request: TimedSkillActionRequest) => string;
@@ -1463,12 +1470,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         check: path.roll !== undefined ? (path.roll <= target ? 'success' : 'failure') : 'pending' } };
     }) } }));
   }, [setState]);
-  const moveTacticalToken = useCallback((characterId: string, cell: BoardCell, gm: boolean) => {
+  const moveTacticalToken = useCallback((characterId: string, cell: BoardCell, gm: boolean, allowOutOfTurn = false) => {
     const s = latestState.current;
     const token = s.tacticalBoard.tokens.find(t => t.characterId === characterId);
     const character = s.characters.find(c => c.id === characterId && !c.inStorage);
     if (!token || !character || boardTokenFor(characterId, s.tacticalBoard, s.characters)?.characterId !== characterId) throw new Error('Disembark this crew member before moving them independently.');
-    if (!gm && (!s.combatActive || !s.initiativeEntries.some(e => e.id === s.activeEntryId && e.characterId === characterId))) throw new Error('Rules-based movement requires this character’s active turn.');
+    const hasActiveInitiative = s.combatActive && s.initiativeEntries.length > 0;
+    const isActiveTurn = s.initiativeEntries.some(e => e.id === s.activeEntryId && e.characterId === characterId);
+    if (!gm && hasActiveInitiative && !isActiveTurn && !allowOutOfTurn) throw new Error('Rules-based movement requires this character’s active turn.');
     const facing = facingToward(token, cell, s.tacticalBoard.grid);
     const destination = { ...token, ...cell, ...(facing === null ? {} : { facing }) };
     const blockingObstacle = movementObstacleOnPath(token, walkingPathCells(token, cell, s.tacticalBoard.grid), s.tacticalBoard);
@@ -1847,6 +1856,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         initiativeEntries: s.initiativeEntries.map(e => e.characterId === characterId
           ? { ...e, currentAP: e.currentAP - amount }
           : e),
+      };
+    });
+    return success;
+  }, []);
+
+  const spendAttackResources = useCallback((
+    apCharacterId: string,
+    ammoCharacterId: string,
+    weaponId: string | null,
+    apCost: number,
+    ammoCost: number,
+  ): boolean => {
+    let success = false;
+    setState(s => {
+      const apCharacter = s.characters.find(character => character.id === apCharacterId);
+      if (!apCharacter || apCost < 0 || ammoCost < 0 || apCharacter.currentAP < apCost) return s;
+
+      let nextAmmoStates: WeaponAmmoState[] | null = null;
+      if (ammoCost > 0) {
+        const ammoCharacter = s.characters.find(character => character.id === ammoCharacterId);
+        const weapon = weaponId
+          ? [...BUILT_IN_WEAPONS, ...s.customWeapons].find(item => item.id === weaponId)
+          : undefined;
+        if (!ammoCharacter || !weapon) return s;
+        if (weapon.magazineSize > 0) {
+          const existing = ammoCharacter.weaponAmmoStates.find(state => state.weaponId === weaponId);
+          const loaded = existing?.currentAmmo ?? effectiveMagazineSize(weapon, s.customWeaponMods);
+          const remaining = spendLoadedAmmo(loaded, ammoCost);
+          if (remaining === null) return s;
+          nextAmmoStates = ammoCharacter.weaponAmmoStates.filter(state => state.weaponId !== weaponId);
+          nextAmmoStates.push({
+            weaponId: weapon.id,
+            currentAmmo: remaining,
+            conditionBoxes: clampConditionBoxes(existing?.conditionBoxes ?? 0),
+            ammoTypeId: resolveEquippedAmmoTypeId(weapon, existing?.ammoTypeId, [...AMMO_TYPES, ...s.customAmmo]),
+          });
+        }
+      }
+
+      success = true;
+      if (apCost === 0 && !nextAmmoStates) return s;
+      return {
+        ...s,
+        characters: s.characters.map(character => {
+          if (character.id !== apCharacterId && !(character.id === ammoCharacterId && nextAmmoStates)) return character;
+          return {
+            ...character,
+            ...(character.id === apCharacterId ? { currentAP: character.currentAP - apCost } : {}),
+            ...(character.id === ammoCharacterId && nextAmmoStates ? { weaponAmmoStates: nextAmmoStates } : {}),
+          };
+        }),
+        initiativeEntries: s.initiativeEntries.map(entry => entry.characterId === apCharacterId
+          ? { ...entry, currentAP: Math.max(0, entry.currentAP - apCost) }
+          : entry),
       };
     });
     return success;
@@ -3892,7 +3955,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,
           setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled,
           saveRadioStations, selectRadioStation,
-        spendAP, restoreAP, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,
+        spendAP, spendAttackResources, restoreAP, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,
       spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition,
       restorePremadeWeaponCondition: restorePremadeWeaponConditionForCharacter,
       setAmmoType, equipWeapon, setActiveWeapon,

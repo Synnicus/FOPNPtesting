@@ -41,24 +41,38 @@ test('target selection assigns the attacker and defender together only after cho
 });
 
 test('out-of-turn target selection warns without changing initiative or remaining AP', () => {
-  const targetRequest = modalSource.slice(
+  const turnOrderGuard = modalSource.slice(
+    modalSource.indexOf('const withTurnOrderWarning ='),
     modalSource.indexOf('const requestTargetSelection ='),
-    modalSource.indexOf('const profile ='),
   );
-  assert.match(targetRequest, /activeId && activeId !== characterId/);
-  assert.match(targetRequest, /Initiative will not change, and \{1\} will keep their remaining AP/);
-  assert.match(targetRequest, /window\.confirm/);
-  assert.match(targetRequest, /LocalizedAlert\.alert/);
+  assert.match(turnOrderGuard, /initiativeOrderActive \|\| activeId === characterId \|\| outOfTurnApprovedId === characterId/);
+  assert.match(turnOrderGuard, /Acting with \{0\} while \{1\} has the active turn/);
+  assert.match(turnOrderGuard, /Initiative will not change, and \{1\} will keep their remaining AP/);
+  assert.match(turnOrderGuard, /window\.confirm/);
+  assert.match(turnOrderGuard, /LocalizedAlert\.alert/);
+  assert.match(modalSource, /const requestTargetSelection =[\s\S]*?withTurnOrderWarning\(characterId, \(\) => beginDefenderSelection\(characterId\)\)/);
 });
 
-test('the lower HUD follows focused combatants while keeping attacker-only controls disabled', () => {
+test('the lower HUD opens actions and movement for the selected character', () => {
   assert.match(modalSource, /const hudCharacter = .*selectedId.*calculatorAttacker/);
   assert.match(modalSource, /attacker=\{hudCharacter\}/);
   assert.match(modalSource, /hasSelectedCharacter=\{!!selectedId\}/);
-  assert.match(dockSource, /const isCalculatorAttacker = attacker\?\.id === calculatorAttackerId/);
-  assert.match(dockSource, /disabled=\{!canMove \|\| !isCalculatorAttacker\}/);
-  assert.match(dockSource, /disabled=\{!isCalculatorAttacker\}/);
+  assert.match(modalSource, /const movementActorId = movementCharacterId \?\? selectedId \?\? p\.attackerId/);
+  assert.match(modalSource, /p\.onAttackerChange\(characterId\);[\s\S]*?setPopup\('actions'\)/);
+  assert.match(dockSource, /disabled=\{!canMove\}/);
+  assert.match(dockSource, /disabled=\{!attacker \|\| isVehicle \|\| !!attacker\.combatDevice\}/);
   assert.match(dockSource, /HP \{0\}\/\{1\}/);
+});
+
+test('the visualizer does not require tracked initiative for immediate character actions', () => {
+  const skillHandler = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
+  const resolutionHandler = skillHandler.slice(
+    skillHandler.indexOf('const handleCombatSkillResolution ='),
+    skillHandler.indexOf('const handleCancelCombatSkillAction ='),
+  );
+  assert.doesNotMatch(resolutionHandler, /else if \(!combatActive\)/);
+  assert.match(resolutionHandler, /Timed skill AP and round duration require tracked combat/);
+  assert.match(skillHandler, /const canResolveOutcome = isCompletion \|\| canStart \|\| \(!delayedHealStart && isUnconscious && !!actor && !!target\)/);
 });
 
 test('clearing board focus hides character controls while keeping the combat log available', () => {

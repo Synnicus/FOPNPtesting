@@ -117,6 +117,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [outOfTurnApprovedId, setOutOfTurnApprovedId] = useState<string | null>(null);
   const [facingPreview, setFacingPreview] = useState<{ characterId: string; facing: number } | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<BoardToken | null>(null);
   const [gmTokenMoveId, setGmTokenMoveId] = useState<string | null>(null);
@@ -223,7 +224,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const explainBlocker = (blocker: NonNullable<ReturnType<typeof boardPlacementBlocker>>, action: 'Placement' | 'Movement') =>
     `${action} is blocked by ${blocker.name}.`;
-  const move = (id: string, cell: BoardCell) => {
+  const move = (id: string, cell: BoardCell, allowOutOfTurn = false) => {
     if (pendingPlacement && pendingPlacement.characterId !== id) return false;
     if (pendingPlacement?.characterId === id) {
       const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
@@ -241,7 +242,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       if (isVehicle(id)) {
         if (!gm) { setNotice('Vehicles move by queued driving paths. Turn on GM placement to reposition freely.'); return false; }
         patch(id, cell);
-      } else app.moveTacticalToken(id, cell, gm);
+      } else app.moveTacticalToken(id, cell, gm, allowOutOfTurn);
       setNotice('');
       return true;
     } catch (e) { setNotice(e instanceof Error ? e.message : 'Move rejected.'); return false; }
@@ -319,6 +320,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       .map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id)),
   ]);
   const activeId = activeTurnEntry?.characterId ?? null;
+  const initiativeOrderActive = app.combatActive && app.initiativeEntries.length > 0;
+  useEffect(() => {
+    setOutOfTurnApprovedId(null);
+  }, [activeId, app.combatActive, app.initiativeEntries.length]);
+  useEffect(() => {
+    if (!popup && !movementMode && !targetingStep) setOutOfTurnApprovedId(null);
+  }, [popup, movementMode, targetingStep]);
   const followActiveInitiativeEntry = () => {
     if (!activeId || initiativeManualScrollRef.current) return;
     const offset = getInitiativeAutoScrollOffset(
@@ -351,7 +359,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const hudInitiativeEntry = app.initiativeEntries.find(e => e.characterId === hudCharacter?.id);
   const hudCurrentAP = hudInitiativeEntry?.currentAP ?? hudCharacter?.currentAP ?? 0;
   const hudMaxAP = hudInitiativeEntry?.maxAP ?? hudCharacter?.maxAP ?? 0;
-  const movementActorId = movementCharacterId ?? p.attackerId;
+  const movementActorId = movementCharacterId ?? selectedId ?? p.attackerId;
   const movementActor = movementActorId ? chars.find(character => character.id === movementActorId) : undefined;
   const movementToken = movementActorId ? board.tokens.find(token => token.characterId === movementActorId) : undefined;
   const canMove = !!movementActor && hudCharacter?.id === movementActor.id && !!movementToken && !movementActor.vehicle && !movementActor.combatDevice
@@ -377,12 +385,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       `${app.currentRound}:${activeTurnEntry?.id ?? ''}`,
     );
     let error = preview.error;
-    if (!activeTurnEntry || activeTurnEntry.characterId !== movementActor.id) {
+    if (initiativeOrderActive && activeId !== movementActor.id && outOfTurnApprovedId !== movementActor.id) {
       error = 'Rules-based movement requires this character’s active turn.';
     }
     if (destinationBlocker) error = explainBlocker(destinationBlocker, 'Movement');
     return { cost: preview.cost, cells: preview.cells, error };
-  }, [movementMode, movementActor, movementToken, movementTarget, gm, board, chars, hudCurrentAP, app.currentRound, activeTurnEntry]);
+  }, [movementMode, movementActor, movementToken, movementTarget, gm, board, chars, hudCurrentAP, app.currentRound, initiativeOrderActive, activeId, outOfTurnApprovedId]);
   const movementRangeId = selectedId ?? activeId;
   const movementRangeCharacter = movementRangeId ? chars.find(character => character.id === movementRangeId) : undefined;
   const movementRangeToken = movementRangeId
@@ -448,27 +456,35 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setTargetingStep('defender');
     setNotice(tr('Tap a token to set the target.'));
   };
+  const withTurnOrderWarning = (characterId: string, proceed: () => void) => {
+    if (!initiativeOrderActive || activeId === characterId || outOfTurnApprovedId === characterId) {
+      proceed();
+      return;
+    }
+    const message = activeId
+      ? tr(
+        'Acting with {0} while {1} has the active turn will interrupt the turn order. Initiative will not change, and {1} will keep their remaining AP. To resume, reselect {1} in the initiative tracker and end their turn, or adjust the initiative order manually.',
+        nameOf(characterId),
+        nameOf(activeId),
+      )
+      : tr('There is no active turn in the initiative order. Acting with {0} will be outside turn order. Continue?', nameOf(characterId));
+    const accept = () => {
+      setOutOfTurnApprovedId(characterId);
+      proceed();
+    };
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`${tr('Interrupt turn order?')}\n\n${message}`)) accept();
+    } else {
+      LocalizedAlert.alert(tr('Interrupt turn order?'), message, [
+        { text: tr('CANCEL'), style: 'cancel' },
+        { text: tr('PROCEED'), onPress: accept },
+      ]);
+    }
+  };
   const requestTargetSelection = (characterId: string) => {
     const character = chars.find(item => item.id === characterId);
     if (!character || character.inStorage) return;
-    if (activeId && activeId !== characterId) {
-      const message = tr(
-        'Selecting {0} as attacker while {1} has the active turn will interrupt the turn order. Initiative will not change, and {1} will keep their remaining AP. To resume, reselect {1} in the initiative tracker and end their turn, or adjust the initiative order manually.',
-        character.name,
-        nameOf(activeId),
-      );
-      const proceed = () => beginDefenderSelection(characterId);
-      if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined' && window.confirm(`${tr('Interrupt turn order?')}\n\n${message}`)) proceed();
-      } else {
-        LocalizedAlert.alert(tr('Interrupt turn order?'), message, [
-          { text: tr('CANCEL'), style: 'cancel' },
-          { text: tr('PROCEED'), onPress: proceed },
-        ]);
-      }
-      return;
-    }
-    beginDefenderSelection(characterId);
+    withTurnOrderWarning(characterId, () => beginDefenderSelection(characterId));
   };
 
   const profile = p.areaProfiles.find(x => x.id === blastId);
@@ -726,25 +742,28 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const beginMovement = () => {
     if (!canMove) return;
-    setDrivePanelOpen(false);
-    setObstacleId(null);
-    setMovingObstacleId(null);
-    setEditingObstacleFootprint(false);
-    setGmTokenMoveId(null);
-    setMovementCharacterId(movementActor?.id ?? null);
-    setMovementDestination(null);
-    setMovementHoverCell(null);
-    setMovementMode(true);
-    clearTargetSelection();
-    setPopup(null);
-    setTab(null);
-    setNotice('');
+    const startMovement = () => {
+      setDrivePanelOpen(false);
+      setObstacleId(null);
+      setMovingObstacleId(null);
+      setEditingObstacleFootprint(false);
+      setGmTokenMoveId(null);
+      setMovementCharacterId(movementActor?.id ?? null);
+      setMovementDestination(null);
+      setMovementHoverCell(null);
+      setMovementMode(true);
+      clearTargetSelection();
+      setPopup(null);
+      setTab(null);
+      setNotice('');
+    };
+    if (movementActor) withTurnOrderWarning(movementActor.id, startMovement);
   };
   const confirmMovement = () => {
     const destination = movementDestination ?? movementHoverCell;
     const characterId = movementCharacterId ?? movementActor?.id;
     if (!movementMode || !characterId || !destination || !movementPreview || movementPreview.error || !movementPreview.cells.length) return;
-    if (move(characterId, destination)) {
+    if (move(characterId, destination, outOfTurnApprovedId === characterId)) {
       recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(characterId), destination.q, destination.r));
       cancelMovement();
     }
@@ -762,17 +781,19 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice(tr('Vehicles move by queued driving paths. Turn on GM placement to reposition freely.'));
       return;
     }
-    setObstacleId(null);
-    setMovingObstacleId(null);
-    setEditingObstacleFootprint(false);
-    setMovementCharacterId(characterId);
-    setMovementDestination(cell);
-    setMovementHoverCell(null);
-    setMovementMode(true);
-    clearTargetSelection();
-    setPopup(null);
-    setTab(null);
-    setNotice('');
+    withTurnOrderWarning(characterId, () => {
+      setObstacleId(null);
+      setMovingObstacleId(null);
+      setEditingObstacleFootprint(false);
+      setMovementCharacterId(characterId);
+      setMovementDestination(cell);
+      setMovementHoverCell(null);
+      setMovementMode(true);
+      clearTargetSelection();
+      setPopup(null);
+      setTab(null);
+      setNotice('');
+    });
   };
   const openTab = (t: Tab) => {
     setDrivePanelOpen(false);
@@ -796,20 +817,23 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setDrivePanelOpen(false);
       return;
     }
-    cancelMovement();
-    clearTargetSelection();
-    setGmTokenMoveId(null);
-    setPopup(null);
-    setTab(null);
-    setMapMenuOpen(false);
-    setMapEditor(null);
-    setObstacleId(null);
-    setMovingObstacleId(null);
-    setEditingObstacleFootprint(false);
-    setPathCells(null);
-    setPathBlocked(false);
-    setNotice('');
-    setDrivePanelOpen(true);
+    const openDrivingPanel = () => {
+      cancelMovement();
+      clearTargetSelection();
+      setGmTokenMoveId(null);
+      setPopup(null);
+      setTab(null);
+      setMapMenuOpen(false);
+      setMapEditor(null);
+      setObstacleId(null);
+      setMovingObstacleId(null);
+      setEditingObstacleFootprint(false);
+      setPathCells(null);
+      setPathBlocked(false);
+      setNotice('');
+      setDrivePanelOpen(true);
+    };
+    if (hudCharacter) withTurnOrderWarning(hudCharacter.id, openDrivingPanel);
   };
   const openTokenSettings = () => {
     const characterId = hudCharacter?.id;
@@ -1827,15 +1851,34 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onOpenTargetedAttack={() => setTargetedAttackMenuOpen(true)}
               onCloseTargetedAttack={() => setTargetedAttackMenuOpen(false)}
               targeting={!!targetingStep}
-              canAttack={!!p.attackerId && hudCharacter?.id === p.attackerId}
+              canAttack={!!hudCharacter && !hudCharacter.combatDevice}
               onTarget={beginTargetSelection}
               movementMode={movementMode}
               canMove={canMove}
               movementPreviewAP={movementPreview ? hudCurrentAP - movementPreview.cost : null}
               movementPreviewInvalid={!!movementPreview?.error}
               onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
-              onAttack={() => { setDrivePanelOpen(false); setTargetedAttackMenuOpen(false); cancelMovement(); setPopup('attack'); }}
-              onOpenActions={() => { setDrivePanelOpen(false); cancelMovement(); setPopup('actions'); }}
+              onAttack={() => {
+                const characterId = hudCharacter?.id;
+                if (!characterId) return;
+                withTurnOrderWarning(characterId, () => {
+                  p.onAttackerChange(characterId);
+                  setDrivePanelOpen(false);
+                  setTargetedAttackMenuOpen(false);
+                  cancelMovement();
+                  setPopup('attack');
+                });
+              }}
+              onOpenActions={() => {
+                const characterId = hudCharacter?.id;
+                if (!characterId) return;
+                withTurnOrderWarning(characterId, () => {
+                  p.onAttackerChange(characterId);
+                  setDrivePanelOpen(false);
+                  cancelMovement();
+                  setPopup('actions');
+                });
+              }}
               onEndTurn={() => {
                 cancelMovement();
                 initiativeManualScrollRef.current = false;

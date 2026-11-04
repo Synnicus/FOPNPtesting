@@ -466,8 +466,8 @@ export default function CombatHudDock({
               testID="combat-hud-move"
               accessibilityRole="button"
               accessibilityLabel={tr(movementMode ? 'Cancel movement' : 'Move selected attacker')}
-              accessibilityState={{ selected: movementMode, disabled: !canMove || !isCalculatorAttacker }}
-              disabled={!canMove || !isCalculatorAttacker}
+              accessibilityState={{ selected: movementMode, disabled: !canMove }}
+              disabled={!canMove}
               onPress={onToggleMove}
               style={{
                 flex: 1,
@@ -521,8 +521,8 @@ export default function CombatHudDock({
           testID="combat-hud-open-actions"
           accessibilityRole="button"
           accessibilityLabel={tr('Open combat actions')}
-          accessibilityState={{ disabled: !isCalculatorAttacker }}
-          disabled={!isCalculatorAttacker}
+              accessibilityState={{ disabled: !attacker || isVehicle || !!attacker.combatDevice }}
+              disabled={!attacker || isVehicle || !!attacker.combatDevice}
           onPress={onOpenActions}
           style={{
             flex: 1,
@@ -535,7 +535,7 @@ export default function CombatHudDock({
             borderColor: colors.primary,
             borderRadius: 5,
             backgroundColor: colors.secondary,
-            opacity: isCalculatorAttacker ? 1 : 0.5,
+              opacity: !attacker || isVehicle || attacker.combatDevice ? 0.5 : 1,
           }}
         >
           <Feather name="menu" size={compact ? 15 : 18} color={colors.primary} />

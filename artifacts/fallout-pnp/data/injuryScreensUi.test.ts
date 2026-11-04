@@ -91,7 +91,7 @@ test('combat uses shared injury results for Rabid attacks, defender stats, and b
   assert.match(combatSource, /const cannotUseWeapons = !!attackerInjury\?\.cannotUseWeapons/);
   assert.match(combatSource, /const twoHandedBlocked = !!attackerInjury\?\.cannotUseTwoHanded/);
   assert.match(combatSource, /const attackBlocked = critFailPending \|\| cannotUseWeapons \|\| twoHandedBlocked/);
-  assert.match(combatSource, /disabled=\{!canRoll \|\| attackBlocked\}/);
+  assert.match(combatSource, /disabled=\{!canRoll \|\| !!attackBlocked \|\| !attackRollReady\}/);
   assert.match(combatSource, /const injuredAgi = defenderInjury\?\.effectiveAgility/);
   assert.match(combatSource, /const blindDarknessPenalty = attackerInjury\?\.blind \? TOTAL_DARKNESS_PENALTY : 0/);
   assert.match(combatSource, /const rawLightPenalty = Math\.max\(lightPenalty, blindDarknessPenalty\)/);

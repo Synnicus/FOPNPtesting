@@ -14,6 +14,7 @@ const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatH
 const drivingPanel = readFileSync(resolve(testDirectory, '../components/tactical/DrivingPanel.tsx'), 'utf8');
 const settings = readFileSync(resolve(testDirectory, '../components/tactical/SettingsPanel.tsx'), 'utf8');
 const mainScreen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
+const appContext = readFileSync(resolve(testDirectory, '../context/AppContext.tsx'), 'utf8');
 
 test('visualizer movement previews hover/tap paths in both board renderers and confirms or cancels at the HUD', () => {
   assert.equal((visualizer.match(/onHover=\{movementMode/g) ?? []).length, 2);
@@ -28,6 +29,10 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
   assert.match(visualizer, /const tokenDragEnabled = pendingPlacement[\s\S]*?!!selectedId/);
   assert.match(dock, /testID="combat-hud-move"/);
   assert.match(dock, /AP AFTER MOVE/);
+  assert.match(visualizer, /const initiativeOrderActive = app\.combatActive && app\.initiativeEntries\.length > 0/);
+  assert.match(visualizer, /initiativeOrderActive && activeId !== movementActor\.id && outOfTurnApprovedId !== movementActor\.id/);
+  assert.match(appContext, /const hasActiveInitiative = s\.combatActive && s\.initiativeEntries\.length > 0/);
+  assert.match(appContext, /hasActiveInitiative && !isActiveTurn && !allowOutOfTurn/);
   assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
   assert.match(visualizer, /reachableWalkingCells\(/);
   assert.match(visualizer, /faceTokenToward\(attackerId, hit\.id\)/);

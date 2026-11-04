@@ -126,8 +126,11 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(modelManager, /accessibilityRole="adjustable"/);
   assert.match(modelManager, /onResponderMove=\{event => updateFromPosition/);
   assert.match(modelManager, /gesture\.axis = 'vertical';/);
-  assert.match(modelManager, /gesture\.axis === 'horizontal'\) updateFromPosition/);
+  assert.match(modelManager, /gesture\.axis === 'horizontal'\) updateFromPosition\(gesture\.startLocalX \+ dx\)/);
   assert.match(modelManager, /gesture\?\.axis === 'pending'/);
+  assert.match(modelManager, /getBoundingClientRect\?\.\(\)\.left/);
+  assert.match(modelManager, /locationX: locationX !== undefined && Number\.isFinite\(locationX\) \? locationX : undefined/);
+  assert.match(modelManager, /&& gesture\.hasLocalStart/);
   assert.match(modelManager, /touchAction: 'pan-y'/);
   assert.match(modelManager, /MODEL_COLOR_SWATCHES/);
   assert.match(modelManager, /BASE_COLOR_SWATCHES/);
@@ -184,16 +187,17 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(modelManager, /previewOnlyFacingIndicator/);
 });
 
-test('3D aim line is high-contrast and follows the visible center or selected body region', () => {
-  assert.match(board3D, /new THREE\.CylinderGeometry\(0\.092, 0\.092, 1, 10\)/);
-  assert.match(board3D, /new THREE\.CylinderGeometry\(0\.055, 0\.055, 1, 10\)/);
-  assert.match(board3D, /sightlineOutline\.renderOrder = 9000/);
-  assert.match(board3D, /sightline\.renderOrder = 9001/);
+test('3D aim line uses half-thickness dashes, starts at the base edge, and respects depth', () => {
+  assert.match(board3D, /const dashLength = 0\.25/);
+  assert.match(board3D, /const dashGap = 0\.18/);
+  assert.match(board3D, /createSightlineLayer\(0\.046, color\.background, 0\.96\)/);
+  assert.match(board3D, /createSightlineLayer\(0\.0275, props\.sightlineColor \?\? color\.primary, 1\)/);
+  assert.match(board3D, /depthTest: true/);
+  assert.match(board3D, /visualAimEdgePoint\(\s*\{\s*x: sourcePoint\.x, z: sourcePoint\.y\s*\},\s*\{\s*x: targetPoint\.x, z: targetPoint\.y\s*\},\s*sourceCharacter\?\.vehicle \? 0\.5 : 0\.445,/);
   assert.match(board3D, /visualAimHeight\(sourceBounds, null\)/);
   assert.match(board3D, /visualAimHeight\(targetBounds, props\.aimedBodyPart\)/);
-  assert.match(board3D, /sightlineOutline\.position\.copy\(midpoint\)/);
-  assert.match(board3D, /sightline\.position\.copy\(midpoint\)/);
-  assert.match(board3D, /sightlineOutline\.scale\.set\(1, length, 1\)/);
+  assert.match(board3D, /sightlineOutline\.setMatrixAt\(index, dashMatrix\)/);
+  assert.match(board3D, /sightline\.setMatrixAt\(index, dashMatrix\)/);
 });
 
 test('3D model lighting keeps clear directional contrast with a restrained fill', () => {

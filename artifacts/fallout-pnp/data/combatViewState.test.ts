@@ -164,9 +164,28 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     await change(() => current().moveTacticalToken(target.id, { q: 8, r: 0 }, true));
     assert.equal(current().characters.find(character => character.id === target.id)?.currentAP, targetAp, 'explicit GM placement is free and does not require the target turn');
 
-    await change(() => { current().spendAP(runner.id, 2); current().spendAmmo(runner.id, 'minigun', 10); });
+    let pairedAttackCostSpent = false;
+    await change(() => {
+      pairedAttackCostSpent = current().spendAttackResources(runner.id, runner.id, 'minigun', 2, 10);
+    });
+    assert.equal(pairedAttackCostSpent, true, 'attack AP and loaded rounds are committed together');
     assert.equal(current().characters.find(character => character.id === runner.id)?.currentAP, 4);
     assert.equal(current().characters.find(character => character.id === runner.id)?.weaponAmmoStates.find(state => state.weaponId === 'minigun')?.currentAmmo, 110);
+    assert.equal(current().initiativeEntries.find(entry => entry.characterId === runner.id)?.currentAP, 4);
+
+    let rejectedDoubleShot = true;
+    await change(() => {
+      rejectedDoubleShot = current().spendAttackResources(
+        shortDoubleShot.id,
+        shortDoubleShot.id,
+        'winchester_sawed_off_shotgun',
+        1,
+        2,
+      );
+    });
+    assert.equal(rejectedDoubleShot, false, 'an attack cannot spend AP when its full ammo cost is unavailable');
+    assert.equal(current().characters.find(character => character.id === shortDoubleShot.id)?.currentAP, 7);
+    assert.equal(current().characters.find(character => character.id === shortDoubleShot.id)?.weaponAmmoStates.find(state => state.weaponId === 'winchester_sawed_off_shotgun')?.currentAmmo, 1);
 
     let shortDoubleShotSpent = true;
     await change(() => { shortDoubleShotSpent = current().spendAmmo(shortDoubleShot.id, 'winchester_sawed_off_shotgun', 2); });
@@ -243,10 +262,19 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     assert.match(visualizerSource, /const chars = app\.characters/);
     assert.match(appSource, /const app = useApp\(\)/);
     assert.match(appSource, /const effectiveAPCost = burstFollowup \? 0/);
-    assert.match(appSource, /if \(!burstFollowup && attacker && weapon && weapon\.magazineSize > 0\)/,
-      'burst missed-round follow-ups cannot spend AP or ammunition a second time');
-    assert.equal((appSource.match(/if \(!burstFollowup && attacker && weapon && weapon\.magazineSize > 0\)/g) ?? []).length, 2,
-      'both standard and streamlined burst paths charge ammunition only for the original attack');
+    assert.match(appSource, /const effectiveAPCost = burstFollowup \? 0/);
+    assert.match(appSource, /const attackAmmoCostAtConfirmation = !burstFollowup && weapon && weapon\.magazineSize > 0 \? attackAmmoCost : 0/,
+      'burst missed-round follow-ups do not charge AP or ammunition a second time');
+    const standardAttackHandler = appSource.slice(
+      appSource.indexOf('const rollDice = useCallback'),
+      appSource.indexOf('const resolveDivineFavorChoice'),
+    );
+    const streamlinedBurstHandler = appSource.slice(
+      appSource.indexOf('const rollStreamlined = useCallback'),
+      appSource.indexOf('const calculateDamage'),
+    );
+    assert.doesNotMatch(standardAttackHandler, /spendAmmo\(/, 'standard attack rolls must not charge ammo after confirmation');
+    assert.doesNotMatch(streamlinedBurstHandler, /spendAmmo\(/, 'burst rolls must not charge ammo after confirmation');
     assert.equal((appSource.match(/if \(burstFollowup && followupUsedRef\.current\)/g) ?? []).length, 2,
       'both burst roll paths reject a repeated follow-up before resolving another round');
 

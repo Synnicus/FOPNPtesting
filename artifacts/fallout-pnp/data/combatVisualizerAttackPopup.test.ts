@@ -46,6 +46,32 @@ test('a confirmed hit opens the shared damage calculation in the visualizer popu
   assert.match(visualizer, /\) : p\.damagePopup/);
 });
 
+test('attack confirmation atomically spends AP and ammo before any attack roll', () => {
+  const confirmation = mainScreen.slice(
+    mainScreen.indexOf('const handleSpendAP = useCallback'),
+    mainScreen.indexOf('const openWeaponAreaAttack', mainScreen.indexOf('const handleSpendAP = useCallback')),
+  );
+  assert.match(confirmation, /spendAttackResources\(/);
+  assert.match(confirmation, /attackAmmoCostAtConfirmation/);
+  assert.match(mainScreen, /CONFIRM ATTACK - SPEND \{effectiveAPCost\} AP/);
+  assert.match(mainScreen, /Confirm attack and spend \$\{effectiveAPCost\} AP/);
+  assert.match(mainScreen, /disabled=\{!canRoll \|\| !!attackBlocked \|\| !attackRollReady\}/);
+
+  const attackHandlers = [
+    ['const rollDice = useCallback', 'const resolveDivineFavorChoice'],
+    ['const confirmPhysicalHit = useCallback', 'const confirmManualCritical'],
+    ['const confirmManualCritical = useCallback', 'const rollStreamlined'],
+    ['const rollStreamlined = useCallback', 'const calculateDamage'],
+  ];
+  for (const [start, end] of attackHandlers) {
+    const startIndex = mainScreen.indexOf(start);
+    const endIndex = mainScreen.indexOf(end, startIndex);
+    assert.notEqual(startIndex, -1, `missing attack handler ${start}`);
+    assert.notEqual(endIndex, -1, `missing end marker ${end}`);
+    assert.doesNotMatch(mainScreen.slice(startIndex, endIndex), /spendAmmo\(/, `${start} must not spend ammo during result resolution`);
+  }
+});
+
 test('attack and damage roll sheets sit above the controls and leave the battlefield visible', () => {
   assert.match(visualizer, /testID="combat-visualizer-roll-popup-layer"/);
   assert.match(visualizer, /height: Math\.min\(360, Math\.max\(120, Math\.round\(winH \* 0\.34\)\)\)/);

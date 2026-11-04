@@ -932,7 +932,7 @@ export default function CombatScreen() {
   const combatSfxPlayer13 = useAudioPlayer(null);
   const combatSfxPlayer14 = useAudioPlayer(null);
   const combatSfxPlayer15 = useAudioPlayer(null);
-  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
+  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, spendAttackResources, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
     pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash,
     customCombatVoiceProfiles,
@@ -1872,6 +1872,8 @@ export default function CombatScreen() {
   }, [weapon?.id, weapon?.burstLimit, weaponCanBurst, weaponCanTarget, forceTargetedMode, fastShotApplies]);
   const effectiveBurstShots = burstFollowup?.remaining ?? (doubleShotActive ? 1 : (isBurst && weaponCanBurst ? burstShots : 1));
   const attackAmmoCost = getAttackAmmoCost(isBurst, doubleShotActive, effectiveBurstShots);
+  const attackAmmoCostAtConfirmation = !burstFollowup && weapon && weapon.magazineSize > 0 ? attackAmmoCost : 0;
+  const attackerHasAmmoForAttack = currentAmmo >= attackAmmoCostAtConfirmation;
   const burstPenalties = Array.from({ length: effectiveBurstShots }, (_, i) => i === 0 ? 0 : -i * 10);
   const shotChances = burstPenalties.map(p => computeCtH(p));
 
@@ -1964,6 +1966,8 @@ export default function CombatScreen() {
       - (isBurst ? perkBonuses.burstApDiscount : 0),
   );
   const attackerHasAP = (attackActor?.currentAP ?? 0) >= effectiveAPCost;
+  const attackOutcomeReady = apSpent || rollTotal !== null || physicalHitConfirmed || manualCritFailConfirmed || !!burstFollowup;
+  const attackRollReady = apSpent || !!burstFollowup;
   useEffect(() => {
     if (burstFollowup && (attackerId !== burstFollowup.attackerId || weapon?.id !== burstFollowup.weaponId || defenderId !== burstFollowup.targetId || !isBurst)) {
       setBurstFollowup(null); followupUsedRef.current = false;
@@ -2159,32 +2163,11 @@ export default function CombatScreen() {
   const rollDice = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
     if (burstFollowup && followupUsedRef.current) { notify('Burst follow-up', 'These rounds have already been resolved against this target. Continue to the next target or finish the burst.'); return; }
+    if (!attackRollReady) { notify('Confirm Attack First', 'Confirm the attack to spend AP and ammunition before rolling.'); return; }
     if (weaponBroken) {
       if (Platform.OS === 'web') { alert('Weapon jammed/broken! Repair before firing.'); }
       else Alert.alert('Weapon Broken', 'This weapon is jammed/broken and cannot fire until repaired.');
       return;
-    }
-    if (!burstFollowup && !hasAmmo) {
-      const availableReserve = loadedAmmo
-        ? getInventoryItemQuantity(attacker?.inventoryItems, 'ammo', loadedAmmo.id)
-        : 0;
-      if (automaticInventoryTrackingEnabled && availableReserve <= 0) {
-        notify('No Reserve Ammunition', 'This character has no reserve rounds of the loaded ammunition type.');
-        return;
-      }
-      if (Platform.OS === 'web') { alert('Empty Magazine! Reload before firing.'); }
-      else Alert.alert('Empty Magazine', `No ammo remaining. Reload first!${automaticInventoryTrackingEnabled ? ` ${availableReserve} reserve rounds available.` : ''}`, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: `Reload (${reloadApCost} AP)`, onPress: () => {
-          if (attacker && weapon && spendAP(attacker.id, reloadApCost)) reloadWeapon(attacker.id, weapon.id);
-          else Alert.alert('Not Enough AP', `Reload needs ${reloadApCost} AP.`);
-        } },
-      ]);
-      return;
-    }
-    if (!burstFollowup && weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
-      const attackMode = isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack';
-      notify('Not Enough Ammo', `${attackMode} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded.`); return;
     }
     recordAttackAttempt(burstFollowup ? 'burst follow-up' : undefined);
     if (burstFollowup) { followupUsedRef.current = true; setBurstFollowup({ ...burstFollowup, used: true }); }
@@ -2238,11 +2221,6 @@ export default function CombatScreen() {
         : [hitSuccess];
     playShotSequence(projectileHits);
 
-    // Spend ammo
-    if (!burstFollowup && attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
-    }
-
     // ─── Manual critical check ──────────────────────────────────────────────────
     // On a successful hit, it's critical if roll <= critChance. Sniper/Slayer:
     // on a successful hit, also roll 1d10; if <= Luck the hit is critical.
@@ -2285,9 +2263,9 @@ export default function CombatScreen() {
     }
 
     setTimeout(() => setRolling(false), 350);
-  }, [weaponBroken, hasAmmo, attacker, weapon, shotChances, totalCritChance, isAimed, targetedBodyPart,
+  }, [weaponBroken, attacker, weapon, shotChances, totalCritChance, isAimed, targetedBodyPart,
       luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
-      attackerLuck, spendAmmo, spendAP, reloadWeapon, playCombatAttackSounds,
+      attackerLuck, spendAP, playCombatAttackSounds, attackRollReady,
       isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost,
       playShotSequence, recordAttackAttempt, recordAttackOutcome]);
 
@@ -2349,17 +2327,10 @@ export default function CombatScreen() {
 
   const confirmPhysicalHit = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
+    if (!attackOutcomeReady) { notify('Confirm Attack First', 'Confirm the attack to spend AP and ammunition before resolving it.'); return; }
     if (isBurst) return;
     if (weaponBroken) {
       notify('Weapon Broken', 'This weapon is jammed/broken and cannot attack until repaired.');
-      return;
-    }
-    if (!hasAmmo) {
-      notify('Empty Magazine', 'No ammo remaining. Reload first!');
-      return;
-    }
-    if (weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
-      notify('Not Enough Ammo', `Double-shot needs ${attackAmmoCost} rounds; only ${currentAmmo} loaded.`);
       return;
     }
     recordAttackAttempt();
@@ -2387,26 +2358,16 @@ export default function CombatScreen() {
     setCritFailEntry(null);
     setCritFailNotes([]);
     setApSpent(false);
-    if (attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
-    }
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo,
+  }, [isBurst, weaponBroken, attacker, weapon,
     customAttackPerkEffects.automaticCritical, customAttackPerkEffects.criticalOnLuckRoll,
-    attackerLuck, isAimed, targetedBodyPart, doubleShotActive, playShotSequence, recordAttackAttempt]);
+    attackerLuck, isAimed, targetedBodyPart, doubleShotActive, playShotSequence, recordAttackAttempt, attackOutcomeReady]);
 
   const confirmManualCritical = useCallback((outcome: 'hit' | 'fail') => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
+    if (!attackOutcomeReady) { notify('Confirm Attack First', 'Confirm the attack to spend AP and ammunition before resolving it.'); return; }
     if (isBurst) return;
     if (weaponBroken) {
       notify('Weapon Broken', 'This weapon is jammed/broken and cannot attack until repaired.');
-      return;
-    }
-    if (!hasAmmo) {
-      notify('Empty Magazine', 'No ammo remaining. Reload first!');
-      return;
-    }
-    if (weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
-      notify('Not Enough Ammo', `Double-shot needs ${attackAmmoCost} rounds; only ${currentAmmo} loaded.`);
       return;
     }
     recordAttackAttempt(outcome === 'fail' ? 'manual critical failure' : 'manual critical hit');
@@ -2438,27 +2399,16 @@ export default function CombatScreen() {
     setCritFailEntry(null);
     setCritFailNotes([]);
     setApSpent(false);
-    if (attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
-    }
     if (!confirmsHit) recordAttackOutcome('critically fails', 0);
-  }, [isBurst, weaponBroken, hasAmmo, attacker, weapon, spendAmmo, attackAmmoCost, currentAmmo,
-    doubleShotActive, playShotSequence, recordAttackAttempt, recordAttackOutcome, app.recordTacticalAttack]);
+  }, [isBurst, weaponBroken, attacker, weapon,
+    doubleShotActive, playShotSequence, recordAttackAttempt, recordAttackOutcome, app.recordTacticalAttack, attackOutcomeReady]);
 
   const rollStreamlined = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
     if (burstFollowup && followupUsedRef.current) { notify('Burst follow-up', 'These rounds have already been resolved against this target. Continue to the next target or finish the burst.'); return; }
+    if (!attackRollReady) { notify('Confirm Attack First', 'Confirm the attack to spend AP and ammunition before rolling.'); return; }
     if (weaponBroken) {
       notify('Weapon Broken', 'This weapon is jammed/broken and cannot fire until repaired.');
-      return;
-    }
-    if (!burstFollowup && !hasAmmo) {
-      notify('Empty Magazine', 'No ammo remaining. Reload first!');
-      return;
-    }
-    if (!burstFollowup && weapon && weapon.magazineSize > 0 && currentAmmo < attackAmmoCost) {
-      const attackMode = isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack';
-      notify('Not Enough Ammo', `${attackMode} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded. Reload or reduce the burst.`);
       return;
     }
     recordAttackAttempt(burstFollowup ? 'burst follow-up' : undefined);
@@ -2479,12 +2429,9 @@ export default function CombatScreen() {
     setStreamlinedDmgResult(null);
     setShotDamages(null); setDamageApplied(false); setApSpent(false);
     if (rolledHits === 0) recordAttackOutcome('misses', 0);
-    if (!burstFollowup && attacker && weapon && weapon.magazineSize > 0) {
-      spendAmmo(attacker.id, weapon.id, attackAmmoCost);
-    }
-  }, [weaponBroken, hasAmmo, attacker, weapon, burstShots, spendAmmo, currentAmmo,
+  }, [weaponBroken, attacker, weapon, burstShots,
     playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots, attackAmmoCost, isBurst, doubleShotActive,
-     playShotSequence, recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold]);
+     playShotSequence, recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold, attackRollReady]);
 
   const calculateDamage = useCallback(() => {
     if (!weapon || shotResults.length === 0) return;
@@ -2692,13 +2639,28 @@ export default function CombatScreen() {
 
   const handleSpendAP = useCallback(() => {
     if (!attackActor) return;
-    if (!spendAP(attackActor.id, effectiveAPCost)) {
+    if (!attackerHasAP) {
       notify('Not Enough AP', `${attackActor.name} needs ${effectiveAPCost} AP for this attack.`);
+      return;
+    }
+    if (!attackerHasAmmoForAttack) {
+      notify('Not Enough Ammo', `${isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack'} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded.`);
+      return;
+    }
+    if (!spendAttackResources(
+      attackActor.id,
+      attacker?.id ?? attackActor.id,
+      weapon?.id ?? null,
+      effectiveAPCost,
+      attackAmmoCostAtConfirmation,
+    )) {
+      notify('Attack Not Confirmed', 'AP or loaded ammunition changed. Check both, then confirm the attack again.');
       return;
     }
     setApSpent(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attackActor, effectiveAPCost, spendAP]);
+  }, [attackActor, attacker, weapon, effectiveAPCost, attackerHasAP, attackerHasAmmoForAttack,
+    attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, spendAttackResources]);
 
   const openWeaponAreaAttack = useCallback(() => {
     if (attacker?.combatDevice?.status === 'triggered') {
@@ -3025,12 +2987,13 @@ export default function CombatScreen() {
         resolution: { method: request.method, roll: request.roll },
         repairDice: request.repairDice,
       });
-    } else if (!combatActive) {
-      notify('Start Combat First', 'Combat-skill AP and timing can only be recorded while tracked combat is active.');
-      return;
     } else if (!attacker) {
       return;
     } else if (request.action === 'general') {
+      if (!combatActive) {
+        notify('Start Combat First', 'Timed skill AP and round duration require tracked combat.');
+        return;
+      }
       startTimedSkillAction({
         actorId: attacker.id,
         label: request.label ?? 'GM skill action',
@@ -3614,24 +3577,24 @@ export default function CombatScreen() {
           ))}
         </View>
       )}
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked) ? 1 : 0.5 }} onPress={rollDice} disabled={!canRoll || attackBlocked}>
-        <Feather name="crosshair" size={16} color={canRoll ? colors.primaryForeground : colors.mutedForeground} />
-        <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
+      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked && attackRollReady) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked && attackRollReady) ? 1 : 0.5 }} onPress={rollDice} disabled={!canRoll || !!attackBlocked || !attackRollReady}>
+        <Feather name="crosshair" size={16} color={canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground} />
+        <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: physicalHitConfirmed ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst) ? 0.5 : 1 }} onPress={confirmPhysicalHit} disabled={!canRoll || attackBlocked || isBurst}>
+      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: physicalHitConfirmed ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={confirmPhysicalHit} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
         <Feather name="check-circle" size={16} color={physicalHitConfirmed ? '#4a8c3f' : colors.primary} />
         <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: physicalHitConfirmed ? '#4a8c3f' : colors.primary }}>{physicalHitConfirmed ? 'PHYSICAL HIT CONFIRMED' : 'CONFIRM PHYSICAL HIT'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: primaryIsCrit ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst) ? 0.5 : 1 }} onPress={() => confirmManualCritical('hit')} disabled={!canRoll || attackBlocked || isBurst}>
+      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: primaryIsCrit ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={() => confirmManualCritical('hit')} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
         <Feather name="zap" size={16} color={primaryIsCrit ? '#4a8c3f' : colors.primary} />
         <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: primaryIsCrit ? '#4a8c3f' : colors.primary }}>{primaryIsCrit ? 'CRITICAL HIT CONFIRMED' : 'CONFIRM CRITICAL HIT'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: isCritFail ? colors.destructive : colors.border, opacity: (!canRoll || attackBlocked || isBurst) ? 0.5 : 1 }} onPress={() => confirmManualCritical('fail')} disabled={!canRoll || attackBlocked || isBurst}>
+      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: isCritFail ? colors.destructive : colors.border, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={() => confirmManualCritical('fail')} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
         <Feather name="alert-triangle" size={16} color={colors.destructive} />
         <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.destructive }}>{isCritFail ? 'CRITICAL FAIL CONFIRMED' : 'CONFIRM CRITICAL FAIL'}</Text>
       </TouchableOpacity>
       <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>
-        {isBurst ? 'Manual outcome confirmation is available for single attacks only.' : 'Use these after a physical percentile roll. Each records one attack and consumes this weapon’s ammo.'}
+        {isBurst ? 'Manual outcome confirmation is available for single attacks only.' : 'Confirm AP and ammunition before rolling. Manual hit confirmation uses the same committed attack.'}
       </Text>
       {attackResolved && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>Press ROLL FOR ATTACK again to make another attack (costs {effectiveAPCost} AP — spend it above).</Text>}
     </View>
@@ -3752,8 +3715,8 @@ export default function CombatScreen() {
         </View>
       )}
       {streamlinedRolled && <Text style={{ textAlign: 'center', color: colors.foreground, fontSize: 13, fontFamily: 'Inter_700Bold' }}>{streamlinedHits} hits · {streamlinedMisses} misses</Text>}
-      <TouchableOpacity disabled={!canRoll || !!attackBlocked} onPress={rollStreamlined} style={{ paddingVertical: 12, alignItems: 'center', borderRadius: colors.radius, backgroundColor: canRoll && !attackBlocked ? colors.primary : colors.secondary, opacity: canRoll && !attackBlocked ? 1 : 0.5 }}>
-        <Text style={{ color: canRoll && !attackBlocked ? colors.primaryForeground : colors.mutedForeground, fontSize: 13, fontFamily: 'Inter_700Bold' }}>ROLL BURST</Text>
+      <TouchableOpacity disabled={!canRoll || !!attackBlocked || !attackRollReady} onPress={rollStreamlined} style={{ paddingVertical: 12, alignItems: 'center', borderRadius: colors.radius, backgroundColor: canRoll && !attackBlocked && attackRollReady ? colors.primary : colors.secondary, opacity: canRoll && !attackBlocked && attackRollReady ? 1 : 0.5 }}>
+        <Text style={{ color: canRoll && !attackBlocked && attackRollReady ? colors.primaryForeground : colors.mutedForeground, fontSize: 13, fontFamily: 'Inter_700Bold' }}>ROLL BURST</Text>
       </TouchableOpacity>
       {streamlinedRolled && streamlinedHits > 0 && !streamlinedDmgResult && (
         <TouchableOpacity onPress={applyStreamlinedBurstDamage} style={{ paddingVertical: 12, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.secondary }}>
@@ -3770,11 +3733,18 @@ export default function CombatScreen() {
         {attacker?.name ?? 'No attacker'} → {defender?.name ?? 'Select a defender'}{weapon ? ` · ${compactWeaponCombatLabel(weapon)}` : ''}
       </Text>
       {attackBlocked && <Text style={{ color: colors.destructive, fontSize: 11 }}>{attackBlocked}</Text>}
-      {!apSpent && canRoll && !usesAreaAttackProfile && (
-        <TouchableOpacity disabled={!attackerHasAP || !!attackBlocked} onPress={handleSpendAP} style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && !attackBlocked ? 1 : 0.5 }}>
-          <Text style={{ textAlign: 'center', color: attackerHasAP && !attackBlocked ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>SPEND {effectiveAPCost} AP</Text>
+      {!apSpent && !burstFollowup && canRoll && !usesAreaAttackProfile && (
+        <TouchableOpacity disabled={!attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked} onPress={handleSpendAP} style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? 1 : 0.5 }}>
+          <Text style={{ textAlign: 'center', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
+            CONFIRM ATTACK - SPEND {effectiveAPCost} AP
+          </Text>
         </TouchableOpacity>
       )}
+      {!burstFollowup && !attackerHasAmmoForAttack && canRoll && !usesAreaAttackProfile ? (
+        <Text style={{ color: colors.destructive, fontSize: 10, textAlign: 'center' }}>
+          {attackAmmoCost} loaded {attackAmmoCost === 1 ? 'round is' : 'rounds are'} required; {currentAmmo} loaded.
+        </Text>
+      ) : null}
       {attackTargetPopup}
       {attackModifierSummary}
       {usesAreaAttackProfile ? (
@@ -4572,25 +4542,31 @@ export default function CombatScreen() {
                 </Text>
               )}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {!apSpent && (
+                {!apSpent && !burstFollowup && (
                   <TouchableOpacity
-                    disabled={!canRoll || !attackerHasAP || attackBlocked}
+                    disabled={!canRoll || !attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked}
                     accessibilityRole="button"
-                    accessibilityLabel={`Spend ${effectiveAPCost} AP with ${weapon?.name ?? 'weapon'}`}
-                    style={{ width: '100%', maxWidth: '100%', minWidth: 0, flexBasis: '100%', flexGrow: 0, paddingHorizontal: 12, paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && !attackBlocked && canRoll ? colors.primary : colors.secondary, borderWidth: 1, borderColor: attackerHasAP ? colors.primary : colors.destructive, opacity: attackBlocked || !canRoll ? 0.45 : 1 }}
+                    accessibilityLabel={`Confirm attack and spend ${effectiveAPCost} AP with ${weapon?.name ?? 'weapon'}`}
+                    style={{ width: '100%', maxWidth: '100%', minWidth: 0, flexBasis: '100%', flexGrow: 0, paddingHorizontal: 12, paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked && canRoll ? colors.primary : colors.secondary, borderWidth: 1, borderColor: attackerHasAP && attackerHasAmmoForAttack ? colors.primary : colors.destructive, opacity: attackBlocked || !canRoll || !attackerHasAmmoForAttack ? 0.45 : 1 }}
                     onPress={handleSpendAP}
                   >
-                        <Text numberOfLines={2} ellipsizeMode="tail" style={{ width: '100%', minWidth: 0, flexShrink: 1, textAlign: 'center', fontSize: 12, fontFamily: 'Inter_700Bold', color: attackerHasAP && !attackBlocked && canRoll ? colors.primaryForeground : colors.mutedForeground }}>
-                      <Text>SPEND</Text> {effectiveAPCost} <Text>AP</Text> — <Text style={{ textTransform: 'uppercase' }}>{weapon ? compactWeaponCombatLabel(weapon) : ''}</Text>
+                        <Text numberOfLines={2} ellipsizeMode="tail" style={{ width: '100%', minWidth: 0, flexShrink: 1, textAlign: 'center', fontSize: 12, fontFamily: 'Inter_700Bold', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked && canRoll ? colors.primaryForeground : colors.mutedForeground }}>
+                      CONFIRM ATTACK - SPEND {effectiveAPCost} AP
+                      {' — '}<Text style={{ textTransform: 'uppercase' }}>{weapon ? compactWeaponCombatLabel(weapon) : ''}</Text>
                     </Text>
                     {!!specialUnarmedAttack && (
-                      <Text style={{ textAlign: 'center', fontSize: 9, fontFamily: 'Inter_400Regular', color: attackerHasAP && !attackBlocked ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>
+                      <Text style={{ textAlign: 'center', fontSize: 9, fontFamily: 'Inter_400Regular', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>
                         {specialUnarmedAttack.name.toUpperCase()}
                       </Text>
                     )}
                     {!attackerHasAP && (
                       <Text style={{ textAlign: 'center', fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.destructive }}>
                         HAVE {attacker?.currentAP ?? 0} AP
+                      </Text>
+                    )}
+                    {!attackerHasAmmoForAttack && (
+                      <Text style={{ textAlign: 'center', fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.destructive }}>
+                        NEED {attackAmmoCost} LOADED ROUNDS · HAVE {currentAmmo}
                       </Text>
                     )}
                   </TouchableOpacity>
@@ -5228,9 +5204,9 @@ export default function CombatScreen() {
                 </View>
               </>
             )}
-            <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: colors.primary }} onPress={rollStreamlined}>
-              <Feather name="zap" size={16} color={colors.primaryForeground} />
-              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primaryForeground }}>ROLL {burstShots} BURST DICE</Text>
+            <TouchableOpacity disabled={!canRoll || !!attackBlocked || !attackRollReady} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: canRoll && !attackBlocked && attackRollReady ? colors.primary : colors.secondary, opacity: canRoll && !attackBlocked && attackRollReady ? 1 : 0.5 }} onPress={rollStreamlined}>
+              <Feather name="zap" size={16} color={canRoll && !attackBlocked && attackRollReady ? colors.primaryForeground : colors.mutedForeground} />
+              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll && !attackBlocked && attackRollReady ? colors.primaryForeground : colors.mutedForeground }}>ROLL {burstShots} BURST DICE</Text>
             </TouchableOpacity>
             {streamlinedRolled && streamlinedHits > 0 && weapon && !streamlinedDmgResult && (
               <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary }} onPress={() => {
@@ -7043,7 +7019,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
   const healFallenAPCost = actor ? getHealFallenAPCost(actor) : HEAL_FALLEN_AP_COST;
   const healFallenUnderfunded = !!actor && actor.currentAP < healFallenAPCost;
   const delayedHealStart = !isCompletion && isUnconscious && healFallenUnderfunded;
-  const canResolveOutcome = isCompletion || canStart;
+  const canResolveOutcome = isCompletion || canStart || (!delayedHealStart && isUnconscious && !!actor && !!target);
   useEffect(() => {
     if (visible) {
       setRobotRepairOutcome(null);
@@ -7228,9 +7204,9 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
                         Only {actor.currentAP} AP remain. Confirm below to spend all remaining AP instead.
                       </Text>
                     )}
-                    {!isCompletion && !canStart && (
+                    {delayedHealStart && !canStart && (
                       <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.destructive }}>
-                        Start tracked combat first. Heal Fallen AP and timing are only recorded in an active combat round.
+                        Delayed Heal Fallen requires an active tracked turn.
                       </Text>
                     )}
                   </View>
