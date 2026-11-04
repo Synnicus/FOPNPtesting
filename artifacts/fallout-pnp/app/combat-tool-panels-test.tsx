@@ -98,6 +98,8 @@ export default function CombatToolPanelsTestScreen() {
         combatHudWeapons={[]}
         selectedAttackWeaponId={null}
         selectedFireMode="S"
+        targetedAttackOptions={[]}
+        onTargetedAttackSelect={() => {}}
         onAttackWeaponSelect={() => {}}
         onToggleWeapon={() => {}}
         onReloadSelectedWeapon={() => {}}

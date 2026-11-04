@@ -44,6 +44,8 @@ interface CombatHudDockProps {
   onToggleWeapon: () => void;
   onReloadSelectedWeapon: () => void;
   onSelectFireMode: (mode: CombatHudModeCost['key']) => void;
+  onOpenTargetedAttack: () => void;
+  onCloseTargetedAttack: () => void;
   targeting: boolean;
   canAttack: boolean;
   onTarget: () => void;
@@ -139,7 +141,7 @@ export function CombatHudLogButton({
 export default function CombatHudDock({
   attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
   selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape, bottomInset, onSelectWeapon, onToggleWeapon,
-  onReloadSelectedWeapon, onSelectFireMode,
+  onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, drivingPanelOpen, onOpenCrew, onOpenDriving,
@@ -377,7 +379,11 @@ export default function CombatHudDock({
                     accessibilityRole="button"
                     accessibilityLabel={tr('Select {0} attack mode, {1} AP', tr(mode.name), mode.ap)}
                     accessibilityState={{ selected: isSelected }}
-                    onPress={() => onSelectFireMode(mode.key)}
+                    onPress={() => {
+                      onSelectFireMode(mode.key);
+                      if (mode.key === 'A') onOpenTargetedAttack();
+                      else onCloseTargetedAttack();
+                    }}
                     style={{
                       minWidth: compact ? 47 : 68,
                       paddingHorizontal: compact ? 4 : 7,

@@ -49,6 +49,7 @@ type Tab = 'token' | 'crew' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   attackerId: string | null; defenderId: string | null;
+  chanceToHit?: number | null;
   aimedBodyPart?: BodyPart | null;
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
   combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
@@ -56,6 +57,14 @@ export interface CombatVisualizerModalProps {
   combatHudWeapons: CombatHudWeaponSlot[];
   selectedAttackWeaponId: string | null;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
+  targetedAttackOptions: readonly {
+    key: string;
+    label: string;
+    hitPenalty: number;
+    critBonus: number;
+    selected: boolean;
+  }[];
+  onTargetedAttackSelect: (key: string) => void;
   onAttackWeaponSelect: (weaponId: string) => void;
   onToggleWeapon: () => void;
   onReloadSelectedWeapon: () => void;
@@ -124,6 +133,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
   const [targetingAttackerId, setTargetingAttackerId] = useState<string | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | 'damage' | null>(null);
+  const [targetedAttackMenuOpen, setTargetedAttackMenuOpen] = useState(false);
   const [initiativePopupOpen, setInitiativePopupOpen] = useState(false);
   useEffect(() => {
     if (initiativePopupOpen && !p.initiativeTrackerContent) {
@@ -1756,19 +1766,38 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   elevation: 20,
                 }}
               >
-                <Text
-                  numberOfLines={2}
-                  style={{
-                    color: targetingStep ? c.primary : c.text,
-                    textAlign: 'center',
-                    fontSize: mobileLandscape ? 9 : 10,
-                    fontWeight: targetingStep ? '700' : '500',
-                  }}
-                >
-                  {targetingStep
-                    ? (notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.'))
-                    : dist !== null ? tr('Shot distance: {0} m', dist) : null}
-                </Text>
+                {targetingStep ? (
+                  <Text
+                    numberOfLines={2}
+                    style={{
+                      color: c.primary,
+                      textAlign: 'center',
+                      fontSize: mobileLandscape ? 9 : 10,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.')}
+                  </Text>
+                ) : dist !== null ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
+                    <Text style={{ color: c.text, textAlign: 'center', fontSize: mobileLandscape ? 9 : 10 }}>
+                      {tr('Shot distance: {0} m', dist)}
+                    </Text>
+                    {p.chanceToHit !== null && p.chanceToHit !== undefined ? (
+                      <Text
+                        testID="combat-visualizer-hit-chance"
+                        style={{
+                          color: p.chanceToHit >= 60 ? '#4a8c3f' : p.chanceToHit >= 35 ? c.primary : c.destructive,
+                          textAlign: 'center',
+                          fontSize: mobileLandscape ? 9 : 10,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {tr('CHANCE TO HIT')} {p.chanceToHit}%
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             ) : null}
             {(!mobileLandscape || selectedId) ? <CombatHudDock
@@ -1795,6 +1824,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onToggleWeapon={p.onToggleWeapon}
               onReloadSelectedWeapon={p.onReloadSelectedWeapon}
               onSelectFireMode={p.onFireModeSelect}
+              onOpenTargetedAttack={() => setTargetedAttackMenuOpen(true)}
+              onCloseTargetedAttack={() => setTargetedAttackMenuOpen(false)}
               targeting={!!targetingStep}
               canAttack={!!p.attackerId && hudCharacter?.id === p.attackerId}
               onTarget={beginTargetSelection}
@@ -1803,7 +1834,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               movementPreviewAP={movementPreview ? hudCurrentAP - movementPreview.cost : null}
               movementPreviewInvalid={!!movementPreview?.error}
               onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
-              onAttack={() => { setDrivePanelOpen(false); cancelMovement(); setPopup('attack'); }}
+              onAttack={() => { setDrivePanelOpen(false); setTargetedAttackMenuOpen(false); cancelMovement(); setPopup('attack'); }}
               onOpenActions={() => { setDrivePanelOpen(false); cancelMovement(); setPopup('actions'); }}
               onEndTurn={() => {
                 cancelMovement();
@@ -1992,18 +2023,47 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
 
-        {!calc && popup ? (
-          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 14, backgroundColor: 'rgba(0,0,0,0.72)' }}>
-            <View style={{ width: '100%', maxWidth: 720, maxHeight: mobileLandscape ? '94%' : '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
+        {!calc && (popup === 'attack' || popup === 'damage') ? (
+          <View
+            testID="combat-visualizer-roll-popup-layer"
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: Math.max(insets.bottom, 4) + 6,
+              height: Math.min(360, Math.max(120, Math.round(winH * 0.34))),
+              zIndex: 70,
+              elevation: 48,
+              alignItems: 'center',
+            }}
+          >
+            <View
+              testID={popup === 'attack' ? 'combat-visualizer-attack-popup' : 'combat-visualizer-damage-popup'}
+              style={{
+                width: Math.min(720, winW - sideL - sideR - 16),
+                height: '100%',
+                overflow: 'hidden',
+                borderWidth: 1,
+                borderColor: c.primary,
+                borderRadius: 8,
+                backgroundColor: c.background,
+              }}
+            >
               <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: mobileLandscape ? 8 : 12, paddingVertical: mobileLandscape ? 6 : 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
-                  {tr(popup === 'attack' ? 'ATTACK' : popup === 'damage' ? 'ROLL FOR DAMAGE' : 'MOVEMENT / ACTIONS')}
+                  {tr(popup === 'attack' ? 'ATTACK' : 'ROLL FOR DAMAGE')}
                 </Text>
                 <Touch accessibilityLabel={tr('Close popup')} onPress={() => setPopup(null)} style={{ padding: 4 }}>
                   <Feather name="x" size={20} color={c.primary} />
                 </Touch>
               </View>
-              <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: Math.max(insets.bottom, 12) + 12, gap: 10 }} keyboardShouldPersistTaps="handled">
+              <ScrollView
+                testID="combat-visualizer-roll-popup-scroll"
+                style={{ flex: 1 }}
+                contentContainerStyle={{ padding: 8, gap: 8 }}
+                keyboardShouldPersistTaps="handled"
+              >
                 {popup === 'attack' ? (
                   <>
                     {p.attackPopup}
@@ -2021,9 +2081,93 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                       </Touch>
                     )}
                   </>
-                ) : popup === 'damage' ? p.damagePopup : p.actionsPopup}
+                ) : p.damagePopup}
               </ScrollView>
             </View>
+          </View>
+        ) : null}
+
+        {!calc && popup === 'actions' ? (
+          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 14, backgroundColor: 'rgba(0,0,0,0.72)' }}>
+            <View style={{ width: '100%', maxWidth: 720, maxHeight: mobileLandscape ? '94%' : '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: mobileLandscape ? 8 : 12, paddingVertical: mobileLandscape ? 6 : 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>{tr('MOVEMENT / ACTIONS')}</Text>
+                <Touch accessibilityLabel={tr('Close popup')} onPress={() => setPopup(null)} style={{ padding: 4 }}>
+                  <Feather name="x" size={20} color={c.primary} />
+                </Touch>
+              </View>
+              <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: Math.max(insets.bottom, 12) + 12, gap: 10 }} keyboardShouldPersistTaps="handled">
+                {p.actionsPopup}
+              </ScrollView>
+            </View>
+          </View>
+        ) : null}
+
+        {!calc && targetedAttackMenuOpen && p.targetedAttackOptions.length ? (
+          <View
+            testID="combat-visualizer-targeted-attack-menu"
+            style={{
+              position: 'absolute',
+              left: sideL + 8,
+              bottom: Math.max(insets.bottom, 4) + (floatingHud ? 48 : 150),
+              width: Math.min(mobileLandscape ? 260 : 220, winW - sideL - sideR - 24),
+              maxHeight: Math.round(winH * 0.34),
+              zIndex: 74,
+              elevation: 52,
+              borderWidth: 1,
+              borderColor: c.primary,
+              borderRadius: 8,
+              padding: 8,
+              backgroundColor: c.background,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
+                {tr('AIM AT BODY PART')}
+              </Text>
+              <Touch
+                testID="combat-visualizer-targeted-attack-close"
+                accessibilityRole="button"
+                accessibilityLabel={tr('Close targeted attack menu')}
+                onPress={() => setTargetedAttackMenuOpen(false)}
+                style={{ padding: 3 }}
+              >
+                <Feather name="x" size={16} color={c.primary} />
+              </Touch>
+            </View>
+            <ScrollView contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }} keyboardShouldPersistTaps="handled">
+              {p.targetedAttackOptions.map(option => (
+                <Touch
+                  key={option.key}
+                  testID={`combat-visualizer-targeted-part-${option.key}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: option.selected }}
+                  onPress={() => {
+                    p.onTargetedAttackSelect(option.key);
+                    setTargetedAttackMenuOpen(false);
+                  }}
+                  style={{
+                    minWidth: '30%',
+                    flexGrow: 1,
+                    alignItems: 'center',
+                    paddingHorizontal: 7,
+                    paddingVertical: 6,
+                    borderWidth: 1,
+                    borderColor: option.selected ? c.primary : c.border,
+                    borderRadius: 5,
+                    backgroundColor: option.selected ? c.primary : c.secondary,
+                  }}
+                >
+                  <Text numberOfLines={1} style={{ color: option.selected ? c.primaryForeground : c.text, fontSize: 10, fontWeight: '800' }}>
+                    {tr(option.label)}
+                  </Text>
+                  <Text style={{ color: option.selected ? c.primaryForeground : c.mutedForeground, fontSize: 8 }}>
+                    {option.hitPenalty ? `−${option.hitPenalty}%` : tr('No penalty')}
+                    {option.critBonus ? ` · +${option.critBonus}% ${tr('crit')}` : ''}
+                  </Text>
+                </Touch>
+              ))}
+            </ScrollView>
           </View>
         ) : null}
 

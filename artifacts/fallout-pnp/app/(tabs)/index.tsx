@@ -3637,39 +3637,21 @@ export default function CombatScreen() {
     </View>
   ) : null;
 
-  const attackTargetPopup = weaponCanTarget && (canTarget || defender?.vehicle) ? (
+  const attackTargetPopup = weaponCanTarget && defender?.vehicle ? (
     <View style={{ gap: 7, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-      <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>{defender?.vehicle ? 'VEHICLE SYSTEM TARGET' : 'TARGETED SHOT'}</Text>
-      {defender?.vehicle ? (
-        <>
-          <Text style={{ fontSize: 10, color: colors.mutedForeground }}>Every attack at a vehicle must target a named system. Moving vehicles still impose −10%.{empAttack ? ' EMP only affects electronic systems.' : ''}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {(defenderVehiclePerformance?.systems ?? defender.vehicle.systems).filter(system => !empAttack || isVehicleSystemElectronic(system)).map(system => {
-              const selected = selectedVehicleSystem?.id === system.id;
-              return (
-                <TouchableOpacity key={system.id} testID={`visualizer-vehicle-target-${system.id}`} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => setSelectedVehicleSystemSelection({ defenderId: defender.id, systemId: system.id })} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: selected ? colors.primary : colors.secondary, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}>
-                  <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: selected ? colors.primaryForeground : colors.foreground }}>{system.name}</Text>
-                  <Text style={{ fontSize: 9, color: selected ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{system.currentHp}/{system.maxHp} HP</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </>
-      ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {TARGETED_OPTIONS.map((opt, i) => {
-            const penalty = isRanged ? opt.ranged : opt.melee;
-            const critBonus = opt.bodyPart ? TARGETED_CRIT_BONUS[opt.bodyPart] : 0;
-            return (
-              <TouchableOpacity key={opt.key} accessibilityRole="radio" accessibilityState={{ selected: targetedIdx === i }} onPress={() => setTargetedIdx(i)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: targetedIdx === i ? colors.primary : colors.secondary, borderWidth: 1, borderColor: targetedIdx === i ? colors.primary : colors.border }}>
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: targetedIdx === i ? colors.primaryForeground : colors.foreground }}>{opt.label}</Text>
-                {penalty !== 0 && <Text style={{ fontSize: 10, color: targetedIdx === i ? colors.primaryForeground + 'cc' : colors.destructive }}>−{penalty}%</Text>}
-                {critBonus > 0 && <Text style={{ fontSize: 10, color: targetedIdx === i ? colors.primaryForeground + 'cc' : colors.primary }}>+{critBonus}% crit</Text>}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      )}
+      <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>VEHICLE SYSTEM TARGET</Text>
+      <Text style={{ fontSize: 10, color: colors.mutedForeground }}>Every attack at a vehicle must target a named system. Moving vehicles still impose −10%.{empAttack ? ' EMP only affects electronic systems.' : ''}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {(defenderVehiclePerformance?.systems ?? defender.vehicle.systems).filter(system => !empAttack || isVehicleSystemElectronic(system)).map(system => {
+          const selected = selectedVehicleSystem?.id === system.id;
+          return (
+            <TouchableOpacity key={system.id} testID={`visualizer-vehicle-target-${system.id}`} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => setSelectedVehicleSystemSelection({ defenderId: defender.id, systemId: system.id })} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: selected ? colors.primary : colors.secondary, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: selected ? colors.primaryForeground : colors.foreground }}>{system.name}</Text>
+              <Text style={{ fontSize: 9, color: selected ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{system.currentHp}/{system.maxHp} HP</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   ) : null;
 
@@ -6091,6 +6073,7 @@ export default function CombatScreen() {
       onClose={() => { setShowBoard(false); setUseBoardRange(false); }}
       attackerId={attackerId}
       defenderId={defenderId}
+      chanceToHit={attackActor && defender && weapon ? shotChances[0] : null}
       aimedBodyPart={isAimed && !vehicleTargeting ? targetedBodyPart : null}
       onAttackerChange={id => { setAttackerId(id); setUseBoardRange(true); }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
@@ -6101,6 +6084,20 @@ export default function CombatScreen() {
       combatHudWeapons={combatHudWeapons}
       selectedAttackWeaponId={weapon?.id ?? null}
       selectedFireMode={combatHudFireMode}
+      targetedAttackOptions={!vehicleTargeting && weaponCanTarget ? TARGETED_OPTIONS.slice(1).map(option => ({
+        key: option.key,
+        label: option.label,
+        hitPenalty: isRanged ? option.ranged : option.melee,
+        critBonus: option.bodyPart ? TARGETED_CRIT_BONUS[option.bodyPart] : 0,
+        selected: option.bodyPart === targetedBodyPart,
+      })) : []}
+      onTargetedAttackSelect={key => {
+        const index = TARGETED_OPTIONS.findIndex(option => option.key === key);
+        if (index > 0) {
+          setTargetedIdx(index);
+          resetAttackState();
+        }
+      }}
       onAttackWeaponSelect={selectAttackWeapon}
       onToggleWeapon={() => {
         if (!activeWeapon || !offhandWeapon) return;

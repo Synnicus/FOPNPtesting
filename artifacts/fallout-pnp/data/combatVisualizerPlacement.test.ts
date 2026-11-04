@@ -164,7 +164,9 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.ok(facingIndicatorStart >= 0 && facingIndicatorStart < tokenArtworkStart,
     'the 2D direction triangle should be drawn underneath token artwork');
   const facingIndicator = board2D.slice(facingIndicatorStart, tokenArtworkStart);
-  assert.match(facingIndicator, /L -5 .*L 5 .* Z/);
+  assert.match(facingIndicator, /L -7 .*L 7 .* Z/);
+  assert.match(facingIndicator, /\$\{-facingExtent - 16\}/);
+  assert.match(facingIndicator, /\$\{-facingExtent \+ 2\}/);
   assert.equal(facingIndicator.includes('strokeLinecap'), false, 'the indicator should not have an arrow tail');
   assert.match(combat, /<Board3DCanvas[\s\S]*?showFacingIndicator[\s\S]*?<BoardCanvas[\s\S]*?showFacingIndicator/);
   assert.match(board3D, /if \(isVehicle\) \{\s*makePreviewFacingArrow\([\s\S]*\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
@@ -180,6 +182,18 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(modelManager, /facing: 0,[\s\S]*elevation: 0/);
   assert.match(modelManager, /tokens: \[previewToken\]/);
   assert.match(modelManager, /previewOnlyFacingIndicator/);
+});
+
+test('3D aim line is high-contrast and follows the visible center or selected body region', () => {
+  assert.match(board3D, /new THREE\.CylinderGeometry\(0\.092, 0\.092, 1, 10\)/);
+  assert.match(board3D, /new THREE\.CylinderGeometry\(0\.055, 0\.055, 1, 10\)/);
+  assert.match(board3D, /sightlineOutline\.renderOrder = 9000/);
+  assert.match(board3D, /sightline\.renderOrder = 9001/);
+  assert.match(board3D, /visualAimHeight\(sourceBounds, null\)/);
+  assert.match(board3D, /visualAimHeight\(targetBounds, props\.aimedBodyPart\)/);
+  assert.match(board3D, /sightlineOutline\.position\.copy\(midpoint\)/);
+  assert.match(board3D, /sightline\.position\.copy\(midpoint\)/);
+  assert.match(board3D, /sightlineOutline\.scale\.set\(1, length, 1\)/);
 });
 
 test('3D model lighting keeps clear directional contrast with a restrained fill', () => {

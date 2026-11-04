@@ -92,6 +92,8 @@ export default function ObstacleGesturesTestScreen() {
         combatHudWeapons={[]}
         selectedAttackWeaponId={null}
         selectedFireMode="S"
+        targetedAttackOptions={[]}
+        onTargetedAttackSelect={() => {}}
         onAttackWeaponSelect={() => {}}
         onToggleWeapon={() => {}}
         onReloadSelectedWeapon={() => {}}

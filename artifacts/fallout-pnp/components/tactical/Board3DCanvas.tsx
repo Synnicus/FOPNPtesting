@@ -1199,24 +1199,39 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     if (sightSource && sightTarget) {
       const sourcePoint = cellPoint(sightSource, board.grid, CELL);
       const targetPoint = cellPoint(sightTarget, board.grid, CELL);
-      const sightline = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.028, 0.028, 1, 10),
+      const sightlineOutline = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.092, 0.092, 1, 10),
         new THREE.MeshBasicMaterial({
-          color: props.sightlineColor ?? color.primary,
+          color: color.background,
           transparent: true,
           opacity: 0.96,
           depthTest: false,
           depthWrite: false,
         }),
       );
-      sightline.renderOrder = 9000;
+      const sightline = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.055, 1, 10),
+        new THREE.MeshBasicMaterial({
+          color: props.sightlineColor ?? color.primary,
+          transparent: true,
+          opacity: 1,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      sightlineOutline.renderOrder = 9000;
+      sightline.renderOrder = 9001;
+      sightlineOutline.visible = false;
+      sightline.visible = false;
+      sightlineOutline.frustumCulled = false;
       sightline.frustumCulled = false;
-      runtime.content.add(sightline);
+      runtime.content.add(sightlineOutline, sightline);
       const up = new THREE.Vector3(0, 1, 0);
       refreshSightline = () => {
         const sourceBounds = visibleArtBounds.get(sightSource.characterId);
         const targetBounds = visibleArtBounds.get(sightTarget.characterId);
         if (!sourceBounds || !targetBounds) {
+          sightlineOutline.visible = false;
           sightline.visible = false;
           return;
         }
@@ -1233,12 +1248,19 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         const direction = end.sub(start);
         const length = direction.length();
         if (length < 0.001) {
+          sightlineOutline.visible = false;
           sightline.visible = false;
           return;
         }
+        sightlineOutline.visible = true;
         sightline.visible = true;
-        sightline.position.copy(start).addScaledVector(direction, 0.5);
-        sightline.quaternion.setFromUnitVectors(up, direction.multiplyScalar(1 / length));
+        const midpoint = start.clone().addScaledVector(direction, 0.5);
+        const orientation = direction.clone().multiplyScalar(1 / length);
+        sightlineOutline.position.copy(midpoint);
+        sightline.position.copy(midpoint);
+        sightlineOutline.quaternion.setFromUnitVectors(up, orientation);
+        sightline.quaternion.copy(sightlineOutline.quaternion);
+        sightlineOutline.scale.set(1, length, 1);
         sightline.scale.set(1, length, 1);
       };
     }
@@ -1497,7 +1519,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         return;
       }
       addTexture(runtime, characterImage, generation, texture => {
-        const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: 0.02 });
+        const material = new THREE.SpriteMaterial({
+          map: texture,
+          transparent: true,
+          alphaTest: 0.08,
+          depthTest: true,
+          depthWrite: true,
+        });
         const image = new THREE.Sprite(material);
         const textureImage = texture.image as { width?: number; height?: number } | null;
         const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;

@@ -357,10 +357,10 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         {props.showFacingIndicator && !veh ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
             <Path
-              d={`M 0 ${-facingExtent - 8} L -5 ${-facingExtent + 2} L 5 ${-facingExtent + 2} Z`}
+              d={`M 0 ${-facingExtent - 16} L -7 ${-facingExtent + 2} L 7 ${-facingExtent + 2} Z`}
               fill={c.primary}
               stroke={c.background}
-              strokeWidth={1.5}
+              strokeWidth={1.75}
               strokeLinejoin="round"
             />
           </G>

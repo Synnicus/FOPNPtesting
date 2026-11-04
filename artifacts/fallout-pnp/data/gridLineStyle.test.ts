@@ -38,7 +38,7 @@ test('map settings control grid style in both board renderers', () => {
 
 test('3D floor grid renders behind transparent standee artwork', () => {
   assert.match(board3d, /gridLines\.renderOrder = -1/);
-  assert.match(board3d, /new THREE\.SpriteMaterial\(\{ map: texture, transparent: true, depthWrite: false, alphaTest: 0\.02 \}\)/);
+  assert.match(board3d, /new THREE\.SpriteMaterial\(\{[\s\S]*?map: texture,[\s\S]*?alphaTest: 0\.08,[\s\S]*?depthTest: true,[\s\S]*?depthWrite: true/);
 });
 
 test('grid style controls have translations for every supported non-English locale', () => {

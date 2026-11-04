@@ -5,6 +5,7 @@ import { URL } from 'node:url';
 
 const mainScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+const dock = readFileSync(new URL('../components/tactical/CombatHudDock.tsx', import.meta.url), 'utf8');
 
 test('visualizer attack popup shows the to-hit modifiers and resolved hit or miss', () => {
   assert.match(mainScreen, /testID="combat-visualizer-to-hit-breakdown"/);
@@ -41,6 +42,30 @@ test('a confirmed hit opens the shared damage calculation in the visualizer popu
   assert.match(mainScreen, /testID="combat-visualizer-roll-damage"/);
   assert.match(visualizer, /damageReady && \(/);
   assert.match(visualizer, /onPress=\{\(\) => setPopup\('damage'\)\}/);
-  assert.match(visualizer, /popup === 'damage' \? p\.damagePopup/);
-  assert.match(visualizer, /popup === 'damage' \? 'ROLL FOR DAMAGE'/);
+  assert.match(visualizer, /popup === 'attack' \? 'ATTACK' : 'ROLL FOR DAMAGE'/);
+  assert.match(visualizer, /\) : p\.damagePopup/);
+});
+
+test('attack and damage roll sheets sit above the controls and leave the battlefield visible', () => {
+  assert.match(visualizer, /testID="combat-visualizer-roll-popup-layer"/);
+  assert.match(visualizer, /height: Math\.min\(360, Math\.max\(120, Math\.round\(winH \* 0\.34\)\)\)/);
+  assert.match(visualizer, /zIndex: 70/);
+  assert.match(visualizer, /testID="combat-visualizer-roll-popup-scroll"/);
+  assert.match(visualizer, /testID=\{popup === 'attack' \? 'combat-visualizer-attack-popup' : 'combat-visualizer-damage-popup'\}/);
+  assert.doesNotMatch(visualizer, /testID="combat-visualizer-roll-popup-layer"[\s\S]{0,500}backgroundColor: 'rgba\(0,0,0,0\.72\)'/);
+});
+
+test('targeted fire mode opens a body-part picker above the combat log, not in the attack roll', () => {
+  assert.match(visualizer, /testID="combat-visualizer-targeted-attack-menu"/);
+  assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ \(floatingHud \? 48 : 150\)/);
+  assert.match(visualizer, /testID=\{`combat-visualizer-targeted-part-\$\{option\.key\}`\}/);
+  assert.match(visualizer, /onOpenTargetedAttack=\{\(\) => setTargetedAttackMenuOpen\(true\)\}/);
+  assert.match(dock, /if \(mode\.key === 'A'\) onOpenTargetedAttack\(\)/);
+  assert.match(mainScreen, /targetedAttackOptions=\{!vehicleTargeting && weaponCanTarget \? TARGETED_OPTIONS\.slice\(1\)\.map/);
+  assert.match(mainScreen, /onTargetedAttackSelect=\{key => \{[\s\S]*?setTargetedIdx\(index\)/);
+  const targetPopupStart = mainScreen.indexOf('const attackTargetPopup =');
+  const targetPopupEnd = mainScreen.indexOf('const applyStreamlinedBurstDamage', targetPopupStart);
+  const targetPopup = mainScreen.slice(targetPopupStart, targetPopupEnd);
+  assert.doesNotMatch(targetPopup, /TARGETED_OPTIONS\.map/);
+  assert.match(targetPopup, /VEHICLE SYSTEM TARGET/);
 });

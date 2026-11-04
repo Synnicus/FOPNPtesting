@@ -228,6 +228,10 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(visualizer, /\{\(targetingStep \|\| dist !== null\) \?/);
   assert.match(prompt, /Tap a token to set the target\./);
   assert.match(prompt, /Shot distance: \{0\} m/);
+  assert.match(prompt, /testID="combat-visualizer-hit-chance"/);
+  assert.match(prompt, /tr\('CHANCE TO HIT'\)/);
+  assert.match(prompt, /p\.chanceToHit\}%/);
+  assert.match(mainScreen, /chanceToHit=\{attackActor && defender && weapon \? shotChances\[0\] : null\}/);
 });
 
 test('mobile web combat log and character controls float independently without a reserved bottom band', () => {
