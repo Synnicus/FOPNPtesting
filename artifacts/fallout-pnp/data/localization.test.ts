@@ -26,6 +26,7 @@ const combatVisualizer3dRenderedSource = [
   readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8'),
+  readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/tactical/modelAssetPicker.ts', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/tactical/SettingsPanel.tsx', import.meta.url), 'utf8'),

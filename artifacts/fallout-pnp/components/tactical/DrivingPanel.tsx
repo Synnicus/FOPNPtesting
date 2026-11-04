@@ -88,7 +88,13 @@ export default function DrivingPanel(props: {
         {sheetError ? <Note tone="error">{tr('Pilot skill could not be resolved: {0}', sheetError)}</Note> : null}
         {turnBlocked ? <Note tone="warn">Queue this path on the pilot’s character turn or this vehicle’s initiative turn. GM placement overrides this.</Note> : null}
         {plan.error ? <Note tone="error">{plan.error}</Note> : plan.path ? (
-          <Note>{tr('Preview: {0} cells, final facing {1} degrees. Pilot target {2} or lower on d100.', plan.path.cells.length, plan.path.facing, target ?? 0)}</Note>
+          <View testID="driving-plan-preview" style={{ gap: 4 }}>
+            <Label>MANEUVER PREVIEW</Label>
+            <Note>{tr('Preview: {0} cells, final facing {1} degrees.', plan.path.cells.length, plan.path.facing)}</Note>
+            <View testID="driving-pilot-roll-preview">
+              <Note tone="info">{tr('Required Pilot check: roll d100 at or below {0}.', target ?? 0)}</Note>
+            </View>
+          </View>
         ) : null}
         <Row>
           <Btn icon="flag" label="QUEUE PATH" disabled={!plan.path || !!plan.error || moved || !!queued || !!sheetError || turnBlocked} onPress={() => plan.path && !plan.error && queuePath(plan.path)} />

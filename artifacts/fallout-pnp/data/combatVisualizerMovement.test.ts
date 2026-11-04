@@ -11,6 +11,7 @@ const board2d = readFileSync(resolve(testDirectory, '../components/tactical/Boar
 const tokenPanel = readFileSync(resolve(testDirectory, '../components/tactical/TokenPanel.tsx'), 'utf8');
 const tacticalUI = readFileSync(resolve(testDirectory, '../components/tactical/ui.tsx'), 'utf8');
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
+const drivingPanel = readFileSync(resolve(testDirectory, '../components/tactical/DrivingPanel.tsx'), 'utf8');
 const settings = readFileSync(resolve(testDirectory, '../components/tactical/SettingsPanel.tsx'), 'utf8');
 const mainScreen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
 
@@ -21,6 +22,9 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
   assert.match(visualizer, /ConfirmMovement|confirmMovement/);
   assert.match(visualizer, /onDrop=\{handleTokenDrop\}/);
   assert.match(visualizer, /setMovementCharacterId\(characterId\);[\s\S]*?setMovementDestination\(cell\);[\s\S]*?setMovementMode\(true\)/);
+  assert.match(visualizer, /const movementTarget = movementMode \? movementDestination \?\? movementHoverCell : null/);
+  assert.match(visualizer, /setMovementDestination\(cell\);\s*setMovementHoverCell\(null\)/);
+  assert.match(visualizer, /const destination = movementDestination \?\? movementHoverCell/);
   assert.match(visualizer, /const tokenDragEnabled = pendingPlacement[\s\S]*?!!selectedId/);
   assert.match(dock, /testID="combat-hud-move"/);
   assert.match(dock, /AP AFTER MOVE/);
@@ -28,6 +32,17 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
   assert.match(visualizer, /reachableWalkingCells\(/);
   assert.match(visualizer, /faceTokenToward\(attackerId, hit\.id\)/);
   assert.match(visualizer, /faceTokenToward\(attackerId, characterId\)/);
+});
+
+test('movement confirmation keeps route details centered and action buttons side by side', () => {
+  const panelStart = visualizer.indexOf('testID="movement-confirmation-panel"');
+  const panelEnd = visualizer.indexOf('!calc && gmTokenMoveId', panelStart);
+  assert.ok(panelStart >= 0 && panelEnd > panelStart);
+  const panel = visualizer.slice(panelStart, panelEnd);
+  assert.match(panel, /flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8/);
+  assert.match(panel, /MOVEMENT PREVIEW/);
+  assert.match(panel, /textAlign: 'center'/);
+  assert.match(panel, /CONFIRM[\s\S]*?CANCEL/);
 });
 
 test('placement and movement action panels float above the lower character controls', () => {
@@ -50,12 +65,38 @@ test('placement and movement action panels float above the lower character contr
   }
 });
 
+test('vehicle Drive replaces Move and opens a floating route planner with a pre-confirm Pilot roll', () => {
+  assert.match(dock, /const isVehicle = !!attacker\?\.vehicle/);
+  assert.match(dock, /\{isVehicle \? \([\s\S]*?testID="combat-hud-drive"[\s\S]*?onPress=\{onOpenDriving\}/);
+  assert.match(dock, /testID="combat-hud-move"/);
+  assert.doesNotMatch(dock, /combat-hud-vehicle-driving/);
+  assert.match(visualizer, /onOpenDriving=\{toggleDrivingPanel\}/);
+  assert.match(visualizer, /testID="combat-visualizer-drive-overlay"/);
+  assert.match(visualizer, /testID="combat-visualizer-drive-popup"[\s\S]*?maxHeight: drivePanelMaxHeight/);
+  assert.match(visualizer, /testID="combat-visualizer-drive-scroll"/);
+  assert.match(visualizer, /pathCells=\{movementMode \? movementPreview\?\.cells \?\? null : drivePanelOpen \? pathCells : null\}/);
+  assert.match(drivingPanel, /testID="driving-plan-preview"/);
+  assert.match(drivingPanel, /testID="driving-pilot-roll-preview"/);
+  assert.match(drivingPanel, /Required Pilot check: roll d100 at or below \{0\}/);
+  assert.match(drivingPanel, /QUEUE PATH/);
+});
+
 test('token facing is a draggable, accessible dial rather than +/- facing buttons', () => {
   assert.match(tokenPanel, /testID="token-facing-dial"/);
   assert.match(tokenPanel, /PanResponder\.create/);
   assert.match(tokenPanel, /accessibilityRole="adjustable"/);
   assert.doesNotMatch(tokenPanel, /label="-90"|label="\+90"|label="NORTH"/);
   assert.doesNotMatch(tokenPanel, /Stepper label=\{tr\('FACING'\)\}/);
+});
+
+test('facing dial previews character and vehicle rotation while dragging, then saves on release', () => {
+  assert.match(tokenPanel, /setFacing\(next\);\s*onPreviewRef\.current\(next\)/);
+  assert.match(tokenPanel, /onPanResponderRelease:[\s\S]*?onChangeRef\.current\(facingRef\.current\);[\s\S]*?onPreviewRef\.current\(null\)/);
+  assert.match(visualizer, /facingPreview=\{facingPreview\}/);
+  assert.match(visualizer, /onFacingPreview=\{\(characterId, facing\) => setFacingPreview/);
+  assert.match(board2d, /props\.facingPreview\?\.characterId === t\.characterId[\s\S]*?rotate\(\$\{facing\}\)/);
+  assert.match(board3d, /facingGroups\.set\(character\.id, facingGroup\)/);
+  assert.match(board3d, /props\.facingPreview, props\.board\.tokens/);
 });
 
 test('obstacle placement has its own toolbar panel directly after combatant placement', () => {
@@ -242,16 +283,22 @@ test('calculator has a fixed header with controls aligned to the visualizer head
   assert.match(visualizer, /icon="calculator"[\s\S]*?testID="combat-visualizer-return-to-calculator"/);
 });
 
-test('character board portraits open a focused upload and crop editor', () => {
-  assert.match(tokenPanel, /testID="board-portrait-editor-open"/);
-  assert.match(tokenPanel, /testID="board-portrait-editor"/);
-  assert.match(tokenPanel, /testID="board-portrait-crop-preview"/);
-  assert.match(tokenPanel, /testID="board-portrait-upload"/);
-  assert.match(tokenPanel, /testID="board-portrait-clear"/);
-  assert.match(tokenPanel, /label=\{tr\('PORTRAIT ZOOM'\)\}/);
-  assert.match(tokenPanel, /label=\{tr\('CROP X'\)\}/);
-  assert.match(tokenPanel, /label=\{tr\('CROP Y'\)\}/);
-  assert.match(tokenPanel, /character-sheet portrait/);
+test('character and vehicle board artwork open the preview and editing modal', () => {
+  const artworkModal = readFileSync(resolve(testDirectory, '../components/tactical/BoardArtworkManagerModal.tsx'), 'utf8');
+  assert.match(tokenPanel, /testID="board-artwork-manager-open"/);
+  assert.match(artworkModal, /testID="board-artwork-manager"/);
+  assert.match(artworkModal, /testID="board-artwork-preview"/);
+  assert.match(artworkModal, /testID="board-artwork-upload"/);
+  assert.match(artworkModal, /testID="board-artwork-clear"/);
+  assert.match(artworkModal, /label=\{tr\('PORTRAIT ZOOM'\)\}/);
+  assert.match(artworkModal, /label=\{tr\('CROP X'\)\}/);
+  assert.match(artworkModal, /label=\{tr\('CROP Y'\)\}/);
+  assert.match(artworkModal, /previewOnlyFacingIndicator=\{vehicle\}/);
+  assert.match(artworkModal, /label=\{tr\('DISPLAY HEIGHT \(M\)'\)\}/);
+  assert.match(artworkModal, /dominantVisibleArtworkColor\(artwork\)/);
+  assert.match(artworkModal, /testID="board-artwork-model-color"/);
+  assert.match(artworkModal, /artworkModelColor/);
+  assert.match(artworkModal, /character-sheet portrait/);
 });
 
 test('board tokens show green remaining health and AP dots, with elevated 3D status displays and miniature bases', () => {
@@ -383,9 +430,10 @@ test('3D obstacle volumes show only during affected-hex editing and characters s
   assert.match(board3d, /const worldHeight = height \/ board\.metersPerCell \* CELL/);
 });
 
-test('3D image-extrusion sides use the dominant visible artwork color', () => {
-  assert.match(board3d, /dominantVisibleArtworkColor\(artwork\) \?\? tint/);
-  assert.match(board3d, /new THREE\.MeshStandardMaterial\(\{[\s\S]*?color: dominantVisibleArtworkColor\(artwork\) \?\? tint/);
+test('3D vehicle-artwork sides use sampled color or the saved custom color', () => {
+  assert.match(board3d, /const sampledColor = dominantVisibleArtworkColor\(artwork\)/);
+  assert.match(board3d, /token\.artworkModelColor[\s\S]*?colorHex\(token\.artworkModelColor\)/);
+  assert.match(board3d, /color: sideTint\.clone\(\)\.multiplyScalar\(0\.72\)/);
 });
 
 test('obstacle editor shares the bottom-bounded tool-panel layout', () => {

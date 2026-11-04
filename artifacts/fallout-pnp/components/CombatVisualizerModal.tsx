@@ -45,7 +45,7 @@ import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/i
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import type { BoardShotAnimation } from '@/data/combatShotVisuals';
 
-type Tab = 'token' | 'crew' | 'drive' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
+type Tab = 'token' | 'crew' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   attackerId: string | null; defenderId: string | null;
@@ -106,7 +106,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const endTurnSelectionRequestIdRef = useRef(0);
   const endTurnSelectionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tab, setTab] = useState<Tab>(null);
+  const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [facingPreview, setFacingPreview] = useState<{ characterId: string; facing: number } | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<BoardToken | null>(null);
   const [gmTokenMoveId, setGmTokenMoveId] = useState<string | null>(null);
   const [movementMode, setMovementMode] = useState(false);
@@ -175,6 +177,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const toolPanelWidth = mobileLandscape
     ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4)))
     : narrow ? '100%' as const : 440;
+  const drivePanelWidth = Math.max(0, Math.min(mobileLandscape ? 560 : 480, winW - 16));
+  const drivePanelMaxHeight = Math.max(180, Math.min(Math.round(winH * (mobileLandscape ? 0.8 : 0.72)), 680));
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const patch = (id: string, pt: Partial<BoardToken>) => {
     const appearancePatch = boardAppearancePatchFromTokenPatch(pt);
@@ -295,6 +299,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const calculatorAttacker = chars.find(x => x.id === p.attackerId) ?? null;
   const hudCharacter = (selectedId ? chars.find(x => x.id === selectedId) : null) ?? calculatorAttacker;
   const hudVehicleToken = hudCharacter?.vehicle ? boardTokenFor(hudCharacter.id, board, chars) : undefined;
+  useEffect(() => {
+    if (drivePanelOpen && !hudCharacter?.vehicle) setDrivePanelOpen(false);
+  }, [drivePanelOpen, hudCharacter?.id, !!hudCharacter?.vehicle]);
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
   const referencedObstacleItemIds = new Set([
     ...board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id),
@@ -339,7 +346,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const movementToken = movementActorId ? board.tokens.find(token => token.characterId === movementActorId) : undefined;
   const canMove = !!movementActor && hudCharacter?.id === movementActor.id && !!movementToken && !movementActor.vehicle && !movementActor.combatDevice
     && movementActor.currentHp > 0 && !movementActor.isKnockedOut && !pendingPlacement;
-  const movementTarget = movementMode ? movementHoverCell ?? movementDestination : null;
+  const movementTarget = movementMode ? movementDestination ?? movementHoverCell : null;
   const movementPreview = useMemo(() => {
     if (!movementMode || !movementActor || !movementToken || !movementTarget) return null;
     const destinationToken = { ...movementToken, ...movementTarget };
@@ -698,6 +705,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
   };
   const toggleGmPlacement = () => {
+    setDrivePanelOpen(false);
     setGm(enabled => !enabled);
     setGmTokenMoveId(null);
     cancelMovement();
@@ -708,6 +716,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const beginMovement = () => {
     if (!canMove) return;
+    setDrivePanelOpen(false);
     setObstacleId(null);
     setMovingObstacleId(null);
     setEditingObstacleFootprint(false);
@@ -722,7 +731,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setNotice('');
   };
   const confirmMovement = () => {
-    const destination = movementHoverCell ?? movementDestination;
+    const destination = movementDestination ?? movementHoverCell;
     const characterId = movementCharacterId ?? movementActor?.id;
     if (!movementMode || !characterId || !destination || !movementPreview || movementPreview.error || !movementPreview.cells.length) return;
     if (move(characterId, destination)) {
@@ -756,6 +765,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setNotice('');
   };
   const openTab = (t: Tab) => {
+    setDrivePanelOpen(false);
     cancelMovement();
     clearTargetSelection();
     setGmTokenMoveId(null);
@@ -771,11 +781,32 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setTab(nextTab);
     setPathCells(null);
   };
+  const toggleDrivingPanel = () => {
+    if (drivePanelOpen) {
+      setDrivePanelOpen(false);
+      return;
+    }
+    cancelMovement();
+    clearTargetSelection();
+    setGmTokenMoveId(null);
+    setPopup(null);
+    setTab(null);
+    setMapMenuOpen(false);
+    setMapEditor(null);
+    setObstacleId(null);
+    setMovingObstacleId(null);
+    setEditingObstacleFootprint(false);
+    setPathCells(null);
+    setPathBlocked(false);
+    setNotice('');
+    setDrivePanelOpen(true);
+  };
   const openTokenSettings = () => {
     const characterId = hudCharacter?.id;
     if (!characterId) return;
     const token = boardTokenFor(characterId, board, chars);
     if (!token) return;
+    setDrivePanelOpen(false);
     cancelMovement();
     setGmTokenMoveId(null);
     setPopup(null);
@@ -789,6 +820,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const beginTargetSelection = () => {
     if (pendingPlacement) return;
+    setDrivePanelOpen(false);
     cancelMovement();
     setGmTokenMoveId(null);
     setPopup(null);
@@ -857,6 +889,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const err = notice || app.tacticalError;
   const closeBoard = () => {
     setPopup(null);
+    setDrivePanelOpen(false);
     if (initiativePopupOpen) p.onCloseInitiativeTracker();
     setInitiativePopupOpen(false);
     clearTargetSelection();
@@ -875,6 +908,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const toggleMapMenu = () => {
     if (!mapMenuOpen) {
+      setDrivePanelOpen(false);
       cancelMovement();
       setGmTokenMoveId(null);
       setPopup(null);
@@ -891,6 +925,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const toggleInitiativeTracker = () => {
     cancelMovement();
+    setDrivePanelOpen(false);
     if (initiativePopupOpen) {
       setInitiativePopupOpen(false);
       p.onCloseInitiativeTracker();
@@ -1281,12 +1316,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           {threeD ? (
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
+              facingPreview={facingPreview}
               aimedBodyPart={p.aimedBodyPart === 'head' || p.aimedBodyPart === 'legs' ? p.aimedBodyPart : null}
               shotAnimations={p.shotAnimations}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
-              pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
-              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}
+              pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
+              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCone={burst?.cone} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
@@ -1300,11 +1336,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           ) : (
             <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
+              facingPreview={facingPreview}
               shotAnimations={p.shotAnimations}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
-              pathCells={movementMode ? movementPreview?.cells ?? null : tab === 'drive' ? pathCells : null}
-              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : tab === 'drive' && pathBlocked ? c.destructive : undefined}
+              pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
+              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
               impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
               burstCone={burst?.cone} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
@@ -1473,16 +1510,22 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   </View>
                 </>
               ) : null}
-              {tab === 'token' ? <TokenPanel board={board} characters={chars} token={selectedToken} patch={patch} /> : null}
+              {tab === 'token' ? (
+                <TokenPanel
+                  board={board}
+                  characters={chars}
+                  token={selectedToken}
+                  patch={patch}
+                  onFacingPreview={(characterId, facing) => setFacingPreview(
+                    facing === null ? null : { characterId, facing },
+                  )}
+                />
+              ) : null}
               {tab === 'crew' ? (
                 hudCharacter?.vehicle
                   ? <CrewPanel vehicle={hudCharacter} characters={chars} updateCharacter={app.updateCharacter} updateBoard={update} />
                   : <Note>{tr('Select a vehicle combatant to manage its crew and seats.')}</Note>
               ) : null}
-              {tab === 'drive' ? <DrivingPanel board={board} characters={chars} token={hudVehicleToken} round={app.currentRound}
-                  onPreview={(cells, blocked) => { setPathCells(cells); setPathBlocked(!!blocked); }} update={update} error={app.tacticalError}
-                combatActive={app.initiativeEntries.length > 0} activeActorId={activeId} gm={gm}
-                effectivePilot={ch => effectivePilotSkill(ch, { allArmor: app.allArmor, hardcoreRadiationRules: app.hardcoreRadiationRules, mutantGhoulRadiationRules: app.mutantGhoulRadiationRules, ghoulRadiationHealingOption: app.ghoulRadiationHealingOption })} /> : null}
               {tab === 'blast' ? (
                 <>
                   <BlastPanel board={board} characters={chars} profiles={p.areaProfiles}
@@ -1599,13 +1642,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 bottom: '100%',
                 left: 0,
                 right: 0,
-                alignSelf: 'center',
-                flexDirection: 'row',
-                flexWrap: 'wrap',
                 alignItems: 'center',
-                gap: 8,
+                justifyContent: 'center',
+                gap: 6,
                 marginBottom: 8,
-                padding: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
                 borderWidth: 1,
                 borderColor: c.primary,
                 borderRadius: 8,
@@ -1613,27 +1655,29 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 zIndex: 55,
                 elevation: 32,
               }}>
-                <View style={{ flex: 1, minWidth: 100 }}>
-                  <Text numberOfLines={1} style={{ color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 }}>
+                <View style={{ width: '100%', alignItems: 'center', gap: 2 }}>
+                  <Text numberOfLines={1} style={{ width: '100%', color: c.primary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8, textAlign: 'center' }}>
                     {tr('MOVEMENT PREVIEW')}
                   </Text>
                   {movementPreview ? (
                     <>
-                      <Text numberOfLines={1} style={{ color: c.text, fontSize: 9 }}>
+                      <Text numberOfLines={1} style={{ width: '100%', color: c.text, fontSize: 9, textAlign: 'center' }}>
                         {tr('MOVE COST {0} AP · AP AFTER {1}', movementPreview.cost, Math.max(0, hudCurrentAP - movementPreview.cost))}
                       </Text>
-                      {movementPreview.error ? <Text numberOfLines={2} style={{ color: c.destructive, fontSize: 9 }}>{tr(movementPreview.error)}</Text> : null}
+                      {movementPreview.error ? <Text numberOfLines={2} style={{ width: '100%', color: c.destructive, fontSize: 9, textAlign: 'center' }}>{tr(movementPreview.error)}</Text> : null}
                     </>
                   ) : (
-                    <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
+                    <Text numberOfLines={2} style={{ width: '100%', color: c.mutedForeground, fontSize: 9, textAlign: 'center' }}>
                       {tr('Hover over or tap a hex to preview the route.')}
                     </Text>
                   )}
                 </View>
-                <Btn compact icon="check" label={tr('CONFIRM')} active
-                  disabled={!movementPreview || !!movementPreview.error || !movementPreview.cells.length}
-                  onPress={confirmMovement} />
-                <Btn compact icon="x" label={tr('CANCEL')} onPress={cancelMovement} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                  <Btn compact icon="check" label={tr('CONFIRM')} active
+                    disabled={!movementPreview || !!movementPreview.error || !movementPreview.cells.length}
+                    onPress={confirmMovement} />
+                  <Btn compact icon="x" label={tr('CANCEL')} onPress={cancelMovement} />
+                </View>
               </View>
             ) : null}
             {!calc && gmTokenMoveId ? (
@@ -1759,8 +1803,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               movementPreviewAP={movementPreview ? hudCurrentAP - movementPreview.cost : null}
               movementPreviewInvalid={!!movementPreview?.error}
               onToggleMove={() => movementMode ? cancelMovement() : beginMovement()}
-              onAttack={() => { cancelMovement(); setPopup('attack'); }}
-              onOpenActions={() => { cancelMovement(); setPopup('actions'); }}
+              onAttack={() => { setDrivePanelOpen(false); cancelMovement(); setPopup('attack'); }}
+              onOpenActions={() => { setDrivePanelOpen(false); cancelMovement(); setPopup('actions'); }}
               onEndTurn={() => {
                 cancelMovement();
                 initiativeManualScrollRef.current = false;
@@ -1781,10 +1825,94 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               canOpenTokenControls={!!hudCharacter && !!boardTokenFor(hudCharacter.id, board, chars)}
               onOpenTokenControls={openTokenSettings}
               crewPanelOpen={tab === 'crew'}
-              drivingPanelOpen={tab === 'drive'}
+              drivingPanelOpen={drivePanelOpen}
               onOpenCrew={() => openTab('crew')}
-              onOpenDriving={() => openTab('drive')}
+              onOpenDriving={toggleDrivingPanel}
             /> : null}
+          </View>
+        ) : null}
+
+        {!calc && drivePanelOpen && hudCharacter?.vehicle ? (
+          <View
+            testID="combat-visualizer-drive-overlay"
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: Math.max(insets.bottom, Platform.OS === 'web' ? 34 : 4) + 4,
+              alignItems: 'center',
+              zIndex: 70,
+              elevation: 40,
+            }}
+          >
+            <View
+              testID="combat-visualizer-drive-popup"
+              style={{
+                width: drivePanelWidth,
+                maxWidth: '100%',
+                maxHeight: drivePanelMaxHeight,
+                borderWidth: 1,
+                borderColor: c.border,
+                borderRadius: 10,
+                backgroundColor: c.card,
+                overflow: 'hidden',
+                elevation: 12,
+              }}
+            >
+              <View style={{
+                minHeight: 38,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingLeft: 12,
+                paddingRight: 7,
+                borderBottomWidth: 1,
+                borderBottomColor: c.border,
+                backgroundColor: c.background,
+              }}>
+                <Text numberOfLines={1} style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>
+                  {tr('DRIVING CONTROLS')}
+                </Text>
+                <Touch
+                  testID="combat-visualizer-drive-close"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Close driving controls')}
+                  onPress={() => setDrivePanelOpen(false)}
+                  style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Feather name="x" size={18} color={c.text} />
+                </Touch>
+              </View>
+              <ScrollView
+                testID="combat-visualizer-drive-scroll"
+                style={{ flexShrink: 1 }}
+                contentContainerStyle={{ padding: 8, gap: 8 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <DrivingPanel
+                  board={board}
+                  characters={chars}
+                  token={hudVehicleToken}
+                  round={app.currentRound}
+                  onPreview={(cells, blocked) => {
+                    setPathCells(cells);
+                    setPathBlocked(!!blocked);
+                  }}
+                  update={update}
+                  error={app.tacticalError}
+                  combatActive={app.initiativeEntries.length > 0}
+                  activeActorId={activeId}
+                  gm={gm}
+                  effectivePilot={character => effectivePilotSkill(character, {
+                    allArmor: app.allArmor,
+                    hardcoreRadiationRules: app.hardcoreRadiationRules,
+                    mutantGhoulRadiationRules: app.mutantGhoulRadiationRules,
+                    ghoulRadiationHealingOption: app.ghoulRadiationHealingOption,
+                  })}
+                />
+              </ScrollView>
+            </View>
           </View>
         ) : null}
 

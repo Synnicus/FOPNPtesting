@@ -36,7 +36,7 @@ type ModelDraft = {
 const EMPTY_LIBRARY: ObstacleLibrary = { items: [], removedPresetIds: [] };
 const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
 
-function ColorControl({
+export function ColorControl({
   title,
   value,
   palette,

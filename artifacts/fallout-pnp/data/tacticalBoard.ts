@@ -32,6 +32,8 @@ export interface BoardToken extends BoardCell {
   mapIconDataUri?: string;
   /** Visual thickness of the 3D top-down vehicle artwork; does not change elevation or occupancy. */
   extrusionHeight?: number;
+  /** Optional tint for generated vehicle-artwork side faces; undefined samples the artwork. */
+  artworkModelColor?: string;
   imageScale?: number;
   imageOffsetX?: number;
   imageOffsetY?: number;
@@ -59,7 +61,7 @@ export interface BoardToken extends BoardCell {
 }
 
 const CHARACTER_BOARD_APPEARANCE_KEYS = [
-  'imageDataUri', 'imageScale', 'imageOffsetX', 'imageOffsetY',
+  'imageDataUri', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'imageOffsetX', 'imageOffsetY',
   'modelDataUri', 'modelFormat', 'modelName', 'modelScale',
   'modelOffsetX', 'modelOffsetY', 'modelOffsetZ',
   'modelRotationX', 'modelRotationY', 'modelRotationZ',
@@ -380,6 +382,8 @@ export function isCharacterBoardAppearance(value: unknown): value is CharacterBo
   const color = (field: string) => appearance[field] === undefined
     || (typeof appearance[field] === 'string' && /^#[0-9a-f]{6}$/i.test(appearance[field] as string));
   return (appearance.imageDataUri === undefined || isBoardImage(appearance.imageDataUri))
+    && finite('extrusionHeight', MIN_VEHICLE_EXTRUSION_HEIGHT_METERS, MAX_VEHICLE_EXTRUSION_HEIGHT_METERS)
+    && color('artworkModelColor')
     && (appearance.modelDataUri === undefined || isBoardModel(appearance.modelDataUri, appearance.modelFormat))
     && (appearance.modelFormat === undefined || appearance.modelFormat === 'glb' || appearance.modelFormat === 'stl')
     && (appearance.modelName === undefined
@@ -428,6 +432,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (t.modelRotationY === undefined || finite(t.modelRotationY, -3600, 3600))
     && (t.modelRotationZ === undefined || finite(t.modelRotationZ, -3600, 3600))
     && (t.modelColor === undefined || (typeof t.modelColor === 'string' && /^#[0-9a-f]{6}$/i.test(t.modelColor)))
+    && (t.artworkModelColor === undefined || (typeof t.artworkModelColor === 'string' && /^#[0-9a-f]{6}$/i.test(t.artworkModelColor)))
     && (t.baseColor === undefined || (typeof t.baseColor === 'string' && /^#[0-9a-f]{6}$/i.test(t.baseColor)))
     && finite(t.speedKph, 0, 2000) && (t.lastMovedRound === undefined || (Number.isInteger(t.lastMovedRound) && t.lastMovedRound >= 0))
     && (t.movementTurn === undefined || typeof t.movementTurn === 'string')

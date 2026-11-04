@@ -147,6 +147,7 @@ export default function CombatHudDock({
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
   const isCalculatorAttacker = attacker?.id === calculatorAttackerId;
+  const isVehicle = !!attacker?.vehicle;
   const portraitWidth = landscape
     ? Math.min(52, Math.max(44, Math.round(viewportWidth * 0.06)))
     : Math.min(68, Math.max(44, Math.round(viewportWidth * 0.11)));
@@ -360,31 +361,6 @@ export default function CombatHudDock({
                   {tr('CREW')}
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                testID="combat-hud-vehicle-driving"
-                accessibilityRole="button"
-                accessibilityLabel={tr('Open vehicle route planning')}
-                accessibilityState={{ selected: drivingPanelOpen }}
-                onPress={onOpenDriving}
-                style={{
-                  minWidth: compact ? 49 : 78,
-                  maxWidth: compact ? 62 : 96,
-                  paddingHorizontal: compact ? 4 : 7,
-                  paddingVertical: 5,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  gap: 2,
-                  borderWidth: 1,
-                  borderColor: drivingPanelOpen ? colors.primary : colors.border,
-                  borderRadius: 4,
-                  backgroundColor: drivingPanelOpen ? colors.primary : colors.background,
-                }}
-              >
-                <Feather name="navigation" size={compact ? 11 : 13} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
-                <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
-                  {tr('DRIVING')}
-                </Text>
-              </TouchableOpacity>
             </>
           ) : null}
         </ScrollView>
@@ -454,32 +430,59 @@ export default function CombatHudDock({
               {tr('TARGET')}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            testID="combat-hud-move"
-            accessibilityRole="button"
-            accessibilityLabel={tr(movementMode ? 'Cancel movement' : 'Move selected attacker')}
-            accessibilityState={{ selected: movementMode, disabled: !canMove || !isCalculatorAttacker }}
-            disabled={!canMove || !isCalculatorAttacker}
-            onPress={onToggleMove}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 34,
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 2,
-              borderWidth: 1,
-              borderColor: movementMode ? colors.primary : colors.border,
-              borderRadius: 5,
-              backgroundColor: movementMode ? colors.primary : colors.background,
-              opacity: canMove ? 1 : 0.45,
-            }}
-          >
-            <Feather name="move" size={compact ? 12 : 15} color={movementMode ? colors.primaryForeground : colors.primary} />
-            <Text numberOfLines={1} style={{ color: movementMode ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
-              {tr('MOVE')}
-            </Text>
-          </TouchableOpacity>
+          {isVehicle ? (
+            <TouchableOpacity
+              testID="combat-hud-drive"
+              accessibilityRole="button"
+              accessibilityLabel={tr('Open vehicle driving controls')}
+              accessibilityState={{ selected: drivingPanelOpen }}
+              onPress={onOpenDriving}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 34,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 2,
+                borderWidth: 1,
+                borderColor: drivingPanelOpen ? colors.primary : colors.border,
+                borderRadius: 5,
+                backgroundColor: drivingPanelOpen ? colors.primary : colors.background,
+              }}
+            >
+              <Feather name="navigation" size={compact ? 12 : 15} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+                {tr('DRIVE')}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              testID="combat-hud-move"
+              accessibilityRole="button"
+              accessibilityLabel={tr(movementMode ? 'Cancel movement' : 'Move selected attacker')}
+              accessibilityState={{ selected: movementMode, disabled: !canMove || !isCalculatorAttacker }}
+              disabled={!canMove || !isCalculatorAttacker}
+              onPress={onToggleMove}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 34,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 2,
+                borderWidth: 1,
+                borderColor: movementMode ? colors.primary : colors.border,
+                borderRadius: 5,
+                backgroundColor: movementMode ? colors.primary : colors.background,
+                opacity: canMove ? 1 : 0.45,
+              }}
+            >
+              <Feather name="move" size={compact ? 12 : 15} color={movementMode ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: movementMode ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+                {tr('MOVE')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
         <View style={{ flexDirection: 'row', gap: 5 }}>
           <TouchableOpacity

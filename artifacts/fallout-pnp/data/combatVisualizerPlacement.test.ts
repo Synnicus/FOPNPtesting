@@ -153,11 +153,11 @@ test('facing indicators appear in both board views while standee artwork stays u
   const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
   assert.match(board3D, /function makePreviewFacingArrow/);
   assert.match(board3D, /function makeBaseFacingTriangle/);
-  assert.match(board3D, /facingGroup\.rotation\.y = -token\.facing/);
+  assert.match(board3D, /const facing = props\.facingPreview\?\.characterId === character\.id[\s\S]*?facingGroup\.rotation\.y = -facing/);
   assert.match(board3D, /facingGroup\.add\(base\)/);
   assert.match(board3D, /if \(props\.previewOnlyFacingIndicator \|\| \(props\.showFacingIndicator && !isVehicle\)\) \{[\s\S]*makePreviewFacingArrow\([\s\S]*makeBaseFacingTriangle\(/);
   assert.equal(board3D.includes('material.rotation = -token.facing * Math.PI / 180;'), false);
-  assert.match(board2D, /props\.showFacingIndicator[\s\S]*rotate\(\$\{t\.facing\}\)/);
+  assert.match(board2D, /props\.showFacingIndicator[\s\S]*rotate\(\$\{facing\}\)/);
   assert.match(board2D, /props\.showFacingIndicator && !veh/);
   const facingIndicatorStart = board2D.indexOf('{props.showFacingIndicator && !veh ?');
   const tokenArtworkStart = board2D.indexOf('{veh && uri ?');

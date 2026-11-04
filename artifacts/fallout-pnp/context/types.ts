@@ -791,6 +791,9 @@ export interface CharacterInventoryItem {
 /** Character-owned board artwork and miniature model settings, reused whenever placed. */
 export interface CharacterBoardAppearance {
   imageDataUri?: string;
+  /** Generated vehicle-image extrusion settings; visual only. */
+  extrusionHeight?: number;
+  artworkModelColor?: string;
   imageScale?: number;
   imageOffsetX?: number;
   imageOffsetY?: number;

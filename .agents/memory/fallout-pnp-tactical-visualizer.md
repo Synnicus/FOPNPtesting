@@ -128,3 +128,9 @@ Browser geometry checks of the full-screen combat modal must wait for its slide-
 **Why:** An immediate measurement after WebGL initialization reported an intermediate viewport position and falsely looked like panel-induced movement.
 
 **How to apply:** Sample viewport and canvas bounds across consecutive frames before comparing the closed and open panel states. Before projecting a test tap into 3D, repeat the stability check after each panel or mode transition; WebGL can be ready before its input bounds finish resizing.
+
+Generated vehicle models from 2D artwork keep the image texture on top, while their extrusion sides default to the dominant visible artwork color. A character-owned artwork color can override that sample; it is separate from custom STL model tint.
+
+**Why:** The user wants generated vehicle shapes to match their source artwork without losing its texture, while still allowing a custom side color.
+
+**How to apply:** Sample alpha-visible artwork pixels for the default side color, preserve the original image on the top surface, and apply the override only to image-generated extrusions rather than custom GLB/STL materials.

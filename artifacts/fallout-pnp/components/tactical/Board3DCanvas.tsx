@@ -64,6 +64,8 @@ interface Props {
   shotAnimations?: readonly BoardShotAnimation[];
   /** Show each board token's facing direction. */
   showFacingIndicator?: boolean;
+  /** Transient dial rotation; updates the existing token group without rebuilding the scene. */
+  facingPreview?: { characterId: string; facing: number } | null;
   /** Show the model's expected front direction in an isolated model preview only. */
   previewOnlyFacingIndicator?: boolean;
   rings?: BoardRing[];
@@ -121,6 +123,7 @@ interface Runtime {
   generation: number;
   interactive: THREE.Object3D[];
   billboards: THREE.Group[];
+  facingGroups: Map<string, THREE.Group>;
   textureSampleTargets: Map<string, THREE.Vector3>;
   modelCache: Map<string, Promise<ModelTemplate>>;
   shotEffects: ShotEffectRuntime[];
@@ -366,10 +369,14 @@ function addVehicleArtworkExtrusion(
   sourceUri: string | undefined,
   generation: number,
 ) {
-  const tint = colorHex(primaryColor);
-  const fallback = () => addVehicleArtworkFallback(parent, runtime, board, token, character, tint, sourceUri, generation);
+  const fallbackTint = token.artworkModelColor ? colorHex(token.artworkModelColor) : colorHex(primaryColor);
+  const fallback = () => addVehicleArtworkFallback(parent, runtime, board, token, character, fallbackTint, sourceUri, generation);
   const attach = (artwork: { width: number; height: number; pixels: Uint8Array }, preserveAspect: boolean) => {
     if (!runtime.running || runtime.generation !== generation) return;
+    const sampledColor = dominantVisibleArtworkColor(artwork);
+    const sideTint = token.artworkModelColor
+      ? colorHex(token.artworkModelColor)
+      : new THREE.Color(sampledColor ?? fallbackTint.getHex());
     const mask = sampleVehicleArtworkMask(artwork);
     const dimensions = vehicleArtworkDimensions(token, artwork.width, artwork.height, board.grid, preserveAspect);
     const heightMeters = Math.min(
@@ -378,7 +385,10 @@ function addVehicleArtworkExtrusion(
     );
     const height = heightMeters / board.metersPerCell * CELL;
     const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
-    if (!buffers) { fallback(); return; }
+    if (!buffers) {
+      addVehicleArtworkFallback(parent, runtime, board, token, character, sideTint, sourceUri, generation);
+      return;
+    }
     const texture = createArtworkTexture(artwork);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
@@ -388,7 +398,7 @@ function addVehicleArtworkExtrusion(
     geometry.addGroup(buffers.sideIndexCount, buffers.topIndexCount, 1);
     geometry.computeVertexNormals();
     const sideMaterial = new THREE.MeshStandardMaterial({
-      color: tint.clone().multiplyScalar(0.72), roughness: 0.78, metalness: 0.12, side: THREE.DoubleSide,
+      color: sideTint.clone().multiplyScalar(0.72), roughness: 0.78, metalness: 0.12, side: THREE.DoubleSide,
     });
     const topMaterial = new THREE.MeshBasicMaterial({
       map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: true,
@@ -1122,6 +1132,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.textureSampleTargets.clear();
   runtime.interactive.length = 0;
   runtime.billboards.length = 0;
+  runtime.facingGroups.clear();
   runtime.shotEffects.length = 0;
   const { board, characters } = props;
   const visibleArtBounds = new Map<string, { bottom: number; top: number }>();
@@ -1253,8 +1264,12 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     runtime.interactive.push(tokenGroup);
 
     const facingGroup = new THREE.Group();
-    facingGroup.rotation.y = -token.facing * Math.PI / 180;
+    const facing = props.facingPreview?.characterId === character.id
+      ? props.facingPreview.facing
+      : token.facing;
+    facingGroup.rotation.y = -facing * Math.PI / 180;
     tokenGroup.add(facingGroup);
+    runtime.facingGroups.set(character.id, facingGroup);
     const figureGroup = new THREE.Group();
     const modelGroup = new THREE.Group();
     if (!isVehicle) {
@@ -1694,6 +1709,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const previewSnapshotAttemptedRef = useRef(false);
   const propsRef = useRef(props); propsRef.current = props;
   const colorsRef = useRef(colors); colorsRef.current = colors;
+  const facingPreviewRef = useRef<Props['facingPreview']>(null);
   const poseRef = useRef<CameraPose>({ theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 });
   const layoutRef = useRef({ width: 0, height: 0 });
   const gestureRef = useRef({
@@ -1767,7 +1783,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
         gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0,
-        interactive: [], billboards: [], textureSampleTargets: new Map(), modelCache: new Map(), shotEffects: [],
+        interactive: [], billboards: [], facingGroups: new Map(), textureSampleTargets: new Map(), modelCache: new Map(), shotEffects: [],
       };
       runtimeRef.current = runtime;
       previewSnapshotAttemptedRef.current = false;
@@ -1840,6 +1856,24 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.rings, props.burstCone, props.burstTargetIds, props.selectedObstacleId,
     props.editingObstacleFootprint, colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    const previous = facingPreviewRef.current;
+    const affectedIds = new Set<string>();
+    if (previous?.characterId) affectedIds.add(previous.characterId);
+    if (props.facingPreview?.characterId) affectedIds.add(props.facingPreview.characterId);
+    if (runtime?.running) {
+      for (const characterId of affectedIds) {
+        const preview = props.facingPreview?.characterId === characterId ? props.facingPreview : null;
+        const boardFacing = props.board.tokens.find(token => token.characterId === characterId)?.facing;
+        const facing = preview?.facing ?? boardFacing;
+        const group = runtime.facingGroups.get(characterId);
+        if (group && facing !== undefined) group.rotation.y = -facing * Math.PI / 180;
+      }
+    }
+    facingPreviewRef.current = props.facingPreview ?? null;
+  }, [props.facingPreview, props.board.tokens]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof WebGLRenderingContext !== 'undefined') return;

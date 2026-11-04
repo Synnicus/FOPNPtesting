@@ -45,6 +45,7 @@ interface Props {
   impact?: BoardCell | null;
   shotAnimations?: readonly BoardShotAnimation[];
   showFacingIndicator?: boolean;
+  facingPreview?: { characterId: string; facing: number } | null;
   rings?: BoardRing[];
   burstCone?: BoardBurstCone | null;
   burstTargetIds?: string[];
@@ -322,6 +323,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const renderToken = (t: BoardToken) => {
     const ch = charOf(t.characterId);
     const veh = !!ch?.vehicle;
+    const facing = props.facingPreview?.characterId === t.characterId
+      ? props.facingPreview.facing
+      : t.facing;
     const p = cellPoint(t, board.grid, CELL);
     const fp = footprint(t, board.grid);
     const sel = props.selectedId === t.characterId;
@@ -351,7 +355,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       <G key={t.characterId} opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1} transform={`translate(${off.x} ${off.y})`}>
         {fp.map((f, i) => shape(f, sel ? c.primary : hue, role ?? (act ? c.primary : c.mutedForeground), `${t.characterId}-${i}`, veh ? 0.18 : 0.12))}
         {props.showFacingIndicator && !veh ? (
-          <G transform={`translate(${p.x} ${p.y}) rotate(${t.facing})`}>
+          <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
             <Path
               d={`M 0 ${-facingExtent - 8} L -5 ${-facingExtent + 2} L 5 ${-facingExtent + 2} Z`}
               fill={c.primary}
@@ -362,12 +366,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           </G>
         ) : null}
         {veh && uri ? (
-          <G transform={`translate(${p.x} ${p.y}) rotate(${t.facing})`}>
+          <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
             <SvgImage href={uri} x={(-Math.floor(t.width / 2) - 0.5) * CELL} y={(-Math.floor(t.length / 2) - 0.5) * CELL}
               width={t.width * CELL} height={t.length * CELL} preserveAspectRatio="xMidYMid meet" />
           </G>
         ) : veh ? (
-          <G transform={`translate(${p.x} ${p.y}) rotate(${t.facing})`}>
+          <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
             {uri ? (
               <SvgImage href={uri} x={-iconW / 2} y={-iconH / 2} width={iconW} height={iconH} preserveAspectRatio="xMidYMid meet" />
             ) : vehiclePaths ? (
