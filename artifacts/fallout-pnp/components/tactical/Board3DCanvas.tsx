@@ -686,11 +686,9 @@ function makePreviewFacingArrow(
   parent.add(shaft, head);
 }
 
-function makeBaseFacingTriangle(parent: THREE.Group, baseTint: string, topY: number, scale = 1) {
-  const baseColor = new THREE.Color(baseTint);
-  const luminance = baseColor.r * 0.2126 + baseColor.g * 0.7152 + baseColor.b * 0.0722;
+function makeBaseFacingTriangle(parent: THREE.Group, indicatorColor: string, topY: number, scale = 1) {
   const material = new THREE.MeshBasicMaterial({
-    color: luminance > 0.42 ? 0x2b2009 : 0xffd36a,
+    color: indicatorColor,
     side: THREE.DoubleSide,
     depthTest: false,
     depthWrite: false,
@@ -1336,7 +1334,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       } else {
         makeBaseFacingTriangle(
           facingGroup,
-          token.baseColor ?? '#111111',
+          color.primary,
           MINIATURE_BASE_TOP,
         );
       }

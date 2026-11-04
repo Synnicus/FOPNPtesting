@@ -111,6 +111,12 @@ Vehicle crew assignments include separate Pilot and Gunner roles plus passenger 
 
 **How to apply:** Preserve these assignments with each vehicle and campaign map. Treat every assigned occupant as boarded for board visibility and vehicle blast/crash occupant handling.
 
+The 3D board rebuild effect disposes and reloads scene textures, so array-valued overlay props must keep stable references during transient UI updates such as facing-dial movement.
+
+**Why:** Newly allocated empty blast-ring and burst-target arrays retriggered a full scene rebuild on each dial update, briefly removing terrain and standee textures.
+
+**How to apply:** Memoize computed overlay arrays and reuse module-level empty arrays passed to the 3D canvas. Keep transient facing previews on their dedicated in-place rotation path rather than adding them to scene-rebuild dependencies.
+
 The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI influences may improve clarity, pacing, and feedback, but should not replace its classic visual character.
 
 **Why:** The user wants the familiar Fallout 2 feel while allowing modern influences for how the visualizer looks and feels.

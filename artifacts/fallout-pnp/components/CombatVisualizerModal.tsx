@@ -46,6 +46,7 @@ import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import type { BoardShotAnimation } from '@/data/combatShotVisuals';
 
 type Tab = 'token' | 'crew' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
+const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   attackerId: string | null; defenderId: string | null;
@@ -288,6 +289,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const selectedToken = sel && selectedTokenCharacter
     ? applyCharacterBoardAppearance(sel, selectedTokenCharacter)
     : sel;
+  const selectedTokenId = selectedToken?.characterId ?? null;
+  useEffect(() => {
+    if (tab === 'token' && !selectedTokenId) setTab(null);
+  }, [tab, selectedTokenId]);
   const gmActionToken = gm && !pendingPlacement
     ? board.tokens.find(token => token.characterId === selectedId)
     : undefined;
@@ -489,10 +494,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const profile = p.areaProfiles.find(x => x.id === blastId);
   const zones = useMemo(() => blastZones(profile, app.areaProfileRangeOverrides), [profile, app.areaProfileRangeOverrides]);
-  const rings = zones.map((z, i) => ({
+  const rings = useMemo(() => zones.map((z, i) => ({
     radius: z.maxDistance / board.metersPerCell + 0.5,
     color: ZONE_COLORS[i % ZONE_COLORS.length],
-  }));
+  })), [zones, board.metersPerCell]);
 
   const burst = useMemo(() => {
     const aim = p.burstAim ?? dTok;
@@ -507,6 +512,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       .sort((a, b) => tokenDistance(aTok, a, board) - tokenDistance(aTok, b, board));
     return { aim, aimCharacterId, cone, inside };
   }, [p.isBurst, p.burstRangeCells, p.burstAim, p.burstAimTargetId, p.defenderId, aTok, dTok, board, chars]);
+  const burstTargetIds = useMemo(
+    () => burst?.inside.map(target => target.characterId),
+    [burst],
+  );
   const followupTargetIndex = p.burstFollowupActive
     ? burst?.inside.findIndex(token => token.characterId === dTok?.characterId) ?? -1
     : -1;
@@ -657,7 +666,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setSelectedId(hit.id); setObstacleId(null);
       if (tab === 'token') setTab(null);
     } else if (hit?.kind === 'obstacle') { setSelectedId(null); setObstacleId(hit.id); setTab('obstacles'); }
-    else { setSelectedId(null); setObstacleId(null); }
+    else {
+      setSelectedId(null);
+      setObstacleId(null);
+      if (tab === 'token') setTab(null);
+    }
   };
   const cancelMovement = () => {
     setMovementMode(false);
@@ -1365,8 +1378,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
-              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
-              burstCone={burst?.cone} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
+              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
+              burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               editingObstacleFootprint={editingObstacleFootprint}
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
               dragTokenId={pendingPlacement?.characterId ?? selectedId} onTap={onTap}
@@ -1384,8 +1397,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
-              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : []}
-              burstCone={burst?.cone} burstTargetIds={burst?.inside.map(t => t.characterId)} selectedObstacleId={obstacleId}
+              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
+              burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? selectedId}
               cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
               onHover={movementMode ? cell => setMovementHoverCell(current => current?.q === cell?.q && current?.r === cell?.r ? current : cell) : undefined}

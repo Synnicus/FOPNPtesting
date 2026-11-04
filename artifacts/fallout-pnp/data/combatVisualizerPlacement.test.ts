@@ -178,10 +178,11 @@ test('facing indicators appear in both board views while standee artwork stays u
     board3D.indexOf('function makeBaseFacingTriangle'),
     board3D.indexOf('function transformedModel'),
   );
+  assert.match(baseTriangle, /function makeBaseFacingTriangle\(parent: THREE\.Group, indicatorColor: string,[\s\S]*?color: indicatorColor/);
   assert.match(baseTriangle, /const tipZ = -0\.445 \* scale/);
   assert.match(baseTriangle, /triangle\.position\.y = topY \+ 0\.002/);
   assert.doesNotMatch(baseTriangle, /shaft|ConeGeometry/);
-  assert.match(board3D, /makeBaseFacingTriangle\([\s\S]*MINIATURE_BASE_TOP/);
+  assert.match(board3D, /makeBaseFacingTriangle\(\s*facingGroup,\s*color\.primary,\s*MINIATURE_BASE_TOP/);
   assert.match(modelManager, /facing: 0,[\s\S]*elevation: 0/);
   assert.match(modelManager, /tokens: \[previewToken\]/);
   assert.match(modelManager, /previewOnlyFacingIndicator/);

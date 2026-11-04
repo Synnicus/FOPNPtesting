@@ -104,6 +104,23 @@ test('facing dial previews character and vehicle rotation while dragging, then s
   assert.match(board3d, /props\.facingPreview, props\.board\.tokens/);
 });
 
+test('facing previews do not invalidate 3D textures through unstable overlay props', () => {
+  assert.match(visualizer, /const rings = useMemo\(\(\) => zones\.map/);
+  assert.match(visualizer, /const burstTargetIds = useMemo\([\s\S]*?burst\?\.inside\.map/);
+  assert.match(visualizer, /rings=\{tab === 'blast' \? rings : EMPTY_AREA_RINGS\}/);
+  assert.equal((visualizer.match(/burstTargetIds=\{burstTargetIds\}/g) ?? []).length, 2);
+
+  const rebuildStart = board3d.indexOf('useEffect(() => {\n    const runtime = runtimeRef.current;\n    if (runtime?.running) buildRef.current(runtime);');
+  const rebuildEnd = board3d.indexOf('\n\n  useEffect(() => {', rebuildStart + 1);
+  assert.ok(rebuildStart >= 0 && rebuildEnd > rebuildStart);
+  assert.doesNotMatch(board3d.slice(rebuildStart, rebuildEnd), /facingPreview/);
+});
+
+test('token settings close when their selected character is cleared', () => {
+  assert.match(visualizer, /const selectedTokenId = selectedToken\?\.characterId \?\? null;\s*useEffect\(\(\) => \{\s*if \(tab === 'token' && !selectedTokenId\) setTab\(null\);\s*\}, \[tab, selectedTokenId\]\)/);
+  assert.match(visualizer, /else \{\s*setSelectedId\(null\);\s*setObstacleId\(null\);\s*if \(tab === 'token'\) setTab\(null\);\s*\}/);
+});
+
 test('obstacle placement has its own toolbar panel directly after combatant placement', () => {
   assert.match(visualizer, /icon="shield" a11y=\{tr\('OBSTACLES'\)\} active=\{tab === 'obstacles'\}/);
   assert.doesNotMatch(visualizer, /t: 'obstacles'.*OBSTACLE STICKERS/);
