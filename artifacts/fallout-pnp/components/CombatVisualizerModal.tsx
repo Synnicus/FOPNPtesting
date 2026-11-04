@@ -13,6 +13,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useApp } from '@/context/AppContext';
 import type { CharacterBoardAppearance } from '@/context/types';
+import type { BodyPart } from '@/data/criticals';
 import type { AreaDamageProfile } from '@/data/areaEffects';
 import {
   applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
@@ -48,6 +49,7 @@ type Tab = 'token' | 'crew' | 'drive' | 'blast' | 'spawn' | 'place' | 'obstacles
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   attackerId: string | null; defenderId: string | null;
+  aimedBodyPart?: BodyPart | null;
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
   combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
@@ -1279,6 +1281,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           {threeD ? (
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
+              aimedBodyPart={p.aimedBodyPart === 'head' || p.aimedBodyPart === 'legs' ? p.aimedBodyPart : null}
               shotAnimations={p.shotAnimations}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}

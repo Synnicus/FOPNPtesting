@@ -337,6 +337,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const iconW = Math.max(16, t.width * CELL - 6);
     const iconH = Math.max(16, t.length * (board.grid === 'hex' ? CELL * Math.sqrt(3) / 2 : CELL) - 6);
     const tokenR = veh ? Math.max(iconW, iconH) / 2 : r;
+    const facingExtent = veh ? iconH / 2 : r;
     const vehiclePaths = veh ? vehicleTopDownSilhouette(ch?.vehicle?.category) : null;
     const hpPct = ch ? Math.max(0, Math.min(1, ch.currentHp / Math.max(1, ch.maxHp))) : 1;
     const apCount = ch && !veh ? Math.max(0, Math.min(20, Math.floor(ch.currentAP))) : 0;
@@ -349,6 +350,17 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     return (
       <G key={t.characterId} opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1} transform={`translate(${off.x} ${off.y})`}>
         {fp.map((f, i) => shape(f, sel ? c.primary : hue, role ?? (act ? c.primary : c.mutedForeground), `${t.characterId}-${i}`, veh ? 0.18 : 0.12))}
+        {props.showFacingIndicator && !veh ? (
+          <G transform={`translate(${p.x} ${p.y}) rotate(${t.facing})`}>
+            <Path
+              d={`M 0 ${-facingExtent - 8} L -5 ${-facingExtent + 2} L 5 ${-facingExtent + 2} Z`}
+              fill={c.primary}
+              stroke={c.background}
+              strokeWidth={1.5}
+              strokeLinejoin="round"
+            />
+          </G>
+        ) : null}
         {veh && uri ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${t.facing})`}>
             <SvgImage href={uri} x={(-Math.floor(t.width / 2) - 0.5) * CELL} y={(-Math.floor(t.length / 2) - 0.5) * CELL}
@@ -391,29 +403,6 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
         ) : null}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
-        {props.showFacingIndicator ? (
-          <G transform={`translate(${p.x} ${p.y}) rotate(${t.facing})`}>
-            <Path
-              d={`M 0 ${-tokenR * 0.38} L 0 ${-tokenR - 5}`}
-              stroke={c.background}
-              strokeWidth={5}
-              strokeLinecap="round"
-            />
-            <Path
-              d={`M 0 ${-tokenR - 12} L -5 ${-tokenR - 4} L 5 ${-tokenR - 4} Z`}
-              fill={c.primary}
-              stroke={c.background}
-              strokeWidth={1.5}
-              strokeLinejoin="round"
-            />
-            <Path
-              d={`M 0 ${-tokenR * 0.38} L 0 ${-tokenR - 5}`}
-              stroke={c.primary}
-              strokeWidth={2.4}
-              strokeLinecap="round"
-            />
-          </G>
-        ) : null}
         <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3.5} fill="#b84237" rx={1.5} />
         {hpPct > 0 ? <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3.5} fill="#54a960" rx={1.5} /> : null}
         {apCount > 0 ? Array.from({ length: apCount }, (_, index) => {

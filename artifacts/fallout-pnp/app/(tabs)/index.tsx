@@ -6091,6 +6091,7 @@ export default function CombatScreen() {
       onClose={() => { setShowBoard(false); setUseBoardRange(false); }}
       attackerId={attackerId}
       defenderId={defenderId}
+      aimedBodyPart={isAimed && !vehicleTargeting ? targetedBodyPart : null}
       onAttackerChange={id => { setAttackerId(id); setUseBoardRange(true); }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
       combatPanel={combatPanel}

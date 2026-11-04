@@ -22,7 +22,7 @@ import {
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
-  BOARD_SIGHT_EYE_HEIGHT_METERS, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_TACTICAL_GRID_LINE_WIDTH,
+  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
   type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
@@ -33,6 +33,7 @@ import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
+import { visualAimHeight, type VisualAimPart } from '@/data/visualAim';
 import {
   sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
   type BoardShotAnimation,
@@ -58,6 +59,7 @@ interface Props {
   pathColor?: string;
   sightlineCells?: BoardCell[] | null;
   sightlineColor?: string;
+  aimedBodyPart?: VisualAimPart;
   impact?: BoardCell | null;
   shotAnimations?: readonly BoardShotAnimation[];
   /** Show each board token's facing direction. */
@@ -529,7 +531,8 @@ function addBoardGrid(parent: THREE.Group, board: TacticalBoard, fallbackColor: 
     depthWrite: false,
     side: THREE.DoubleSide,
   }));
-  gridLines.renderOrder = 1;
+  // Render the translucent floor grid before transparent standee sprites.
+  gridLines.renderOrder = -1;
   parent.add(gridLines);
 }
 
@@ -1121,6 +1124,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.billboards.length = 0;
   runtime.shotEffects.length = 0;
   const { board, characters } = props;
+  const visibleArtBounds = new Map<string, { bottom: number; top: number }>();
+  let refreshSightline = () => {};
   const maxR = Math.max(board.rows, board.columns);
   const { width, height } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   runtime.scene.background = colorHex(color.background);
@@ -1180,22 +1185,52 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   if (props.sightlineCells && props.sightlineCells.length > 1) {
     const sightSource = board.tokens.find(token => token.characterId === props.attackerId);
     const sightTarget = board.tokens.find(token => token.characterId === props.defenderId);
-    const sourceHeight = ((sightSource?.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS) / board.metersPerCell * CELL;
-    const targetHeight = ((sightTarget?.elevation ?? 0) + BOARD_SIGHT_EYE_HEIGHT_METERS) / board.metersPerCell * CELL;
-    const firstCell = props.sightlineCells[0];
-    const lastCell = props.sightlineCells[props.sightlineCells.length - 1];
-    const start = cellPoint(firstCell, board.grid, CELL);
-    const end = cellPoint(lastCell, board.grid, CELL);
-    const points = [
-      new THREE.Vector3(start.x, sourceHeight, start.y),
-      new THREE.Vector3(end.x, targetHeight, end.y),
-    ];
-    const geometry = new THREE.BufferGeometry().setFromPoints(points);
-    const sightline = new THREE.Line(geometry, new THREE.LineDashedMaterial({
-      color: props.sightlineColor ?? color.primary, dashSize: 0.3, gapSize: 0.2, transparent: true, opacity: 0.95,
-    }));
-    sightline.computeLineDistances();
-    runtime.content.add(sightline);
+    if (sightSource && sightTarget) {
+      const sourcePoint = cellPoint(sightSource, board.grid, CELL);
+      const targetPoint = cellPoint(sightTarget, board.grid, CELL);
+      const sightline = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.028, 0.028, 1, 10),
+        new THREE.MeshBasicMaterial({
+          color: props.sightlineColor ?? color.primary,
+          transparent: true,
+          opacity: 0.96,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      sightline.renderOrder = 9000;
+      sightline.frustumCulled = false;
+      runtime.content.add(sightline);
+      const up = new THREE.Vector3(0, 1, 0);
+      refreshSightline = () => {
+        const sourceBounds = visibleArtBounds.get(sightSource.characterId);
+        const targetBounds = visibleArtBounds.get(sightTarget.characterId);
+        if (!sourceBounds || !targetBounds) {
+          sightline.visible = false;
+          return;
+        }
+        const start = new THREE.Vector3(
+          sourcePoint.x,
+          visualAimHeight(sourceBounds, null),
+          sourcePoint.y,
+        );
+        const end = new THREE.Vector3(
+          targetPoint.x,
+          visualAimHeight(targetBounds, props.aimedBodyPart),
+          targetPoint.y,
+        );
+        const direction = end.sub(start);
+        const length = direction.length();
+        if (length < 0.001) {
+          sightline.visible = false;
+          return;
+        }
+        sightline.visible = true;
+        sightline.position.copy(start).addScaledVector(direction, 0.5);
+        sightline.quaternion.setFromUnitVectors(up, direction.multiplyScalar(1 / length));
+        sightline.scale.set(1, length, 1);
+      };
+    }
   }
   for (const token of board.tokens) {
     const character = characters.find(item => item.id === token.characterId);
@@ -1241,7 +1276,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       figureGroup.position.y = MINIATURE_BASE_TOP;
       modelGroup.position.y = MINIATURE_BASE_TOP;
     }
-    if (props.showFacingIndicator || props.previewOnlyFacingIndicator) {
+    if (props.previewOnlyFacingIndicator || (props.showFacingIndicator && !isVehicle)) {
       if (isVehicle) {
         makePreviewFacingArrow(
           facingGroup,
@@ -1263,7 +1298,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       kind: 'fallback' | 'portrait' | 'glb' | 'stl',
       visualGroup: THREE.Group = figureGroup,
     ) => {
-      if (!props.onVisualBaseContact || isVehicle) return;
+      runtime.content.updateMatrixWorld(true);
       visualGroup.updateMatrixWorld(true);
       const bounds = new THREE.Box3();
       let mappedMaterialCount = 0;
@@ -1279,7 +1314,12 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
             center.y + (visibleBottomOffset ?? -Math.abs(scale.y) / 2),
             center.z,
           ));
-          bounds.expandByPoint(new THREE.Vector3(center.x, center.y + Math.abs(scale.y) / 2, center.z));
+          const visibleTopOffset = sprite.userData.visibleTopOffset as number | undefined;
+          bounds.expandByPoint(new THREE.Vector3(
+            center.x,
+            center.y + (visibleTopOffset ?? Math.abs(scale.y) / 2),
+            center.z,
+          ));
           return;
         }
         const mesh = object as THREE.Mesh;
@@ -1294,6 +1334,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         bounds.union(new THREE.Box3().setFromObject(mesh));
       });
       if (bounds.isEmpty()) return;
+      visibleArtBounds.set(character.id, { bottom: bounds.min.y, top: bounds.max.y });
+      refreshSightline();
+      if (!props.onVisualBaseContact || isVehicle) return;
       const baseTop = tokenGroup.localToWorld(new THREE.Vector3(0, MINIATURE_BASE_TOP, 0)).y;
       props.onVisualBaseContact({
         characterId: character.id,
@@ -1353,6 +1396,20 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         : characterImage
           ? figureGroup.position.y + characterImageHeight + (token.imageOffsetY ?? 0) * 0.42
           : figureGroup.position.y + (/super.?mutant|behemoth/i.test(character.race) ? 1.35 : 1.05);
+    const estimatedArtBottom = groundY
+      + (isVehicle ? 0 : MINIATURE_BASE_TOP)
+      + (token.modelDataUri ? token.modelOffsetY ?? 0 : !isVehicle && characterImage ? (token.imageOffsetY ?? 0) * 0.42 : 0);
+    const estimatedImageOffset = !isVehicle && characterImage ? (token.imageOffsetY ?? 0) * 0.42 : 0;
+    const estimatedArtHeight = isVehicle
+      ? artHeight
+      : Math.max(0.1, artHeight - MINIATURE_BASE_TOP - estimatedImageOffset);
+    if (!visibleArtBounds.has(character.id)) {
+      visibleArtBounds.set(character.id, {
+        bottom: estimatedArtBottom,
+        top: estimatedArtBottom + estimatedArtHeight,
+      });
+      refreshSightline();
+    }
     const statusWidth = isVehicle ? Math.max(0.8, visualSize * 0.75) : 0.84;
     const statusGroup = new THREE.Group();
     statusGroup.position.set(position.x, groundY + artHeight + 0.32, position.y);
@@ -1435,9 +1492,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         texture.needsUpdate = true;
         const alphaInsets = visibleAlphaVerticalInsets(texture);
         const alphaBottomInset = alphaInsets?.bottom;
+        const alphaTopInset = alphaInsets?.top;
         const imageHeight = textureImage?.height ?? 0;
         const bottomGap = alphaBottomInset !== undefined && imageHeight > 0
           ? Math.max(0, alphaBottomInset / imageHeight - texture.offset.y) * characterImageHeight
+          : 0;
+        const topGap = alphaTopInset !== undefined && imageHeight > 0
+          ? Math.max(0, alphaTopInset / imageHeight + texture.offset.y) * characterImageHeight
           : 0;
         image.scale.set(
           Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
@@ -1449,10 +1510,11 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           characterImageHeight / 2 - bottomGap,
           0,
         );
-        if (alphaBottomInset !== undefined) {
+        if (alphaInsets) {
           image.userData.visibleBottomOffset = -characterImageHeight / 2 + bottomGap;
+          image.userData.visibleTopOffset = characterImageHeight / 2 - topGap;
           figureGroup.userData.visibleAlphaTopInset = alphaInsets!.top;
-          figureGroup.userData.visibleAlphaBottomInset = alphaBottomInset;
+          figureGroup.userData.visibleAlphaBottomInset = alphaInsets.bottom;
         }
         image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
         figureGroup.add(image);
@@ -1776,7 +1838,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations,
-    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.impact, props.rings, props.burstCone, props.burstTargetIds, props.selectedObstacleId,
+    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.rings, props.burstCone, props.burstTargetIds, props.selectedObstacleId,
     props.editingObstacleFootprint, colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
 
   useEffect(() => {

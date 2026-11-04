@@ -155,11 +155,20 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(board3D, /function makeBaseFacingTriangle/);
   assert.match(board3D, /facingGroup\.rotation\.y = -token\.facing/);
   assert.match(board3D, /facingGroup\.add\(base\)/);
-  assert.match(board3D, /if \(props\.showFacingIndicator \|\| props\.previewOnlyFacingIndicator\) \{[\s\S]*makePreviewFacingArrow\([\s\S]*makeBaseFacingTriangle\(/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator \|\| \(props\.showFacingIndicator && !isVehicle\)\) \{[\s\S]*makePreviewFacingArrow\([\s\S]*makeBaseFacingTriangle\(/);
   assert.equal(board3D.includes('material.rotation = -token.facing * Math.PI / 180;'), false);
   assert.match(board2D, /props\.showFacingIndicator[\s\S]*rotate\(\$\{t\.facing\}\)/);
+  assert.match(board2D, /props\.showFacingIndicator && !veh/);
+  const facingIndicatorStart = board2D.indexOf('{props.showFacingIndicator && !veh ?');
+  const tokenArtworkStart = board2D.indexOf('{veh && uri ?');
+  assert.ok(facingIndicatorStart >= 0 && facingIndicatorStart < tokenArtworkStart,
+    'the 2D direction triangle should be drawn underneath token artwork');
+  const facingIndicator = board2D.slice(facingIndicatorStart, tokenArtworkStart);
+  assert.match(facingIndicator, /L -5 .*L 5 .* Z/);
+  assert.equal(facingIndicator.includes('strokeLinecap'), false, 'the indicator should not have an arrow tail');
   assert.match(combat, /<Board3DCanvas[\s\S]*?showFacingIndicator[\s\S]*?<BoardCanvas[\s\S]*?showFacingIndicator/);
   assert.match(board3D, /if \(isVehicle\) \{\s*makePreviewFacingArrow\([\s\S]*\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
+  assert.match(modelManager, /previewOnlyFacingIndicator/);
   const baseTriangle = board3D.slice(
     board3D.indexOf('function makeBaseFacingTriangle'),
     board3D.indexOf('function transformedModel'),

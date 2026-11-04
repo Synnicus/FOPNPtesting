@@ -36,6 +36,11 @@ test('map settings control grid style in both board renderers', () => {
   assert.match(board3d, /new THREE\.Mesh\(geometry, new THREE\.MeshBasicMaterial/);
 });
 
+test('3D floor grid renders behind transparent standee artwork', () => {
+  assert.match(board3d, /gridLines\.renderOrder = -1/);
+  assert.match(board3d, /new THREE\.SpriteMaterial\(\{ map: texture, transparent: true, depthWrite: false, alphaTest: 0\.02 \}\)/);
+});
+
 test('grid style controls have translations for every supported non-English locale', () => {
   const translations = JSON.parse(readFileSync(new URL('./locales/grid-style.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>;
   for (const locale of ['fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant']) {
