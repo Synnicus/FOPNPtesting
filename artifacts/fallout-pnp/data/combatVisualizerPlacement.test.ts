@@ -190,14 +190,15 @@ test('facing indicators appear in both board views while standee artwork stays u
 test('3D aim line uses half-thickness dashes, starts at the base edge, and respects depth', () => {
   assert.match(board3D, /const dashLength = 0\.25/);
   assert.match(board3D, /const dashGap = 0\.18/);
-  assert.match(board3D, /createSightlineLayer\(0\.046, color\.background, 0\.96\)/);
-  assert.match(board3D, /createSightlineLayer\(0\.0275, props\.sightlineColor \?\? color\.primary, 1\)/);
+  assert.match(board3D, /new THREE\.CylinderGeometry\(0\.0275, 0\.0275, 1, 8\)/);
+  assert.match(board3D, /toneMapped: false/);
+  assert.match(board3D, /polygonOffsetFactor: -1/);
   assert.match(board3D, /depthTest: true/);
-  assert.match(board3D, /visualAimEdgePoint\(\s*\{\s*x: sourcePoint\.x, z: sourcePoint\.y\s*\},\s*\{\s*x: targetPoint\.x, z: targetPoint\.y\s*\},\s*sourceCharacter\?\.vehicle \? 0\.5 : 0\.445,/);
+  assert.match(board3D, /visualAimEdgePoints\(\s*\{\s*x: sourcePoint\.x, z: sourcePoint\.y\s*\},\s*\{\s*x: targetPoint\.x, z: targetPoint\.y\s*\},\s*sourceCharacter\?\.vehicle \? 0\.5 : 0\.445,\s*targetCharacter\?\.vehicle \? 0\.5 : 0\.445,/);
   assert.match(board3D, /visualAimHeight\(sourceBounds, null\)/);
   assert.match(board3D, /visualAimHeight\(targetBounds, props\.aimedBodyPart\)/);
-  assert.match(board3D, /sightlineOutline\.setMatrixAt\(index, dashMatrix\)/);
   assert.match(board3D, /sightline\.setMatrixAt\(index, dashMatrix\)/);
+  assert.doesNotMatch(board3D, /sightlineOutline/);
 });
 
 test('3D model lighting keeps clear directional contrast with a restrained fill', () => {
