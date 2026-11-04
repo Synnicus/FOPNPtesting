@@ -1351,7 +1351,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               facingPreview={facingPreview}
-              aimedBodyPart={p.aimedBodyPart === 'head' || p.aimedBodyPart === 'legs' ? p.aimedBodyPart : null}
+              aimedBodyPart={
+                p.aimedBodyPart === 'head'
+                || p.aimedBodyPart === 'eyes'
+                || p.aimedBodyPart === 'groin'
+                || p.aimedBodyPart === 'legs'
+                  ? p.aimedBodyPart
+                  : null
+              }
               shotAnimations={p.shotAnimations}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
@@ -2152,7 +2159,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             style={{
               position: 'absolute',
               left: sideL + 8,
-              bottom: Math.max(insets.bottom, 4) + (floatingHud ? 48 : 150),
+              bottom: Math.max(insets.bottom, 4) + (floatingHud ? (mobileLandscape ? 124 : 172) : 150),
               width: Math.min(mobileLandscape ? 260 : 220, winW - sideL - sideR - 24),
               maxHeight: Math.round(winH * 0.34),
               zIndex: 74,

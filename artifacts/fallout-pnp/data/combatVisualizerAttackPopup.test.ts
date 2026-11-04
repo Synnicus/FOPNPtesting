@@ -83,7 +83,7 @@ test('attack and damage roll sheets sit above the controls and leave the battlef
 
 test('targeted fire mode opens a body-part picker above the combat log, not in the attack roll', () => {
   assert.match(visualizer, /testID="combat-visualizer-targeted-attack-menu"/);
-  assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ \(floatingHud \? 48 : 150\)/);
+  assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ \(floatingHud \? \(mobileLandscape \? 124 : 172\) : 150\)/);
   assert.match(visualizer, /testID=\{`combat-visualizer-targeted-part-\$\{option\.key\}`\}/);
   assert.match(visualizer, /onOpenTargetedAttack=\{\(\) => setTargetedAttackMenuOpen\(true\)\}/);
   assert.match(dock, /if \(mode\.key === 'A'\) onOpenTargetedAttack\(\)/);

@@ -33,7 +33,7 @@ import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
-import { visualAimEdgePoint, visualAimHeight, type VisualAimPart } from '@/data/visualAim';
+import { visualAimEdgePoints, visualAimHeight, type VisualAimPart } from '@/data/visualAim';
 import {
   sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
   type BoardShotAnimation,
@@ -1203,28 +1203,25 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       const dashGap = 0.18;
       const dashPeriod = dashLength + dashGap;
       const maxDashes = 512;
-      const createSightlineLayer = (radius: number, tint: string | number, opacity: number) => {
-        const layer = new THREE.InstancedMesh(
-          new THREE.CylinderGeometry(radius, radius, 1, 8),
-          new THREE.MeshBasicMaterial({
-            color: tint,
-            transparent: true,
-            opacity,
-            depthTest: true,
-            depthWrite: false,
-          }),
-          maxDashes,
-        );
-        layer.count = 0;
-        layer.renderOrder = 9000;
-        layer.frustumCulled = false;
-        return layer;
-      };
-      const sightlineOutline = createSightlineLayer(0.046, color.background, 0.96);
-      const sightline = createSightlineLayer(0.0275, props.sightlineColor ?? color.primary, 1);
-      sightlineOutline.visible = false;
+      const sightline = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.0275, 0.0275, 1, 8),
+        new THREE.MeshBasicMaterial({
+          color: props.sightlineColor ?? color.primary,
+          depthTest: true,
+          depthWrite: false,
+          depthFunc: THREE.LessEqualDepth,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -2,
+          toneMapped: false,
+        }),
+        maxDashes,
+      );
+      sightline.count = 0;
+      sightline.renderOrder = 9000;
+      sightline.frustumCulled = false;
       sightline.visible = false;
-      runtime.content.add(sightlineOutline, sightline);
+      runtime.content.add(sightline);
       const dashMatrix = new THREE.Matrix4();
       const dashPosition = new THREE.Vector3();
       const dashScale = new THREE.Vector3(1, 1, 1);
@@ -1234,37 +1231,35 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         const sourceBounds = visibleArtBounds.get(sightSource.characterId);
         const targetBounds = visibleArtBounds.get(sightTarget.characterId);
         if (!sourceBounds || !targetBounds) {
-          sightlineOutline.visible = false;
           sightline.visible = false;
           return;
         }
         const sourceCharacter = characters.find(item => item.id === sightSource.characterId);
-        const sourceEdge = visualAimEdgePoint(
+        const targetCharacter = characters.find(item => item.id === sightTarget.characterId);
+        const edges = visualAimEdgePoints(
           { x: sourcePoint.x, z: sourcePoint.y },
           { x: targetPoint.x, z: targetPoint.y },
           sourceCharacter?.vehicle ? 0.5 : 0.445,
+          targetCharacter?.vehicle ? 0.5 : 0.445,
         );
         const start = new THREE.Vector3(
-          sourceEdge.x,
+          edges.start.x,
           visualAimHeight(sourceBounds, null),
-          sourceEdge.z,
+          edges.start.z,
         );
         const end = new THREE.Vector3(
-          targetPoint.x,
+          edges.end.x,
           visualAimHeight(targetBounds, props.aimedBodyPart),
-          targetPoint.y,
+          edges.end.z,
         );
         const direction = end.sub(start);
         const length = direction.length();
         if (length < 0.001) {
-          sightlineOutline.visible = false;
           sightline.visible = false;
           return;
         }
-        sightlineOutline.visible = true;
         sightline.visible = true;
         const dashCount = Math.min(maxDashes, Math.ceil(length / dashPeriod));
-        sightlineOutline.count = dashCount;
         sightline.count = dashCount;
         const directionUnit = direction.multiplyScalar(1 / length);
         for (let index = 0; index < dashCount; index += 1) {
@@ -1276,10 +1271,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           dashOrientation.setFromUnitVectors(up, directionUnit);
           dashScale.set(1, segmentLength, 1);
           dashMatrix.compose(dashPosition, dashOrientation, dashScale);
-          sightlineOutline.setMatrixAt(index, dashMatrix);
           sightline.setMatrixAt(index, dashMatrix);
         }
-        sightlineOutline.instanceMatrix.needsUpdate = true;
         sightline.instanceMatrix.needsUpdate = true;
       };
     }
