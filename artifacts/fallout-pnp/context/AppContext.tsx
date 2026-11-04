@@ -1,6 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { saveCampaignSnapshot } from '@/data/campaignPersistence';
+import {
+  compactCampaignSnapshotState,
+  restoreCampaignBoardAppearances,
+  saveCampaignSnapshot,
+} from '@/data/campaignPersistence';
 import {
   createTacticalBoard, isTacticalBoard, isTacticalMapCollection, crewLinksForCharacters, MAX_TACTICAL_MAPS,
   MAX_BOARD_ASSET_LENGTH, MAX_BOARD_TOTAL_ASSETS, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
@@ -972,10 +976,15 @@ function normalizePersistedState(parsed: AppState): AppState {
       ? provisionNpcAmmo(characterWithAmmoState, allWeapons, allAmmo)
       : characterWithAmmoState;
   });
+  const restoredBoards = restoreCampaignBoardAppearances({
+    tacticalBoard,
+    tacticalMaps,
+    characters: normalizedCharacters,
+  });
   return {
     ...currentState,
-    tacticalBoard: activeMap.board,
-    tacticalMaps,
+    tacticalBoard: restoredBoards.tacticalBoard,
+    tacticalMaps: restoredBoards.tacticalMaps,
     activeTacticalMapId,
     tacticalError: normalized.tacticalBoard !== undefined && !isTacticalBoard(normalized.tacticalBoard)
       ? 'The saved tactical board is invalid. Other campaign data has been preserved.' : null,
@@ -1494,7 +1503,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const retryCampaignSave = useCallback(() => {
     setCampaignSaveRetrying(true);
-    return persistCampaignSnapshot(JSON.stringify(latestState.current));
+    return persistCampaignSnapshot(JSON.stringify(compactCampaignSnapshotState(latestState.current)));
   }, [persistCampaignSnapshot]);
 
   useEffect(() => {
@@ -1511,7 +1520,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const serialized = JSON.stringify(state);
+    const serialized = JSON.stringify(compactCampaignSnapshotState(state));
     if (skipNextPersistRef.current === serialized) {
       skipNextPersistRef.current = null;
       return;
@@ -3648,7 +3657,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...defaultState,
         ...reconcileInitiativeCharacters(normalizePersistedState(parsed)),
       };
-      serialized = JSON.stringify(importedState);
+      serialized = JSON.stringify(compactCampaignSnapshotState(importedState));
     } catch {
       return { ok: false, message: 'This campaign file contains invalid data.' };
     }
