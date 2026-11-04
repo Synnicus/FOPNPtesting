@@ -2,12 +2,93 @@ import type { Character } from '../context/types.ts';
 import {
   applyCharacterBoardAppearance,
   boardAppearanceFromToken,
-  type BoardToken,
   type TacticalBoard,
 } from './tacticalBoard.ts';
 
 export interface CampaignSnapshotStorage {
   setItem(key: string, value: string): Promise<void>;
+  getItem?(key: string): Promise<string | null>;
+  removeItem?(key: string): Promise<void>;
+}
+
+const CAMPAIGN_DATABASE_NAME = 'fallout-pnp-campaigns';
+const CAMPAIGN_STORE_NAME = 'snapshots';
+const CAMPAIGN_DATABASE_VERSION = 1;
+
+function browserIndexedDb(): IDBFactory | null {
+  return typeof indexedDB === 'undefined' ? null : indexedDB;
+}
+
+function openCampaignDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(CAMPAIGN_DATABASE_NAME, CAMPAIGN_DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(CAMPAIGN_STORE_NAME)) {
+        database.createObjectStore(CAMPAIGN_STORE_NAME);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Campaign database could not be opened.'));
+    request.onblocked = () => reject(new Error('Campaign database upgrade is blocked.'));
+  });
+}
+
+async function readIndexedSnapshot(factory: IDBFactory, key: string): Promise<string | null> {
+  const database = await openCampaignDatabase(factory);
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction(CAMPAIGN_STORE_NAME, 'readonly');
+      const request = transaction.objectStore(CAMPAIGN_STORE_NAME).get(key);
+      request.onsuccess = () => resolve(typeof request.result === 'string' ? request.result : null);
+      request.onerror = () => reject(request.error ?? new Error('Campaign snapshot could not be read.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Campaign snapshot read was interrupted.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function writeIndexedSnapshot(factory: IDBFactory, key: string, value: string): Promise<void> {
+  const database = await openCampaignDatabase(factory);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(CAMPAIGN_STORE_NAME, 'readwrite');
+      transaction.objectStore(CAMPAIGN_STORE_NAME).put(value, key);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('Campaign snapshot could not be saved.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Campaign snapshot save was interrupted.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+/** Read IndexedDB on web, migrating an older AsyncStorage/localStorage save once. */
+export async function loadCampaignSnapshot(
+  storage: CampaignSnapshotStorage,
+  key: string,
+): Promise<string | null> {
+  const factory = browserIndexedDb();
+  if (!factory || !storage.getItem) return storage.getItem ? storage.getItem(key) : null;
+
+  try {
+    const existing = await readIndexedSnapshot(factory, key);
+    if (existing !== null) return existing;
+  } catch {
+    return storage.getItem(key);
+  }
+
+  const legacy = await storage.getItem(key);
+  if (legacy !== null) {
+    try {
+      await writeIndexedSnapshot(factory, key, legacy);
+      await storage.removeItem?.(key);
+    } catch {
+      // Keep the legacy copy if migration cannot complete; it remains readable.
+    }
+  }
+  return legacy;
 }
 
 type CampaignSnapshotState = {
@@ -81,6 +162,20 @@ export async function saveCampaignSnapshot(
   key: string,
   serializedState: string,
 ): Promise<boolean> {
+  const factory = browserIndexedDb();
+  if (factory) {
+    try {
+      await writeIndexedSnapshot(factory, key, serializedState);
+      try {
+        await storage.removeItem?.(key);
+      } catch {
+        // A saved IndexedDB snapshot is authoritative even if old local data cannot be removed.
+      }
+      return true;
+    } catch {
+      // Fall back to the platform storage so save errors remain visible if both fail.
+    }
+  }
   try {
     await storage.setItem(key, serializedState);
     return true;

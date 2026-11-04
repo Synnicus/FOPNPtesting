@@ -673,6 +673,33 @@ function makePreviewFacingArrow(
   parent.add(shaft, head);
 }
 
+function makeBaseFacingTriangle(parent: THREE.Group, baseTint: string, topY: number, scale = 1) {
+  const baseColor = new THREE.Color(baseTint);
+  const luminance = baseColor.r * 0.2126 + baseColor.g * 0.7152 + baseColor.b * 0.0722;
+  const material = new THREE.MeshBasicMaterial({
+    color: luminance > 0.42 ? 0x2b2009 : 0xffd36a,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const tipZ = -0.445 * scale;
+  const rearZ = -0.2 * scale;
+  const halfWidth = 0.1 * scale;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    -halfWidth, 0, rearZ,
+    halfWidth, 0, rearZ,
+    0, 0, tipZ,
+  ], 3));
+  geometry.computeVertexNormals();
+  const triangle = new THREE.Mesh(geometry, material);
+  triangle.position.y = topY + 0.002;
+  triangle.renderOrder = 2;
+  triangle.castShadow = false;
+  triangle.receiveShadow = false;
+  parent.add(triangle);
+}
+
 function transformedModel(model: THREE.Object3D, token: BoardToken, bounds: THREE.Box3) {
   const size = bounds.getSize(new THREE.Vector3());
   const maxSide = Math.max(size.x, size.y, size.z);
@@ -1215,14 +1242,20 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       modelGroup.position.y = MINIATURE_BASE_TOP;
     }
     if (props.showFacingIndicator || props.previewOnlyFacingIndicator) {
-      makePreviewFacingArrow(
-        facingGroup,
-        isVehicle ? '#111111' : token.baseColor ?? '#111111',
-        isVehicle
-          ? { y: 1.45, z: -(Math.max(token.width, token.length) * 0.45) }
-          : { y: MINIATURE_BASE_TOP + 0.011, z: 0 },
-        isVehicle ? 1.2 : 1,
-      );
+      if (isVehicle) {
+        makePreviewFacingArrow(
+          facingGroup,
+          '#111111',
+          { y: 1.45, z: -(Math.max(token.width, token.length) * 0.45) },
+          1.2,
+        );
+      } else {
+        makeBaseFacingTriangle(
+          facingGroup,
+          token.baseColor ?? '#111111',
+          MINIATURE_BASE_TOP,
+        );
+      }
     }
     tokenGroup.add(figureGroup);
     facingGroup.add(modelGroup);

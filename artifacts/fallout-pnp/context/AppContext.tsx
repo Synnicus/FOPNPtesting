@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   compactCampaignSnapshotState,
+  loadCampaignSnapshot,
   restoreCampaignBoardAppearances,
   saveCampaignSnapshot,
 } from '@/data/campaignPersistence';
@@ -1507,7 +1508,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [persistCampaignSnapshot]);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY).then(raw => {
+    loadCampaignSnapshot(AsyncStorage, STORAGE_KEY).then(raw => {
       if (raw) {
         try {
           const parsed = reconcileInitiativeCharacters(normalizePersistedState(JSON.parse(raw) as AppState));
@@ -3661,9 +3662,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return { ok: false, message: 'This campaign file contains invalid data.' };
     }
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, serialized);
-    } catch {
+    if (!await saveCampaignSnapshot(AsyncStorage, STORAGE_KEY, serialized)) {
       return { ok: false, message: 'Campaign could not be saved. Your current campaign was kept.' };
     }
     skipNextPersistRef.current = serialized;

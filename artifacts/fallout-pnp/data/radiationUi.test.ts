@@ -82,7 +82,7 @@ test('radiation meter is normalized on reload and persisted with campaign state'
   const activeProvider = contextSource.slice(contextSource.indexOf('export function AppProvider'));
   assert.match(
     activeProvider,
-    /AsyncStorage\.getItem\(STORAGE_KEY\)\.then\(raw => \{[\s\S]*normalizePersistedState\(JSON\.parse\(raw\) as AppState\)/,
+    /loadCampaignSnapshot\(AsyncStorage, STORAGE_KEY\)\.then\(raw => \{[\s\S]*normalizePersistedState\(JSON\.parse\(raw\) as AppState\)/,
   );
   assert.match(activeProvider, /saveCampaignSnapshot\(AsyncStorage, STORAGE_KEY, serialized\)/);
   assert.match(

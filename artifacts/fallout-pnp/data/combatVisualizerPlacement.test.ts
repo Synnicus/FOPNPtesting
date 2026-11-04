@@ -152,14 +152,22 @@ test('facing indicators appear in both board views while standee artwork stays u
   const combat = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
   const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
   assert.match(board3D, /function makePreviewFacingArrow/);
+  assert.match(board3D, /function makeBaseFacingTriangle/);
   assert.match(board3D, /facingGroup\.rotation\.y = -token\.facing/);
   assert.match(board3D, /facingGroup\.add\(base\)/);
-  assert.match(board3D, /if \(props\.showFacingIndicator \|\| props\.previewOnlyFacingIndicator\) \{[\s\S]*makePreviewFacingArrow\(/);
+  assert.match(board3D, /if \(props\.showFacingIndicator \|\| props\.previewOnlyFacingIndicator\) \{[\s\S]*makePreviewFacingArrow\([\s\S]*makeBaseFacingTriangle\(/);
   assert.equal(board3D.includes('material.rotation = -token.facing * Math.PI / 180;'), false);
   assert.match(board2D, /props\.showFacingIndicator[\s\S]*rotate\(\$\{t\.facing\}\)/);
   assert.match(combat, /<Board3DCanvas[\s\S]*?showFacingIndicator[\s\S]*?<BoardCanvas[\s\S]*?showFacingIndicator/);
-  assert.match(board3D, /isVehicle\s*\?\s*\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
-  assert.match(board3D, /: \{ y: MINIATURE_BASE_TOP \+ 0\.011, z: 0 \}/);
+  assert.match(board3D, /if \(isVehicle\) \{\s*makePreviewFacingArrow\([\s\S]*\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
+  const baseTriangle = board3D.slice(
+    board3D.indexOf('function makeBaseFacingTriangle'),
+    board3D.indexOf('function transformedModel'),
+  );
+  assert.match(baseTriangle, /const tipZ = -0\.445 \* scale/);
+  assert.match(baseTriangle, /triangle\.position\.y = topY \+ 0\.002/);
+  assert.doesNotMatch(baseTriangle, /shaft|ConeGeometry/);
+  assert.match(board3D, /makeBaseFacingTriangle\([\s\S]*MINIATURE_BASE_TOP/);
   assert.match(modelManager, /facing: 0,[\s\S]*elevation: 0/);
   assert.match(modelManager, /tokens: \[previewToken\]/);
   assert.match(modelManager, /previewOnlyFacingIndicator/);

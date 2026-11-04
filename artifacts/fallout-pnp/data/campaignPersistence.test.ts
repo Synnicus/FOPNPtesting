@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   compactCampaignSnapshotState,
+  loadCampaignSnapshot,
   restoreCampaignBoardAppearances,
   saveCampaignSnapshot,
 } from './campaignPersistence.ts';
@@ -84,4 +85,13 @@ test('campaign snapshot save reports successful storage writes', async () => {
 
   assert.equal(await saveCampaignSnapshot(storage, 'campaign', '{"campaignName":"Test"}'), true);
   assert.deepEqual(writes, ['campaign:{"campaignName":"Test"}']);
+});
+
+test('campaign snapshot loading falls back to platform storage when IndexedDB is unavailable', async () => {
+  const storedValue = '{"campaignName":"Existing campaign"}';
+  const storage = {
+    getItem: async (key: string) => key === 'campaign' ? storedValue : null,
+    setItem: async () => {},
+  };
+  assert.equal(await loadCampaignSnapshot(storage, 'campaign'), storedValue);
 });
