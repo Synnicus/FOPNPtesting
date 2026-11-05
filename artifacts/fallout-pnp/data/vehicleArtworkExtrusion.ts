@@ -16,7 +16,7 @@ export {
 export const MAX_VEHICLE_EXTRUSION_TRIANGLES = 25_000;
 export const MAX_VEHICLE_ARTWORK_TEXTURE_SIDE = 512;
 export const MAX_VEHICLE_ARTWORK_SOURCE_PIXELS = 4_194_304;
-export const VEHICLE_EXTRUSION_MASK_SIDE = 64;
+export const VEHICLE_EXTRUSION_MASK_SIDE = 96;
 
 export interface RgbaArtwork {
   width: number;
@@ -35,6 +35,7 @@ export interface ExtrusionBuffers {
   uvs: Float32Array;
   indices: Uint32Array;
   sideIndexCount: number;
+  fillIndexCount: number;
   topIndexCount: number;
   triangleCount: number;
 }
@@ -426,7 +427,63 @@ function appendQuad(
   target.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
-/** Creates a closed voxel-style extrusion with a textured, correctly oriented top face. */
+function appendSharedQuad(
+  target: { positions: number[]; uvs: number[]; indices: number[] },
+  vertexIndices: Map<string, number>,
+  points: readonly [number, number, number][],
+) {
+  const quad: number[] = [];
+  for (const point of points) {
+    const key = point.map(value => Math.round(value * 1_000_000)).join(':');
+    let index = vertexIndices.get(key);
+    if (index === undefined) {
+      index = target.positions.length / 3;
+      vertexIndices.set(key, index);
+      target.positions.push(...point);
+      target.uvs.push(0, 0);
+    }
+    quad.push(index);
+  }
+  target.indices.push(quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]);
+}
+
+function fillEnclosedMaskHoles(mask: AlphaMask): Uint8Array {
+  const { width, height, pixels } = mask;
+  const outside = new Uint8Array(pixels.length);
+  const queue = new Int32Array(pixels.length);
+  let head = 0, tail = 0;
+  const visit = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const index = y * width + x;
+    if (pixels[index] || outside[index]) return;
+    outside[index] = 1;
+    queue[tail++] = index;
+  };
+  for (let x = 0; x < width; x++) {
+    visit(x, 0);
+    visit(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    visit(0, y);
+    visit(width - 1, y);
+  }
+  while (head < tail) {
+    const index = queue[head++];
+    const x = index % width;
+    const y = Math.floor(index / width);
+    visit(x - 1, y);
+    visit(x + 1, y);
+    visit(x, y - 1);
+    visit(x, y + 1);
+  }
+  const solid = pixels.slice();
+  for (let index = 0; index < solid.length; index++) {
+    if (!solid[index] && !outside[index]) solid[index] = 1;
+  }
+  return solid;
+}
+
+/** Builds a finer alpha-shaped vehicle extrusion with a color-backed top and smoothed side normals. */
 export function buildVehicleExtrusionBuffers(
   mask: AlphaMask,
   width: number,
@@ -439,48 +496,58 @@ export function buildVehicleExtrusionBuffers(
     || !Number.isFinite(width) || !Number.isFinite(length) || !Number.isFinite(height)
     || width <= 0 || length <= 0 || height <= 0) return null;
   const side = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
+  const fill = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
   const top = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
+  const sideVertexIndices = new Map<string, number>();
   const cellWidth = width / mask.width, cellLength = length / mask.height;
   const bottomY = baseY, topY = baseY + height;
+  const solidMask = fillEnclosedMaskHoles(mask);
   const visible = (x: number, y: number) => x >= 0 && y >= 0 && x < mask.width && y < mask.height
-    && mask.pixels[y * mask.width + x] > 0;
+    && solidMask[y * mask.width + x] > 0;
   for (let row = 0; row < mask.height; row++) for (let column = 0; column < mask.width; column++) {
-    if (!visible(column, row)) continue;
+    const index = row * mask.width + column;
+    if (!solidMask[index]) continue;
     const x0 = -width / 2 + column * cellWidth;
     const x1 = x0 + cellWidth;
     const z0 = -length / 2 + row * cellLength;
     const z1 = z0 + cellLength;
     const u0 = column / mask.width, u1 = (column + 1) / mask.width;
     const v0 = 1 - row / mask.height, v1 = 1 - (row + 1) / mask.height;
-    appendQuad(top, [
+    appendQuad(fill, [
+      [x0, topY - 0.001, z0], [x0, topY - 0.001, z1], [x1, topY - 0.001, z1], [x1, topY - 0.001, z0],
+    ]);
+    if (mask.pixels[index]) appendQuad(top, [
       [x0, topY, z0], [x0, topY, z1], [x1, topY, z1], [x1, topY, z0],
     ], [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]);
-    appendQuad(side, [
-      [x0, bottomY, z0], [x1, bottomY, z0], [x1, bottomY, z1], [x0, bottomY, z1],
-    ]);
-    if (!visible(column - 1, row)) appendQuad(side, [
+    if (!visible(column - 1, row)) appendSharedQuad(side, sideVertexIndices, [
       [x0, bottomY, z0], [x0, bottomY, z1], [x0, topY, z1], [x0, topY, z0],
     ]);
-    if (!visible(column + 1, row)) appendQuad(side, [
+    if (!visible(column + 1, row)) appendSharedQuad(side, sideVertexIndices, [
       [x1, bottomY, z1], [x1, bottomY, z0], [x1, topY, z0], [x1, topY, z1],
     ]);
-    if (!visible(column, row - 1)) appendQuad(side, [
+    if (!visible(column, row - 1)) appendSharedQuad(side, sideVertexIndices, [
       [x0, bottomY, z0], [x0, topY, z0], [x1, topY, z0], [x1, bottomY, z0],
     ]);
-    if (!visible(column, row + 1)) appendQuad(side, [
+    if (!visible(column, row + 1)) appendSharedQuad(side, sideVertexIndices, [
       [x1, bottomY, z1], [x1, topY, z1], [x0, topY, z1], [x0, bottomY, z1],
     ]);
   }
-  if (!top.indices.length) return null;
-  const sideVertexCount = side.positions.length / 3;
-  const indices = [...side.indices, ...top.indices.map(index => index + sideVertexCount)];
+  if (!top.indices.length || !fill.indices.length) return null;
+  const fillVertexOffset = side.positions.length / 3;
+  const topVertexOffset = fillVertexOffset + fill.positions.length / 3;
+  const indices = [
+    ...side.indices,
+    ...fill.indices.map(index => index + fillVertexOffset),
+    ...top.indices.map(index => index + topVertexOffset),
+  ];
   const triangleCount = indices.length / 3;
   if (triangleCount > MAX_VEHICLE_EXTRUSION_TRIANGLES) return null;
   return {
-    positions: new Float32Array([...side.positions, ...top.positions]),
-    uvs: new Float32Array([...side.uvs, ...top.uvs]),
+    positions: new Float32Array([...side.positions, ...fill.positions, ...top.positions]),
+    uvs: new Float32Array([...side.uvs, ...fill.uvs, ...top.uvs]),
     indices: new Uint32Array(indices),
     sideIndexCount: side.indices.length,
+    fillIndexCount: fill.indices.length,
     topIndexCount: top.indices.length,
     triangleCount,
   };

@@ -797,6 +797,8 @@ export interface CharacterBoardAppearance {
   imageScale?: number;
   imageOffsetX?: number;
   imageOffsetY?: number;
+  /** Local yaw correction for vehicle artwork, independent of its board-facing heading. */
+  artworkRotationY?: number;
   modelDataUri?: string;
   modelFormat?: 'glb' | 'stl';
   modelName?: string;

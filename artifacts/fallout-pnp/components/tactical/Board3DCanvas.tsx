@@ -461,6 +461,7 @@ function addVehicleArtworkExtrusion(
 ) {
   const artworkTransform = new THREE.Group();
   artworkTransform.position.set(token.modelOffsetX ?? 0, token.modelOffsetY ?? 0, token.modelOffsetZ ?? 0);
+  artworkTransform.rotation.y = -THREE.MathUtils.degToRad(token.artworkRotationY ?? 0);
   parent.add(artworkTransform);
   const fallbackTint = token.artworkModelColor ? colorHex(token.artworkModelColor) : colorHex(primaryColor);
   const fallback = () => addVehicleArtworkFallback(
@@ -481,7 +482,7 @@ function addVehicleArtworkExtrusion(
     const height = heightMeters / board.metersPerCell * CELL;
     const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
     if (!buffers) {
-      addVehicleArtworkFallback(parent, runtime, board, token, character, sideTint, sourceUri, generation);
+      addVehicleArtworkFallback(artworkTransform, runtime, board, token, character, sideTint, sourceUri, generation);
       return;
     }
     const texture = createArtworkTexture(artwork);
@@ -490,15 +491,22 @@ function addVehicleArtworkExtrusion(
     geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uvs, 2));
     geometry.setIndex(new THREE.BufferAttribute(buffers.indices, 1));
     geometry.addGroup(0, buffers.sideIndexCount, 0);
-    geometry.addGroup(buffers.sideIndexCount, buffers.topIndexCount, 1);
+    geometry.addGroup(buffers.sideIndexCount, buffers.fillIndexCount, 1);
+    geometry.addGroup(buffers.sideIndexCount + buffers.fillIndexCount, buffers.topIndexCount, 2);
     geometry.computeVertexNormals();
+    const fillMaterial = new THREE.MeshStandardMaterial({
+      color: sideTint,
+      roughness: 0.88,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
     const sideMaterial = new THREE.MeshStandardMaterial({
       color: sideTint.clone().multiplyScalar(0.72), roughness: 0.78, metalness: 0.12, side: THREE.DoubleSide,
     });
     const topMaterial = new THREE.MeshBasicMaterial({
       map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: true,
     });
-    const model = new THREE.Mesh(geometry, [sideMaterial, topMaterial]);
+    const model = new THREE.Mesh(geometry, [sideMaterial, fillMaterial, topMaterial]);
     model.castShadow = false;
     model.receiveShadow = false;
       artworkTransform.add(model);
@@ -1057,11 +1065,18 @@ function addObstacleArtworkExtrusion(
     geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uvs, 2));
     geometry.setIndex(new THREE.BufferAttribute(buffers.indices, 1));
     geometry.addGroup(0, buffers.sideIndexCount, 0);
-    geometry.addGroup(buffers.sideIndexCount, buffers.topIndexCount, 1);
+    geometry.addGroup(buffers.sideIndexCount, buffers.fillIndexCount, 1);
+    geometry.addGroup(buffers.sideIndexCount + buffers.fillIndexCount, buffers.topIndexCount, 2);
     geometry.computeVertexNormals();
+    const fillColor = dominantVisibleArtworkColor(artwork) ?? tint;
     const model = new THREE.Mesh(geometry, [
       new THREE.MeshStandardMaterial({
-        color: dominantVisibleArtworkColor(artwork) ?? tint,
+        color: fillColor,
+        roughness: 0.9,
+        side: THREE.DoubleSide,
+      }),
+      new THREE.MeshStandardMaterial({
+        color: fillColor,
         roughness: 0.9,
         side: THREE.DoubleSide,
       }),

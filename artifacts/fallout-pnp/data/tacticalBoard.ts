@@ -34,6 +34,8 @@ export interface BoardToken extends BoardCell {
   extrusionHeight?: number;
   /** Optional tint for generated vehicle-artwork side faces; undefined samples the artwork. */
   artworkModelColor?: string;
+  /** Local yaw correction for vehicle artwork, independent of board-facing direction. */
+  artworkRotationY?: number;
   imageScale?: number;
   imageOffsetX?: number;
   imageOffsetY?: number;
@@ -62,6 +64,7 @@ export interface BoardToken extends BoardCell {
 
 const CHARACTER_BOARD_APPEARANCE_KEYS = [
   'imageDataUri', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'imageOffsetX', 'imageOffsetY',
+  'artworkRotationY',
   'modelDataUri', 'modelFormat', 'modelName', 'modelScale',
   'modelOffsetX', 'modelOffsetY', 'modelOffsetZ',
   'modelRotationX', 'modelRotationY', 'modelRotationZ',
@@ -394,6 +397,7 @@ export function isCharacterBoardAppearance(value: unknown): value is CharacterBo
     && finite('imageScale', 0.25, 4)
     && finite('imageOffsetX', -1, 1)
     && finite('imageOffsetY', -1, 1)
+    && finite('artworkRotationY', -3600, 3600)
     && finite('modelScale', 0.2, 3)
     && finite('modelOffsetX', -10, 10)
     && finite('modelOffsetY', -10, 10)
@@ -445,6 +449,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (t.imageScale === undefined || finite(t.imageScale, 0.25, 4))
     && (t.imageOffsetX === undefined || finite(t.imageOffsetX, -1, 1))
     && (t.imageOffsetY === undefined || finite(t.imageOffsetY, -1, 1))
+    && (t.artworkRotationY === undefined || finite(t.artworkRotationY, -3600, 3600))
     && (t.elevation === undefined || finite(t.elevation, -100, 100))
     && (t.extrusionHeight === undefined || finite(
       t.extrusionHeight, MIN_VEHICLE_EXTRUSION_HEIGHT_METERS, MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,

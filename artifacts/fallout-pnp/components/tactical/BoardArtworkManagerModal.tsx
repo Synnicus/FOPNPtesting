@@ -54,7 +54,7 @@ export default function BoardArtworkManagerModal({
   const [imageScale, setImageScale] = useState(token.imageScale ?? 1);
   const [imageOffsetX, setImageOffsetX] = useState(token.imageOffsetX ?? 0);
   const [imageOffsetY, setImageOffsetY] = useState(token.imageOffsetY ?? 0);
-  const [facing, setFacing] = useState(token.facing);
+  const [artworkRotationY, setArtworkRotationY] = useState(token.artworkRotationY ?? 0);
   const [modelOffsets, setModelOffsets] = useState({
     modelOffsetX: token.modelOffsetX ?? 0,
     modelOffsetY: token.modelOffsetY ?? 0,
@@ -90,7 +90,8 @@ export default function BoardArtworkManagerModal({
     ...token,
     q: 10,
     r: 10,
-    facing,
+    facing: 0,
+    artworkRotationY,
     imageDataUri: previewDataUri,
     mapIconDataUri: undefined,
     imageScale,
@@ -105,7 +106,7 @@ export default function BoardArtworkManagerModal({
   }), [
     artworkModelColor,
     extrusionHeight,
-    facing,
+    artworkRotationY,
     imageOffsetX,
     imageOffsetY,
     imageScale,
@@ -149,7 +150,7 @@ export default function BoardArtworkManagerModal({
       imageOffsetY,
     };
     if (vehicle) {
-      patch.facing = facing;
+      patch.artworkRotationY = artworkRotationY;
       patch.mapIconDataUri = undefined;
       patch.extrusionHeight = extrusionHeight;
       patch.artworkModelColor = artworkModelColor;
@@ -308,7 +309,7 @@ export default function BoardArtworkManagerModal({
                           left: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetX * 50}%`,
                           top: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetY * 50}%`,
                           transform: vehicle
-                            ? [{ rotate: `${facing}deg` }]
+                            ? [{ rotate: `${artworkRotationY}deg` }]
                             : undefined,
                         }}
                       />
@@ -327,20 +328,19 @@ export default function BoardArtworkManagerModal({
                   </View>
                   {vehicle ? (
                     <FacingDial
-                      value={facing}
-                      onChange={setFacing}
+                      value={artworkRotationY}
+                      onChange={setArtworkRotationY}
                       onPreview={nextFacing => {
-                        if (nextFacing !== null) setFacing(nextFacing);
+                        if (nextFacing !== null) setArtworkRotationY(nextFacing);
                       }}
+                      label={`${tr('BOARD ARTWORK')} ${tr('FACING')}`}
                       testID="board-artwork-facing-dial"
                     />
                   ) : null}
                 </View>
-                <Note>
-                  {vehicle
-                    ? tr('The 3D preview uses this artwork and points toward the vehicle’s facing direction.')
-                    : tr('This artwork is used only on the combat board. Zoom and crop position change how it fits the token.')}
-                </Note>
+                {!vehicle ? (
+                  <Note>{tr('This artwork is used only on the combat board. Zoom and crop position change how it fits the token.')}</Note>
+                ) : null}
                 <Row>
                   <Btn
                     icon="image"

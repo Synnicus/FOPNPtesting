@@ -13,14 +13,17 @@ export default function FacingDial({
   value,
   onChange,
   onPreview,
+  label,
   testID = 'token-facing-dial',
 }: {
   value: number;
   onChange: (facing: number) => void;
   onPreview: (facing: number | null) => void;
+  label?: string;
   testID?: string;
 }) {
   const c = useColors();
+  const dialLabel = label ?? tr('FACING');
   const size = 92;
   const center = size / 2;
   const [facing, setFacing] = useState(() => normalizeFacing(value));
@@ -84,15 +87,15 @@ export default function FacingDial({
   return (
     <View style={{ alignItems: 'center', gap: 3 }}>
       <Text style={{ color: c.primary, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 }}>
-        {tr('FACING')} · {facing}°
+        {dialLabel} · {facing}°
       </Text>
       <View
         testID={testID}
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel={tr('FACING')}
+        accessibilityLabel={dialLabel}
         accessibilityValue={{ min: 0, max: 359, now: facing, text: `${facing}°` }}
-        accessibilityActions={[{ name: 'increment', label: tr('FACING') }, { name: 'decrement', label: tr('FACING') }]}
+        accessibilityActions={[{ name: 'increment', label: dialLabel }, { name: 'decrement', label: dialLabel }]}
         onAccessibilityAction={event => adjustAccessible(event.nativeEvent.actionName === 'increment' ? 15 : -15)}
         {...responder.panHandlers}
         style={{

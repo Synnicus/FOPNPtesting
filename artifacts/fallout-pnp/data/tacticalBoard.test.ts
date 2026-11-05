@@ -65,6 +65,7 @@ test('character-owned board appearance restores art and models after a token is 
     modelOffsetY: 0.2,
     modelOffsetZ: 0.3,
     modelRotationY: 90,
+    artworkRotationY: 45,
     modelColor: '#996633',
     baseColor: '#111111',
   };
@@ -95,6 +96,7 @@ test('character-owned board appearance restores art and models after a token is 
   assert.equal(recreated.modelOffsetY, 0.2);
   assert.equal(recreated.modelOffsetZ, 0.3);
   assert.equal(recreated.modelRotationY, 90);
+  assert.equal(recreated.artworkRotationY, 45);
 
   const clearedAppearance = mergeCharacterBoardAppearance(appearance, {
     imageDataUri: undefined,
@@ -671,10 +673,11 @@ test('vehicle artwork transparency check matches usable extrusion alpha and flag
   assert.equal(inspectVehicleArtworkTransparency(makePng([0, 0])), 'unusable');
   assert.equal(inspectVehicleArtworkTransparency('data:image/jpeg;base64,AAAA'), 'unsupported');
 });
-test('built-in vehicle artwork uses transparent top-down silhouettes and bounded, hollow extrusion geometry', () => {
+test('built-in vehicle artwork uses finer transparent silhouettes and color-backed extrusion geometry', () => {
   const foreground = { r: 0.4, g: 0.8, b: 0.3 }, detail = { r: 0.02, g: 0.05, b: 0.02 };
   for (const category of Object.keys(VEHICLE_TOPDOWN_SILHOUETTES) as (keyof typeof VEHICLE_TOPDOWN_SILHOUETTES)[]) {
     const mask = sampleVehicleArtworkMask(createDefaultVehicleArtwork(category, foreground, detail));
+    assert.equal(mask.width, 96, `${category} uses a finer wrapping mask`);
     assert.ok(mask.pixels.some(Boolean), `${category} produces a visible extrusion`);
     assert.equal(mask.pixels[0], 0, `${category} stays transparent outside the vector art`);
     assert.ok(buildVehicleExtrusionBuffers(mask, 2, 3, 0.6), `${category} stays within the mesh budget`);
@@ -696,9 +699,13 @@ test('built-in vehicle artwork uses transparent top-down silhouettes and bounded
   const ringMask = { width: 3, height: 3, pixels: new Uint8Array([1, 1, 1, 1, 0, 1, 1, 1, 1]) };
   const buffers = buildVehicleExtrusionBuffers(ringMask, 2, 4, 0.5, 0.05);
   assert.ok(buffers);
-  assert.equal(buffers.triangleCount, 64, 'the mesh includes an inner wall around the transparent center');
-  assert.equal(buffers.sideIndexCount, 144);
+  assert.equal(buffers.triangleCount, 58, 'transparent interior cells get a solid color backing instead of an open hole');
+  assert.equal(buffers.sideIndexCount, 72, 'filled interiors do not create visible inner walls');
+  assert.equal(buffers.fillIndexCount, 54, 'the backing covers the whole filled silhouette');
   assert.equal(buffers.topIndexCount, 48);
+  const sideVertexCount = buffers.positions.length / 3
+    - ((buffers.fillIndexCount + buffers.topIndexCount) / 6) * 4;
+  assert.ok(sideVertexCount < buffers.sideIndexCount, 'side faces share vertices so their computed normals blend smoothly');
   const xs = Array.from(buffers.positions).filter((_value, index) => index % 3 === 0);
   const ys = Array.from(buffers.positions).filter((_value, index) => index % 3 === 1);
   const zs = Array.from(buffers.positions).filter((_value, index) => index % 3 === 2);
@@ -737,7 +744,7 @@ test('vehicle extrusion height, width, and length change independently', () => {
 test('invalid or oversized vehicle artwork masks signal the renderer to use its safe fallback', () => {
   assert.equal(buildVehicleExtrusionBuffers({ width: 0, height: 1, pixels: new Uint8Array() }, 2, 3, 0.6), null);
   assert.equal(
-    buildVehicleExtrusionBuffers({ width: 65, height: 64, pixels: new Uint8Array(65 * 64).fill(1) }, 2, 3, 0.6),
+    buildVehicleExtrusionBuffers({ width: 97, height: 96, pixels: new Uint8Array(97 * 96).fill(1) }, 2, 3, 0.6),
     null,
     'an oversized mask is rejected before allocating an extrusion mesh',
   );

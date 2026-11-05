@@ -77,13 +77,20 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
   }
 });
 
-test('vehicle artwork rotates beneath fixed front markers while the facing dial updates saved direction', () => {
-  assert.match(boardArtworkManager, /const \[facing, setFacing\] = useState\(token\.facing\)/);
+test('vehicle model-front alignment stays separate from its board-facing direction', () => {
+  const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
+  const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
+  assert.match(tokenPanel, /onChange=\{facing => props\.patch\(token\.characterId, \{ facing \}\)\}/);
+  assert.doesNotMatch(tokenPanel, /modelRotationY|artworkRotationY/);
+  assert.match(modelManager, /modelRotationY: hasModel \? draft\.modelRotationY : undefined/);
+  assert.match(modelManager, /facing: 0,[\s\S]*?elevation: 0/);
+  assert.match(boardArtworkManager, /const \[artworkRotationY, setArtworkRotationY\] = useState\(token\.artworkRotationY \?\? 0\)/);
   assert.match(boardArtworkManager, /testID="board-artwork-preview-controls"[\s\S]*?flexDirection: vehicle \? 'row' : 'column'/);
-  assert.match(boardArtworkManager, /FacingDial[\s\S]*?value=\{facing\}[\s\S]*?testID="board-artwork-facing-dial"/);
-  assert.match(boardArtworkManager, /previewToken[\s\S]*?facing,\s*imageDataUri: previewDataUri/);
-  assert.match(boardArtworkManager, /patch\.facing = facing/);
-  assert.match(boardArtworkManager, /rotate: `\$\{facing\}deg`/);
+  assert.match(boardArtworkManager, /FacingDial[\s\S]*?value=\{artworkRotationY\}[\s\S]*?label=\{\`\$\{tr\('BOARD ARTWORK'\)\} \$\{tr\('FACING'\)\}\`\}[\s\S]*?testID="board-artwork-facing-dial"/);
+  assert.match(boardArtworkManager, /previewToken[\s\S]*?facing: 0,\s*artworkRotationY,/);
+  assert.match(boardArtworkManager, /patch\.artworkRotationY = artworkRotationY/);
+  assert.doesNotMatch(boardArtworkManager, /patch\.facing\s*=/);
+  assert.match(boardArtworkManager, /rotate: `\$\{artworkRotationY\}deg`/);
   const previewStart = boardArtworkManager.indexOf('testID="board-artwork-preview"');
   const previewEnd = boardArtworkManager.indexOf('testID="board-artwork-facing-dial"', previewStart);
   const preview = boardArtworkManager.slice(previewStart, previewEnd);
@@ -92,8 +99,10 @@ test('vehicle artwork rotates beneath fixed front markers while the facing dial 
   assert.ok(markerStart >= 0 && markerEnd > markerStart);
   assert.doesNotMatch(preview.slice(markerStart, markerEnd), /transform:/);
   assert.match(board3D, /facingGroup\.rotation\.y = -facing \* Math\.PI \/ 180/);
+  assert.match(board3D, /artworkTransform\.rotation\.y = -THREE\.MathUtils\.degToRad\(token\.artworkRotationY \?\? 0\)/);
   assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,/);
   assert.doesNotMatch(board3D, /makePreviewFacingArrow\(\s*facingGroup/);
+  assert.match(board2D, /const vehicleArtworkFacing = facing \+ \(t\.artworkRotationY \?\? 0\)/);
 });
 
 test('generated vehicle model offers persistent XYZ position sliders applied to the 3D preview', () => {
