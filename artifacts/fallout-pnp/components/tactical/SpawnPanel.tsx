@@ -3,8 +3,8 @@ import { View } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import type { Character, RaceType, VehicleProfile } from '@/context/types';
-import { boardPlacementBlocker, makeBoardToken, type BoardCell, type TacticalBoard } from '@/data/tacticalBoard';
-import { spawnVehicleCharacter, vehicleBoardFootprint } from '@/data/vehicles';
+import type { TacticalBoard } from '@/data/tacticalBoard';
+import { spawnVehicleCharacter } from '@/data/vehicles';
 import { PLAYABLE_RACES } from '@/data/races';
 import { createVehiclePilotCharacter } from '@/data/vehiclePilots';
 import { Btn, Label, Note, NumInput, Row, Section } from './ui';
@@ -15,9 +15,10 @@ const newId = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).sl
 const pilotRaceOptions = PLAYABLE_RACES.filter(race => race.id !== 'customRace');
 
 export default function SpawnPanel(props: {
-  board: TacticalBoard; characters: readonly Character[]; vehicles: readonly VehicleProfile[]; spawnCell: BoardCell;
+  board: TacticalBoard; characters: readonly Character[]; vehicles: readonly VehicleProfile[];
   addCharacter: (c: Character) => void; updateCharacter: (c: Character) => void;
-  update: (fn: (b: TacticalBoard) => TacticalBoard) => void; onSelect: (id: string) => void;
+  update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
+  onPlaceVehicle: (vehicle: Character) => void;
 }) {
   const c = useColors();
   const [pending, setPending] = useState<Character | null>(null);
@@ -28,25 +29,10 @@ export default function SpawnPanel(props: {
   const [newPilotOpen, setNewPilotOpen] = useState(false);
   const [raceDropdownOpen, setRaceDropdownOpen] = useState(false);
   const [pilotError, setPilotError] = useState('');
-  const [spawnErr, setSpawnErr] = useState('');
   const onBoard = new Set(props.board.tokens.map(t => t.characterId));
-  const addToken = (id: string, vehicle: boolean, profile?: VehicleProfile) => {
-    const footprint = profile ? vehicleBoardFootprint(profile) : undefined;
-    const token = makeBoardToken(id, props.spawnCell, vehicle, footprint);
-    const blocker = boardPlacementBlocker(token, props.board);
-    if (blocker) {
-      setSpawnErr(`Placement is blocked by ${blocker.name}.`);
-      return false;
-    }
-    props.update(b => ({ ...b, tokens: [...b.tokens, token] }));
-    setSpawnErr('');
-    props.onSelect(id);
-    return true;
-  };
   const spawn = (v: VehicleProfile) => {
     const ch = spawnVehicleCharacter(v, newId('veh'));
-    if (!addToken(ch.id, true, v)) return;
-    props.addCharacter(ch);
+    props.onPlaceVehicle(ch);
     setPending(ch);
     setPilotName(`${v.name} Pilot`);
     setPilotRace('human');
@@ -178,16 +164,15 @@ export default function SpawnPanel(props: {
       ) : (
         <>
           <Section title={tr('PLACE VEHICLES')}>
-            <Note>{tr('Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.')}</Note>
+            <Note>{tr('Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.')}</Note>
             {availableVehicleCharacters.length ? (
               <Row>
                 {availableVehicleCharacters.map(vehicle => (
                   <Btn key={vehicle.id} compact portrait={vehicle} portraitVehicle icon="car" label={vehicle.name}
-                    onPress={() => addToken(vehicle.id, true, vehicle.vehicle)} />
+                    onPress={() => props.onPlaceVehicle(vehicle)} />
                 ))}
               </Row>
             ) : <Note>{tr('No existing vehicles are available to place.')}</Note>}
-            {spawnErr ? <Note tone="error">{spawnErr}</Note> : null}
           </Section>
           <Section title="VEHICLE LIBRARY">
             <TextInput value={q} onChangeText={setQ} placeholder="Search vehicles" accessibilityLabel="Search vehicles"

@@ -1,57 +1,68 @@
 {
   "fr": {
     "PLACE VEHICLES": "PLACER DES VÉHICULES",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Touchez un véhicule ci-dessous pour l’ajouter au centre de la carte. Faites-le glisser jusqu’à un hexagone de départ ; faites glisser une zone vide pour déplacer la carte.",
+    "PLACE VEHICLE": "PLACER LE VÉHICULE",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Choisissez un véhicule, touchez un hexagone pour définir son emplacement de départ, puis confirmez ou annulez. Faites glisser une zone vide de la carte pour la déplacer.",
     "No existing vehicles are available to place.": "Aucun véhicule existant n’est disponible à placer."
   },
   "it": {
     "PLACE VEHICLES": "POSIZIONA VEICOLI",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Tocca un veicolo qui sotto per aggiungerlo al centro della mappa. Trascinalo su un esagono iniziale; trascina una zona vuota per spostare la mappa.",
+    "PLACE VEHICLE": "POSIZIONA VEICOLO",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Scegli un veicolo, tocca un esagono per impostare la posizione iniziale, quindi conferma o annulla. Trascina una zona vuota della mappa per spostarla.",
     "No existing vehicles are available to place.": "Non ci sono veicoli esistenti da posizionare."
   },
   "de": {
     "PLACE VEHICLES": "FAHRZEUGE PLATZIEREN",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Tippe unten auf ein Fahrzeug, um es in der Kartenmitte hinzuzufügen. Ziehe es auf ein Start-Hexfeld; ziehe eine freie Kartenfläche, um die Karte zu verschieben.",
+    "PLACE VEHICLE": "FAHRZEUG PLATZIEREN",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Wähle ein Fahrzeug und tippe auf ein Hexfeld, um seine Startposition festzulegen. Bestätige oder brich ab. Ziehe eine freie Kartenfläche, um die Karte zu verschieben.",
     "No existing vehicles are available to place.": "Es sind keine vorhandenen Fahrzeuge zum Platzieren verfügbar."
   },
   "es-ES": {
     "PLACE VEHICLES": "COLOCAR VEHÍCULOS",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Toca un vehículo de abajo para añadirlo al centro del mapa. Arrástralo hasta un hexágono inicial; arrastra una zona vacía para desplazar el mapa.",
+    "PLACE VEHICLE": "COLOCAR VEHÍCULO",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Elige un vehículo y toca un hexágono para establecer su posición inicial. Confirma o cancela. Arrastra una zona vacía del mapa para desplazarlo.",
     "No existing vehicles are available to place.": "No hay vehículos existentes disponibles para colocar."
   },
   "es-MX": {
     "PLACE VEHICLES": "COLOCAR VEHÍCULOS",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Toca un vehículo de abajo para agregarlo al centro del mapa. Arrástralo hasta un hexágono inicial; arrastra una zona vacía para desplazar el mapa.",
+    "PLACE VEHICLE": "COLOCAR VEHÍCULO",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Elige un vehículo y toca un hexágono para establecer su posición inicial. Confirma o cancela. Arrastra una zona vacía del mapa para desplazarlo.",
     "No existing vehicles are available to place.": "No hay vehículos existentes disponibles para colocar."
   },
   "ja": {
     "PLACE VEHICLES": "車両を配置",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "下の車両をタップしてマップ中央に追加します。開始ヘクスまでドラッグしてください。空白部分をドラッグするとマップを移動できます。",
+    "PLACE VEHICLE": "車両を配置",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "車両を選び、ヘクスをタップして開始位置を設定してから、確定またはキャンセルしてください。マップの空白部分をドラッグすると移動できます。",
     "No existing vehicles are available to place.": "配置できる既存の車両はありません。"
   },
   "pl": {
     "PLACE VEHICLES": "UMIEŚĆ POJAZDY",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Dotknij pojazdu poniżej, aby dodać go na środku mapy. Przeciągnij go na pole startowe; przeciągnij pusty obszar mapy, aby ją przesunąć.",
+    "PLACE VEHICLE": "UMIEŚĆ POJAZD",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Wybierz pojazd i dotknij pola, aby ustawić pozycję początkową. Potwierdź lub anuluj. Przeciągnij pusty obszar mapy, aby ją przesunąć.",
     "No existing vehicles are available to place.": "Brak istniejących pojazdów do umieszczenia."
   },
   "pt-BR": {
     "PLACE VEHICLES": "POSICIONAR VEÍCULOS",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Toque em um veículo abaixo para adicioná-lo ao centro do mapa. Arraste-o até um hexágono inicial; arraste uma área vazia para mover o mapa.",
+    "PLACE VEHICLE": "POSICIONAR VEÍCULO",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Escolha um veículo e toque em um hexágono para definir a posição inicial. Confirme ou cancele. Arraste uma área vazia do mapa para movê-lo.",
     "No existing vehicles are available to place.": "Não há veículos existentes disponíveis para posicionar."
   },
   "ru": {
     "PLACE VEHICLES": "РАЗМЕСТИТЬ ТРАНСПОРТ",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "Нажмите на машину ниже, чтобы добавить её в центр карты. Перетащите её на начальный гекс; перетаскивайте пустую область карты, чтобы сдвинуть карту.",
+    "PLACE VEHICLE": "РАЗМЕСТИТЬ ТРАНСПОРТ",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Выберите машину и нажмите на гекс, чтобы задать начальную позицию. Подтвердите или отмените размещение. Перетаскивайте пустую область карты, чтобы сдвинуть её.",
     "No existing vehicles are available to place.": "Нет готовых машин для размещения."
   },
   "zh-Hans": {
     "PLACE VEHICLES": "放置载具",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "点击下方载具可将其添加到地图中央。将其拖到起始格；拖动空白地图区域可平移地图。",
+    "PLACE VEHICLE": "放置载具",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "选择载具并点击一个六边格来设置起始位置，然后确认或取消。拖动空白地图区域可平移地图。",
     "No existing vehicles are available to place.": "没有可放置的现有载具。"
   },
   "zh-Hant": {
     "PLACE VEHICLES": "放置載具",
-    "Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.": "點選下方載具可將其新增至地圖中央。將其拖曳到起始格；拖曳空白地圖區域可平移地圖。",
+    "PLACE VEHICLE": "放置載具",
+    "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "選擇載具並點選一個六角格來設定起始位置，然後確認或取消。拖曳空白地圖區域可平移地圖。",
     "No existing vehicles are available to place.": "沒有可放置的現有載具。"
   }
 }

@@ -104,7 +104,7 @@ export function ColorControl({
   );
 }
 
-function ModelTransformSlider({
+export function ModelTransformSlider({
   label,
   value,
   min,

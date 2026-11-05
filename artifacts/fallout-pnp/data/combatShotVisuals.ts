@@ -38,6 +38,38 @@ export const SHOT_FLASH_DURATION_MS = 200;
 export const SHOT_MISS_FADE_MS = 130;
 export const SHOT_TRACER_TAIL_CELLS = 0.4;
 export const SHOT_MISS_OVERSHOOT_CELLS = 0.75;
+export const CINEMATIC_ATTACKER_HOLD_MS = 2_000;
+export const CINEMATIC_BURST_SPACING_MS = 120;
+export const CINEMATIC_BURST_FIRST_SHOT_GAP_MS = 150;
+
+/** Retimes only the board visuals; attack rolls, damage, and AP remain unchanged. */
+export function createCinematicShotAnimations(
+  shots: readonly BoardShotAnimation[],
+  startedAt: number,
+): BoardShotAnimation[] {
+  if (!shots.length) return [];
+  const first = shots[0];
+  const trackedTravelMs = first.kind === 'plasma' ? 1_850 : first.kind === 'laser' ? 1_250 : 1_500;
+  return shots.map((shot, index) => {
+    if (index === 0) {
+      return {
+        ...shot,
+        startedAt,
+        delayMs: CINEMATIC_ATTACKER_HOLD_MS,
+        travelMs: trackedTravelMs,
+      };
+    }
+    return {
+      ...shot,
+      startedAt,
+      delayMs: CINEMATIC_ATTACKER_HOLD_MS
+        + trackedTravelMs
+        + CINEMATIC_BURST_FIRST_SHOT_GAP_MS
+        + (index - 1) * CINEMATIC_BURST_SPACING_MS,
+      travelMs: Math.max(340, Math.round(shot.travelMs * 1.8)),
+    };
+  });
+}
 
 export function projectileKindForWeapon(
   weapon: Pick<Weapon, 'category' | 'damageType'> & { tags?: readonly string[] } | null | undefined,

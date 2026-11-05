@@ -62,8 +62,12 @@ interface CombatHudDockProps {
   canOpenTokenControls: boolean;
   onOpenTokenControls: () => void;
   crewPanelOpen: boolean;
+  vehicleStatusPanelOpen: boolean;
+  characterStatusPanelOpen: boolean;
   drivingPanelOpen: boolean;
   onOpenCrew: () => void;
+  onOpenVehicleStatus: () => void;
+  onOpenCharacterStatus: () => void;
   onOpenDriving: () => void;
 }
 
@@ -144,15 +148,21 @@ export default function CombatHudDock({
   onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
-  canOpenTokenControls, onOpenTokenControls, crewPanelOpen, drivingPanelOpen, onOpenCrew, onOpenDriving,
+  canOpenTokenControls, onOpenTokenControls, crewPanelOpen, vehicleStatusPanelOpen,
+  characterStatusPanelOpen, drivingPanelOpen, onOpenCrew, onOpenVehicleStatus,
+  onOpenCharacterStatus, onOpenDriving,
 }: CombatHudDockProps) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
   const isCalculatorAttacker = attacker?.id === calculatorAttackerId;
   const isVehicle = !!attacker?.vehicle;
   const portraitWidth = landscape
-    ? Math.min(52, Math.max(44, Math.round(viewportWidth * 0.06)))
-    : Math.min(68, Math.max(44, Math.round(viewportWidth * 0.11)));
+    ? Math.min(76, Math.max(58, Math.round(viewportWidth * 0.08)))
+    : compact
+      ? Math.min(76, Math.max(62, Math.round(viewportWidth * 0.16)))
+      : Math.min(96, Math.max(72, Math.round(viewportWidth * 0.12)));
+  const portraitHeight = landscape ? 46 : compact ? 50 : 64;
+  const portraitFrameWidth = Math.min(portraitWidth - 6, Math.round(portraitHeight * 0.86));
   const actionWidth = landscape
     ? Math.min(136, Math.max(124, Math.round(viewportWidth * 0.16)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
@@ -173,7 +183,7 @@ export default function CombatHudDock({
       style={{
         flexDirection: 'row',
         alignItems: 'stretch',
-        width: landscape && hasSelectedCharacter ? '100%' : undefined,
+        width: hasSelectedCharacter ? '100%' : undefined,
         gap: landscape ? 6 : compact ? 7 : 10,
         paddingHorizontal: landscape ? 6 : compact ? 7 : 12,
         paddingTop: landscape ? 5 : 7,
@@ -192,33 +202,57 @@ export default function CombatHudDock({
 
       {hasSelectedCharacter ? (
         <>
-      <TouchableOpacity
-        testID="combat-hud-token-settings"
-        accessibilityRole="button"
-        accessibilityLabel={tr('Open board settings for {0}', attacker?.name ?? tr('No attacker'))}
-        accessibilityState={{ disabled: !canOpenTokenControls }}
-        disabled={!canOpenTokenControls}
-        onPress={onOpenTokenControls}
-        style={{
-          width: portraitWidth,
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 3,
-          opacity: canOpenTokenControls ? 1 : 0.5,
-        }}
-      >
-        <CombatantPortrait
-          character={attacker ?? undefined}
-          size={landscape || compact ? portraitWidth : 64}
-          active={active}
-          variant="portrait"
-          showFallbackCharacterArtwork
-          animated={!!attacker && !attacker.vehicle}
-        />
+      <View testID="combat-hud-selected-character-panel" style={{ width: portraitWidth, alignItems: 'center', justifyContent: 'flex-start', gap: 3 }}>
+        <TouchableOpacity
+          testID="combat-hud-token-settings"
+          accessibilityRole="button"
+          accessibilityLabel={tr('Open board settings for {0}', attacker?.name ?? tr('No attacker'))}
+          accessibilityState={{ disabled: !canOpenTokenControls }}
+          disabled={!canOpenTokenControls}
+          onPress={onOpenTokenControls}
+          style={{ width: portraitWidth, height: portraitHeight, alignItems: 'center', justifyContent: 'center', opacity: canOpenTokenControls ? 1 : 0.5 }}
+        >
+          <CombatantPortrait
+            character={attacker ?? undefined}
+            size={portraitHeight}
+            frameWidth={portraitFrameWidth}
+            active={active}
+            variant="portrait"
+            showFallbackCharacterArtwork
+            animated={!!attacker && !attacker.vehicle}
+          />
+        </TouchableOpacity>
         <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
           {attacker?.name ?? tr('No attacker')}
         </Text>
-      </TouchableOpacity>
+        {attacker && !attacker.vehicle && !attacker.combatDevice ? (
+          <TouchableOpacity
+            testID="combat-hud-character-status"
+            accessibilityRole="button"
+            accessibilityLabel={tr('Open character status for {0}', attacker.name)}
+            accessibilityState={{ selected: characterStatusPanelOpen }}
+            onPress={onOpenCharacterStatus}
+            style={{
+              width: portraitWidth,
+              minHeight: 21,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              paddingHorizontal: 4,
+              borderWidth: 1,
+              borderColor: characterStatusPanelOpen ? colors.primary : colors.border,
+              borderRadius: 5,
+              backgroundColor: characterStatusPanelOpen ? colors.primary : colors.background,
+            }}
+          >
+            <Feather name="activity" size={compact ? 10 : 12} color={characterStatusPanelOpen ? colors.primaryForeground : colors.primary} />
+            <Text numberOfLines={1} style={{ color: characterStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+              {tr('STATUS')}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       <View testID="combat-hud-center-controls" style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 6 }}>
         <View style={{ gap: 3 }}>
@@ -248,7 +282,12 @@ export default function CombatHudDock({
           ) : null}
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'stretch' }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ width: '100%', flexShrink: 1 }}
+          contentContainerStyle={{ gap: 6, alignItems: 'stretch' }}
+        >
           {weaponSlots.length ? orderedWeaponSlots.map(slot => {
             const selected = slot.id === selectedWeaponId;
             const costSummary = slot.modes.map(mode => `${mode.key}${mode.ap}`).join(' ');
@@ -363,13 +402,43 @@ export default function CombatHudDock({
                   {tr('CREW')}
                 </Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                testID="combat-hud-vehicle-status"
+                accessibilityRole="button"
+                accessibilityLabel={tr('Open vehicle status')}
+                accessibilityState={{ selected: vehicleStatusPanelOpen }}
+                onPress={onOpenVehicleStatus}
+                style={{
+                  minWidth: compact ? 49 : 78,
+                  maxWidth: compact ? 62 : 96,
+                  paddingHorizontal: compact ? 4 : 7,
+                  paddingVertical: 5,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  gap: 2,
+                  borderWidth: 1,
+                  borderColor: vehicleStatusPanelOpen ? colors.primary : colors.border,
+                  borderRadius: 4,
+                  backgroundColor: vehicleStatusPanelOpen ? colors.primary : colors.background,
+                }}
+              >
+                <Feather name="activity" size={compact ? 11 : 13} color={vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary} />
+                <Text numberOfLines={1} style={{ color: vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
+                  {tr('STATUS')}
+                </Text>
+              </TouchableOpacity>
             </>
           ) : null}
         </ScrollView>
         {(() => {
           const selected = weaponSlots.find(slot => slot.id === selectedWeaponId);
           return selected?.modes.length ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, alignItems: 'center' }}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ width: '100%', flexShrink: 1 }}
+                contentContainerStyle={{ gap: 5, alignItems: 'center' }}
+              >
               {selected.modes.map(mode => {
                 const isSelected = mode.key === selectedFireMode;
                 return (

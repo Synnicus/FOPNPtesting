@@ -6,6 +6,8 @@ import { URL } from 'node:url';
 const combat = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
 const board2D = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
 const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
+const boardArtworkManager = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
+const mapSettingsPanel = readFileSync(new URL('../components/tactical/SettingsPanel.tsx', import.meta.url), 'utf8');
 
 test('staged placement checks blocking obstacles before moving the combatant to a selected grid cell', () => {
   const onTapStart = combat.indexOf('const onTap =');
@@ -20,14 +22,21 @@ test('staged placement checks blocking obstacles before moving the combatant to 
   assert.match(combat, /boardPlacementBlocker\(pendingPlacement, board/);
 });
 
-test('vehicle spawning checks obstacle blockers and token settings contain no movement actions', () => {
+test('vehicle placement is staged for confirmation and token settings contain no movement actions', () => {
   const spawn = readFileSync(new URL('../components/tactical/SpawnPanel.tsx', import.meta.url), 'utf8');
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
-  assert.match(spawn, /boardPlacementBlocker\(token, props\.board\)/);
+  assert.match(spawn, /onPlaceVehicle: \(vehicle: Character\) => void/);
+  assert.match(spawn, /props\.onPlaceVehicle\(ch\)/);
+  assert.match(spawn, /onPress=\{\(\) => props\.onPlaceVehicle\(vehicle\)\}/);
+  assert.doesNotMatch(spawn, /makeBoardToken|props\.update\(b => \(\{ \.\.\.b, tokens:/);
   assert.match(spawn, /availableVehicleCharacters/);
   assert.doesNotMatch(tokenPanel, /every combatant occupies one cell/);
   assert.doesNotMatch(tokenPanel, /props\.move|REMOVE FROM BOARD|VEHICLE 2D MAP ICON|CREW/);
-  assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
+  assert.match(combat, /const stagePlacement = \(character: Character, keepSpawnPanel = false\)/);
+  assert.match(combat, /setTab\(keepSpawnPanel \? 'spawn' : null\)/);
+  assert.match(combat, /if \(blocker\) \{ setNotice\(explainBlocker\(blocker, 'Placement'\)\); return; \}/);
+  assert.match(combat, /const cameraControlsEnabled =[\s\S]*?\(\!\!pendingPlacement \|\| \(tab !== 'place' && tab !== 'spawn'\)\)/);
+  assert.match(combat, /PLACE VEHICLE'\s*:\s*'PLACE CHARACTER'/);
 });
 
 test('token settings combine width and length into display size beside elevation', () => {
@@ -50,12 +59,13 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
   assert.match(spawn, /const availableVehicleCharacters = props\.characters\.filter/);
   assert.match(spawn, /!!character\.vehicle && !character\.inStorage && !onBoard\.has\(character\.id\)/);
   assert.match(spawn, /availableVehicleCharacters\.map\(vehicle/);
-  assert.match(spawn, /addToken\(vehicle\.id, true, vehicle\.vehicle\)/);
+  assert.match(spawn, /props\.onPlaceVehicle\(vehicle\)/);
   assert.doesNotMatch(spawn, /people\.map|ADD EXISTING TO BOARD/);
 
   const localizedKeys = [
     'PLACE VEHICLES',
-    'Tap a vehicle below to add it at the map center. Drag it to a starting hex; drag empty map space to pan.',
+    'PLACE VEHICLE',
+    'Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.',
     'No existing vehicles are available to place.',
   ];
   const translations = JSON.parse(readFileSync(new URL('./locales/vehicle-placement.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>;
@@ -65,6 +75,43 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
       assert.notEqual(translations[locale][key], key, `${locale} should translate "${key}"`);
     }
   }
+});
+
+test('vehicle board-artwork preview has an adjacent facing dial that updates the saved facing', () => {
+  assert.match(boardArtworkManager, /const \[facing, setFacing\] = useState\(token\.facing\)/);
+  assert.match(boardArtworkManager, /testID="board-artwork-preview-controls"[\s\S]*?flexDirection: vehicle \? 'row' : 'column'/);
+  assert.match(boardArtworkManager, /FacingDial[\s\S]*?value=\{facing\}[\s\S]*?testID="board-artwork-facing-dial"/);
+  assert.match(boardArtworkManager, /previewToken[\s\S]*?facing,\s*imageDataUri: previewDataUri/);
+  assert.match(boardArtworkManager, /patch\.facing = facing/);
+  assert.match(boardArtworkManager, /rotate: `\$\{facing\}deg`/);
+});
+
+test('generated vehicle model offers persistent XYZ position sliders applied to the 3D preview', () => {
+  assert.match(boardArtworkManager, /Label>\{tr\('POSITION \(HEX UNITS\)'\)\}/);
+  assert.match(boardArtworkManager, /testID=\{`board-artwork-model-offset-\$\{axis\.toLowerCase\(\)\}`\}/);
+  assert.match(boardArtworkManager, /const key = `modelOffset\$\{axis\}` as keyof typeof modelOffsets/);
+  assert.match(boardArtworkManager, /patch\.modelOffsetX = modelOffsets\.modelOffsetX/);
+  assert.match(boardArtworkManager, /patch\.modelOffsetY = modelOffsets\.modelOffsetY/);
+  assert.match(boardArtworkManager, /patch\.modelOffsetZ = modelOffsets\.modelOffsetZ/);
+  assert.match(board3D, /const artworkTransform = new THREE\.Group\(\);[\s\S]*?artworkTransform\.position\.set\(token\.modelOffsetX \?\? 0, token\.modelOffsetY \?\? 0, token\.modelOffsetZ \?\? 0\)/);
+  assert.match(board3D, /artworkTransform\.add\(model\)/);
+  assert.match(board3D, /groundY \+ \(isVehicle \|\| token\.modelDataUri \? token\.modelOffsetY \?\? 0 : 0\) \+ artHeight/);
+});
+
+test('cinematic camera is map-configured and starts only for new 3D shot sequences', () => {
+  assert.match(mapSettingsPanel, /testID="combat-map-cinematic-camera-toggle"/);
+  assert.match(mapSettingsPanel, /cinematicCameraEnabled: !board\.cinematicCameraEnabled/);
+  assert.match(mapSettingsPanel, /camera is inactive in 2D/i);
+  const threeDBranchStart = combat.indexOf('{threeD ? (');
+  const twoDBranchStart = combat.indexOf('<BoardCanvas', threeDBranchStart);
+  const threeDBranch = combat.slice(threeDBranchStart, twoDBranchStart);
+  const twoDBranch = combat.slice(twoDBranchStart, combat.indexOf(')}', twoDBranchStart));
+  assert.match(threeDBranch, /cinematicCameraEnabled=\{!!board\.cinematicCameraEnabled\}/);
+  assert.doesNotMatch(twoDBranch, /cinematicCameraEnabled/);
+  assert.match(board3D, /const lastShotBatchKeyRef = useRef\(shotBatchKey\)/);
+  assert.match(board3D, /shotBatchKey && shotBatchKey !== previousShotBatchKey/);
+  assert.match(board3D, /if \(!props\.cinematicCameraActive && props\.sightlineCells/);
+  assert.match(board3D, /if \(!props\.cinematicCameraActive && actor && target\)/);
 });
 
 test('place-character menu lists only off-board, non-vehicle characters', () => {
@@ -255,7 +302,7 @@ test('GM token controls hug their buttons above the lower combat HUD', () => {
   assert.match(combat, /onPress=\{removeGmTokenFromBoard\}/);
   assert.match(combat, /testID="gm-token-move-panel"/);
   assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
-  assert.doesNotMatch(combat, /cameraControlsEnabled =[^;]*pendingPlacement/);
+  assert.match(combat, /cameraControlsEnabled =[\s\S]*?\(\!\!pendingPlacement \|\| \(tab !== 'place' && tab !== 'spawn'\)\)/);
   assert.match(combat, /tokens: current\.tokens\.filter\(token => token\.characterId !== characterId\)/);
   assert.match(combat, /Click a grid cell to move \{0\}, or cancel\./);
 });

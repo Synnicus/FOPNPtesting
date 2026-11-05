@@ -89,6 +89,18 @@ export default function SettingsPanel(props: {
         <Label>{tr('Image budget {0} / {1} MB', (boardImageAssetTotal(board) / 1e6).toFixed(1), (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0))}</Label>
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
+      <Section title="CINEMATIC CAMERA">
+        <Btn
+          compact
+          icon="video"
+          label={tr('CINEMATIC CAMERA')}
+          a11y={tr(board.cinematicCameraEnabled ? 'Disable cinematic camera' : 'Enable cinematic camera')}
+          active={!!board.cinematicCameraEnabled}
+          testID="combat-map-cinematic-camera-toggle"
+          onPress={() => set({ cinematicCameraEnabled: !board.cinematicCameraEnabled })}
+        />
+        <Note>{tr('In 3D, attacks focus on the attacker, follow the first projectile in slow motion, then hold an isometric view of the defender. The camera is inactive in 2D.')}</Note>
+      </Section>
     </View>
   );
 }

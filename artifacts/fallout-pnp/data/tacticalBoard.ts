@@ -226,6 +226,8 @@ export interface TacticalBoard {
   tokens: BoardToken[];
   obstacles: BoardObstacle[];
   movementTerrain: 1 | 2 | 3;
+  /** Enables the 3D-only attack camera sequence; ignored by 2D rendering. */
+  cinematicCameraEnabled?: boolean;
 }
 export interface TacticalMap {
   id: string;
@@ -333,6 +335,7 @@ export const createTacticalBoard = (): TacticalBoard => ({
   version: 1, grid: 'hex', metersPerCell: 1, columns: 80, rows: 60,
   gridLineWidth: DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
+  cinematicCameraEnabled: false,
 });
 /** Shared 2D/3D board bounds, including the hex row spacing used by cellPoint. */
 export function boardPlaneDimensions(
@@ -409,6 +412,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
   if (b.version !== 1 || !['hex', 'square'].includes(b.grid)
     || !finite(b.metersPerCell, 0.25, 100) || !finite(b.columns, 10, 200) || !finite(b.rows, 10, 200)
     || !Number.isInteger(b.columns) || !Number.isInteger(b.rows)
+    || (b.cinematicCameraEnabled !== undefined && typeof b.cinematicCameraEnabled !== 'boolean')
     || (b.gridLineWidth !== undefined && !finite(b.gridLineWidth, MIN_TACTICAL_GRID_LINE_WIDTH, MAX_TACTICAL_GRID_LINE_WIDTH))
     || (b.gridLineColor !== undefined && (typeof b.gridLineColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(b.gridLineColor)))
     || !finite(b.backgroundScale, 0.1, 10) || ![1, 2, 3].includes(b.movementTerrain)

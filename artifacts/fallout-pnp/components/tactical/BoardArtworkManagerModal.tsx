@@ -22,8 +22,9 @@ import { getCharacterRaceTagIds } from '@/data/races';
 import { useColors } from '@/hooks/useColors';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import Board3DCanvas from './Board3DCanvas';
-import { ColorControl } from './ModelManagerModal';
-import { Btn, Note, Row, Section, Stepper } from './ui';
+import { ColorControl, ModelTransformSlider } from './ModelManagerModal';
+import FacingDial from './FacingDial';
+import { Btn, Label, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { pickBoardImage } from './boardAssets';
 
@@ -53,6 +54,12 @@ export default function BoardArtworkManagerModal({
   const [imageScale, setImageScale] = useState(token.imageScale ?? 1);
   const [imageOffsetX, setImageOffsetX] = useState(token.imageOffsetX ?? 0);
   const [imageOffsetY, setImageOffsetY] = useState(token.imageOffsetY ?? 0);
+  const [facing, setFacing] = useState(token.facing);
+  const [modelOffsets, setModelOffsets] = useState({
+    modelOffsetX: token.modelOffsetX ?? 0,
+    modelOffsetY: token.modelOffsetY ?? 0,
+    modelOffsetZ: token.modelOffsetZ ?? 0,
+  });
   const [extrusionHeight, setExtrusionHeight] = useState(
     token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
   );
@@ -83,12 +90,13 @@ export default function BoardArtworkManagerModal({
     ...token,
     q: 10,
     r: 10,
-    facing: token.facing,
+    facing,
     imageDataUri: previewDataUri,
     mapIconDataUri: undefined,
     imageScale,
     imageOffsetX,
     imageOffsetY,
+    ...modelOffsets,
     extrusionHeight: vehicle ? extrusionHeight : token.extrusionHeight,
     artworkModelColor: vehicle ? artworkModelColor : token.artworkModelColor,
     modelDataUri: undefined,
@@ -97,10 +105,12 @@ export default function BoardArtworkManagerModal({
   }), [
     artworkModelColor,
     extrusionHeight,
+    facing,
     imageOffsetX,
     imageOffsetY,
     imageScale,
     previewDataUri,
+    modelOffsets,
     token,
     vehicle,
   ]);
@@ -139,9 +149,13 @@ export default function BoardArtworkManagerModal({
       imageOffsetY,
     };
     if (vehicle) {
+      patch.facing = facing;
       patch.mapIconDataUri = undefined;
       patch.extrusionHeight = extrusionHeight;
       patch.artworkModelColor = artworkModelColor;
+      patch.modelOffsetX = modelOffsets.modelOffsetX;
+      patch.modelOffsetY = modelOffsets.modelOffsetY;
+      patch.modelOffsetZ = modelOffsets.modelOffsetZ;
     }
     onSave(patch);
     onClose();
@@ -258,49 +272,69 @@ export default function BoardArtworkManagerModal({
             >
               <Section title="BOARD ARTWORK">
                 <View
-                  testID="board-artwork-preview"
-                  accessibilityLabel={tr('Board artwork preview')}
+                  testID="board-artwork-preview-controls"
                   style={{
-                    width: vehicle ? 150 : 118,
-                    height: vehicle ? 94 : 118,
-                    alignSelf: 'center',
-                    overflow: 'hidden',
-                    borderRadius: vehicle ? 8 : 64,
-                    borderWidth: 2,
-                    borderColor: colors.primary,
-                    backgroundColor: colors.card,
-                    marginBottom: 8,
+                    flexDirection: vehicle ? 'row' : 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    gap: vehicle ? 12 : 0,
+                    marginBottom: 8,
                   }}
                 >
-                  {staticArtwork !== null ? (
-                    <Image
-                      source={typeof staticArtwork === 'number' ? staticArtwork : { uri: staticArtwork }}
-                      resizeMode={vehicle ? 'contain' : (draftArtworkUri || character.portrait ? 'cover' : 'contain')}
-                      style={{
-                        position: vehicle ? 'relative' : 'absolute',
-                        width: vehicle ? '92%' : `${imageScale * 100}%`,
-                        height: vehicle ? '92%' : `${imageScale * 100}%`,
-                        left: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetX * 50}%`,
-                        top: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetY * 50}%`,
-                        transform: vehicle
-                          ? [{ rotate: `${token.facing}deg` }]
-                          : undefined,
-                      }}
-                    />
-                  ) : (
-                    <Feather name={vehicle ? 'truck' : 'user'} size={34} color={colors.text} />
-                  )}
-                  {vehicle ? (
-                    <View pointerEvents="none" style={{
-                      position: 'absolute',
-                      top: -1,
+                  <View
+                    testID="board-artwork-preview"
+                    accessibilityLabel={tr('Board artwork preview')}
+                    style={{
+                      width: vehicle ? 150 : 118,
+                      height: vehicle ? 94 : 118,
                       alignSelf: 'center',
-                      transform: [{ rotate: `${token.facing}deg` }],
-                    }}>
-                      <Feather name="triangle" size={17} color={colors.primary} />
-                    </View>
+                      overflow: 'hidden',
+                      borderRadius: vehicle ? 8 : 64,
+                      borderWidth: 2,
+                      borderColor: colors.primary,
+                      backgroundColor: colors.card,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {staticArtwork !== null ? (
+                      <Image
+                        source={typeof staticArtwork === 'number' ? staticArtwork : { uri: staticArtwork }}
+                        resizeMode={vehicle ? 'contain' : (draftArtworkUri || character.portrait ? 'cover' : 'contain')}
+                        style={{
+                          position: vehicle ? 'relative' : 'absolute',
+                          width: vehicle ? '92%' : `${imageScale * 100}%`,
+                          height: vehicle ? '92%' : `${imageScale * 100}%`,
+                          left: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetX * 50}%`,
+                          top: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetY * 50}%`,
+                          transform: vehicle
+                            ? [{ rotate: `${facing}deg` }]
+                            : undefined,
+                        }}
+                      />
+                    ) : (
+                      <Feather name={vehicle ? 'truck' : 'user'} size={34} color={colors.text} />
+                    )}
+                    {vehicle ? (
+                      <View pointerEvents="none" style={{
+                        position: 'absolute',
+                        top: -1,
+                        alignSelf: 'center',
+                        transform: [{ rotate: `${facing}deg` }],
+                      }}>
+                        <Feather name="triangle" size={17} color={colors.primary} />
+                      </View>
+                    ) : null}
+                  </View>
+                  {vehicle ? (
+                    <FacingDial
+                      value={facing}
+                      onChange={setFacing}
+                      onPreview={nextFacing => {
+                        if (nextFacing !== null) setFacing(nextFacing);
+                      }}
+                      testID="board-artwork-facing-dial"
+                    />
                   ) : null}
                 </View>
                 <Note>
@@ -357,6 +391,25 @@ export default function BoardArtworkManagerModal({
                     fmt={value => value.toFixed(1)}
                     onChange={setExtrusionHeight}
                   />
+                  <Label>{tr('POSITION (HEX UNITS)')}</Label>
+                  <View style={{ gap: 8 }}>
+                    {(['X', 'Y', 'Z'] as const).map(axis => {
+                      const key = `modelOffset${axis}` as keyof typeof modelOffsets;
+                      return (
+                        <ModelTransformSlider
+                          key={axis}
+                          label={`${axis} ${tr('OFFSET')}`}
+                          value={modelOffsets[key]}
+                          min={-5}
+                          max={5}
+                          step={0.05}
+                          formatValue={value => value.toFixed(2)}
+                          testID={`board-artwork-model-offset-${axis.toLowerCase()}`}
+                          onChange={value => setModelOffsets(current => ({ ...current, [key]: value }))}
+                        />
+                      );
+                    })}
+                  </View>
                   <Note>{tr('Vehicle artwork height is visual only; it does not change elevation, cover, or occupied cells.')}</Note>
                   <ColorControl
                     title={tr('MODEL COLOR')}

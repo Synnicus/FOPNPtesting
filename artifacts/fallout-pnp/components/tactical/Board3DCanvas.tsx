@@ -35,7 +35,8 @@ import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from 
 import { tr } from './i18n';
 import { visualAimEdgePoints, visualAimHeight, type VisualAimPart } from '@/data/visualAim';
 import {
-  sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
+  CINEMATIC_ATTACKER_HOLD_MS, createCinematicShotAnimations, sampleShotAnimation,
+  shotAnimationDurationMs, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
   type BoardShotAnimation,
 } from '@/data/combatShotVisuals';
 import {
@@ -62,6 +63,8 @@ interface Props {
   aimedBodyPart?: VisualAimPart;
   impact?: BoardCell | null;
   shotAnimations?: readonly BoardShotAnimation[];
+  cinematicCameraEnabled?: boolean;
+  cinematicCameraActive?: boolean;
   /** Show each board token's facing direction. */
   showFacingIndicator?: boolean;
   /** Transient dial rotation; updates the existing token group without rebuilding the scene. */
@@ -109,6 +112,87 @@ interface Props {
 }
 
 interface CameraPose { theta: number; phi: number; distance: number; x: number; z: number }
+interface CinematicCameraSequence {
+  startedAt: number;
+  shots: BoardShotAnimation[];
+  from: { x: number; y: number; z: number };
+  to: { x: number; y: number; z: number };
+  initialPose: CameraPose;
+  initialLookAtY: number;
+  theta: number;
+  phi: number;
+  distance: number;
+  travelMs: number;
+  endAt: number;
+}
+
+function createCinematicCameraSequence(
+  props: Props,
+  initialPose: CameraPose,
+  initialLookAtY: number,
+): CinematicCameraSequence | null {
+  const shots = props.shotAnimations ?? [];
+  const firstShot = shots[0];
+  if (!firstShot) return null;
+  const fromToken = props.board.tokens.find(token => token.characterId === firstShot.attackerId);
+  const toToken = props.board.tokens.find(token => token.characterId === firstShot.defenderId);
+  if (!fromToken || !toToken) return null;
+  const anchor = (token: BoardToken, isTarget: boolean) => {
+    const character = props.characters.find(item => item.id === token.characterId);
+    const cell = cellPoint(token, props.board.grid, CELL);
+    const support = tokenObstacleSupportElevation(token, props.board.obstacles, props.board.grid);
+    const groundY = support / Math.max(0.01, props.board.metersPerCell) * CELL;
+    const scale = Math.max(token.width, token.length);
+    const yOffset = character?.vehicle
+      ? Math.max(0.36, Math.min(1.15, scale * 0.32))
+      : Math.max(0.52, Math.min(2.2, scale * (isTarget ? 0.68 : 0.62)));
+    return { x: cell.x, y: groundY + yOffset, z: cell.y };
+  };
+  const from = anchor(fromToken, false);
+  const to = anchor(toToken, true);
+  const cinematicShots = createCinematicShotAnimations(shots, firstShot.startedAt);
+  const travelMs = cinematicShots[0]?.travelMs ?? 1_500;
+  return {
+    startedAt: firstShot.startedAt,
+    shots: cinematicShots,
+    from,
+    to,
+    initialPose: { ...initialPose },
+    initialLookAtY,
+    theta: Math.atan2(from.x - to.x, from.z - to.z),
+    phi: 0.78,
+    distance: 6.5,
+    travelMs,
+    endAt: firstShot.startedAt + shotAnimationDurationMs(cinematicShots),
+  };
+}
+
+function updateCinematicCameraPose(pose: CameraPose, sequence: CinematicCameraSequence, now: number): number {
+  const elapsed = Math.max(0, now - sequence.startedAt);
+  const approach = Math.min(1, elapsed / 420);
+  const easedApproach = approach * approach * (3 - 2 * approach);
+  const angleDelta = Math.atan2(
+    Math.sin(sequence.theta - sequence.initialPose.theta),
+    Math.cos(sequence.theta - sequence.initialPose.theta),
+  );
+  pose.theta = sequence.initialPose.theta + angleDelta * easedApproach;
+  pose.phi = sequence.initialPose.phi + (sequence.phi - sequence.initialPose.phi) * easedApproach;
+  pose.distance = sequence.initialPose.distance + (sequence.distance - sequence.initialPose.distance) * easedApproach;
+
+  if (elapsed <= CINEMATIC_ATTACKER_HOLD_MS) {
+    pose.x = sequence.initialPose.x + (sequence.from.x - sequence.initialPose.x) * easedApproach;
+    pose.z = sequence.initialPose.z + (sequence.from.z - sequence.initialPose.z) * easedApproach;
+    return sequence.initialLookAtY + (sequence.from.y - sequence.initialLookAtY) * easedApproach;
+  }
+
+  pose.theta = sequence.theta;
+  pose.phi = sequence.phi;
+  pose.distance = sequence.distance;
+  const progress = Math.max(0, Math.min(1, (elapsed - CINEMATIC_ATTACKER_HOLD_MS) / sequence.travelMs));
+  pose.x = sequence.from.x + (sequence.to.x - sequence.from.x) * progress;
+  pose.z = sequence.from.z + (sequence.to.z - sequence.from.z) * progress;
+  return sequence.from.y + (sequence.to.y - sequence.from.y) * progress;
+}
 interface Runtime {
   gl: ExpoWebGLRenderingContext;
   renderer: Renderer;
@@ -369,8 +453,13 @@ function addVehicleArtworkExtrusion(
   sourceUri: string | undefined,
   generation: number,
 ) {
+  const artworkTransform = new THREE.Group();
+  artworkTransform.position.set(token.modelOffsetX ?? 0, token.modelOffsetY ?? 0, token.modelOffsetZ ?? 0);
+  parent.add(artworkTransform);
   const fallbackTint = token.artworkModelColor ? colorHex(token.artworkModelColor) : colorHex(primaryColor);
-  const fallback = () => addVehicleArtworkFallback(parent, runtime, board, token, character, fallbackTint, sourceUri, generation);
+  const fallback = () => addVehicleArtworkFallback(
+    artworkTransform, runtime, board, token, character, fallbackTint, sourceUri, generation,
+  );
   const attach = (artwork: { width: number; height: number; pixels: Uint8Array }, preserveAspect: boolean) => {
     if (!runtime.running || runtime.generation !== generation) return;
     const sampledColor = dominantVisibleArtworkColor(artwork);
@@ -406,7 +495,7 @@ function addVehicleArtworkExtrusion(
     const model = new THREE.Mesh(geometry, [sideMaterial, topMaterial]);
     model.castShadow = false;
     model.receiveShadow = false;
-    parent.add(model);
+      artworkTransform.add(model);
   };
 
   if (sourceUri) {
@@ -1191,7 +1280,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     else if (obstacle.providesCover) addCells(runtime.content, cells, board.grid, color.text, 0.16);
     else if (obstacle.difficultTerrain) addCells(runtime.content, cells, board.grid, color.secondary, 0.2);
   }
-  if (props.sightlineCells && props.sightlineCells.length > 1) {
+  if (!props.cinematicCameraActive && props.sightlineCells && props.sightlineCells.length > 1) {
     const sightSource = board.tokens.find(token => token.characterId === props.attackerId);
     const sightTarget = board.tokens.find(token => token.characterId === props.defenderId);
     if (sightSource && sightTarget) {
@@ -1445,7 +1534,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           : figureGroup.position.y + (/super.?mutant|behemoth/i.test(character.race) ? 1.35 : 1.05);
     const estimatedArtBottom = groundY
       + (isVehicle ? 0 : MINIATURE_BASE_TOP)
-      + (token.modelDataUri ? token.modelOffsetY ?? 0 : !isVehicle && characterImage ? (token.imageOffsetY ?? 0) * 0.42 : 0);
+      + (token.modelDataUri || isVehicle
+        ? token.modelOffsetY ?? 0
+        : characterImage ? (token.imageOffsetY ?? 0) * 0.42 : 0);
     const estimatedImageOffset = !isVehicle && characterImage ? (token.imageOffsetY ?? 0) * 0.42 : 0;
     const estimatedArtHeight = isVehicle
       ? artHeight
@@ -1459,7 +1550,11 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     }
     const statusWidth = isVehicle ? Math.max(0.8, visualSize * 0.75) : 0.84;
     const statusGroup = new THREE.Group();
-    statusGroup.position.set(position.x, groundY + artHeight + 0.32, position.y);
+    statusGroup.position.set(
+      position.x,
+      groundY + (isVehicle || token.modelDataUri ? token.modelOffsetY ?? 0 : 0) + artHeight + 0.32,
+      position.y,
+    );
     statusGroup.quaternion.copy(runtime.camera.quaternion);
     statusGroup.renderOrder = 10000;
     runtime.billboards.push(statusGroup);
@@ -1701,7 +1796,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
 
   const actor = board.tokens.find(token => token.characterId === props.attackerId);
   const target = board.tokens.find(token => token.characterId === props.defenderId);
-  if (actor && target) {
+  if (!props.cinematicCameraActive && actor && target) {
     const a = cellPoint(actor, board.grid, CELL), b = cellPoint(target, board.grid, CELL);
     const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, 0.09, a.y), new THREE.Vector3(b.x, 0.09, b.y)]);
     const line = new THREE.Line(geometry, new THREE.LineDashedMaterial({ color: color.primary, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0.9 }));
@@ -1749,6 +1844,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const colorsRef = useRef(colors); colorsRef.current = colors;
   const facingPreviewRef = useRef<Props['facingPreview']>(null);
   const poseRef = useRef<CameraPose>({ theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 });
+  const cameraLookAtYRef = useRef(0);
+  const cinematicSequenceRef = useRef<CinematicCameraSequence | null>(null);
+  const shotBatchKey = (props.shotAnimations ?? []).map(shot => shot.id).join('|');
+  const lastShotBatchKeyRef = useRef(shotBatchKey);
   const layoutRef = useRef({ width: 0, height: 0 });
   const gestureRef = useRef({
     sx: 0, sy: 0, start: { theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 } as CameraPose,
@@ -1770,6 +1869,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const focusBoard = (fullBoard: boolean) => {
     const { board } = propsRef.current;
     const pose = poseRef.current;
+    cameraLookAtYRef.current = 0;
     if (fullBoard) {
       const area = battlefieldFitArea(propsRef.current);
       pose.x = area.centerX;
@@ -1789,13 +1889,23 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   };
   useImperativeHandle(ref, () => ({
     fit: () => {
+      if (cinematicSequenceRef.current) return;
       focusBoard(true);
-      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
     },
-    zoomBy: factor => { poseRef.current.distance = Math.max(2.5, Math.min(1000, poseRef.current.distance / factor)); },
+    zoomBy: factor => {
+      if (cinematicSequenceRef.current) return;
+      poseRef.current.distance = Math.max(2.5, Math.min(1000, poseRef.current.distance / factor));
+    },
   }));
 
-  buildRef.current = runtime => appendScene(runtime, propsRef.current, colorsRef.current);
+  buildRef.current = runtime => {
+    const current = propsRef.current;
+    const sequence = cinematicSequenceRef.current;
+    appendScene(runtime, sequence
+      ? { ...current, shotAnimations: sequence.shots, cinematicCameraActive: true }
+      : { ...current, cinematicCameraActive: false }, colorsRef.current);
+  };
 
   const onContextCreate = (gl: ExpoWebGLRenderingContext) => {
     try {
@@ -1827,7 +1937,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       previewSnapshotAttemptedRef.current = false;
       focusBoard(false);
       buildRef.current(runtime);
-      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       setReady(true); setError('');
       let lastFrame = 0;
       const animate = (time: number) => {
@@ -1836,6 +1946,24 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         if (time - lastFrame < 32) return;
         lastFrame = time;
         const pose = poseRef.current;
+        const now = Date.now();
+        let cameraLookAtY = cameraLookAtYRef.current;
+        const sequence = cinematicSequenceRef.current;
+        if (sequence && propsRef.current.cinematicCameraEnabled) {
+          if (now >= sequence.endAt) {
+            pose.x = sequence.to.x;
+            pose.z = sequence.to.z;
+            pose.theta = sequence.theta;
+            pose.phi = sequence.phi;
+            pose.distance = sequence.distance;
+            cameraLookAtY = sequence.to.y;
+            cinematicSequenceRef.current = null;
+            propsRef.current.onCameraPoseChange?.({ ...pose });
+            buildRef.current(runtime);
+          } else {
+            cameraLookAtY = updateCinematicCameraPose(pose, sequence, now);
+          }
+        }
         propsRef.current.centerRef.current = pointCell(pose.x, pose.z, propsRef.current.board.grid, CELL);
         if (Math.abs(pose.phi - RESET_CAMERA_PHI) < 1e-6) camera.up.set(0, 0, -1);
         else camera.up.set(0, 1, 0);
@@ -1845,9 +1973,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           pose.distance * Math.sin(pose.phi),
           pose.z + horizontal * Math.cos(pose.theta),
         );
-        camera.lookAt(pose.x, 0, pose.z);
+        cameraLookAtYRef.current = cameraLookAtY;
+        camera.lookAt(pose.x, cameraLookAtY, pose.z);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
-        updateShotAnimations(runtime, Date.now());
+        updateShotAnimations(runtime, now);
         renderer.render(scene, camera);
         for (const [characterId, center] of runtime.textureSampleTargets) {
           const target = center.clone().project(camera);
@@ -1889,11 +2018,19 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   };
 
   useEffect(() => {
+    const previousShotBatchKey = lastShotBatchKeyRef.current;
+    lastShotBatchKeyRef.current = shotBatchKey;
+    if (!props.cinematicCameraEnabled) {
+      cinematicSequenceRef.current = null;
+    } else if (shotBatchKey && shotBatchKey !== previousShotBatchKey) {
+            cinematicSequenceRef.current = createCinematicCameraSequence(props, poseRef.current, cameraLookAtYRef.current);
+    }
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.rings, props.burstCone, props.burstTargetIds, props.selectedObstacleId,
-    props.editingObstacleFootprint, colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
+    props.editingObstacleFootprint, props.cinematicCameraEnabled, shotBatchKey,
+    colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;
@@ -1959,7 +2096,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const nextFit = fitCameraDistanceForArea(width, height, area.areaWidth, area.areaHeight);
       poseRef.current.distance = Math.max(2.5, Math.min(1000,
         poseRef.current.distance * nextFit / previousFit));
-      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
     }
     runtime.size = { width, height };
     runtime.camera.aspect = Math.max(1, width) / Math.max(1, height);
@@ -1995,7 +2132,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const touches = event.nativeEvent.touches ?? [];
       const start = state.start;
       if (touches.length >= 2) {
-        if (!propsRef.current.cameraControlsEnabled) { state.moved = true; return; }
+        if (!propsRef.current.cameraControlsEnabled || cinematicSequenceRef.current) { state.moved = true; return; }
         const distance = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
         const midpoint = { x: (touches[0].pageX + touches[1].pageX) / 2, y: (touches[0].pageY + touches[1].pageY) / 2 };
         if (state.startDistance <= 0 || state.touchCount < 2) {
@@ -2022,12 +2159,12 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (!state.moved) return;
       if (state.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id)) return;
-      if (!propsRef.current.cameraControlsEnabled) return;
+      if (!propsRef.current.cameraControlsEnabled || cinematicSequenceRef.current) return;
       applyCameraDrag(poseRef.current, start, gesture.dx, gesture.dy, propsRef.current.panMode, runtime.size.height);
     },
     onPanResponderRelease: (event, gesture) => {
       const state = gestureRef.current, runtime = runtimeRef.current;
-      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       if (runtime && !state.moved) {
         const { cell, hit } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
           state.sy || event.nativeEvent.locationY || gesture.y0, propsRef.current.board, propsRef.current.selectedId);
@@ -2042,7 +2179,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     },
     onPanResponderTerminate: () => {
       const state = gestureRef.current;
-      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       state.moved = false;
       state.startDistance = 0;
       state.startMid = null;
@@ -2058,7 +2195,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       event.preventDefault?.();
       const currentTarget = event.currentTarget as { setPointerCapture?: (pointerId: number) => void } | null;
       currentTarget?.setPointerCapture?.(pointer.pointerId);
-      if (!propsRef.current.cameraControlsEnabled) {
+      if (!propsRef.current.cameraControlsEnabled || cinematicSequenceRef.current) {
         middleMouseRef.current = null;
         return;
       }
@@ -2076,7 +2213,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (middleDrag && pointer.pointerId === middleDrag.pointerId) {
         event.preventDefault?.();
         const runtime = runtimeRef.current;
-        if (!runtime || !propsRef.current.cameraControlsEnabled) return;
+        if (!runtime || !propsRef.current.cameraControlsEnabled || cinematicSequenceRef.current) return;
         applyCameraDrag(
           poseRef.current,
           middleDrag.start,
@@ -2101,13 +2238,13 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
       event.preventDefault?.();
       middleMouseRef.current = null;
-      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
     },
     onPointerCancel: (event: any) => {
       const pointer = event.nativeEvent;
       if (middleMouseRef.current?.pointerId !== pointer.pointerId) return;
       middleMouseRef.current = null;
-      propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
+      if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
     },
     onAuxClick: (event: any) => {
       if (event.nativeEvent.button === 1) event.preventDefault?.();
@@ -2125,7 +2262,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         {...(webHover as object)}
         {...(Platform.OS === 'web' ? ({
           onWheel: (event: { deltaY: number; preventDefault?: () => void }) => {
-            if (!propsRef.current.cameraControlsEnabled) return;
+            if (!propsRef.current.cameraControlsEnabled || cinematicSequenceRef.current) return;
             event.preventDefault?.();
             poseRef.current.distance = Math.max(2.5, Math.min(1000, poseRef.current.distance * (event.deltaY < 0 ? 0.88 : 1.14)));
             propsRef.current.onCameraPoseChange?.({ ...poseRef.current });

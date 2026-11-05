@@ -10,7 +10,7 @@ import { getCharacterRaceTagIds } from '@/data/races';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import { raceIconPath } from './raceIcons';
 
-export default function CombatantPortrait({ character, size = 28, active = false, imageUri, vehicle, race, variant = 'round', showFallbackCharacterArtwork = false, animated = false }: {
+export default function CombatantPortrait({ character, size = 28, active = false, imageUri, vehicle, race, variant = 'round', showFallbackCharacterArtwork = false, animated = false, frameWidth }: {
   character?: Character | null;
   size?: number;
   active?: boolean;
@@ -20,13 +20,14 @@ export default function CombatantPortrait({ character, size = 28, active = false
   variant?: 'round' | 'portrait';
   showFallbackCharacterArtwork?: boolean;
   animated?: boolean;
+  frameWidth?: number;
 }) {
   const c = useColors();
   const portrait = character?.portrait ?? imageUri;
   const staticPortrait = useStaticArtworkUri(portrait, !animated);
   const displayPortrait = typeof staticPortrait === 'string' ? staticPortrait : null;
   const portraitFrame = variant === 'portrait';
-  const width = portraitFrame ? size * 0.72 : size;
+  const width = portraitFrame ? frameWidth ?? size * 0.72 : size;
   const radius = portraitFrame ? Math.max(4, size * 0.11) : size / 2;
   const isVehicle = Boolean(character?.vehicle ?? vehicle);
   const icon = isVehicle ? 'truck' : undefined;

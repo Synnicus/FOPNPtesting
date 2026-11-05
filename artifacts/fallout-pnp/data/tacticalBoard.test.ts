@@ -61,6 +61,8 @@ test('character-owned board appearance restores art and models after a token is 
     modelFormat: 'stl' as const,
     modelName: 'tracked miniature',
     modelScale: 1.2,
+    modelOffsetX: -0.15,
+    modelOffsetY: 0.2,
     modelOffsetZ: 0.3,
     modelRotationY: 90,
     modelColor: '#996633',
@@ -89,6 +91,9 @@ test('character-owned board appearance restores art and models after a token is 
   assert.equal(recreated.modelDataUri, modelDataUri);
   assert.equal(recreated.modelFormat, 'stl');
   assert.equal(recreated.modelScale, 1.2);
+  assert.equal(recreated.modelOffsetX, -0.15);
+  assert.equal(recreated.modelOffsetY, 0.2);
+  assert.equal(recreated.modelOffsetZ, 0.3);
   assert.equal(recreated.modelRotationY, 90);
 
   const clearedAppearance = mergeCharacterBoardAppearance(appearance, {
@@ -186,7 +191,9 @@ test('character display elevation follows the highest overlapping obstacle surfa
 
 test('default board is valid, hex-based, and uses manual one-meter hexes', () => {
   assert.equal(board.grid, 'hex'); assert.equal(board.metersPerCell, 1);
+  assert.equal(board.cinematicCameraEnabled, false);
   assert.ok(isTacticalBoard(board));
+  assert.equal(isTacticalBoard({ ...board, cinematicCameraEnabled: 'on' }), false);
 });
 test('2D and 3D share the same board bounds for square and staggered hex layouts', () => {
   assert.deepEqual(boardPlaneDimensions(80, 60, 'hex'), {

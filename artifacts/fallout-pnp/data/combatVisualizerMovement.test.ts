@@ -9,6 +9,7 @@ const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisu
 const board3d = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
 const board2d = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
 const tokenPanel = readFileSync(resolve(testDirectory, '../components/tactical/TokenPanel.tsx'), 'utf8');
+const facingDial = readFileSync(resolve(testDirectory, '../components/tactical/FacingDial.tsx'), 'utf8');
 const tacticalUI = readFileSync(resolve(testDirectory, '../components/tactical/ui.tsx'), 'utf8');
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const drivingPanel = readFileSync(resolve(testDirectory, '../components/tactical/DrivingPanel.tsx'), 'utf8');
@@ -88,15 +89,15 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
 
 test('token facing is a draggable, accessible dial rather than +/- facing buttons', () => {
   assert.match(tokenPanel, /testID="token-facing-dial"/);
-  assert.match(tokenPanel, /PanResponder\.create/);
-  assert.match(tokenPanel, /accessibilityRole="adjustable"/);
+  assert.match(facingDial, /PanResponder\.create/);
+  assert.match(facingDial, /accessibilityRole="adjustable"/);
   assert.doesNotMatch(tokenPanel, /label="-90"|label="\+90"|label="NORTH"/);
   assert.doesNotMatch(tokenPanel, /Stepper label=\{tr\('FACING'\)\}/);
 });
 
 test('facing dial previews character and vehicle rotation while dragging, then saves on release', () => {
-  assert.match(tokenPanel, /setFacing\(next\);\s*onPreviewRef\.current\(next\)/);
-  assert.match(tokenPanel, /onPanResponderRelease:[\s\S]*?onChangeRef\.current\(facingRef\.current\);[\s\S]*?onPreviewRef\.current\(null\)/);
+  assert.match(facingDial, /setFacing\(next\);\s*onPreviewRef\.current\(next\)/);
+  assert.match(facingDial, /onPanResponderRelease:[\s\S]*?onChangeRef\.current\(facingRef\.current\);[\s\S]*?onPreviewRef\.current\(null\)/);
   assert.match(visualizer, /facingPreview=\{facingPreview\}/);
   assert.match(visualizer, /onFacingPreview=\{\(characterId, facing\) => setFacingPreview/);
   assert.match(board2d, /props\.facingPreview\?\.characterId === t\.characterId[\s\S]*?rotate\(\$\{facing\}\)/);
@@ -110,7 +111,7 @@ test('facing previews do not invalidate 3D textures through unstable overlay pro
   assert.match(visualizer, /rings=\{tab === 'blast' \? rings : EMPTY_AREA_RINGS\}/);
   assert.equal((visualizer.match(/burstTargetIds=\{burstTargetIds\}/g) ?? []).length, 2);
 
-  const rebuildStart = board3d.indexOf('useEffect(() => {\n    const runtime = runtimeRef.current;\n    if (runtime?.running) buildRef.current(runtime);');
+  const rebuildStart = board3d.indexOf('useEffect(() => {\n    const previousShotBatchKey = lastShotBatchKeyRef.current;');
   const rebuildEnd = board3d.indexOf('\n\n  useEffect(() => {', rebuildStart + 1);
   assert.ok(rebuildStart >= 0 && rebuildEnd > rebuildStart);
   assert.doesNotMatch(board3d.slice(rebuildStart, rebuildEnd), /facingPreview/);
@@ -247,9 +248,12 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.ok(promptStart >= 0 && dockStart > promptStart);
   const prompt = visualizer.slice(promptStart, dockStart);
   assert.match(prompt, /bottom: '100%'/);
+  assert.match(prompt, /left: 0,[\s\S]*right: 0,[\s\S]*alignSelf: 'stretch'/);
   assert.match(visualizer, /\{\(targetingStep \|\| dist !== null\) \?/);
   assert.match(prompt, /Tap a token to set the target\./);
   assert.match(prompt, /Shot distance: \{0\} m/);
+  assert.match(prompt, /fontSize: mobileLandscape \? 11 : narrow \? 12 : 13/);
+  assert.match(prompt, /fontVariant: \['tabular-nums'\]/);
   assert.match(prompt, /testID="combat-visualizer-hit-chance"/);
   assert.match(prompt, /tr\('CHANCE TO HIT'\)/);
   assert.match(prompt, /p\.chanceToHit\}%/);
@@ -342,7 +346,7 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board3d, /leg\.position\.set\(x, 0\.17 \* height, 0\)/);
   assert.match(board3d, /visibleBottom: bounds\.min\.y/);
   assert.match(board3d, /kind,\s*visibleBottom: bounds\.min\.y,\s*baseTop,/);
-  assert.match(board3d, /groundY \+ artHeight \+ 0\.32/);
+  assert.match(board3d, /groundY \+ \(isVehicle \|\| token\.modelDataUri \? token\.modelOffsetY \?\? 0 : 0\) \+ artHeight \+ 0\.32/);
   assert.match(board3d, /statusGroup\.renderOrder = 10000/);
   assert.match(board3d, /transparent: true,[\s\S]*?opacity: 1,[\s\S]*?depthTest: false,[\s\S]*?depthWrite: false/);
   assert.match(board3d, /currentHealth\.renderOrder = 10002/);
@@ -369,6 +373,20 @@ test('initiative tracker popup starts directly below the tracker bar', () => {
   assert.match(popup, /top: mobileLandscape \? topPad \+ 44 : topPad \+ 135/);
   assert.match(popup, /justifyContent: 'flex-start'/);
   assert.match(popup, /paddingTop: 0/);
+});
+
+test('initiative tracker title and close control are inside the content above setup rolls', () => {
+  const start = visualizer.indexOf('testID="combat-initiative-tracker-popup"');
+  const end = visualizer.indexOf('testID="combat-visualizer-roll-popup-layer"', start);
+  const popup = visualizer.slice(start, end);
+  const scroll = popup.indexOf('<ScrollView');
+  const title = popup.indexOf('testID="combat-initiative-tracker-title-row"');
+  const close = popup.indexOf("accessibilityLabel={tr('Close initiative tracker')}", title);
+  const content = popup.indexOf('{p.initiativeTrackerContent}');
+
+  assert.ok(start >= 0 && scroll >= 0 && title > scroll && close > title && content > close);
+  assert.match(popup.slice(title, content), /tr\('INITIATIVE TRACKER'\)/);
+  assert.doesNotMatch(popup, /borderBottomWidth: 1, borderBottomColor: c\.border/);
 });
 
 test('visualizer calculator icon closes the board and returns to the existing calculator', () => {

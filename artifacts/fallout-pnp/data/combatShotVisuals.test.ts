@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createBoardShotAnimations,
+  createCinematicShotAnimations,
+  CINEMATIC_ATTACKER_HOLD_MS,
   projectileKindForWeapon,
   sampleShotAnimation,
   shotAnimationDurationMs,
@@ -49,4 +51,20 @@ test('misses overshoot the target timing while hits generate a red-flash window'
   assert.equal(sampleShotAnimation(hit, 600).flashOpacity, 0);
   assert.equal(sampleShotAnimation(hit, 690).flashOpacity, 1);
   assert.equal(sampleShotAnimation(miss, 700).projectileVisible, true);
+});
+
+test('cinematic bursts hold on the attacker, track one slow shot, then sequence follow-up shots', () => {
+  const shots = createBoardShotAnimations({
+    id: 'cinematic-burst', attackerId: 'a', defenderId: 'd',
+    from: { q: 0, r: 0 }, to: { q: 4, r: 0 }, weapon,
+    hits: [true, false, true], startedAt: 500,
+  });
+  const cinematic = createCinematicShotAnimations(shots, 500);
+  assert.equal(cinematic[0].delayMs, CINEMATIC_ATTACKER_HOLD_MS);
+  assert.equal(cinematic[0].travelMs, 1_500);
+  assert.equal(cinematic[1].delayMs, CINEMATIC_ATTACKER_HOLD_MS + 1_500 + 150);
+  assert.ok(cinematic[1].travelMs > shots[1].travelMs);
+  assert.equal(cinematic[1].hit, false);
+  assert.equal(cinematic[2].delayMs, cinematic[1].delayMs + 120);
+  assert.equal(cinematic[0].startedAt, 500);
 });
