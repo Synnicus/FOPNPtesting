@@ -465,7 +465,7 @@ test('importing and reloading a campaign migrates all legacy preset heights once
     'a second normalization does not rewrite already-migrated boards',
   );
 });
-test('a raised obstacle hit snaps to its nearest occupied cell, not the ground-plane projection', () => {
+test('raised obstacle art does not capture clicks on neighboring open ground cells', () => {
   const obstacle = {
     id: 'wide', name: 'Wide obstacle', q: 4, r: 3, width: 2, length: 1, facing: 0,
     occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
@@ -474,13 +474,28 @@ test('a raised obstacle hit snaps to its nearest occupied cell, not the ground-p
   const raisedHitPoint = cellPoint(target, 'hex', 1);
   assert.deepEqual(nearestObstacleOccupiedCell(obstacle, raisedHitPoint, 'hex'), target);
   const boardWithObstacle = { ...board, obstacles: [obstacle] };
-  const groundProjection = cellPoint({ q: 8, r: 9 }, 'hex', 1);
+  const groundProjection = cellPoint(target, 'hex', 1);
   assert.deepEqual(resolveBoardPickCell(
     boardWithObstacle, { kind: 'obstacle', id: obstacle.id }, raisedHitPoint, groundProjection,
   ), target);
+  const openNeighbor = { q: 5, r: 4 };
+  assert.deepEqual(resolveBoardPickCell(
+    boardWithObstacle,
+    { kind: 'obstacle', id: obstacle.id },
+    cellPoint(obstacle, 'hex', 1),
+    cellPoint(openNeighbor, 'hex', 1),
+  ), openNeighbor, 'a raised visual hit must not snap a free ground cell onto the obstacle');
+  const visualOnly = { ...obstacle, q: 8, r: 8, width: 4, length: 3, occupiedCells: undefined };
+  const visualOnlyOpenCell = { q: 9, r: 8 };
+  assert.deepEqual(resolveBoardPickCell(
+    { ...board, obstacles: [visualOnly] },
+    { kind: 'obstacle', id: visualOnly.id },
+    cellPoint(visualOnly, 'hex', 1),
+    cellPoint(visualOnlyOpenCell, 'hex', 1),
+  ), visualOnlyOpenCell, 'artwork dimensions do not expand the obstacle picking footprint');
   const token = makeBoardToken('selected-token', { q: 2, r: 2 });
   assert.deepEqual(resolveBoardPickCell(
-    { ...board, tokens: [token] }, { kind: 'token', id: token.characterId }, raisedHitPoint, groundProjection,
+    { ...board, tokens: [token] }, { kind: 'token', id: token.characterId }, raisedHitPoint, cellPoint({ q: 8, r: 9 }, 'hex', 1),
   ), { q: token.q, r: token.r });
 });
 test('sight lines honor blocking, cover remains advisory, and unflagged images do not block', () => {

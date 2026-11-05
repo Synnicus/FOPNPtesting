@@ -312,7 +312,7 @@ test('3D model lighting keeps clear directional contrast with a restrained fill'
 
 test('3D picking favors the nearest actual model while initiative can select overlapping combatants', () => {
   assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
-  assert.match(board3D, /const pickedHit = resolvedHits\[0\] \?\? null/);
+  assert.match(board3D, /const nearestHit = resolvedHits\[0\] \?\? null/);
   assert.doesNotMatch(board3D, /const selectedHit = resolvedHits\.find/);
   assert.match(combat, /onPress=\{\(\) => \{ if \(characterId\) selectInitiativeCombatant\(characterId\); \}\}/);
 });
@@ -332,6 +332,11 @@ test('3D combatants select from visible art, model, base, or exactly their occup
 test('3D obstacle picking uses the raised surface hit and aligned hex volumes', () => {
   assert.match(board3D, /point: intersection\.point/);
   assert.match(board3D, /resolveBoardPickCell\(/);
+  assert.match(board3D, /function addObstacleHitArea\(/);
+  assert.match(board3D, /addObstacleHitArea\(runtime\.content, obstacleOccupiedCells\(obstacle, board\.grid\), board\.grid, obstacle\.id\)/);
+  assert.match(board3D, /obstacleHitCoversGroundCell/);
+  assert.match(board3D, /nearestHit\?\.hit\.kind === 'obstacle' && !obstacleHitCoversGroundCell/);
+  assert.doesNotMatch(board3D, /new THREE\.PlaneGeometry\(obstacle\.width, obstacle\.length\)/);
   assert.doesNotMatch(board3D, /volume\.rotation\.y\s*=/);
   assert.match(combat, /testID="combat-visualizer-confirm-placement"/);
   assert.match(combat, /testID="gm-token-move-start"/);

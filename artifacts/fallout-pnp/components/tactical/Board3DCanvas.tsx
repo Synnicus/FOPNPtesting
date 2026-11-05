@@ -567,6 +567,36 @@ function addCells(
   parent.add(mesh);
 }
 
+function addObstacleHitArea(
+  parent: THREE.Group,
+  cells: readonly BoardCell[],
+  grid: TacticalBoard['grid'],
+  obstacleId: string,
+) {
+  const positions: number[] = [];
+  for (const cell of cells) {
+    const corners = cellVertices(cell, grid);
+    const center = cellPoint(cell, grid, CELL);
+    for (let index = 0; index < corners.length; index++) {
+      positions.push(
+        center.x, 0, center.y,
+        corners[index].x, 0, corners[index].z,
+        corners[(index + 1) % corners.length].x, 0, corners[(index + 1) % corners.length].z,
+      );
+    }
+  }
+  if (!positions.length) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  const hitArea = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false,
+  }));
+  hitArea.position.y = 0.075;
+  hitArea.userData.boardHit = { kind: 'obstacle', id: obstacleId } satisfies BoardHit;
+  parent.add(hitArea);
+}
+
 function addBurstCone(parent: THREE.Group, cone: BoardBurstCone | null | undefined, color: string) {
   if (!cone) return;
   const geometry = new THREE.BufferGeometry();
@@ -1786,11 +1816,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     if (!hasModel) {
       addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted);
     }
-    const hit = new THREE.Mesh(new THREE.PlaneGeometry(obstacle.width, obstacle.length),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
-    hit.rotation.x = -Math.PI / 2; hit.position.y = 0.075;
-    hit.userData.boardHit = { kind: 'obstacle', id: obstacle.id } satisfies BoardHit;
-    obstacleGroup.add(hit); runtime.content.add(obstacleGroup); runtime.interactive.push(obstacleGroup);
+    addObstacleHitArea(runtime.content, obstacleOccupiedCells(obstacle, board.grid), board.grid, obstacle.id);
+    runtime.content.add(obstacleGroup); runtime.interactive.push(obstacleGroup);
     if (props.selectedObstacleId === obstacle.id) {
       addCells(runtime.content, obstacleOccupiedCells(obstacle, board.grid), board.grid, color.primary, 0.3);
     }
@@ -1832,12 +1859,20 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, se
       resolvedHits.push({ hit: current.userData.boardHit as BoardHit, point: intersection.point });
     }
   }
-  const pickedHit = resolvedHits[0] ?? null;
-  const hit = pickedHit?.hit ?? null;
   const floorHit = raycaster.intersectObject(runtime.floor, false)[0];
-  const surfacePoint = pickedHit?.point ?? floorHit?.point ?? new THREE.Vector3(0, 0, 0);
-  const groundPoint = floorHit?.point ?? surfacePoint;
+  const groundPoint = floorHit?.point ?? resolvedHits[0]?.point ?? new THREE.Vector3(0, 0, 0);
   const groundCell = pointCell(groundPoint.x, groundPoint.z, board.grid, CELL);
+  const nearestHit = resolvedHits[0] ?? null;
+  const obstacleHit = nearestHit?.hit.kind === 'obstacle'
+    ? board.obstacles.find(item => item.id === nearestHit.hit.id)
+    : undefined;
+  const obstacleHitCoversGroundCell = !!obstacleHit && obstacleOccupiedCells(obstacleHit, board.grid)
+    .some(cell => cell.q === groundCell.q && cell.r === groundCell.r);
+  const pickedHit = nearestHit?.hit.kind === 'obstacle' && !obstacleHitCoversGroundCell
+    ? null
+    : nearestHit;
+  const hit = pickedHit?.hit ?? null;
+  const surfacePoint = pickedHit?.point ?? floorHit?.point ?? new THREE.Vector3(0, 0, 0);
   const groundTokens = pickedHit ? [] : board.tokens.filter(token =>
     footprint(token, board.grid).some(cell => cell.q === groundCell.q && cell.r === groundCell.r));
   const groundToken = groundTokens.find(token => token.characterId === selectedId) ?? groundTokens[0];

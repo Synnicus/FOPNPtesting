@@ -687,11 +687,20 @@ export function resolveBoardPickCell(
     const token = board.tokens.find(candidate => candidate.characterId === hit.id);
     if (token) return { q: token.q, r: token.r };
   }
-  const point = hit ? surfacePoint : groundPoint;
   if (hit?.kind === 'obstacle') {
     const obstacle = board.obstacles.find(candidate => candidate.id === hit.id);
-    if (obstacle) return nearestObstacleOccupiedCell(obstacle, point, board.grid, size);
+    if (obstacle) {
+      const groundCell = pointCell(groundPoint.x, groundPoint.y, board.grid, size);
+      const occupiesGroundCell = obstacleOccupiedCells(obstacle, board.grid)
+        .some(cell => sameCell(cell, groundCell));
+      // Raised artwork can visually overhang neighboring hexes. Treat clicks
+      // on those open ground cells as ground picks instead of snapping them
+      // back onto the obstacle's occupied footprint.
+      if (!occupiesGroundCell) return groundCell;
+      return nearestObstacleOccupiedCell(obstacle, surfacePoint, board.grid, size);
+    }
   }
+  const point = hit ? surfacePoint : groundPoint;
   return pointCell(point.x, point.y, board.grid, size);
 }
 /** Visual ground elevation for a token, raised to the highest occupied obstacle surface. */
