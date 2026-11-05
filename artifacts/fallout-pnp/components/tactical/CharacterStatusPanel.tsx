@@ -1,5 +1,6 @@
 import React from 'react';
-import { View } from 'react-native';
+import { TouchableOpacity, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Armor, CampaignStatusDefinition, Character, Injury, SPECIALStats } from '@/context/types';
 import { CONDITION_IDS, getConditionDefinition } from '@/data/conditions';
@@ -96,6 +97,7 @@ export default function CharacterStatusPanel({
   hardcoreRadiationRules,
   mutantGhoulRadiationRules,
   ghoulRadiationHealingOption,
+  onClose,
 }: {
   character: Character;
   allArmor: readonly Armor[];
@@ -103,6 +105,7 @@ export default function CharacterStatusPanel({
   hardcoreRadiationRules: boolean;
   mutantGhoulRadiationRules: boolean;
   ghoulRadiationHealingOption: GhoulRadiationHealingOption;
+  onClose: () => void;
 }) {
   const colors = useColors();
   const radiation = character.accumulatedRadiation ?? 0;
@@ -134,7 +137,20 @@ export default function CharacterStatusPanel({
 
   return (
     <View testID="combat-visualizer-character-status-panel" style={{ gap: 8 }}>
-      <Section title={tr('CHARACTER STATUS — {0}', character.name.toUpperCase())}>
+      <Section
+        title={tr('CHARACTER STATUS — {0}', character.name.toUpperCase())}
+        action={(
+          <TouchableOpacity
+            testID="combat-visualizer-close-character-status"
+            accessibilityRole="button"
+            accessibilityLabel={tr('Close character status')}
+            onPress={onClose}
+            style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5 }}
+          >
+            <Feather name="x" size={16} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+      >
         <Label>{tr('HEALTH & RADIATION')}</Label>
         <HealthMeter current={character.currentHp} max={character.maxHp} label="HEALTH" />
         <HealthMeter current={radiation} max={MAX_RADIATION} label={radiationLabel} danger={radiation >= 200 && !radiationImmune} />

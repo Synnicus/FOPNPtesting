@@ -81,6 +81,25 @@ test('attack and damage roll sheets sit above the controls and leave the battlef
   assert.doesNotMatch(visualizer, /testID="combat-visualizer-roll-popup-layer"[\s\S]{0,500}backgroundColor: 'rgba\(0,0,0,0\.72\)'/);
 });
 
+test('critical hit and failure tables overlay the visualizer attack popup and can be dismissed', () => {
+  assert.match(mainScreen, /setShowCritModal\(true\)/);
+  assert.match(mainScreen, /setShowCritFailModal\(true\)/);
+  assert.match(mainScreen, /criticalPopup=\{showCritFailModal \?/);
+  assert.match(mainScreen, /onClose=\{\(\) => setShowCritFailModal\(false\)\}/);
+  assert.match(mainScreen, /onClose=\{\(\) => setShowCritModal\(false\)\}/);
+  assert.match(mainScreen, /rollCritFailTable\(\);\s*setShowCritFailModal\(false\);/);
+  assert.match(mainScreen, /applyCritFailEntry\(entry, true\);\s*setShowCritFailModal\(false\);/);
+  assert.match(mainScreen, /rollCritTable\(\);\s*setShowCritModal\(false\);/);
+  assert.match(mainScreen, /applyCritEntry\(entry, true\);\s*setShowCritModal\(false\);/);
+  assert.match(visualizer, /popup === 'attack' && p\.criticalPopup/);
+  assert.match(visualizer, /testID="combat-visualizer-critical-table-overlay"/);
+  assert.match(visualizer, /zIndex: 90/);
+  assert.match(mainScreen, /testID="combat-visualizer-critical-hit-table"/);
+  assert.match(mainScreen, /testID="combat-visualizer-critical-failure-table"/);
+  assert.match(mainScreen, /visible=\{showCritModal && !showBoard\}/);
+  assert.match(mainScreen, /visible=\{showCritFailModal && !showBoard\}/);
+});
+
 test('targeted fire mode opens a body-part picker above the combat log, not in the attack roll', () => {
   assert.match(visualizer, /testID="combat-visualizer-targeted-attack-menu"/);
   assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ \(floatingHud \? \(mobileLandscape \? 124 : 172\) : 150\)/);

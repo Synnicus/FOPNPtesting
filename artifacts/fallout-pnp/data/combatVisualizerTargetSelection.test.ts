@@ -76,8 +76,8 @@ test('the visualizer does not require tracked initiative for immediate character
 });
 
 test('clearing board focus hides character controls while keeping the combat log available', () => {
-  assert.match(tapHandler, /else \{\s*setSelectedId\(null\);\s*setObstacleId\(null\);\s*if \(tab === 'token'\) setTab\(null\);\s*\}/);
-  assert.match(tapHandler, /setSelectedId\(null\);\s*setObstacleId\(hit\.id\);/);
+  assert.match(tapHandler, /else \{\s*setSelectedId\(null\);\s*setTargetDistanceDismissed\(true\);\s*clearTargetSelection\(\);\s*setObstacleId\(null\);\s*setNotice\(''\);[\s\S]*?if \(tab === 'vehicleStatus' \|\| tab === 'characterStatus'\) closeStatusPanel\(\);\s*else if \(tab === 'token'\) setTab\(null\);\s*\}/);
+  assert.match(tapHandler, /setSelectedId\(null\);\s*setTargetDistanceDismissed\(true\);\s*clearTargetSelection\(\);\s*setObstacleId\(hit\.id\);/);
   const logStart = dockSource.indexOf('testID="combat-hud-log"');
   const characterControlsStart = dockSource.indexOf('{hasSelectedCharacter ? (');
   assert.ok(logStart >= 0 && characterControlsStart > logStart);

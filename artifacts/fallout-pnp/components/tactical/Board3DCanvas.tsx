@@ -125,6 +125,12 @@ interface CinematicCameraSequence {
   travelMs: number;
   endAt: number;
 }
+interface TurnFocusTransition {
+  from: { x: number; z: number };
+  to: { x: number; z: number };
+  startedAt: number;
+  durationMs: number;
+}
 
 function createCinematicCameraSequence(
   props: Props,
@@ -1380,7 +1386,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       : tokenObstacleSupportElevation(token, board.obstacles, board.grid);
     const groundY = visualElevation / board.metersPerCell * CELL;
     tokenGroup.position.set(position.x, groundY, position.y);
-    tokenGroup.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
+    const tokenBoardHit = { kind: 'token', id: character.id } satisfies BoardHit;
+    tokenGroup.userData.boardHit = tokenBoardHit;
     runtime.content.add(tokenGroup);
     runtime.interactive.push(tokenGroup);
 
@@ -1398,6 +1405,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       const baseMaterial = new THREE.MeshStandardMaterial({ color: baseTint, roughness: 0.86, metalness: 0.04 });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 24), baseMaterial);
       base.position.y = 0.04;
+      base.userData.boardHit = tokenBoardHit;
       facingGroup.add(base);
       const baseLip = new THREE.Mesh(
         new THREE.CylinderGeometry(0.445, 0.445, 0.018, 24),
@@ -1408,26 +1416,27 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         }),
       );
       baseLip.position.y = 0.085;
+      baseLip.userData.boardHit = tokenBoardHit;
       facingGroup.add(baseLip);
       figureGroup.position.y = MINIATURE_BASE_TOP;
       modelGroup.position.y = MINIATURE_BASE_TOP;
     }
-    if (props.previewOnlyFacingIndicator || (props.showFacingIndicator && !isVehicle)) {
-      if (isVehicle) {
-        makePreviewFacingArrow(
-          facingGroup,
-          '#111111',
-          { y: 1.45, z: -(Math.max(token.width, token.length) * 0.45) },
-          1.2,
-        );
-      } else {
-        makeBaseFacingTriangle(
-          facingGroup,
-          color.primary,
-          MINIATURE_BASE_TOP,
-        );
-      }
+    if (props.previewOnlyFacingIndicator && isVehicle) {
+      makePreviewFacingArrow(
+        tokenGroup,
+        '#111111',
+        { y: 1.45, z: -(Math.max(token.width, token.length) * 0.45) },
+        1.2,
+      );
+    } else if (props.previewOnlyFacingIndicator || (props.showFacingIndicator && !isVehicle)) {
+      makeBaseFacingTriangle(
+        facingGroup,
+        color.primary,
+        MINIATURE_BASE_TOP,
+      );
     }
+    figureGroup.userData.boardHit = tokenBoardHit;
+    modelGroup.userData.boardHit = tokenBoardHit;
     tokenGroup.add(figureGroup);
     facingGroup.add(modelGroup);
     const reportVisualBaseContact = (
@@ -1607,15 +1616,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       dots.renderOrder = 10002;
       statusGroup.add(dots);
     }
-
-    const hit = new THREE.Mesh(
-      new THREE.PlaneGeometry(Math.max(0.9, token.width), Math.max(0.9, token.length)),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    hit.rotation.x = -Math.PI / 2;
-    hit.position.y = 0.06;
-    hit.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
-    tokenGroup.add(hit);
 
     const addCharacterStandee = () => {
       if (!characterImage) {
@@ -1817,22 +1817,25 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, se
       resolvedHits.push({ hit: current.userData.boardHit as BoardHit, point: intersection.point });
     }
   }
-  const selectedHit = resolvedHits.find(candidate =>
-    candidate.hit.kind === 'token' && candidate.hit.id === selectedId);
-  const pickedHit = selectedHit ?? resolvedHits[0] ?? null;
+  const pickedHit = resolvedHits[0] ?? null;
   const hit = pickedHit?.hit ?? null;
   const floorHit = raycaster.intersectObject(runtime.floor, false)[0];
   const surfacePoint = pickedHit?.point ?? floorHit?.point ?? new THREE.Vector3(0, 0, 0);
   const groundPoint = floorHit?.point ?? surfacePoint;
+  const groundCell = pointCell(groundPoint.x, groundPoint.z, board.grid, CELL);
+  const groundTokens = pickedHit ? [] : board.tokens.filter(token =>
+    footprint(token, board.grid).some(cell => cell.q === groundCell.q && cell.r === groundCell.r));
+  const groundToken = groundTokens.find(token => token.characterId === selectedId) ?? groundTokens[0];
+  const resolvedHit = hit ?? (groundToken ? { kind: 'token' as const, id: groundToken.characterId } : null);
   return {
     cell: resolveBoardPickCell(
       board,
-      hit,
+      resolvedHit,
       { x: surfacePoint.x, y: surfacePoint.z },
       { x: groundPoint.x, y: groundPoint.z },
       CELL,
     ),
-    hit,
+    hit: resolvedHit,
   };
 }
 
@@ -1846,6 +1849,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const poseRef = useRef<CameraPose>({ theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 });
   const cameraLookAtYRef = useRef(0);
   const cinematicSequenceRef = useRef<CinematicCameraSequence | null>(null);
+  const turnFocusTransitionRef = useRef<TurnFocusTransition | null>(null);
+  const queuedTurnFocusRef = useRef<{ x: number; z: number } | null>(null);
   const shotBatchKey = (props.shotAnimations ?? []).map(shot => shot.id).join('|');
   const lastShotBatchKeyRef = useRef(shotBatchKey);
   const layoutRef = useRef({ width: 0, height: 0 });
@@ -1887,6 +1892,32 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
        pose.distance = props.initialCameraDistance ?? (board.tokens.length ? 18 : Math.max(board.columns, board.rows) * 0.62);
     }
   };
+  const focusOn = (cell: BoardCell, smooth = false) => {
+    const current = propsRef.current;
+    const point = cellPoint(cell, current.board.grid, CELL);
+    const target = { x: point.x, z: point.y };
+    current.centerRef.current = cell;
+    if (!smooth || !current.cinematicCameraEnabled) {
+      turnFocusTransitionRef.current = null;
+      queuedTurnFocusRef.current = null;
+      cinematicSequenceRef.current = null;
+      poseRef.current.x = target.x;
+      poseRef.current.z = target.z;
+      cameraLookAtYRef.current = 0;
+      current.onCameraPoseChange?.({ ...poseRef.current });
+      return;
+    }
+    if (cinematicSequenceRef.current) {
+      queuedTurnFocusRef.current = target;
+      return;
+    }
+    turnFocusTransitionRef.current = {
+      from: { x: poseRef.current.x, z: poseRef.current.z },
+      to: target,
+      startedAt: Date.now(),
+      durationMs: 760,
+    };
+  };
   useImperativeHandle(ref, () => ({
     fit: () => {
       if (cinematicSequenceRef.current) return;
@@ -1897,6 +1928,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       if (cinematicSequenceRef.current) return;
       poseRef.current.distance = Math.max(2.5, Math.min(1000, poseRef.current.distance / factor));
     },
+    focusOn,
   }));
 
   buildRef.current = runtime => {
@@ -1960,8 +1992,30 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
             cinematicSequenceRef.current = null;
             propsRef.current.onCameraPoseChange?.({ ...pose });
             buildRef.current(runtime);
+            const queuedFocus = queuedTurnFocusRef.current;
+            if (queuedFocus) {
+              queuedTurnFocusRef.current = null;
+              turnFocusTransitionRef.current = {
+                from: { x: pose.x, z: pose.z },
+                to: queuedFocus,
+                startedAt: now,
+                durationMs: 760,
+              };
+            }
           } else {
             cameraLookAtY = updateCinematicCameraPose(pose, sequence, now);
+          }
+        } else if (!sequence && turnFocusTransitionRef.current) {
+          const transition = turnFocusTransitionRef.current;
+          const progress = Math.min(1, Math.max(0, (now - transition.startedAt) / transition.durationMs));
+          const eased = progress * progress * (3 - 2 * progress);
+          pose.x = transition.from.x + (transition.to.x - transition.from.x) * eased;
+          pose.z = transition.from.z + (transition.to.z - transition.from.z) * eased;
+          if (progress >= 1) {
+            pose.x = transition.to.x;
+            pose.z = transition.to.z;
+            turnFocusTransitionRef.current = null;
+            propsRef.current.onCameraPoseChange?.({ ...pose });
           }
         }
         propsRef.current.centerRef.current = pointCell(pose.x, pose.z, propsRef.current.board.grid, CELL);

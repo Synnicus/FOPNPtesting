@@ -127,11 +127,18 @@ export function Note({ children, tone = 'info' }: { children: React.ReactNode; t
   );
 }
 
-export function Section({ title, children }: { title: string; children: React.ReactNode }) {
+export function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   const c = useColors();
   return (
     <View style={{ gap: 7, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.card }}>
-      <Text style={{ color: c.primary, fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }}>{title}</Text>
+      {action ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text numberOfLines={1} style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }}>{title}</Text>
+          {action}
+        </View>
+      ) : (
+        <Text style={{ color: c.primary, fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }}>{title}</Text>
+      )}
       {children}
     </View>
   );

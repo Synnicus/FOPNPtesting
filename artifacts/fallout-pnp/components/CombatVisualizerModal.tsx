@@ -7,6 +7,7 @@ import {
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
   LocalizedTouchableOpacity as Touch,
+  localizedConfirm,
 } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import { AppTourTarget } from '@/components/AppTourTarget';
@@ -74,6 +75,7 @@ export interface CombatVisualizerModalProps {
   onFireModeSelect: (mode: CombatHudWeaponSlot['modes'][number]['key']) => void;
   actionsPopup: React.ReactNode;
   attackPopup: React.ReactNode;
+  criticalPopup?: React.ReactNode;
   damagePopup?: React.ReactNode;
   damageReady?: boolean;
   onAreaAttack: (profileId: string, assignments: Record<string, string>) => void;
@@ -120,6 +122,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
   const [outOfTurnApprovedId, setOutOfTurnApprovedId] = useState<string | null>(null);
   const [facingPreview, setFacingPreview] = useState<{ characterId: string; facing: number } | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<BoardToken | null>(null);
@@ -193,6 +196,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     : narrow ? '100%' as const : 440;
   const drivePanelWidth = Math.max(0, Math.min(mobileLandscape ? 560 : 480, winW - 16));
   const drivePanelMaxHeight = Math.max(180, Math.min(Math.round(winH * (mobileLandscape ? 0.8 : 0.72)), 680));
+  const isStatusPanel = tab === 'vehicleStatus' || tab === 'characterStatus';
+  const statusPanelHeight = Math.min(300, Math.max(150, Math.round(winH * 0.24)));
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
   const patch = (id: string, pt: Partial<BoardToken>) => {
     const appearancePatch = boardAppearancePatchFromTokenPatch(pt);
@@ -318,6 +323,15 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const hudCharacter = (selectedId ? chars.find(x => x.id === selectedId) : null) ?? calculatorAttacker;
   const hudVehicleToken = hudCharacter?.vehicle ? boardTokenFor(hudCharacter.id, board, chars) : undefined;
   useEffect(() => {
+    if (tab === 'vehicleStatus' && (!selectedId || !hudCharacter?.vehicle)) {
+      setTab(null);
+      return;
+    }
+    if (tab === 'characterStatus' && (!selectedId || !hudCharacter || hudCharacter.vehicle || hudCharacter.combatDevice)) {
+      setTab(null);
+    }
+  }, [tab, selectedId, hudCharacter?.id, Boolean(hudCharacter?.vehicle), Boolean(hudCharacter?.combatDevice)]);
+  useEffect(() => {
     if (drivePanelOpen && !hudCharacter?.vehicle) setDrivePanelOpen(false);
   }, [drivePanelOpen, hudCharacter?.id, !!hudCharacter?.vehicle]);
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
@@ -359,7 +373,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
     endTurnSelectionTimeoutRef.current = null;
     setSelectedId(activeId);
-  }, [activeId, app.initiativeEntries]);
+    const nextActiveToken = activeId ? boardTokenFor(activeId, board, chars) : undefined;
+    if (nextActiveToken) {
+      canvas.current?.focusOn(nextActiveToken, threeD && !!board.cinematicCameraEnabled);
+    }
+  }, [activeId, app.initiativeEntries, board, chars, threeD]);
   useEffect(() => () => {
     if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
   }, []);
@@ -451,9 +469,31 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setHudLogEntries(current => [...current, entry].slice(-4));
     if (persist) app.addCombatLogEntry(entry, 'action');
   }, [app.addCombatLogEntry]);
+  const requestCombatLogReset = () => {
+    if (!app.combatLogEntries.length) return;
+    const clear = () => {
+      app.clearCombatLogEntries();
+      setHudLogEntries([]);
+    };
+    const title = 'Clear combat log?';
+    const message = 'This removes all recorded combat log entries from the current campaign.';
+    if (Platform.OS === 'web') {
+      if (localizedConfirm(title, message)) clear();
+      return;
+    }
+    LocalizedAlert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear', style: 'destructive', onPress: clear },
+    ]);
+  };
   const clearTargetSelection = () => {
     setTargetingStep(null);
     setTargetingAttackerId(null);
+  };
+  const closeStatusPanel = () => {
+    clearTargetSelection();
+    setNotice('');
+    setTab(null);
   };
   const beginDefenderSelection = (characterId: string) => {
     setObstacleId(null);
@@ -594,6 +634,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     if ((tab === null || tab === 'obstacles') && !targetingStep && hit?.kind === 'obstacle') {
       setSelectedId(null);
+      setTargetDistanceDismissed(true);
+      clearTargetSelection();
       setObstacleId(hit.id);
       setTab(null);
       setMovingObstacleId(null);
@@ -629,6 +671,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setPopup(null);
       setObstacleId(null);
       setSelectedId(hit.id);
+      setTargetDistanceDismissed(false);
       setTab(null);
       setNotice('');
       recordHudLog(tr('Selected: {0}', nameOf(hit.id)), false);
@@ -636,14 +679,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     if (gm && !targetingStep && hit?.kind === 'crew') {
       setSelectedId(null);
+      setTargetDistanceDismissed(true);
+      clearTargetSelection();
       setGmTokenMoveId(null);
       setNotice('');
+      if (tab === 'vehicleStatus' || tab === 'characterStatus') closeStatusPanel();
       return;
     }
     if (tab === 'blast') { setImpact(cell); return; }
     if (hit?.kind === 'token' || hit?.kind === 'crew') {
       if (targetingStep === 'attacker') {
         setSelectedId(hit.id);
+        setTargetDistanceDismissed(false);
         requestTargetSelection(hit.id);
         return;
       }
@@ -660,18 +707,30 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         clearTargetSelection();
         setNotice('');
         setSelectedId(attackerId);
+        setTargetDistanceDismissed(false);
         recordHudLog(tr('Attacker: {0}', nameOf(attackerId)), false);
         recordHudLog(tr('Target: {0}', nameOf(hit.id)), false);
         return;
       }
       recordHudLog(tr('Selected: {0}', nameOf(hit.id)), false);
       setSelectedId(hit.id); setObstacleId(null);
+      setTargetDistanceDismissed(false);
       if (tab === 'token') setTab(null);
-    } else if (hit?.kind === 'obstacle') { setSelectedId(null); setObstacleId(hit.id); setTab('obstacles'); }
+    } else if (hit?.kind === 'obstacle') {
+      setSelectedId(null);
+      setTargetDistanceDismissed(true);
+      clearTargetSelection();
+      setObstacleId(hit.id);
+      setTab('obstacles');
+    }
     else {
       setSelectedId(null);
+      setTargetDistanceDismissed(true);
+      clearTargetSelection();
       setObstacleId(null);
-      if (tab === 'token') setTab(null);
+      setNotice('');
+      if (tab === 'vehicleStatus' || tab === 'characterStatus') closeStatusPanel();
+      else if (tab === 'token') setTab(null);
     }
   };
   const cancelMovement = () => {
@@ -779,7 +838,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     const characterId = movementCharacterId ?? movementActor?.id;
     if (!movementMode || !characterId || !destination || !movementPreview || movementPreview.error || !movementPreview.cells.length) return;
     if (move(characterId, destination, outOfTurnApprovedId === characterId)) {
-      recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(characterId), destination.q, destination.r));
+      const movedMeters = Math.round(movementPreview.cells.length * board.metersPerCell * 100) / 100;
+      recordHudLog(tr('{0} moves {1} meters.', nameOf(characterId), movedMeters));
       cancelMovement();
     }
   };
@@ -938,6 +998,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   ];
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
+  const displayedDistance = targetDistanceDismissed && !selectedId ? null : dist;
   const err = notice || app.tacticalError;
   const closeBoard = () => {
     setPopup(null);
@@ -1541,6 +1602,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   width: toolPanelWidth,
                   maxWidth: '100%',
                   maxHeight: '100%',
+                  height: isStatusPanel ? statusPanelHeight : undefined,
                   borderWidth: 1,
                   borderColor: c.border,
                   borderRadius: 8,
@@ -1588,8 +1650,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               ) : null}
               {tab === 'vehicleStatus' ? (
                 hudCharacter?.vehicle
-                  ? <VehicleStatusPanel vehicle={hudCharacter} />
-                  : <Note>{tr('Select a vehicle combatant to view its status.')}</Note>
+                  ? <VehicleStatusPanel vehicle={hudCharacter} onClose={closeStatusPanel} />
+                  : null
               ) : null}
               {tab === 'characterStatus' ? (
                 hudCharacter && !hudCharacter.vehicle && !hudCharacter.combatDevice
@@ -1600,8 +1662,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                     hardcoreRadiationRules={app.hardcoreRadiationRules}
                     mutantGhoulRadiationRules={app.mutantGhoulRadiationRules}
                     ghoulRadiationHealingOption={app.ghoulRadiationHealingOption}
+                    onClose={closeStatusPanel}
                   />
-                  : <Note>{tr('Select a character combatant to view its status.')}</Note>
+                  : null
               ) : null}
               {tab === 'blast' ? (
                 <>
@@ -1666,7 +1729,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
         {!calc && (
           floatingHud
-            ? (!!selectedId || !!targetingStep || dist !== null || !!gmActionToken || !!gmTokenMoveId || !!pendingPlacement || movementMode)
+            ? (!!selectedId || !!targetingStep || displayedDistance !== null || !!gmActionToken || !!gmTokenMoveId || !!pendingPlacement || movementMode)
             : true
         ) ? (
           <View
@@ -1816,7 +1879,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 <Btn compact icon="trash-2" danger label={tr('REMOVE FROM BOARD')} onPress={removeGmTokenFromBoard} />
               </View>
             ) : null}
-            {(targetingStep || dist !== null) ? (
+            {(targetingStep || displayedDistance !== null) ? (
               <View
                 testID="combat-visualizer-hud-prompt"
                 pointerEvents="none"
@@ -1849,33 +1912,47 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   >
                     {notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.')}
                   </Text>
-                ) : dist !== null ? (
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
+                ) : displayedDistance !== null ? (
+                  <View style={{ alignItems: 'center', gap: 3 }}>
                     <Text
+                      testID="combat-visualizer-targeting-name"
+                      numberOfLines={2}
                       style={{
-                        color: c.text,
+                        color: c.mutedForeground,
                         textAlign: 'center',
-                        fontSize: mobileLandscape ? 11 : narrow ? 12 : 13,
-                        fontWeight: '700',
-                        fontVariant: ['tabular-nums'],
+                        fontSize: mobileLandscape ? 8 : 9,
+                        fontWeight: '800',
                       }}
                     >
-                      {tr('Shot distance: {0} m', dist)}
+                      {tr('Targeting: {0}', nameOf(p.defenderId))}
                     </Text>
-                    {p.chanceToHit !== null && p.chanceToHit !== undefined ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
                       <Text
-                        testID="combat-visualizer-hit-chance"
                         style={{
-                          color: p.chanceToHit >= 60 ? '#4a8c3f' : p.chanceToHit >= 35 ? c.primary : c.destructive,
+                          color: c.text,
                           textAlign: 'center',
                           fontSize: mobileLandscape ? 11 : narrow ? 12 : 13,
-                          fontWeight: '900',
+                          fontWeight: '700',
                           fontVariant: ['tabular-nums'],
                         }}
                       >
-                        {tr('CHANCE TO HIT')} {p.chanceToHit}%
+                        {tr('Shot distance: {0} m', displayedDistance)}
                       </Text>
-                    ) : null}
+                      {p.chanceToHit !== null && p.chanceToHit !== undefined ? (
+                        <Text
+                          testID="combat-visualizer-hit-chance"
+                          style={{
+                            color: p.chanceToHit >= 60 ? '#4a8c3f' : p.chanceToHit >= 35 ? c.primary : c.destructive,
+                            textAlign: 'center',
+                            fontSize: mobileLandscape ? 11 : narrow ? 12 : 13,
+                            fontWeight: '900',
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {tr('CHANCE TO HIT')} {p.chanceToHit}%
+                        </Text>
+                      ) : null}
+                    </View>
                   </View>
                 ) : null}
               </View>
@@ -2109,7 +2186,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   }}
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
+                    <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3, textAlign: 'center' }}>
                       {tr('INITIATIVE TRACKER')}
                     </Text>
                     <Text numberOfLines={1} style={{ color: c.mutedForeground, fontSize: 10 }}>
@@ -2195,6 +2272,24 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   </>
                 ) : p.damagePopup}
               </ScrollView>
+              {popup === 'attack' && p.criticalPopup ? (
+                <View
+                  testID="combat-visualizer-critical-table-overlay"
+                  pointerEvents="auto"
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    zIndex: 90,
+                    elevation: 70,
+                    backgroundColor: 'rgba(0,0,0,0.82)',
+                  }}
+                >
+                  {p.criticalPopup}
+                </View>
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -2332,6 +2427,19 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </Text>
               </View>
               <Touch
+                testID="combat-visualizer-clear-log"
+                accessibilityRole="button"
+                accessibilityLabel={tr('Clear combat log')}
+                accessibilityHint={tr('Remove all recorded combat log entries from this campaign')}
+                accessibilityState={{ disabled: app.combatLogEntries.length === 0 }}
+                disabled={app.combatLogEntries.length === 0}
+                onPress={requestCombatLogReset}
+                style={{ padding: 8, opacity: app.combatLogEntries.length === 0 ? 0.45 : 1 }}
+              >
+                <Feather name="trash-2" size={18} color={app.combatLogEntries.length === 0 ? c.mutedForeground : c.destructive} />
+              </Touch>
+              <Touch
+                testID="combat-visualizer-close-log"
                 accessibilityRole="button"
                 accessibilityLabel={tr('Close combat log')}
                 onPress={() => setShowCombatLog(false)}

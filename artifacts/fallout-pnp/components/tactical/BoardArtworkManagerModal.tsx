@@ -16,13 +16,13 @@ import {
   MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
 } from '@/data/vehicleArtworkConstants';
 import { decodeVehicleArtworkDataUri, dominantVisibleArtworkColor, inspectVehicleArtworkTransparency } from '@/data/vehicleArtworkExtrusion';
-import { MODEL_COLOR_SWATCHES } from '@/data/modelColorPalette';
 import { defaultRaceStandee } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { useColors } from '@/hooks/useColors';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import Board3DCanvas from './Board3DCanvas';
-import { ColorControl, ModelTransformSlider } from './ModelManagerModal';
+import { ModelTransformSlider } from './ModelManagerModal';
+import { ColorControl } from './ModelColorPicker';
 import FacingDial from './FacingDial';
 import { Btn, Label, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
@@ -320,7 +320,6 @@ export default function BoardArtworkManagerModal({
                         position: 'absolute',
                         top: -1,
                         alignSelf: 'center',
-                        transform: [{ rotate: `${facing}deg` }],
                       }}>
                         <Feather name="triangle" size={17} color={colors.primary} />
                       </View>
@@ -414,7 +413,6 @@ export default function BoardArtworkManagerModal({
                   <ColorControl
                     title={tr('MODEL COLOR')}
                     value={displayedModelColor}
-                    palette={MODEL_COLOR_SWATCHES}
                     testID="board-artwork-model-color"
                     onChange={setArtworkModelColor}
                   />

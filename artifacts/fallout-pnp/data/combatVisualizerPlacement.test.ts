@@ -77,13 +77,23 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
   }
 });
 
-test('vehicle board-artwork preview has an adjacent facing dial that updates the saved facing', () => {
+test('vehicle artwork rotates beneath fixed front markers while the facing dial updates saved direction', () => {
   assert.match(boardArtworkManager, /const \[facing, setFacing\] = useState\(token\.facing\)/);
   assert.match(boardArtworkManager, /testID="board-artwork-preview-controls"[\s\S]*?flexDirection: vehicle \? 'row' : 'column'/);
   assert.match(boardArtworkManager, /FacingDial[\s\S]*?value=\{facing\}[\s\S]*?testID="board-artwork-facing-dial"/);
   assert.match(boardArtworkManager, /previewToken[\s\S]*?facing,\s*imageDataUri: previewDataUri/);
   assert.match(boardArtworkManager, /patch\.facing = facing/);
   assert.match(boardArtworkManager, /rotate: `\$\{facing\}deg`/);
+  const previewStart = boardArtworkManager.indexOf('testID="board-artwork-preview"');
+  const previewEnd = boardArtworkManager.indexOf('testID="board-artwork-facing-dial"', previewStart);
+  const preview = boardArtworkManager.slice(previewStart, previewEnd);
+  const markerStart = preview.indexOf('<View pointerEvents="none" style={{');
+  const markerEnd = preview.indexOf('</View>', markerStart);
+  assert.ok(markerStart >= 0 && markerEnd > markerStart);
+  assert.doesNotMatch(preview.slice(markerStart, markerEnd), /transform:/);
+  assert.match(board3D, /facingGroup\.rotation\.y = -facing \* Math\.PI \/ 180/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,/);
+  assert.doesNotMatch(board3D, /makePreviewFacingArrow\(\s*facingGroup/);
 });
 
 test('generated vehicle model offers persistent XYZ position sliders applied to the 3D preview', () => {
@@ -96,6 +106,18 @@ test('generated vehicle model offers persistent XYZ position sliders applied to 
   assert.match(board3D, /const artworkTransform = new THREE\.Group\(\);[\s\S]*?artworkTransform\.position\.set\(token\.modelOffsetX \?\? 0, token\.modelOffsetY \?\? 0, token\.modelOffsetZ \?\? 0\)/);
   assert.match(board3D, /artworkTransform\.add\(model\)/);
   assert.match(board3D, /groundY \+ \(isVehicle \|\| token\.modelDataUri \? token\.modelOffsetY \?\? 0 : 0\) \+ artHeight/);
+});
+
+test('model transform sliders track mouse drags without hijacking vertical menu scrolling', () => {
+  const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
+  assert.match(modelManager, /onPointerDown=\{handlePointerDown as never\}/);
+  assert.match(modelManager, /onPointerMove=\{handlePointerMove as never\}/);
+  assert.match(modelManager, /onPointerUp=\{handlePointerFinish as never\}/);
+  assert.match(modelManager, /event\.pointerType !== 'mouse'/);
+  assert.match(modelManager, /if \(Math\.abs\(dy\) > Math\.abs\(dx\) \* 1\.15\) \{\s*gesture\.axis = 'vertical';/);
+  assert.match(modelManager, /if \(gesture\.axis === 'horizontal'\) updateFromPosition\(gesture\.startLocalX \+ dx\)/);
+  assert.match(modelManager, /touchAction: 'pan-y'/);
+  assert.doesNotMatch(modelManager, /onMoveShouldSetResponder=\{\(\) => false\}/);
 });
 
 test('cinematic camera is map-configured and starts only for new 3D shot sequences', () => {
@@ -171,7 +193,7 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.doesNotMatch(transform, /<Stepper/);
   assert.match(transform, /ModelTransformSlider/);
   assert.match(modelManager, /accessibilityRole="adjustable"/);
-  assert.match(modelManager, /onResponderMove=\{event => updateFromPosition/);
+  assert.match(modelManager, /onPointerMove=\{handlePointerMove as never\}/);
   assert.match(modelManager, /gesture\.axis = 'vertical';/);
   assert.match(modelManager, /gesture\.axis === 'horizontal'\) updateFromPosition\(gesture\.startLocalX \+ dx\)/);
   assert.match(modelManager, /gesture\?\.axis === 'pending'/);
@@ -179,8 +201,6 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(modelManager, /locationX: locationX !== undefined && Number\.isFinite\(locationX\) \? locationX : undefined/);
   assert.match(modelManager, /&& gesture\.hasLocalStart/);
   assert.match(modelManager, /touchAction: 'pan-y'/);
-  assert.match(modelManager, /MODEL_COLOR_SWATCHES/);
-  assert.match(modelManager, /BASE_COLOR_SWATCHES/);
   assert.match(combat, /boardAppearance: mergeCharacterBoardAppearance/);
   assert.match(combat, /applyCharacterBoardAppearance\(previewToken, character\)/);
   assert.match(combat, /boardAppearanceFromToken\(gmActionToken\)/);
@@ -196,6 +216,27 @@ test('3D model fallback and model removal retain the character standee artwork',
   assert.match(board3D, /else \{\s*addCharacterStandee\(\);\s*\}/);
 });
 
+test('model and generated-artwork colors use one full RGB wheel instead of preset swatches', () => {
+  const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
+  const artworkManager = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
+  const colorPicker = readFileSync(new URL('../components/tactical/ModelColorPicker.tsx', import.meta.url), 'utf8');
+  assert.match(modelManager, /testID="board-model-color"/);
+  assert.match(modelManager, /testID="board-model-base-color"/);
+  assert.match(artworkManager, /testID="board-artwork-model-color"/);
+  assert.match(modelManager, /from '\.\/ModelColorPicker'/);
+  assert.match(artworkManager, /from '\.\/ModelColorPicker'/);
+  assert.doesNotMatch(modelManager, /palette=\{(MODEL|BASE)_COLOR_SWATCHES\}/);
+  assert.doesNotMatch(artworkManager, /MODEL_COLOR_SWATCHES/);
+  assert.match(colorPicker, /Array\.from\(\{ length: 180 \}/);
+  assert.match(colorPicker, /id=\{`\$\{id\}-sv`\}/);
+  assert.match(colorPicker, /id=\{`\$\{id\}-shade`\}/);
+  assert.match(colorPicker, /onPointerDown=\{handlePointerDown as never\}/);
+  assert.match(colorPicker, /onTouchMove=\{handleTouchMove\}/);
+  assert.match(colorPicker, /onChange\(hsvToHex\(next\)\)/);
+  assert.match(colorPicker, /testID=\{`\$\{testID\}-apply`\}/);
+  assert.match(colorPicker, /onChange\(normalizeHex\(selected\)\)/);
+});
+
 test('facing indicators appear in both board views while standee artwork stays upright', () => {
   const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
   const board2D = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
@@ -205,7 +246,7 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(board3D, /function makeBaseFacingTriangle/);
   assert.match(board3D, /const facing = props\.facingPreview\?\.characterId === character\.id[\s\S]*?facingGroup\.rotation\.y = -facing/);
   assert.match(board3D, /facingGroup\.add\(base\)/);
-  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator \|\| \(props\.showFacingIndicator && !isVehicle\)\) \{[\s\S]*makePreviewFacingArrow\([\s\S]*makeBaseFacingTriangle\(/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,[\s\S]*else if \(props\.previewOnlyFacingIndicator \|\| \(props\.showFacingIndicator && !isVehicle\)\) \{[\s\S]*makeBaseFacingTriangle\(/);
   assert.equal(board3D.includes('material.rotation = -token.facing * Math.PI / 180;'), false);
   assert.match(board2D, /props\.showFacingIndicator[\s\S]*rotate\(\$\{facing\}\)/);
   assert.match(board2D, /props\.showFacingIndicator && !veh/);
@@ -219,7 +260,7 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(facingIndicator, /\$\{-facingExtent \+ 2\}/);
   assert.equal(facingIndicator.includes('strokeLinecap'), false, 'the indicator should not have an arrow tail');
   assert.match(combat, /<Board3DCanvas[\s\S]*?showFacingIndicator[\s\S]*?<BoardCanvas[\s\S]*?showFacingIndicator/);
-  assert.match(board3D, /if \(isVehicle\) \{\s*makePreviewFacingArrow\([\s\S]*\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,[\s\S]*?\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
   assert.match(modelManager, /previewOnlyFacingIndicator/);
   const baseTriangle = board3D.slice(
     board3D.indexOf('function makeBaseFacingTriangle'),
@@ -258,10 +299,23 @@ test('3D model lighting keeps clear directional contrast with a restrained fill'
   assert.ok(Number(fill[1]) < Number(key[1]) * 0.3, 'the fill light does not wash out sculpted details');
 });
 
-test('overlapping combatants remain selectable after choosing one from initiative', () => {
+test('3D picking favors the nearest actual model while initiative can select overlapping combatants', () => {
   assert.match(board2D, /const selected = overlapping\.find\(item => item\.characterId === propsRef\.current\.selectedId\)/);
-  assert.match(board3D, /const selectedHit = resolvedHits\.find/);
-  assert.match(board3D, /candidate\.hit\.kind === 'token' && candidate\.hit\.id === selectedId/);
+  assert.match(board3D, /const pickedHit = resolvedHits\[0\] \?\? null/);
+  assert.doesNotMatch(board3D, /const selectedHit = resolvedHits\.find/);
+  assert.match(combat, /onPress=\{\(\) => \{ if \(characterId\) selectInitiativeCombatant\(characterId\); \}\}/);
+});
+
+test('3D combatants select from visible art, model, base, or exactly their occupied ground hex', () => {
+  assert.match(board3D, /const tokenBoardHit = \{ kind: 'token', id: character\.id \}/);
+  assert.match(board3D, /base\.userData\.boardHit = tokenBoardHit/);
+  assert.match(board3D, /baseLip\.userData\.boardHit = tokenBoardHit/);
+  assert.match(board3D, /figureGroup\.userData\.boardHit = tokenBoardHit/);
+  assert.match(board3D, /modelGroup\.userData\.boardHit = tokenBoardHit/);
+  assert.match(board3D, /const groundCell = pointCell\(groundPoint\.x, groundPoint\.z, board\.grid, CELL\)/);
+  assert.match(board3D, /footprint\(token, board\.grid\)\.some\(cell => cell\.q === groundCell\.q && cell\.r === groundCell\.r\)/);
+  assert.match(board3D, /groundTokens\.find\(token => token\.characterId === selectedId\) \?\? groundTokens\[0\]/);
+  assert.doesNotMatch(board3D, /new THREE\.PlaneGeometry\(Math\.max\(0\.9, token\.width\), Math\.max\(0\.9, token\.length\)\)/);
 });
 
 test('3D obstacle picking uses the raised surface hit and aligned hex volumes', () => {
@@ -285,7 +339,7 @@ test('GM token controls hug their buttons above the lower combat HUD', () => {
   assert.match(combat, /const gmActionToken = gm && !pendingPlacement/);
   assert.match(combat, /testID="gm-token-actions"/);
   const tokenActionsStart = combat.indexOf('testID="gm-token-actions"');
-  const tokenActionsEnd = combat.indexOf('{(targetingStep || dist !== null) ?', tokenActionsStart);
+  const tokenActionsEnd = combat.indexOf('{(targetingStep || displayedDistance !== null) ?', tokenActionsStart);
   const tokenActions = combat.slice(tokenActionsStart, tokenActionsEnd);
   assert.ok(tokenActionsStart >= 0 && tokenActionsEnd > tokenActionsStart);
   assert.match(tokenActions, /position: 'absolute'/);

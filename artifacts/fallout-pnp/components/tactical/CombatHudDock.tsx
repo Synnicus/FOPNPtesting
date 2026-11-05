@@ -124,8 +124,9 @@ export function CombatHudLogButton({
             {logEntries.slice(-2).reverse().map((entry, index) => (
               <Text
                 key={`${index}-${entry}`}
-                numberOfLines={compact ? 2 : 1}
                 style={{
+                  width: '100%',
+                  flexShrink: 1,
                   color: index === 0 ? colors.foreground : colors.mutedForeground,
                   fontSize: compact ? 8 : 10,
                   lineHeight: compact ? 10 : 13,

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, ScrollView, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { Modal, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
@@ -11,8 +11,8 @@ import {
   type ObstacleLibrary,
   type TacticalBoard,
 } from '@/data/tacticalBoard';
-import { BASE_COLOR_SWATCHES, MODEL_COLOR_SWATCHES } from '@/data/modelColorPalette';
 import Board3DCanvas from './Board3DCanvas';
+import { ColorControl } from './ModelColorPicker';
 import { Btn, Label, Note, Row, Section } from './ui';
 import { tr } from './i18n';
 import { pickBoardModel } from './modelAssetPicker';
@@ -34,75 +34,6 @@ type ModelDraft = {
 };
 
 const EMPTY_LIBRARY: ObstacleLibrary = { items: [], removedPresetIds: [] };
-const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
-
-export function ColorControl({
-  title,
-  value,
-  palette,
-  testID,
-  onChange,
-}: {
-  title: string;
-  value: string;
-  palette: readonly string[];
-  testID: string;
-  onChange: (color: string) => void;
-}) {
-  const colors = useColors();
-  const [text, setText] = useState(value);
-  React.useEffect(() => setText(value), [value]);
-  return (
-    <View style={{ gap: 7 }}>
-      <Label>{title}</Label>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-        {palette.map(color => (
-          <TouchableOpacity
-            key={color}
-            testID={`${testID}-swatch-${color.slice(1)}`}
-            accessibilityRole="button"
-            accessibilityLabel={tr('Color option {0}: {1}', title, color)}
-            accessibilityState={{ selected: value.toLowerCase() === color.toLowerCase() }}
-            onPress={() => onChange(color)}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 14,
-              backgroundColor: color,
-              borderWidth: value.toLowerCase() === color.toLowerCase() ? 3 : 1,
-              borderColor: value.toLowerCase() === color.toLowerCase() ? colors.primary : colors.border,
-            }}
-          />
-        ))}
-      </View>
-      <TextInput
-        testID={`${testID}-hex-input`}
-        accessibilityLabel={tr('{0} custom hex color', title)}
-        value={text}
-        onChangeText={next => {
-          setText(next);
-          if (isHexColor(next)) onChange(next.toLowerCase());
-        }}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        maxLength={7}
-        placeholder="#RRGGBB"
-        placeholderTextColor={colors.mutedForeground}
-        style={{
-          color: colors.text,
-          borderWidth: 1,
-          borderColor: isHexColor(text) ? colors.border : colors.destructive,
-          borderRadius: 7,
-          paddingHorizontal: 9,
-          paddingVertical: 7,
-          backgroundColor: colors.background,
-          minWidth: 120,
-          alignSelf: 'flex-start',
-        }}
-      />
-    </View>
-  );
-}
 
 export function ModelTransformSlider({
   label,
@@ -132,6 +63,7 @@ export function ModelTransformSlider({
     hasLocalStart: boolean;
     axis: 'pending' | 'horizontal' | 'vertical';
   } | null>(null);
+  const mousePointerId = useRef<number | null>(null);
   const percent = Math.max(0, Math.min(1, (value - min) / (max - min)));
   const precision = Math.max(
     step.toString().split('.')[1]?.length ?? 0,
@@ -155,8 +87,10 @@ export function ModelTransformSlider({
         clientY?: number;
         locationX?: number;
         locationY?: number;
-        touches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
-        changedTouches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
+        offsetX?: number;
+        offsetY?: number;
+        touches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }>;
+        changedTouches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }>;
       };
       currentTarget?: { getBoundingClientRect?: () => { left: number } };
     };
@@ -167,20 +101,22 @@ export function ModelTransformSlider({
       clientY?: number;
       locationX?: number;
       locationY?: number;
-      touches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
-      changedTouches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number }>;
+      offsetX?: number;
+      offsetY?: number;
+      touches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }>;
+      changedTouches?: Array<{ pageX?: number; pageY?: number; clientX?: number; clientY?: number; locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }>;
     };
     const point = event.changedTouches?.[0] ?? event.touches?.[0] ?? event;
     const clientX = point.clientX ?? event.clientX;
     const clientY = point.clientY ?? event.clientY;
-    let locationX = point.locationX ?? event.locationX;
+    let locationX = point.locationX ?? event.locationX ?? point.offsetX ?? event.offsetX;
     if (locationX === undefined && clientX !== undefined) {
       const left = wrapper.currentTarget?.getBoundingClientRect?.().left;
       if (left !== undefined) locationX = clientX - left;
     }
     return {
       x: point.pageX ?? event.pageX ?? clientX ?? locationX ?? 0,
-      y: point.pageY ?? event.pageY ?? clientY ?? point.locationY ?? event.locationY ?? 0,
+      y: point.pageY ?? event.pageY ?? clientY ?? point.locationY ?? event.locationY ?? point.offsetY ?? event.offsetY ?? 0,
       locationX: locationX !== undefined && Number.isFinite(locationX) ? locationX : undefined,
     };
   };
@@ -216,6 +152,49 @@ export function ModelTransformSlider({
     }
     touchGesture.current = null;
   };
+  const handlePointerDown = (input: unknown) => {
+    const wrapper = input as {
+      nativeEvent?: { pointerType?: string; pointerId?: number; button?: number };
+      currentTarget?: { setPointerCapture?: (pointerId: number) => void };
+    };
+    const event = wrapper.nativeEvent ?? {};
+    if (event.pointerType !== 'mouse' || (event.button !== undefined && event.button !== 0)) return;
+    const point = readTouchPoint(input);
+    if (point.locationX === undefined) return;
+    const pointerId = event.pointerId ?? 1;
+    mousePointerId.current = pointerId;
+    touchGesture.current = {
+      x: point.x,
+      y: point.y,
+      startLocalX: point.locationX,
+      hasLocalStart: true,
+      axis: 'pending',
+    };
+    if (event.pointerId !== undefined) wrapper.currentTarget?.setPointerCapture?.(event.pointerId);
+  };
+  const handlePointerMove = (input: unknown) => {
+    const event = (input as { nativeEvent?: { pointerType?: string; pointerId?: number } }).nativeEvent ?? {};
+    if (event.pointerType !== 'mouse' || mousePointerId.current === null) return;
+    if ((event.pointerId ?? 1) !== mousePointerId.current) return;
+    handleTouchMove(input);
+  };
+  const handlePointerFinish = (input: unknown) => {
+    const wrapper = input as {
+      nativeEvent?: { pointerType?: string; pointerId?: number };
+      currentTarget?: { releasePointerCapture?: (pointerId: number) => void };
+    };
+    const event = wrapper.nativeEvent ?? {};
+    if (mousePointerId.current === null) return;
+    if (event.pointerId !== undefined && event.pointerId !== mousePointerId.current) return;
+    const pointerId = mousePointerId.current;
+    finishTouch(input);
+    mousePointerId.current = null;
+    try {
+      wrapper.currentTarget?.releasePointerCapture?.(pointerId);
+    } catch {
+      // Pointer capture may already have been released by the browser.
+    }
+  };
 
   return (
     <View style={{ gap: 3 }}>
@@ -248,12 +227,10 @@ export function ModelTransformSlider({
         onTouchMove={event => handleTouchMove(event)}
         onTouchEnd={event => finishTouch(event)}
         onTouchCancel={() => { touchGesture.current = null; }}
-        onStartShouldSetResponder={event =>
-          (event.nativeEvent as { pointerType?: string }).pointerType === 'mouse'}
-        onMoveShouldSetResponder={() => false}
-        onResponderTerminationRequest={() => true}
-        onResponderGrant={event => updateFromPosition(readTouchPoint(event).locationX ?? percent * trackWidth.current)}
-        onResponderMove={event => updateFromPosition(readTouchPoint(event).locationX ?? percent * trackWidth.current)}
+        onPointerDown={handlePointerDown as never}
+        onPointerMove={handlePointerMove as never}
+        onPointerUp={handlePointerFinish as never}
+        onPointerCancel={handlePointerFinish as never}
         style={[
           { height: 34, justifyContent: 'center', marginHorizontal: 8 },
           Platform.OS === 'web' ? { touchAction: 'pan-y' } as ViewStyle : null,
@@ -597,7 +574,6 @@ export default function ModelManagerModal({
                       <ColorControl
                         title={tr('MODEL COLOR')}
                         value={draft.modelColor}
-                        palette={MODEL_COLOR_SWATCHES}
                         testID="board-model-color"
                         onChange={modelColor => update({ modelColor })}
                       />
@@ -613,7 +589,6 @@ export default function ModelManagerModal({
                       <ColorControl
                         title={tr('BASE COLOR')}
                         value={draft.baseColor}
-                        palette={BASE_COLOR_SWATCHES}
                         testID="board-model-base-color"
                         onChange={baseColor => update({ baseColor })}
                       />

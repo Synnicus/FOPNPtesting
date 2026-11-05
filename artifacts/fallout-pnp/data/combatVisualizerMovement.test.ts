@@ -119,7 +119,7 @@ test('facing previews do not invalidate 3D textures through unstable overlay pro
 
 test('token settings close when their selected character is cleared', () => {
   assert.match(visualizer, /const selectedTokenId = selectedToken\?\.characterId \?\? null;\s*useEffect\(\(\) => \{\s*if \(tab === 'token' && !selectedTokenId\) setTab\(null\);\s*\}, \[tab, selectedTokenId\]\)/);
-  assert.match(visualizer, /else \{\s*setSelectedId\(null\);\s*setObstacleId\(null\);\s*if \(tab === 'token'\) setTab\(null\);\s*\}/);
+  assert.match(visualizer, /else \{\s*setSelectedId\(null\);\s*setTargetDistanceDismissed\(true\);\s*clearTargetSelection\(\);\s*setObstacleId\(null\);\s*setNotice\(''\);[\s\S]*?if \(tab === 'vehicleStatus' \|\| tab === 'characterStatus'\) closeStatusPanel\(\)/);
 });
 
 test('obstacle placement has its own toolbar panel directly after combatant placement', () => {
@@ -230,11 +230,20 @@ test('initiative strip is omitted when no initiative order exists', () => {
 test('ending a visualizer turn selects the new active character in the lower controls', () => {
   assert.match(visualizer, /pendingEndTurnSelectionRef = useRef/);
   assert.match(visualizer, /if \(!pending \|\| app\.initiativeEntries === pending\.entries\) return;[\s\S]*?setSelectedId\(activeId\)/);
+  assert.match(visualizer, /const nextActiveToken = activeId \? boardTokenFor\(activeId, board, chars\) : undefined/);
+  assert.match(visualizer, /canvas\.current\?\.focusOn\(nextActiveToken, threeD && !!board\.cinematicCameraEnabled\)/);
   const endTurnStart = visualizer.indexOf('onEndTurn={() => {');
   const endTurnEnd = visualizer.indexOf('\n              }}', endTurnStart);
   const handler = visualizer.slice(endTurnStart, endTurnEnd);
   assert.match(handler, /pendingEndTurnSelectionRef\.current = \{ entries: app\.initiativeEntries, requestId \}/);
   assert.match(handler, /app\.nextTurn\(\)/);
+});
+
+test('turn camera focus snaps in 2D and smoothly pans in cinematic 3D', () => {
+  assert.match(board2d, /focusOn: cell => \{[\s\S]*?setView\(current => \(\{[\s\S]*?x: s\.w \/ 2 - p\.x \* current\.z,[\s\S]*?y: s\.h \/ 2 - p\.y \* current\.z/);
+  assert.match(board3d, /if \(!smooth \|\| !current\.cinematicCameraEnabled\) \{[\s\S]*?poseRef\.current\.x = target\.x/);
+  assert.match(board3d, /turnFocusTransitionRef\.current = \{\s*from: \{ x: poseRef\.current\.x, z: poseRef\.current\.z \},\s*to: target,[\s\S]*?durationMs: 760/);
+  assert.match(board3d, /else if \(!sequence && turnFocusTransitionRef\.current\)/);
 });
 
 test('targeting and range prompts float above the lower combat controls', () => {
@@ -249,8 +258,11 @@ test('targeting and range prompts float above the lower combat controls', () => 
   const prompt = visualizer.slice(promptStart, dockStart);
   assert.match(prompt, /bottom: '100%'/);
   assert.match(prompt, /left: 0,[\s\S]*right: 0,[\s\S]*alignSelf: 'stretch'/);
-  assert.match(visualizer, /\{\(targetingStep \|\| dist !== null\) \?/);
+  assert.match(visualizer, /const displayedDistance = targetDistanceDismissed && !selectedId \? null : dist/);
+  assert.match(visualizer, /\{\(targetingStep \|\| displayedDistance !== null\) \?/);
   assert.match(prompt, /Tap a token to set the target\./);
+  assert.match(prompt, /testID="combat-visualizer-targeting-name"/);
+  assert.match(prompt, /tr\('Targeting: \{0\}', nameOf\(p\.defenderId\)\)/);
   assert.match(prompt, /Shot distance: \{0\} m/);
   assert.match(prompt, /fontSize: mobileLandscape \? 11 : narrow \? 12 : 13/);
   assert.match(prompt, /fontVariant: \['tabular-nums'\]/);
@@ -275,6 +287,14 @@ test('mobile web combat log and character controls float independently without a
   assert.match(visualizer, /const topPad = mobileLandscape[\s\S]*?Platform\.OS === 'web'[\s\S]*?insets\.top/);
   assert.match(mainScreen, /paddingTop: Platform\.OS === 'web' && !showBoard \? insets\.top : 0/);
   assert.doesNotMatch(mainScreen, /mobileWebLandscape \? 0 : 67/);
+});
+
+test('combat log entries wrap fully and normal movement logs meters while GM placement keeps coordinates', () => {
+  assert.doesNotMatch(dock, /numberOfLines=\{compact \? 2 : 1\}/);
+  assert.match(dock, /width: '100%',\s*flexShrink: 1/);
+  assert.match(visualizer, /const movedMeters = Math\.round\(movementPreview\.cells\.length \* board\.metersPerCell \* 100\) \/ 100/);
+  assert.match(visualizer, /tr\('\{0\} moves \{1\} meters\.'/);
+  assert.equal((visualizer.match(/recordHudLog\(tr\('Moved \{0\} to \{1\}, \{2\}\.'/g) ?? []).length, 2);
 });
 
 test('calculator has a fixed header with controls aligned to the visualizer header', () => {
@@ -373,6 +393,20 @@ test('initiative tracker popup starts directly below the tracker bar', () => {
   assert.match(popup, /top: mobileLandscape \? topPad \+ 44 : topPad \+ 135/);
   assert.match(popup, /justifyContent: 'flex-start'/);
   assert.match(popup, /paddingTop: 0/);
+});
+
+test('ending combat from the initiative tracker returns to setup without closing the tracker', () => {
+  const start = mainScreen.indexOf('const endCombatAndReturnToInitiativeSetup =');
+  const end = mainScreen.indexOf('const rollAllInitiative =', start);
+  const handler = mainScreen.slice(start, end);
+
+  assert.ok(start >= 0 && end > start);
+  assert.match(handler, /endCombat\(\)/);
+  assert.match(handler, /setShowRoundTracker\(true\)/);
+  assert.match(handler, /setShowInitSetup\(true\)/);
+  assert.match(handler, /setInitRolls\(\{\}\)/);
+  assert.match(handler, /setExcludedInitiativeIds\(\[\]\)/);
+  assert.match(mainScreen, /onPress=\{endCombatAndReturnToInitiativeSetup\}/);
 });
 
 test('initiative tracker title and close control are inside the content above setup rolls', () => {

@@ -28,6 +28,7 @@
 - [Campaign library archives](fallout-pnp-campaign-library.md) — embed portraits, map backgrounds, and custom map-marker icons so campaign and map exports remain portable.
 - [Node test imports](node-test-imports.md) — direct `node:test` TypeScript runs need relative paths with explicit `.ts`; app `@/` aliases and extensionless imports fail.
 - [React test renderer host queries](react-test-renderer-host-queries.md) — test host wrappers can duplicate prop-query matches; verify rendered rows with stable IDs and underlying data counts.
+- [Combat visualizer popup layering](fallout-pnp-combat-popup-layering.md) — critical-result tables must render in the visualizer’s attack-popup layer, not as root-level modals.
 - [Expo workflow restarts](expo-workflow-restarts.md) — check for an existing Metro process before restarting; duplicate Expo sessions can prompt to move off the injected port.
 - [Browser multitouch tests](fallout-pnp-browser-multitouch.md) — make CDP touch tests move from contact to a distinct baseline while keeping the gesture midpoint fixed.
 - [Vehicle AC default](fallout-pnp-vehicle-ac.md) — built-in manual vehicles start at editable AC 0 when no printed model AC exists.

@@ -1,5 +1,6 @@
 import type { Character, CharacterSkills, NaturalProtection, SkillType, SPECIALStats } from '@/context/types';
 import { getBuiltInRaceTagId } from './races.ts';
+import { BUILT_IN_WEAPONS } from './weapons.ts';
 
 // ─── Pre-made Player Characters (Appendix D of the Fallout PnP 2.0 manual) ─────
 // Skill values are stored WITHOUT the tagged +20 bonus (added at display/combat time).
@@ -257,6 +258,9 @@ Current Sketch: Vax wanders the Wastes, moving from town to town in an attempt t
 // Convert a premade template into a full Character object
 export function createCharacterFromPremade(p: PremadeCharacter, id: string): Character {
   const raceTag = getBuiltInRaceTagId(p.race);
+  const primaryWeapon = p.weaponId
+    ? BUILT_IN_WEAPONS.find(weapon => weapon.id === p.weaponId)
+    : undefined;
   return {
     id,
     name: p.name,
@@ -282,6 +286,8 @@ export function createCharacterFromPremade(p: PremadeCharacter, id: string): Cha
     gasResistance: p.gasResistance,
     electricityResistance: p.electricityResistance,
     equippedWeaponId: p.weaponId,
+    rightHandWeaponId: p.weaponId,
+    leftHandWeaponId: primaryWeapon?.hands === 2 ? p.weaponId : undefined,
     inventoryWeaponIds: p.inventoryWeaponIds ? [...p.inventoryWeaponIds] : undefined,
     equippedBodyArmorId: p.equippedBodyArmorId,
     equippedHelmetId: p.equippedHelmetId,

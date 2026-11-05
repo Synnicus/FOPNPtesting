@@ -1,5 +1,6 @@
 import React from 'react';
-import { View } from 'react-native';
+import { TouchableOpacity, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character, VehicleSystem } from '@/context/types';
 import { resolveVehiclePerformance, vehicleSystemEffectDescription, vehicleSystemStatus } from '@/data/vehicles';
@@ -74,10 +75,10 @@ function SystemReadout({ system }: { system: VehicleSystem }) {
   );
 }
 
-export default function VehicleStatusPanel({ vehicle }: { vehicle: Character }) {
+export default function VehicleStatusPanel({ vehicle, onClose }: { vehicle: Character; onClose: () => void }) {
   const colors = useColors();
   const profile = vehicle.vehicle;
-  if (!profile) return <Note>{tr('Select a vehicle combatant to view its status.')}</Note>;
+  if (!profile) return null;
 
   const systems = resolveVehiclePerformance(profile).systems;
   const structure = systems.find(system => system.kind === 'structure');
@@ -88,7 +89,20 @@ export default function VehicleStatusPanel({ vehicle }: { vehicle: Character }) 
 
   return (
     <View testID="combat-visualizer-vehicle-status-panel" style={{ gap: 8 }}>
-      <Section title={tr('VEHICLE STATUS — {0}', vehicle.name.toUpperCase())}>
+      <Section
+        title={tr('VEHICLE STATUS — {0}', vehicle.name.toUpperCase())}
+        action={(
+          <TouchableOpacity
+            testID="combat-visualizer-close-vehicle-status"
+            accessibilityRole="button"
+            accessibilityLabel={tr('Close vehicle status')}
+            onPress={onClose}
+            style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5 }}
+          >
+            <Feather name="x" size={16} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+      >
         <Label>{tr('OVERALL HEALTH')}</Label>
         <HealthReadout
           currentHp={currentHp}

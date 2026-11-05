@@ -26,6 +26,9 @@ test('character Status opens a floating panel with health, radiation, limb, cond
   assert.match(visualizer, /tab === 'characterStatus'[\s\S]*?<CharacterStatusPanel/);
   assert.match(visualizer, /characterStatusPanelOpen=\{tab === 'characterStatus'\}/);
   assert.match(visualizer, /onOpenCharacterStatus=\{\(\) => openTab\('characterStatus'\)\}/);
+  assert.match(panel, /testID="combat-visualizer-close-character-status"/);
+  assert.match(panel, /accessibilityLabel=\{tr\('Close character status'\)\}/);
+  assert.match(visualizer, /tab === 'characterStatus' && \(!selectedId \|\| !hudCharacter \|\| hudCharacter\.vehicle \|\| hudCharacter\.combatDevice\)/);
 
   for (const required of [
     'combat-visualizer-character-status-panel',

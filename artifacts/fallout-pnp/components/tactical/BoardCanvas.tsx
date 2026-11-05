@@ -26,7 +26,11 @@ const HEX_R = CELL / Math.sqrt(3);
 const DEFAULT_TERRAIN = require('../../assets/images/combat-desert.jpg');
 
 export type BoardHit = { kind: 'token' | 'obstacle' | 'crew'; id: string };
-export interface BoardCanvasHandle { zoomBy: (factor: number) => void; fit: () => void }
+export interface BoardCanvasHandle {
+  zoomBy: (factor: number) => void;
+  fit: () => void;
+  focusOn: (cell: BoardCell, smooth?: boolean) => void;
+}
 export interface BoardRing { radius: number; color: string }
 
 interface Props {
@@ -110,6 +114,17 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const fitRef = useRef(fit); fitRef.current = fit;
   useImperativeHandle(ref, () => ({
     fit: () => fitRef.current(),
+    focusOn: cell => {
+      const p = cellPoint(cell, propsRef.current.board.grid, CELL);
+      propsRef.current.centerRef.current = cell;
+      const s = sizeRef.current;
+      if (!s.w || !s.h) return;
+      setView(current => ({
+        ...current,
+        x: s.w / 2 - p.x * current.z,
+        y: s.h / 2 - p.y * current.z,
+      }));
+    },
     zoomBy: factor => setView(v => {
       const s = sizeRef.current; const z = Math.min(6, Math.max(0.15, v.z * factor));
       const k = z / v.z; return { z, x: s.w / 2 - (s.w / 2 - v.x) * k, y: s.h / 2 - (s.h / 2 - v.y) * k };

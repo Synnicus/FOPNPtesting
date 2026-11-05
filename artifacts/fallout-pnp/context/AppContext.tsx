@@ -1059,6 +1059,7 @@ interface AppContextValue extends AppState {
   moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean, allowOutOfTurn?: boolean) => void;
   recordTacticalAttack: (actorId: string) => void;
   addCombatLogEntry: (text: string, kind?: CombatLogEntry['kind'], attackerId?: string, defenderId?: string) => void;
+  clearCombatLogEntries: () => void;
   loaded: boolean;
   campaignSaveError: boolean;
   campaignSaveRetrying: boolean;
@@ -1321,6 +1322,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...(defenderId ? { defenderId } : {}),
     };
     setState(s => ({ ...s, combatLogEntries: [...(s.combatLogEntries ?? []), entry] }));
+  }, [setState]);
+  const clearCombatLogEntries = useCallback(() => {
+    setState(s => s.combatLogEntries.length ? { ...s, combatLogEntries: [] } : s);
   }, [setState]);
   const resolvePendingVehicleTreadCrash = useCallback((eventId: string) => {
     setPendingVehicleTreadCrashes(previous => previous.filter(event => event.id !== eventId));
@@ -3948,7 +3952,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       campaignSaveRetrying,
       retryCampaignSave,
       allWeapons, allArmor, allAmmo, allVehicles,
-        addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry,
+        addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry, clearCombatLogEntries,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
