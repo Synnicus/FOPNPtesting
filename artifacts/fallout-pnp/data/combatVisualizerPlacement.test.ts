@@ -103,6 +103,8 @@ test('vehicle model-front alignment stays separate from its board-facing directi
   assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,/);
   assert.doesNotMatch(board3D, /makePreviewFacingArrow\(\s*facingGroup/);
   assert.match(board2D, /const vehicleArtworkFacing = facing \+ \(t\.artworkRotationY \?\? 0\)/);
+  assert.match(board2D, /<SvgImage href=\{uri\} x=\{-t\.width \* CELL \/ 2\} y=\{-t\.length \* CELL \/ 2\}/,
+    'vehicle artwork bounds are centered on the hex anchor before facing rotation');
 });
 
 test('generated vehicle model offers persistent XYZ position sliders applied to the 3D preview', () => {

@@ -383,7 +383,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         ) : null}
         {veh && uri ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${vehicleArtworkFacing})`}>
-            <SvgImage href={uri} x={(-Math.floor(t.width / 2) - 0.5) * CELL} y={(-Math.floor(t.length / 2) - 0.5) * CELL}
+            <SvgImage href={uri} x={-t.width * CELL / 2} y={-t.length * CELL / 2}
               width={t.width * CELL} height={t.length * CELL} preserveAspectRatio="xMidYMid meet" />
           </G>
         ) : veh ? (
