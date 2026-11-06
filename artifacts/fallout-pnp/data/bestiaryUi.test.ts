@@ -66,3 +66,19 @@ test('pre-made NPC edit and removal actions warn and can be restored from campai
   assert.match(optionsSource, /restoreBuiltInBestiaryDefaults\(\)/);
   assert.match(optionsSource, /'This restores the current built-in NPC roster/);
 });
+
+test('NPC editor supports portraits and saves image/crop settings to the Bestiary portrait catalog', () => {
+  const editor = source.slice(
+    source.indexOf('function CustomNPCModal'),
+    source.indexOf('function BestiaryCard'),
+  );
+  assert.match(editor, /<CatalogImageEditor/);
+  assert.match(editor, /testID="custom-npc-portrait"/);
+  assert.match(editor, /portraitSelection\.portrait/);
+  assert.match(editor, /portraitFit=\{portraitSelection\.portraitFit\}/);
+  assert.match(editor, /portraitOffset=\{portraitSelection\.portraitOffset\}/);
+  assert.match(editor, /onChange=\{setPortraitSelection\}/);
+  assert.match(editor, /\.\.\.portraitSelection/);
+  assert.match(source, /const \{ portrait, portraitFit, portraitOffset, \.\.\.templateWithoutPortrait \} = t/);
+  assert.match(source, /setBestiaryPortrait\(t\.id, \{\s*portrait,\s*portraitFit: portraitFit \?\? 'cover',\s*portraitOffset:/);
+});

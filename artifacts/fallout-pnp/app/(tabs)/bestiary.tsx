@@ -14,7 +14,7 @@ import { useAppTour } from '@/context/AppTourContext';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
-import { BestiaryTemplate, BestiaryCategory, CampaignRaceTag, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId } from '@/context/types';
+import { BestiaryTemplate, BestiaryCategory, CampaignRaceTag, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId, CatalogPortraitSelection } from '@/context/types';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
 import { getBestiaryCombatSoundProfileId } from '@/data/combatSoundProfiles';
 import { getCombatVoiceProfile } from '@/data/combatSoundProfiles';
@@ -274,6 +274,12 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
   const [name, setName] = useState(editTemplate?.name ?? '');
   const [category, setCategory] = useState<BestiaryCategory>(editTemplate?.category ?? 'custom');
   const [description, setDescription] = useState(editTemplate?.description ?? '');
+  const [portraitSelection, setPortraitSelection] = useState<CatalogPortraitSelection>({
+    portrait: editTemplate?.portrait,
+    portraitFit: editTemplate?.portraitFit ?? 'cover',
+    portraitOffset: editTemplate?.portraitOffset ?? { x: 0.5, y: 0.5 },
+  });
+  const [portraitCropDragging, setPortraitCropDragging] = useState(false);
   const [special, setSpecial] = useState<SPECIALStats>(editTemplate?.special ?? { ...DEFAULT_SPECIAL });
   const [skills, setSkills] = useState<CharacterSkills>(editTemplate?.skills ?? { ...DEFAULT_SKILLS });
   const [maxHp, setMaxHp] = useState(editTemplate?.maxHp ?? 30);
@@ -299,6 +305,11 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
     setName(nameOverride ?? t.name);
     setCategory(t.category);
     setDescription(t.description ?? '');
+    setPortraitSelection({
+      portrait: t.portrait,
+      portraitFit: t.portraitFit ?? 'cover',
+      portraitOffset: t.portraitOffset ?? { x: 0.5, y: 0.5 },
+    });
     setRaceTags([...new Set(t.raceTags ?? [])]);
     setSpecial({ ...t.special });
     setSkills({ ...t.skills });
@@ -328,6 +339,11 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
       setName('');
       setCategory('custom');
       setDescription('');
+      setPortraitSelection({
+        portrait: undefined,
+        portraitFit: 'cover',
+        portraitOffset: { x: 0.5, y: 0.5 },
+      });
       setRaceTags([]);
       setSpecial({ ...DEFAULT_SPECIAL });
       setSkills({ ...DEFAULT_SKILLS });
@@ -397,6 +413,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
       equippedHelmetId: helmetId || undefined,
       naturalProtection: hasNaturalProtection ? naturalProtection : undefined,
       combatSoundProfileId: selectedSoundProfileId ?? undefined,
+      ...portraitSelection,
       radiationResistance: radRes, gasResistance: 0, electricityResistance: 0,
       raceTags: raceTags.length ? [...new Set(raceTags)] : undefined,
       isCustom: editTemplate?.isCustom ?? true,
@@ -448,7 +465,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
             ))}
           </View>
 
-          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, gap: 12, paddingBottom: 100 }}>
+          <ScrollView scrollEnabled={!portraitCropDragging} style={{ flexShrink: 1 }} contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, gap: 12, paddingBottom: 100 }}>
             {tab === 'basics' && (
               <>
                 <TextInput
@@ -460,6 +477,15 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
                   style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 12, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 13, minHeight: 60, textAlignVertical: 'top' }}
                   placeholder="Description (optional)" placeholderTextColor={colors.mutedForeground}
                   value={description} onChangeText={setDescription} multiline
+                />
+                <CatalogImageEditor
+                  uri={portraitSelection.portrait}
+                  name={name || 'NPC'}
+                  portraitFit={portraitSelection.portraitFit}
+                  portraitOffset={portraitSelection.portraitOffset}
+                  onChange={setPortraitSelection}
+                  onDragStateChange={setPortraitCropDragging}
+                  testID="custom-npc-portrait"
                 />
                 <View style={{ gap: 7 }}>
                   <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>COMBAT SOUND PROFILE</Text>
@@ -944,14 +970,20 @@ export default function BestiaryScreen() {
   const handleSaveCustom = (t: BestiaryTemplate) => {
     const editingBuiltIn = !!editingTemplate
       && BUILT_IN_BESTIARY.some(defaultTemplate => defaultTemplate.id === editingTemplate.id);
+    const { portrait, portraitFit, portraitOffset, ...templateWithoutPortrait } = t;
     if (editingBuiltIn) {
-      saveBuiltInBestiaryOverride(t);
+      saveBuiltInBestiaryOverride(templateWithoutPortrait);
     } else if (editingTemplate) {
       removeCustomBestiaryTemplate(editingTemplate.id);
-      addCustomBestiaryTemplate(t);
+      addCustomBestiaryTemplate(templateWithoutPortrait);
     } else {
-      addCustomBestiaryTemplate(t);
+      addCustomBestiaryTemplate(templateWithoutPortrait);
     }
+    setBestiaryPortrait(t.id, {
+      portrait,
+      portraitFit: portraitFit ?? 'cover',
+      portraitOffset: portraitOffset ?? { x: 0.5, y: 0.5 },
+    });
     setShowCustomForm(false);
     setEditingTemplate(null);
     setDetailTarget(null);
