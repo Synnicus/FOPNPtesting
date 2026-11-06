@@ -92,7 +92,7 @@ test('vehicle cannon hits resolve blast zones instead of applying a second direc
   assert.match(source, /Roll or enter positive damage for both BLAST and CONCUSSION/);
 });
 
-test('visualizer places the trap tool below the vehicle button and combines trap placement with AoE resolution', () => {
+test('visualizer stages successful trap placements for adjustment before confirmation', () => {
   const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
   const blastPanel = readFileSync(new URL('../components/tactical/BlastPanel.tsx', import.meta.url), 'utf8');
   const vehicleButton = visualizer.indexOf("{ t: 'spawn', icon: 'car'");
@@ -107,7 +107,32 @@ test('visualizer places the trap tool below the vehicle button and combines trap
   assert.match(visualizer, /onTrapPlacementRequest\(pendingTrapPlacementId, cell\)/);
   assert.match(source, /setPendingLayPlacementCell\(cell\)/);
   assert.match(source, /CHECK SUCCEEDED — PLACE DEVICE/);
-  assert.match(source, /makeBoardToken\(id, pendingLayPlacementCell\)/);
+  assert.match(source, /initialCell: pendingLayPlacementCell/);
+  assert.match(visualizer, /stagePlacement\(pending\.character, false, pending\.initialCell \?\? undefined\)/);
+  assert.match(visualizer, /testID="combat-visualizer-confirm-placement"/);
+  assert.match(visualizer, /testID="combat-visualizer-cancel-placement"/);
+  assert.match(source, /onConfirmTrapPlacement=\{\(character, token\) =>/);
+  assert.match(source, /app\.addCharacter\(character\)/);
+  assert.match(source, /current\.tokens\.filter\(existing => existing\.characterId !== character\.id\), token/);
+});
+
+test('visualizer trap placement is a GM action with no selected-character or AP requirement', () => {
+  const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  const tapStart = visualizer.indexOf("if (tab === 'blast' && pendingTrapPlacementId)");
+  const tapEnd = visualizer.indexOf("if (gm && !targetingStep && hit?.kind === 'token')", tapStart);
+  const trapTap = visualizer.slice(tapStart, tapEnd);
+  const placementStart = source.indexOf('const resolveLayDeviceAttempt');
+  const placementEnd = source.indexOf('// Defend:', placementStart);
+  const placement = source.slice(placementStart, placementEnd);
+
+  assert.ok(tapStart >= 0 && tapEnd > tapStart);
+  assert.doesNotMatch(trapTap, /p\.attackerId|Select the character placing/);
+  assert.match(source, /setPendingLayDeviceIsGmPlacement\(true\)/);
+  assert.match(placement, /const gmPlacement = pendingLayDeviceIsGmPlacement/);
+  assert.match(placement, /if \(placementActor && !spendAP/);
+  assert.match(placement, /deviceOwnerCharacterId = placementActor\?\.id \?\? `gm-placement:\$\{id\}`/);
+  assert.match(placement, /ownerCharacterId: deviceOwnerCharacterId/);
+  assert.match(source, /GM placement: the GM confirms the Traps check/);
 });
 
 test('AOE resolver opens with a configured profile even without an impact or automatic targets', () => {

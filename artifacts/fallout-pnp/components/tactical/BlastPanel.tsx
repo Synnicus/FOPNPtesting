@@ -89,8 +89,8 @@ export default function BlastPanel(props: {
         />
         <Note>
           {selectedTrap
-            ? `Tap an open hex to place ${selectedTrap.name}. The GM confirms the Traps check before the device is placed.`
-            : 'Choose a mine or trap, then tap an open hex. The GM confirms the Traps check before the device is placed.'}
+            ? `Tap an open hex for ${selectedTrap.name}. After the GM confirms the Traps check, adjust its position before confirming placement.`
+            : 'Choose a mine or trap and tap an open hex. After the GM confirms the Traps check, adjust its position before confirming placement.'}
         </Note>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {filteredTraps.map(weapon => (

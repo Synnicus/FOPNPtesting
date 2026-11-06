@@ -95,9 +95,16 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
   assert.match(drivingPanel, /QUEUE PATH/);
 });
 
-test('token facing is a draggable, accessible dial rather than +/- facing buttons', () => {
+test('token facing uses a draggable dial with 16-point compass step controls', () => {
   assert.match(tokenPanel, /testID="token-facing-dial"/);
+  assert.match(tokenPanel, /precision=\{1\}/);
+  assert.match(tokenPanel, /token-facing-step-minus/);
+  assert.match(tokenPanel, /token-facing-step-plus/);
+  assert.match(tokenPanel, /token-facing-compass-value/);
   assert.match(facingDial, /PanResponder\.create/);
+  assert.match(facingDial, /onStartShouldSetPanResponderCapture: \(\) => true/);
+  assert.match(facingDial, /onMoveShouldSetPanResponderCapture: \(\) => true/);
+  assert.match(facingDial, /touchAction: 'none'/);
   assert.match(facingDial, /accessibilityRole="adjustable"/);
   assert.doesNotMatch(tokenPanel, /label="-90"|label="\+90"|label="NORTH"/);
   assert.doesNotMatch(tokenPanel, /Stepper label=\{tr\('FACING'\)\}/);
@@ -356,11 +363,15 @@ test('calculator has a fixed header with controls aligned to the visualizer head
 
 test('character basics and combat tokens share full-screen advanced board appearance editing', () => {
   const artworkModal = readFileSync(resolve(testDirectory, '../components/tactical/BoardArtworkManagerModal.tsx'), 'utf8');
+  const facingDial = readFileSync(resolve(testDirectory, '../components/tactical/FacingDial.tsx'), 'utf8');
   const characterEditor = readFileSync(resolve(testDirectory, '../app/(tabs)/characters.tsx'), 'utf8');
   assert.match(tokenPanel, /testID="board-advanced-manager-open"/);
   assert.doesNotMatch(tokenPanel, /<ModelManagerModal/);
   assert.match(artworkModal, /testID="board-artwork-manager"/);
   assert.match(artworkModal, /presentationStyle="fullScreen"/);
+  assert.match(artworkModal, /<Section title="ICON VISUAL SETTINGS">/);
+  assert.match(artworkModal, /<Label centered>2D ICON SOURCE:<\/Label>/);
+  assert.match(tacticalUI, /textAlign: centered \? 'center' : undefined/);
   assert.match(artworkModal, /testID="board-artwork-preview"/);
   assert.match(artworkModal, /PanResponder\.create/);
   assert.match(artworkModal, /onPanResponderMove:[\s\S]*?gesture\.dx[\s\S]*?gesture\.dy/);
@@ -374,14 +385,19 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(artworkModal, /testID="board-icon-zoom-out"/);
   assert.match(artworkModal, /testID="board-icon-zoom-in"/);
   assert.match(artworkModal, /width: vehicle \? '92%' : `\$\{iconZoom \* 100\}%`/);
-  assert.match(artworkModal, /label=\{tr\('PORTRAIT ZOOM'\)\}[\s\S]*?testIDPrefix="board-standee-zoom"/);
+  assert.match(artworkModal, /testID="board-standee-direction-dial"[\s\S]*?label=\{tr\('STANDEE ZOOM'\)\}[\s\S]*?label=\{tr\('STANDEE WIDTH'\)\}/);
   assert.doesNotMatch(artworkModal, /board-standee-mirror|label=\{tr\('MIRROR'\)\}/);
   assert.match(artworkModal, /testID="board-standee-direction-toggle"/);
   assert.match(artworkModal, /const \[standeeBillboard, setStandeeBillboard\] = useState\(token\.standeeBillboard \?\? true\)/);
   assert.match(artworkModal, /standeeDirectional \? \([\s\S]*?label=\{tr\('2\.5 D'\)\}[\s\S]*?testID="board-standee-2-5d-toggle"/);
   assert.match(artworkModal, /testID="board-standee-direction-dial"/);
+  assert.match(artworkModal, /<View style=\{\{ alignItems: 'center', marginTop: 8 \}\}>[\s\S]*?<FacingDial[\s\S]*?testID="board-standee-direction-dial"/);
+  assert.match(artworkModal, /label=\{tr\('STANDEE DIRECTION'\)\}[\s\S]*?showReadout=\{false\}/);
+  assert.match(facingDial, /\{showReadout \? \(/);
+  assert.match(facingDial, /accessibilityLabel=\{dialLabel\}/);
+  assert.doesNotMatch(artworkModal, /Hold and drag inside the round preview to adjust the crop\./);
   assert.match(artworkModal, /standeeDirectionPreview=\{standeeDirectionPreview\}/);
-  assert.match(artworkModal, /Character Portrait changes only the 2D icon; uploaded Board Artwork stays the 3D standee/);
+  assert.match(artworkModal, /Character Portrait changes only the 2D icon; uploaded Board Artwork becomes the 3D standee/);
   assert.match(board2d, /const sc = t\.iconZoom \?\? t\.imageScale \?\? 1/);
   assert.match(board2d, /t\.boardArtworkSource === 'characterPortrait'/);
   assert.match(board2d, /fullBoardArtworkInIcon[\s\S]*?preserveAspectRatio=\{fullBoardArtworkInIcon \|\| fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'\}/);
@@ -395,7 +411,8 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(artworkModal, /testID=\{`board-model-rotation-\$\{axis\.toLowerCase\(\)\}`\}/);
   assert.match(artworkModal, /label=\{tr\('STANDEE WIDTH'\)\}/);
   assert.match(artworkModal, /label=\{tr\('STANDEE HEIGHT'\)\}/);
-  assert.match(artworkModal, /STANDEE BOUNDS & POSITION/);
+  assert.match(artworkModal, /STANDEE VISUAL SETTINGS/);
+  assert.match(artworkModal, /<Section title="STANDEE VISUAL SETTINGS">[\s\S]*?<Label>\{tr\('POSITION OFFSET'\)\}<\/Label>/);
   assert.doesNotMatch(artworkModal, /label=\{tr\('(CROP X|CROP Y)'\)\}/);
   assert.match(artworkModal, /testID="board-model-scale"/);
   assert.match(artworkModal, /previewOnlyFacingIndicator=\{vehicle \|\| standeeDirectional\}/);
@@ -410,12 +427,30 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(characterEditor, /boardAppearance: mergeCharacterBoardAppearance/);
 });
 
+test('Set Direction helper text occupies the inactive button slot and yields it to 2.5 D when active', () => {
+  const artworkModal = readFileSync(resolve(testDirectory, '../components/tactical/BoardArtworkManagerModal.tsx'), 'utf8');
+  const toggleIndex = artworkModal.indexOf('testID="board-standee-direction-toggle"');
+  const rowStart = artworkModal.indexOf('{standeeDirectional ? (', toggleIndex);
+  const rowEnd = artworkModal.indexOf('testID="board-standee-direction-dial"', rowStart);
+  const row = artworkModal.slice(rowStart, rowEnd);
+  const inactiveBranchStart = row.indexOf(') : (');
+
+  assert.ok(toggleIndex >= 0 && rowStart > toggleIndex && rowEnd > rowStart && inactiveBranchStart > 0);
+  const activeBranch = row.slice(0, inactiveBranchStart);
+  const inactiveBranch = row.slice(inactiveBranchStart);
+  assert.match(activeBranch, /label=\{tr\('2\.5 D'\)\}/);
+  assert.doesNotMatch(activeBranch, /Set Direction makes your sprite/);
+  assert.match(inactiveBranch, /flex: 1, minWidth: 140/);
+  assert.match(inactiveBranch, /Set Direction makes your sprite stay facing the same direction from different camera angles/);
+});
+
 test('board tokens show green remaining health and AP dots, with elevated 3D status displays and miniature bases', () => {
   assert.match(board2d, /fill="#b84237"/);
   assert.match(board2d, /fill="#54a960"/);
   assert.match(board2d, /key=\{\`\$\{t\.characterId\}-ap-\$\{index\}\`\}/);
   assert.match(board3d, /const MINIATURE_BASE_TOP = 0\.094/);
-  assert.match(board3d, /new THREE\.CylinderGeometry\(0\.44, 0\.44, 0\.08, 24\)/);
+  assert.match(board3d, /const baseScale = Math\.max\(token\.width, token\.length\)/);
+  assert.match(board3d, /new THREE\.CylinderGeometry\(0\.44 \* baseScale, 0\.44 \* baseScale, 0\.08, 24\)/);
   assert.match(board3d, /figureGroup\.position\.y = miniatureBaseTopY/);
   assert.match(board3d, /const characterImageHeight = characterImage/);
   assert.match(board3d, /image\.position\.set\(\s*0,\s*characterImageHeight \/ 2 - bottomGap,\s*0,/);

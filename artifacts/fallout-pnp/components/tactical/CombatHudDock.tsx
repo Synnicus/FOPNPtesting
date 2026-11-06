@@ -96,7 +96,8 @@ export function CombatHudLogButton({
 }) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
-  const visibleEntries = logEntries.slice(-3);
+  const logReadoutRef = React.useRef<ScrollView>(null);
+  const logReadoutAtEndRef = React.useRef(true);
   const logWidth = landscape
     ? Math.min(110, Math.max(78, Math.round(viewportWidth * 0.115)))
     : Math.min(190, Math.max(70, Math.round(viewportWidth * 0.18)));
@@ -111,8 +112,9 @@ export function CombatHudLogButton({
       style={{
         width: iconOnly ? 40 : resolvedWidth,
         minWidth: iconOnly ? 40 : resolvedWidth,
-        height: miniature ? resolvedWidth : iconOnly ? 40 : undefined,
+        height: iconOnly ? 40 : undefined,
         minHeight: compactLabel ? 21 : undefined,
+        alignSelf: miniature ? 'stretch' : undefined,
         flexDirection: compactLabel ? 'row' : 'column',
         paddingHorizontal: miniature ? 6 : compactLabel ? 4 : 6,
         paddingVertical: miniature ? 6 : compactLabel ? 0 : 5,
@@ -136,48 +138,41 @@ export function CombatHudLogButton({
           </Text>
         </>
       ) : miniature ? (
-        <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Feather name="message-square" size={compact ? 9 : 11} color={colors.primary} />
-            <Text numberOfLines={1} style={{ flex: 1, color: colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.7 }}>
-              {tr('COMBAT LOG')}
+        <ScrollView
+          ref={logReadoutRef}
+          testID="combat-hud-log-readout"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator
+          scrollEventThrottle={50}
+          onScroll={event => {
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            logReadoutAtEndRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 12;
+          }}
+          onContentSizeChange={() => {
+            if (logReadoutAtEndRef.current) logReadoutRef.current?.scrollToEnd({ animated: false });
+          }}
+          style={{ flex: 1, minHeight: 0, width: '100%' }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 3, paddingVertical: 2 }}
+        >
+          {logEntries.length ? logEntries.map((entry, index) => (
+            <Text
+              key={`${index}-${entry}`}
+              style={{
+                width: '100%',
+                flexShrink: 1,
+                color: index === logEntries.length - 1 ? colors.foreground : colors.mutedForeground,
+                fontSize: compact ? 7 : 8,
+                lineHeight: compact ? 9 : 10,
+              }}
+            >
+              {entry}
             </Text>
-            <Feather name="maximize-2" size={compact ? 8 : 9} color={colors.primary} />
-          </View>
-          <View
-            testID="combat-hud-log-readout"
-            style={{ flex: 1, minHeight: 0, marginTop: 4, justifyContent: 'flex-end', gap: 3, overflow: 'hidden' }}
-          >
-            {visibleEntries.length ? visibleEntries.map((entry, index) => (
-              <View
-                key={`${index}-${entry}`}
-                style={{
-                  paddingHorizontal: 4,
-                  paddingVertical: 2,
-                  borderLeftWidth: 2,
-                  borderLeftColor: index === visibleEntries.length - 1 ? colors.primary : colors.border,
-                  borderRadius: 3,
-                  backgroundColor: colors.card,
-                }}
-              >
-                <Text
-                  numberOfLines={2}
-                  style={{
-                    color: index === visibleEntries.length - 1 ? colors.foreground : colors.mutedForeground,
-                    fontSize: compact ? 6 : 7,
-                    lineHeight: compact ? 8 : 9,
-                  }}
-                >
-                  {entry}
-                </Text>
-              </View>
-            )) : (
-              <Text style={{ color: colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
-                {tr('No combat log entries yet.')}
-              </Text>
-            )}
-          </View>
-        </>
+          )) : (
+            <Text style={{ color: colors.mutedForeground, fontSize: compact ? 7 : 8 }}>
+              {tr('No combat log entries yet.')}
+            </Text>
+          )}
+        </ScrollView>
       ) : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
@@ -293,7 +288,7 @@ export default function CombatHudDock({
         style={{
           width: horizontalLayout ? horizontalCharacterPanelWidth : portraitWidth,
           flexDirection: horizontalLayout ? 'row' : 'column',
-          alignItems: 'center',
+          alignItems: horizontalLayout ? 'stretch' : 'center',
           justifyContent: horizontalLayout ? 'flex-start' : 'space-between',
           alignSelf: 'stretch',
           flexShrink: 0,
@@ -475,6 +470,99 @@ export default function CombatHudDock({
             const selected = slot.id === selectedWeaponId;
             const costSummary = slot.modes.map(mode => `${mode.key}${mode.ap}`).join(' ');
             const accessibleModes = slot.modes.map(mode => `${tr(mode.name)} ${mode.ap} AP`).join(', ');
+            const reloadButton = slot === selectedWeaponSlot && (slot.magazineSize ?? 0) > 0 ? (
+              <TouchableOpacity
+                testID="combat-hud-reload"
+                accessibilityRole="button"
+                accessibilityLabel={tr('Reload selected weapon')}
+                accessibilityHint={tr(
+                  'Reload {0}/{1} · {2} AP',
+                  slot.currentAmmo ?? 0,
+                  slot.magazineSize ?? 0,
+                  slot.reloadApCost ?? 0,
+                )}
+                accessibilityState={{ disabled: !slot.canReload }}
+                disabled={!slot.canReload}
+                onPress={onReloadSelectedWeapon}
+                style={{
+                  width: horizontalLayout ? '100%' : undefined,
+                  minWidth: horizontalLayout ? (compact ? 44 : 64) : compact ? 58 : 88,
+                  maxWidth: horizontalLayout ? (compact ? 44 : 64) : compact ? 82 : 112,
+                  minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
+                  paddingHorizontal: horizontalLayout ? 3 : compact ? 4 : 7,
+                  paddingVertical: horizontalLayout ? 1 : 4,
+                  flexDirection: horizontalLayout ? 'row' : 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  borderWidth: 1,
+                  borderColor: slot.canReload ? colors.primary : colors.border,
+                  borderRadius: 4,
+                  backgroundColor: slot.canReload ? colors.secondary : colors.background,
+                  opacity: slot.canReload ? 1 : 0.5,
+                }}
+              >
+                <Feather
+                  name="refresh-cw"
+                  size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12}
+                  color={slot.canReload ? colors.primary : colors.mutedForeground}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: slot.canReload ? colors.primary : colors.mutedForeground,
+                    fontSize: horizontalLayout ? compact ? 5 : 7 : compact ? 6 : 8,
+                    fontWeight: '900',
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {horizontalLayout
+                    ? tr('RELOAD')
+                    : tr('Reload {0}/{1} · {2} AP', slot.currentAmmo ?? 0, slot.magazineSize ?? 0, slot.reloadApCost ?? 0)}
+                </Text>
+              </TouchableOpacity>
+            ) : null;
+            const changeAmmoButton = slot === selectedWeaponSlot && slot.canChangeAmmo ? (
+              <TouchableOpacity
+                testID="combat-hud-change-ammo"
+                accessibilityRole="button"
+                accessibilityLabel={tr('Change ammo for selected weapon')}
+                accessibilityHint={tr('Changing ammo costs {0} AP; canceling costs no AP.', slot.reloadApCost ?? 0)}
+                onPress={onOpenAmmoPicker}
+                style={{
+                  width: horizontalLayout ? '100%' : undefined,
+                  minWidth: horizontalLayout ? (compact ? 52 : 68) : compact ? 58 : 88,
+                  maxWidth: horizontalLayout ? (compact ? 52 : 68) : compact ? 82 : 112,
+                  minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
+                  paddingHorizontal: horizontalLayout ? 3 : compact ? 4 : 7,
+                  paddingVertical: horizontalLayout ? 1 : 4,
+                  flexDirection: horizontalLayout ? 'row' : 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  borderWidth: 1,
+                  borderColor: colors.primary,
+                  borderRadius: 4,
+                  backgroundColor: colors.secondary,
+                }}
+              >
+                <Feather name="layers" size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12} color={colors.primary} />
+                {horizontalLayout ? (
+                  <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 5 : 7, fontWeight: '900' }}>
+                    {tr('AMMO · {0} AP', slot.reloadApCost ?? 0)}
+                  </Text>
+                ) : (
+                  <>
+                    <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+                      {tr('CHANGE AMMO')}
+                    </Text>
+                    <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
+                      {tr('{0} AP', slot.reloadApCost ?? 0)}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            ) : null;
             return (
               <React.Fragment key={`${slot.hand}-${slot.id}`}>
               <TouchableOpacity
@@ -496,6 +584,8 @@ export default function CombatHudDock({
                   borderRadius: 4,
                   backgroundColor: selected ? colors.secondary : colors.background,
                   opacity: attacker ? 1 : 0.55,
+                  alignSelf: horizontalLayout && slot === selectedWeaponSlot ? 'center' : undefined,
+                  minHeight: horizontalLayout && slot === selectedWeaponSlot ? compact ? 38 : 42 : undefined,
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
@@ -513,72 +603,25 @@ export default function CombatHudDock({
                   {costSummary || '—'}
                 </Text>
               </TouchableOpacity>
-              {slot === selectedWeaponSlot && (slot.magazineSize ?? 0) > 0 ? (
-                <TouchableOpacity
-                  testID="combat-hud-reload"
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('Reload selected weapon')}
-                  accessibilityHint={tr(
-                    'Reload {0}/{1} · {2} AP',
-                    slot.currentAmmo ?? 0,
-                    slot.magazineSize ?? 0,
-                    slot.reloadApCost ?? 0,
-                  )}
-                  accessibilityState={{ disabled: !slot.canReload }}
-                  disabled={!slot.canReload}
-                  onPress={onReloadSelectedWeapon}
+              {horizontalLayout && slot === selectedWeaponSlot && (reloadButton || changeAmmoButton) ? (
+                <View
+                  testID="combat-hud-weapon-ammo-controls"
                   style={{
-                    minWidth: compact ? 58 : 88,
-                    maxWidth: compact ? 82 : 112,
-                    minHeight: compact ? 38 : 42,
-                    paddingHorizontal: compact ? 4 : 7,
-                    paddingVertical: 4,
-                    alignItems: 'center',
+                    width: compact ? 52 : 68,
+                    flexShrink: 0,
+                    alignSelf: 'center',
                     justifyContent: 'center',
                     gap: 2,
-                    borderWidth: 1,
-                    borderColor: slot.canReload ? colors.primary : colors.border,
-                    borderRadius: 4,
-                    backgroundColor: slot.canReload ? colors.secondary : colors.background,
-                    opacity: slot.canReload ? 1 : 0.5,
                   }}
                 >
-                  <Feather name="refresh-cw" size={compact ? 10 : 12} color={slot.canReload ? colors.primary : colors.mutedForeground} />
-                  <Text numberOfLines={1} style={{ color: slot.canReload ? colors.primary : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
-                    {tr('Reload {0}/{1} · {2} AP', slot.currentAmmo ?? 0, slot.magazineSize ?? 0, slot.reloadApCost ?? 0)}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-              {slot === selectedWeaponSlot && slot.canChangeAmmo ? (
-                <TouchableOpacity
-                  testID="combat-hud-change-ammo"
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('Change ammo for selected weapon')}
-                  accessibilityHint={tr('Free — canceling spends no AP.')}
-                  onPress={onOpenAmmoPicker}
-                  style={{
-                    minWidth: compact ? 58 : 88,
-                    maxWidth: compact ? 82 : 112,
-                    minHeight: compact ? 38 : 42,
-                    paddingHorizontal: compact ? 4 : 7,
-                    paddingVertical: 4,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 2,
-                    borderWidth: 1,
-                    borderColor: colors.primary,
-                    borderRadius: 4,
-                    backgroundColor: colors.secondary,
-                  }}
-                >
-                  <Feather name="layers" size={compact ? 10 : 12} color={colors.primary} />
-                  <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
-                    {tr('CHANGE AMMO')}
-                  </Text>
-                  <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
-                    {tr('FREE')}
-                  </Text>
-                </TouchableOpacity>
+                  {reloadButton}
+                  {changeAmmoButton}
+                </View>
+              ) : !horizontalLayout ? (
+                <>
+                  {reloadButton}
+                  {changeAmmoButton}
+                </>
               ) : null}
               </React.Fragment>
             );

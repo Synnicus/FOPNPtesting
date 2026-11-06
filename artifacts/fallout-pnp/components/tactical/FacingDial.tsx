@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PanResponder, View } from 'react-native';
+import { PanResponder, Platform, View, type ViewStyle } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import { tr } from './i18n';
 
-function normalizeFacing(value: number) {
-  return ((Math.round(value) % 360) + 360) % 360;
+function normalizeFacing(value: number, precision = 0) {
+  const factor = 10 ** precision;
+  const rounded = Math.round(value * factor) / factor;
+  return ((rounded % 360) + 360) % 360;
 }
 
 export default function FacingDial({
@@ -14,19 +16,23 @@ export default function FacingDial({
   onChange,
   onPreview,
   label,
+  showReadout = true,
+  precision = 0,
   testID = 'token-facing-dial',
 }: {
   value: number;
   onChange: (facing: number) => void;
   onPreview: (facing: number | null) => void;
   label?: string;
+  showReadout?: boolean;
+  precision?: number;
   testID?: string;
 }) {
   const c = useColors();
   const dialLabel = label ?? tr('FACING');
   const size = 92;
   const center = size / 2;
-  const [facing, setFacing] = useState(() => normalizeFacing(value));
+  const [facing, setFacing] = useState(() => normalizeFacing(value, precision));
   const facingRef = useRef(facing);
   const draggingRef = useRef(false);
   const onChangeRef = useRef(onChange);
@@ -36,17 +42,17 @@ export default function FacingDial({
 
   useEffect(() => {
     if (draggingRef.current) return;
-    const next = normalizeFacing(value);
+    const next = normalizeFacing(value, precision);
     facingRef.current = next;
     setFacing(next);
-  }, [value]);
+  }, [value, precision]);
 
   const updateFromPoint = (x?: number, y?: number) => {
     if (x === undefined || y === undefined) return;
     const dx = x - center;
     const dy = y - center;
     if (Math.hypot(dx, dy) < 8) return;
-    const next = normalizeFacing(Math.atan2(dx, -dy) * 180 / Math.PI);
+    const next = normalizeFacing(Math.atan2(dx, -dy) * 180 / Math.PI, precision);
     if (next === facingRef.current) return;
     facingRef.current = next;
     setFacing(next);
@@ -55,6 +61,8 @@ export default function FacingDial({
   const responder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
+    onStartShouldSetPanResponderCapture: () => true,
+    onMoveShouldSetPanResponderCapture: () => true,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: event => {
       draggingRef.current = true;
@@ -78,7 +86,7 @@ export default function FacingDial({
   }, []);
 
   const adjustAccessible = (change: number) => {
-    const next = normalizeFacing(facingRef.current + change);
+    const next = normalizeFacing(facingRef.current + change, precision);
     facingRef.current = next;
     setFacing(next);
     onChangeRef.current(next);
@@ -86,9 +94,11 @@ export default function FacingDial({
 
   return (
     <View style={{ alignItems: 'center', gap: 3 }}>
-      <Text style={{ color: c.primary, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 }}>
-        {dialLabel} · {facing}°
-      </Text>
+      {showReadout ? (
+        <Text style={{ color: c.primary, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 }}>
+          {dialLabel} · {facing}°
+        </Text>
+      ) : null}
       <View
         testID={testID}
         accessible
@@ -98,17 +108,20 @@ export default function FacingDial({
         accessibilityActions={[{ name: 'increment', label: dialLabel }, { name: 'decrement', label: dialLabel }]}
         onAccessibilityAction={event => adjustAccessible(event.nativeEvent.actionName === 'increment' ? 15 : -15)}
         {...responder.panHandlers}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: center,
-          borderWidth: 2,
-          borderColor: c.border,
-          backgroundColor: c.background,
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-        }}
+        style={[
+          {
+            width: size,
+            height: size,
+            borderRadius: center,
+            borderWidth: 2,
+            borderColor: c.border,
+            backgroundColor: c.background,
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          },
+          Platform.OS === 'web' ? { touchAction: 'none' } as ViewStyle : null,
+        ]}
       >
         <View pointerEvents="none" style={{ position: 'absolute', width: 1, height: 68, backgroundColor: c.border }} />
         <View pointerEvents="none" style={{ position: 'absolute', width: 68, height: 1, backgroundColor: c.border }} />

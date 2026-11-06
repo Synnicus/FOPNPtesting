@@ -57,15 +57,24 @@ test('chem and equipment pickers remain openable at zero AP without spending AP 
   assert.match(source, /spendAP\(attacker\.id, AP_COSTS\.EQUIP_WEAPON\)/);
 });
 
-test('combat HUD Change Ammo opens the free picker above the visualizer and canceling spends no AP', () => {
+test('combat HUD Change Ammo opens the costed picker, filters inventory, and keeps cancel free', () => {
   const reloadStart = combatHudSource.indexOf('testID="combat-hud-reload"');
   const changeAmmoStart = combatHudSource.indexOf('testID="combat-hud-change-ammo"', reloadStart);
+  const changeAmmoEnd = combatHudSource.indexOf(') : null;', changeAmmoStart);
   assert.ok(reloadStart >= 0 && changeAmmoStart > reloadStart);
+  assert.ok(changeAmmoEnd > changeAmmoStart);
+  const changeAmmoButton = combatHudSource.slice(changeAmmoStart, changeAmmoEnd);
   assert.match(combatHudSource, /slot === selectedWeaponSlot && slot\.canChangeAmmo/);
   assert.match(combatHudSource, /onPress=\{onOpenAmmoPicker\}/);
+  assert.match(combatHudSource, /accessibilityHint=\{tr\('Changing ammo costs \{0\} AP; canceling costs no AP\.'/);
+  assert.match(changeAmmoButton, /AMMO · \{0\} AP/);
+  assert.doesNotMatch(changeAmmoButton, /Free|tr\('FREE'\)/);
   assert.match(source, /canChangeAmmo: !!slotWeapon\.compatibleAmmo\?\.length/);
   assert.match(visualizerSource, /onOpenAmmoPicker=\{p\.onOpenAmmoPicker\}/);
-  assert.match(source, /onOpenAmmoPicker=\{\(\) => openAmmoPicker\(false\)\}/);
+  assert.match(source, /onOpenAmmoPicker=\{\(\) => openAmmoPicker\(true\)\}/);
+  assert.ok((source.match(/openAmmoPicker\(false\)/g) ?? []).length >= 2,
+    'The separate free player-action ammo buttons should remain free');
+  assert.match(source, /const selectableAmmo = automaticInventoryTrackingEnabled[\s\S]*?compatibleAmmo\.filter\(ammo => getInventoryItemQuantity\(attacker\?\.inventoryItems, 'ammo', ammo\.id\) > 0\)/);
 
   const panelStart = source.indexOf('const combatPanel = (');
   const modalsStart = source.indexOf('const combatModals = (', panelStart);
@@ -75,8 +84,8 @@ test('combat HUD Change Ammo opens the free picker above the visualizer and canc
   const pickerEnd = modalGroup.indexOf('/>', pickerStart);
   const picker = modalGroup.slice(pickerStart, pickerEnd);
   assert.match(picker, /title="CHANGE AMMO"/);
+  assert.match(picker, /options=\{selectableAmmo\.map/);
   assert.match(picker, /subtitle=\{ammoPickerCosted/);
-  assert.match(picker, /Free — no AP spent/);
   assert.match(picker, /onClose=\{closeAmmoPicker\}/);
 
   const optionPickerStart = source.indexOf('function OptionPickerModal');
@@ -84,11 +93,17 @@ test('combat HUD Change Ammo opens the free picker above the visualizer and canc
   const optionPicker = source.slice(optionPickerStart, optionPickerEnd);
   assert.match(optionPicker, /onRequestClose=\{onClose\}/);
   assert.match(optionPicker, /onPress=\{onClose\}/);
+  assert.match(optionPicker, /CANCEL — NO AP SPENT/);
 
   const ammoHandlerStart = source.indexOf('const handleSetAmmo');
   const ammoHandlerEnd = source.indexOf('// Equip into a specific hand', ammoHandlerStart);
   assert.ok(ammoHandlerStart >= 0 && ammoHandlerEnd > ammoHandlerStart);
-  assert.match(source.slice(ammoHandlerStart, ammoHandlerEnd), /ammoPickerCosted && !spendAP\(apActor\.id, reloadApCost\)/);
+  const ammoHandler = source.slice(ammoHandlerStart, ammoHandlerEnd);
+  assert.match(ammoHandler, /automaticInventoryTrackingEnabled && newAmmoId[\s\S]*?getInventoryItemQuantity\(attacker\.inventoryItems, 'ammo', newAmmoId\) <= 0/);
+  assert.ok(ammoHandler.indexOf('getInventoryItemQuantity(attacker.inventoryItems')
+    < ammoHandler.indexOf('ammoPickerCosted && !spendAP(apActor.id, reloadApCost)'),
+  'Inventory availability must be checked before charging AP');
+  assert.match(ammoHandler, /ammoPickerCosted && !spendAP\(apActor\.id, reloadApCost\)/);
 });
 
 test('calculator Change Ammo is reload-costed, balanced with Reload, and absent from visualizer popups', () => {
@@ -109,7 +124,9 @@ test('calculator Change Ammo is reload-costed, balanced with Reload, and absent 
   const visualizerActions = source.slice(source.indexOf('const apActionsPopup'), source.indexOf('const attackModifierSummary'));
   assert.doesNotMatch(visualizerActions, /combat-calculator-change-ammo/);
   assert.match(source, /subtitle=\{ammoPickerCosted[\s\S]*?Changing ammo costs \$\{reloadApCost\} AP\. Canceling costs no AP\./);
-  assert.match(source, /onOpenAmmoPicker=\{\(\) => openAmmoPicker\(false\)\}/);
+  assert.match(source, /onOpenAmmoPicker=\{\(\) => openAmmoPicker\(true\)\}/);
+  assert.ok((source.match(/openAmmoPicker\(false\)/g) ?? []).length >= 2,
+    'Free player-action ammo switching should remain separate from calculator and HUD switching');
 
   const ammoHandlerStart = source.indexOf('const handleSetAmmo');
   const ammoHandlerEnd = source.indexOf('// Equip into a specific hand', ammoHandlerStart);

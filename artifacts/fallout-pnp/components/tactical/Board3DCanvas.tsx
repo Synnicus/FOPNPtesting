@@ -1941,6 +1941,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       : tokenObstacleSupportElevation(token, board.obstacles, board.grid);
     const groundY = visualElevation / board.metersPerCell * CELL;
     const miniatureBaseTopY = board.removeBases ? 0 : MINIATURE_BASE_TOP;
+    const baseScale = Math.max(token.width, token.length);
     tokenGroup.position.set(position.x, groundY, position.y);
     const tokenBoardHit = { kind: 'token', id: character.id } satisfies BoardHit;
     tokenGroup.userData.boardHit = tokenBoardHit;
@@ -1960,12 +1961,15 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       if (!board.removeBases) {
       const baseTint = token.baseColor ?? '#111111';
       const baseMaterial = new THREE.MeshStandardMaterial({ color: baseTint, roughness: 0.86, metalness: 0.04 });
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 24), baseMaterial);
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.44 * baseScale, 0.44 * baseScale, 0.08, 24),
+        baseMaterial,
+      );
       base.position.y = 0.04;
       base.userData.boardHit = tokenBoardHit;
       facingGroup.add(base);
       const baseLip = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.445, 0.445, 0.018, 24),
+        new THREE.CylinderGeometry(0.445 * baseScale, 0.445 * baseScale, 0.018, 24),
         new THREE.MeshStandardMaterial({
           color: new THREE.Color(baseTint).multiplyScalar(0.72),
           roughness: 0.72,
@@ -1991,6 +1995,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         facingGroup,
         color.primary,
         miniatureBaseTopY,
+        board.removeBases ? 1 : baseScale,
       );
     }
     figureGroup.userData.boardHit = tokenBoardHit;

@@ -9,11 +9,11 @@ For React Native Web browser checks, set the viewport before navigation when tes
 
 **How to apply:** For screen-level responsive tests, apply device metrics before navigation or reload after changing them. For mounted board resize tests, change metrics in place, wait for the board element bounds to update, then verify camera/grid behavior using browser coordinates.
 
-Mobile-web combat viewers may share the requested header-inset and floating-HUD fixes across phone orientations; preserve unrelated portrait and native layouts.
+For selected combatants on phone-sized mobile web, use the compact horizontal HUD even in portrait: miniature log on the left, portrait and status beside it, combat controls aligned right, and no AP/HP readout. Preserve native portrait and unrelated portrait layouts.
 
-**Why:** The user’s portrait-browser screenshot showed the redundant top offset and dock band as defects after the earlier landscape-only pass.
+**Why:** The earlier horizontal HUD redesign was only activated in landscape, leaving the selected phone-portrait HUD with the old AP/HP display and icon-only log control.
 
-**How to apply:** Use the browser safe-area inset instead of fixed top padding, and float the log and selected-character dock independently on narrow mobile web screens. Keep other portrait and native layout changes gated separately.
+**How to apply:** Activate the horizontal selected-character layout for narrow mobile-web floating HUDs as well as landscape. Keep native portrait and unselected floating-log layouts unchanged.
 
 On phone-sized mobile web screens, keep the map as the backdrop: the combat log floats independently at bottom-left and selected-character controls float near bottom-center. Keep the header flush to the browser viewport and align its action buttons.
 

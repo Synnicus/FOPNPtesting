@@ -418,7 +418,7 @@ export default function BoardArtworkManagerModal({
               contentContainerStyle={{ padding: 12, gap: 10 }}
               keyboardShouldPersistTaps="handled"
             >
-              <Section title="BOARD ARTWORK">
+              <Section title="ICON VISUAL SETTINGS">
                 <View
                   testID="board-artwork-preview-controls"
                   style={{
@@ -516,7 +516,7 @@ export default function BoardArtworkManagerModal({
                 </View>
                 {!vehicle ? (
                   <View style={{ gap: 6, marginBottom: 8 }}>
-                    <Label>2D ICON SOURCE</Label>
+                    <Label centered>2D ICON SOURCE:</Label>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       {([
                         ['boardArtwork', 'BOARD ARTWORK', true],
@@ -555,10 +555,7 @@ export default function BoardArtworkManagerModal({
                       })}
                     </View>
                     <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
-                      Hold and drag inside the round preview to adjust the crop.
-                    </Text>
-                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
-                      Character Portrait changes only the 2D icon; uploaded Board Artwork stays the 3D standee.
+                      Character Portrait changes only the 2D icon; uploaded Board Artwork becomes the 3D standee.
                     </Text>
                   </View>
                 ) : null}
@@ -699,21 +696,9 @@ export default function BoardArtworkManagerModal({
               ) : null}
 
               {!vehicle && !modelDraft.modelDataUri ? (
-                <Section title="STANDEE BOUNDS & POSITION">
+                <Section title="STANDEE VISUAL SETTINGS">
                   <Note>{tr('Width and height adjust only the 3D standee bounds. X and Z move it across the base; Y raises or sinks it. The round 2D icon is unchanged.')}</Note>
                   <View style={{ flexDirection: 'row', alignItems: 'flex-end', flexWrap: 'wrap', gap: 7 }}>
-                    <View style={{ flexGrow: 1 }}>
-                      <Stepper
-                        label={tr('PORTRAIT ZOOM')}
-                        value={imageScale}
-                        min={0.25}
-                        max={4}
-                        step={0.25}
-                        fmt={value => `${value.toFixed(2)}×`}
-                        testIDPrefix="board-standee-zoom"
-                        onChange={setImageScale}
-                      />
-                    </View>
                     <Btn
                       compact
                       icon="compass"
@@ -736,17 +721,19 @@ export default function BoardArtworkManagerModal({
                         a11y={tr('Make the standee face the camera and mirror behind its direction')}
                         onPress={() => setStandeeBillboard(value => !value)}
                       />
-                    ) : null}
+                    ) : (
+                      <View style={{ flex: 1, minWidth: 140 }}>
+                        <Note>{tr('Set Direction makes your sprite stay facing the same direction from different camera angles.')}</Note>
+                      </View>
+                    )}
                   </View>
                   {standeeDirectional ? (
                     <>
-                      <Note>{tr(standeeBillboard
-                        ? 'The standee faces the camera and flips when viewed from behind its set direction.'
-                        : 'The two-sided standee rotates relative to the base arrow.')}{' '}{tr('These controls change only 3D artwork, not the round icon or base.')}</Note>
-                      <View style={{ alignItems: 'flex-end', marginTop: 8 }}>
+                      <View style={{ alignItems: 'center', marginTop: 8 }}>
                         <FacingDial
                           value={standeeRotationY}
                           label={tr('STANDEE DIRECTION')}
+                          showReadout={false}
                           testID="board-standee-direction-dial"
                           onChange={setStandeeRotationY}
                           onPreview={rotation => setStandeeDirectionPreview(
@@ -756,6 +743,16 @@ export default function BoardArtworkManagerModal({
                       </View>
                     </>
                   ) : null}
+                  <Stepper
+                    label={tr('STANDEE ZOOM')}
+                    value={imageScale}
+                    min={0.25}
+                    max={4}
+                    step={0.25}
+                    fmt={value => `${value.toFixed(2)}×`}
+                    testIDPrefix="board-standee-zoom"
+                    onChange={setImageScale}
+                  />
                   <Row>
                     <Stepper
                       label={tr('STANDEE WIDTH')}
@@ -776,7 +773,7 @@ export default function BoardArtworkManagerModal({
                       onChange={setStandeeScaleY}
                     />
                   </Row>
-                  <Label>{tr('POSITION (HEX UNITS)')}</Label>
+                  <Label>{tr('POSITION OFFSET')}</Label>
                   <View style={{ gap: 8 }}>
                     {(['X', 'Y', 'Z'] as const).map(axis => {
                       const key = `modelOffset${axis}` as const;

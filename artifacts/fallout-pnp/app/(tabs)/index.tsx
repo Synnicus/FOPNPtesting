@@ -42,6 +42,7 @@ import {
   CONDITION_BOXES_MAX, clampConditionBoxes, conditionAfterCriticalFailure, conditionToHitPenalty, isWeaponJammed, conditionLabel,
 } from '@/data/condition';
 import { PERKS, getPerkById } from '@/data/perks';
+import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { AP_COSTS } from '@/data/apCosts';
 import { isMeleeWeapon, isRangedWeapon, getWeaponHands, getWeaponAttackModes, getWeaponAreaAttack, compactWeaponCombatLabel, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER } from '@/data/weapons';
 import { computeModEffects } from '@/data/mods';
@@ -1307,6 +1308,15 @@ export default function CombatScreen() {
   const [showLayDevicePicker, setShowLayDevicePicker] = useState(false);
   const [pendingLayDevice, setPendingLayDevice] = useState<Weapon | null>(null);
   const [pendingLayPlacementCell, setPendingLayPlacementCell] = useState<BoardCell | null>(null);
+  const [pendingLayDeviceIsGmPlacement, setPendingLayDeviceIsGmPlacement] = useState(false);
+  const [pendingTrapBoardPlacement, setPendingTrapBoardPlacement] = useState<{
+    character: Character;
+    initialCell: BoardCell | null;
+    gmPlacement: boolean;
+    actorId: string | null;
+    actorName: string | null;
+  } | null>(null);
+  const [combatActionMenuDismissRequest, setCombatActionMenuDismissRequest] = useState(0);
   // A mine/trap opens the same area-attack modal as the GM AoE action, but
   // carries its catalog profile and selected defender into that modal.
   const [areaAttackPreset, setAreaAttackPreset] = useState<AreaAttack | null>(null);
@@ -1888,6 +1898,9 @@ export default function CombatScreen() {
   const compatibleAmmo: AmmoType[] = weapon?.compatibleAmmo
     ? weapon.compatibleAmmo.map(id => getAmmoById(id, allAmmo)).filter((a): a is AmmoType => !!a)
     : [];
+  const selectableAmmo = automaticInventoryTrackingEnabled
+    ? compatibleAmmo.filter(ammo => getInventoryItemQuantity(attacker?.inventoryItems, 'ammo', ammo.id) > 0)
+    : compatibleAmmo;
 
   // Defender natural protection (creatures like Deathclaws)
   const defenderNatural: NaturalProtection | null = defender
@@ -3062,13 +3075,20 @@ export default function CombatScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, [attacker, useInventoryItem, customConsumables, app.addCombatLogEntry]);
 
-  // Standard calculator ammo changes spend the weapon's reload AP on selection.
-  // GM and visualizer controls still use the same picker without charging AP.
+  // Calculator and Combat HUD ammo changes spend the weapon's reload AP on selection.
+  // The separate player-action override uses the same picker without charging AP.
   const handleSetAmmo = useCallback((newAmmoId: string | undefined) => {
     if (!attacker || !weapon) return;
     const currentAmmoId = attacker.weaponAmmoStates.find(state => state.weaponId === weapon.id)?.ammoTypeId;
     if (currentAmmoId === newAmmoId) {
       closeAmmoPicker();
+      return;
+    }
+    if (automaticInventoryTrackingEnabled && newAmmoId
+      && getInventoryItemQuantity(attacker.inventoryItems, 'ammo', newAmmoId) <= 0) {
+      const message = 'This ammunition is no longer in the character’s inventory.';
+      if (Platform.OS === 'web') alert(message);
+      else Alert.alert('Ammo Not Available', message);
       return;
     }
     const apActor = attackActor ?? attacker;
@@ -3098,6 +3118,7 @@ export default function CombatScreen() {
     allAmmo,
     setAmmoType,
     ammoPickerCosted,
+    automaticInventoryTrackingEnabled,
     reloadApCost,
     spendAP,
     closeAmmoPicker,
@@ -3356,36 +3377,53 @@ export default function CombatScreen() {
       return;
     }
     setPendingLayPlacementCell(null);
+    setPendingLayDeviceIsGmPlacement(false);
     setShowLayDevicePicker(true);
   };
 
   const resolveLayDeviceAttempt = (succeeded: boolean) => {
-    if (!attacker || !attackerSheet || !pendingLayDevice) return;
-    if (!spendAP(attacker.id, AP_COSTS.LAYING_MINE)) {
+    const gmPlacement = pendingLayDeviceIsGmPlacement;
+    if (!pendingLayDevice || (!gmPlacement && (!attacker || !attackerSheet))) return;
+    const placementActor = gmPlacement ? null : attacker;
+    if (placementActor && !spendAP(placementActor.id, AP_COSTS.LAYING_MINE)) {
       notify('Not Enough AP', `Lay Mine needs ${AP_COSTS.LAYING_MINE} AP.`);
       setPendingLayDevice(null);
+      setPendingLayPlacementCell(null);
+      setPendingLayDeviceIsGmPlacement(false);
       return;
     }
-    app.addCombatLogEntry(
-      appendApSpentToCombatLog(
+    if (placementActor) {
+      app.addCombatLogEntry(
+        appendApSpentToCombatLog(
+          succeeded
+            ? `${placementActor.name} succeeds on the Traps check for ${pendingLayDevice.name}.`
+            : `${placementActor.name} fails to lay ${pendingLayDevice.name}.`,
+          AP_COSTS.LAYING_MINE,
+        ),
+        'action',
+        placementActor.id,
+      );
+    } else {
+      app.addCombatLogEntry(
         succeeded
-          ? `${attacker.name} lays ${pendingLayDevice.name}.`
-          : `${attacker.name} fails to lay ${pendingLayDevice.name}.`,
-        AP_COSTS.LAYING_MINE,
-      ),
-      'action',
-      attacker.id,
-    );
+          ? `The GM confirms the Traps check for ${pendingLayDevice.name}.`
+          : `The GM fails the Traps check for ${pendingLayDevice.name}.`,
+        'action',
+      );
+    }
     if (succeeded) {
       const id = `device-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-      const zeroSkills = Object.fromEntries(Object.keys(attacker.skills).map(key => [key, 0])) as unknown as Character['skills'];
-      const neutralSpecial = Object.fromEntries(Object.keys(attacker.special).map(key => [key, 1])) as unknown as Character['special'];
+      const deviceTemplate = placementActor ?? createCharacterFromPremade(PREMADE_CHARACTERS[0]!, id);
+      const deviceOwnerCharacterId = placementActor?.id ?? `gm-placement:${id}`;
+      const zeroSkills = Object.fromEntries(Object.keys(deviceTemplate.skills).map(key => [key, 0])) as unknown as Character['skills'];
+      const neutralSpecial = Object.fromEntries(Object.keys(deviceTemplate.special).map(key => [key, 1])) as unknown as Character['special'];
       const deviceCharacter: Character = {
-        ...attacker,
+        ...deviceTemplate,
         id,
         name: `${pendingLayDevice.name} — armed`,
         type: 'npc',
         race: 'robot',
+        raceTags: [],
         level: 1,
         xp: 0,
         karma: 0,
@@ -3429,27 +3467,30 @@ export default function CombatScreen() {
         isKnockedOut: false,
         knockOutRoundsLeft: 0,
         conditions: [],
-        biography: `Placed by ${attacker.name}.`,
+        biography: placementActor ? `Placed by ${placementActor.name}.` : 'Placed by the GM.',
         naturalProtection: undefined,
         inStorage: false,
         areaEffects: [],
         combatDevice: {
           kind: pendingLayDevice.id.toLowerCase().includes('mine') || pendingLayDevice.name.toLowerCase().includes('mine') ? 'mine' : 'trap',
           weaponId: pendingLayDevice.id,
-          ownerCharacterId: attacker.id,
+          ownerCharacterId: deviceOwnerCharacterId,
           status: 'armed',
         },
       };
-      app.addCharacter(deviceCharacter);
-      if (pendingLayPlacementCell) {
-        const token = makeBoardToken(id, pendingLayPlacementCell);
-        app.updateTacticalBoard(current => ({ ...current, tokens: [...current.tokens, token] }));
-      }
-      setAttackerId(id);
-      setDefenderId(null);
+      setPendingTrapBoardPlacement({
+        character: deviceCharacter,
+        initialCell: pendingLayPlacementCell,
+        gmPlacement,
+        actorId: placementActor?.id ?? null,
+        actorName: placementActor?.name ?? null,
+      });
     }
     setPendingLayDevice(null);
     setPendingLayPlacementCell(null);
+    setPendingLayDeviceIsGmPlacement(false);
+    setShowApActions(false);
+    setCombatActionMenuDismissRequest(request => request + 1);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
 
@@ -6305,7 +6346,7 @@ export default function CombatScreen() {
         subtitle={ammoPickerCosted
           ? `Changing ammo costs ${reloadApCost} AP. Canceling costs no AP.`
           : 'Free — no AP spent (loading costs come from RELOAD)'}
-        options={compatibleAmmo.map(a => ({
+        options={selectableAmmo.map(a => ({
           key: a.id,
           label: `${a.name}${a.id === loadedAmmo?.id ? '  (loaded)' : ''}`,
           sublabel: describeAmmoMods(a),
@@ -6336,10 +6377,12 @@ export default function CombatScreen() {
           deviceName={pendingLayDevice.name}
           effectiveTraps={attackerSheet?.effectiveSkills.traps ?? 0}
           apCost={AP_COSTS.LAYING_MINE}
+          gmPlacement={pendingLayDeviceIsGmPlacement}
           onOutcome={resolveLayDeviceAttempt}
           onClose={() => {
             setPendingLayDevice(null);
             setPendingLayPlacementCell(null);
+            setPendingLayDeviceIsGmPlacement(false);
           }}
         />
       ) : null}
@@ -6444,6 +6487,7 @@ export default function CombatScreen() {
         setShowLayDevicePicker(false);
         setPendingLayDevice(null);
         setPendingLayPlacementCell(null);
+        setPendingTrapBoardPlacement(null);
       }}
       attackerId={attackerId}
       defenderId={defenderId}
@@ -6514,7 +6558,7 @@ export default function CombatScreen() {
       onReloadSelectedWeapon={() => {
         if (weapon) handleReloadWeapon(weapon);
       }}
-      onOpenAmmoPicker={() => openAmmoPicker(false)}
+      onOpenAmmoPicker={() => openAmmoPicker(true)}
       onFireModeSelect={mode => {
         if (mode === 'S') {
           setIsBurst(false);
@@ -6584,19 +6628,47 @@ export default function CombatScreen() {
         setAreaAttackPreset({ kind: profile.effects[0].kind, rawDamage: 0, profileId, targetZones: assignments, emp: profile.emp, nonBiologicalOnly: profile.nonBiologicalOnly });
         setShowAreaAttack(true);
       }}
+      pendingTrapPlacement={pendingTrapBoardPlacement}
+      actionMenuDismissRequest={combatActionMenuDismissRequest}
+      onConfirmTrapPlacement={(character, token) => {
+        const pending = pendingTrapBoardPlacement;
+        if (!pending) return;
+        app.addCharacter(character);
+        app.updateTacticalBoard(current => ({
+          ...current,
+          tokens: [...current.tokens.filter(existing => existing.characterId !== character.id), token],
+        }));
+        const deviceName = character.name.replace(/ — armed$/, '');
+        if (pending.gmPlacement) {
+          app.addCombatLogEntry(`The GM places ${deviceName} at ${token.q}, ${token.r}.`, 'action');
+        } else {
+          app.addCombatLogEntry(
+            `${pending.actorName ?? 'The character'} places ${deviceName} at ${token.q}, ${token.r}.`,
+            'action',
+            pending.actorId ?? undefined,
+          );
+          setAttackerId(character.id);
+          setDefenderId(null);
+        }
+        setPendingTrapBoardPlacement(null);
+      }}
+      onCancelTrapPlacement={() => {
+        const pending = pendingTrapBoardPlacement;
+        if (!pending) return;
+        const deviceName = pending.character.name.replace(/ — armed$/, '');
+        app.addCombatLogEntry(
+          `${pending.gmPlacement ? 'The GM' : pending.actorName ?? 'The character'} cancels placement of ${deviceName}.`,
+          'action',
+          pending.actorId ?? undefined,
+        );
+        setPendingTrapBoardPlacement(null);
+      }}
       onTrapPlacementRequest={(weaponId, cell) => {
         const device = allWeapons.find(candidate => candidate.id === weaponId && candidate.category === 'minesTraps');
         if (!device) return false;
-        if (!attacker || !attackerSheet || attacker.vehicle || attacker.combatDevice) {
-          notify('Select a character first', 'Choose a character who can place a mine or trap.');
-          return false;
-        }
-        if (attacker.currentAP < AP_COSTS.LAYING_MINE) {
-          notify('Not Enough AP', `Lay Mine needs ${AP_COSTS.LAYING_MINE} AP.`);
-          return false;
-        }
         setPendingLayDevice(device);
         setPendingLayPlacementCell(cell);
+        setPendingLayDeviceIsGmPlacement(true);
         return true;
       }}
     />}
@@ -6774,11 +6846,12 @@ function VehicleTreadCrashResolutionModal({ event, characters, onResolve }: {
   );
 }
 
-function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, onOutcome, onClose }: {
+function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, gmPlacement, onOutcome, onClose }: {
   visible: boolean;
   deviceName: string;
   effectiveTraps: number;
   apCost: number;
+  gmPlacement: boolean;
   onOutcome: (succeeded: boolean) => void;
   onClose: () => void;
 }) {
@@ -6791,13 +6864,17 @@ function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, o
           <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.5 }}>CONFIRM TRAPS CHECK</Text>
           <Text style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{deviceName}</Text>
           <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-            Roll Traps yourself (effective skill {effectiveTraps}%). Confirm the outcome below. The app spends {apCost} AP either way and only places the device after a successful check.
+            {gmPlacement
+              ? 'GM placement: the GM confirms the Traps check. No character or AP is required. A successful check opens a movable placement preview.'
+              : `Roll Traps yourself (effective skill ${effectiveTraps}%). Confirm the outcome below. The app spends ${apCost} AP either way. A successful check opens a movable placement preview; canceling that placement does not refund AP.`}
           </Text>
           <TouchableOpacity testID="place-device-success" onPress={() => onOutcome(true)} style={{ padding: 12, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}>
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>CHECK SUCCEEDED — PLACE DEVICE</Text>
           </TouchableOpacity>
           <TouchableOpacity testID="place-device-failure" onPress={() => onOutcome(false)} style={{ padding: 12, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive }}>
-            <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.destructive }}>CHECK FAILED — SPEND AP, PLACE NOTHING</Text>
+            <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.destructive }}>
+              {gmPlacement ? 'CHECK FAILED — PLACE NOTHING' : 'CHECK FAILED — SPEND AP, PLACE NOTHING'}
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity testID="place-device-cancel" onPress={onClose} style={{ padding: 10, alignItems: 'center' }}>
             <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>CANCEL — SPEND NOTHING</Text>

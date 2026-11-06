@@ -35,11 +35,22 @@ test('vehicle placement is staged for confirmation and token settings contain no
   assert.match(spawn, /availableVehicleCharacters/);
   assert.doesNotMatch(tokenPanel, /every combatant occupies one cell/);
   assert.doesNotMatch(tokenPanel, /props\.move|REMOVE FROM BOARD|VEHICLE 2D MAP ICON|CREW/);
-  assert.match(combat, /const stagePlacement = \(character: Character, keepSpawnPanel = false\)/);
+  assert.match(combat, /const stagePlacement = \(character: Character, keepSpawnPanel = false, initialCell\?: BoardCell\)/);
   assert.match(combat, /setTab\(keepSpawnPanel \? 'spawn' : null\)/);
   assert.match(combat, /if \(blocker\) \{ setNotice\(explainBlocker\(blocker, 'Placement'\)\); return; \}/);
   assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode;/);
-  assert.match(combat, /PLACE VEHICLE'\s*:\s*'PLACE CHARACTER'/);
+  assert.match(combat, /'PLACE DEVICE'[\s\S]*?'PLACE VEHICLE' : 'PLACE CHARACTER'/);
+});
+
+test('trap devices reuse staged placement preview, toolbar confirmation, and cancellation', () => {
+  assert.match(combat, /pendingTrapPlacement\?: \{/);
+  assert.match(combat, /stagePlacement\(pending\.character, false, pending\.initialCell \?\? undefined\)/);
+  assert.match(combat, /p\.onConfirmTrapPlacement\(pendingDevice, pendingPlacement\)/);
+  assert.match(combat, /p\.onCancelTrapPlacement\?\.\(\)/);
+  assert.match(combat, /Move the device preview, then confirm/);
+  assert.match(combat, /if \(!p\.actionMenuDismissRequest\) return;[\s\S]*?setPopup\(current => current === 'actions' \? null : current\)/);
+  assert.match(combat, /testID="combat-visualizer-confirm-placement"/);
+  assert.match(combat, /testID="combat-visualizer-cancel-placement"/);
 });
 
 test('selecting an existing vehicle collapses the spawn panel but new vehicles keep pilot setup open', () => {
@@ -47,16 +58,16 @@ test('selecting an existing vehicle collapses the spawn panel but new vehicles k
   assert.match(combat, /setTab\(keepSpawnPanel \? 'spawn' : null\)/);
 });
 
-test('token settings combine width and length into display size beside elevation', () => {
+test('token settings place size and elevation controls beside the direction dial', () => {
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
-  const rowStart = tokenPanel.indexOf('<Row>', tokenPanel.indexOf('<Section title="TOKEN SETTINGS">'));
-  const rowEnd = tokenPanel.indexOf('</Row>', rowStart);
-  assert.ok(rowStart >= 0 && rowEnd > rowStart);
-  const sizeRow = tokenPanel.slice(rowStart, rowEnd);
-  assert.match(sizeRow, /label=\{tr\('DISPLAY SIZE'\)\}/);
-  assert.match(sizeRow, /label=\{tr\('ELEVATION \(M\)'\)\}/);
+  const closeButtonIndex = tokenPanel.indexOf('testID="token-settings-close"');
+  const settingsStart = tokenPanel.lastIndexOf('<Section', closeButtonIndex);
+  const settingsEnd = tokenPanel.indexOf('</Section>', closeButtonIndex);
+  const settings = tokenPanel.slice(settingsStart, settingsEnd);
+  assert.match(settings, /flexDirection: 'row', alignItems: 'center', gap: 8[\s\S]*?<FacingDial[\s\S]*?flex: 1, gap: 6, minWidth: 0[\s\S]*?label=\{tr\('DISPLAY SIZE'\)\}[\s\S]*?label=\{tr\('ELEVATION \(M\)'\)\}/);
   assert.match(tokenPanel, /width: Math\.max\(1, Math\.min\(20, token\.width \+ delta\)\)/);
   assert.match(tokenPanel, /length: Math\.max\(1, Math\.min\(20, token\.length \+ delta\)\)/);
+  assert.match(settings, /token-facing-step-minus[\s\S]*?token-facing-compass-value[\s\S]*?token-facing-step-plus/);
   assert.doesNotMatch(tokenPanel, /DISPLAY WIDTH|DISPLAY LENGTH/);
   assert.doesNotMatch(tokenPanel, /Board framing never changes the character-sheet portrait/);
 });
@@ -268,6 +279,15 @@ test('remove bases is a saved map option that keeps character facing arrows at g
   assert.match(board3D, /triangle\.position\.y = topY \+ 0\.002/);
 });
 
+test('display size scales character bases and their facing indicator together', () => {
+  const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
+  assert.match(tokenPanel, /const resizeArtwork = \(size: number\) => \{[\s\S]*?width: Math\.max[\s\S]*?length: Math\.max/);
+  assert.match(board3D, /const baseScale = Math\.max\(token\.width, token\.length\)/);
+  assert.match(board3D, /new THREE\.CylinderGeometry\(0\.44 \* baseScale, 0\.44 \* baseScale, 0\.08, 24\)/);
+  assert.match(board3D, /new THREE\.CylinderGeometry\(0\.445 \* baseScale, 0\.445 \* baseScale, 0\.018, 24\)/);
+  assert.match(board3D, /board\.removeBases \? 1 : baseScale/);
+});
+
 test('the map animation option animates only enabled 3D standee GIFs and keeps first-frame fallback', () => {
   const artworkModal = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
   const modelModal = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
@@ -290,7 +310,8 @@ test('Advanced token settings combine board artwork and 3D model editing without
   assert.match(tokenPanel, /accessibilityLabel=\{tr\('Close token settings'\)\}/);
   assert.match(tokenPanel, /onPress=\{props\.onClose\}/);
   assert.match(combatVisualizer, /<TokenPanel[\s\S]*?onClose=\{\(\) => setTab\(null\)\}/);
-  assert.match(tokenPanel, /label=\{tr\('ADVANCED'\)\}/);
+  assert.match(tokenPanel, /label=\{tr\('Advanced Visual Settings'\)\}/);
+  assert.doesNotMatch(tokenPanel, /icon="sliders"/);
   assert.match(tokenPanel, /testID="board-advanced-manager-open"/);
   assert.doesNotMatch(tokenPanel, /<ModelManagerModal/);
   assert.match(artworkManager, /testID="board-model-upload"/);
@@ -299,7 +320,7 @@ test('Advanced token settings combine board artwork and 3D model editing without
   assert.match(artworkManager, /testID="board-artwork-save"/);
   assert.match(artworkManager, /testID="board-model-reset"/);
   assert.match(artworkManager, /POSITION \(HEX UNITS\)/);
-  assert.match(artworkManager, /STANDEE BOUNDS & POSITION/);
+  assert.match(artworkManager, /STANDEE VISUAL SETTINGS/);
   assert.match(artworkManager, /board-standee-offset-\$\{axis\.toLowerCase\(\)\}/);
   assert.match(artworkManager, /ROTATION \(DEGREES\)/);
   const transformStart = artworkManager.indexOf('<Section title="MODEL TRANSFORM">');

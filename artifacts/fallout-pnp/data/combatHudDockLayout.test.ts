@@ -8,22 +8,32 @@ const testDirectory = dirname(fileURLToPath(import.meta.url));
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const modal = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
 
-test('horizontal HUD splits the compact combat-log readout from the portrait and status controls', () => {
+test('selected mobile HUD splits the compact combat-log readout from the portrait and status controls', () => {
   const unselectedLog = dock.indexOf('showLogButton && !hasSelectedCharacter');
   const portraitPanel = dock.indexOf('testID="combat-hud-selected-character-panel"');
   const characterStatus = dock.indexOf('testID="combat-hud-character-status"');
   const vehicleStatus = dock.indexOf('testID="combat-hud-vehicle-status"');
   const centerControls = dock.indexOf('testID="combat-hud-center-controls"');
+  const miniatureStart = dock.indexOf(') : miniature ? (');
+  const miniatureEnd = dock.indexOf(') : (', miniatureStart + 1);
+  const miniatureBranch = dock.slice(miniatureStart, miniatureEnd);
 
   assert.ok(unselectedLog >= 0 && unselectedLog < portraitPanel);
   assert.ok(portraitPanel < characterStatus && characterStatus < vehicleStatus && vehicleStatus < centerControls);
+  assert.ok(miniatureStart >= 0 && miniatureEnd > miniatureStart);
   assert.match(dock, /horizontalLayout \? 'row' : 'column'/);
   assert.match(dock, /horizontalLayout && showLogButton[\s\S]*?miniature[\s\S]*?buttonWidth=\{horizontalLogSize\}/);
   assert.match(dock, /showLogButton && hasSelectedCharacter && !horizontalLayout/);
-  assert.match(dock, /visibleEntries = logEntries\.slice\(-3\)/);
   assert.match(dock, /testID="combat-hud-log-readout"/);
-  assert.match(dock, /numberOfLines=\{2\}/);
-  assert.match(dock, /height: miniature \? resolvedWidth/);
+  assert.match(miniatureBranch, /ScrollView/);
+  assert.match(miniatureBranch, /logEntries\.map/);
+  assert.match(miniatureBranch, /showsVerticalScrollIndicator/);
+  assert.match(miniatureBranch, /onContentSizeChange/);
+  assert.doesNotMatch(miniatureBranch, /message-square|maximize-2|COMBAT LOG|borderLeft|backgroundColor/);
+  assert.doesNotMatch(miniatureBranch, /numberOfLines/);
+  assert.match(dock, /height: iconOnly \? 40/);
+  assert.match(dock, /alignSelf: miniature \? 'stretch'/);
+  assert.match(dock, /alignItems: horizontalLayout \? 'stretch' : 'center'/);
   assert.match(dock, /minHeight: compactLabel \? 21/);
   assert.match(dock, /\{tr\('LOG'\)\}/);
   assert.match(dock, /Feather name="book-open" size=\{compact \? 10 : 12\}/);
@@ -31,7 +41,8 @@ test('horizontal HUD splits the compact combat-log readout from the portrait and
   assert.match(dock, /horizontalCharacterPanelWidth = horizontalLayout[\s\S]*?horizontalLogSize = horizontalLayout/);
   assert.match(dock, /size=\{portraitDisplayHeight\}/);
   assert.match(dock, /portraitSlotHeight,[\s\S]*?portraitWidth \* 1\.25/);
-  assert.match(modal, /horizontalLayout=\{horizontalLayout\}/);
+  assert.match(modal, /const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\)/);
+  assert.match(modal, /horizontalLayout=\{horizontalHudLayout\}/);
   assert.match(modal, /horizontalLayoutWidth=\{floatingHud \? floatingHudWidth : landscapeContentWidth\}/);
   assert.match(modal, /showLogButton=\{!floatingHud \|\| !!selectedId\}/);
   assert.match(modal, /!calc && floatingHud && !selectedId/);
@@ -51,5 +62,9 @@ test('horizontal combat controls remove AP and HP bars, align weapon rows right,
   assert.match(dock, /\{!horizontalLayout \? <View style=\{\{ gap: 3 \}\}>/);
   assert.match(dock, /justifyContent: horizontalLayout \? 'flex-start' : 'center'/);
   assert.equal((dock.match(/justifyContent: horizontalLayout \? 'flex-end' : 'flex-start'/g) ?? []).length, 2);
+  assert.match(dock, /testID="combat-hud-weapon-ammo-controls"/);
+  assert.match(dock, /width: compact \? 52 : 68/);
+  assert.match(dock, /horizontalLayout \? \(compact \? 18 : 20\)/);
+  assert.match(dock, /alignSelf: horizontalLayout && slot === selectedWeaponSlot \? 'center' : undefined/);
   assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?testID="combat-hud-action-controls"/);
 });

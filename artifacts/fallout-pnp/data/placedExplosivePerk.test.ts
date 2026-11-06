@@ -207,11 +207,12 @@ test('placed mine combat resolves Demolition Expert from its setter through camp
   }
 });
 
-test('combat stores the setter on placement and restores only that setter for a placed device', () => {
+test('character-laid devices retain their setter while GM-placed devices have no character owner', () => {
   const placementStart = combatSource.indexOf('const resolveLayDeviceAttempt');
   const placementEnd = combatSource.indexOf('// Defend:', placementStart);
   const placement = combatSource.slice(placementStart, placementEnd);
-  assert.match(placement, /ownerCharacterId:\s*attacker\.id/);
+  assert.match(placement, /deviceOwnerCharacterId = placementActor\?\.id \?\? `gm-placement:\$\{id\}`/);
+  assert.match(placement, /ownerCharacterId:\s*deviceOwnerCharacterId/);
 
   assert.match(combatSource, /getWeaponPerkOwner\(attacker,\s*characters\)/);
   assert.match(combatSource, /computeWeaponPerkEffects\(weaponPerkOwner,\s*weapon,\s*getPerkById\)/);

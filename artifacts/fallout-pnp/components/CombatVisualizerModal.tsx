@@ -97,7 +97,18 @@ export interface CombatVisualizerModalProps {
   burstFollowupActive?: boolean;
   /** Reports the live 3D camera pose for browser regression checks. */
   onCameraPoseChange?: (pose: { theta: number; phi: number; distance: number; x: number; z: number }) => void;
-  /** Starts the normal GM Traps-check flow for a mine/trap selected from the board menu. */
+  /** A successful mine/trap check starts a movable board placement preview. */
+  pendingTrapPlacement?: {
+    character: Character;
+    initialCell: BoardCell | null;
+    gmPlacement: boolean;
+    actorId: string | null;
+    actorName: string | null;
+  } | null;
+  actionMenuDismissRequest?: number;
+  onConfirmTrapPlacement?: (character: Character, token: BoardToken) => void;
+  onCancelTrapPlacement?: () => void;
+  /** Starts a character-independent GM Traps-check flow for a mine/trap selected from the board menu. */
   onTrapPlacementRequest?: (weaponId: string, cell: BoardCell) => boolean;
   initiativeTrackerContent: React.ReactNode;
   onOpenInitiativeTracker: () => void;
@@ -116,6 +127,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const app = useApp();
   const board: TacticalBoard = app.tacticalBoard;
   const chars = app.characters;
+  const boardCharacters = useMemo(() => {
+    const previewCharacter = p.pendingTrapPlacement?.character;
+    return previewCharacter && !chars.some(character => character.id === previewCharacter.id)
+      ? [...chars, previewCharacter]
+      : chars;
+  }, [chars, p.pendingTrapPlacement?.character]);
   const targetingCharacter = chars.find(character => character.id === p.defenderId);
   const targetingStandee = targetingCharacter
     ? defaultRaceStandee3D(targetingCharacter.race, getCharacterRaceTagIds(targetingCharacter))
@@ -135,6 +152,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
   const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
   const [outOfTurnApprovedId, setOutOfTurnApprovedId] = useState<string | null>(null);
   const [facingPreview, setFacingPreview] = useState<{ characterId: string; facing: number } | null>(null);
@@ -343,7 +361,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     : undefined;
   const aTok = p.attackerId ? boardTokenFor(p.attackerId, board, chars) : undefined;
   const dTok = p.defenderId ? boardTokenFor(p.defenderId, board, chars) : undefined;
-  const nameOf = (id: string | null) => chars.find(x => x.id === id)?.name ?? translateText('None');
+  const nameOf = (id: string | null) => chars.find(x => x.id === id)?.name
+    ?? (p.pendingTrapPlacement?.character.id === id ? p.pendingTrapPlacement.character.name : translateText('None'));
   const moveSelectedGmToken = (cell: BoardCell) => {
     if (!gmTokenMoveId) return;
     const characterId = gmTokenMoveId;
@@ -476,7 +495,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     [aTok, dTok, board],
   );
   const renderedBoard = useMemo<TacticalBoard>(() => {
-    const charactersById = new Map(chars.map(character => [character.id, character]));
+    const charactersById = new Map(boardCharacters.map(character => [character.id, character]));
     const tokens = board.tokens.map(token => {
       const character = charactersById.get(token.characterId);
       const movementFacing = movementMode && movementTarget && token.characterId === movementActor?.id
@@ -496,7 +515,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       };
     }
     return tokens.some((token, index) => token !== board.tokens[index]) ? { ...board, tokens } : board;
-  }, [board, chars, pendingPlacement, movementMode, movementTarget, movementActor]);
+  }, [board, boardCharacters, pendingPlacement, movementMode, movementTarget, movementActor]);
   const cameraControlsEnabled = !gmTokenMoveId && !movementMode;
   const tokenDragEnabled = pendingPlacement
     ? true
@@ -703,10 +722,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       const placementToken = makeBoardToken(`pending-${pendingTrapPlacementId}`, cell);
       const blocker = boardPlacementBlocker(placementToken, board);
       if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
-      if (!p.attackerId) {
-        setNotice(tr('Select the character placing the device in the calculator first.'));
-        return;
-      }
       if (!p.onTrapPlacementRequest) {
         setNotice(tr('Trap placement is unavailable right now.'));
         return;
@@ -1004,11 +1019,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     clearTargetSelection();
     setNotice('');
   };
-  const stagePlacement = (character: Character, keepSpawnPanel = false) => {
+  const stagePlacement = (character: Character, keepSpawnPanel = false, initialCell?: BoardCell) => {
     if (character.inStorage) return;
     cancelMovement();
     setGmTokenMoveId(null);
-    const center = { ...centerRef.current };
+    const center = initialCell ? { ...initialCell } : { ...centerRef.current };
     const existing = board.tokens.find(token => token.characterId === character.id);
     const draft = existing
       ? { ...existing, q: center.q, r: center.r }
@@ -1016,8 +1031,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setPendingPlacement(draft);
     setSelectedId(character.id);
     setTab(keepSpawnPanel ? 'spawn' : null);
+    if (character.combatDevice) setPopup(null);
     recordHudLog(tr('Selected: {0}', character.name), false);
   };
+  useEffect(() => {
+    if (!p.actionMenuDismissRequest) return;
+    setPopup(current => current === 'actions' ? null : current);
+  }, [p.actionMenuDismissRequest]);
+  useEffect(() => {
+    const pending = p.pendingTrapPlacement;
+    if (!pending) return;
+    stagePlacement(pending.character, false, pending.initialCell ?? undefined);
+  }, [p.pendingTrapPlacement?.character.id]);
   const beginPlacement = (characterId: string) => {
     const character = chars.find(item => item.id === characterId);
     if (character) stagePlacement(character);
@@ -1056,6 +1081,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (!pendingPlacement) return;
     const blocker = boardPlacementBlocker(pendingPlacement, board);
     if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
+    const pendingDevice = p.pendingTrapPlacement?.character;
+    if (pendingDevice?.id === pendingPlacement.characterId) {
+      if (!p.onConfirmTrapPlacement) {
+        setNotice(tr('Trap placement is unavailable right now.'));
+        return;
+      }
+      p.onConfirmTrapPlacement(pendingDevice, pendingPlacement);
+      setPendingPlacement(null);
+      setPopup(null);
+      setNotice('');
+      return;
+    }
     try {
       const savePlacementToken = (current: TacticalBoard) => {
         const exists = current.tokens.some(token => token.characterId === pendingPlacement.characterId);
@@ -1087,6 +1124,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
   };
   const cancelPlacement = () => {
+    if (p.pendingTrapPlacement?.character.id === pendingPlacement?.characterId) {
+      p.onCancelTrapPlacement?.();
+      setPendingPlacement(null);
+      setSelectedId(null);
+      setPopup(null);
+      setNotice('');
+      return;
+    }
     if (pendingPlacement) recordHudLog(tr('Selected: {0}', nameOf(pendingPlacement.characterId)), false);
     setPendingPlacement(null);
   };
@@ -1568,7 +1613,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           style={{ flex: 1, position: 'relative' }}
         >
           {threeD ? (
-            <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
+            <Board3DCanvas ref={canvas} board={renderedBoard} characters={boardCharacters} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               targetingHighlights={targetingHighlights}
               facingPreview={facingPreview}
@@ -1603,7 +1648,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onFallback={message => { setNotice(message); setThreeD(false); setCameraPan(false); }}
               onCameraPoseChange={p.onCameraPoseChange} />
           ) : (
-            <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
+            <BoardCanvas ref={canvas} board={renderedBoard} characters={boardCharacters} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               targetingHighlights={targetingHighlights}
               facingPreview={facingPreview}
@@ -1921,10 +1966,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </Text>
                 <View style={{ flex: 1, minWidth: 100 }}>
                   <Text numberOfLines={1} style={{ color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 }}>
-                    {tr(isVehicle(pendingPlacement.characterId) ? 'PLACE VEHICLE' : 'PLACE CHARACTER')}: {nameOf(pendingPlacement.characterId)}
+                    {tr(p.pendingTrapPlacement?.character.id === pendingPlacement.characterId
+                      ? 'PLACE DEVICE'
+                      : isVehicle(pendingPlacement.characterId) ? 'PLACE VEHICLE' : 'PLACE CHARACTER')}
+                    : {nameOf(pendingPlacement.characterId)}
                   </Text>
                   <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9 }}>
-                    {tr('Tap/click a hex or drag the token. Drag the map to pan/orbit; pinch/wheel to zoom.')}
+                    {p.pendingTrapPlacement?.character.id === pendingPlacement.characterId
+                      ? tr(p.pendingTrapPlacement.gmPlacement
+                        ? 'Move the device preview, then confirm or cancel. It is not placed until confirmed.'
+                        : 'Move the device preview, then confirm. The Traps AP cost is already spent and is not refunded if canceled.')
+                      : tr('Tap/click a hex or drag the token. Drag the map to pan/orbit; pinch/wheel to zoom.')}
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -2141,7 +2193,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               showLogButton={!floatingHud || !!selectedId}
               compact={narrow}
               landscape={floatingHud}
-              horizontalLayout={horizontalLayout}
+              horizontalLayout={horizontalHudLayout}
               horizontalLayoutWidth={floatingHud ? floatingHudWidth : landscapeContentWidth}
               bottomInset={floatingHud
                 ? 4

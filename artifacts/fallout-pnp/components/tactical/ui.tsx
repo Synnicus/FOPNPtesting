@@ -112,9 +112,9 @@ export function Btn({ label, onPress, icon, iconSize, active, danger, disabled, 
   );
 }
 
-export function Label({ children }: { children: string }) {
+export function Label({ children, centered = false }: { children: string; centered?: boolean }) {
   const c = useColors();
-  return <Text style={{ color: c.mutedForeground, fontSize: 9, fontWeight: '800', letterSpacing: 1.1 }}>{children}</Text>;
+  return <Text style={{ color: c.mutedForeground, fontSize: 9, fontWeight: '800', letterSpacing: 1.1, textAlign: centered ? 'center' : undefined }}>{children}</Text>;
 }
 
 export function Note({ children, tone = 'info' }: { children: React.ReactNode; tone?: 'info' | 'warn' | 'error' }) {

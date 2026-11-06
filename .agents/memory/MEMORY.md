@@ -2,6 +2,7 @@
 - [Fallout PnP Damage Formula](fallout-pnp-damage.md) — `finalDmg = max(0, (base−DT) × (1−DR/100))`; 5 damage types N/L/F/P/E; armor DT/DR stacks with Character.naturalProtection
 - [Fallout PnP Skill Points & XP](fallout-pnp-skill-points.md) — `5+2×INT`/level; tagged +20 free; tags lock while purchased offsets exist; INT/race changes reconcile the pool
 - [Fallout PnP Inventory & Ammo](fallout-pnp-inventory.md) — reserve rounds, PC/NPC defaults, and distinct AP rules for calculator versus visualizer ammo changes
+- [GM mine and trap placement](fallout-pnp-gm-device-placement.md) — board-menu placements are GM-owned, need no selected character or AP, and retain manual outcome confirmation
 - [Fallout PnP Combat Rounds](fallout-pnp-rounds.md) — AP replenish + tempAC clear ONLY when a combatant's own turn begins, never globally at round start
 - [Fallout PnP Effective Stats](fallout-pnp-effective-stats.md) — one layering: base → Gain-X perks (baked in derived) → chem mods at display time, uncapped; per-level HP perks use takenAtLevel, never retroactive
 - [Fallout PnP Web Quirks](fallout-pnp-web-quirks.md) — Alert.alert is a no-op on RN-web (use notify/window.confirm); AP charged on picker selection, never on open

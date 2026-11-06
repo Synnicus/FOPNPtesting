@@ -15,13 +15,21 @@ test('placement confirmation shows effective Traps and delegates the roll to the
   const placement = source.slice(source.indexOf('const resolveLayDeviceAttempt'), source.indexOf('const setVehicleMoving'));
   assert.match(modal, /effectiveTraps/);
   assert.match(modal, /Roll Traps yourself/);
-  assert.match(modal, /only places the device after a successful check/);
+  assert.match(modal, /A successful check opens a movable placement preview/);
   assert.match(modal, /CHECK SUCCEEDED — PLACE DEVICE/);
   assert.match(modal, /CHECK FAILED — SPEND AP, PLACE NOTHING/);
-  assert.match(placement, /spendAP\(attacker\.id, AP_COSTS\.LAYING_MINE\)/);
+  assert.match(placement, /spendAP\(placementActor\.id, AP_COSTS\.LAYING_MINE\)/);
   assert.match(placement, /if \(succeeded\) \{/);
   assert.doesNotMatch(modal, /Math\.random|rollDie|rollD10/);
   assert.match(source, /label: 'LAY MINE'.*onPress: handleLayMine/);
+  assert.match(modal, /gmPlacement\s*\?\s*'GM placement: the GM confirms the Traps check/);
+  assert.match(modal, /gmPlacement \? 'CHECK FAILED — PLACE NOTHING'/);
+  assert.match(placement, /if \(placementActor && !spendAP/);
+  assert.match(placement, /deviceOwnerCharacterId = placementActor\?\.id \?\? `gm-placement:\$\{id\}`/);
+  assert.match(placement, /ownerCharacterId: deviceOwnerCharacterId/);
+  assert.match(placement, /setPendingTrapBoardPlacement\(\{\s*character: deviceCharacter,\s*initialCell: pendingLayPlacementCell/);
+  assert.match(placement, /setCombatActionMenuDismissRequest\(request => request \+ 1\)/);
+  assert.match(placement, /setShowApActions\(false\)/);
 });
 
 test('custom editor preserves profile references and supports profile-free legacy damage', () => {

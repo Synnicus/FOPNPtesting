@@ -698,6 +698,7 @@ try {
     const ids = [
       'combat-hud-dock',
       'combat-hud-log',
+      'combat-hud-log-readout',
       'combat-hud-token-settings',
       'combat-hud-center-controls',
       'combat-hud-action-controls',
@@ -719,8 +720,10 @@ try {
     return JSON.stringify({
       dock: rect('combat-hud-dock'),
       log: rect('combat-hud-log'),
+      logReadout: rect('combat-hud-log-readout'),
       portrait: rect('combat-hud-token-settings'),
       center: rect('combat-hud-center-controls'),
+      centerText: document.querySelector('[data-testid="combat-hud-center-controls"]').textContent,
       actions: rect('combat-hud-action-controls'),
       crew: rect('combat-hud-vehicle-crew'),
       driving: rect('combat-hud-vehicle-driving'),
@@ -737,8 +740,14 @@ try {
     `${label} should stay within its section: ${JSON.stringify({ inner, outer })}`);
   };
   assert.ok(mobileHud.log.right <= mobileHud.portrait.left + 1, 'The combat log and portrait should not overlap');
-  assert.ok(mobileHud.dock.left < 2 && mobileHud.dock.width >= 400,
-    'Portrait mode should retain its existing full-width combat HUD');
+  assert.ok(mobileHud.log.height > mobileHud.log.width + 8,
+    'The compact combat log should fill the available character-control height, not stay square');
+  assert.ok(mobileHud.logReadout.height >= mobileHud.log.height - 18,
+    'The scrollable log readout should use nearly all of the log panel height');
+  assert.doesNotMatch(mobileHud.centerText, /AP REMAINING|AP AFTER MOVE|HP\s+\d+\/\d+/,
+    'The selected mobile HUD should omit the AP bar and HP/AP readouts');
+  assert.ok(mobileHud.dock.left <= 10 && mobileHud.dock.width >= 380,
+    'Portrait mode should keep the combat HUD nearly full width with small margins');
   assert.ok(mobileHud.portrait.right <= mobileHud.center.left + 1, 'The portrait and center controls should not overlap');
   assert.ok(mobileHud.center.right <= mobileHud.actions.left + 1, 'The center controls and action buttons should not overlap');
   within(mobileHud.crew, mobileHud.center, 'Crew button');
@@ -856,18 +865,33 @@ try {
     `document.querySelector('[data-testid="combat-tool-panels-ammo-ap"]')?.textContent`,
   );
   const ammoButtons = await evaluate(`(() => {
+    const weapon = document.querySelector('[data-testid="combat-hud-weapon-browser-test-ammo-weapon"]');
+    const controls = document.querySelector('[data-testid="combat-hud-weapon-ammo-controls"]');
     const reload = document.querySelector('[data-testid="combat-hud-reload"]');
     const changeAmmo = document.querySelector('[data-testid="combat-hud-change-ammo"]');
-    if (!reload || !changeAmmo) return null;
+    const actions = document.querySelector('[data-testid="combat-hud-action-controls"]');
+    if (!weapon || !controls || !reload || !changeAmmo || !actions) return null;
     return {
+      weapon: weapon.getBoundingClientRect().toJSON(),
+      controls: controls.getBoundingClientRect().toJSON(),
       reload: reload.getBoundingClientRect().toJSON(),
       changeAmmo: changeAmmo.getBoundingClientRect().toJSON(),
+      actions: actions.getBoundingClientRect().toJSON(),
     };
   })()`);
   assert.ok(ammoButtons, 'The selected weapon should expose Reload and Change Ammo');
   assert.ok(
-    ammoButtons.changeAmmo.left >= ammoButtons.reload.right - 1,
-    `Change Ammo should sit to the right of Reload: ${JSON.stringify(ammoButtons)}`,
+    ammoButtons.controls.left >= ammoButtons.weapon.right - 1,
+    `Reload and Change Ammo should stack to the right of the selected weapon: ${JSON.stringify(ammoButtons)}`,
+  );
+  assert.ok(
+    Math.abs(ammoButtons.reload.left - ammoButtons.changeAmmo.left) < 2
+      && ammoButtons.reload.bottom <= ammoButtons.changeAmmo.top + 1,
+    `Reload and Change Ammo should be vertically stacked: ${JSON.stringify(ammoButtons)}`,
+  );
+  assert.ok(
+    ammoButtons.controls.right <= ammoButtons.actions.left + 1,
+    `The ammo controls should fit before the right-side action panel: ${JSON.stringify(ammoButtons)}`,
   );
   await click('combat-hud-change-ammo');
   const ammoPopup = await waitFor(`(() => {

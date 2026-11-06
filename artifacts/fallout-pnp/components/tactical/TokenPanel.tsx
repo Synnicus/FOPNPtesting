@@ -7,6 +7,7 @@ import type { Character } from '@/context/types';
 import type { BoardToken, TacticalBoard } from '@/data/tacticalBoard';
 import { Btn, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
+import { getCompassHeading, stepCompassHeading } from './compassHeading';
 import BoardArtworkManagerModal from './BoardArtworkManagerModal';
 import FacingDial from './FacingDial';
 
@@ -30,6 +31,7 @@ export default function TokenPanel(props: {
       length: Math.max(1, Math.min(20, token.length + delta)),
     });
   };
+  const compassHeading = getCompassHeading(token.facing);
   return (
     <View style={{ gap: 8 }}>
       <Section
@@ -47,28 +49,43 @@ export default function TokenPanel(props: {
         )}
       >
         <Text style={{ color: c.text, fontSize: 15, fontWeight: '800' }}>{ch?.name ?? token.characterId}</Text>
-        <Row>
-          <Stepper
-            label={tr('DISPLAY SIZE')}
-            value={Math.max(token.width, token.length)}
-            min={1}
-            max={20}
-            fmt={() => token.width === token.length ? String(token.width) : `${token.width} × ${token.length}`}
-            onChange={resizeArtwork}
-          />
-          <Stepper label={tr('ELEVATION (M)')} value={token.elevation ?? 0} min={-100} max={100} step={0.25}
-            onChange={elevation => props.patch(token.characterId, { elevation })} />
-        </Row>
-        <Row>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <FacingDial value={token.facing}
             onChange={facing => props.patch(token.characterId, { facing })}
             onPreview={facing => props.onFacingPreview(token.characterId, facing)}
+            precision={1}
             testID="token-facing-dial" />
-        </Row>
+          <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
+            <Stepper
+              label={tr('DISPLAY SIZE')}
+              value={Math.max(token.width, token.length)}
+              min={1}
+              max={20}
+              fmt={() => token.width === token.length ? String(token.width) : `${token.width} × ${token.length}`}
+              testIDPrefix="token-display-size"
+              onChange={resizeArtwork}
+            />
+            <Stepper label={tr('ELEVATION (M)')} value={token.elevation ?? 0} min={-100} max={100} step={0.25}
+              testIDPrefix="token-elevation"
+              onChange={elevation => props.patch(token.characterId, { elevation })} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Btn compact icon="minus" label="" a11y={tr('Previous compass direction')} testID="token-facing-step-minus"
+                onPress={() => props.patch(token.characterId, { facing: stepCompassHeading(token.facing, -1) })} />
+              <Text
+                testID="token-facing-compass-value"
+                numberOfLines={1}
+                style={{ flex: 1, minWidth: 0, color: c.text, fontSize: 10, fontWeight: '800', textAlign: 'center' }}
+              >
+                {compassHeading.text}
+              </Text>
+              <Btn compact icon="plus" label="" a11y={tr('Next compass direction')} testID="token-facing-step-plus"
+                onPress={() => props.patch(token.characterId, { facing: stepCompassHeading(token.facing, 1) })} />
+            </View>
+          </View>
+        </View>
         <Row>
           <Btn
-            icon="sliders"
-            label={tr('ADVANCED')}
+            label={tr('Advanced Visual Settings')}
             testID="board-advanced-manager-open"
             onPress={() => setAdvancedOpen(true)}
           />
