@@ -164,6 +164,28 @@ export default function SettingsPanel(props: {
         <Label>{tr('Image budget {0} / {1} MB', (boardImageAssetTotal(board) / 1e6).toFixed(1), (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0))}</Label>
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
+      <Section title="MAP OPTIONS">
+        <Btn
+          compact
+          icon="circle"
+          label={tr('REMOVE BASES')}
+          a11y={tr(board.removeBases ? 'Restore character bases' : 'Remove character bases')}
+          active={!!board.removeBases}
+          testID="combat-map-remove-bases-toggle"
+          onPress={() => set({ removeBases: !board.removeBases })}
+        />
+        <Note>{tr('In 3D, characters stand directly on the map. Facing arrows remain visible within their hex.')}</Note>
+        <Btn
+          compact
+          icon="film"
+          label={tr('ANIMATE STANDEE GIFS')}
+          a11y={tr(board.animateStandeeGifs ? 'Disable standee GIF animation' : 'Enable standee GIF animation')}
+          active={!!board.animateStandeeGifs}
+          testID="combat-map-animate-standee-gifs-toggle"
+          onPress={() => set({ animateStandeeGifs: !board.animateStandeeGifs })}
+        />
+        <Note>{tr('When off, GIF standees display only their first frame. This option affects 3D standee art; unsupported or oversized GIFs stay on frame one.')}</Note>
+      </Section>
       <Section title="CINEMATIC CAMERA">
         <Btn
           compact

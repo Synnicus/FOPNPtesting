@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { Feather } from '@expo/vector-icons';
 import { View } from 'react-native';
-import { LocalizedText as Text } from '@/components/LocalizedText';
+import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import type { Character } from '@/context/types';
 import type { BoardToken, TacticalBoard } from '@/data/tacticalBoard';
@@ -13,6 +14,7 @@ export default function TokenPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; token: BoardToken | undefined;
   patch: (id: string, p: Partial<BoardToken>) => void;
   onFacingPreview: (characterId: string, facing: number | null) => void;
+  onClose: () => void;
 }) {
   const c = useColors();
   const { token, board } = props;
@@ -30,7 +32,20 @@ export default function TokenPanel(props: {
   };
   return (
     <View style={{ gap: 8 }}>
-      <Section title="TOKEN SETTINGS">
+      <Section
+        title="TOKEN SETTINGS"
+        action={(
+          <TouchableOpacity
+            testID="token-settings-close"
+            accessibilityRole="button"
+            accessibilityLabel={tr('Close token settings')}
+            onPress={props.onClose}
+            style={{ minWidth: 32, minHeight: 32, padding: 5, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Feather name="x" size={18} color={c.text} />
+          </TouchableOpacity>
+        )}
+      >
         <Text style={{ color: c.text, fontSize: 15, fontWeight: '800' }}>{ch?.name ?? token.characterId}</Text>
         <Row>
           <Stepper

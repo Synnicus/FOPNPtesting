@@ -57,7 +57,13 @@ test('character-owned board appearance restores art and models after a token is 
     extrusionHeight: 1.8,
     artworkModelColor: '#af7832',
     imageScale: 1.5,
+    iconZoom: 1.75,
     imageOffsetX: 0.2,
+    standeeScaleX: 1.35,
+    standeeScaleY: 0.8,
+    standeeMirrored: true,
+    standeeDirectional: true,
+    standeeRotationY: 30,
     modelDataUri,
     modelFormat: 'stl' as const,
     modelName: 'tracked miniature',
@@ -81,16 +87,28 @@ test('character-owned board appearance restores art and models after a token is 
     boardAppearancePatchFromTokenPatch({ extrusionHeight: 1.8, artworkModelColor: '#af7832' }),
     { extrusionHeight: 1.8, artworkModelColor: '#af7832' },
   );
+  assert.equal(appearance.iconZoom, 1.75);
 
   const character = { ...driver, id: legacyToken.characterId, boardAppearance: appearance };
   const recreated = applyCharacterBoardAppearance(
     makeBoardToken(character.id, { q: 8, r: 9 }),
     character,
   );
+  assert.equal(isTacticalBoard({ ...board, tokens: [recreated] }), true);
+  assert.equal(isTacticalBoard({
+    ...board,
+    tokens: [{ ...recreated, standeeDirectional: 'yes' as unknown as boolean }],
+  }), false);
   assert.equal(recreated.imageDataUri, gif);
+  assert.equal(recreated.iconZoom, 1.75);
   assert.equal(recreated.boardArtworkSource, 'characterPortrait');
   assert.equal(recreated.extrusionHeight, 1.8);
   assert.equal(recreated.artworkModelColor, '#af7832');
+  assert.equal(recreated.standeeScaleX, 1.35);
+  assert.equal(recreated.standeeScaleY, 0.8);
+  assert.equal(recreated.standeeMirrored, true);
+  assert.equal(recreated.standeeDirectional, true);
+  assert.equal(recreated.standeeRotationY, 30);
   assert.equal(recreated.modelDataUri, modelDataUri);
   assert.equal(recreated.modelFormat, 'stl');
   assert.equal(recreated.modelScale, 1.2);
@@ -123,6 +141,10 @@ test('character-owned board appearance restores art and models after a token is 
   assert.equal(clearedToken.modelDataUri, undefined);
   assert.equal(clearedToken.modelFormat, undefined);
   assert.equal(isCharacterBoardAppearance({ ...appearance, modelOffsetX: Infinity }), false);
+  assert.equal(isCharacterBoardAppearance({ ...appearance, standeeScaleY: 4.1 }), false);
+  assert.equal(isCharacterBoardAppearance({ ...appearance, standeeMirrored: 'yes' }), false);
+  assert.equal(isCharacterBoardAppearance({ ...appearance, standeeDirectional: 0 }), false);
+  assert.equal(isCharacterBoardAppearance({ ...appearance, standeeRotationY: 3601 }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, artworkModelColor: 'red' }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, boardArtworkSource: 'other' }), false);
 });
@@ -198,9 +220,14 @@ test('character display elevation follows the highest overlapping obstacle surfa
 
 test('default board is valid, hex-based, and uses manual one-meter hexes', () => {
   assert.equal(board.grid, 'hex'); assert.equal(board.metersPerCell, 1);
+  assert.equal(board.removeBases, false);
+  assert.equal(board.animateStandeeGifs, false);
   assert.equal(board.cinematicCameraEnabled, false);
   assert.ok(isTacticalBoard(board));
+  assert.equal(isTacticalBoard({ ...board, removeBases: 'yes' }), false);
+  assert.equal(isTacticalBoard({ ...board, animateStandeeGifs: 'yes' }), false);
   assert.equal(isTacticalBoard({ ...board, cinematicCameraEnabled: 'on' }), false);
+  assert.equal(isTacticalBoard({ ...board, tokens: [{ ...token, iconZoom: 4.1 }] }), false);
 });
 test('2D and 3D share the same board bounds for square and staggered hex layouts', () => {
   assert.deepEqual(boardPlaneDimensions(80, 60, 'hex'), {

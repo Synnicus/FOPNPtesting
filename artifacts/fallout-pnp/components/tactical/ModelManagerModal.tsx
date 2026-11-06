@@ -327,9 +327,11 @@ export default function ModelManagerModal({
     rows: 20,
     backgroundDataUri: undefined,
     backgroundScale: 1,
+    removeBases: board.removeBases,
+    animateStandeeGifs: board.animateStandeeGifs,
     tokens: [previewToken],
     obstacles: [],
-  }), [board.grid, board.metersPerCell, previewToken]);
+  }), [board.animateStandeeGifs, board.grid, board.metersPerCell, board.removeBases, previewToken]);
   const textureNotice = useMemo(() => {
     if (!draft.modelDataUri || draft.modelFormat !== 'glb') return '';
     try {

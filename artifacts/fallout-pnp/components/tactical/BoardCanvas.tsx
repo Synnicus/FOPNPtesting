@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, useId } from 'react';
-import { AccessibilityInfo, PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, AppState, PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
@@ -78,7 +78,48 @@ const hexPoints = (cx: number, cy: number, r = HEX_R) =>
     return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
   }).join(' ');
 
-function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, clipPath }: {
+function RecoverableSvgImage({
+  reloadKey,
+  ...imageProps
+}: React.ComponentProps<typeof SvgImage> & { reloadKey: number }) {
+  const source = imageProps.href ?? imageProps.xlinkHref;
+  const [retryState, setRetryState] = useState<{
+    source: unknown;
+    reloadKey: number;
+    attempts: number;
+    loaded: boolean;
+  }>(() => ({ source, reloadKey, attempts: 0, loaded: false }));
+  const isCurrentRequest = retryState.source === source && retryState.reloadKey === reloadKey;
+  const attempts = isCurrentRequest ? retryState.attempts : 0;
+  const loaded = isCurrentRequest && retryState.loaded;
+
+  useEffect(() => {
+    if (source === undefined || source === null || loaded || attempts >= 2) return;
+    const timer = setTimeout(() => {
+      setRetryState(current => {
+        if (current.source === source && current.reloadKey === reloadKey) {
+          if (current.loaded || current.attempts !== attempts) return current;
+          return { ...current, attempts: current.attempts + 1 };
+        }
+        return { source, reloadKey, attempts: 1, loaded: false };
+      });
+    }, attempts === 0 ? 2500 : 5000);
+    return () => clearTimeout(timer);
+  }, [attempts, loaded, reloadKey, source]);
+
+  return (
+    <SvgImage
+      key={`${reloadKey}-${attempts}`}
+      {...imageProps}
+      onLoad={event => {
+        setRetryState({ source, reloadKey, attempts, loaded: true });
+        imageProps.onLoad?.(event);
+      }}
+    />
+  );
+}
+
+function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, clipPath, reloadKey }: {
   source: string | number;
   x: number;
   y: number;
@@ -86,11 +127,13 @@ function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, cl
   height: number;
   preserveAspectRatio: string;
   clipPath?: string;
+  reloadKey: number;
 }) {
   const staticSource = useStaticArtworkUri(source);
   if (staticSource === null) return null;
   return (
-    <SvgImage
+    <RecoverableSvgImage
+      reloadKey={reloadKey}
       href={staticSource}
       x={x}
       y={y}
@@ -107,6 +150,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const { board } = props;
   const backgroundClipId = `board-background-${useId().replace(/:/g, '')}`;
   const { width: boardW, height: boardH } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
+  const [assetReloadKey, setAssetReloadKey] = useState(0);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -120,6 +164,13 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     focusTransitionRaf.current = null;
   };
   const g = useRef({ sx: 0, sy: 0, start: view, moved: false, hit: null as BoardHit | null, pinch: null as null | { d: number; z: number } }).current;
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') setAssetReloadKey(current => current + 1);
+    });
+    return () => subscription.remove();
+  }, []);
 
   const fit = () => {
     cancelFocusTransition();
@@ -444,7 +495,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const fullBoardArtworkInIcon = !veh
       && !!t.imageDataUri
       && (t.boardArtworkSource !== 'characterPortrait' || !ch?.portrait);
-    const sc = t.imageScale ?? 1;
+    const sc = t.iconZoom ?? t.imageScale ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);
     const iconH = Math.max(16, t.length * (board.grid === 'hex' ? CELL * Math.sqrt(3) / 2 : CELL) - 6);
     const tokenR = veh ? Math.max(iconW, iconH) / 2 : r;
@@ -476,13 +527,13 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         ) : null}
         {veh && uri ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${vehicleArtworkFacing})`}>
-            <SvgImage href={uri} x={-t.width * CELL / 2} y={-t.length * CELL / 2}
+            <RecoverableSvgImage reloadKey={assetReloadKey} href={uri} x={-t.width * CELL / 2} y={-t.length * CELL / 2}
               width={t.width * CELL} height={t.length * CELL} preserveAspectRatio="xMidYMid meet" />
           </G>
         ) : veh ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
             {uri ? (
-              <SvgImage href={uri} x={-iconW / 2} y={-iconH / 2} width={iconW} height={iconH} preserveAspectRatio="xMidYMid meet" />
+              <RecoverableSvgImage reloadKey={assetReloadKey} href={uri} x={-iconW / 2} y={-iconH / 2} width={iconW} height={iconH} preserveAspectRatio="xMidYMid meet" />
             ) : vehiclePaths ? (
               <G transform={`translate(${-iconW / 2} ${-iconH / 2}) scale(${iconW / 100} ${iconH / 80})`}>
                 <Path d={vehiclePaths.body} fill={c.primary} stroke={c.background} strokeWidth={2.5} strokeLinejoin="round" />
@@ -498,6 +549,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             <Circle cx={p.x} cy={p.y} r={r} fill={c.card} />
             {uri ? (
               <StaticTokenImage source={uri} clipPath={`url(#clip-${t.characterId})`}
+                reloadKey={assetReloadKey}
                 preserveAspectRatio={fullBoardArtworkInIcon || fallbackCharacterArtwork ? 'xMidYMid meet' : 'xMidYMid slice'}
                 x={p.x - r * sc + (t.imageOffsetX ?? 0) * r} y={p.y - r * sc + (t.imageOffsetY ?? 0) * r} width={2 * r * sc} height={2 * r * sc} />
             ) : (
@@ -543,7 +595,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             warningForeground: c.warningForeground,
           };
           return (
-            <SvgImage
+            <RecoverableSvgImage
+              reloadKey={assetReloadKey}
               key={`${t.characterId}-status-${badge.kind}`}
               href={combatStatusBadgeDataUri(badge, palette)}
               x={p.x - tokenR - size - 2}
@@ -608,6 +661,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                 height={size}
                 preserveAspectRatio="xMidYMid slice"
                 clipPath={`url(#${clipId})`}
+                reloadKey={assetReloadKey}
               />
               {member.currentHp <= 0 ? (
                 <Circle cx={cx} cy={cy} r={size / 2} fill={c.destructive} fillOpacity={0.3} />
@@ -683,7 +737,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           </ClipPath>
         </Defs>
         <G testID="tactical-board-camera-transform" transform={`translate(${view.x} ${view.y}) scale(${view.z})`}>
-          {bg ? <SvgImage href={bg} x={-CELL / 2} y={-CELL / 2} width={boardW * bgS} height={boardH * bgS}
+          {bg ? <RecoverableSvgImage reloadKey={assetReloadKey} href={bg} x={-CELL / 2} y={-CELL / 2} width={boardW * bgS} height={boardH * bgS}
             preserveAspectRatio="none" clipPath={`url(#${backgroundClipId})`} /> : null}
           <Path
             d={gridPath}
@@ -722,7 +776,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             const imageUri = obstacleImageDataUri(o, props.obstacleLibrary);
             return (
               <G key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`}>
-                {imageUri ? <SvgImage href={imageUri} x={bounds.x} y={bounds.y}
+                {imageUri ? <RecoverableSvgImage reloadKey={assetReloadKey} href={imageUri} x={bounds.x} y={bounds.y}
                   width={bounds.width} height={bounds.height} preserveAspectRatio="xMidYMid meet" /> : null}
               </G>
             );

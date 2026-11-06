@@ -1,10 +1,17 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
+import { AppState, PanResponder, PixelRatio, Platform, View, type LayoutChangeEvent } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { Renderer, TextureLoader } from 'expo-three';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import {
+  advanceAnimatedGifFrame,
+  createAnimatedGifState,
+  decodeAnimatedGifDataUri,
+  type AnimatedGifData,
+  type AnimatedGifState,
+} from '@/data/animatedGif';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
@@ -91,6 +98,8 @@ interface Props {
   showFacingIndicator?: boolean;
   /** Transient dial rotation; updates the existing token group without rebuilding the scene. */
   facingPreview?: { characterId: string; facing: number } | null;
+  /** Transient standee yaw correction; updates the image plane without rebuilding the scene. */
+  standeeDirectionPreview?: { characterId: string; rotation: number } | null;
   /** Show the model's expected front direction in an isolated model preview only. */
   previewOnlyFacingIndicator?: boolean;
   rings?: BoardRing[];
@@ -229,15 +238,62 @@ interface Runtime {
   floor: THREE.Mesh;
   background: THREE.Mesh;
   size: { width: number; height: number };
+  drawingBufferSize: { width: number; height: number };
+  canvas: HTMLCanvasElement | null;
+  resizeObserver: ResizeObserver | null;
+  removeContextListeners: (() => void) | null;
+  contextLost: boolean;
   raf: number | null;
   running: boolean;
   generation: number;
   interactive: THREE.Object3D[];
   billboards: THREE.Group[];
   facingGroups: Map<string, THREE.Group>;
+  standeeDirectionGroups: Map<string, { group: THREE.Group; facing: number }>;
+  standeeDirectionPreview: Props['standeeDirectionPreview'];
+  animatedGifTextures: Set<AnimatedGifTexturePlayer>;
   textureSampleTargets: Map<string, THREE.Vector3>;
   modelCache: Map<string, Promise<ModelTemplate>>;
   shotEffects: ShotEffectRuntime[];
+}
+
+interface AnimatedGifTexturePlayer {
+  animation: AnimatedGifData;
+  state: AnimatedGifState;
+  texture: THREE.DataTexture;
+  nextFrameAt: number;
+}
+
+function syncRendererDrawingBuffer(runtime: Runtime) {
+  const canvas = runtime.canvas;
+  if (Platform.OS === 'web' && canvas && runtime.size.width > 0 && runtime.size.height > 0) {
+    const pixelRatio = PixelRatio.get();
+    const cssWidth = `${runtime.size.width}px`;
+    const cssHeight = `${runtime.size.height}px`;
+    const backingWidth = Math.max(1, Math.floor(runtime.size.width * pixelRatio));
+    const backingHeight = Math.max(1, Math.floor(runtime.size.height * pixelRatio));
+
+    // Expo GL updates its web canvas in an effect after layout. Resize it here as well
+    // so camera/layout changes cannot leave the backing buffer at the previous size.
+    if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+    if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
+    if (canvas.width !== backingWidth) canvas.width = backingWidth;
+    if (canvas.height !== backingHeight) canvas.height = backingHeight;
+  }
+
+  const width = Math.max(1, runtime.gl.drawingBufferWidth || runtime.size.width);
+  const height = Math.max(1, runtime.gl.drawingBufferHeight || runtime.size.height);
+  if (width === runtime.drawingBufferSize.width && height === runtime.drawingBufferSize.height) return;
+
+  // Expo GL's web canvas updates its drawing buffer after the parent layout event.
+  // Re-syncing here catches that later resize before rendering into a stale viewport.
+  runtime.renderer.setSize(width, height, false);
+  runtime.drawingBufferSize = { width, height };
+}
+
+function isGlContextLost(runtime: Runtime) {
+  const gl = runtime.gl as unknown as { isContextLost?: () => boolean };
+  return typeof gl.isContextLost === 'function' && gl.isContextLost();
 }
 
 interface ShotEffectRuntime {
@@ -336,24 +392,63 @@ function disposeObject(root: THREE.Object3D) {
   dispose(root);
 }
 
-function addTexture(runtime: Runtime, uri: string | number, generation: number, onLoaded: (texture: THREE.Texture) => void, staticFirstFrame = false) {
-  void (async () => {
-    const artworkUri = staticFirstFrame ? await firstFrameArtworkUri(uri) : uri;
-    if (artworkUri === null) return;
-    const source = await localTextureUri(artworkUri);
+function addTexture(
+  runtime: Runtime,
+  uri: string | number,
+  generation: number,
+  onLoaded: (texture: THREE.Texture) => void,
+  staticFirstFrame = false,
+  animateGif = false,
+) {
+  const retryDelays = [500, 1500] as const;
+  const loadAttempt = (attempt: number) => {
     if (!runtime.running || runtime.generation !== generation) return;
-    new TextureLoader().load(
-      source as string,
-      texture => {
-        if (!runtime.running || runtime.generation !== generation) { texture.dispose(); return; }
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.needsUpdate = true;
-        onLoaded(texture);
-      },
-      undefined,
-      () => undefined,
-    );
-  })().catch(() => undefined);
+    const retry = () => {
+      if (attempt >= retryDelays.length || !runtime.running || runtime.generation !== generation) return;
+      setTimeout(() => loadAttempt(attempt + 1), retryDelays[attempt]);
+    };
+    void (async () => {
+      try {
+          if (animateGif && typeof uri === 'string') {
+            const animation = decodeAnimatedGifDataUri(uri);
+            if (animation) {
+              const state = createAnimatedGifState(animation);
+              const texture = createArtworkTexture({
+                width: animation.width,
+                height: animation.height,
+                pixels: state.pixels,
+              });
+              runtime.animatedGifTextures.add({
+                animation,
+                state,
+                texture,
+                nextFrameAt: Date.now() + animation.frames[0].delayMs,
+              });
+              onLoaded(texture);
+              return;
+            }
+          }
+        const artworkUri = staticFirstFrame ? await firstFrameArtworkUri(uri) : uri;
+        if (artworkUri === null) { retry(); return; }
+        const source = await localTextureUri(artworkUri);
+        if (!runtime.running || runtime.generation !== generation) return;
+        new TextureLoader().load(
+          source as string,
+          texture => {
+            if (!runtime.running || runtime.generation !== generation) { texture.dispose(); return; }
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.needsUpdate = true;
+            onLoaded(texture);
+          },
+          undefined,
+          retry,
+        );
+      } catch {
+        retry();
+      }
+    })();
+  };
+  loadAttempt(0);
 }
 
 const STANDEE_WHITE_BACKGROUND_GLSL = `
@@ -371,7 +466,7 @@ float standeeHasWhiteBackground() {
 `;
 
 function configureStandeeMaterial(
-  material: THREE.SpriteMaterial,
+  material: THREE.Material,
   outlineTint?: THREE.Color,
   removeWhiteBackground = true,
 ): void {
@@ -413,6 +508,26 @@ function createStandeeOutlineMaterial(
     alphaTest: 0.02,
     depthTest: true,
     depthWrite: false,
+    toneMapped: false,
+  });
+  configureStandeeMaterial(material, tint, removeWhiteBackground);
+  return material;
+}
+
+function createStandeePlaneMaterial(
+  texture: THREE.Texture,
+  tint: THREE.Color | undefined,
+  removeWhiteBackground: boolean,
+  depthWrite: boolean,
+  alphaTest: number,
+): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    alphaTest,
+    depthTest: true,
+    depthWrite,
+    side: THREE.DoubleSide,
     toneMapped: false,
   });
   configureStandeeMaterial(material, tint, removeWhiteBackground);
@@ -484,6 +599,33 @@ function createArtworkTexture(artwork: { width: number; height: number; pixels: 
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
   return texture;
+}
+
+function updateAnimatedGifTextures(runtime: Runtime, now: number): void {
+  for (const player of runtime.animatedGifTextures) {
+    if (now < player.nextFrameAt) continue;
+    if (now - player.nextFrameAt > 1000) player.nextFrameAt = now;
+    let advancedFrames = 0;
+    while (now >= player.nextFrameAt && advancedFrames < 4) {
+      const previousDelay = player.animation.frames[player.state.frameIndex]?.delayMs ?? 100;
+      const nextIndex = (player.state.frameIndex + 1) % player.animation.frames.length;
+      advanceAnimatedGifFrame(player.animation, player.state, nextIndex);
+      player.nextFrameAt += previousDelay;
+      advancedFrames += 1;
+    }
+    if (!advancedFrames) continue;
+
+    const imageData = player.texture.image.data as Uint8Array;
+    const rowLength = player.animation.width * 4;
+    for (let row = 0; row < player.animation.height; row += 1) {
+      const sourceStart = row * rowLength;
+      imageData.set(
+        player.state.pixels.subarray(sourceStart, sourceStart + rowLength),
+        (player.animation.height - row - 1) * rowLength,
+      );
+    }
+    player.texture.needsUpdate = true;
+  }
 }
 
 function vehicleArtworkDimensions(
@@ -1579,6 +1721,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.interactive.length = 0;
   runtime.billboards.length = 0;
   runtime.facingGroups.clear();
+  runtime.standeeDirectionGroups.clear();
+  runtime.animatedGifTextures.clear();
   runtime.shotEffects.length = 0;
   const { board, characters } = props;
   const visibleArtBounds = new Map<string, { bottom: number; top: number }>();
@@ -1776,6 +1920,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       ? token.elevation ?? 0
       : tokenObstacleSupportElevation(token, board.obstacles, board.grid);
     const groundY = visualElevation / board.metersPerCell * CELL;
+    const miniatureBaseTopY = board.removeBases ? 0 : MINIATURE_BASE_TOP;
     tokenGroup.position.set(position.x, groundY, position.y);
     const tokenBoardHit = { kind: 'token', id: character.id } satisfies BoardHit;
     tokenGroup.userData.boardHit = tokenBoardHit;
@@ -1792,6 +1937,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const figureGroup = new THREE.Group();
     const modelGroup = new THREE.Group();
     if (!isVehicle) {
+      if (!board.removeBases) {
       const baseTint = token.baseColor ?? '#111111';
       const baseMaterial = new THREE.MeshStandardMaterial({ color: baseTint, roughness: 0.86, metalness: 0.04 });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 24), baseMaterial);
@@ -1809,8 +1955,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       baseLip.position.y = 0.085;
       baseLip.userData.boardHit = tokenBoardHit;
       facingGroup.add(baseLip);
-      figureGroup.position.y = MINIATURE_BASE_TOP;
-      modelGroup.position.y = MINIATURE_BASE_TOP;
+      }
+      figureGroup.position.y = miniatureBaseTopY;
+      modelGroup.position.y = miniatureBaseTopY;
     }
     if (props.previewOnlyFacingIndicator && isVehicle) {
       makePreviewFacingArrow(
@@ -1823,7 +1970,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       makeBaseFacingTriangle(
         facingGroup,
         color.primary,
-        MINIATURE_BASE_TOP,
+        miniatureBaseTopY,
       );
     }
     figureGroup.userData.boardHit = tokenBoardHit;
@@ -1873,7 +2020,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       visibleArtBounds.set(character.id, { bottom: bounds.min.y, top: bounds.max.y });
       refreshSightline();
       if (!props.onVisualBaseContact || isVehicle) return;
-      const baseTop = tokenGroup.localToWorld(new THREE.Vector3(0, MINIATURE_BASE_TOP, 0)).y;
+      const baseTop = tokenGroup.localToWorld(new THREE.Vector3(0, miniatureBaseTopY, 0)).y;
       props.onVisualBaseContact({
         characterId: character.id,
         kind,
@@ -1928,7 +2075,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       ? defaultRaceStandeeScaleMultiplier(character.race, characterRaceTagIds, hasCustomCharacterArtwork)
       : 1;
     const characterImageHeight = characterImage
-      ? Math.min(1.55, 0.85 * (token.imageScale ?? 1)) * visualSize * characterImageScaleMultiplier
+      ? Math.min(1.55, 0.85 * (token.imageScale ?? 1))
+        * visualSize * characterImageScaleMultiplier * (token.standeeScaleY ?? 1)
       : 0;
     const modelHeight = token.modelDataUri
       ? Math.min(8, Math.max(0.4, visualSize * 0.9)) * (token.modelScale ?? 1)
@@ -1942,16 +2090,19 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       : modelHeight !== undefined
         ? figureGroup.position.y + modelHeight
         : characterImage
-          ? figureGroup.position.y + characterImageHeight
-          : figureGroup.position.y + (/super.?mutant|behemoth/i.test(character.race) ? 1.35 : 1.05);
+          ? figureGroup.position.y + (token.modelOffsetY ?? 0) + characterImageHeight
+          : figureGroup.position.y + (token.modelOffsetY ?? 0)
+            + (/super.?mutant|behemoth/i.test(character.race) ? 1.35 : 1.05);
     const estimatedArtBottom = groundY
-      + (isVehicle ? 0 : MINIATURE_BASE_TOP)
-      + (token.modelDataUri || isVehicle
-        ? token.modelOffsetY ?? 0
-        : 0);
+      + (isVehicle ? 0 : miniatureBaseTopY)
+      + (token.modelOffsetY ?? 0);
     const estimatedArtHeight = isVehicle
       ? artHeight
-      : Math.max(0.1, artHeight - MINIATURE_BASE_TOP);
+      : modelHeight !== undefined
+        ? modelHeight
+        : characterImage
+        ? characterImageHeight
+        : Math.max(0.1, artHeight - figureGroup.position.y - (token.modelOffsetY ?? 0));
     if (!visibleArtBounds.has(character.id)) {
       visibleArtBounds.set(character.id, {
         bottom: estimatedArtBottom,
@@ -1980,7 +2131,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 1,
-      depthTest: false,
+      depthTest: true,
       depthWrite: false,
     });
     const missingHealth = new THREE.Mesh(
@@ -2196,16 +2347,39 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         return;
       }
       addTexture(runtime, characterImage, generation, texture => {
-        const material = new THREE.SpriteMaterial({
-          map: texture,
-          transparent: true,
-          alphaTest: 0.08,
-          depthTest: true,
-          depthWrite: true,
-        });
-        configureStandeeMaterial(material, undefined, removeWhiteBackground);
-        const image = new THREE.Sprite(material);
+        const directionalStandee = token.standeeDirectional === true;
+        const image: THREE.Sprite | THREE.Mesh = directionalStandee
+          ? new THREE.Mesh(
+            new THREE.PlaneGeometry(1, 1),
+            createStandeePlaneMaterial(texture, undefined, removeWhiteBackground, true, 0.08),
+          )
+          : (() => {
+            const material = new THREE.SpriteMaterial({
+              map: texture,
+              transparent: true,
+              alphaTest: 0.08,
+              depthTest: true,
+              depthWrite: true,
+            });
+            configureStandeeMaterial(material, undefined, removeWhiteBackground);
+            return new THREE.Sprite(material);
+          })();
         applyCombatantTint(image);
+        const standeeArtGroup = new THREE.Group();
+        standeeArtGroup.scale.x = token.standeeMirrored ? -1 : 1;
+        standeeArtGroup.position.set(
+          token.modelOffsetX ?? 0,
+          token.modelOffsetY ?? 0,
+          token.modelOffsetZ ?? 0,
+        );
+        if (directionalStandee) {
+          const preview = runtime.standeeDirectionPreview?.characterId === character.id
+            ? runtime.standeeDirectionPreview.rotation
+            : token.standeeRotationY ?? 0;
+          standeeArtGroup.rotation.y = -(facing + preview) * Math.PI / 180;
+          runtime.standeeDirectionGroups.set(character.id, { group: standeeArtGroup, facing });
+        }
+        figureGroup.add(standeeArtGroup);
         const textureImage = texture.image as { width?: number; height?: number } | null;
         const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
         const scale = token.imageScale ?? 1;
@@ -2221,7 +2395,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           ? Math.max(0, alphaTopInset / imageHeight) * characterImageHeight
           : 0;
         image.scale.set(
-          Math.min(1.15, 0.85 * scale * imageAspect) * visualSize * characterImageScaleMultiplier,
+          Math.min(1.15, 0.85 * scale * imageAspect)
+            * visualSize * characterImageScaleMultiplier * (token.standeeScaleX ?? 1),
           characterImageHeight,
           1,
         );
@@ -2231,20 +2406,32 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           0,
         );
         const themeOutline = colorHex(color.primary);
-        const outerOutline = new THREE.Sprite(
-          createStandeeOutlineMaterial(texture, themeOutline.clone().multiplyScalar(0.48), removeWhiteBackground),
-        );
+        const outerTint = themeOutline.clone().multiplyScalar(0.48);
+        const outerOutline: THREE.Sprite | THREE.Mesh = directionalStandee
+          ? new THREE.Mesh(
+            new THREE.PlaneGeometry(1, 1),
+            createStandeePlaneMaterial(texture, outerTint, removeWhiteBackground, false, 0.02),
+          )
+          : new THREE.Sprite(
+            createStandeeOutlineMaterial(texture, outerTint, removeWhiteBackground),
+          );
         outerOutline.scale.copy(image.scale).multiplyScalar(1.06);
         outerOutline.position.copy(image.position);
         outerOutline.renderOrder = 1;
-        figureGroup.add(outerOutline);
-        const innerOutline = new THREE.Sprite(
-          createStandeeOutlineMaterial(texture, themeOutline.clone().lerp(new THREE.Color(0xffffff), 0.3), removeWhiteBackground),
-        );
+        standeeArtGroup.add(outerOutline);
+        const innerTint = themeOutline.clone().lerp(new THREE.Color(0xffffff), 0.3);
+        const innerOutline: THREE.Sprite | THREE.Mesh = directionalStandee
+          ? new THREE.Mesh(
+            new THREE.PlaneGeometry(1, 1),
+            createStandeePlaneMaterial(texture, innerTint, removeWhiteBackground, false, 0.02),
+          )
+          : new THREE.Sprite(
+            createStandeeOutlineMaterial(texture, innerTint, removeWhiteBackground),
+          );
         innerOutline.scale.copy(image.scale).multiplyScalar(1.03);
         innerOutline.position.copy(image.position);
         innerOutline.renderOrder = 2;
-        figureGroup.add(innerOutline);
+        standeeArtGroup.add(innerOutline);
         image.renderOrder = 3;
         if (alphaInsets) {
           image.userData.visibleBottomOffset = -characterImageHeight / 2 + bottomGap;
@@ -2253,9 +2440,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           figureGroup.userData.visibleAlphaBottomInset = alphaInsets.bottom;
         }
         image.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
-        figureGroup.add(image);
+        standeeArtGroup.add(image);
         reportVisualBaseContact(token.imageDataUri || character.portrait ? 'portrait' : 'fallback');
-      }, true);
+      }, true, board.animateStandeeGifs === true);
     };
 
     if (token.modelDataUri && token.modelFormat) {
@@ -2442,6 +2629,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const propsRef = useRef(props); propsRef.current = props;
   const colorsRef = useRef(colors); colorsRef.current = colors;
   const facingPreviewRef = useRef<Props['facingPreview']>(null);
+  const standeeDirectionPreviewRef = useRef<Props['standeeDirectionPreview']>(null);
   const poseRef = useRef<CameraPose>({ theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 });
   const cameraLookAtYRef = useRef(0);
   const cinematicSequenceRef = useRef<CinematicCameraSequence | null>(null);
@@ -2450,6 +2638,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const shotBatchKey = (props.shotAnimations ?? []).map(shot => shot.id).join('|');
   const lastShotBatchKeyRef = useRef(shotBatchKey);
   const layoutRef = useRef({ width: 0, height: 0 });
+  const layoutResizeRef = useRef<(width: number, height: number) => void>(() => undefined);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gestureRef = useRef({
     sx: 0, sy: 0, start: { theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 } as CameraPose,
     moved: false, startDistance: 0, startMid: null as null | { x: number; y: number }, pinchActive: false, touchCount: 0,
@@ -2528,6 +2718,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   }));
 
   buildRef.current = runtime => {
+    if (!runtime.running || runtime.contextLost || isGlContextLost(runtime)) {
+      runtime.contextLost = true;
+      return;
+    }
     const current = propsRef.current;
     const sequence = cinematicSequenceRef.current;
     appendScene(runtime, sequence
@@ -2535,12 +2729,31 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       : { ...current, cinematicCameraActive: false }, colorsRef.current);
   };
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      const runtime = runtimeRef.current;
+      if (!runtime?.running) return;
+      if (isGlContextLost(runtime)) {
+        runtime.contextLost = true;
+        return;
+      }
+      runtime.contextLost = false;
+      buildRef.current(runtime);
+    });
+    return () => subscription.remove();
+  }, []);
+
   const onContextCreate = (gl: ExpoWebGLRenderingContext) => {
     try {
       const renderer = new Renderer({ gl, antialias: true, alpha: false, powerPreference: 'low-power' });
       renderer.setPixelRatio(1);
       const size = layoutRef.current;
-      renderer.setSize(Math.max(1, gl.drawingBufferWidth || size.width), Math.max(1, gl.drawingBufferHeight || size.height), false);
+      const drawingBufferSize = {
+        width: Math.max(1, gl.drawingBufferWidth || size.width),
+        height: Math.max(1, gl.drawingBufferHeight || size.height),
+      };
+      renderer.setSize(drawingBufferSize.width, drawingBufferSize.height, false);
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(42, Math.max(1, size.width) / Math.max(1, size.height), 0.05, 1000);
       camera.up.set(0, 1, 0);
@@ -2559,9 +2772,48 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
         gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0,
-        interactive: [], billboards: [], facingGroups: new Map(), textureSampleTargets: new Map(), modelCache: new Map(), shotEffects: [],
+        drawingBufferSize,
+        canvas: glCanvasRef.current ?? (gl as ExpoWebGLRenderingContext & { canvas?: HTMLCanvasElement }).canvas ?? null,
+        resizeObserver: null,
+        removeContextListeners: null,
+        contextLost: false,
+        interactive: [],
+        billboards: [],
+        facingGroups: new Map(),
+        standeeDirectionGroups: new Map(),
+        standeeDirectionPreview: propsRef.current.standeeDirectionPreview ?? null,
+        animatedGifTextures: new Set(),
+        textureSampleTargets: new Map(),
+        modelCache: new Map(),
+        shotEffects: [],
       };
       runtimeRef.current = runtime;
+      const canvas = runtime.canvas;
+      if (Platform.OS === 'web' && canvas) {
+        const handleContextLost: EventListener = event => {
+          event.preventDefault();
+          runtime.contextLost = true;
+        };
+        const handleContextRestored: EventListener = () => {
+          if (!runtime.running) return;
+          runtime.contextLost = false;
+          buildRef.current(runtime);
+          setError('');
+        };
+        canvas.addEventListener('webglcontextlost', handleContextLost);
+        canvas.addEventListener('webglcontextrestored', handleContextRestored);
+        runtime.removeContextListeners = () => {
+          canvas.removeEventListener('webglcontextlost', handleContextLost);
+          canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+        };
+      }
+      if (Platform.OS === 'web' && canvas?.parentElement && typeof ResizeObserver !== 'undefined') {
+        runtime.resizeObserver = new ResizeObserver(entries => {
+          const bounds = entries[0]?.contentRect;
+          if (bounds) layoutResizeRef.current(bounds.width, bounds.height);
+        });
+        runtime.resizeObserver.observe(canvas.parentElement);
+      }
       previewSnapshotAttemptedRef.current = false;
       focusBoard(false);
       buildRef.current(runtime);
@@ -2571,6 +2823,14 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const animate = (time: number) => {
         if (!runtime.running) return;
         runtime.raf = requestAnimationFrame(animate);
+        if (isGlContextLost(runtime)) {
+          runtime.contextLost = true;
+          return;
+        }
+        if (runtime.contextLost) {
+          runtime.contextLost = false;
+          buildRef.current(runtime);
+        }
         if (time - lastFrame < 32) return;
         lastFrame = time;
         const pose = poseRef.current;
@@ -2626,7 +2886,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         cameraLookAtYRef.current = cameraLookAtY;
         camera.lookAt(pose.x, cameraLookAtY, pose.z);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
+        updateAnimatedGifTextures(runtime, now);
         updateShotAnimations(runtime, now);
+        syncRendererDrawingBuffer(runtime);
         renderer.render(scene, camera);
         for (const [characterId, center] of runtime.textureSampleTargets) {
           const target = center.clone().project(camera);
@@ -2692,14 +2954,44 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     if (runtime?.running) {
       for (const characterId of affectedIds) {
         const preview = props.facingPreview?.characterId === characterId ? props.facingPreview : null;
-        const boardFacing = props.board.tokens.find(token => token.characterId === characterId)?.facing;
+        const token = props.board.tokens.find(candidate => candidate.characterId === characterId);
+        const boardFacing = token?.facing;
         const facing = preview?.facing ?? boardFacing;
         const group = runtime.facingGroups.get(characterId);
         if (group && facing !== undefined) group.rotation.y = -facing * Math.PI / 180;
+        const standee = runtime.standeeDirectionGroups.get(characterId);
+        if (standee && facing !== undefined) {
+          standee.facing = facing;
+          const rotation = props.standeeDirectionPreview?.characterId === characterId
+            ? props.standeeDirectionPreview.rotation
+            : token?.standeeRotationY ?? 0;
+          standee.group.rotation.y = -(facing + rotation) * Math.PI / 180;
+        }
       }
     }
     facingPreviewRef.current = props.facingPreview ?? null;
   }, [props.facingPreview, props.board.tokens]);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    const previous = standeeDirectionPreviewRef.current;
+    const affectedIds = new Set<string>();
+    if (previous?.characterId) affectedIds.add(previous.characterId);
+    if (props.standeeDirectionPreview?.characterId) affectedIds.add(props.standeeDirectionPreview.characterId);
+    if (runtime) runtime.standeeDirectionPreview = props.standeeDirectionPreview ?? null;
+    if (runtime?.running) {
+      for (const characterId of affectedIds) {
+        const token = props.board.tokens.find(candidate => candidate.characterId === characterId);
+        const standee = runtime.standeeDirectionGroups.get(characterId);
+        if (!standee || !token) continue;
+        const rotation = props.standeeDirectionPreview?.characterId === characterId
+          ? props.standeeDirectionPreview.rotation
+          : token.standeeRotationY ?? 0;
+        standee.group.rotation.y = -(standee.facing + rotation) * Math.PI / 180;
+      }
+    }
+    standeeDirectionPreviewRef.current = props.standeeDirectionPreview ?? null;
+  }, [props.standeeDirectionPreview, props.board.tokens]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof WebGLRenderingContext !== 'undefined') return;
@@ -2722,6 +3014,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     if (!runtime) return;
     runtime.running = false;
     if (runtime.raf !== null) cancelAnimationFrame(runtime.raf);
+    runtime.resizeObserver?.disconnect();
+    runtime.removeContextListeners?.();
     for (const child of runtime.content.children) disposeObject(child);
     disposeCachedModels(runtime);
     runtime.floor.geometry.dispose();
@@ -2732,8 +3026,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     runtimeRef.current = null;
   }, []);
 
-  const onLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
+  const updateLayoutSize = (width: number, height: number) => {
     const previousSize = layoutRef.current;
     layoutRef.current = { width, height };
     const runtime = runtimeRef.current;
@@ -2752,8 +3045,23 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     runtime.size = { width, height };
     runtime.camera.aspect = Math.max(1, width) / Math.max(1, height);
     runtime.camera.updateProjectionMatrix();
-    runtime.renderer.setSize(Math.max(1, runtime.gl.drawingBufferWidth || width), Math.max(1, runtime.gl.drawingBufferHeight || height), false);
+    syncRendererDrawingBuffer(runtime);
   };
+  layoutResizeRef.current = updateLayoutSize;
+  const onLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    updateLayoutSize(width, height);
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleWindowResize = () => {
+      const parent = runtimeRef.current?.canvas?.parentElement;
+      const bounds = parent?.getBoundingClientRect();
+      if (bounds) layoutResizeRef.current(bounds.width, bounds.height);
+    };
+    window.addEventListener('resize', handleWindowResize);
+    return () => window.removeEventListener('resize', handleWindowResize);
+  }, []);
 
   const responder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: event => (event.nativeEvent as { button?: number }).button !== 1,
@@ -2904,7 +3212,15 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
 
   return (
     <View ref={viewRef} onLayout={onLayout} style={{ flex: 1, overflow: 'hidden', backgroundColor: colors.background }}>
-      <GLView onContextCreate={onContextCreate} style={{ flex: 1 }} />
+      <GLView
+        nativeRef_EXPERIMENTAL={canvas => {
+          glCanvasRef.current = canvas && typeof canvas === 'object' && 'getBoundingClientRect' in canvas
+            ? canvas as unknown as HTMLCanvasElement
+            : null;
+        }}
+        onContextCreate={onContextCreate}
+        style={{ flex: 1 }}
+      />
       <View
         testID="tactical-3d-board-input"
         accessibilityLabel={tr('3D tactical board. Drag to {0}; pinch or use the mouse wheel to zoom.', props.panMode ? tr('Pan camera') : tr('Orbit camera'))}

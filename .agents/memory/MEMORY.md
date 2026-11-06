@@ -42,7 +42,7 @@
 - [Expo web font loading](fallout-pnp-expo-web-font-fallback.md) — a pending font hook can leave the browser preview blank even when Metro is healthy; don't gate web rendering on fonts.
 - [Custom consumable mechanics](fallout-pnp-custom-consumables.md) — effect notes stay descriptive and GM-adjudicated until the user defines automated rules.
 - [Fallout PnP addiction tracking](fallout-pnp-addiction-tracking.md) — choose a status stage first; attach causes later and keep each chem’s withdrawal stage independent.
-- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — board art fits fully in the 2D icon; source/crop stays icon-only and the 3D standee remains anchored.
+- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — board art fits the 2D icon; status bars depth-test against opaque standee pixels.
 - [Vehicle crew seats](fallout-pnp-tactical-visualizer.md) — keep pilot/gunner roles plus passenger assignments based on printed capacity; ranges use their maximum.
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
 - [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.
@@ -51,6 +51,6 @@
 - [Campaign chem tags](fallout-pnp-campaign-chem-tags.md) — retired tags stay active for saved perk conditions, but are hidden from new selections and editable by label.
 - [Combat one-shot audio interruptions](fallout-pnp-audio-interruptions.md) — Expo Audio may resume interrupted players at OS audio-focus recovery; explicitly cancel one-shot sounds across app lifecycle transitions.
 - [Burst audio tails](fallout-pnp-burst-audio-tails.md) — keep clip-duration metadata synced to weapon assets; multishot cues reserve separate players until tails finish.
-- [Combat HUD browser sizing](fallout-pnp-combat-hud-browser-sizing.md) — keep landscape-only layout changes gated; portrait stays unchanged, and browser tests need viewport setup before navigation.
+- [Combat HUD browser sizing](fallout-pnp-combat-hud-browser-sizing.md) — mobile-web tests need viewport setup; observe Expo GL container resizes and sync canvas backing size plus renderer viewport.
 - [UPNG alpha test fixtures](fallout-pnp-upng-alpha-fixtures.md) — when encoding indexed PNG test fixtures, use opaque colored pixels and transparent black for reliable alpha decoding.
 - [Structured patch contexts](patch-contexts.md) — anchor each distant edit with surrounding text; prefixing `@@` makes it literal file content.

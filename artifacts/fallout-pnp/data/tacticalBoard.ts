@@ -43,10 +43,22 @@ export interface BoardToken extends BoardCell {
   artworkModelColor?: string;
   /** Local yaw correction for vehicle artwork, independent of board-facing direction. */
   artworkRotationY?: number;
+  /** Uniform size of the 3D image standee. */
   imageScale?: number;
+  /** Independent zoom for the round 2D board icon. */
+  iconZoom?: number;
   /** Legacy-named crop offsets used only by the 2D board icon; ignored by the 3D standee. */
   imageOffsetX?: number;
   imageOffsetY?: number;
+  /** Independent 3D image-standee bounds; these do not affect the round 2D icon. */
+  standeeScaleX?: number;
+  standeeScaleY?: number;
+  /** Flip only the 3D image standee horizontally. */
+  standeeMirrored?: boolean;
+  /** Render the 3D image standee as a yaw-oriented, double-sided plane. */
+  standeeDirectional?: boolean;
+  /** Local yaw correction relative to the character's facing arrow. */
+  standeeRotationY?: number;
   /** Board-only 3D replacement; embedded in campaign JSON for portability. */
   modelDataUri?: string;
   modelFormat?: 'glb' | 'stl';
@@ -71,7 +83,8 @@ export interface BoardToken extends BoardCell {
 }
 
 const CHARACTER_BOARD_APPEARANCE_KEYS = [
-  'imageDataUri', 'boardArtworkSource', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'imageOffsetX', 'imageOffsetY',
+  'imageDataUri', 'boardArtworkSource', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'iconZoom', 'imageOffsetX', 'imageOffsetY',
+  'standeeScaleX', 'standeeScaleY', 'standeeMirrored', 'standeeDirectional', 'standeeRotationY',
   'artworkRotationY',
   'modelDataUri', 'modelFormat', 'modelName', 'modelScale',
   'modelOffsetX', 'modelOffsetY', 'modelOffsetZ',
@@ -254,6 +267,10 @@ export interface TacticalBoard {
   movementTerrain: 1 | 2 | 3;
   lightingCondition?: TacticalLightingCondition;
   moonPhase?: TacticalMoonPhase;
+  /** Hides character miniature bases in the 3D renderer while retaining facing arrows. */
+  removeBases?: boolean;
+  /** Plays animated GIFs used by 3D character standees; false preserves first-frame rendering. */
+  animateStandeeGifs?: boolean;
   /** Enables the 3D-only attack camera sequence; ignored by 2D rendering. */
   cinematicCameraEnabled?: boolean;
 }
@@ -368,6 +385,8 @@ export const createTacticalBoard = (): TacticalBoard => ({
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
   lightingCondition: DEFAULT_TACTICAL_LIGHTING_CONDITION,
   moonPhase: DEFAULT_TACTICAL_MOON_PHASE,
+  removeBases: false,
+  animateStandeeGifs: false,
   cinematicCameraEnabled: false,
 });
 /** Shared 2D/3D board bounds, including the hex row spacing used by cellPoint. */
@@ -428,8 +447,14 @@ export function isCharacterBoardAppearance(value: unknown): value is CharacterBo
     && (appearance.modelName === undefined
       || (typeof appearance.modelName === 'string' && appearance.modelName.length <= 60))
     && finite('imageScale', 0.25, 4)
+    && finite('iconZoom', 0.25, 4)
     && finite('imageOffsetX', -1, 1)
     && finite('imageOffsetY', -1, 1)
+    && finite('standeeScaleX', 0.25, 4)
+    && finite('standeeScaleY', 0.25, 4)
+    && (appearance.standeeMirrored === undefined || typeof appearance.standeeMirrored === 'boolean')
+    && (appearance.standeeDirectional === undefined || typeof appearance.standeeDirectional === 'boolean')
+    && finite('standeeRotationY', -3600, 3600)
     && finite('artworkRotationY', -3600, 3600)
     && finite('modelScale', 0.2, 3)
     && finite('modelOffsetX', -10, 10)
@@ -449,6 +474,8 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
   if (b.version !== 1 || !['hex', 'square'].includes(b.grid)
     || !finite(b.metersPerCell, 0.25, 100) || !finite(b.columns, 10, 200) || !finite(b.rows, 10, 200)
     || !Number.isInteger(b.columns) || !Number.isInteger(b.rows)
+    || (b.removeBases !== undefined && typeof b.removeBases !== 'boolean')
+    || (b.animateStandeeGifs !== undefined && typeof b.animateStandeeGifs !== 'boolean')
     || (b.cinematicCameraEnabled !== undefined && typeof b.cinematicCameraEnabled !== 'boolean')
     || (b.lightingCondition !== undefined && !isTacticalLightingCondition(b.lightingCondition))
     || (b.moonPhase !== undefined && !isTacticalMoonPhase(b.moonPhase))
@@ -485,8 +512,14 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (t.movedMeters === undefined || finite(t.movedMeters, 0, 100000))
     && (t.driverAttackedRound === undefined || (Number.isInteger(t.driverAttackedRound) && t.driverAttackedRound >= 0))
     && (t.imageScale === undefined || finite(t.imageScale, 0.25, 4))
+    && (t.iconZoom === undefined || finite(t.iconZoom, 0.25, 4))
     && (t.imageOffsetX === undefined || finite(t.imageOffsetX, -1, 1))
     && (t.imageOffsetY === undefined || finite(t.imageOffsetY, -1, 1))
+    && (t.standeeScaleX === undefined || finite(t.standeeScaleX, 0.25, 4))
+    && (t.standeeScaleY === undefined || finite(t.standeeScaleY, 0.25, 4))
+    && (t.standeeMirrored === undefined || typeof t.standeeMirrored === 'boolean')
+    && (t.standeeDirectional === undefined || typeof t.standeeDirectional === 'boolean')
+    && (t.standeeRotationY === undefined || finite(t.standeeRotationY, -3600, 3600))
     && (t.artworkRotationY === undefined || finite(t.artworkRotationY, -3600, 3600))
     && (t.elevation === undefined || finite(t.elevation, -100, 100))
     && (t.extrusionHeight === undefined || finite(

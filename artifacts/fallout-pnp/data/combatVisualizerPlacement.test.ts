@@ -123,7 +123,7 @@ test('vehicle model-front alignment stays separate from its board-facing directi
   assert.match(modelManager, /modelRotationY: hasModel \? draft\.modelRotationY : undefined/);
   assert.match(modelManager, /facing: 0,[\s\S]*?elevation: 0/);
   assert.match(boardArtworkManager, /const \[artworkRotationY, setArtworkRotationY\] = useState\(token\.artworkRotationY \?\? 0\)/);
-  assert.match(boardArtworkManager, /testID="board-artwork-preview-controls"[\s\S]*?flexDirection: vehicle \? 'row' : 'column'/);
+  assert.match(boardArtworkManager, /testID="board-artwork-preview-controls"[\s\S]*?flexDirection: 'row'/);
   assert.match(boardArtworkManager, /FacingDial[\s\S]*?value=\{artworkRotationY\}[\s\S]*?label=\{\`\$\{tr\('BOARD ARTWORK'\)\} \$\{tr\('FACING'\)\}\`\}[\s\S]*?testID="board-artwork-facing-dial"/);
   assert.match(boardArtworkManager, /previewToken[\s\S]*?facing: 0,\s*artworkRotationY,/);
   assert.match(boardArtworkManager, /patch\.artworkRotationY = artworkRotationY/);
@@ -141,7 +141,7 @@ test('vehicle model-front alignment stays separate from its board-facing directi
   assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,/);
   assert.doesNotMatch(board3D, /makePreviewFacingArrow\(\s*facingGroup/);
   assert.match(board2D, /const vehicleArtworkFacing = facing \+ \(t\.artworkRotationY \?\? 0\)/);
-  assert.match(board2D, /<SvgImage href=\{uri\} x=\{-t\.width \* CELL \/ 2\} y=\{-t\.length \* CELL \/ 2\}/,
+  assert.match(board2D, /<RecoverableSvgImage reloadKey=\{assetReloadKey\} href=\{uri\} x=\{-t\.width \* CELL \/ 2\} y=\{-t\.length \* CELL \/ 2\}/,
     'vehicle artwork bounds are centered on the hex anchor before facing rotation');
 });
 
@@ -228,8 +228,13 @@ test('3D fallback standees keep cutouts while custom artwork preserves its suppl
   assert.match(board3D, /const removeWhiteBackground = !hasCustomCharacterArtwork/);
   assert.match(board3D, /uniform float standeeRemoveWhiteBackground/);
   assert.match(board3D, /standeeRemoveWhiteBackground \* standeeHasWhiteBackground\(\) \* standeeWhitePixel/);
-  assert.match(board3D, /Math\.min\(1\.55, 0\.85 \* \(token\.imageScale \?\? 1\)\) \* visualSize \* characterImageScaleMultiplier/);
-  assert.match(board3D, /imageAspect\) \* visualSize \* characterImageScaleMultiplier/);
+  assert.match(
+    board3D,
+    /Math\.min\(1\.55, 0\.85 \* \(token\.imageScale \?\? 1\)\)\s*\*\s*visualSize \* characterImageScaleMultiplier \* \(token\.standeeScaleY \?\? 1\)/,
+  );
+  assert.match(board3D, /imageAspect\)\s*\* visualSize \* characterImageScaleMultiplier \* \(token\.standeeScaleX \?\? 1\)/);
+  assert.match(board3D, /characterImageScaleMultiplier \* \(token\.standeeScaleY \?\? 1\)/);
+  assert.match(board3D, /standeeArtGroup\.position\.set\([\s\S]*token\.modelOffsetX \?\? 0,[\s\S]*token\.modelOffsetY \?\? 0,[\s\S]*token\.modelOffsetZ \?\? 0/);
   assert.match(board3D, /function createStandeeOutlineMaterial\(\s*texture: THREE\.Texture,\s*tint: THREE\.Color,\s*removeWhiteBackground: boolean,/);
   assert.match(board3D, /float standeeHasWhiteBackground\(\)/);
   assert.match(board3D, /diffuseColor\.a \*= 1\.0 - standeeWhiteKey/);
@@ -239,10 +244,47 @@ test('3D fallback standees keep cutouts while custom artwork preserves its suppl
   assert.match(board3D, /innerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.03\)/);
 });
 
+test('directional standees are mirrored double-sided planes with yaw independent from the base meshes', () => {
+  assert.match(board3D, /standeeArtGroup\.scale\.x = token\.standeeMirrored \? -1 : 1/);
+  assert.match(board3D, /directionalStandee[\s\S]*?new THREE\.PlaneGeometry\(1, 1\)[\s\S]*?createStandeePlaneMaterial/);
+  assert.match(board3D, /side: THREE\.DoubleSide/);
+  assert.match(board3D, /standeeArtGroup\.rotation\.y = -\(facing \+ preview\) \* Math\.PI \/ 180/);
+  assert.match(board3D, /standeeDirectionGroups\.set\(character\.id, \{ group: standeeArtGroup, facing \}\)/);
+  assert.match(board3D, /standeeDirectionPreview[\s\S]*?standee\.group\.rotation\.y/);
+});
+
+test('remove bases is a saved map option that keeps character facing arrows at ground level', () => {
+  assert.match(mapSettingsPanel, /<Section title="MAP OPTIONS">[\s\S]*?testID="combat-map-remove-bases-toggle"/);
+  assert.match(mapSettingsPanel, /set\(\{ removeBases: !board\.removeBases \}\)/);
+  assert.match(board3D, /const miniatureBaseTopY = board\.removeBases \? 0 : MINIATURE_BASE_TOP/);
+  assert.match(board3D, /if \(!board\.removeBases\) \{\s*const baseTint = token\.baseColor/);
+  assert.match(board3D, /figureGroup\.position\.y = miniatureBaseTopY/);
+  assert.match(board3D, /makeBaseFacingTriangle\([\s\S]*?miniatureBaseTopY/);
+  assert.match(board3D, /triangle\.position\.y = topY \+ 0\.002/);
+});
+
+test('the map animation option animates only enabled 3D standee GIFs and keeps first-frame fallback', () => {
+  const artworkModal = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
+  const modelModal = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
+  assert.match(mapSettingsPanel, /testID="combat-map-animate-standee-gifs-toggle"/);
+  assert.match(mapSettingsPanel, /set\(\{ animateStandeeGifs: !board\.animateStandeeGifs \}\)/);
+  assert.match(board3D, /addTexture\(runtime, characterImage[\s\S]*?true, board\.animateStandeeGifs === true\)/);
+  assert.match(board3D, /decodeAnimatedGifDataUri\(uri\)/);
+  assert.match(board3D, /updateAnimatedGifTextures\(runtime, now\)/);
+  assert.match(board3D, /firstFrameArtworkUri\(uri\)/);
+  assert.match(artworkModal, /animateStandeeGifs: board\.animateStandeeGifs/);
+  assert.match(modelModal, /animateStandeeGifs: board\.animateStandeeGifs/);
+});
+
 test('Advanced token settings combine board artwork and 3D model editing without losing the fallback art', () => {
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
   const artworkManager = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
   const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
+  const combatVisualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  assert.match(tokenPanel, /testID="token-settings-close"/);
+  assert.match(tokenPanel, /accessibilityLabel=\{tr\('Close token settings'\)\}/);
+  assert.match(tokenPanel, /onPress=\{props\.onClose\}/);
+  assert.match(combatVisualizer, /<TokenPanel[\s\S]*?onClose=\{\(\) => setTab\(null\)\}/);
   assert.match(tokenPanel, /label=\{tr\('ADVANCED'\)\}/);
   assert.match(tokenPanel, /testID="board-advanced-manager-open"/);
   assert.doesNotMatch(tokenPanel, /<ModelManagerModal/);
@@ -252,6 +294,8 @@ test('Advanced token settings combine board artwork and 3D model editing without
   assert.match(artworkManager, /testID="board-artwork-save"/);
   assert.match(artworkManager, /testID="board-model-reset"/);
   assert.match(artworkManager, /POSITION \(HEX UNITS\)/);
+  assert.match(artworkManager, /STANDEE BOUNDS & POSITION/);
+  assert.match(artworkManager, /board-standee-offset-\$\{axis\.toLowerCase\(\)\}/);
   assert.match(artworkManager, /ROTATION \(DEGREES\)/);
   const transformStart = artworkManager.indexOf('<Section title="MODEL TRANSFORM">');
   const transformEnd = artworkManager.indexOf('</Section>', transformStart);
@@ -282,7 +326,7 @@ test('Advanced token settings combine board artwork and 3D model editing without
   assert.match(board3D, /token\.modelColor \? colorHex\(token\.modelColor\) : tint/);
   assert.match(board3D, /token\.baseColor \?\? '#111111'/);
   assert.match(board3D, /const addCharacterStandee = \(\) =>/);
-  assert.match(board3D, /addTexture\(runtime, characterImage, generation,[\s\S]*?\}, true\);/);
+  assert.match(board3D, /addTexture\(runtime, characterImage, generation,[\s\S]*?\}, true, board\.animateStandeeGifs === true\)/);
   assert.match(board3D, /: addCharacterStandee\(\)/);
   assert.match(board3D, /else \{\s*addCharacterStandee\(\);\s*\}/);
 });
@@ -341,7 +385,7 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(baseTriangle, /const tipZ = -0\.445 \* scale/);
   assert.match(baseTriangle, /triangle\.position\.y = topY \+ 0\.002/);
   assert.doesNotMatch(baseTriangle, /shaft|ConeGeometry/);
-  assert.match(board3D, /makeBaseFacingTriangle\(\s*facingGroup,\s*color\.primary,\s*MINIATURE_BASE_TOP/);
+  assert.match(board3D, /makeBaseFacingTriangle\(\s*facingGroup,\s*color\.primary,\s*miniatureBaseTopY/);
   assert.match(modelManager, /facing: 0,[\s\S]*elevation: 0/);
   assert.match(modelManager, /tokens: \[previewToken\]/);
   assert.match(modelManager, /previewOnlyFacingIndicator/);
@@ -467,7 +511,7 @@ test('tool panels anchor over the lower HUD and stay below the right-side toolba
 
   assert.ok(viewportStart >= 0 && overlayStart > viewportStart && panelStart > overlayStart);
   assert.ok(nextMapSibling > panelStart);
-  assert.match(combat, /const toolPanelTop = mapViewportTop \+ 16 \+ rightToolbarHeight/);
+  assert.match(combat, /const toolPanelTop = landscapeHeaderControlsAtRight[\s\S]*?mapViewportTop \+ 16 \+ rightToolbarHeight/);
   assert.match(combat, /onLayout=\{event => setRightToolbarHeight\(Math\.ceil\(event\.nativeEvent\.layout\.height\)\)\}/);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /pointerEvents="box-none"/);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /position: 'absolute'/);

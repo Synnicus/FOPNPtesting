@@ -110,6 +110,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
   const mobileLandscape = useMobileWebLandscape();
+  const horizontalLayout = winW > winH;
   const narrow = winW < 560;
   const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
@@ -195,6 +196,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const sideL = insets.left, sideR = insets.right;
   const landscapeContentWidth = Math.max(320, winW - sideL - sideR);
   const landscapeInitiativeWidth = Math.round(Math.max(0, winW - sideL - sideR) * 0.5);
+  const landscapeHeaderControlsAtRight = mobileLandscape && !initiativePopupOpen;
+  const landscapeRightToolbarTop = landscapeHeaderControlsAtRight ? topPad + 38 : 8;
   const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
   const floatingHudWidth = Math.min(
     mobileLandscape ? landscapeDockWidth : 440,
@@ -203,9 +206,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const floatingHudLeft = sideL + Math.max(0, (landscapeContentWidth - floatingHudWidth) / 2);
   const floatingHudPortraitWidth = Math.min(76, Math.max(58, Math.round(winW * 0.08)));
   const floatingHudBottom = Math.max(insets.bottom, 4) + 4;
-  const floatingHudLogLeft = floatingHudLeft + 1 + 6 + (floatingHudPortraitWidth - 40) / 2;
+  const floatingHudLogSize = Math.min(130, Math.max(80, Math.round(floatingHudWidth * 0.28)));
+  const floatingHudLogLeft = mobileLandscape
+    ? floatingHudLeft + 6
+    : floatingHudLeft + 1 + 6 + (floatingHudPortraitWidth - 40) / 2;
   const floatingHudLogBottom = floatingHudBottom + 5;
-  const toolPanelTop = mapViewportTop + 16 + rightToolbarHeight;
+  const toolPanelTop = landscapeHeaderControlsAtRight
+    ? Math.max(mapViewportTop + 16 + rightToolbarHeight, landscapeRightToolbarTop + rightToolbarHeight + 16)
+    : mapViewportTop + 16 + rightToolbarHeight;
   const toolPanelBottom = Math.max(insets.bottom, 8) + 8;
   const toolPanelRight = mobileLandscape ? 96 : 56;
   const toolPanelAvailableHeight = Math.max(0, winH - toolPanelTop - toolPanelBottom);
@@ -1282,7 +1290,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               pointerEvents: 'box-none',
               position: 'absolute',
               top: topPad,
-              left: app.initiativeEntries.length ? landscapeInitiativeWidth + 6 : 6,
+              left: landscapeHeaderControlsAtRight
+                ? undefined
+                : app.initiativeEntries.length ? landscapeInitiativeWidth + 6 : 6,
+              right: landscapeHeaderControlsAtRight ? 8 : undefined,
               zIndex: 32,
               elevation: 18,
             }}
@@ -1617,7 +1628,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             style={{
             position: 'absolute',
             right: 8,
-            top: 8,
+            top: landscapeRightToolbarTop,
             flexDirection: mobileLandscape ? 'row' : 'column',
             flexWrap: mobileLandscape ? 'wrap' : 'nowrap',
             justifyContent: mobileLandscape ? 'flex-end' : 'flex-start',
@@ -1776,6 +1787,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   characters={chars}
                   token={selectedToken}
                   patch={patch}
+                  onClose={() => setTab(null)}
                   onFacingPreview={(characterId, facing) => setFacingPreview(
                     facing === null ? null : { characterId, facing },
                   )}
@@ -2129,6 +2141,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               showLogButton={!floatingHud || !!selectedId}
               compact={narrow}
               landscape={floatingHud}
+              horizontalLayout={horizontalLayout}
+              horizontalLayoutWidth={floatingHud ? floatingHudWidth : landscapeContentWidth}
               bottomInset={floatingHud
                 ? 4
                 : Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
@@ -2303,6 +2317,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               compact
               landscape={mobileLandscape}
               iconOnly={!mobileLandscape}
+              miniature={mobileLandscape}
+              buttonWidth={mobileLandscape ? floatingHudLogSize : undefined}
             />
           </View>
         ) : null}

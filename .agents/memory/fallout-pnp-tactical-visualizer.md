@@ -45,6 +45,24 @@ The optional 3D board is a second renderer of the same tactical state, available
 
 **How to apply:** Do not fork combat or movement state for 3D. Keep model files portable with campaign data without app-imposed file-size or triangle-count caps; retain structural validation, texture safeguards, and the 2D board fallback.
 
+The map-level Remove Bases option hides miniature bases under non-vehicle characters in 3D while leaving facing arrows visible on the map. It defaults off for legacy and new maps.
+
+**Why:** The user wants character art to stand directly on the map without losing its directional cue.
+
+**How to apply:** Persist this as a tactical-board visual option; when enabled, place character art and its facing arrow at ground height and omit only the base meshes. Do not affect vehicles or 2D icons.
+
+Character standees can be mirrored or switched to a two-sided, direction-oriented plane. These controls affect only 3D standee art, not the round board icon; the yaw correction follows the token's facing so it can be aligned to the base arrow.
+
+**Why:** The user wants Doom-style front/back presentation and independent standee alignment without changing icon crop or base facing.
+
+**How to apply:** Persist the settings with character board appearance, keep them separate from icon zoom/crop, and replace them with model controls when a 3D model is uploaded.
+
+Animated GIFs used as 3D standee art are a map-level opt-in; off means the existing first-frame-only display.
+
+**Why:** The user wants control over animation without changing the default appearance or 2D icon behavior.
+
+**How to apply:** Animate only 3D standee textures when the map option is on; keep the first-frame path as the default and fallback for unsupported GIFs.
+
 The exact north-up 90° view is a camera reset, not a manual orbit endpoint. The reset should frame the placed battlefield rather than the entire mostly-empty board. Uploaded map backgrounds should remain aligned with the 2D board, while decorative default terrain should not visually lock to the cell grid.
 
 **Why:** The user reported that orbiting to 90° locked the view and that fitting the full 80×60 board made the battle too small to see.
@@ -123,11 +141,11 @@ When placing an assigned vehicle crew member as an independent board token, iden
 
 **How to apply:** Stage the character normally after warning. On final placement confirmation, clear the crew seat and place the character at the selected board cell in the same board update.
 
-The 3D board rebuild effect disposes and reloads scene textures, so array-valued overlay props must keep stable references during transient UI updates such as facing-dial movement.
+The 3D board rebuild effect disposes and reloads scene textures, so array-valued overlay props must keep stable references during transient UI updates such as facing-dial movement. Failed asset loads and graphics-context restoration must also trigger automatic recovery in both board renderers.
 
-**Why:** Newly allocated empty blast-ring and burst-target arrays retriggered a full scene rebuild on each dial update, briefly removing terrain and standee textures.
+**Why:** Newly allocated empty blast-ring and burst-target arrays retriggered a full scene rebuild on each dial update, briefly removing terrain and standee textures. Texture load failures were silently ignored, and neither 2D SVG assets nor 3D textures had a general retry/restore path.
 
-**How to apply:** Memoize computed overlay arrays and reuse module-level empty arrays passed to the 3D canvas. Keep transient facing previews on their dedicated in-place rotation path rather than adding them to scene-rebuild dependencies.
+**How to apply:** Memoize computed overlay arrays and reuse module-level empty arrays passed to the 3D canvas. Keep transient facing previews on their dedicated in-place rotation path rather than adding them to scene-rebuild dependencies. Retry transient 2D/3D asset loads, refresh board assets when the app resumes, and rebuild 3D scene textures after WebGL context restoration.
 
 The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI influences may improve clarity, pacing, and feedback, but should not replace its classic visual character.
 
@@ -159,14 +177,20 @@ Generated vehicle models from 2D artwork keep the image texture on top, while th
 
 **How to apply:** Enable white-background removal only for the built-in race-standee fallback. Preserve every custom image pixel and its authored alpha; use that same alpha mask for both outline layers.
 
-Uploaded board artwork remains the 3D character standee source. The source selector and crop offsets affect only the 2D round icon; board artwork fits fully inside the circle, while the character portrait keeps its cover crop. The 3D standee ignores icon offsets and stays anchored over its base.
+Uploaded board artwork remains the 3D character standee source. The source selector, icon zoom, and crop offsets affect only the 2D round icon; board artwork fits fully inside the circle, while the character portrait keeps its cover crop. Standee zoom, width/height, and XYZ placement are independent of the round icon and never move the base. When a custom 3D model is present, show its model-transform controls instead of the image-standee fit controls.
 
-**Why:** The user wants board artwork fully visible in the round icon and clarified that selecting a portrait or moving the icon crop must leave the uploaded 3D standee unchanged.
+**Why:** The user wants board artwork fully visible in the round icon and clarified that selecting a portrait or moving the icon crop must leave the uploaded 3D standee unchanged. They also want separate bounds and position controls for the 3D standee, including vertical floating/submerging.
 
-**How to apply:** Keep board artwork and portrait data separate; use contain/meet for board artwork in the round preview and 2D renderer, and keep source selection/crop offsets confined to the 2D icon. Do not pass or apply icon crop offsets in the 3D renderer or its preview.
+**How to apply:** Keep board artwork and portrait data separate; use contain/meet for board artwork in the round preview and 2D renderer, and keep source selection, `iconZoom`, and crop offsets confined to the 2D icon. Use standee zoom and independent width/height factors for the image standee, and reuse the existing XYZ transform controls only when no custom model is uploaded; keep the base centered and fixed.
 
 The aimed-shot picker uses the target's race-tag-resolved standee, tinted with the active theme color. Vehicle targets keep their vehicle-specific diagram art instead of receiving a character standee.
 
 **Why:** The user wants recognizable race-based target artwork while preserving vehicle targeting silhouettes.
 
 **How to apply:** Resolve character artwork with the same race-tag lookup as the board, use alpha-preserving image tinting, and leave vehicle archetypes on their dedicated vehicle illustration.
+
+Health and AP billboards must depth-test against standee alpha so their bars cannot draw across opaque artwork. Keep depth writing disabled for the bars.
+
+**Why:** The user wants health and action-point bars hidden wherever they overlap standee artwork.
+
+**How to apply:** Keep standees writing depth only for alpha-visible pixels; use depth testing for status indicators and avoid writing their depth.

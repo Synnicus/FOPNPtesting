@@ -210,7 +210,7 @@ test('map settings overlay covers the header and initiative strip without displa
   assert.match(panel, /zIndex: 60/);
 });
 
-test('landscape visualizer uses a compact top-left initiative strip with floating header actions', () => {
+test('landscape visualizer stacks header actions above right-side tools when the tracker is closed', () => {
   const landscapeControls = visualizer.indexOf('testID="combat-visualizer-landscape-header-controls"');
   const headerStart = visualizer.indexOf('<TacticalHeaderContainer compact={mobileLandscape} testID="combat-visualizer-header">');
   const initiativeStart = visualizer.indexOf('testID="combat-visualizer-initiative-strip"');
@@ -223,6 +223,11 @@ test('landscape visualizer uses a compact top-left initiative strip with floatin
   assert.match(strip, /width: landscapeInitiativeWidth/);
   assert.match(strip, /height: 40/);
   assert.match(visualizer, /landscapeInitiativeWidth = Math\.round\([\s\S]*? \* 0\.5\)/);
+  assert.match(visualizer, /landscapeHeaderControlsAtRight = mobileLandscape && !initiativePopupOpen/);
+  assert.match(visualizer, /right: landscapeHeaderControlsAtRight \? 8 : undefined/);
+  assert.match(visualizer, /landscapeRightToolbarTop = landscapeHeaderControlsAtRight \? topPad \+ 38 : 8/);
+  assert.match(visualizer, /top: landscapeRightToolbarTop/);
+  assert.match(visualizer, /Math\.max\(mapViewportTop \+ 16 \+ rightToolbarHeight, landscapeRightToolbarTop \+ rightToolbarHeight \+ 16\)/);
   assert.match(visualizer, /width: mobileLandscape \? Math\.round\(78 \* 0\.8\)/);
   assert.match(visualizer, /size=\{mobileLandscape \? 20 : 34\}/);
 });
@@ -365,7 +370,17 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(artworkModal, /imageDataUri: previewStandeeDataUri/);
   assert.match(artworkModal, /imageOffsetX: undefined/);
   assert.match(artworkModal, /imageOffsetY: undefined/);
+  assert.match(artworkModal, /const \[iconZoom, setIconZoom\] = useState\(token\.iconZoom \?\? token\.imageScale \?\? 1\)/);
+  assert.match(artworkModal, /testID="board-icon-zoom-out"/);
+  assert.match(artworkModal, /testID="board-icon-zoom-in"/);
+  assert.match(artworkModal, /width: vehicle \? '92%' : `\$\{iconZoom \* 100\}%`/);
+  assert.match(artworkModal, /label=\{tr\('PORTRAIT ZOOM'\)\}[\s\S]*?testIDPrefix="board-standee-zoom"/);
+  assert.match(artworkModal, /testID="board-standee-mirror"/);
+  assert.match(artworkModal, /testID="board-standee-direction-toggle"/);
+  assert.match(artworkModal, /testID="board-standee-direction-dial"/);
+  assert.match(artworkModal, /standeeDirectionPreview=\{standeeDirectionPreview\}/);
   assert.match(artworkModal, /Character Portrait changes only the 2D icon; uploaded Board Artwork stays the 3D standee/);
+  assert.match(board2d, /const sc = t\.iconZoom \?\? t\.imageScale \?\? 1/);
   assert.match(board2d, /t\.boardArtworkSource === 'characterPortrait'/);
   assert.match(board2d, /fullBoardArtworkInIcon[\s\S]*?preserveAspectRatio=\{fullBoardArtworkInIcon \|\| fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'\}/);
   assert.doesNotMatch(board3d, /token\.boardArtworkSource === 'characterPortrait'/);
@@ -376,16 +391,17 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(artworkModal, /testID="board-artwork-clear"/);
   assert.match(artworkModal, /testID="board-model-remove"/);
   assert.match(artworkModal, /testID=\{`board-model-rotation-\$\{axis\.toLowerCase\(\)\}`\}/);
-  assert.match(artworkModal, /label=\{tr\('PORTRAIT ZOOM'\)\}/);
-  assert.match(artworkModal, /label=\{tr\('CROP X'\)\}/);
-  assert.match(artworkModal, /label=\{tr\('CROP Y'\)\}/);
+  assert.match(artworkModal, /label=\{tr\('STANDEE WIDTH'\)\}/);
+  assert.match(artworkModal, /label=\{tr\('STANDEE HEIGHT'\)\}/);
+  assert.match(artworkModal, /STANDEE BOUNDS & POSITION/);
+  assert.doesNotMatch(artworkModal, /label=\{tr\('(CROP X|CROP Y)'\)\}/);
   assert.match(artworkModal, /testID="board-model-scale"/);
-  assert.match(artworkModal, /previewOnlyFacingIndicator=\{vehicle\}/);
+  assert.match(artworkModal, /previewOnlyFacingIndicator=\{vehicle \|\| standeeDirectional\}/);
   assert.match(artworkModal, /label=\{tr\('DISPLAY HEIGHT \(M\)'\)\}/);
   assert.match(artworkModal, /dominantVisibleArtworkColor\(artwork\)/);
   assert.match(artworkModal, /testID="board-artwork-model-color"/);
   assert.match(artworkModal, /artworkModelColor/);
-  assert.match(artworkModal, /character-sheet portrait/);
+  assert.match(artworkModal, /round 2D icon is unchanged/);
   assert.match(characterEditor, /testID="character-portrait-fit-toggle"/);
   assert.match(characterEditor, /portraitFitMode === 'cover' \? 'CROP' : 'FULL'/);
   assert.match(characterEditor, /testID="character-board-appearance-advanced"/);
@@ -398,7 +414,7 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board2d, /key=\{\`\$\{t\.characterId\}-ap-\$\{index\}\`\}/);
   assert.match(board3d, /const MINIATURE_BASE_TOP = 0\.094/);
   assert.match(board3d, /new THREE\.CylinderGeometry\(0\.44, 0\.44, 0\.08, 24\)/);
-  assert.match(board3d, /figureGroup\.position\.y = MINIATURE_BASE_TOP/);
+  assert.match(board3d, /figureGroup\.position\.y = miniatureBaseTopY/);
   assert.match(board3d, /const characterImageHeight = characterImage/);
   assert.match(board3d, /image\.position\.set\(\s*0,\s*characterImageHeight \/ 2 - bottomGap,\s*0,/);
   assert.match(board3d, /Math\.max\(0, alphaBottomInset \/ imageHeight\) \* characterImageHeight/);
@@ -408,7 +424,8 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board3d, /kind,\s*visibleBottom: bounds\.min\.y,\s*baseTop,/);
   assert.match(board3d, /groundY \+ \(isVehicle \|\| token\.modelDataUri \? token\.modelOffsetY \?\? 0 : 0\) \+ artHeight \+ 0\.32/);
   assert.match(board3d, /statusGroup\.renderOrder = 10000/);
-  assert.match(board3d, /transparent: true,[\s\S]*?opacity: 1,[\s\S]*?depthTest: false,[\s\S]*?depthWrite: false/);
+  assert.match(board3d, /const statusMaterial = \(hex: number\) => new THREE\.MeshBasicMaterial\(\{[\s\S]*?depthTest: true,[\s\S]*?depthWrite: false/);
+  assert.match(board3d, /transparent: true,[\s\S]*?opacity: 1,[\s\S]*?depthTest: true,[\s\S]*?depthWrite: false/);
   assert.match(board3d, /currentHealth\.renderOrder = 10002/);
   assert.match(board3d, /dots\.renderOrder = 10002/);
   assert.match(board3d, /runtime\.billboards\.push\(statusGroup\)/);
@@ -417,6 +434,16 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board3d, /const dotPositions: number\[\] = \[\]/);
   assert.match(board3d, /dotPositions\.push\(/);
   assert.match(board3d, /for \(const billboard of runtime\.billboards\) billboard\.quaternion\.copy\(camera\.quaternion\)/);
+});
+
+test('3D renderer resyncs its viewport after the GL canvas drawing buffer resizes', () => {
+  assert.match(board3d, /drawingBufferSize: \{ width: number; height: number \}/);
+  assert.match(board3d, /canvas\.width !== backingWidth[\s\S]*?canvas\.width = backingWidth[\s\S]*?canvas\.height !== backingHeight[\s\S]*?canvas\.height = backingHeight/);
+  assert.match(board3d, /runtime\.resizeObserver = new ResizeObserver[\s\S]*?layoutResizeRef\.current\(bounds\.width, bounds\.height\)[\s\S]*?runtime\.resizeObserver\.observe\(canvas\.parentElement\)/);
+  assert.match(board3d, /nativeRef_EXPERIMENTAL=\{canvas =>/);
+  assert.match(board3d, /function syncRendererDrawingBuffer\(runtime: Runtime\)[\s\S]*?runtime\.gl\.drawingBufferWidth[\s\S]*?runtime\.gl\.drawingBufferHeight[\s\S]*?runtime\.renderer\.setSize\(width, height, false\)/);
+  assert.match(board3d, /syncRendererDrawingBuffer\(runtime\);\s*renderer\.render\(scene, camera\)/);
+  assert.match(board3d, /runtime\.camera\.updateProjectionMatrix\(\);\s*syncRendererDrawingBuffer\(runtime\);/);
 });
 
 test('combat visualizer spawn button uses a car icon and opens the vehicle spawn panel', () => {

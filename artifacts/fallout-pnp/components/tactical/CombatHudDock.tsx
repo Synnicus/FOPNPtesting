@@ -40,6 +40,8 @@ interface CombatHudDockProps {
   showLogButton?: boolean;
   compact: boolean;
   landscape: boolean;
+  horizontalLayout: boolean;
+  horizontalLayoutWidth: number;
   bottomInset: number;
   onSelectWeapon: (id: string) => void;
   onToggleWeapon: () => void;
@@ -81,6 +83,7 @@ export function CombatHudLogButton({
   iconOnly = false,
   compactLabel = false,
   buttonWidth,
+  miniature = false,
 }: {
   logEntries: string[];
   onPress: () => void;
@@ -89,12 +92,15 @@ export function CombatHudLogButton({
   iconOnly?: boolean;
   compactLabel?: boolean;
   buttonWidth?: number;
+  miniature?: boolean;
 }) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
+  const visibleEntries = logEntries.slice(-3);
   const logWidth = landscape
     ? Math.min(110, Math.max(78, Math.round(viewportWidth * 0.115)))
     : Math.min(190, Math.max(70, Math.round(viewportWidth * 0.18)));
+  const resolvedWidth = buttonWidth ?? logWidth;
   return (
     <TouchableOpacity
       testID="combat-hud-log"
@@ -103,20 +109,21 @@ export function CombatHudLogButton({
       onPress={onPress}
       activeOpacity={0.8}
       style={{
-        width: iconOnly ? 40 : buttonWidth ?? logWidth,
-        minWidth: iconOnly ? 40 : buttonWidth ?? logWidth,
-        height: iconOnly ? 40 : undefined,
+        width: iconOnly ? 40 : resolvedWidth,
+        minWidth: iconOnly ? 40 : resolvedWidth,
+        height: miniature ? resolvedWidth : iconOnly ? 40 : undefined,
         minHeight: compactLabel ? 21 : undefined,
-        flexDirection: compactLabel ? 'row' : undefined,
-        paddingHorizontal: compactLabel ? 4 : 6,
-        paddingVertical: compactLabel ? 0 : 5,
+        flexDirection: compactLabel ? 'row' : 'column',
+        paddingHorizontal: miniature ? 6 : compactLabel ? 4 : 6,
+        paddingVertical: miniature ? 6 : compactLabel ? 0 : 5,
         borderWidth: 1,
         borderColor: colors.border,
-        borderRadius: 5,
+        borderRadius: miniature ? 7 : 5,
         backgroundColor: colors.background,
-        justifyContent: 'center',
-        alignItems: iconOnly || compactLabel ? 'center' : undefined,
+        justifyContent: miniature ? 'flex-start' : 'center',
+        alignItems: miniature ? 'stretch' : iconOnly || compactLabel ? 'center' : undefined,
         gap: compactLabel ? 4 : undefined,
+        overflow: miniature ? 'hidden' : undefined,
       }}
     >
       {iconOnly ? (
@@ -127,6 +134,49 @@ export function CombatHudLogButton({
           <Text style={{ color: colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
             {tr('LOG')}
           </Text>
+        </>
+      ) : miniature ? (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Feather name="message-square" size={compact ? 9 : 11} color={colors.primary} />
+            <Text numberOfLines={1} style={{ flex: 1, color: colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.7 }}>
+              {tr('COMBAT LOG')}
+            </Text>
+            <Feather name="maximize-2" size={compact ? 8 : 9} color={colors.primary} />
+          </View>
+          <View
+            testID="combat-hud-log-readout"
+            style={{ flex: 1, minHeight: 0, marginTop: 4, justifyContent: 'flex-end', gap: 3, overflow: 'hidden' }}
+          >
+            {visibleEntries.length ? visibleEntries.map((entry, index) => (
+              <View
+                key={`${index}-${entry}`}
+                style={{
+                  paddingHorizontal: 4,
+                  paddingVertical: 2,
+                  borderLeftWidth: 2,
+                  borderLeftColor: index === visibleEntries.length - 1 ? colors.primary : colors.border,
+                  borderRadius: 3,
+                  backgroundColor: colors.card,
+                }}
+              >
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    color: index === visibleEntries.length - 1 ? colors.foreground : colors.mutedForeground,
+                    fontSize: compact ? 6 : 7,
+                    lineHeight: compact ? 8 : 9,
+                  }}
+                >
+                  {entry}
+                </Text>
+              </View>
+            )) : (
+              <Text style={{ color: colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
+                {tr('No combat log entries yet.')}
+              </Text>
+            )}
+          </View>
         </>
       ) : (
         <>
@@ -161,7 +211,8 @@ export function CombatHudLogButton({
 
 export default function CombatHudDock({
   attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
-  selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape, bottomInset, onSelectWeapon, onToggleWeapon,
+  selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape,
+  horizontalLayout, horizontalLayoutWidth, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onOpenAmmoPicker, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
@@ -188,6 +239,12 @@ export default function CombatHudDock({
   const actionWidth = landscape
     ? Math.min(136, Math.max(72, Math.round(viewportWidth * 0.21)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
+  const horizontalCharacterPanelWidth = horizontalLayout
+    ? Math.min(260, Math.max(144, Math.round(horizontalLayoutWidth * 0.34)))
+    : portraitWidth;
+  const horizontalLogSize = horizontalLayout
+    ? Math.max(80, horizontalCharacterPanelWidth - portraitWidth - 6)
+    : undefined;
   const ap = Math.max(0, currentAP);
   const apLimit = Math.max(1, maxAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
@@ -219,7 +276,14 @@ export default function CombatHudDock({
       }}
     >
       {showLogButton && !hasSelectedCharacter ? (
-        <CombatHudLogButton logEntries={logEntries} onPress={onOpenCombatLog} compact={compact} landscape={landscape} />
+        <CombatHudLogButton
+          logEntries={logEntries}
+          onPress={onOpenCombatLog}
+          compact={compact}
+          landscape={landscape}
+          miniature={horizontalLayout}
+          buttonWidth={horizontalLayout ? Math.min(130, Math.max(80, horizontalLogSize ?? 100)) : undefined}
+        />
       ) : null}
 
       {hasSelectedCharacter ? (
@@ -227,13 +291,34 @@ export default function CombatHudDock({
       <View
         testID="combat-hud-selected-character-panel"
         style={{
-          width: portraitWidth,
+          width: horizontalLayout ? horizontalCharacterPanelWidth : portraitWidth,
+          flexDirection: horizontalLayout ? 'row' : 'column',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: horizontalLayout ? 'flex-start' : 'space-between',
           alignSelf: 'stretch',
           flexShrink: 0,
+          gap: horizontalLayout ? 6 : 0,
         }}
       >
+        {horizontalLayout && showLogButton ? (
+          <CombatHudLogButton
+            logEntries={logEntries}
+            onPress={onOpenCombatLog}
+            compact={compact}
+            landscape={landscape}
+            miniature
+            buttonWidth={horizontalLogSize}
+          />
+        ) : null}
+        <View
+          style={{
+            width: portraitWidth,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            alignSelf: 'stretch',
+            flexShrink: 0,
+          }}
+        >
         <View style={{ width: portraitWidth, flex: 1, minHeight: portraitHeight + 12, alignItems: 'center', gap: 3 }}>
           <TouchableOpacity
             testID="combat-hud-token-settings"
@@ -324,7 +409,7 @@ export default function CombatHudDock({
               </Text>
             </TouchableOpacity>
           ) : null}
-          {showLogButton && hasSelectedCharacter ? (
+          {showLogButton && hasSelectedCharacter && !horizontalLayout ? (
             <CombatHudLogButton
               logEntries={logEntries}
               onPress={onOpenCombatLog}
@@ -335,10 +420,20 @@ export default function CombatHudDock({
             />
           ) : null}
         </View>
+        </View>
       </View>
 
-      <View testID="combat-hud-center-controls" style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 6 }}>
-        <View style={{ gap: 3 }}>
+      <View
+        testID="combat-hud-center-controls"
+        style={{
+          flex: 1,
+          minWidth: 0,
+          justifyContent: horizontalLayout ? 'flex-start' : 'center',
+          alignItems: 'stretch',
+          gap: 6,
+        }}
+      >
+        {!horizontalLayout ? <View style={{ gap: 3 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
             <Text style={{ color: colors.mutedForeground, fontSize: compact ? 8 : 9, fontWeight: '800', letterSpacing: 1 }}>
               {tr(movementPreviewAP === null ? 'AP REMAINING' : 'AP AFTER MOVE')}
@@ -363,13 +458,18 @@ export default function CombatHudDock({
               {active ? ` · ${tr('ACTIVE TURN')}` : ''}
             </Text>
           ) : null}
-        </View>
+        </View> : null}
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           style={{ width: '100%', flexShrink: 1 }}
-          contentContainerStyle={{ gap: 6, alignItems: 'stretch' }}
+          contentContainerStyle={{
+            gap: 6,
+            alignItems: 'stretch',
+            flexGrow: horizontalLayout ? 1 : undefined,
+            justifyContent: horizontalLayout ? 'flex-end' : 'flex-start',
+          }}
         >
           {weaponSlots.length ? orderedWeaponSlots.map(slot => {
             const selected = slot.id === selectedWeaponId;
@@ -526,7 +626,12 @@ export default function CombatHudDock({
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 style={{ width: '100%', flexShrink: 1 }}
-                contentContainerStyle={{ gap: 5, alignItems: 'center' }}
+                contentContainerStyle={{
+                  gap: 5,
+                  alignItems: 'center',
+                  flexGrow: horizontalLayout ? 1 : undefined,
+                  justifyContent: horizontalLayout ? 'flex-end' : 'flex-start',
+                }}
               >
               {selected.modes.map(mode => {
                 const isSelected = mode.key === selectedFireMode;

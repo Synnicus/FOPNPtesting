@@ -20,3 +20,9 @@ On phone-sized mobile web screens, keep the map as the backdrop: the combat log 
 **Why:** Reserving a full-width dock row shrinks the map, while a fixed header offset duplicates browser chrome on phone viewports.
 
 **How to apply:** Gate the overlay layout to mobile web phone-sized viewports, use safe-area insets only when present, and leave desktop and native layouts unchanged.
+
+For Expo GL on web, observe container resizes and explicitly update the canvas CSS and backing dimensions using React Native's pixel ratio before syncing the renderer viewport. Polling the GL buffer alone is insufficient if the canvas itself remains at its old size.
+
+**Why:** Browser testing showed the container changing from 1280×836 to 400×736 while the canvas and drawing buffer remained at 1280×836; resizing the canvas and viewport restored full-canvas rendering.
+
+**How to apply:** Keep a canvas-container ResizeObserver and window-resize fallback, then verify the backing buffer and WebGL viewport match after orientation changes.

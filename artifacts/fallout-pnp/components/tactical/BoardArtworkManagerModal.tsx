@@ -76,8 +76,18 @@ export default function BoardArtworkManagerModal({
       : token.boardArtworkSource ?? (token.imageDataUri || !character.portrait ? 'boardArtwork' : 'characterPortrait'),
   );
   const [imageScale, setImageScale] = useState(token.imageScale ?? 1);
+  const [iconZoom, setIconZoom] = useState(token.iconZoom ?? token.imageScale ?? 1);
   const [imageOffsetX, setImageOffsetX] = useState(token.imageOffsetX ?? 0);
   const [imageOffsetY, setImageOffsetY] = useState(token.imageOffsetY ?? 0);
+  const [standeeScaleX, setStandeeScaleX] = useState(token.standeeScaleX ?? 1);
+  const [standeeScaleY, setStandeeScaleY] = useState(token.standeeScaleY ?? 1);
+  const [standeeMirrored, setStandeeMirrored] = useState(token.standeeMirrored ?? false);
+  const [standeeDirectional, setStandeeDirectional] = useState(token.standeeDirectional ?? false);
+  const [standeeRotationY, setStandeeRotationY] = useState(token.standeeRotationY ?? 0);
+  const [standeeDirectionPreview, setStandeeDirectionPreview] = useState<{
+    characterId: string;
+    rotation: number;
+  } | null>(null);
   const previewFrameSize = useRef({ width: 118, height: 118 });
   const cropDragOrigin = useRef({ x: 0, y: 0 });
   const cropOffsets = useRef({ x: imageOffsetX, y: imageOffsetY });
@@ -160,8 +170,14 @@ export default function BoardArtworkManagerModal({
     boardArtworkSource,
     mapIconDataUri: undefined,
     imageScale,
+    iconZoom,
     imageOffsetX: undefined,
     imageOffsetY: undefined,
+    standeeScaleX,
+    standeeScaleY,
+    standeeMirrored,
+    standeeDirectional,
+    standeeRotationY,
     ...modelDraft,
     extrusionHeight: vehicle ? extrusionHeight : token.extrusionHeight,
     artworkModelColor: vehicle ? artworkModelColor : token.artworkModelColor,
@@ -171,8 +187,14 @@ export default function BoardArtworkManagerModal({
     extrusionHeight,
     artworkRotationY,
     imageScale,
+    iconZoom,
     modelDraft,
     previewStandeeDataUri,
+    standeeScaleX,
+    standeeScaleY,
+    standeeMirrored,
+    standeeDirectional,
+    standeeRotationY,
     token,
     vehicle,
   ]);
@@ -184,9 +206,11 @@ export default function BoardArtworkManagerModal({
     rows: 20,
     backgroundDataUri: undefined,
     backgroundScale: 1,
+    removeBases: board.removeBases,
+    animateStandeeGifs: board.animateStandeeGifs,
     tokens: [previewToken],
     obstacles: [],
-  }), [board.grid, board.metersPerCell, previewToken]);
+  }), [board.animateStandeeGifs, board.grid, board.metersPerCell, board.removeBases, previewToken]);
   const onPreviewFallback = useCallback((reason: string) => setPreviewError(reason), []);
   const updateModel = (patch: Partial<ModelDraft>) => setModelDraft(current => ({ ...current, ...patch }));
 
@@ -251,8 +275,14 @@ export default function BoardArtworkManagerModal({
     const patch: Partial<BoardToken> = {
       imageDataUri: artworkCleared ? undefined : draftArtworkUri,
       imageScale,
+      iconZoom,
       imageOffsetX,
       imageOffsetY,
+      standeeScaleX,
+      standeeScaleY,
+      standeeMirrored,
+      standeeDirectional,
+      standeeRotationY,
       modelDataUri: modelDraft.modelDataUri,
       modelFormat: modelDraft.modelDataUri ? modelDraft.modelFormat : undefined,
       modelName: modelDraft.modelDataUri ? modelDraft.modelName : undefined,
@@ -356,7 +386,8 @@ export default function BoardArtworkManagerModal({
                 cameraControlsEnabled
                 initialCameraDistance={6.5}
                 dragEnabled={false}
-                previewOnlyFacingIndicator={vehicle}
+                previewOnlyFacingIndicator={vehicle || standeeDirectional}
+                standeeDirectionPreview={standeeDirectionPreview}
                 onTap={() => undefined}
                 onDrop={() => undefined}
                 onFallback={onPreviewFallback}
@@ -391,13 +422,24 @@ export default function BoardArtworkManagerModal({
                 <View
                   testID="board-artwork-preview-controls"
                   style={{
-                    flexDirection: vehicle ? 'row' : 'column',
+                    flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: vehicle ? 12 : 0,
+                    gap: 8,
                     marginBottom: 8,
                   }}
                 >
+                  {!vehicle ? (
+                    <Btn
+                      compact
+                      icon="minus"
+                      label=""
+                      a11y="Zoom out round icon"
+                      testID="board-icon-zoom-out"
+                      disabled={iconZoom <= 0.25}
+                      onPress={() => setIconZoom(value => Math.max(0.25, Number((value - 0.25).toFixed(2))))}
+                    />
+                  ) : null}
                   <View
                     testID="board-artwork-preview"
                     accessibilityLabel={tr('Board artwork preview')}
@@ -428,10 +470,10 @@ export default function BoardArtworkManagerModal({
                         resizeMode={vehicle || previewUsesBoardArtwork ? 'contain' : 'cover'}
                         style={{
                           position: vehicle ? 'relative' : 'absolute',
-                          width: vehicle ? '92%' : `${imageScale * 100}%`,
-                          height: vehicle ? '92%' : `${imageScale * 100}%`,
-                          left: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetX * 50}%`,
-                          top: vehicle ? undefined : `${50 - imageScale * 50 + imageOffsetY * 50}%`,
+                          width: vehicle ? '92%' : `${iconZoom * 100}%`,
+                          height: vehicle ? '92%' : `${iconZoom * 100}%`,
+                          left: vehicle ? undefined : `${50 - iconZoom * 50 + imageOffsetX * 50}%`,
+                          top: vehicle ? undefined : `${50 - iconZoom * 50 + imageOffsetY * 50}%`,
                           transform: vehicle
                             ? [{ rotate: `${artworkRotationY}deg` }]
                             : undefined,
@@ -450,7 +492,17 @@ export default function BoardArtworkManagerModal({
                       </View>
                     ) : null}
                   </View>
-                  {vehicle ? (
+                  {!vehicle ? (
+                    <Btn
+                      compact
+                      icon="plus"
+                      label=""
+                      a11y="Zoom in round icon"
+                      testID="board-icon-zoom-in"
+                      disabled={iconZoom >= 4}
+                      onPress={() => setIconZoom(value => Math.min(4, Number((value + 0.25).toFixed(2))))}
+                    />
+                  ) : (
                     <FacingDial
                       value={artworkRotationY}
                       onChange={setArtworkRotationY}
@@ -460,7 +512,7 @@ export default function BoardArtworkManagerModal({
                       label={`${tr('BOARD ARTWORK')} ${tr('FACING')}`}
                       testID="board-artwork-facing-dial"
                     />
-                  ) : null}
+                  )}
                 </View>
                 {!vehicle ? (
                   <View style={{ gap: 6, marginBottom: 8 }}>
@@ -511,7 +563,7 @@ export default function BoardArtworkManagerModal({
                   </View>
                 ) : null}
                 {!vehicle ? (
-                  <Note>{tr('This artwork is used only on the combat board. Crop position changes only the 2D icon; the 3D standee stays centered on its base.')}</Note>
+                  <Note>{tr('This artwork is used only on the combat board. Icon crop changes only the 2D icon; standee fit and position are adjusted separately.')}</Note>
                 ) : null}
                 <Row>
                   <Btn
@@ -646,25 +698,101 @@ export default function BoardArtworkManagerModal({
                 </>
               ) : null}
 
-              {!vehicle ? (
-                <Section title="BOARD PORTRAIT">
-                  <Note>{tr('Adjust the crop for the board portrait. These controls do not change the character-sheet portrait.')}</Note>
+              {!vehicle && !modelDraft.modelDataUri ? (
+                <Section title="STANDEE BOUNDS & POSITION">
+                  <Note>{tr('Width and height adjust only the 3D standee bounds. X and Z move it across the base; Y raises or sinks it. The round 2D icon is unchanged.')}</Note>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-end', flexWrap: 'wrap', gap: 7 }}>
+                    <View style={{ flexGrow: 1 }}>
+                      <Stepper
+                        label={tr('PORTRAIT ZOOM')}
+                        value={imageScale}
+                        min={0.25}
+                        max={4}
+                        step={0.25}
+                        fmt={value => `${value.toFixed(2)}×`}
+                        testIDPrefix="board-standee-zoom"
+                        onChange={setImageScale}
+                      />
+                    </View>
+                    <Btn
+                      compact
+                      icon="repeat"
+                      label={tr('MIRROR')}
+                      active={standeeMirrored}
+                      testID="board-standee-mirror"
+                      a11y={tr('Mirror standee artwork')}
+                      onPress={() => setStandeeMirrored(value => !value)}
+                    />
+                    <Btn
+                      compact
+                      icon="compass"
+                      label={tr('SET DIRECTION')}
+                      active={standeeDirectional}
+                      testID="board-standee-direction-toggle"
+                      a11y={tr('Set standee direction')}
+                      onPress={() => {
+                        setStandeeDirectional(value => !value);
+                        setStandeeDirectionPreview(null);
+                      }}
+                    />
+                  </View>
+                  {standeeDirectional ? (
+                    <>
+                      <Note>{tr('The two-sided standee rotates relative to the base arrow. These controls change only 3D artwork, not the round icon or base.')}</Note>
+                      <View style={{ alignItems: 'flex-end', marginTop: 8 }}>
+                        <FacingDial
+                          value={standeeRotationY}
+                          label={tr('STANDEE DIRECTION')}
+                          testID="board-standee-direction-dial"
+                          onChange={setStandeeRotationY}
+                          onPreview={rotation => setStandeeDirectionPreview(
+                            rotation === null ? null : { characterId: character.id, rotation },
+                          )}
+                        />
+                      </View>
+                    </>
+                  ) : null}
                   <Row>
                     <Stepper
-                      label={tr('PORTRAIT ZOOM')}
-                      value={imageScale}
+                      label={tr('STANDEE WIDTH')}
+                      value={standeeScaleX}
                       min={0.25}
                       max={4}
                       step={0.25}
-                      onChange={setImageScale}
+                      fmt={value => `${value.toFixed(2)}×`}
+                      onChange={setStandeeScaleX}
+                    />
+                    <Stepper
+                      label={tr('STANDEE HEIGHT')}
+                      value={standeeScaleY}
+                      min={0.25}
+                      max={4}
+                      step={0.25}
+                      fmt={value => `${value.toFixed(2)}×`}
+                      onChange={setStandeeScaleY}
                     />
                   </Row>
-                  <Row>
-                    <Stepper label={tr('CROP X')} value={imageOffsetX} min={-1} max={1} step={0.1} onChange={setImageOffsetX} />
-                    <Stepper label={tr('CROP Y')} value={imageOffsetY} min={-1} max={1} step={0.1} onChange={setImageOffsetY} />
-                  </Row>
+                  <Label>{tr('POSITION (HEX UNITS)')}</Label>
+                  <View style={{ gap: 8 }}>
+                    {(['X', 'Y', 'Z'] as const).map(axis => {
+                      const key = `modelOffset${axis}` as const;
+                      return (
+                        <ModelTransformSlider
+                          key={axis}
+                          label={`${axis} ${tr('OFFSET')}`}
+                          value={modelDraft[key]}
+                          min={-2}
+                          max={2}
+                          step={0.05}
+                          formatValue={value => value.toFixed(2)}
+                          testID={`board-standee-offset-${axis.toLowerCase()}`}
+                          onChange={value => updateModel({ [key]: value })}
+                        />
+                      );
+                    })}
+                  </View>
                 </Section>
-              ) : (
+              ) : vehicle ? (
                 <Section title="GENERATED VEHICLE MODEL">
                   <Stepper
                     label={tr('DISPLAY HEIGHT (M)')}
@@ -728,7 +856,7 @@ export default function BoardArtworkManagerModal({
                     </Note>
                   ) : null}
                 </Section>
-              )}
+              ) : null}
             </ScrollView>
           </View>
 

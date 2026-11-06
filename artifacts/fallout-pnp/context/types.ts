@@ -800,10 +800,22 @@ export interface CharacterBoardAppearance {
   /** Generated vehicle-image extrusion settings; visual only. */
   extrusionHeight?: number;
   artworkModelColor?: string;
+  /** Uniform size of the 3D image standee; iconZoom controls only its 2D board icon. */
   imageScale?: number;
+  /** Independent zoom for the round 2D board icon. */
+  iconZoom?: number;
   /** Legacy-named crop offsets used only by the 2D board icon; ignored by the 3D standee. */
   imageOffsetX?: number;
   imageOffsetY?: number;
+  /** Independent 3D image-standee bounds; these do not affect the round 2D icon. */
+  standeeScaleX?: number;
+  standeeScaleY?: number;
+  /** Flip only the 3D image standee horizontally. */
+  standeeMirrored?: boolean;
+  /** Render the 3D image standee as a yaw-oriented, double-sided plane. */
+  standeeDirectional?: boolean;
+  /** Local yaw correction relative to the character's facing arrow. */
+  standeeRotationY?: number;
   /** Local yaw correction for vehicle artwork, independent of its board-facing heading. */
   artworkRotationY?: number;
   modelDataUri?: string;

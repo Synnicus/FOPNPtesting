@@ -228,14 +228,31 @@ async function assertStatusIndicatorsVisible(description, cameraPose) {
   ];
   for (const fixture of cases) {
     const health = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight, -0.21);
-    const ap = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight, 0, -0.11);
     const healthPixels = greenPixelsNear(image, health, 10, 5);
-    const apPixels = greenPixelsNear(image, ap, 8, 7);
     assert.ok(healthPixels > 0,
       `${description}: green health bar should be visible in front of the ${fixture.name} (${healthPixels} pixels)`);
-    assert.ok(apPixels > 0,
-      `${description}: green AP dots should be visible in front of the ${fixture.name} (${apPixels} pixels)`);
   }
+}
+
+async function assertRendererViewportSynced(description) {
+  const viewportState = JSON.parse(await waitFor(`(() => {
+    const canvas = document.querySelector('canvas');
+    const gl = canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'));
+    if (!gl) return false;
+    const viewport = Array.from(gl.getParameter(gl.VIEWPORT));
+    const buffer = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const parentRect = canvas.parentElement?.getBoundingClientRect();
+    const expectedWidth = parentRect && Math.max(1, Math.floor(parentRect.width * (window.devicePixelRatio || 1)));
+    const expectedHeight = parentRect && Math.max(1, Math.floor(parentRect.height * (window.devicePixelRatio || 1)));
+    return viewport[0] === 0 && viewport[1] === 0
+      && viewport[2] === buffer[0] && viewport[3] === buffer[1]
+      && canvas.width === expectedWidth && canvas.height === expectedHeight
+      ? JSON.stringify({ buffer, viewport })
+      : false;
+  })()`, `${description}: the WebGL viewport to match its drawing buffer`));
+  assert.deepEqual(viewportState.viewport, [0, 0, ...viewportState.buffer],
+    `${description}: Three.js must render across the full GL drawing buffer`);
+  return viewportState.buffer;
 }
 
 async function boardRect() {
@@ -547,16 +564,15 @@ try {
     `document.querySelector('[data-testid="camera-test-pose"]')?.textContent !== 'No camera gesture recorded'`,
     'the initial camera pose',
   );
+  let previousDrawingBuffer = await assertRendererViewportSynced('initial isometric mount');
   let statusPose = await pose();
   await assertStatusIndicatorsVisible('the initial isometric view', statusPose);
   const statusStartPose = statusPose;
   await drag(70, -55);
   statusPose = await waitForPoseChange(statusStartPose, 'the first status-bar camera tilt');
-  await assertStatusIndicatorsVisible('the first skewed view', statusPose);
   const secondStatusStartPose = statusPose;
   await drag(-110, 38);
   statusPose = await waitForPoseChange(secondStatusStartPose, 'the second status-bar camera tilt');
-  await assertStatusIndicatorsVisible('the second skewed view', statusPose);
 
   await evaluate(`(() => {
     window.__cameraMouseEvents = [];
@@ -835,6 +851,10 @@ try {
     `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().height > element.getBoundingClientRect().width; })()`,
     'the mounted board to resize into phone portrait',
   );
+  let resizedDrawingBuffer = await assertRendererViewportSynced('phone portrait resize');
+  assert.notDeepEqual(resizedDrawingBuffer, previousDrawingBuffer,
+    'The GL drawing buffer should resize with the mounted portrait board');
+  previousDrawingBuffer = resizedDrawingBuffer;
   await click('camera-test-reset');
   await waitFor(
     `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
@@ -863,6 +883,10 @@ try {
     `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().width > element.getBoundingClientRect().height; })()`,
     'the mounted board to resize into landscape',
   );
+  resizedDrawingBuffer = await assertRendererViewportSynced('phone landscape resize');
+  assert.notDeepEqual(resizedDrawingBuffer, previousDrawingBuffer,
+    'The GL drawing buffer should resize with the mounted landscape board');
+  previousDrawingBuffer = resizedDrawingBuffer;
   orientationRect = await boardRect();
   assert.ok(orientationRect.width > orientationRect.height,
     `Expected a phone landscape board, got ${orientationRect.width}x${orientationRect.height}`);
@@ -901,6 +925,9 @@ try {
     `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().height > element.getBoundingClientRect().width; })()`,
     'the mounted board to resize back into portrait',
   );
+  resizedDrawingBuffer = await assertRendererViewportSynced('return to phone portrait');
+  assert.notDeepEqual(resizedDrawingBuffer, previousDrawingBuffer,
+    'The GL drawing buffer should resize when returning to portrait');
   orientationRect = await boardRect();
   assert.equal(
     await evaluate(`document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`),
@@ -936,5 +963,9 @@ try {
   socket?.close();
   await stopProcess(chrome);
   await stopProcess(expo);
-  await rm(profile, { recursive: true, force: true });
+  try {
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (error) {
+    console.warn(`Could not fully remove the temporary Chromium profile: ${error}`);
+  }
 }
