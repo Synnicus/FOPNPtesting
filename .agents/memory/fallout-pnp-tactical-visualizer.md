@@ -51,11 +51,11 @@ The map-level Remove Bases option hides miniature bases under non-vehicle charac
 
 **How to apply:** Persist this as a tactical-board visual option; when enabled, place character art and its facing arrow at ground height and omit only the base meshes. Do not affect vehicles or 2D icons.
 
-Set Direction affects only 3D standee art; its 2.5 D camera-facing mode defaults on and flips the artwork when viewed from behind the selected front. The dial aligns the front to the base arrow.
+Set Direction affects only 3D standee art; its 2.5 D camera-facing mode defaults on and flips the artwork when viewed from behind the selected front. Bearing 0° faces −Z, matching the base arrow, and side mirroring must stay centered without changing standee translation. The dial aligns the front to the base arrow.
 
-**Why:** The user removed the manual Mirror control and wants direction-oriented art to face the camera while showing a mirrored back when viewed from behind.
+**Why:** The user removed the manual Mirror control and wants direction-oriented art to face the camera while showing a mirrored back when viewed from behind. An inconsistent +Z front test made the back face appear on the side marked as front.
 
-**How to apply:** Persist direction and 2.5 D mode with character board appearance, default 2.5 D on when no value is saved, and keep this independent of icon crop, base facing, and uploaded 3D-model controls.
+**How to apply:** Persist direction and 2.5 D mode with character board appearance, default 2.5 D on when no value is saved, derive the front vector from the same compass convention as the base arrow, and mirror around the standee origin. Keep this independent of icon crop, base facing, and uploaded 3D-model controls.
 
 Animated GIFs used as 3D standee art are a map-level opt-in; off means the existing first-frame-only display.
 

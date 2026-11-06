@@ -17,8 +17,10 @@ export function isCameraOnStandeeFront(
   headingDegrees: number,
 ): boolean {
   const heading = headingDegrees * Math.PI / 180;
+  // The base-facing arrow points toward -Z at 0 degrees. Keep this vector in
+  // the same compass convention as the arrow and facingGroup rotation.
   const forwardX = -Math.sin(heading);
-  const forwardZ = Math.cos(heading);
+  const forwardZ = -Math.cos(heading);
   return (camera.x - standee.x) * forwardX + (camera.z - standee.z) * forwardZ >= 0;
 }
 
