@@ -32,3 +32,9 @@ test('withdrawal and recovery are managed through one addiction-status picker', 
   assert.match(addictionPicker, /if \(!status\) \{[\s\S]*setAddictionStatus\(current\.conditions \?\? \[\]\)/);
   assert.match(addictionPicker, /const nextStatus = status\.id;[\s\S]*setAddictionStatus\(current\.conditions \?\? \[\], nextStatus\)/);
 });
+
+test('Add Chem appears above the addiction-status control', () => {
+  const addChemButton = characters.indexOf('testID="character-add-chem-effect"');
+  const addictionStatusButton = characters.indexOf('testID="character-open-addiction-status-picker"');
+  assert.ok(addChemButton >= 0 && addictionStatusButton > addChemButton);
+});

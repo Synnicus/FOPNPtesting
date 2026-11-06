@@ -103,6 +103,7 @@ import { aggregateArmorEffects, resolveArmorAwareSheet, resolveGasExposureResist
 import { wornArmor } from '@/data/armorCondition';
 import { formatActiveEffectModifiers, formatArmorProtection } from '@/data/characterStatusSummary';
 import { clearUnconsciousness, setUnconsciousness } from '@/data/unconsciousness';
+import { QUICK_RULES } from '@/data/quickRules';
 import {
   adjustRadiation,
   applyRadiationGain,
@@ -508,6 +509,12 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const alcoholActive = (char.conditions ?? []).includes(CONDITION_IDS.drunk);
   const addictionStatusOptions = conditionDefinitions.filter(condition => isAddictionStatusId(condition.id));
   const activeAddictionStatus = addictionStatusOptions.find(condition => (char.conditions ?? []).includes(condition.id));
+  const positionQuickRule = QUICK_RULES.find(rule => rule.id === 'positions');
+  const postureStatus = char.position === 'prone'
+    ? { label: 'Prone', description: positionQuickRule?.details[1] }
+    : char.position === 'crouching'
+      ? { label: 'Crouching', description: positionQuickRule?.details[0] }
+      : null;
   const combatVoiceProfileId = getCombatCharacterSoundProfileId(char, customCombatVoiceProfiles);
   const combatVoiceProfile = getCombatVoiceProfile(combatVoiceProfileId, customCombatVoiceProfiles);
   const combatVoiceAssets = getCombatVoiceSoundAssets(combatVoiceProfileId, customCombatVoiceProfiles);
@@ -2660,6 +2667,16 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>MANAGE CAMPAIGN STATUSES</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  testID="character-add-chem-effect"
+                  accessibilityRole="button"
+                  accessibilityLabel="Add chem effect"
+                  onPress={() => setShowChemPick(true)}
+                  style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.primary + '66' }}
+                >
+                  <Feather name="plus" size={13} color={colors.primary} />
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>ADD CHEM</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
                   testID="character-open-addiction-status-picker"
                   accessibilityRole="button"
                   accessibilityLabel={`Addiction status${activeAddictionStatus ? `: ${activeAddictionStatus.name}` : ': none'}`}
@@ -2717,51 +2734,6 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     <Feather name={char.isKnockedOut ? 'x' : 'plus'} size={13} color={char.isKnockedOut ? colors.destructive : colors.primary} />
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: char.isKnockedOut ? colors.destructive : colors.primary }}>{char.isKnockedOut ? 'REMOVE UNCONSCIOUS' : 'ADD UNCONSCIOUS'}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel="Add chem effect"
-                    onPress={() => setShowChemPick(true)}
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.primary + '66' }}
-                  >
-                    <Feather name="plus" size={13} color={colors.primary} />
-                    <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>ADD CHEM</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 9, borderRadius: 6, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
-                  <Text style={{ flex: 1, fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.5 }}>UNCONSCIOUS DURATION · ROUNDS</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <TouchableOpacity
-                      testID="character-unconscious-rounds-decrease"
-                      accessibilityRole="button"
-                      accessibilityLabel="Decrease unconscious rounds"
-                      disabled={(char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) <= 1}
-                      onPress={() => {
-                        const next = Math.max(1, (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) - 1);
-                        if (char.isKnockedOut) setChar(c => ({ ...setUnconsciousness(c, next), position: 'prone', currentAP: 0 }));
-                        else setUnconsciousRoundsDraft(next);
-                      }}
-                      style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) <= 1 ? 0.4 : 1 }}
-                    >
-                      <Feather name="minus" size={14} color={colors.foreground} />
-                    </TouchableOpacity>
-                    <Text testID="character-unconscious-rounds-value" style={{ minWidth: 24, textAlign: 'center', fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
-                      {char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft}
-                    </Text>
-                    <TouchableOpacity
-                      testID="character-unconscious-rounds-increase"
-                      accessibilityRole="button"
-                      accessibilityLabel="Increase unconscious rounds"
-                      disabled={(char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) >= 99}
-                      onPress={() => {
-                        const next = Math.min(99, (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) + 1);
-                        if (char.isKnockedOut) setChar(c => ({ ...setUnconsciousness(c, next), position: 'prone', currentAP: 0 }));
-                        else setUnconsciousRoundsDraft(next);
-                      }}
-                      style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) >= 99 ? 0.4 : 1 }}
-                    >
-                      <Feather name="plus" size={14} color={colors.foreground} />
-                    </TouchableOpacity>
-                  </View>
                 </View>
               </View>
 
@@ -2770,30 +2742,12 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>ACTIVE EFFECTS</Text>
               </View>
 
-              {(() => {
-                const combatStates = [
-                  ...(char.position === 'prone' ? ['PRONE'] : []),
-                  ...(char.position === 'crouching' ? ['CROUCHING'] : []),
-                  ...(char.isKnockedOut ? ['UNCONSCIOUS'] : []),
-                  ...(char.areaEffects ?? []).map(effect => effect.kind === 'fire'
-                    ? 'ON FIRE'
-                    : effect.kind === 'acid' ? 'COVERED IN ACID' : effect.name.toUpperCase()),
-                ];
-                if (!combatStates.length) return null;
-                return (
-                  <View style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '66', backgroundColor: colors.destructive + '10', gap: 6 }}>
-                    <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.destructive, letterSpacing: 1 }}>ACTIVE COMBAT STATES</Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                      {combatStates.map((state, index) => (
-                        <View key={`${state}-${index}`} style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 5, borderWidth: 1, borderColor: colors.destructive + '66' }}>
-                          <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.destructive }}>{state}</Text>
-                        </View>
-                      ))}
-                    </View>
-                    <Text style={{ fontSize: 9, color: colors.mutedForeground }}>Tracked from combat position and ongoing effects.</Text>
-                  </View>
-                );
-              })()}
+              {postureStatus?.description && (
+                <View testID="character-posture-effects" style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.secondary, gap: 6 }}>
+                  <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{postureStatus.label.toUpperCase()}</Text>
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground, lineHeight: 16 }}>{postureStatus.description}</Text>
+                </View>
+              )}
 
               {char.isKnockedOut && (
                 <View style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '88', backgroundColor: colors.destructive + '14', gap: 6 }}>
@@ -2809,6 +2763,42 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     <TouchableOpacity accessibilityLabel="Remove unconsciousness" onPress={() => setChar(c => clearUnconsciousness(c))} style={{ padding: 4 }}>
                       <Feather name="x" size={16} color={colors.mutedForeground} />
                     </TouchableOpacity>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.destructive + '44' }}>
+                    <Text style={{ flex: 1, fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.5 }}>DURATION · ROUNDS</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <TouchableOpacity
+                        testID="character-unconscious-rounds-decrease"
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease unconscious rounds"
+                        disabled={char.knockOutRoundsLeft <= 1}
+                        onPress={() => {
+                          const next = Math.max(1, char.knockOutRoundsLeft - 1);
+                          setUnconsciousRoundsDraft(next);
+                          setChar(current => ({ ...setUnconsciousness(current, next), position: 'prone', currentAP: 0 }));
+                        }}
+                        style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: char.knockOutRoundsLeft <= 1 ? 0.4 : 1 }}
+                      >
+                        <Feather name="minus" size={14} color={colors.foreground} />
+                      </TouchableOpacity>
+                      <Text testID="character-unconscious-rounds-value" style={{ minWidth: 24, textAlign: 'center', fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
+                        {char.knockOutRoundsLeft}
+                      </Text>
+                      <TouchableOpacity
+                        testID="character-unconscious-rounds-increase"
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase unconscious rounds"
+                        disabled={char.knockOutRoundsLeft >= 99}
+                        onPress={() => {
+                          const next = Math.min(99, char.knockOutRoundsLeft + 1);
+                          setUnconsciousRoundsDraft(next);
+                          setChar(current => ({ ...setUnconsciousness(current, next), position: 'prone', currentAP: 0 }));
+                        }}
+                        style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: char.knockOutRoundsLeft >= 99 ? 0.4 : 1 }}
+                      >
+                        <Feather name="plus" size={14} color={colors.foreground} />
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 </View>
               )}
