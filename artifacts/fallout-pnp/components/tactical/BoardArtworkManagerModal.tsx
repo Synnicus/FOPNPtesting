@@ -158,8 +158,8 @@ export default function BoardArtworkManagerModal({
     boardArtworkSource,
     mapIconDataUri: undefined,
     imageScale,
-    imageOffsetX,
-    imageOffsetY,
+    imageOffsetX: undefined,
+    imageOffsetY: undefined,
     ...modelDraft,
     extrusionHeight: vehicle ? extrusionHeight : token.extrusionHeight,
     artworkModelColor: vehicle ? artworkModelColor : token.artworkModelColor,
@@ -168,8 +168,6 @@ export default function BoardArtworkManagerModal({
     boardArtworkSource,
     extrusionHeight,
     artworkRotationY,
-    imageOffsetX,
-    imageOffsetY,
     imageScale,
     modelDraft,
     previewStandeeDataUri,
@@ -511,7 +509,7 @@ export default function BoardArtworkManagerModal({
                   </View>
                 ) : null}
                 {!vehicle ? (
-                  <Note>{tr('This artwork is used only on the combat board. Zoom and crop position change how it fits the token.')}</Note>
+                  <Note>{tr('This artwork is used only on the combat board. Crop position changes only the 2D icon; the 3D standee stays centered on its base.')}</Note>
                 ) : null}
                 <Row>
                   <Btn

@@ -801,7 +801,7 @@ export interface CharacterBoardAppearance {
   extrusionHeight?: number;
   artworkModelColor?: string;
   imageScale?: number;
-  /** Legacy-named crop offsets for the 2D icon and 3D standee texture; they never translate the standee. */
+  /** Legacy-named crop offsets used only by the 2D board icon; ignored by the 3D standee. */
   imageOffsetX?: number;
   imageOffsetY?: number;
   /** Local yaw correction for vehicle artwork, independent of its board-facing heading. */

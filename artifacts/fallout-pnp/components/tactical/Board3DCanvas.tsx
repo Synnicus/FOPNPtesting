@@ -118,7 +118,6 @@ interface Props {
     visibleAlphaTopInset?: number;
     visibleAlphaBottomInset?: number;
     imageScale?: number;
-    imageOffsetY?: number;
   }) => void;
   onVisualTexturePixelSample?: (sample: {
     characterId: string;
@@ -1889,7 +1888,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           }
           : {}),
         imageScale: token.imageScale ?? 1,
-        imageOffsetY: token.imageOffsetY ?? 0,
       });
     };
 
@@ -2212,21 +2210,15 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
         const scale = token.imageScale ?? 1;
         const visualSize = Math.max(token.width, token.length);
-        texture.offset.x = (token.imageOffsetX ?? 0) * 0.5;
-        texture.offset.y = (token.imageOffsetY ?? 0) * 0.5;
-        texture.needsUpdate = true;
         const alphaInsets = visibleAlphaVerticalInsets(texture);
         const alphaBottomInset = alphaInsets?.bottom;
         const alphaTopInset = alphaInsets?.top;
         const imageHeight = textureImage?.height ?? 0;
         const bottomGap = alphaBottomInset !== undefined && imageHeight > 0
-          ? Math.max(0, alphaBottomInset / imageHeight - texture.offset.y) * characterImageHeight
-          : 0;
-        const baseBottomGap = alphaBottomInset !== undefined && imageHeight > 0
           ? Math.max(0, alphaBottomInset / imageHeight) * characterImageHeight
           : 0;
         const topGap = alphaTopInset !== undefined && imageHeight > 0
-          ? Math.max(0, alphaTopInset / imageHeight + texture.offset.y) * characterImageHeight
+          ? Math.max(0, alphaTopInset / imageHeight) * characterImageHeight
           : 0;
         image.scale.set(
           Math.min(1.15, 0.85 * scale * imageAspect) * visualSize * characterImageScaleMultiplier,
@@ -2235,7 +2227,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         );
         image.position.set(
           0,
-          characterImageHeight / 2 - baseBottomGap,
+          characterImageHeight / 2 - bottomGap,
           0,
         );
         const themeOutline = colorHex(color.primary);

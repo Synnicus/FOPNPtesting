@@ -44,7 +44,7 @@ export interface BoardToken extends BoardCell {
   /** Local yaw correction for vehicle artwork, independent of board-facing direction. */
   artworkRotationY?: number;
   imageScale?: number;
-  /** Legacy-named crop offsets inside the icon/standee texture; these do not translate the 3D sprite. */
+  /** Legacy-named crop offsets used only by the 2D board icon; ignored by the 3D standee. */
   imageOffsetX?: number;
   imageOffsetY?: number;
   /** Board-only 3D replacement; embedded in campaign JSON for portability. */

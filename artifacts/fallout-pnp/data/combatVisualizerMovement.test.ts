@@ -362,10 +362,13 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(artworkModal, /testID=\{`board-artwork-source-\$\{source\}`\}/);
   assert.match(artworkModal, /boardArtworkSource === 'characterPortrait'/);
   assert.match(artworkModal, /imageDataUri: previewStandeeDataUri/);
+  assert.match(artworkModal, /imageOffsetX: undefined/);
+  assert.match(artworkModal, /imageOffsetY: undefined/);
   assert.match(artworkModal, /Character Portrait changes only the 2D icon; uploaded Board Artwork stays the 3D standee/);
   assert.match(board2d, /t\.boardArtworkSource === 'characterPortrait'/);
   assert.doesNotMatch(board3d, /token\.boardArtworkSource === 'characterPortrait'/);
   assert.match(board3d, /const characterImage = !isVehicle[\s\S]*?token\.imageDataUri \?\? character\.portrait \?\? defaultRaceStandee3D/);
+  assert.doesNotMatch(board3d, /imageOffset[XY]/);
   assert.match(artworkModal, /testID="board-artwork-upload"/);
   assert.match(artworkModal, /testID="board-model-upload"/);
   assert.match(artworkModal, /testID="board-artwork-clear"/);
@@ -395,10 +398,8 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board3d, /new THREE\.CylinderGeometry\(0\.44, 0\.44, 0\.08, 24\)/);
   assert.match(board3d, /figureGroup\.position\.y = MINIATURE_BASE_TOP/);
   assert.match(board3d, /const characterImageHeight = characterImage/);
-  assert.match(board3d, /image\.position\.set\(\s*0,\s*characterImageHeight \/ 2 - baseBottomGap,\s*0,/);
-  assert.match(board3d, /texture\.offset\.x = \(token\.imageOffsetX \?\? 0\) \* 0\.5/);
-  assert.match(board3d, /texture\.offset\.y = \(token\.imageOffsetY \?\? 0\) \* 0\.5/);
-  assert.match(board3d, /Math\.max\(0, alphaBottomInset \/ imageHeight - texture\.offset\.y\) \* characterImageHeight/);
+  assert.match(board3d, /image\.position\.set\(\s*0,\s*characterImageHeight \/ 2 - bottomGap,\s*0,/);
+  assert.match(board3d, /Math\.max\(0, alphaBottomInset \/ imageHeight\) \* characterImageHeight/);
   assert.match(board3d, /leg\.position\.set\(x, 0\.14, z\)/);
   assert.match(board3d, /leg\.position\.set\(x, 0\.17 \* height, 0\)/);
   assert.match(board3d, /visibleBottom: bounds\.min\.y/);
