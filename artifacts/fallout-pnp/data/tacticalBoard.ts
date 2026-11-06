@@ -33,6 +33,7 @@ export interface BoardToken extends BoardCell {
   /** Height of the token's ground plane above the board, in meters. */
   elevation?: number;
   imageDataUri?: string;
+  boardArtworkSource?: 'boardArtwork' | 'characterPortrait';
   /** Vehicle-only top-down map artwork; independent of any GLB/STL model override. */
   mapIconDataUri?: string;
   /** Visual thickness of the 3D top-down vehicle artwork; does not change elevation or occupancy. */
@@ -68,7 +69,7 @@ export interface BoardToken extends BoardCell {
 }
 
 const CHARACTER_BOARD_APPEARANCE_KEYS = [
-  'imageDataUri', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'imageOffsetX', 'imageOffsetY',
+  'imageDataUri', 'boardArtworkSource', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'imageOffsetX', 'imageOffsetY',
   'artworkRotationY',
   'modelDataUri', 'modelFormat', 'modelName', 'modelScale',
   'modelOffsetX', 'modelOffsetY', 'modelOffsetZ',
@@ -415,6 +416,9 @@ export function isCharacterBoardAppearance(value: unknown): value is CharacterBo
   const color = (field: string) => appearance[field] === undefined
     || (typeof appearance[field] === 'string' && /^#[0-9a-f]{6}$/i.test(appearance[field] as string));
   return (appearance.imageDataUri === undefined || isBoardImage(appearance.imageDataUri))
+    && (appearance.boardArtworkSource === undefined
+      || appearance.boardArtworkSource === 'boardArtwork'
+      || appearance.boardArtworkSource === 'characterPortrait')
     && finite('extrusionHeight', MIN_VEHICLE_EXTRUSION_HEIGHT_METERS, MAX_VEHICLE_EXTRUSION_HEIGHT_METERS)
     && color('artworkModelColor')
     && (appearance.modelDataUri === undefined || isBoardModel(appearance.modelDataUri, appearance.modelFormat))
@@ -457,6 +461,9 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && Number.isInteger(t.width) && Number.isInteger(t.length) && finite(t.facing, -3600, 3600)
     && (t.imageDataUri === undefined || imageValidator(t.imageDataUri));
   if (!b.tokens.every(t => t && shape(t) && typeof t.characterId === 'string' && t.characterId.length > 0
+    && (t.boardArtworkSource === undefined
+      || t.boardArtworkSource === 'boardArtwork'
+      || t.boardArtworkSource === 'characterPortrait')
     && (t.mapIconDataUri === undefined || isBoardImage(t.mapIconDataUri))
     && (t.modelDataUri === undefined || isBoardModel(t.modelDataUri, t.modelFormat))
     && (t.modelFormat === undefined || t.modelFormat === 'glb' || t.modelFormat === 'stl')

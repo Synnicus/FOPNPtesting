@@ -6,7 +6,6 @@ import type { Character } from '@/context/types';
 import type { BoardToken, TacticalBoard } from '@/data/tacticalBoard';
 import { Btn, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
-import ModelManagerModal from './ModelManagerModal';
 import BoardArtworkManagerModal from './BoardArtworkManagerModal';
 import FacingDial from './FacingDial';
 
@@ -18,8 +17,7 @@ export default function TokenPanel(props: {
   const c = useColors();
   const { token, board } = props;
   const [msg, setMsg] = useState('');
-  const [artworkManagerOpen, setArtworkManagerOpen] = useState(false);
-  const [modelManagerOpen, setModelManagerOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const ch = token ? props.characters.find(x => x.id === token.characterId) : undefined;
   const veh = !!ch?.vehicle;
   if (!token) return <Section title="TOKEN SETTINGS"><Note>Select a combatant and open its settings from the bottom portrait.</Note></Section>;
@@ -54,43 +52,20 @@ export default function TokenPanel(props: {
         </Row>
         <Row>
           <Btn
-            icon="image"
-            label={tr(veh ? 'BOARD ARTWORK' : 'BOARD PORTRAIT')}
-            testID="board-artwork-manager-open"
-            onPress={() => setArtworkManagerOpen(true)}
+            icon="sliders"
+            label={tr('ADVANCED')}
+            testID="board-advanced-manager-open"
+            onPress={() => setAdvancedOpen(true)}
           />
         </Row>
-        <Row>
-          <Btn
-            icon="box"
-            label={tr('3D MODEL')}
-            testID="board-model-manager-open"
-            onPress={() => setModelManagerOpen(true)}
-          />
-        </Row>
-        {token.modelDataUri ? (
-          <Note>{tr('{0} is active on the 3D board. Open 3D Model to preview and adjust it; the 2D board keeps the character standee.', token.modelName ?? token.modelFormat?.toUpperCase() ?? '3D model')}</Note>
-        ) : null}
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
-      {artworkManagerOpen && ch ? (
+      {advancedOpen && ch ? (
         <BoardArtworkManagerModal
           board={board}
           character={ch}
           token={token}
-          onClose={() => setArtworkManagerOpen(false)}
-          onSave={patch => {
-            props.patch(token.characterId, patch);
-            setMsg('');
-          }}
-        />
-      ) : null}
-      {modelManagerOpen && ch ? (
-        <ModelManagerModal
-          board={board}
-          character={ch}
-          token={token}
-          onClose={() => setModelManagerOpen(false)}
+          onClose={() => setAdvancedOpen(false)}
           onSave={patch => {
             props.patch(token.characterId, patch);
             setMsg('');

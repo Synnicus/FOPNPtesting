@@ -371,12 +371,17 @@ float standeeHasWhiteBackground() {
 }
 `;
 
-function configureStandeeMaterial(material: THREE.SpriteMaterial, outlineTint?: THREE.Color): void {
+function configureStandeeMaterial(
+  material: THREE.SpriteMaterial,
+  outlineTint?: THREE.Color,
+  removeWhiteBackground = true,
+): void {
   material.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_pars_fragment>',
-      `#include <map_pars_fragment>\n${STANDEE_WHITE_BACKGROUND_GLSL}`,
+      `#include <map_pars_fragment>\n${STANDEE_WHITE_BACKGROUND_GLSL}\nuniform float standeeRemoveWhiteBackground;`,
     );
+    shader.uniforms.standeeRemoveWhiteBackground = { value: removeWhiteBackground ? 1 : 0 };
     if (outlineTint) {
       shader.uniforms.standeeOutlineTint = { value: outlineTint.clone() };
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -388,17 +393,21 @@ function configureStandeeMaterial(material: THREE.SpriteMaterial, outlineTint?: 
       '#include <map_fragment>',
       `#include <map_fragment>
 vec4 standeeSourcePixel = texture2D(map, vMapUv);
-float standeeWhiteKey = standeeHasWhiteBackground() * standeeWhitePixel(standeeSourcePixel);
+float standeeWhiteKey = standeeRemoveWhiteBackground * standeeHasWhiteBackground() * standeeWhitePixel(standeeSourcePixel);
 diffuseColor.a *= 1.0 - standeeWhiteKey;
 ${outlineTint ? 'diffuseColor.rgb = standeeOutlineTint;' : ''}`,
     );
   };
   material.customProgramCacheKey = () => outlineTint
-    ? 'fallout-standee-outline-mask-v1'
-    : 'fallout-standee-white-background-cutout-v1';
+    ? 'fallout-standee-outline-mask-v2'
+    : 'fallout-standee-white-background-cutout-v2';
 }
 
-function createStandeeOutlineMaterial(texture: THREE.Texture, tint: THREE.Color): THREE.SpriteMaterial {
+function createStandeeOutlineMaterial(
+  texture: THREE.Texture,
+  tint: THREE.Color,
+  removeWhiteBackground: boolean,
+): THREE.SpriteMaterial {
   const material = new THREE.SpriteMaterial({
     map: texture,
     transparent: true,
@@ -407,7 +416,7 @@ function createStandeeOutlineMaterial(texture: THREE.Texture, tint: THREE.Color)
     depthWrite: false,
     toneMapped: false,
   });
-  configureStandeeMaterial(material, tint);
+  configureStandeeMaterial(material, tint, removeWhiteBackground);
   return material;
 }
 
@@ -1913,8 +1922,11 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     };
     const characterRaceTagIds = !isVehicle ? getCharacterRaceTagIds(character) : [];
     const hasCustomCharacterArtwork = !!(token.imageDataUri || character.portrait);
+    const removeWhiteBackground = !hasCustomCharacterArtwork;
     const characterImage = !isVehicle
-      ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
+      ? token.boardArtworkSource === 'characterPortrait'
+        ? character.portrait ?? token.imageDataUri ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
+        : token.imageDataUri ?? character.portrait ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
       : undefined;
     const characterImageScaleMultiplier = !isVehicle
       ? defaultRaceStandeeScaleMultiplier(character.race, characterRaceTagIds, hasCustomCharacterArtwork)
@@ -2196,7 +2208,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           depthTest: true,
           depthWrite: true,
         });
-        configureStandeeMaterial(material);
+        configureStandeeMaterial(material, undefined, removeWhiteBackground);
         const image = new THREE.Sprite(material);
         applyCombatantTint(image);
         const textureImage = texture.image as { width?: number; height?: number } | null;
@@ -2227,14 +2239,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         );
         const themeOutline = colorHex(color.primary);
         const outerOutline = new THREE.Sprite(
-          createStandeeOutlineMaterial(texture, themeOutline.clone().multiplyScalar(0.48)),
+          createStandeeOutlineMaterial(texture, themeOutline.clone().multiplyScalar(0.48), removeWhiteBackground),
         );
         outerOutline.scale.copy(image.scale).multiplyScalar(1.06);
         outerOutline.position.copy(image.position);
         outerOutline.renderOrder = 1;
         figureGroup.add(outerOutline);
         const innerOutline = new THREE.Sprite(
-          createStandeeOutlineMaterial(texture, themeOutline.clone().lerp(new THREE.Color(0xffffff), 0.3)),
+          createStandeeOutlineMaterial(texture, themeOutline.clone().lerp(new THREE.Color(0xffffff), 0.3), removeWhiteBackground),
         );
         innerOutline.scale.copy(image.scale).multiplyScalar(1.03);
         innerOutline.position.copy(image.position);

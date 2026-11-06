@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
-import { Image, Modal, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Image, Modal, PanResponder, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
@@ -23,12 +24,29 @@ import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import Board3DCanvas from './Board3DCanvas';
 import { ModelTransformSlider } from './ModelManagerModal';
 import { ColorControl } from './ModelColorPicker';
+import { pickBoardModel } from './modelAssetPicker';
+import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
 import FacingDial from './FacingDial';
 import { Btn, Label, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { pickBoardImage } from './boardAssets';
 
 const EMPTY_LIBRARY: ObstacleLibrary = { items: [], removedPresetIds: [] };
+
+type ModelDraft = {
+  modelDataUri?: string;
+  modelFormat?: 'glb' | 'stl';
+  modelName?: string;
+  modelScale: number;
+  modelOffsetX: number;
+  modelOffsetY: number;
+  modelOffsetZ: number;
+  modelRotationX: number;
+  modelRotationY: number;
+  modelRotationZ: number;
+  modelColor: string;
+  baseColor: string;
+};
 
 export default function BoardArtworkManagerModal({
   board,
@@ -44,6 +62,7 @@ export default function BoardArtworkManagerModal({
   onSave: (patch: Partial<BoardToken>) => void;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const vehicle = !!character.vehicle;
@@ -51,27 +70,67 @@ export default function BoardArtworkManagerModal({
     () => vehicle ? token.mapIconDataUri ?? token.imageDataUri : token.imageDataUri,
   );
   const [artworkCleared, setArtworkCleared] = useState(false);
+  const [boardArtworkSource, setBoardArtworkSource] = useState<'boardArtwork' | 'characterPortrait'>(
+    () => token.boardArtworkSource === 'characterPortrait'
+      ? character.portrait ? 'characterPortrait' : 'boardArtwork'
+      : token.boardArtworkSource ?? (token.imageDataUri || !character.portrait ? 'boardArtwork' : 'characterPortrait'),
+  );
   const [imageScale, setImageScale] = useState(token.imageScale ?? 1);
   const [imageOffsetX, setImageOffsetX] = useState(token.imageOffsetX ?? 0);
   const [imageOffsetY, setImageOffsetY] = useState(token.imageOffsetY ?? 0);
+  const previewFrameSize = useRef({ width: 118, height: 118 });
+  const cropDragOrigin = useRef({ x: 0, y: 0 });
+  const cropOffsets = useRef({ x: imageOffsetX, y: imageOffsetY });
+  cropOffsets.current = { x: imageOffsetX, y: imageOffsetY };
+  const cropPanResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => !vehicle,
+    onMoveShouldSetPanResponder: () => !vehicle,
+    onPanResponderGrant: () => {
+      cropDragOrigin.current = cropOffsets.current;
+    },
+    onPanResponderMove: (_event, gesture) => {
+      const { width: frameWidth, height: frameHeight } = previewFrameSize.current;
+      setImageOffsetX(Math.max(-1, Math.min(1, cropDragOrigin.current.x + gesture.dx * 2 / Math.max(1, frameWidth))));
+      setImageOffsetY(Math.max(-1, Math.min(1, cropDragOrigin.current.y + gesture.dy * 2 / Math.max(1, frameHeight))));
+    },
+    onPanResponderTerminationRequest: () => false,
+  }), [vehicle]);
   const [artworkRotationY, setArtworkRotationY] = useState(token.artworkRotationY ?? 0);
-  const [modelOffsets, setModelOffsets] = useState({
+  const [modelDraft, setModelDraft] = useState<ModelDraft>(() => ({
+    modelDataUri: token.modelDataUri,
+    modelFormat: token.modelFormat,
+    modelName: token.modelName,
+    modelScale: token.modelScale ?? 1,
     modelOffsetX: token.modelOffsetX ?? 0,
     modelOffsetY: token.modelOffsetY ?? 0,
     modelOffsetZ: token.modelOffsetZ ?? 0,
-  });
+    modelRotationX: token.modelRotationX ?? 0,
+    modelRotationY: token.modelRotationY ?? 0,
+    modelRotationZ: token.modelRotationZ ?? 0,
+    modelColor: token.modelColor ?? colors.primary,
+    baseColor: token.baseColor ?? '#111111',
+  }));
   const [extrusionHeight, setExtrusionHeight] = useState(
     token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
   );
   const [artworkModelColor, setArtworkModelColor] = useState<string | undefined>(token.artworkModelColor);
   const [notice, setNotice] = useState('');
+  const [modelNotice, setModelNotice] = useState('');
   const [previewError, setPreviewError] = useState('');
   const previewCenter = useRef<BoardCell>({ q: 10, r: 10 });
 
   const fallbackArtwork = vehicle
     ? token.mapIconDataUri ?? token.imageDataUri
     : token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character));
-  const previewArtworkUri = artworkCleared ? undefined : draftArtworkUri ?? fallbackArtwork;
+  const clearedArtworkFallback = vehicle
+    ? undefined
+    : character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character));
+  const boardArtworkPreviewUri = artworkCleared
+    ? clearedArtworkFallback
+    : draftArtworkUri ?? fallbackArtwork;
+  const previewArtworkUri = !vehicle && boardArtworkSource === 'characterPortrait'
+    ? character.portrait ?? boardArtworkPreviewUri
+    : boardArtworkPreviewUri;
   const previewDataUri = typeof previewArtworkUri === 'string' ? previewArtworkUri : undefined;
   const staticArtwork = useStaticArtworkUri(previewArtworkUri);
   const sampledColor = useMemo(() => {
@@ -93,25 +152,24 @@ export default function BoardArtworkManagerModal({
     facing: 0,
     artworkRotationY,
     imageDataUri: previewDataUri,
+    boardArtworkSource,
     mapIconDataUri: undefined,
     imageScale,
     imageOffsetX,
     imageOffsetY,
-    ...modelOffsets,
+    ...modelDraft,
     extrusionHeight: vehicle ? extrusionHeight : token.extrusionHeight,
     artworkModelColor: vehicle ? artworkModelColor : token.artworkModelColor,
-    modelDataUri: undefined,
-    modelFormat: undefined,
-    modelName: undefined,
   }), [
     artworkModelColor,
+    boardArtworkSource,
     extrusionHeight,
     artworkRotationY,
     imageOffsetX,
     imageOffsetY,
     imageScale,
+    modelDraft,
     previewDataUri,
-    modelOffsets,
     token,
     vehicle,
   ]);
@@ -127,6 +185,7 @@ export default function BoardArtworkManagerModal({
     obstacles: [],
   }), [board.grid, board.metersPerCell, previewToken]);
   const onPreviewFallback = useCallback((reason: string) => setPreviewError(reason), []);
+  const updateModel = (patch: Partial<ModelDraft>) => setModelDraft(current => ({ ...current, ...patch }));
 
   const chooseArtwork = async () => {
     const oldArtwork = vehicle ? token.mapIconDataUri ?? token.imageDataUri : token.imageDataUri;
@@ -138,9 +197,52 @@ export default function BoardArtworkManagerModal({
     }
     setDraftArtworkUri(result.uri);
     setArtworkCleared(false);
+    if (!vehicle) setBoardArtworkSource('boardArtwork');
     setNotice('');
     setPreviewError('');
   };
+
+  const chooseModel = async () => {
+    const result = await pickBoardModel();
+    if (!result) return;
+    if ('error' in result) {
+      setModelNotice(result.error);
+      return;
+    }
+    setModelNotice('');
+    setPreviewError('');
+    updateModel({
+      modelDataUri: result.model.uri,
+      modelFormat: result.model.format,
+      modelName: result.model.name,
+    });
+  };
+
+  const removeModel = () => {
+    setModelNotice('');
+    updateModel({
+      modelDataUri: undefined,
+      modelFormat: undefined,
+      modelName: undefined,
+      modelScale: 1,
+      modelRotationX: 0,
+      modelRotationY: 0,
+      modelRotationZ: 0,
+      modelColor: colors.primary,
+    });
+  };
+
+  const textureNotice = useMemo(() => {
+    if (!modelDraft.modelDataUri || modelDraft.modelFormat !== 'glb') return '';
+    try {
+      const report = inspectGlbTextures(decodeModelDataUri(modelDraft.modelDataUri));
+      return report.omittedTextureCount
+        ? tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)
+        : '';
+    } catch {
+      return '';
+    }
+  }, [modelDraft.modelDataUri, modelDraft.modelFormat]);
 
   const save = () => {
     const patch: Partial<BoardToken> = {
@@ -148,15 +250,26 @@ export default function BoardArtworkManagerModal({
       imageScale,
       imageOffsetX,
       imageOffsetY,
+      modelDataUri: modelDraft.modelDataUri,
+      modelFormat: modelDraft.modelDataUri ? modelDraft.modelFormat : undefined,
+      modelName: modelDraft.modelDataUri ? modelDraft.modelName : undefined,
+      modelScale: modelDraft.modelDataUri ? modelDraft.modelScale : undefined,
+      modelOffsetX: modelDraft.modelOffsetX,
+      modelOffsetY: modelDraft.modelOffsetY,
+      modelOffsetZ: modelDraft.modelOffsetZ,
+      modelRotationX: modelDraft.modelDataUri ? modelDraft.modelRotationX : undefined,
+      modelRotationY: modelDraft.modelDataUri ? modelDraft.modelRotationY : undefined,
+      modelRotationZ: modelDraft.modelDataUri ? modelDraft.modelRotationZ : undefined,
+      modelColor: modelDraft.modelDataUri && modelDraft.modelFormat === 'stl' ? modelDraft.modelColor : undefined,
+      baseColor: !vehicle ? modelDraft.baseColor : undefined,
     };
     if (vehicle) {
       patch.artworkRotationY = artworkRotationY;
       patch.mapIconDataUri = undefined;
       patch.extrusionHeight = extrusionHeight;
       patch.artworkModelColor = artworkModelColor;
-      patch.modelOffsetX = modelOffsets.modelOffsetX;
-      patch.modelOffsetY = modelOffsets.modelOffsetY;
-      patch.modelOffsetZ = modelOffsets.modelOffsetZ;
+    } else {
+      patch.boardArtworkSource = boardArtworkSource;
     }
     onSave(patch);
     onClose();
@@ -174,19 +287,19 @@ export default function BoardArtworkManagerModal({
     : !!token.imageDataUri;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: 'rgba(0,0,0,0.72)' }}>
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+      <View style={{
+        flex: 1,
+        paddingTop: Platform.OS === 'web' ? 67 : insets.top,
+        paddingBottom: Platform.OS === 'web' ? 34 : insets.bottom,
+        backgroundColor: colors.background,
+      }}>
         <View
           testID="board-artwork-manager"
           style={{
+            flex: 1,
             width: '100%',
-            maxWidth: 1040,
-            height: '96%',
-            maxHeight: 900,
             overflow: 'hidden',
-            borderRadius: colors.radius,
-            borderWidth: 1,
-            borderColor: colors.border,
             backgroundColor: colors.background,
           }}
         >
@@ -285,6 +398,14 @@ export default function BoardArtworkManagerModal({
                   <View
                     testID="board-artwork-preview"
                     accessibilityLabel={tr('Board artwork preview')}
+                    accessibilityHint={!vehicle ? 'Hold and drag to adjust the crop.' : undefined}
+                    {...(!vehicle ? cropPanResponder.panHandlers : {})}
+                    onLayout={event => {
+                      previewFrameSize.current = {
+                        width: event.nativeEvent.layout.width,
+                        height: event.nativeEvent.layout.height,
+                      };
+                    }}
                     style={{
                       width: vehicle ? 150 : 118,
                       height: vehicle ? 94 : 118,
@@ -339,15 +460,70 @@ export default function BoardArtworkManagerModal({
                   ) : null}
                 </View>
                 {!vehicle ? (
+                  <View style={{ gap: 6, marginBottom: 8 }}>
+                    <Label>ARTWORK SOURCE</Label>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {([
+                        ['boardArtwork', 'BOARD ARTWORK', true],
+                        ['characterPortrait', 'CHARACTER PORTRAIT', !!character.portrait],
+                      ] as const).map(([source, label, available]) => {
+                        const selected = boardArtworkSource === source;
+                        return (
+                          <TouchableOpacity
+                            key={source}
+                            testID={`board-artwork-source-${source}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Use ${label.toLowerCase()}`}
+                            accessibilityState={{ selected, disabled: !available }}
+                            disabled={!available}
+                            onPress={() => setBoardArtworkSource(source)}
+                            style={{
+                              flex: 1,
+                              minHeight: 38,
+                              justifyContent: 'center',
+                              paddingHorizontal: 8,
+                              borderRadius: 8,
+                              borderWidth: 1.5,
+                              borderColor: selected ? colors.primary : colors.border,
+                              backgroundColor: selected ? colors.primary : colors.card,
+                              opacity: available ? 1 : 0.45,
+                            }}
+                          >
+                            <Text style={{
+                              color: selected ? colors.background : colors.text,
+                              fontSize: 10,
+                              fontWeight: '900',
+                              textAlign: 'center',
+                            }}>{label}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                      Hold and drag inside the round preview to adjust the crop.
+                    </Text>
+                  </View>
+                ) : null}
+                {!vehicle ? (
                   <Note>{tr('This artwork is used only on the combat board. Zoom and crop position change how it fits the token.')}</Note>
                 ) : null}
                 <Row>
                   <Btn
                     icon="image"
-                    label={tr(isCustomArtwork ? 'REPLACE BOARD ARTWORK' : 'UPLOAD BOARD ARTWORK')}
+                    compact
+                    label={tr(isCustomArtwork ? 'REPLACE ARTWORK' : 'UPLOAD BOARD ARTWORK')}
                     testID="board-artwork-upload"
                     onPress={() => void chooseArtwork()}
                   />
+                  <Btn
+                    icon="box"
+                    compact
+                    label={tr(modelDraft.modelDataUri ? 'REPLACE MODEL' : 'UPLOAD 3D MODEL')}
+                    testID="board-model-upload"
+                    onPress={() => void chooseModel()}
+                  />
+                </Row>
+                <Row>
                   {!artworkCleared && (draftArtworkUri || isCustomArtwork) ? (
                     <Btn
                       icon="trash-2"
@@ -357,9 +533,112 @@ export default function BoardArtworkManagerModal({
                       onPress={clearArtwork}
                     />
                   ) : null}
+                  {modelDraft.modelDataUri ? (
+                    <Btn
+                      icon="trash-2"
+                      danger
+                      compact
+                      label={tr('REMOVE MODEL')}
+                      testID="board-model-remove"
+                      onPress={removeModel}
+                    />
+                  ) : null}
                 </Row>
                 {notice ? <Note tone="error">{notice}</Note> : null}
+                {modelNotice ? <Note tone="error">{modelNotice}</Note> : null}
               </Section>
+
+              {modelDraft.modelDataUri ? (
+                <>
+                  <Section title="MODEL TRANSFORM">
+                    <Note>
+                      {tr(
+                        '{0} is a board-only model. It is included in campaign JSON; the 2D fallback displays the image standee.',
+                        modelDraft.modelName ?? modelDraft.modelFormat?.toUpperCase() ?? '3D model',
+                      )}
+                    </Note>
+                    <ModelTransformSlider
+                      label={tr('MODEL SCALE')}
+                      value={modelDraft.modelScale}
+                      min={0.2}
+                      max={3}
+                      step={0.1}
+                      testID="board-model-scale"
+                      formatValue={value => `${value.toFixed(1)}×`}
+                      onChange={modelScale => updateModel({ modelScale })}
+                    />
+                    <Label>{tr('POSITION (HEX UNITS)')}</Label>
+                    <View style={{ gap: 8 }}>
+                      {(['X', 'Y', 'Z'] as const).map(axis => {
+                        const key = `modelOffset${axis}` as const;
+                        return (
+                          <ModelTransformSlider
+                            key={axis}
+                            label={`${axis} ${tr('OFFSET')}`}
+                            value={modelDraft[key]}
+                            min={-5}
+                            max={5}
+                            step={0.05}
+                            formatValue={value => value.toFixed(2)}
+                            testID={`board-model-offset-${axis.toLowerCase()}`}
+                            onChange={value => updateModel({ [key]: value })}
+                          />
+                        );
+                      })}
+                    </View>
+                    <Label>{tr('ROTATION (DEGREES)')}</Label>
+                    <View style={{ gap: 8 }}>
+                      {(['X', 'Y', 'Z'] as const).map(axis => {
+                        const key = `modelRotation${axis}` as const;
+                        return (
+                          <ModelTransformSlider
+                            key={axis}
+                            label={`${axis} ${tr('ROTATION')}`}
+                            value={modelDraft[key]}
+                            min={-180}
+                            max={180}
+                            step={5}
+                            formatValue={value => `${value}°`}
+                            testID={`board-model-rotation-${axis.toLowerCase()}`}
+                            onChange={value => updateModel({ [key]: value })}
+                          />
+                        );
+                      })}
+                    </View>
+                    <Row>
+                      <Btn
+                        icon="rotate-ccw"
+                        label={tr('RESET ORIENTATION')}
+                        testID="board-model-reset"
+                        onPress={() => updateModel({ modelRotationX: 0, modelRotationY: 0, modelRotationZ: 0 })}
+                      />
+                    </Row>
+                    <Note>{tr('Position offsets use board-world units. Rotate and orbit the model on each axis, then review the preview before saving.')}</Note>
+                    {modelDraft.modelFormat === 'stl' ? (
+                      <ColorControl
+                        title={tr('MODEL COLOR')}
+                        value={modelDraft.modelColor}
+                        testID="board-model-color"
+                        onChange={modelColor => updateModel({ modelColor })}
+                      />
+                    ) : (
+                      <>
+                        <Note>{tr('Embedded PNG, JPEG, and WebP textures in GLB files are shown in 3D; KTX2/Basis, external, and other unsupported image formats are omitted.')}</Note>
+                        <Note>{tr('GLB materials keep their original colors. Model color controls apply to STL files.')}</Note>
+                      </>
+                    )}
+                    {!vehicle ? (
+                      <ColorControl
+                        title={tr('BASE COLOR')}
+                        value={modelDraft.baseColor}
+                        testID="board-model-base-color"
+                        onChange={baseColor => updateModel({ baseColor })}
+                      />
+                    ) : null}
+                    {textureNotice ? <Note tone="warn">{textureNotice}</Note> : null}
+                  </Section>
+                </>
+              ) : null}
 
               {!vehicle ? (
                 <Section title="BOARD PORTRAIT">
@@ -390,25 +669,29 @@ export default function BoardArtworkManagerModal({
                     fmt={value => value.toFixed(1)}
                     onChange={setExtrusionHeight}
                   />
-                  <Label>{tr('POSITION (HEX UNITS)')}</Label>
-                  <View style={{ gap: 8 }}>
-                    {(['X', 'Y', 'Z'] as const).map(axis => {
-                      const key = `modelOffset${axis}` as keyof typeof modelOffsets;
-                      return (
-                        <ModelTransformSlider
-                          key={axis}
-                          label={`${axis} ${tr('OFFSET')}`}
-                          value={modelOffsets[key]}
-                          min={-5}
-                          max={5}
-                          step={0.05}
-                          formatValue={value => value.toFixed(2)}
-                          testID={`board-artwork-model-offset-${axis.toLowerCase()}`}
-                          onChange={value => setModelOffsets(current => ({ ...current, [key]: value }))}
-                        />
-                      );
-                    })}
-                  </View>
+                  {!modelDraft.modelDataUri ? (
+                    <>
+                      <Label>{tr('POSITION (HEX UNITS)')}</Label>
+                      <View style={{ gap: 8 }}>
+                        {(['X', 'Y', 'Z'] as const).map(axis => {
+                          const key = `modelOffset${axis}` as const;
+                          return (
+                            <ModelTransformSlider
+                              key={axis}
+                              label={`${axis} ${tr('OFFSET')}`}
+                              value={modelDraft[key]}
+                              min={-5}
+                              max={5}
+                              step={0.05}
+                              formatValue={value => value.toFixed(2)}
+                              testID={`board-artwork-model-offset-${axis.toLowerCase()}`}
+                              onChange={value => updateModel({ [key]: value })}
+                            />
+                          );
+                        })}
+                      </View>
+                    </>
+                  ) : null}
                   <Note>{tr('Vehicle artwork height is visual only; it does not change elevation, cover, or occupied cells.')}</Note>
                   <ColorControl
                     title={tr('MODEL COLOR')}

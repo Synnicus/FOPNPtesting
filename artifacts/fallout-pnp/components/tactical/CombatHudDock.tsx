@@ -79,12 +79,16 @@ export function CombatHudLogButton({
   compact,
   landscape,
   iconOnly = false,
+  compactLabel = false,
+  buttonWidth,
 }: {
   logEntries: string[];
   onPress: () => void;
   compact: boolean;
   landscape: boolean;
   iconOnly?: boolean;
+  compactLabel?: boolean;
+  buttonWidth?: number;
 }) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
@@ -99,21 +103,31 @@ export function CombatHudLogButton({
       onPress={onPress}
       activeOpacity={0.8}
       style={{
-        width: iconOnly ? 40 : logWidth,
-        minWidth: iconOnly ? 40 : logWidth,
+        width: iconOnly ? 40 : buttonWidth ?? logWidth,
+        minWidth: iconOnly ? 40 : buttonWidth ?? logWidth,
         height: iconOnly ? 40 : undefined,
-        paddingHorizontal: 6,
-        paddingVertical: 5,
+        minHeight: compactLabel ? 21 : undefined,
+        flexDirection: compactLabel ? 'row' : undefined,
+        paddingHorizontal: compactLabel ? 4 : 6,
+        paddingVertical: compactLabel ? 0 : 5,
         borderWidth: 1,
         borderColor: colors.border,
         borderRadius: 5,
         backgroundColor: colors.background,
         justifyContent: 'center',
-        alignItems: iconOnly ? 'center' : undefined,
+        alignItems: iconOnly || compactLabel ? 'center' : undefined,
+        gap: compactLabel ? 4 : undefined,
       }}
     >
       {iconOnly ? (
         <Feather name="book-open" size={17} color={colors.primary} />
+      ) : compactLabel ? (
+        <>
+          <Feather name="book-open" size={compact ? 10 : 12} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+            {tr('LOG')}
+          </Text>
+        </>
       ) : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
@@ -165,7 +179,12 @@ export default function CombatHudDock({
       ? Math.min(76, Math.max(62, Math.round(viewportWidth * 0.16)))
       : Math.min(96, Math.max(72, Math.round(viewportWidth * 0.12)));
   const portraitHeight = landscape ? 46 : compact ? 50 : 64;
-  const portraitFrameWidth = Math.min(portraitWidth - 6, Math.round(portraitHeight * 0.86));
+  const [portraitSlotHeight, setPortraitSlotHeight] = React.useState(portraitHeight);
+  const portraitDisplayHeight = Math.max(
+    portraitHeight,
+    Math.min(portraitSlotHeight, Math.round(portraitWidth * 1.25)),
+  );
+  const portraitFrameWidth = Math.min(portraitWidth - 6, Math.round(portraitDisplayHeight * 0.86));
   const actionWidth = landscape
     ? Math.min(136, Math.max(72, Math.round(viewportWidth * 0.21)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
@@ -205,92 +224,117 @@ export default function CombatHudDock({
 
       {hasSelectedCharacter ? (
         <>
-      <View testID="combat-hud-selected-character-panel" style={{ width: portraitWidth, alignItems: 'center', justifyContent: 'flex-start', gap: 3 }}>
-        <TouchableOpacity
-          testID="combat-hud-token-settings"
-          accessibilityRole="button"
-          accessibilityLabel={tr('Open board settings for {0}', attacker?.name ?? tr('No attacker'))}
-          accessibilityState={{ disabled: !canOpenTokenControls }}
-          disabled={!canOpenTokenControls}
-          onPress={onOpenTokenControls}
-          style={{ width: portraitWidth, height: portraitHeight, alignItems: 'center', justifyContent: 'center', opacity: canOpenTokenControls ? 1 : 0.5 }}
-        >
-          <CombatantPortrait
-            character={attacker ?? undefined}
-            size={portraitHeight}
-            frameWidth={portraitFrameWidth}
-            active={active}
-            variant="portrait"
-            showFallbackCharacterArtwork
-            animated={!!attacker && !attacker.vehicle}
-          />
-        </TouchableOpacity>
-        <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
-          {attacker?.name ?? tr('No attacker')}
-        </Text>
-        {attacker && !attacker.vehicle && !attacker.combatDevice ? (
+      <View
+        testID="combat-hud-selected-character-panel"
+        style={{
+          width: portraitWidth,
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          alignSelf: 'stretch',
+          flexShrink: 0,
+        }}
+      >
+        <View style={{ width: portraitWidth, flex: 1, minHeight: portraitHeight + 12, alignItems: 'center', gap: 3 }}>
           <TouchableOpacity
-            testID="combat-hud-character-status"
+            testID="combat-hud-token-settings"
             accessibilityRole="button"
-            accessibilityLabel={tr('Open character status for {0}', attacker.name)}
-            accessibilityState={{ selected: characterStatusPanelOpen }}
-            onPress={onOpenCharacterStatus}
+            accessibilityLabel={tr('Open board settings for {0}', attacker?.name ?? tr('No attacker'))}
+            accessibilityState={{ disabled: !canOpenTokenControls }}
+            disabled={!canOpenTokenControls}
+            onPress={onOpenTokenControls}
+            onLayout={event => {
+              const nextHeight = event.nativeEvent.layout.height;
+              setPortraitSlotHeight(current => Math.abs(current - nextHeight) < 1 ? current : nextHeight);
+            }}
             style={{
               width: portraitWidth,
-              minHeight: 21,
-              flexDirection: 'row',
+              flex: 1,
+              minHeight: portraitHeight,
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 4,
-              paddingHorizontal: 4,
-              borderWidth: 1,
-              borderColor: characterStatusPanelOpen ? colors.primary : colors.border,
-              borderRadius: 5,
-              backgroundColor: characterStatusPanelOpen ? colors.primary : colors.background,
+              opacity: canOpenTokenControls ? 1 : 0.5,
             }}
           >
-            <Feather name="activity" size={compact ? 10 : 12} color={characterStatusPanelOpen ? colors.primaryForeground : colors.primary} />
-            <Text numberOfLines={1} style={{ color: characterStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
-              {tr('STATUS')}
-            </Text>
+            <CombatantPortrait
+              character={attacker ?? undefined}
+              size={portraitDisplayHeight}
+              frameWidth={portraitFrameWidth}
+              active={active}
+              variant="portrait"
+              showFallbackCharacterArtwork
+              animated={!!attacker && !attacker.vehicle}
+            />
           </TouchableOpacity>
-        ) : null}
-        {attacker?.vehicle ? (
-          <TouchableOpacity
-            testID="combat-hud-vehicle-status"
-            accessibilityRole="button"
-            accessibilityLabel={tr('Open vehicle status')}
-            accessibilityState={{ selected: vehicleStatusPanelOpen }}
-            onPress={onOpenVehicleStatus}
-            style={{
-              width: portraitWidth,
-              minHeight: 21,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 4,
-              paddingHorizontal: 4,
-              borderWidth: 1,
-              borderColor: vehicleStatusPanelOpen ? colors.primary : colors.border,
-              borderRadius: 5,
-              backgroundColor: vehicleStatusPanelOpen ? colors.primary : colors.background,
-            }}
-          >
-            <Feather name="activity" size={compact ? 10 : 12} color={vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary} />
-            <Text numberOfLines={1} style={{ color: vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
-              {tr('STATUS')}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-        {showLogButton && hasSelectedCharacter ? (
-          <CombatHudLogButton
-            logEntries={logEntries}
-            onPress={onOpenCombatLog}
-            compact={compact}
-            landscape={landscape}
-            iconOnly
-          />
-        ) : null}
+          <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
+            {attacker?.name ?? tr('No attacker')}
+          </Text>
+        </View>
+        <View testID="combat-hud-character-utility-buttons" style={{ width: portraitWidth, gap: 3, justifyContent: 'flex-end' }}>
+          {attacker && !attacker.vehicle && !attacker.combatDevice ? (
+            <TouchableOpacity
+              testID="combat-hud-character-status"
+              accessibilityRole="button"
+              accessibilityLabel={tr('Open character status for {0}', attacker.name)}
+              accessibilityState={{ selected: characterStatusPanelOpen }}
+              onPress={onOpenCharacterStatus}
+              style={{
+                width: portraitWidth,
+                minHeight: 21,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                paddingHorizontal: 4,
+                borderWidth: 1,
+                borderColor: characterStatusPanelOpen ? colors.primary : colors.border,
+                borderRadius: 5,
+                backgroundColor: characterStatusPanelOpen ? colors.primary : colors.background,
+              }}
+            >
+              <Feather name="activity" size={compact ? 10 : 12} color={characterStatusPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: characterStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+                {tr('STATUS')}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          {attacker?.vehicle ? (
+            <TouchableOpacity
+              testID="combat-hud-vehicle-status"
+              accessibilityRole="button"
+              accessibilityLabel={tr('Open vehicle status')}
+              accessibilityState={{ selected: vehicleStatusPanelOpen }}
+              onPress={onOpenVehicleStatus}
+              style={{
+                width: portraitWidth,
+                minHeight: 21,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                paddingHorizontal: 4,
+                borderWidth: 1,
+                borderColor: vehicleStatusPanelOpen ? colors.primary : colors.border,
+                borderRadius: 5,
+                backgroundColor: vehicleStatusPanelOpen ? colors.primary : colors.background,
+              }}
+            >
+              <Feather name="activity" size={compact ? 10 : 12} color={vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+                {tr('STATUS')}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          {showLogButton && hasSelectedCharacter ? (
+            <CombatHudLogButton
+              logEntries={logEntries}
+              onPress={onOpenCombatLog}
+              compact={compact}
+              landscape={landscape}
+              compactLabel
+              buttonWidth={portraitWidth}
+            />
+          ) : null}
+        </View>
       </View>
 
       <View testID="combat-hud-center-controls" style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 6 }}>

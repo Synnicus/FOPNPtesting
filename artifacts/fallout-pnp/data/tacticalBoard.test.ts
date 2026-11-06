@@ -53,6 +53,7 @@ test('character-owned board appearance restores art and models after a token is 
   const legacyToken = {
     ...makeBoardToken('board-appearance-character', { q: 2, r: 3 }),
     imageDataUri: gif,
+    boardArtworkSource: 'characterPortrait' as const,
     extrusionHeight: 1.8,
     artworkModelColor: '#af7832',
     imageScale: 1.5,
@@ -87,6 +88,7 @@ test('character-owned board appearance restores art and models after a token is 
     character,
   );
   assert.equal(recreated.imageDataUri, gif);
+  assert.equal(recreated.boardArtworkSource, 'characterPortrait');
   assert.equal(recreated.extrusionHeight, 1.8);
   assert.equal(recreated.artworkModelColor, '#af7832');
   assert.equal(recreated.modelDataUri, modelDataUri);
@@ -100,6 +102,7 @@ test('character-owned board appearance restores art and models after a token is 
 
   const clearedAppearance = mergeCharacterBoardAppearance(appearance, {
     imageDataUri: undefined,
+    boardArtworkSource: undefined,
     extrusionHeight: undefined,
     artworkModelColor: undefined,
     modelDataUri: undefined,
@@ -114,12 +117,14 @@ test('character-owned board appearance restores art and models after a token is 
     boardAppearance: clearedAppearance,
   });
   assert.equal(clearedToken.imageDataUri, undefined);
+  assert.equal(clearedToken.boardArtworkSource, undefined);
   assert.equal(clearedToken.extrusionHeight, undefined);
   assert.equal(clearedToken.artworkModelColor, undefined);
   assert.equal(clearedToken.modelDataUri, undefined);
   assert.equal(clearedToken.modelFormat, undefined);
   assert.equal(isCharacterBoardAppearance({ ...appearance, modelOffsetX: Infinity }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, artworkModelColor: 'red' }), false);
+  assert.equal(isCharacterBoardAppearance({ ...appearance, boardArtworkSource: 'other' }), false);
 });
 
 test('removing a board model clears only model fields and preserves the character artwork', () => {

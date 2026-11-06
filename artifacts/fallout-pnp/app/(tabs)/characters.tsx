@@ -39,6 +39,13 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import GasMaskIcon from '@/components/GasMaskIcon';
 import { CharacterInventoryPanel } from '@/components/CharacterInventoryPanel';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
+import BoardArtworkManagerModal from '@/components/tactical/BoardArtworkManagerModal';
+import {
+  boardAppearancePatchFromTokenPatch,
+  createTacticalBoard,
+  makeBoardToken,
+  mergeCharacterBoardAppearance,
+} from '@/data/tacticalBoard';
 import {
   getCombatCharacterSoundProfileId,
   getCombatVoiceProfile,
@@ -423,6 +430,12 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     return custom ? customPerkAsPerk(custom) : undefined;
   }, [customPerks]);
   const [char, setChar] = useState<Character>(character ?? makeDefaultCharacter());
+  const [advancedAppearanceOpen, setAdvancedAppearanceOpen] = useState(false);
+  const advancedPreviewBoard = useMemo(() => createTacticalBoard(), []);
+  const advancedPreviewToken = useMemo(
+    () => ({ ...makeBoardToken(char.id, { q: 10, r: 10 }, !!char.vehicle), ...(char.boardAppearance ?? {}) }),
+    [char.boardAppearance, char.id, char.vehicle],
+  );
   const [unconsciousRoundsDraft, setUnconsciousRoundsDraft] = useState(1);
   useEffect(() => {
     setUnconsciousRoundsDraft(Math.max(1, character?.isKnockedOut ? character.knockOutRoundsLeft : 1));
@@ -478,6 +491,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       // Modal is closing — always restore scrollability in case a crop drag was
       // interrupted (e.g. modal dismissed by swipe while dragging).
       setCropDragging(false);
+      setAdvancedAppearanceOpen(false);
       setShowUnsavedChangesPrompt(false);
       setCustomRaceEditorVisible(false);
       setShowCustomPerkManager(false);
@@ -492,6 +506,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     }
     const c = character ?? makeDefaultCharacter();
     setChar(c);
+    setAdvancedAppearanceOpen(false);
     initialDraftRef.current = snapshotCharacterDraft(c);
     setShowUnsavedChangesPrompt(false);
     setActiveTab(0);
@@ -1334,6 +1349,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     }), [perkSearch, customPerks]);
 
   const isValid = char.name.trim().length > 0;
+  const portraitFitMode = char.portraitFit ?? 'cover';
+  const nextPortraitFitMode = portraitFitMode === 'cover' ? 'contain' : 'cover';
 
   const handleSave = () => {
     if (!isValid) return;
@@ -1480,14 +1497,28 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginBottom: 4 }}>FIT</Text>
                     <View style={{ flexDirection: 'row', gap: 6 }}>
-                      {(['cover', 'contain'] as const).map(f => {
-                        const active = (char.portraitFit ?? 'cover') === f;
-                        return (
-                          <TouchableOpacity key={f} style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 8, backgroundColor: active ? colors.primary : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }} onPress={() => setChar(c => ({ ...c, portraitFit: f }))}>
-                            <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: active ? colors.primaryForeground : colors.mutedForeground }}>{f === 'cover' ? 'CROP' : 'FULL'}</Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                      <TouchableOpacity
+                        testID="character-portrait-fit-toggle"
+                        accessibilityRole="button"
+                        accessibilityLabel={portraitFitMode === 'cover' ? 'Portrait fit: Crop. Switch to full.' : 'Portrait fit: Full. Switch to crop.'}
+                        accessibilityState={{ selected: true }}
+                        onPress={() => setChar(c => ({ ...c, portraitFit: nextPortraitFitMode }))}
+                        style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 8, backgroundColor: colors.primary, borderWidth: 1, borderColor: colors.primary }}
+                      >
+                        <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.primaryForeground }}>
+                          {portraitFitMode === 'cover' ? 'CROP' : 'FULL'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        testID="character-board-appearance-advanced"
+                        accessibilityRole="button"
+                        accessibilityLabel="Advanced board artwork and model settings"
+                        onPress={() => setAdvancedAppearanceOpen(true)}
+                        style={{ flex: 1, flexDirection: 'row', gap: 6, paddingVertical: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}
+                      >
+                        <Feather name="sliders" size={13} color={colors.mutedForeground} />
+                        <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.mutedForeground }}>ADVANCED</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
                 </View>
@@ -3336,6 +3367,21 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       onSaveProfiles={saveCustomCombatVoiceProfiles}
       onClose={() => setShowVoiceProfileModal(false)}
     />
+    {advancedAppearanceOpen ? (
+      <BoardArtworkManagerModal
+        board={advancedPreviewBoard}
+        character={char}
+        token={advancedPreviewToken}
+        onClose={() => setAdvancedAppearanceOpen(false)}
+        onSave={patch => setChar(current => ({
+          ...current,
+          boardAppearance: mergeCharacterBoardAppearance(
+            current.boardAppearance,
+            boardAppearancePatchFromTokenPatch(patch),
+          ),
+        }))}
+      />
+    ) : null}
     </>
   );
 }

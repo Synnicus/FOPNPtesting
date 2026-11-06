@@ -795,6 +795,8 @@ export interface CharacterInventoryItem {
 /** Character-owned board artwork and miniature model settings, reused whenever placed. */
 export interface CharacterBoardAppearance {
   imageDataUri?: string;
+  /** Select which character image supplies the board standee; user images keep their authored alpha. */
+  boardArtworkSource?: 'boardArtwork' | 'characterPortrait';
   /** Generated vehicle-image extrusion settings; visual only. */
   extrusionHeight?: number;
   artworkModelColor?: string;

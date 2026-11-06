@@ -437,7 +437,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const customArtwork = t.imageDataUri || ch?.portrait;
     const uri = veh
       ? (t.mapIconDataUri ?? t.imageDataUri)
-      : (customArtwork || (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined));
+      : (t.boardArtworkSource === 'characterPortrait'
+        ? (ch?.portrait ?? t.imageDataUri ?? (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined))
+        : (customArtwork || (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined)));
     const fallbackCharacterArtwork = !veh && !!ch && !customArtwork;
     const sc = t.imageScale ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);

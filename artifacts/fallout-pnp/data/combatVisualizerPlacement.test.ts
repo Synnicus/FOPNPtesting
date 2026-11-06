@@ -148,10 +148,10 @@ test('vehicle model-front alignment stays separate from its board-facing directi
 test('generated vehicle model offers persistent XYZ position sliders applied to the 3D preview', () => {
   assert.match(boardArtworkManager, /Label>\{tr\('POSITION \(HEX UNITS\)'\)\}/);
   assert.match(boardArtworkManager, /testID=\{`board-artwork-model-offset-\$\{axis\.toLowerCase\(\)\}`\}/);
-  assert.match(boardArtworkManager, /const key = `modelOffset\$\{axis\}` as keyof typeof modelOffsets/);
-  assert.match(boardArtworkManager, /patch\.modelOffsetX = modelOffsets\.modelOffsetX/);
-  assert.match(boardArtworkManager, /patch\.modelOffsetY = modelOffsets\.modelOffsetY/);
-  assert.match(boardArtworkManager, /patch\.modelOffsetZ = modelOffsets\.modelOffsetZ/);
+  assert.match(boardArtworkManager, /const key = `modelOffset\$\{axis\}` as const/);
+  assert.match(boardArtworkManager, /modelOffsetX: modelDraft\.modelOffsetX/);
+  assert.match(boardArtworkManager, /modelOffsetY: modelDraft\.modelOffsetY/);
+  assert.match(boardArtworkManager, /modelOffsetZ: modelDraft\.modelOffsetZ/);
   assert.match(board3D, /const artworkTransform = new THREE\.Group\(\);[\s\S]*?artworkTransform\.position\.set\(token\.modelOffsetX \?\? 0, token\.modelOffsetY \?\? 0, token\.modelOffsetZ \?\? 0\)/);
   assert.match(board3D, /artworkTransform\.add\(model\)/);
   assert.match(board3D, /groundY \+ \(isVehicle \|\| token\.modelDataUri \? token\.modelOffsetY \?\? 0 : 0\) \+ artHeight/);
@@ -222,12 +222,15 @@ test('2D tokens, the lower HUD, and vehicle crew badges use tag-aware cropped po
   assert.match(board3D, /defaultRacePortrait\(crewMember\.race, getCharacterRaceTagIds\(crewMember\)\)/);
 });
 
-test('3D fallback standees use transparent art with paired theme-colored outlines', () => {
+test('3D fallback standees keep cutouts while custom artwork preserves its supplied background and alpha', () => {
   assert.match(board3D, /defaultRaceStandee3D\(character\.race, characterRaceTagIds\)/);
   assert.match(board3D, /defaultRaceStandeeScaleMultiplier\(character\.race, characterRaceTagIds, hasCustomCharacterArtwork\)/);
+  assert.match(board3D, /const removeWhiteBackground = !hasCustomCharacterArtwork/);
+  assert.match(board3D, /uniform float standeeRemoveWhiteBackground/);
+  assert.match(board3D, /standeeRemoveWhiteBackground \* standeeHasWhiteBackground\(\) \* standeeWhitePixel/);
   assert.match(board3D, /Math\.min\(1\.55, 0\.85 \* \(token\.imageScale \?\? 1\)\) \* visualSize \* characterImageScaleMultiplier/);
   assert.match(board3D, /imageAspect\) \* visualSize \* characterImageScaleMultiplier/);
-  assert.match(board3D, /function createStandeeOutlineMaterial\(texture: THREE\.Texture, tint: THREE\.Color\)/);
+  assert.match(board3D, /function createStandeeOutlineMaterial\(\s*texture: THREE\.Texture,\s*tint: THREE\.Color,\s*removeWhiteBackground: boolean,/);
   assert.match(board3D, /float standeeHasWhiteBackground\(\)/);
   assert.match(board3D, /diffuseColor\.a \*= 1\.0 - standeeWhiteKey/);
   assert.match(board3D, /diffuseColor\.rgb = standeeOutlineTint/);
@@ -236,27 +239,30 @@ test('3D fallback standees use transparent art with paired theme-colored outline
   assert.match(board3D, /innerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.03\)/);
 });
 
-test('3D model fallback and model removal retain the character standee artwork', () => {
+test('Advanced token settings combine board artwork and 3D model editing without losing the fallback art', () => {
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
+  const artworkManager = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
   const modelManager = readFileSync(new URL('../components/tactical/ModelManagerModal.tsx', import.meta.url), 'utf8');
-  assert.match(tokenPanel, /label=\{tr\('3D MODEL'\)\}/);
-  assert.match(tokenPanel, /testID="board-model-manager-open"/);
-  assert.match(tokenPanel, /<ModelManagerModal/);
-  assert.match(modelManager, /testID="board-model-upload"/);
+  assert.match(tokenPanel, /label=\{tr\('ADVANCED'\)\}/);
+  assert.match(tokenPanel, /testID="board-advanced-manager-open"/);
+  assert.doesNotMatch(tokenPanel, /<ModelManagerModal/);
+  assert.match(artworkManager, /testID="board-model-upload"/);
+  assert.match(artworkManager, /testID="board-model-remove"/);
   assert.match(modelManager, /modelDataUri: undefined,[\s\S]*modelFormat: undefined,[\s\S]*modelName: undefined/);
-  assert.match(modelManager, /testID="board-model-save"/);
-  assert.match(modelManager, /testID="board-model-reset"/);
-  assert.match(modelManager, /POSITION \(HEX UNITS\)/);
-  assert.match(modelManager, /ROTATION \(DEGREES\)/);
-  const transformStart = modelManager.indexOf('<Section title="MODEL TRANSFORM">');
-  const transformEnd = modelManager.indexOf('</Section>', transformStart);
+  assert.match(artworkManager, /testID="board-artwork-save"/);
+  assert.match(artworkManager, /testID="board-model-reset"/);
+  assert.match(artworkManager, /POSITION \(HEX UNITS\)/);
+  assert.match(artworkManager, /ROTATION \(DEGREES\)/);
+  const transformStart = artworkManager.indexOf('<Section title="MODEL TRANSFORM">');
+  const transformEnd = artworkManager.indexOf('</Section>', transformStart);
   assert.ok(transformStart >= 0 && transformEnd > transformStart);
-  const transform = modelManager.slice(transformStart, transformEnd);
+  const transform = artworkManager.slice(transformStart, transformEnd);
   assert.match(transform, /testID="board-model-scale"/);
   assert.match(transform, /testID=\{`board-model-offset-\$\{axis\.toLowerCase\(\)\}`\}/);
   assert.match(transform, /testID=\{`board-model-rotation-\$\{axis\.toLowerCase\(\)\}`\}/);
   assert.doesNotMatch(transform, /<Stepper/);
   assert.match(transform, /ModelTransformSlider/);
+  assert.match(artworkManager, /modelDataUri: modelDraft\.modelDataUri/);
   assert.match(modelManager, /accessibilityRole="adjustable"/);
   assert.match(modelManager, /onPointerMove=\{handlePointerMove as never\}/);
   assert.match(modelManager, /gesture\.axis = 'vertical';/);

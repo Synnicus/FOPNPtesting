@@ -349,22 +349,39 @@ test('calculator has a fixed header with controls aligned to the visualizer head
   assert.match(visualizer, /icon="calculator"[\s\S]*?testID="combat-visualizer-return-to-calculator"/);
 });
 
-test('character and vehicle board artwork open the preview and editing modal', () => {
+test('character basics and combat tokens share full-screen advanced board appearance editing', () => {
   const artworkModal = readFileSync(resolve(testDirectory, '../components/tactical/BoardArtworkManagerModal.tsx'), 'utf8');
-  assert.match(tokenPanel, /testID="board-artwork-manager-open"/);
+  const characterEditor = readFileSync(resolve(testDirectory, '../app/(tabs)/characters.tsx'), 'utf8');
+  assert.match(tokenPanel, /testID="board-advanced-manager-open"/);
+  assert.doesNotMatch(tokenPanel, /<ModelManagerModal/);
   assert.match(artworkModal, /testID="board-artwork-manager"/);
+  assert.match(artworkModal, /presentationStyle="fullScreen"/);
   assert.match(artworkModal, /testID="board-artwork-preview"/);
+  assert.match(artworkModal, /PanResponder\.create/);
+  assert.match(artworkModal, /onPanResponderMove:[\s\S]*?gesture\.dx[\s\S]*?gesture\.dy/);
+  assert.match(artworkModal, /testID=\{`board-artwork-source-\$\{source\}`\}/);
+  assert.match(artworkModal, /boardArtworkSource === 'characterPortrait'/);
+  assert.match(board2d, /t\.boardArtworkSource === 'characterPortrait'/);
+  assert.match(board3d, /token\.boardArtworkSource === 'characterPortrait'/);
   assert.match(artworkModal, /testID="board-artwork-upload"/);
+  assert.match(artworkModal, /testID="board-model-upload"/);
   assert.match(artworkModal, /testID="board-artwork-clear"/);
+  assert.match(artworkModal, /testID="board-model-remove"/);
+  assert.match(artworkModal, /testID=\{`board-model-rotation-\$\{axis\.toLowerCase\(\)\}`\}/);
   assert.match(artworkModal, /label=\{tr\('PORTRAIT ZOOM'\)\}/);
   assert.match(artworkModal, /label=\{tr\('CROP X'\)\}/);
   assert.match(artworkModal, /label=\{tr\('CROP Y'\)\}/);
+  assert.match(artworkModal, /testID="board-model-scale"/);
   assert.match(artworkModal, /previewOnlyFacingIndicator=\{vehicle\}/);
   assert.match(artworkModal, /label=\{tr\('DISPLAY HEIGHT \(M\)'\)\}/);
   assert.match(artworkModal, /dominantVisibleArtworkColor\(artwork\)/);
   assert.match(artworkModal, /testID="board-artwork-model-color"/);
   assert.match(artworkModal, /artworkModelColor/);
   assert.match(artworkModal, /character-sheet portrait/);
+  assert.match(characterEditor, /testID="character-portrait-fit-toggle"/);
+  assert.match(characterEditor, /portraitFitMode === 'cover' \? 'CROP' : 'FULL'/);
+  assert.match(characterEditor, /testID="character-board-appearance-advanced"/);
+  assert.match(characterEditor, /boardAppearance: mergeCharacterBoardAppearance/);
 });
 
 test('board tokens show green remaining health and AP dots, with elevated 3D status displays and miniature bases', () => {

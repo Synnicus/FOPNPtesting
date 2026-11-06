@@ -153,11 +153,17 @@ Generated vehicle models from 2D artwork keep the image texture on top, while th
 
 **How to apply:** Sample alpha-visible artwork pixels for the default side color, preserve the original image on the top surface, and apply the override only to image-generated extrusions rather than custom GLB/STL materials.
 
-3D character standees use transparent cutout variants for built-in white-background art, leaving the source assets unchanged for 2D previews. Detect opaque white backgrounds in other standee textures from their corners, and draw two theme-primary outline layers from the resulting alpha mask.
+3D character standees use transparent cutout variants for built-in white-background art. Never color-key white from user-supplied character portraits or board artwork; custom images must provide their own transparency. Draw both theme-primary outline layers from the source image's alpha.
 
-**Why:** The user wants the 3D standees isolated from white rectangles with clear green/orange theme-matched outlines.
+**Why:** The user reported white pixels being erased from custom portraits and creating holes, and specified that automatic background removal is only for pre-generated standees.
 
-**How to apply:** Keep 3D cutout variants separate from shared source artwork. Only key near-white pixels when the texture has an opaque white background; preserve existing transparent textures and use their alpha for both outline layers.
+**How to apply:** Enable white-background removal only for the built-in race-standee fallback. Preserve every custom image pixel and its authored alpha; use that same alpha mask for both outline layers.
+
+Character board standees can use either saved board artwork or the Character Editor portrait. Keep the two sources independent so switching between them does not overwrite the inactive image; board crop controls must not change the character-sheet portrait.
+
+**Why:** The user wants to choose either image for the combat-board token and adjust its crop directly in the round preview.
+
+**How to apply:** Persist the chosen source with character board appearance, and apply board zoom/offset only to the board rendering.
 
 The aimed-shot picker uses the target's race-tag-resolved standee, tinted with the active theme color. Vehicle targets keep their vehicle-specific diagram art instead of receiving a character standee.
 
