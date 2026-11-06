@@ -13,6 +13,7 @@ import {
   type AnimatedGifState,
 } from '@/data/animatedGif';
 import { isBoardModel } from '@/data/tacticalBoard';
+import { isCameraOnStandeeFront } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import {
@@ -249,7 +250,12 @@ interface Runtime {
   interactive: THREE.Object3D[];
   billboards: THREE.Group[];
   facingGroups: Map<string, THREE.Group>;
-  standeeDirectionGroups: Map<string, { group: THREE.Group; facing: number }>;
+  standeeDirectionGroups: Map<string, {
+    group: THREE.Group;
+    facing: number;
+    rotation: number;
+    cameraFacing: boolean;
+  }>;
   standeeDirectionPreview: Props['standeeDirectionPreview'];
   animatedGifTextures: Set<AnimatedGifTexturePlayer>;
   textureSampleTargets: Map<string, THREE.Vector3>;
@@ -625,6 +631,20 @@ function updateAnimatedGifTextures(runtime: Runtime, now: number): void {
       );
     }
     player.texture.needsUpdate = true;
+  }
+}
+
+const standeeWorldPosition = new THREE.Vector3();
+
+function updateCameraFacingStandeeSides(runtime: Runtime): void {
+  for (const standee of runtime.standeeDirectionGroups.values()) {
+    if (!standee.cameraFacing) continue;
+    standee.group.getWorldPosition(standeeWorldPosition);
+    standee.group.scale.x = isCameraOnStandeeFront(
+      runtime.camera.position,
+      standeeWorldPosition,
+      standee.facing + standee.rotation,
+    ) ? 1 : -1;
   }
 }
 
@@ -2348,6 +2368,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       }
       addTexture(runtime, characterImage, generation, texture => {
         const directionalStandee = token.standeeDirectional === true;
+        const cameraFacingStandee = directionalStandee && token.standeeBillboard !== false;
         const image: THREE.Sprite | THREE.Mesh = directionalStandee
           ? new THREE.Mesh(
             new THREE.PlaneGeometry(1, 1),
@@ -2366,7 +2387,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           })();
         applyCombatantTint(image);
         const standeeArtGroup = new THREE.Group();
-        standeeArtGroup.scale.x = token.standeeMirrored ? -1 : 1;
         standeeArtGroup.position.set(
           token.modelOffsetX ?? 0,
           token.modelOffsetY ?? 0,
@@ -2376,8 +2396,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           const preview = runtime.standeeDirectionPreview?.characterId === character.id
             ? runtime.standeeDirectionPreview.rotation
             : token.standeeRotationY ?? 0;
-          standeeArtGroup.rotation.y = -(facing + preview) * Math.PI / 180;
-          runtime.standeeDirectionGroups.set(character.id, { group: standeeArtGroup, facing });
+          standeeArtGroup.rotation.y = cameraFacingStandee ? 0 : -(facing + preview) * Math.PI / 180;
+          if (cameraFacingStandee) runtime.billboards.push(standeeArtGroup);
+          runtime.standeeDirectionGroups.set(character.id, {
+            group: standeeArtGroup,
+            facing,
+            rotation: preview,
+            cameraFacing: cameraFacingStandee,
+          });
         }
         figureGroup.add(standeeArtGroup);
         const textureImage = texture.image as { width?: number; height?: number } | null;
@@ -2886,6 +2912,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         cameraLookAtYRef.current = cameraLookAtY;
         camera.lookAt(pose.x, cameraLookAtY, pose.z);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
+        updateCameraFacingStandeeSides(runtime);
         updateAnimatedGifTextures(runtime, now);
         updateShotAnimations(runtime, now);
         syncRendererDrawingBuffer(runtime);
@@ -2965,7 +2992,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           const rotation = props.standeeDirectionPreview?.characterId === characterId
             ? props.standeeDirectionPreview.rotation
             : token?.standeeRotationY ?? 0;
-          standee.group.rotation.y = -(facing + rotation) * Math.PI / 180;
+          standee.rotation = rotation;
+          if (!standee.cameraFacing) standee.group.rotation.y = -(facing + rotation) * Math.PI / 180;
         }
       }
     }
@@ -2987,7 +3015,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         const rotation = props.standeeDirectionPreview?.characterId === characterId
           ? props.standeeDirectionPreview.rotation
           : token.standeeRotationY ?? 0;
-        standee.group.rotation.y = -(standee.facing + rotation) * Math.PI / 180;
+        standee.rotation = rotation;
+        if (!standee.cameraFacing) standee.group.rotation.y = -(standee.facing + rotation) * Math.PI / 180;
       }
     }
     standeeDirectionPreviewRef.current = props.standeeDirectionPreview ?? null;

@@ -81,8 +81,8 @@ export default function BoardArtworkManagerModal({
   const [imageOffsetY, setImageOffsetY] = useState(token.imageOffsetY ?? 0);
   const [standeeScaleX, setStandeeScaleX] = useState(token.standeeScaleX ?? 1);
   const [standeeScaleY, setStandeeScaleY] = useState(token.standeeScaleY ?? 1);
-  const [standeeMirrored, setStandeeMirrored] = useState(token.standeeMirrored ?? false);
   const [standeeDirectional, setStandeeDirectional] = useState(token.standeeDirectional ?? false);
+  const [standeeBillboard, setStandeeBillboard] = useState(token.standeeBillboard ?? true);
   const [standeeRotationY, setStandeeRotationY] = useState(token.standeeRotationY ?? 0);
   const [standeeDirectionPreview, setStandeeDirectionPreview] = useState<{
     characterId: string;
@@ -175,8 +175,8 @@ export default function BoardArtworkManagerModal({
     imageOffsetY: undefined,
     standeeScaleX,
     standeeScaleY,
-    standeeMirrored,
     standeeDirectional,
+    standeeBillboard,
     standeeRotationY,
     ...modelDraft,
     extrusionHeight: vehicle ? extrusionHeight : token.extrusionHeight,
@@ -192,8 +192,8 @@ export default function BoardArtworkManagerModal({
     previewStandeeDataUri,
     standeeScaleX,
     standeeScaleY,
-    standeeMirrored,
     standeeDirectional,
+    standeeBillboard,
     standeeRotationY,
     token,
     vehicle,
@@ -280,8 +280,8 @@ export default function BoardArtworkManagerModal({
       imageOffsetY,
       standeeScaleX,
       standeeScaleY,
-      standeeMirrored,
       standeeDirectional,
+      standeeBillboard,
       standeeRotationY,
       modelDataUri: modelDraft.modelDataUri,
       modelFormat: modelDraft.modelDataUri ? modelDraft.modelFormat : undefined,
@@ -716,15 +716,6 @@ export default function BoardArtworkManagerModal({
                     </View>
                     <Btn
                       compact
-                      icon="repeat"
-                      label={tr('MIRROR')}
-                      active={standeeMirrored}
-                      testID="board-standee-mirror"
-                      a11y={tr('Mirror standee artwork')}
-                      onPress={() => setStandeeMirrored(value => !value)}
-                    />
-                    <Btn
-                      compact
                       icon="compass"
                       label={tr('SET DIRECTION')}
                       active={standeeDirectional}
@@ -735,10 +726,23 @@ export default function BoardArtworkManagerModal({
                         setStandeeDirectionPreview(null);
                       }}
                     />
+                    {standeeDirectional ? (
+                      <Btn
+                        compact
+                        icon="repeat"
+                        label={tr('2.5 D')}
+                        active={standeeBillboard}
+                        testID="board-standee-2-5d-toggle"
+                        a11y={tr('Make the standee face the camera and mirror behind its direction')}
+                        onPress={() => setStandeeBillboard(value => !value)}
+                      />
+                    ) : null}
                   </View>
                   {standeeDirectional ? (
                     <>
-                      <Note>{tr('The two-sided standee rotates relative to the base arrow. These controls change only 3D artwork, not the round icon or base.')}</Note>
+                      <Note>{tr(standeeBillboard
+                        ? 'The standee faces the camera and flips when viewed from behind its set direction.'
+                        : 'The two-sided standee rotates relative to the base arrow.')}{' '}{tr('These controls change only 3D artwork, not the round icon or base.')}</Note>
                       <View style={{ alignItems: 'flex-end', marginTop: 8 }}>
                         <FacingDial
                           value={standeeRotationY}

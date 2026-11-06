@@ -53,10 +53,10 @@ export interface BoardToken extends BoardCell {
   /** Independent 3D image-standee bounds; these do not affect the round 2D icon. */
   standeeScaleX?: number;
   standeeScaleY?: number;
-  /** Flip only the 3D image standee horizontally. */
-  standeeMirrored?: boolean;
-  /** Render the 3D image standee as a yaw-oriented, double-sided plane. */
+  /** Enable an independent front-direction dial for 3D standee art. */
   standeeDirectional?: boolean;
+  /** Face the camera and flip a directed standee when viewed from behind; defaults on. */
+  standeeBillboard?: boolean;
   /** Local yaw correction relative to the character's facing arrow. */
   standeeRotationY?: number;
   /** Board-only 3D replacement; embedded in campaign JSON for portability. */
@@ -84,7 +84,7 @@ export interface BoardToken extends BoardCell {
 
 const CHARACTER_BOARD_APPEARANCE_KEYS = [
   'imageDataUri', 'boardArtworkSource', 'extrusionHeight', 'artworkModelColor', 'imageScale', 'iconZoom', 'imageOffsetX', 'imageOffsetY',
-  'standeeScaleX', 'standeeScaleY', 'standeeMirrored', 'standeeDirectional', 'standeeRotationY',
+  'standeeScaleX', 'standeeScaleY', 'standeeDirectional', 'standeeBillboard', 'standeeRotationY',
   'artworkRotationY',
   'modelDataUri', 'modelFormat', 'modelName', 'modelScale',
   'modelOffsetX', 'modelOffsetY', 'modelOffsetZ',
@@ -452,8 +452,8 @@ export function isCharacterBoardAppearance(value: unknown): value is CharacterBo
     && finite('imageOffsetY', -1, 1)
     && finite('standeeScaleX', 0.25, 4)
     && finite('standeeScaleY', 0.25, 4)
-    && (appearance.standeeMirrored === undefined || typeof appearance.standeeMirrored === 'boolean')
     && (appearance.standeeDirectional === undefined || typeof appearance.standeeDirectional === 'boolean')
+    && (appearance.standeeBillboard === undefined || typeof appearance.standeeBillboard === 'boolean')
     && finite('standeeRotationY', -3600, 3600)
     && finite('artworkRotationY', -3600, 3600)
     && finite('modelScale', 0.2, 3)
@@ -517,8 +517,8 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (t.imageOffsetY === undefined || finite(t.imageOffsetY, -1, 1))
     && (t.standeeScaleX === undefined || finite(t.standeeScaleX, 0.25, 4))
     && (t.standeeScaleY === undefined || finite(t.standeeScaleY, 0.25, 4))
-    && (t.standeeMirrored === undefined || typeof t.standeeMirrored === 'boolean')
     && (t.standeeDirectional === undefined || typeof t.standeeDirectional === 'boolean')
+    && (t.standeeBillboard === undefined || typeof t.standeeBillboard === 'boolean')
     && (t.standeeRotationY === undefined || finite(t.standeeRotationY, -3600, 3600))
     && (t.artworkRotationY === undefined || finite(t.artworkRotationY, -3600, 3600))
     && (t.elevation === undefined || finite(t.elevation, -100, 100))

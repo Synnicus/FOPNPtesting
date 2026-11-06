@@ -810,10 +810,10 @@ export interface CharacterBoardAppearance {
   /** Independent 3D image-standee bounds; these do not affect the round 2D icon. */
   standeeScaleX?: number;
   standeeScaleY?: number;
-  /** Flip only the 3D image standee horizontally. */
-  standeeMirrored?: boolean;
-  /** Render the 3D image standee as a yaw-oriented, double-sided plane. */
+  /** Enable an independent front-direction dial for 3D standee art. */
   standeeDirectional?: boolean;
+  /** Face the camera and flip a directed standee when viewed from behind; defaults on. */
+  standeeBillboard?: boolean;
   /** Local yaw correction relative to the character's facing arrow. */
   standeeRotationY?: number;
   /** Local yaw correction for vehicle artwork, independent of its board-facing heading. */

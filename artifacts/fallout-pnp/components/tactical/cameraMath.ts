@@ -11,6 +11,17 @@ export function initialCameraFocus<T extends { characterId: string }>(
   return tokens.find(token => token.characterId === activeId) ?? tokens[0];
 }
 
+export function isCameraOnStandeeFront(
+  camera: { x: number; z: number },
+  standee: { x: number; z: number },
+  headingDegrees: number,
+): boolean {
+  const heading = headingDegrees * Math.PI / 180;
+  const forwardX = -Math.sin(heading);
+  const forwardZ = Math.cos(heading);
+  return (camera.x - standee.x) * forwardX + (camera.z - standee.z) * forwardZ >= 0;
+}
+
 export function clampCameraPhi(phi: number): number {
   // Keep manual orbit just shy of straight overhead. The exact bird's-eye
   // pose is reserved for the map-fit/reset button to avoid the orbit singularity.

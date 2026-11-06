@@ -375,8 +375,10 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(artworkModal, /testID="board-icon-zoom-in"/);
   assert.match(artworkModal, /width: vehicle \? '92%' : `\$\{iconZoom \* 100\}%`/);
   assert.match(artworkModal, /label=\{tr\('PORTRAIT ZOOM'\)\}[\s\S]*?testIDPrefix="board-standee-zoom"/);
-  assert.match(artworkModal, /testID="board-standee-mirror"/);
+  assert.doesNotMatch(artworkModal, /board-standee-mirror|label=\{tr\('MIRROR'\)\}/);
   assert.match(artworkModal, /testID="board-standee-direction-toggle"/);
+  assert.match(artworkModal, /const \[standeeBillboard, setStandeeBillboard\] = useState\(token\.standeeBillboard \?\? true\)/);
+  assert.match(artworkModal, /standeeDirectional \? \([\s\S]*?label=\{tr\('2\.5 D'\)\}[\s\S]*?testID="board-standee-2-5d-toggle"/);
   assert.match(artworkModal, /testID="board-standee-direction-dial"/);
   assert.match(artworkModal, /standeeDirectionPreview=\{standeeDirectionPreview\}/);
   assert.match(artworkModal, /Character Portrait changes only the 2D icon; uploaded Board Artwork stays the 3D standee/);

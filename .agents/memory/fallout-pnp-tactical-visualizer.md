@@ -51,11 +51,11 @@ The map-level Remove Bases option hides miniature bases under non-vehicle charac
 
 **How to apply:** Persist this as a tactical-board visual option; when enabled, place character art and its facing arrow at ground height and omit only the base meshes. Do not affect vehicles or 2D icons.
 
-Character standees can be mirrored or switched to a two-sided, direction-oriented plane. These controls affect only 3D standee art, not the round board icon; the yaw correction follows the token's facing so it can be aligned to the base arrow.
+Set Direction affects only 3D standee art; its 2.5 D camera-facing mode defaults on and flips the artwork when viewed from behind the selected front. The dial aligns the front to the base arrow.
 
-**Why:** The user wants Doom-style front/back presentation and independent standee alignment without changing icon crop or base facing.
+**Why:** The user removed the manual Mirror control and wants direction-oriented art to face the camera while showing a mirrored back when viewed from behind.
 
-**How to apply:** Persist the settings with character board appearance, keep them separate from icon zoom/crop, and replace them with model controls when a 3D model is uploaded.
+**How to apply:** Persist direction and 2.5 D mode with character board appearance, default 2.5 D on when no value is saved, and keep this independent of icon crop, base facing, and uploaded 3D-model controls.
 
 Animated GIFs used as 3D standee art are a map-level opt-in; off means the existing first-frame-only display.
 

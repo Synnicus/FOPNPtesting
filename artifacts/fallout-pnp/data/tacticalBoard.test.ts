@@ -61,8 +61,8 @@ test('character-owned board appearance restores art and models after a token is 
     imageOffsetX: 0.2,
     standeeScaleX: 1.35,
     standeeScaleY: 0.8,
-    standeeMirrored: true,
     standeeDirectional: true,
+    standeeBillboard: true,
     standeeRotationY: 30,
     modelDataUri,
     modelFormat: 'stl' as const,
@@ -106,8 +106,8 @@ test('character-owned board appearance restores art and models after a token is 
   assert.equal(recreated.artworkModelColor, '#af7832');
   assert.equal(recreated.standeeScaleX, 1.35);
   assert.equal(recreated.standeeScaleY, 0.8);
-  assert.equal(recreated.standeeMirrored, true);
   assert.equal(recreated.standeeDirectional, true);
+  assert.equal(recreated.standeeBillboard, true);
   assert.equal(recreated.standeeRotationY, 30);
   assert.equal(recreated.modelDataUri, modelDataUri);
   assert.equal(recreated.modelFormat, 'stl');
@@ -142,8 +142,8 @@ test('character-owned board appearance restores art and models after a token is 
   assert.equal(clearedToken.modelFormat, undefined);
   assert.equal(isCharacterBoardAppearance({ ...appearance, modelOffsetX: Infinity }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, standeeScaleY: 4.1 }), false);
-  assert.equal(isCharacterBoardAppearance({ ...appearance, standeeMirrored: 'yes' }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, standeeDirectional: 0 }), false);
+  assert.equal(isCharacterBoardAppearance({ ...appearance, standeeBillboard: 'yes' }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, standeeRotationY: 3601 }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, artworkModelColor: 'red' }), false);
   assert.equal(isCharacterBoardAppearance({ ...appearance, boardArtworkSource: 'other' }), false);

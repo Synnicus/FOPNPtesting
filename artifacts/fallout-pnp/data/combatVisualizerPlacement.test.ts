@@ -244,13 +244,17 @@ test('3D fallback standees keep cutouts while custom artwork preserves its suppl
   assert.match(board3D, /innerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.03\)/);
 });
 
-test('directional standees are mirrored double-sided planes with yaw independent from the base meshes', () => {
-  assert.match(board3D, /standeeArtGroup\.scale\.x = token\.standeeMirrored \? -1 : 1/);
-  assert.match(board3D, /directionalStandee[\s\S]*?new THREE\.PlaneGeometry\(1, 1\)[\s\S]*?createStandeePlaneMaterial/);
+test('directed standees default to a 2.5D camera-facing sprite that flips behind its configured front', () => {
+  assert.match(board3D, /const cameraFacingStandee = directionalStandee && token\.standeeBillboard !== false/);
+  assert.match(board3D, /const image: THREE\.Sprite \| THREE\.Mesh = directionalStandee\s*\?\s*new THREE\.Mesh/);
+  assert.match(board3D, /if \(cameraFacingStandee\) runtime\.billboards\.push\(standeeArtGroup\)/);
   assert.match(board3D, /side: THREE\.DoubleSide/);
-  assert.match(board3D, /standeeArtGroup\.rotation\.y = -\(facing \+ preview\) \* Math\.PI \/ 180/);
-  assert.match(board3D, /standeeDirectionGroups\.set\(character\.id, \{ group: standeeArtGroup, facing \}\)/);
-  assert.match(board3D, /standeeDirectionPreview[\s\S]*?standee\.group\.rotation\.y/);
+  assert.match(board3D, /cameraFacingStandee \? 0 : -\(facing \+ preview\) \* Math\.PI \/ 180/);
+  assert.match(board3D, /cameraFacing: cameraFacingStandee/);
+  assert.match(board3D, /isCameraOnStandeeFront\(/);
+  assert.match(board3D, /updateCameraFacingStandeeSides\(runtime\)/);
+  assert.match(board3D, /if \(!standee\.cameraFacing\) standee\.group\.rotation\.y = -\(facing \+ rotation\) \* Math\.PI \/ 180/);
+  assert.doesNotMatch(board3D, /standeeMirrored/);
 });
 
 test('remove bases is a saved map option that keeps character facing arrows at ground level', () => {

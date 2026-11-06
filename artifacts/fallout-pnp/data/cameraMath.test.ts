@@ -6,6 +6,7 @@ import {
   fitCameraDistanceForArea,
   floorTextureLayout,
   initialCameraFocus,
+  isCameraOnStandeeFront,
   panCameraFocus,
   pinchCameraDistance,
   RESET_CAMERA_PHI,
@@ -16,6 +17,14 @@ test('initial combat camera centers on the active initiative combatant when plac
   assert.equal(initialCameraFocus(tokens, 'active')?.characterId, 'active');
   assert.equal(initialCameraFocus(tokens, 'off-board')?.characterId, 'first');
   assert.equal(initialCameraFocus([], 'active'), undefined);
+});
+
+test('2.5D standees identify the front side from the selected direction', () => {
+  const standee = { x: 3, z: 4 };
+  assert.equal(isCameraOnStandeeFront({ x: 3, z: 8 }, standee, 0), true);
+  assert.equal(isCameraOnStandeeFront({ x: 3, z: 0 }, standee, 0), false);
+  assert.equal(isCameraOnStandeeFront({ x: -1, z: 4 }, standee, 90), true);
+  assert.equal(isCameraOnStandeeFront({ x: 7, z: 4 }, standee, 90), false);
 });
 
 test('manual 3D orbit stays short of the top-down singularity; reset has an exact 90 degree pose', () => {
