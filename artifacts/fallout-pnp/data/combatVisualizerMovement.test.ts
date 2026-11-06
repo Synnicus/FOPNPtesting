@@ -361,11 +361,13 @@ test('character basics and combat tokens share full-screen advanced board appear
   assert.match(artworkModal, /onPanResponderMove:[\s\S]*?gesture\.dx[\s\S]*?gesture\.dy/);
   assert.match(artworkModal, /testID=\{`board-artwork-source-\$\{source\}`\}/);
   assert.match(artworkModal, /boardArtworkSource === 'characterPortrait'/);
+  assert.match(artworkModal, /previewUsesBoardArtwork[\s\S]*?resizeMode=\{vehicle \|\| previewUsesBoardArtwork \? 'contain' : 'cover'\}/);
   assert.match(artworkModal, /imageDataUri: previewStandeeDataUri/);
   assert.match(artworkModal, /imageOffsetX: undefined/);
   assert.match(artworkModal, /imageOffsetY: undefined/);
   assert.match(artworkModal, /Character Portrait changes only the 2D icon; uploaded Board Artwork stays the 3D standee/);
   assert.match(board2d, /t\.boardArtworkSource === 'characterPortrait'/);
+  assert.match(board2d, /fullBoardArtworkInIcon[\s\S]*?preserveAspectRatio=\{fullBoardArtworkInIcon \|\| fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'\}/);
   assert.doesNotMatch(board3d, /token\.boardArtworkSource === 'characterPortrait'/);
   assert.match(board3d, /const characterImage = !isVehicle[\s\S]*?token\.imageDataUri \?\? character\.portrait \?\? defaultRaceStandee3D/);
   assert.doesNotMatch(board3d, /imageOffset[XY]/);

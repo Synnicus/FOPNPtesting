@@ -441,6 +441,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         ? (ch?.portrait ?? t.imageDataUri ?? (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined))
         : (customArtwork || (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined)));
     const fallbackCharacterArtwork = !veh && !!ch && !customArtwork;
+    const fullBoardArtworkInIcon = !veh
+      && !!t.imageDataUri
+      && (t.boardArtworkSource !== 'characterPortrait' || !ch?.portrait);
     const sc = t.imageScale ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);
     const iconH = Math.max(16, t.length * (board.grid === 'hex' ? CELL * Math.sqrt(3) / 2 : CELL) - 6);
@@ -495,7 +498,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             <Circle cx={p.x} cy={p.y} r={r} fill={c.card} />
             {uri ? (
               <StaticTokenImage source={uri} clipPath={`url(#clip-${t.characterId})`}
-                preserveAspectRatio={fallbackCharacterArtwork ? 'xMidYMid meet' : 'xMidYMid slice'}
+                preserveAspectRatio={fullBoardArtworkInIcon || fallbackCharacterArtwork ? 'xMidYMid meet' : 'xMidYMid slice'}
                 x={p.x - r * sc + (t.imageOffsetX ?? 0) * r} y={p.y - r * sc + (t.imageOffsetY ?? 0) * r} width={2 * r * sc} height={2 * r * sc} />
             ) : (
               <G transform={`translate(${p.x - r * 0.75} ${p.y - r * 0.75}) scale(${(r * 1.5) / 24})`}>

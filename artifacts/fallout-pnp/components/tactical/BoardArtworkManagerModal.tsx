@@ -132,6 +132,8 @@ export default function BoardArtworkManagerModal({
     ? character.portrait ?? boardArtworkPreviewUri
     : boardArtworkPreviewUri;
   const previewDataUri = typeof previewArtworkUri === 'string' ? previewArtworkUri : undefined;
+  const previewUsesBoardArtwork = !vehicle
+    && (boardArtworkSource === 'boardArtwork' || !character.portrait);
   const previewStandeeDataUri = vehicle
     ? previewDataUri
     : artworkCleared ? undefined : draftArtworkUri ?? token.imageDataUri;
@@ -423,7 +425,7 @@ export default function BoardArtworkManagerModal({
                     {staticArtwork !== null ? (
                       <Image
                         source={typeof staticArtwork === 'number' ? staticArtwork : { uri: staticArtwork }}
-                        resizeMode={vehicle ? 'contain' : (draftArtworkUri || character.portrait ? 'cover' : 'contain')}
+                        resizeMode={vehicle || previewUsesBoardArtwork ? 'contain' : 'cover'}
                         style={{
                           position: vehicle ? 'relative' : 'absolute',
                           width: vehicle ? '92%' : `${imageScale * 100}%`,
