@@ -3130,7 +3130,6 @@ export default function EquipmentScreen() {
             <AppTourTarget
               key={item.key}
               id={`equipment.tab.${item.key}`}
-              onTourPress={() => setTab(item.key)}
             >
               <TouchableOpacity
                 testID={`equipment-tab-${item.key}`}

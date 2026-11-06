@@ -8,6 +8,7 @@ import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import { defaultRaceStandee } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
+import { combatStatusBadgeDataUri, combatStatusBadgesFor } from '@/data/combatStatusBadges';
 import {
   sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
   type BoardShotAnimation,
@@ -338,6 +339,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const renderToken = (t: BoardToken) => {
     const ch = charOf(t.characterId);
     const veh = !!ch?.vehicle;
+    const deadCharacter = !!ch && !veh && ch.currentHp <= 0;
+    const statusBadges = ch && !veh ? combatStatusBadgesFor(ch) : [];
     const facing = props.facingPreview?.characterId === t.characterId
       ? props.facingPreview.facing
       : t.facing;
@@ -412,6 +415,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                 <Path d={raceIconPath(ch?.race)} fill="none" stroke={c.text} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </G>
             )}
+            {deadCharacter ? <Circle cx={p.x} cy={p.y} r={r} fill={c.destructive} fillOpacity={0.3} /> : null}
             <Circle cx={p.x} cy={p.y} r={r} fill="none" stroke={sel ? c.primary : c.background} strokeWidth={2} />
           </G>
         )}
@@ -423,6 +427,26 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
         ) : null}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
+        {statusBadges.map((badge, index) => {
+          const size = 20;
+          const palette = {
+            border: c.border,
+            destructive: c.destructive,
+            warning: c.warning,
+            warningForeground: c.warningForeground,
+          };
+          return (
+            <SvgImage
+              key={`${t.characterId}-status-${badge.kind}`}
+              href={combatStatusBadgeDataUri(badge, palette)}
+              x={p.x - tokenR - size - 2}
+              y={p.y - tokenR + index * (size + 2)}
+              width={size}
+              height={size}
+              preserveAspectRatio="xMidYMid meet"
+            />
+          );
+        })}
         <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3.5} fill="#b84237" rx={1.5} />
         {hpPct > 0 ? <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3.5} fill="#54a960" rx={1.5} /> : null}
         {apCount > 0 ? Array.from({ length: apCount }, (_, index) => {

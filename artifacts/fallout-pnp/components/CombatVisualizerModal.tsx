@@ -12,6 +12,7 @@ import {
 import { useColors } from '@/hooks/useColors';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
+import { useAppTour } from '@/context/AppTourContext';
 import { useApp } from '@/context/AppContext';
 import type { Character, CharacterBoardAppearance } from '@/context/types';
 import type { BodyPart } from '@/data/criticals';
@@ -99,6 +100,7 @@ export interface CombatVisualizerModalProps {
 
 export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const c = useColors();
+  const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
   const mobileLandscape = useMobileWebLandscape();
@@ -886,6 +888,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (nextTab !== null) setObstacleId(null);
     setTab(nextTab);
     setPathCells(null);
+    if (t === 'place') completeAction('visualizer-place-opened');
   };
   const toggleDrivingPanel = () => {
     if (drivePanelOpen) {
@@ -1503,7 +1506,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 <AppTourTarget
                   key={`tour-${x.t}`}
                   id="combat-visualizer.place-combatant"
-                  onTourPress={() => openTab(x.t)}
                 >
                   {button}
                 </AppTourTarget>

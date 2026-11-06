@@ -1,13 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
-import { Animated, Easing, Modal, ScrollView, View, useWindowDimensions } from 'react-native';
-import { router, usePathname } from 'expo-router';
+import { Animated, Easing, Modal, PanResponder, ScrollView, View, useWindowDimensions } from 'react-native';
+import { usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { APP_TOUR_TOPICS } from '@/data/appTour';
 import { useAppTour, type TourLayer } from '@/context/AppTourContext';
+import type { AppTourRoute } from '@/data/appTour';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
+
+const NAVIGATION_TARGET_FOR_ROUTE: Partial<Record<AppTourRoute, string>> = {
+  '/(tabs)': 'navigation.combat',
+  '/(tabs)/characters': 'navigation.characters',
+  '/(tabs)/bestiary': 'navigation.bestiary',
+  '/(tabs)/equipment': 'navigation.equipment',
+  '/(tabs)/campaign': 'navigation.campaign',
+};
 
 export default function AppTourOverlay() {
   const colors = useColors();
@@ -21,21 +30,10 @@ export default function AppTourOverlay() {
   const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
   const currentStep = topic?.steps[stepIndex];
   const hasNext = !!topic && stepIndex < topic.steps.length - 1;
+  const nextTopic = topic
+    ? APP_TOUR_TOPICS[APP_TOUR_TOPICS.findIndex(item => item.id === topic.id) + 1]
+    : undefined;
   const availableCombatants = characters.filter(character => !character.inStorage).length;
-  const lastRouteKey = useRef('');
-
-  useEffect(() => {
-    if (!active || screen !== 'lesson' || !currentStep?.route) return;
-    const key = `${topicId}:${stepIndex}:${currentStep.route}`;
-    if (lastRouteKey.current === key) return;
-    lastRouteKey.current = key;
-    if (pathname !== currentStep.route) router.replace(currentStep.route as never);
-  }, [active, currentStep?.route, pathname, screen, stepIndex, topicId]);
-
-  const openRoute = (path: (typeof APP_TOUR_TOPICS)[number]['routes'][number]['path']) => {
-    minimizeTour();
-    router.push(path);
-  };
 
   const openTopic = (item: (typeof APP_TOUR_TOPICS)[number]) => {
     if (item.requiresCombatants && availableCombatants < item.requiresCombatants) {
@@ -64,6 +62,8 @@ export default function AppTourOverlay() {
                     ? 'TAKE A TOUR OF THE APP'
                     : screen === 'prerequisite'
                       ? 'BEFORE THIS COMBAT TOUR'
+                      : screen === 'section-complete'
+                        ? 'FINISH TOPIC'
                       : topic?.title ?? 'CHOOSE A TOUR'}
               </Text>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="MINIMIZE" onPress={minimizeTour} style={{ padding: 5 }}>
@@ -101,7 +101,7 @@ export default function AppTourOverlay() {
                   Do you want to start the guided tutorial?
                 </Text>
                 <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 20 }}>
-                  The tutorial opens real screens and actions. Anything you create or change stays in your campaign, even if you exit before finishing.
+                  The tutorial highlights controls and explains each step. You choose what to click, and your changes remain in the campaign.
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
                   <TouchableOpacity
@@ -145,7 +145,26 @@ export default function AppTourOverlay() {
                   <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.6 }}>ALL TOPICS</Text>
                 </TouchableOpacity>
               </View>
-            ) : (
+            ) : screen === 'section-complete' ? (
+              <View style={{ padding: 18, gap: 14 }}>
+                <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 14, lineHeight: 21 }}>
+                  This section is complete. Continue to the next tutorial or return to all tutorials.
+                </Text>
+                {nextTopic && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => openTopic(nextTopic)}
+                    style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: colors.radius, backgroundColor: colors.primary, paddingHorizontal: 12 }}
+                  >
+                    <Feather name="arrow-right" size={15} color={colors.primaryForeground} />
+                    <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.7 }}>NEXT</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity accessibilityRole="button" onPress={showTopics} style={{ alignSelf: 'center', padding: 8 }}>
+                  <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.6 }}>ALL TOPICS</Text>
+                </TouchableOpacity>
+              </View>
+            ) : screen === 'lesson' ? (
               <>
                 <ScrollView contentContainerStyle={{ padding: 16, gap: 11 }} showsVerticalScrollIndicator>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}>
@@ -162,19 +181,6 @@ export default function AppTourOverlay() {
                       <Text style={{ flex: 1, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 20 }}>{currentStep.body}</Text>
                     </View>
                   )}
-                  <View style={{ gap: 8, marginTop: 3 }}>
-                    {topic?.routes.map(route => (
-                      <TouchableOpacity
-                        key={route.label}
-                        accessibilityRole="button"
-                        onPress={() => openRoute(route.path)}
-                        style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius, paddingHorizontal: 12 }}
-                      >
-                        <Feather name="external-link" size={14} color={colors.primary} />
-                        <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.9 }}>{route.label}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
                 </ScrollView>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 16, paddingVertical: 13, borderTopWidth: 1, borderColor: colors.border }}>
                   <TouchableOpacity
@@ -188,7 +194,7 @@ export default function AppTourOverlay() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
-                    onPress={hasNext ? nextStep : () => { showTopics(); }}
+                    onPress={nextStep}
                     style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}
                   >
                     <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.8 }}>
@@ -197,7 +203,7 @@ export default function AppTourOverlay() {
                   </TouchableOpacity>
                 </View>
               </>
-            )}
+            ) : null}
           </View>
         </View>
       </Modal>
@@ -234,6 +240,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const pathname = usePathname();
   const {
     active,
     minimized,
@@ -241,98 +248,108 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
     topicId,
     stepIndex,
     targetRects,
-    activateTarget,
     nextStep,
     minimizeTour,
     endTour,
   } = useAppTour();
   const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
   const step = topic?.steps[stepIndex];
-  const expectedLayer = step?.layer ?? 'root';
-  const target = step?.target ? targetRects[step.target] : undefined;
-  const isExpectedLayer = layer === expectedLayer;
-  const isRootFallback = layer === 'root' && expectedLayer !== 'root' && !target;
+  const normalizeRoute = (path: string) => path.replace(/^\/\(tabs\)/, '') || '/';
+  const routeMatches = step?.route === '/'
+    ? (pathname === '/' || pathname === '/main-menu') && !!targetRects['main.continue']
+    : step?.route === '/(tabs)'
+      ? pathname === '/(tabs)' || pathname === '/combat' || (pathname === '/' && !!targetRects['navigation.combat'])
+      : !step?.route || normalizeRoute(pathname) === normalizeRoute(step.route);
+  const routeMismatch = !!step?.route && !routeMatches;
+  const routeTarget = routeMismatch && step?.route
+    ? NAVIGATION_TARGET_FOR_ROUTE[step.route]
+    : undefined;
+  const requestedTargetIds = routeMismatch
+    ? routeTarget ? [routeTarget] : step?.fallbackTarget ? [step.fallbackTarget] : []
+    : step?.targets ?? (step?.target ? [step.target] : []);
+  const registeredTargetIds = requestedTargetIds.filter(id => !!targetRects[id]);
+  const fallbackTargetId = !routeMismatch && registeredTargetIds.length === 0
+    && step?.fallbackTarget && targetRects[step.fallbackTarget]
+    ? step.fallbackTarget
+    : undefined;
+  const displayedTargetIds = registeredTargetIds.length
+    ? registeredTargetIds
+    : fallbackTargetId ? [fallbackTargetId] : [];
+  const displayedTargets = displayedTargetIds
+    .map(id => ({ id, rect: targetRects[id] }))
+    .filter((target): target is { id: string; rect: NonNullable<typeof target.rect> } => !!target.rect);
+  const target = displayedTargets[0]?.rect;
+  const useRootLayer = routeMismatch || (!!step?.layer && registeredTargetIds.length === 0);
+  const displayLayer = useRootLayer ? 'root' : step?.layer ?? 'root';
+  const isVisibleLayer = layer === displayLayer;
   const cursor = useRef(new Animated.ValueXY({ x: -60, y: -60 })).current;
-  const cursorScale = useRef(new Animated.Value(1)).current;
-  const autoClickKey = useRef<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stepKey = `${topicId ?? ''}:${stepIndex}`;
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const dragOffsetRef = useRef(dragOffset);
+  const dragStartRef = useRef(dragOffset);
+  const bubbleLayoutRef = useRef({ x: 0, y: 0, width: 0, height: 0 });
 
   useEffect(() => {
-    if (!active) autoClickKey.current = null;
-  }, [active]);
-
-  useEffect(() => {
-    if (!active || minimized || screen !== 'lesson' || !isExpectedLayer || !step?.target || !target) return;
-
-    const destination = {
-      x: target.x + target.width / 2 - 7,
-      y: target.y + target.height / 2 - 12,
-    };
-    const shouldAutoClick = !!step.autoClick && autoClickKey.current !== stepKey;
-    if (shouldAutoClick) autoClickKey.current = stepKey;
-
+    if (!active || minimized || screen !== 'lesson' || !isVisibleLayer || !target) return;
     const animation = Animated.timing(cursor, {
-      toValue: destination,
-      duration: 700,
+      toValue: { x: target.x + target.width / 2 - 7, y: target.y + target.height / 2 - 12 },
+      duration: 450,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
-    animation.start(({ finished }) => {
-      if (!finished || !shouldAutoClick || !step.target) return;
-      timer.current = setTimeout(() => {
-        Animated.sequence([
-          Animated.timing(cursorScale, { toValue: 0.78, duration: 80, useNativeDriver: true }),
-          Animated.timing(cursorScale, { toValue: 1, duration: 90, useNativeDriver: true }),
-        ]).start(({ finished: clickFinished }) => {
-          if (!clickFinished) return;
-          activateTarget(step.target!);
-          timer.current = setTimeout(nextStep, step.advanceDelayMs ?? 550);
-        });
-      }, 280);
-    });
+    animation.start();
     return () => {
       animation.stop();
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
     };
   }, [
     active,
     minimized,
     screen,
-    layer,
-    isExpectedLayer,
-    expectedLayer,
-    step?.target,
-    step?.autoClick,
-    step?.advanceDelayMs,
-    stepKey,
+    isVisibleLayer,
     target?.x,
     target?.y,
     target?.width,
     target?.height,
     cursor,
-    cursorScale,
-    activateTarget,
-    nextStep,
   ]);
 
-  if (!active || minimized || screen !== 'lesson' || (!isExpectedLayer && !isRootFallback) || !step) return null;
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) + Math.abs(gesture.dy) > 4,
+    onPanResponderGrant: () => {
+      dragStartRef.current = dragOffsetRef.current;
+    },
+    onPanResponderMove: (_event, gesture) => {
+      const layout = bubbleLayoutRef.current;
+      const minX = 8 - layout.x;
+      const maxX = width - layout.width - 8 - layout.x;
+      const minY = Math.max(8, insets.top + 4) - layout.y;
+      const maxY = height - Math.max(8, insets.bottom + 4) - layout.height - layout.y;
+      const next = {
+        x: Math.max(Math.min(minX, maxX), Math.min(Math.max(minX, maxX), dragStartRef.current.x + gesture.dx)),
+        y: Math.max(Math.min(minY, maxY), Math.min(Math.max(minY, maxY), dragStartRef.current.y + gesture.dy)),
+      };
+      dragOffsetRef.current = next;
+      setDragOffset(next);
+    },
+  }), [height, insets.bottom, insets.top, width]);
+
+  if (!active || minimized || screen !== 'lesson' || !isVisibleLayer || !step) return null;
 
   const targetCenterY = target ? target.y + target.height / 2 : height / 2;
   const bubbleAtTop = targetCenterY > height * 0.52;
 
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10000, elevation: 10000 }}>
-      {target && (
+      {displayedTargets.map(({ id, rect }) => (
         <View
+          key={id}
           pointerEvents="none"
           style={{
             position: 'absolute',
-            left: Math.max(2, target.x - 5),
-            top: Math.max(2, target.y - 5),
-            width: Math.min(width - Math.max(2, target.x - 5), target.width + 10),
-            height: target.height + 10,
+            left: Math.max(2, rect.x - 5),
+            top: Math.max(2, rect.y - 5),
+            width: Math.min(width - Math.max(2, rect.x - 5), rect.width + 10),
+            height: rect.height + 10,
             borderRadius: 9,
             borderWidth: 2,
             borderColor: colors.primary,
@@ -343,26 +360,31 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
             shadowOffset: { width: 0, height: 0 },
           }}
         />
+      ))}
+
+      {target && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            transform: cursor.getTranslateTransform(),
+            zIndex: 10002,
+            elevation: 10002,
+          }}
+        >
+          <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.background }}>
+            <Feather name="mouse-pointer" size={18} color={colors.primaryForeground} />
+          </View>
+        </Animated.View>
       )}
 
       <Animated.View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          transform: [...cursor.getTranslateTransform(), { scale: cursorScale }],
-          zIndex: 10002,
-          elevation: 10002,
-        }}
-      >
-        <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.background }}>
-          <Feather name="mouse-pointer" size={18} color={colors.primaryForeground} />
-        </View>
-      </Animated.View>
-
-      <View
         pointerEvents="auto"
+        onLayout={event => {
+          bubbleLayoutRef.current = event.nativeEvent.layout;
+        }}
         style={{
           position: 'absolute',
           left: 12,
@@ -381,6 +403,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
           shadowOpacity: 0.45,
           shadowRadius: 12,
           shadowOffset: { width: 0, height: 5 },
+          transform: [{ translateX: dragOffset.x }, { translateY: dragOffset.y }],
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 7 }}>
@@ -388,6 +411,14 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
           <Text style={{ flex: 1, color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.9 }} numberOfLines={1}>
             {topic?.title ?? 'APP TOUR'} · {`STEP ${stepIndex + 1} / ${topic?.steps.length ?? 1}`}
           </Text>
+          <View
+            {...panResponder.panHandlers}
+            accessibilityRole="button"
+            accessibilityLabel="Drag tutorial tips"
+            style={{ minWidth: 28, minHeight: 28, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Feather name="move" size={15} color={colors.mutedForeground} />
+          </View>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="MINIMIZE TOUR" onPress={minimizeTour} style={{ padding: 4 }}>
             <Feather name="minus" size={17} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -395,23 +426,16 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
         <Text style={{ color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 18 }}>
           {step.body}
         </Text>
-        {step.waitForAction && (
-          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.7, marginTop: 8 }}>
-            WAITING FOR YOU TO COMPLETE THIS STEP IN THE APP
-          </Text>
-        )}
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 11 }}>
-          {!step.waitForAction && !step.autoClick && (
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={nextStep}
-              style={{ minHeight: 36, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}
-            >
-              <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.7 }}>
-                {stepIndex < (topic?.steps.length ?? 1) - 1 ? 'NEXT' : 'FINISH TOPIC'}
-              </Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={nextStep}
+            style={{ minHeight: 36, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}
+          >
+            <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.7 }}>
+              {stepIndex < (topic?.steps.length ?? 1) - 1 ? 'NEXT' : 'FINISH TOPIC'}
+            </Text>
+          </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="END TOUR"
@@ -421,7 +445,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
             <Text style={{ color: colors.destructiveForeground, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.7 }}>END TOUR</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }

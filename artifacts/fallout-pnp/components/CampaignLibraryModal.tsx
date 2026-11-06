@@ -21,6 +21,9 @@ import {
 import { useApp } from '@/context/AppContext';
 import type { Character, VehicleProfile } from '@/context/types';
 import { useColors } from '@/hooks/useColors';
+import { useAppTour } from '@/context/AppTourContext';
+import { AppTourTarget } from '@/components/AppTourTarget';
+import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import {
   createCampaignBundle,
@@ -288,6 +291,7 @@ export default function CampaignLibraryModal({
   onCampaignLoaded: () => void;
 }) {
   const colors = useColors();
+  const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const mobileWebLandscape = useMobileWebLandscape();
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
@@ -303,6 +307,10 @@ export default function CampaignLibraryModal({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const overwriteInFlight = useRef(false);
+  const closeLibrary = () => {
+    completeAction('campaign-library-closed');
+    onClose();
+  };
 
   const refreshRecords = useCallback(async () => {
     try {
@@ -656,7 +664,7 @@ export default function CampaignLibraryModal({
     <Modal
       visible={visible}
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={closeLibrary}
       testID="campaign-library-modal"
     >
       <View style={{ flex: 1, paddingTop: modalTopInset, backgroundColor: colors.background }}>
@@ -678,15 +686,17 @@ export default function CampaignLibraryModal({
               Saved JSON campaigns stay on this device.
             </Text>
           </View>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Cancel"
-            testID="close-campaign-library"
-            onPress={onClose}
-            style={{ padding: 6 }}
-          >
-            <Feather name="x" size={22} color={colors.mutedForeground} />
-          </TouchableOpacity>
+          <AppTourTarget id="campaign-library.close">
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Cancel"
+              testID="close-campaign-library"
+              onPress={closeLibrary}
+              style={{ padding: 6 }}
+            >
+              <Feather name="x" size={22} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </AppTourTarget>
         </View>
 
         <KeyboardAwareScrollViewCompat
@@ -770,14 +780,16 @@ export default function CampaignLibraryModal({
               Loading current campaign…
             </Text>
           ) : sortedRecords.length === 0 ? (
-            <View style={{ alignItems: 'center', gap: 8, paddingVertical: 34 }}>
+            <AppTourTarget id="campaign-library.empty">
+              <View style={{ alignItems: 'center', gap: 8, paddingVertical: 34 }}>
               <Feather name="archive" size={26} color={colors.mutedForeground} />
               <Text style={{ textAlign: 'center', color: colors.mutedForeground, fontFamily: 'Inter_500Medium' }}>
                 No saved campaigns yet. Save the current campaign or upload a JSON file.
               </Text>
-            </View>
+              </View>
+            </AppTourTarget>
           ) : (
-            sortedRecords.map(record => {
+            sortedRecords.map((record, index) => {
               const counts = campaignCounts(record.campaignJson);
               const draft = descriptionDrafts[record.id];
               const descriptionChanged = draft !== undefined && draft !== record.description;
@@ -867,14 +879,27 @@ export default function CampaignLibraryModal({
                   </View>
 
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-                    <ActionButton
-                      icon="folder"
-                      label="Load"
-                      accessibilityLabel={`Load ${record.name}`}
-                      onPress={() => loadCampaign(record)}
-                      disabled={!loaded || busy}
-                      testID={`load-campaign-${record.id}`}
-                    />
+                    {index === 0 ? (
+                      <AppTourTarget id="campaign-library.load">
+                        <ActionButton
+                          icon="folder"
+                          label="Load"
+                          accessibilityLabel={`Load ${record.name}`}
+                          onPress={() => loadCampaign(record)}
+                          disabled={!loaded || busy}
+                          testID={`load-campaign-${record.id}`}
+                        />
+                      </AppTourTarget>
+                    ) : (
+                      <ActionButton
+                        icon="folder"
+                        label="Load"
+                        accessibilityLabel={`Load ${record.name}`}
+                        onPress={() => loadCampaign(record)}
+                        disabled={!loaded || busy}
+                        testID={`load-campaign-${record.id}`}
+                      />
+                    )}
                     <ActionButton icon="save" label="Save / Overwrite" onPress={() => overwriteCampaign(record)} disabled={!loaded || busy} testID={`overwrite-campaign-${record.id}`} />
                     <ActionButton icon="download" label="Export" onPress={() => void exportSavedCampaign(record)} disabled={busy} testID={`export-campaign-${record.id}`} />
                     <ActionButton icon="trash-2" label="Delete" onPress={() => confirmDelete(record)} disabled={busy} destructive testID={`delete-campaign-${record.id}`} />
@@ -885,6 +910,7 @@ export default function CampaignLibraryModal({
           )}
         </KeyboardAwareScrollViewCompat>
       </View>
+      <AppTourGuideLayer layer="campaign-library-modal" />
     </Modal>
   );
 }

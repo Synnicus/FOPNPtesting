@@ -12,6 +12,7 @@ import {
 import { useColors } from '@/hooks/useColors';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
+import { useAppTour } from '@/context/AppTourContext';
 import type { CampaignMap, CampaignTable, Character } from '@/context/types';
 import {
   exportCampaignMap,
@@ -58,6 +59,7 @@ export default function CampaignToolsPanel({
   onChange: (value: { lootTables: CampaignTable[]; encounterTables: CampaignTable[]; campaignMaps: CampaignMap[] }) => void;
 }) {
   const colors = useColors();
+  const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const isNarrowScreen = windowWidth < 400;
@@ -83,6 +85,18 @@ export default function CampaignToolsPanel({
   }, [visible]);
 
   const tablesFor = (kind: 'loot' | 'encounters') => kind === 'loot' ? lootTables : encounterTables;
+  const openToolSection = (kind: 'loot' | 'encounters' | 'maps') => {
+    setScreen(kind);
+    completeAction(`campaign-tools-${kind}-opened`);
+  };
+  const returnToToolHome = () => {
+    setScreen('home');
+    completeAction('campaign-tools-back');
+  };
+  const closeToolChest = () => {
+    completeAction('campaign-tools-closed');
+    onClose();
+  };
   const updateTable = (kind: 'loot' | 'encounters', changed: CampaignTable) => {
     const list = tablesFor(kind);
     const next = list.map(table => table.id === changed.id ? changed : table);
@@ -584,13 +598,12 @@ export default function CampaignToolsPanel({
     return (
       <AppTourTarget
         id={`campaign-tools.${kind}`}
-        onTourPress={() => setScreen(kind)}
         style={{ width: '100%' }}
       >
         <TouchableOpacity
           key={kind}
           accessibilityRole="button"
-          onPress={() => setScreen(kind)}
+          onPress={() => openToolSection(kind)}
           style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
           testID={`campaign-tool-section-${kind}`}
         >
@@ -785,7 +798,7 @@ export default function CampaignToolsPanel({
       visible={visible}
       transparent={false}
       animationType="slide"
-      onRequestClose={() => screen === 'home' ? onClose() : setScreen('home')}
+      onRequestClose={() => screen === 'home' ? closeToolChest() : returnToToolHome()}
     >
       <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: modalTopInset }} testID="campaign-tools-panel">
         <View style={{
@@ -799,11 +812,11 @@ export default function CampaignToolsPanel({
           backgroundColor: colors.card,
         }}>
           {screen !== 'home' ? (
-            <AppTourTarget id="campaign-tools.back" onTourPress={() => setScreen('home')}>
+            <AppTourTarget id="campaign-tools.back">
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Back"
-                onPress={() => setScreen('home')}
+                onPress={returnToToolHome}
                 style={{ padding: 7, marginRight: 6 }}
               >
                 <Feather name="arrow-left" size={19} color={colors.primary} />
@@ -820,11 +833,11 @@ export default function CampaignToolsPanel({
               </Text>
             ) : null}
           </View>
-          <AppTourTarget id="campaign-tools.close" onTourPress={onClose}>
+          <AppTourTarget id="campaign-tools.close">
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Close Campaign Tool Chest"
-              onPress={onClose}
+              onPress={closeToolChest}
               style={{ padding: 6 }}
             >
               <Feather name="x" size={22} color={colors.mutedForeground} />
@@ -853,12 +866,11 @@ export default function CampaignToolsPanel({
                 <AppTourTarget
                   key={item.kind}
                   id="campaign-tools.maps"
-                  onTourPress={() => setScreen(item.kind)}
                   style={{ width: '100%' }}
                 >
                   <TouchableOpacity
                     accessibilityRole="button"
-                    onPress={() => setScreen(item.kind)}
+                    onPress={() => openToolSection(item.kind)}
                     style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
                   >
                   <View style={{

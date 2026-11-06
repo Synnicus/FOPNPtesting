@@ -15,9 +15,11 @@ interface Props {
   offset?: { x: number; y: number };
   /** Keep animated sources moving when this avatar represents a vehicle. */
   animated?: boolean;
+  /** Tint the portrait when this character has been defeated. */
+  dead?: boolean;
 }
 
-export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cover', offset, animated = false }: Props) {
+export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cover', offset, animated = false, dead = false }: Props) {
   const colors = useColors();
   const staticPortrait = useStaticArtworkUri(portrait, !animated);
   const displayPortrait = typeof staticPortrait === 'string' ? staticPortrait : null;
@@ -27,28 +29,29 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
     .join('')
     .toUpperCase()
     .slice(0, 2);
+  const deathOverlay = dead ? (
+    <View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.destructive, opacity: 0.3, borderRadius: size / 2 }]}
+    />
+  ) : null;
 
   if (portrait && displayPortrait) {
     if (animated) {
       return (
-        <ExpoImage
-          source={{ uri: portrait }}
-          autoplay
-          contentFit={fit}
-          contentPosition={{
-            left: `${Math.round((offset?.x ?? 0.5) * 100)}%`,
-            top: `${Math.round((offset?.y ?? 0.5) * 100)}%`,
-          }}
-          style={[
-            styles.avatar,
-            {
-              width: size,
-              height: size,
-              borderRadius: size / 2,
-              borderColor: colors.primary,
-            },
-          ]}
-        />
+        <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, borderColor: colors.primary }]}>
+          <ExpoImage
+            source={{ uri: portrait }}
+            autoplay
+            contentFit={fit}
+            contentPosition={{
+              left: `${Math.round((offset?.x ?? 0.5) * 100)}%`,
+              top: `${Math.round((offset?.y ?? 0.5) * 100)}%`,
+            }}
+            style={StyleSheet.absoluteFill}
+          />
+          {deathOverlay}
+        </View>
       );
     }
     // When cropping (cover) and a focus offset is provided, position the crop.
@@ -76,6 +79,7 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
                 style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${px}% ${py}%` } as any}
               />
             </View>
+              {deathOverlay}
           </View>
         );
       }
@@ -100,13 +104,12 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
               marginTop: -(offset.y ?? 0.5) * maxShift,
             }}
           />
+          {deathOverlay}
         </View>
       );
     }
     return (
-      <Image
-        source={{ uri: displayPortrait }}
-        resizeMode={fit}
+      <View
         style={[
           styles.avatar,
           {
@@ -117,7 +120,10 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
             backgroundColor: fit === 'contain' ? colors.secondary : undefined,
           },
         ]}
-      />
+      >
+        <Image source={{ uri: displayPortrait }} resizeMode={fit} style={StyleSheet.absoluteFill} />
+        {deathOverlay}
+      </View>
     );
   }
 
@@ -143,12 +149,14 @@ export default function CharacterAvatar({ portrait, name, size = 48, fit = 'cove
       >
         {initials || '?'}
       </Text>
+      {deathOverlay}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   avatar: {
+    position: 'relative',
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',

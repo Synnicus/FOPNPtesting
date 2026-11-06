@@ -7,7 +7,27 @@ export const CONDITION_IDS = {
   drunk: 'drunk',
 } as const;
 
+export const ADDICTION_STATUS_IDS = [
+  CONDITION_IDS.minorWithdrawal,
+  CONDITION_IDS.majorWithdrawal,
+  CONDITION_IDS.addictionRecovery,
+] as const;
+
+export type AddictionStatusId = typeof ADDICTION_STATUS_IDS[number];
 export type ConditionId = typeof CONDITION_IDS[keyof typeof CONDITION_IDS];
+
+export function isAddictionStatusId(id: string): id is AddictionStatusId {
+  return ADDICTION_STATUS_IDS.some(statusId => statusId === id);
+}
+
+/** Keeps at most one withdrawal/recovery stage while preserving unrelated conditions. */
+export function setAddictionStatus(
+  conditions: readonly string[],
+  nextStatus?: AddictionStatusId,
+): string[] {
+  const retainedConditions = conditions.filter(id => !isAddictionStatusId(id));
+  return nextStatus ? [...retainedConditions, nextStatus] : retainedConditions;
+}
 
 export interface ConditionDefinition {
   id: string;

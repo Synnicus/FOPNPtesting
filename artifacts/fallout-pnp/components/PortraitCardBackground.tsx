@@ -13,6 +13,8 @@ interface Props {
   imageOpacity?: number;
   scrimOpacity?: number;
   animated?: boolean;
+  overlayColor?: string;
+  overlayOpacity?: number;
 }
 
 export function PortraitCardBackground({
@@ -24,6 +26,8 @@ export function PortraitCardBackground({
   imageOpacity = 0.72,
   scrimOpacity = 0.68,
   animated = false,
+  overlayColor,
+  overlayOpacity = 0.3,
 }: Props) {
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const staticUri = useStaticArtworkUri(uri, !animated);
@@ -86,6 +90,9 @@ export function PortraitCardBackground({
         <Image source={imageSource} resizeMode={fit} style={nativeImageStyle} />
       )}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: `${scrimColor}${alpha}` }]} />
+      {overlayColor ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: overlayColor, opacity: overlayOpacity }]} />
+      ) : null}
     </View>
   );
 }

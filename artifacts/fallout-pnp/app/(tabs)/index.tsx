@@ -17,6 +17,7 @@ import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
+import { useAppTour } from '@/context/AppTourContext';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { TacticalHeaderContainer, TacticalHeaderIconButton } from '@/components/tactical/ui';
 import { boardSightline, boardTokenFor, tokenDistance, burstConeContainsCell, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
@@ -683,7 +684,7 @@ function CharacterPickerModal({ visible, onClose, onSelect, title, characters, a
                );
               return (
                 <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border }} onPress={() => { onSelect(c.id); onClose(); }}>
-                  <CharacterAvatar portrait={c.portrait} name={c.name} size={40} />
+                  <CharacterAvatar portrait={c.portrait} name={c.name} size={40} dead={!c.vehicle && c.currentHp <= 0} />
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={{ fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{c.name}</Text>
                     <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 2 }}>
@@ -996,6 +997,7 @@ export default function CombatScreen() {
   const mobileWebLandscape = useMobileWebLandscape();
   const stackCombatantCards = windowWidth < 420 || fontScale > 1.2;
   const app = useApp();
+  const { completeAction } = useAppTour();
   const [isScreenFocused, setIsScreenFocused] = useState(false);
   const [isAppActive, setIsAppActive] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
@@ -4075,14 +4077,17 @@ export default function CombatScreen() {
           {!showBoard && (
             <AppTourTarget
               id="combat.openVisualizer"
-              onTourPress={() => { setUseBoardRange(true); setShowBoard(true); }}
             >
               <TacticalHeaderIconButton
                 icon="image"
                 a11y="Open combat visualizer"
                 testID="open-combat-visualizer"
                 compact={mobileWebLandscape}
-                onPress={() => { setUseBoardRange(true); setShowBoard(true); }}
+                onPress={() => {
+                  setUseBoardRange(true);
+                  setShowBoard(true);
+                  completeAction('combat-visualizer-opened');
+                }}
               />
             </AppTourTarget>
           )}
@@ -4227,7 +4232,7 @@ export default function CombatScreen() {
               return (
                 <View key={entry.id} style={{ flexDirection: 'row', alignItems: 'center', padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: isActive ? '#4a8c3f' : colors.border, backgroundColor: isActive ? '#4a8c3f11' : colors.secondary, gap: 8 }}>
                   {isActive && <Feather name="chevron-right" size={14} color="#4a8c3f" />}
-                  <CharacterAvatar portrait={entryChar?.portrait} name={entry.name} size={32} />
+                  <CharacterAvatar portrait={entryChar?.portrait} name={entry.name} size={32} dead={!entryChar?.vehicle && entry.currentHp <= 0} />
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 13, fontFamily: isActive ? 'Inter_700Bold' : 'Inter_500Medium', color: isActive ? '#4a8c3f' : colors.foreground }} numberOfLines={1}>{entry.name}</Text>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
@@ -4339,11 +4344,11 @@ export default function CombatScreen() {
           <View style={{ flexDirection: stackCombatantCards ? 'column' : 'row', alignItems: 'stretch', gap: 8 }}>
             {/* Attacker */}
             <TouchableOpacity testID="combat-attacker-card" accessibilityRole="button" accessibilityHint="Opens the attacker character picker." style={{ position: 'relative', overflow: 'hidden', flex: stackCombatantCards ? undefined : 1, width: stackCombatantCards ? '100%' : undefined, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', backgroundColor: attacker?.portrait ? 'transparent' : colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: attacker ? colors.primary : colors.border, padding: 9, gap: 7, minHeight: 100 }} onPress={() => setShowAttackerPicker(true)}>
-              {attacker && <PortraitCardBackground uri={attacker.portrait} fit={attacker.portraitFit ?? 'cover'} offset={attacker.portraitOffset} scrimColor={colors.card} />}
+              {attacker && <PortraitCardBackground uri={attacker.portrait} fit={attacker.portraitFit ?? 'cover'} offset={attacker.portraitOffset} scrimColor={colors.card} overlayColor={!attacker.vehicle && attacker.currentHp <= 0 ? colors.destructive : undefined} />}
               {attacker ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                    {!attacker.portrait && <CharacterAvatar portrait={null} name={attacker.name} size={36} />}
+                    {!attacker.portrait && <CharacterAvatar portrait={null} name={attacker.name} size={36} dead={!attacker.vehicle && attacker.currentHp <= 0} />}
                     <Text testID="combat-attacker-name" style={{ flex: 1, minWidth: 0, fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} android_hyphenationFrequency="none" textBreakStrategy="simple">{attacker.name}</Text>
                   </View>
                   <View style={{ width: '100%', gap: 3 }}>
@@ -4480,11 +4485,11 @@ export default function CombatScreen() {
 
             {/* Defender */}
             <TouchableOpacity testID="combat-defender-card" accessibilityRole="button" accessibilityHint="Opens the defender character picker." style={{ position: 'relative', overflow: 'hidden', flex: stackCombatantCards ? undefined : 1, width: stackCombatantCards ? '100%' : undefined, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', backgroundColor: defender?.portrait ? 'transparent' : colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: defender ? colors.destructive : colors.border, padding: 9, gap: 7, minHeight: 100 }} onPress={() => setShowDefenderPicker(true)}>
-              {defender && <PortraitCardBackground uri={defender.portrait} fit={defender.portraitFit ?? 'cover'} offset={defender.portraitOffset} scrimColor={colors.card} />}
+              {defender && <PortraitCardBackground uri={defender.portrait} fit={defender.portraitFit ?? 'cover'} offset={defender.portraitOffset} scrimColor={colors.card} overlayColor={!defender.vehicle && defender.currentHp <= 0 ? colors.destructive : undefined} />}
               {defender ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                    {!defender.portrait && <CharacterAvatar portrait={null} name={defender.name} size={36} />}
+                    {!defender.portrait && <CharacterAvatar portrait={null} name={defender.name} size={36} dead={!defender.vehicle && defender.currentHp <= 0} />}
                     <Text testID="combat-defender-name" style={{ flex: 1, minWidth: 0, fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} android_hyphenationFrequency="none" textBreakStrategy="simple">{defender.name}</Text>
                   </View>
                   <View style={{ width: '100%', gap: 3 }}>

@@ -24,6 +24,7 @@ import CampaignOptionsModal from '@/components/CampaignOptionsModal';
 import CampaignToolsPanel from '@/components/CampaignToolsPanel';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
+import { useAppTour } from '@/context/AppTourContext';
 import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import {
@@ -284,6 +285,7 @@ export default function CampaignScreen() {
     exportCampaign,
     importCampaign,
   } = useApp();
+  const { completeAction } = useAppTour();
   const [importJson, setImportJson] = useState('');
   const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -976,12 +978,15 @@ export default function CampaignScreen() {
               <Feather name="settings" size={15} color={colors.primary} />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>OPTIONS</Text>
             </TouchableOpacity>
-            <AppTourTarget id="campaign.save" onTourPress={() => setShowCampaignLibrary(true)}>
+            <AppTourTarget id="campaign.save">
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Save Campaign"
                 testID="campaign-save-button"
-                onPress={() => setShowCampaignLibrary(true)}
+                onPress={() => {
+                  setShowCampaignLibrary(true);
+                  completeAction('campaign-library-opened');
+                }}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
               >
                 <Feather name="save" size={14} color={colors.primary} />
@@ -1020,12 +1025,15 @@ export default function CampaignScreen() {
           </View>
         )}
 
-        <AppTourTarget id="campaign.toolChest" onTourPress={() => setShowCampaignToolChest(true)} style={{ width: '100%' }}>
+        <AppTourTarget id="campaign.toolChest" style={{ width: '100%' }}>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Open Campaign Tool Chest"
             testID="campaign-tool-chest-open"
-            onPress={() => setShowCampaignToolChest(true)}
+            onPress={() => {
+              setShowCampaignToolChest(true);
+              completeAction('campaign-tool-chest-opened');
+            }}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
@@ -1331,7 +1339,10 @@ export default function CampaignScreen() {
       <CampaignLibraryModal
         visible={showCampaignLibrary}
         onClose={() => setShowCampaignLibrary(false)}
-        onCampaignLoaded={() => setShowCampaignLibrary(false)}
+        onCampaignLoaded={() => {
+          setShowCampaignLibrary(false);
+          completeAction('campaign-library-loaded');
+        }}
       />
 
       {/* Import JSON Paste Modal (web + native fallback) */}

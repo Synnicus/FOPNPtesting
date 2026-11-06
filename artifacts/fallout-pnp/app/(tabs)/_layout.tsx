@@ -1,4 +1,4 @@
-import { Tabs, router } from 'expo-router';
+import { Tabs } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { Platform, useWindowDimensions } from 'react-native';
@@ -46,10 +46,9 @@ export default function TabLayout() {
   };
   const activeTint = colors.primary;
   const inactiveTint = colors.mutedForeground;
-  const tourIcon = (id: string, path: string, name: 'crosshair' | 'users' | 'book-open' | 'tool' | 'archive', color: string, size: number) => (
+  const tourIcon = (id: string, name: 'crosshair' | 'users' | 'book-open' | 'tool' | 'archive', color: string, size: number) => (
     <AppTourTarget
       id={`navigation.${id}`}
-      onTourPress={() => router.navigate(path as never)}
       style={{ width: size + 8, height: size + 8, alignItems: 'center', justifyContent: 'center' }}
     >
       <Feather name={name} size={size} color={color} />
@@ -58,11 +57,11 @@ export default function TabLayout() {
 
   return (
     <Tabs screenListeners={{ tabPress: () => playUiClick() }} screenOptions={{ headerShown: false, tabBarPosition: desktopWeb ? 'left' : 'bottom', tabBarStyle, tabBarActiveTintColor: activeTint, tabBarInactiveTintColor: inactiveTint, tabBarActiveBackgroundColor: desktopWeb ? colors.secondary : undefined, tabBarInactiveBackgroundColor: desktopWeb ? colors.card : undefined, tabBarLabelStyle: { fontFamily: 'Inter_600SemiBold', fontSize: desktopWeb ? 12 : mobileWebLandscape ? 9 : 10, letterSpacing: 0.5, marginHorizontal: mobileWebLandscape ? 3 : 0 }, tabBarItemStyle: desktopWeb ? { minHeight: 48, borderRadius: 4, marginVertical: 3 } : mobileWebLandscape ? { minHeight: 34, borderRadius: 4, marginHorizontal: 2 } : undefined, tabBarLabelPosition: desktopWeb || mobileWebLandscape ? 'beside-icon' : 'below-icon' }}>
-      <Tabs.Screen name="index" options={{ title: translateText('Combat', locale), tabBarAccessibilityLabel: translateText('Combat', locale), tabBarIcon: ({ color, size }) => tourIcon('combat', '/(tabs)', 'crosshair', color, size) }} />
-      <Tabs.Screen name="characters" options={{ title: translateText('Characters', locale), tabBarAccessibilityLabel: translateText('Characters', locale), tabBarIcon: ({ color, size }) => tourIcon('characters', '/(tabs)/characters', 'users', color, size) }} />
-      <Tabs.Screen name="bestiary" options={{ title: translateText('Bestiary', locale), tabBarAccessibilityLabel: translateText('Bestiary', locale), tabBarIcon: ({ color, size }) => tourIcon('bestiary', '/(tabs)/bestiary', 'book-open', color, size) }} />
-      <Tabs.Screen name="equipment" options={{ title: translateText('Equipment', locale), tabBarAccessibilityLabel: translateText('Equipment', locale), tabBarIcon: ({ color, size }) => tourIcon('equipment', '/(tabs)/equipment', 'tool', color, size) }} />
-      <Tabs.Screen name="campaign" options={{ title: translateText('Campaign', locale), tabBarAccessibilityLabel: translateText('Campaign', locale), tabBarIcon: ({ color, size }) => tourIcon('campaign', '/(tabs)/campaign', 'archive', color, size) }} />
+      <Tabs.Screen name="index" options={{ title: translateText('Combat', locale), tabBarAccessibilityLabel: translateText('Combat', locale), tabBarIcon: ({ color, size }) => tourIcon('combat', 'crosshair', color, size) }} />
+      <Tabs.Screen name="characters" options={{ title: translateText('Characters', locale), tabBarAccessibilityLabel: translateText('Characters', locale), tabBarIcon: ({ color, size }) => tourIcon('characters', 'users', color, size) }} />
+      <Tabs.Screen name="bestiary" options={{ title: translateText('Bestiary', locale), tabBarAccessibilityLabel: translateText('Bestiary', locale), tabBarIcon: ({ color, size }) => tourIcon('bestiary', 'book-open', color, size) }} />
+      <Tabs.Screen name="equipment" options={{ title: translateText('Equipment', locale), tabBarAccessibilityLabel: translateText('Equipment', locale), tabBarIcon: ({ color, size }) => tourIcon('equipment', 'tool', color, size) }} />
+      <Tabs.Screen name="campaign" options={{ title: translateText('Campaign', locale), tabBarAccessibilityLabel: translateText('Campaign', locale), tabBarIcon: ({ color, size }) => tourIcon('campaign', 'archive', color, size) }} />
     </Tabs>
   );
 }

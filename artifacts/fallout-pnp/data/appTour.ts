@@ -9,6 +9,7 @@ export type AppTourRoute =
 export type AppTourLayer =
   | 'root'
   | 'main-menu-modal'
+  | 'campaign-library-modal'
   | 'character-editor-modal'
   | 'bestiary-spawn-modal'
   | 'combat-visualizer-modal'
@@ -17,11 +18,11 @@ export type AppTourLayer =
 export interface AppTourStep {
   body: string;
   target?: string;
+  targets?: string[];
+  fallbackTarget?: string;
   route?: AppTourRoute;
-  autoClick?: boolean;
   waitForAction?: string;
   layer?: AppTourLayer;
-  advanceDelayMs?: number;
 }
 
 export interface AppTourTopic {
@@ -39,56 +40,88 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
     routes: [],
     steps: [
       {
-        body: 'The guided tutorial will open the live New Campaign form. You will confirm any campaign replacement yourself.',
+        body: 'Continue returns to the active campaign and opens its Combat tab.',
+        route: '/',
+        target: 'main.continue',
+        waitForAction: 'campaign-ready',
+      },
+      {
+        body: 'New Campaign starts a blank campaign. Confirming it replaces the currently loaded campaign.',
         route: '/',
         target: 'main.newCampaign',
-        autoClick: true,
+        waitForAction: 'new-campaign-opened',
       },
       {
-        body: 'Enter a campaign name, or keep My Campaign. Then choose Start New Campaign; your new campaign is real and will not be rolled back if you exit.',
+        body: 'Enter a campaign name, or keep My Campaign. Then confirm to start the new campaign.',
         target: 'main.newCampaign.name',
         layer: 'main-menu-modal',
+        fallbackTarget: 'main.newCampaign',
       },
       {
-        body: 'When you are ready, press Start New Campaign in the app. The tour waits for that confirmation before continuing.',
+        body: 'Confirm only when you are ready to replace the current campaign. After it opens, the tour will guide you through every tab.',
         target: 'main.newCampaign.confirm',
         layer: 'main-menu-modal',
-        waitForAction: 'campaign-created',
+        fallbackTarget: 'main.newCampaign',
+        waitForAction: 'campaign-ready',
+      },
+      {
+        body: 'Load Campaign opens your saved campaign library. Choose a saved campaign there to load it.',
+        route: '/',
+        target: 'main.loadCampaign',
+        waitForAction: 'campaign-library-opened',
+      },
+      {
+        body: 'Choose a saved campaign to load it. If the library is empty, return and start a new campaign.',
+        targets: ['campaign-library.load', 'campaign-library.empty'],
+        layer: 'campaign-library-modal',
+        fallbackTarget: 'main.loadCampaign',
+        waitForAction: 'campaign-ready',
+      },
+      {
+        body: 'Options contains app settings and optional gameplay rules.',
+        route: '/',
+        target: 'main.options',
+      },
+      {
+        body: 'About This App has credits and a way to start this tutorial. Use the flag to change the interface language.',
+        route: '/',
+        target: 'main.about',
+      },
+      {
+        body: 'The flag selector changes the interface language. Campaign data and device settings stay separate.',
+        route: '/',
+        target: 'main.language',
+      },
+      {
+        body: 'Choose Continue, Load Campaign, or New Campaign. After a campaign opens, the tour will guide you through every tab.',
+        route: '/',
+        targets: ['main.continue', 'main.loadCampaign', 'main.newCampaign'],
+        waitForAction: 'campaign-ready',
       },
       {
         body: 'Combat is where you choose attackers, defenders, weapon modes, and resolve attacks. The initiative tracker manages turns and action points.',
         route: '/(tabs)',
         target: 'navigation.combat',
-        autoClick: true,
-        advanceDelayMs: 1600,
       },
       {
         body: 'The Characters tab holds player characters, NPCs, and vehicles. Open a character to edit its stats, inventory, conditions, and reputation.',
         route: '/(tabs)/characters',
         target: 'navigation.characters',
-        autoClick: true,
-        advanceDelayMs: 1600,
       },
       {
         body: 'The Bestiary is the catalog for built-in and custom NPCs. Search, inspect an entry, then spawn it into the campaign.',
         route: '/(tabs)/bestiary',
         target: 'navigation.bestiary',
-        autoClick: true,
-        advanceDelayMs: 1600,
       },
       {
         body: 'Equipment organizes weapons, armor, ammunition, consumables, traps, tools, and vehicles, including campaign-made assets.',
         route: '/(tabs)/equipment',
         target: 'navigation.equipment',
-        autoClick: true,
-        advanceDelayMs: 1600,
       },
       {
         body: 'Campaign contains saving and export tools, campaign assets, configurable loot and encounter tables, maps, rules, and options.',
         route: '/(tabs)/campaign',
         target: 'navigation.campaign',
-        autoClick: true,
-        advanceDelayMs: 1800,
       },
     ],
   },
@@ -101,13 +134,13 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
       { label: 'OPEN COMBAT', path: '/(tabs)' },
     ],
     steps: [
-      { body: 'Open Characters. Choose New Character to build a player character, or pick a premade character to get started quickly.', route: '/(tabs)/characters', target: 'navigation.characters', autoClick: true },
-      { body: 'In the creator, set the character concept and race, then work through traits, SPECIAL, skills, equipment, and perks. Save to add the character to this campaign.', target: 'characters.newCharacter', autoClick: true },
-      { body: 'Use the character editor tabs to review identity and build choices, then save. The character is added to the live campaign.', target: 'character-editor.name', layer: 'character-editor-modal' },
+      { body: 'Open Characters. Choose New Character to build a player character, or pick a premade character to get started quickly.', route: '/(tabs)/characters', target: 'navigation.characters' },
+      { body: 'Choose New Character to open the editor, or use Premade for a ready-to-play character.', target: 'characters.newCharacter', waitForAction: 'character-form-opened' },
+      { body: 'In the creator, set the character concept and race, then work through traits, SPECIAL, skills, equipment, and perks. Save to add the character to this campaign.', target: 'character-editor.name', layer: 'character-editor-modal', fallbackTarget: 'characters.newCharacter' },
       { body: 'Save the character to add it to this campaign before moving on.', target: 'character-editor.save', layer: 'character-editor-modal', waitForAction: 'character-saved' },
-      { body: 'Open Bestiary, search or browse for an opponent, inspect its entry, then press Spawn. The NPC appears in the campaign character list.', route: '/(tabs)/bestiary', target: 'navigation.bestiary', autoClick: true },
-      { body: 'Choose a creature and spawn it into Characters. This creates the second real combatant for the next step.', target: 'bestiary.spawn', layer: 'bestiary-spawn-modal', waitForAction: 'npc-spawned' },
-      { body: 'Open Combat and choose the player character as attacker and the spawned NPC as defender. Use the Round Tracker for initiative; review weapon, target, movement, and situational modifiers.', route: '/(tabs)', target: 'navigation.combat', autoClick: true },
+      { body: 'Open Bestiary, search or browse for an opponent, inspect its entry, then press Spawn. The NPC appears in the campaign character list.', route: '/(tabs)/bestiary', target: 'navigation.bestiary' },
+      { body: 'Choose a creature and spawn it into Characters. This creates the second real combatant for the next step.', target: 'bestiary.spawn', layer: 'bestiary-spawn-modal', waitForAction: 'npc-spawned', fallbackTarget: 'navigation.bestiary' },
+      { body: 'Open Combat and choose the player character as attacker and the spawned NPC as defender. Use the Round Tracker for initiative; review weapon, target, movement, and situational modifiers.', route: '/(tabs)', target: 'navigation.combat' },
       { body: 'Press Roll for Attack to resolve the roll. Review the hit and damage breakdown before applying the result. The Round Tracker manages action points and turns.' },
     ],
   },
@@ -117,10 +150,10 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
     requiresCombatants: 2,
     routes: [{ label: 'OPEN COMBAT', path: '/(tabs)' }],
     steps: [
-      { body: 'Open Combat and choose an attacker and defender from the campaign roster. Vehicles can take their own turns after characters.', route: '/(tabs)', target: 'navigation.combat', autoClick: true },
+      { body: 'Open Combat and choose an attacker and defender from the campaign roster. Vehicles can take their own turns after characters.', route: '/(tabs)', target: 'navigation.combat' },
       { body: 'Select a weapon and a legal attack mode. Targeted shots can aim at a vehicle system; review AP, range, modifiers, armor, and weapon tags before rolling.' },
-      { body: 'The combat visualizer adds a tactical grid for placing combatants, targeting defenders, moving along a path, and using combat actions without leaving the visualizer.', target: 'combat.openVisualizer', autoClick: true, advanceDelayMs: 800 },
-      { body: 'The Place Combatant tool opens a roster for putting characters and vehicles on the map. Confirm a placement before using the grid; the placement control prevents accidental panning.', target: 'combat-visualizer.place-combatant', layer: 'combat-visualizer-modal', autoClick: true, advanceDelayMs: 900 },
+      { body: 'The combat visualizer adds a tactical grid for placing combatants, targeting defenders, moving along a path, and using combat actions without leaving the visualizer.', target: 'combat.openVisualizer', waitForAction: 'combat-visualizer-opened' },
+      { body: 'The Place Combatant tool opens a roster for putting characters and vehicles on the map. Confirm a placement before using the grid; the placement control prevents accidental panning.', target: 'combat-visualizer.place-combatant', layer: 'combat-visualizer-modal', waitForAction: 'visualizer-place-opened' },
       { body: 'The bottom character controls follow the selected attacker. Target, attack, move, actions, and end turn are available there; placement, movement trails, and turn changes are real campaign state.' },
       { body: 'Press Roll for Attack to resolve the roll. Confirm a hit, critical success, or critical failure, review the damage breakdown, then apply the result to the defender.' },
       { body: 'Use the initiative tracker to start or advance rounds. End the active character’s turn from the combat controls; vehicles move in their ordered turns at round end.' },
@@ -131,9 +164,9 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
     title: 'Characters',
     routes: [{ label: 'OPEN CHARACTERS', path: '/(tabs)/characters' }],
     steps: [
-      { body: 'The Characters tab is the campaign roster for player characters, NPCs, and spawned vehicles. Select a character card to inspect or edit it.', route: '/(tabs)/characters', target: 'navigation.characters', autoClick: true },
-      { body: 'Choose New Character to open the live character editor. You can also use Premade to add a ready-to-play character.', target: 'characters.newCharacter', autoClick: true },
-      { body: 'In the creator, set the character concept and race, then work through traits, SPECIAL, skills, equipment, inventory, and perks. Save to add the character to this campaign.', target: 'character-editor.name', layer: 'character-editor-modal' },
+      { body: 'The Characters tab is the campaign roster for player characters, NPCs, and spawned vehicles. Select a character card to inspect or edit it.', route: '/(tabs)/characters', target: 'navigation.characters' },
+      { body: 'Choose New Character to open the live character editor. You can also use Premade to add a ready-to-play character.', target: 'characters.newCharacter', waitForAction: 'character-form-opened' },
+      { body: 'In the creator, set the character concept and race, then work through traits, SPECIAL, skills, equipment, inventory, and perks. Save to add the character to this campaign.', target: 'character-editor.name', layer: 'character-editor-modal', fallbackTarget: 'characters.newCharacter' },
       { body: 'Save the character to keep the new character in this campaign.', target: 'character-editor.save', layer: 'character-editor-modal', waitForAction: 'character-saved' },
       { body: 'Character panels track health, radiation, injuries, conditions, equipment wear, and active effects. Use the available actions to heal or record recovery.' },
       { body: 'The Inventory tab totals item weight against carry capacity and organizes gear by category. Automatic Inventory Tracking can consume used supplies and optionally track ammunition.' },
@@ -145,7 +178,7 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
     title: 'Bestiary',
     routes: [{ label: 'OPEN BESTIARY', path: '/(tabs)/bestiary' }],
     steps: [
-      { body: 'Search matches across all Bestiary entries, even when they are in another category. Category filters can narrow the results.', route: '/(tabs)/bestiary', target: 'navigation.bestiary', autoClick: true },
+      { body: 'Search matches across all Bestiary entries, even when they are in another category. Category filters can narrow the results.', route: '/(tabs)/bestiary', target: 'navigation.bestiary' },
       { body: 'Select an entry to inspect its expanded stats and attacks. Create custom NPCs here; built-in entries can be edited and restored from Campaign Options.' },
       { body: 'Add a portrait to a creature before it is spawned. Spawn the entry to bring its configured stats and image into the active campaign.', target: 'bestiary.spawn', layer: 'bestiary-spawn-modal', waitForAction: 'npc-spawned' },
     ],
@@ -155,16 +188,16 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
     title: 'Equipment',
     routes: [{ label: 'OPEN EQUIPMENT', path: '/(tabs)/equipment' }],
     steps: [
-      { body: 'Equipment contains weapons, armor, ammunition, and vehicles. Browse the categories or choose the custom-only filter to focus on campaign-made assets.', route: '/(tabs)/equipment', target: 'navigation.equipment', autoClick: true },
-      { body: 'Create a custom weapon with its stats and multiple weapon tags. Built-in and campaign-specific tags let perks and mods recognize equipment types.', target: 'equipment.tab.weapons', autoClick: true, advanceDelayMs: 1200 },
+      { body: 'Equipment contains weapons, armor, ammunition, and vehicles. Browse the categories or choose the custom-only filter to focus on campaign-made assets.', route: '/(tabs)/equipment', target: 'navigation.equipment' },
+      { body: 'Create a custom weapon with its stats and multiple weapon tags. Built-in and campaign-specific tags let perks and mods recognize equipment types.', target: 'equipment.tab.weapons' },
       { body: 'Use the weapon editor’s Mods area to attach or create mods. A mod can adjust range, damage types, or other weapon values, or provide a description-only tactical effect.' },
       { body: 'Create custom perks in the character editor’s Perks tab. Automatic perk effects can require weapon or armor tags, an action mode, or a status; roleplay-only perks can remain descriptive.' },
-      { body: 'Customize armor protection and ammunition damage properties in their equipment sections. Spawned gear also tracks condition during play.', target: 'equipment.tab.armor', autoClick: true, advanceDelayMs: 1100 },
-      { body: 'Ammo profiles define round damage and can include optional, configurable blast zones. Spawned ammunition is available to characters and weapon profiles.', target: 'equipment.tab.ammo', autoClick: true, advanceDelayMs: 1100 },
-      { body: 'Consumables are tracked in character inventories and can be consumed during play.', target: 'equipment.tab.consumables', autoClick: true, advanceDelayMs: 1100 },
-      { body: 'Traps and mines can be customized with trigger rules, attacks, and blast zones.', target: 'equipment.tab.traps', autoClick: true, advanceDelayMs: 1100 },
-      { body: 'Tools can grant a carried skill bonus or automatic success on selected skill checks, with finite or infinite uses tracked in inventory.', target: 'equipment.tab.tools', autoClick: true, advanceDelayMs: 1100 },
-      { body: 'Vehicle entries support custom stats, parts, weapons, and portraits. Spawn a vehicle from Equipment to use it as a persistent combatant.', target: 'equipment.tab.vehicles', autoClick: true, advanceDelayMs: 1200 },
+      { body: 'Customize armor protection and ammunition damage properties in their equipment sections. Spawned gear also tracks condition during play.', target: 'equipment.tab.armor' },
+      { body: 'Ammo profiles define round damage and can include optional, configurable blast zones. Spawned ammunition is available to characters and weapon profiles.', target: 'equipment.tab.ammo' },
+      { body: 'Consumables are tracked in character inventories and can be consumed during play.', target: 'equipment.tab.consumables' },
+      { body: 'Traps and mines can be customized with trigger rules, attacks, and blast zones.', target: 'equipment.tab.traps' },
+      { body: 'Tools can grant a carried skill bonus or automatic success on selected skill checks, with finite or infinite uses tracked in inventory.', target: 'equipment.tab.tools' },
+      { body: 'Vehicle entries support custom stats, parts, weapons, and portraits. Spawn a vehicle from Equipment to use it as a persistent combatant.', target: 'equipment.tab.vehicles' },
       { body: 'Vehicle profiles can also set a hex footprint and combat icons. Vehicles take separate initiative turns after characters.' },
     ],
   },
@@ -173,15 +206,17 @@ export const APP_TOUR_TOPICS: AppTourTopic[] = [
     title: 'Campaign',
     routes: [{ label: 'OPEN CAMPAIGN', path: '/(tabs)/campaign' }],
     steps: [
-      { body: 'Load Campaign and Save Campaign open the campaign library, where named campaign snapshots can be saved, loaded, renamed, imported, exported, or deleted.', route: '/(tabs)/campaign', target: 'navigation.campaign', autoClick: true },
-      { body: 'In Campaign Assets, expand a category to review its records and download individual JSON files for characters, NPCs, custom equipment, and vehicles.', target: 'campaign.save' },
-      { body: 'Campaign Tools manage configurable loot and encounter tables, plus map records with an uploaded image, notes, party markers, and JSON export.', target: 'campaign.toolChest', autoClick: true, advanceDelayMs: 800 },
-      { body: 'Loot tables can roll multiple items with configurable chances, draw counts, and quantities. Open a table to roll it or edit its rules.', target: 'campaign-tools.loot', layer: 'campaign-tool-chest-modal', autoClick: true, advanceDelayMs: 900 },
-      { body: 'Encounter tables give each listed result an equal chance. Use Back to return to the tool chest categories.', target: 'campaign-tools.back', layer: 'campaign-tool-chest-modal', autoClick: true, advanceDelayMs: 700 },
-      { body: 'Open Encounter Tables to review and roll an encounter result.', target: 'campaign-tools.encounters', layer: 'campaign-tool-chest-modal', autoClick: true, advanceDelayMs: 900 },
-      { body: 'Back returns to the tool chest categories. Open Maps to see saved campaign maps.', target: 'campaign-tools.back', layer: 'campaign-tool-chest-modal', autoClick: true, advanceDelayMs: 700 },
-      { body: 'Maps can hold a saved background, custom or built-in markers, named locations, and descriptions. Open a map to edit, save changes to the campaign, or export a full-quality image.', target: 'campaign-tools.maps', layer: 'campaign-tool-chest-modal', autoClick: true, advanceDelayMs: 900 },
-      { body: 'Close the tool chest to return to Campaign. Your table and map data are saved with the campaign.', target: 'campaign-tools.close', layer: 'campaign-tool-chest-modal', autoClick: true, advanceDelayMs: 700 },
+      { body: 'Load Campaign and Save Campaign open the campaign library, where named campaign snapshots can be saved, loaded, renamed, imported, exported, or deleted.', route: '/(tabs)/campaign', target: 'navigation.campaign' },
+      { body: 'In Campaign Assets, expand a category to review its records and download individual JSON files for characters, NPCs, custom equipment, and vehicles.', target: 'campaign.save', waitForAction: 'campaign-library-opened' },
+      { body: 'Choose a saved campaign to load it, or close the library to return. You can also save the current campaign or upload a JSON file here.', targets: ['campaign-library.load', 'campaign-library.empty', 'campaign-library.close'], layer: 'campaign-library-modal', fallbackTarget: 'campaign.save', waitForAction: 'campaign-library-closed' },
+      { body: 'Campaign Tools manage configurable loot and encounter tables, plus map records with an uploaded image, notes, party markers, and JSON export.', target: 'campaign.toolChest', waitForAction: 'campaign-tool-chest-opened' },
+      { body: 'Loot tables can roll multiple items with configurable chances, draw counts, and quantities. Open Loot Tables to see its controls.', target: 'campaign-tools.loot', layer: 'campaign-tool-chest-modal', fallbackTarget: 'campaign.toolChest', waitForAction: 'campaign-tools-loot-opened' },
+      { body: 'Review or edit loot tables here. Use Back when you are ready to view the other tool categories.', target: 'campaign-tools.back', layer: 'campaign-tool-chest-modal', fallbackTarget: 'campaign.toolChest', waitForAction: 'campaign-tools-back' },
+      { body: 'Open Encounter Tables to review and roll an encounter result.', target: 'campaign-tools.encounters', layer: 'campaign-tool-chest-modal', fallbackTarget: 'campaign.toolChest', waitForAction: 'campaign-tools-encounters-opened' },
+      { body: 'Encounter tables give each listed result an equal chance. Use Back to return to the tool chest categories.', target: 'campaign-tools.back', layer: 'campaign-tool-chest-modal', fallbackTarget: 'campaign.toolChest', waitForAction: 'campaign-tools-back' },
+      { body: 'Open Maps to see saved campaign maps.', target: 'campaign-tools.maps', layer: 'campaign-tool-chest-modal', fallbackTarget: 'campaign.toolChest', waitForAction: 'campaign-tools-maps-opened' },
+      { body: 'Maps can hold a saved background, custom or built-in markers, named locations, and descriptions. Use Back to return to the categories.', target: 'campaign-tools.back', layer: 'campaign-tool-chest-modal', fallbackTarget: 'campaign.toolChest', waitForAction: 'campaign-tools-back' },
+      { body: 'Close the tool chest to return to Campaign. Your table and map data are saved with the campaign.', target: 'campaign-tools.close', layer: 'campaign-tool-chest-modal', fallbackTarget: 'campaign.toolChest', waitForAction: 'campaign-tools-closed' },
       { body: 'Campaign Options contains optional gameplay and sound settings. Change the interface language from the flag selector on the main menu.' },
     ],
   },

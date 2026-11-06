@@ -8,6 +8,12 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { defaultRaceStandee } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
+import {
+  combatStatusBadgeDataUri,
+  combatStatusBadgesFor,
+  type CombatStatusBadge,
+  type CombatStatusBadgePalette,
+} from '@/data/combatStatusBadges';
 import { firstFrameArtworkUri } from '@/data/firstFrameArtwork';
 import {
   buildVehicleExtrusionBuffers,
@@ -1039,6 +1045,191 @@ function installModel(
   });
 }
 
+function applyDeadCharacterTint(root: THREE.Object3D, red: THREE.Color) {
+  const redRgb = `${red.r.toFixed(5)}, ${red.g.toFixed(5)}, ${red.b.toFixed(5)}`;
+  root.traverse(object => {
+    const mesh = object as THREE.Mesh;
+    const sprite = object as THREE.Sprite;
+    if (!mesh.isMesh && !sprite.isSprite) return;
+    const materials = mesh.isMesh
+      ? Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      : [sprite.material];
+    for (const material of materials) {
+      if (material.userData.deadCharacterTint) continue;
+      material.userData.deadCharacterTint = true;
+      const originalCompile = material.onBeforeCompile.bind(material);
+      material.onBeforeCompile = (shader, renderer) => {
+        originalCompile(shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `#include <opaque_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${redRgb}), 0.3);`,
+        );
+      };
+      const originalCacheKey = material.customProgramCacheKey.bind(material);
+      material.customProgramCacheKey = () => `${originalCacheKey()}|dead-red-overlay-30`;
+      material.needsUpdate = true;
+    }
+  });
+}
+
+function createNativeCombatStatusBadge(
+  badge: CombatStatusBadge,
+  palette: CombatStatusBadgePalette,
+  size: number,
+): THREE.Group {
+  const group = new THREE.Group();
+  const green = '#54a960';
+  const white = '#ffffff';
+  const black = '#151515';
+  const red = palette.destructive;
+  const background = badge.kind === 'broken-limb' || badge.kind === 'withdrawal'
+    ? red
+    : badge.kind === 'chem' || badge.kind === 'drunk'
+      ? green
+      : badge.kind === 'unconscious'
+        ? palette.warning
+        : white;
+  const material = (value: string) => new THREE.MeshBasicMaterial({
+    color: colorHex(value),
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const mapPoint = (x: number, y: number) => new THREE.Vector2((x - 16) * size / 32, (16 - y) * size / 32);
+  const polygon = (points: number[][], fill: string, z = 0.01) => {
+    const shape = new THREE.Shape();
+    points.forEach(([x, y], index) => {
+      const point = mapPoint(x, y);
+      if (index === 0) shape.moveTo(point.x, point.y);
+      else shape.lineTo(point.x, point.y);
+    });
+    shape.closePath();
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), material(fill));
+    mesh.position.z = z;
+    mesh.renderOrder = 10003;
+    group.add(mesh);
+  };
+  const circle = (x: number, y: number, radius: number, fill: string, z = 0.012) => {
+    const center = mapPoint(x, y);
+    const mesh = new THREE.Mesh(
+      new THREE.CircleGeometry(radius * size / 32, 16),
+      material(fill),
+    );
+    mesh.position.set(center.x, center.y, z);
+    mesh.renderOrder = 10003;
+    group.add(mesh);
+  };
+  const line = (points: number[][], stroke: string, z = 0.014) => {
+    const geometry = new THREE.BufferGeometry().setFromPoints(
+      points.map(([x, y]) => {
+        const point = mapPoint(x, y);
+        return new THREE.Vector3(point.x, point.y, z);
+      }),
+    );
+    const strokeLine = new THREE.Line(geometry, new THREE.LineBasicMaterial({
+      color: colorHex(stroke),
+      depthTest: false,
+      depthWrite: false,
+    }));
+    strokeLine.renderOrder = 10004;
+    group.add(strokeLine);
+  };
+  const backgroundMesh = new THREE.Mesh(new THREE.CircleGeometry(size / 2, 28), material(background));
+  backgroundMesh.renderOrder = 10001;
+  group.add(backgroundMesh);
+  const ringPoints = Array.from({ length: 33 }, (_, index) => {
+    const angle = index / 32 * Math.PI * 2;
+    return new THREE.Vector3(Math.cos(angle) * size * 0.48, Math.sin(angle) * size * 0.48, 0.004);
+  });
+  const ring = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(ringPoints),
+    new THREE.LineBasicMaterial({ color: colorHex(palette.border), depthTest: false, depthWrite: false }),
+  );
+  ring.renderOrder = 10002;
+  group.add(ring);
+
+  switch (badge.kind) {
+    case 'crouching':
+      circle(10.4, 8.2, 2.4, black);
+      polygon([[12, 10], [16, 12], [18, 16], [15, 18], [11, 17], [8, 21], [6, 20], [8, 15], [12, 15], [13, 13], [10, 12]], black);
+      polygon([[13, 11], [26, 11], [26, 13], [13, 13]], black);
+      line([[22, 9.8], [22, 14.2]], black);
+      line([[9, 19], [12, 20], [15, 23]], black);
+      line([[8, 20], [6, 23]], black);
+      break;
+    case 'prone':
+      circle(7.4, 15.1, 2.3, black);
+      polygon([[9, 14], [14, 12], [18, 14], [22, 14], [22, 16], [16, 17], [12, 16], [9, 19], [5, 18]], black);
+      polygon([[12, 12], [25, 12], [25, 14], [12, 14]], black);
+      line([[22, 10.8], [22, 15]], black);
+      line([[10, 17], [8, 21]], black);
+      line([[14, 17], [17, 21]], black);
+      break;
+    case 'broken-limb':
+      polygon([[8, 7], [11, 6], [25, 23], [22, 26]], white);
+      circle(8, 7, 3, white);
+      circle(24, 24, 3, white);
+      line([[14, 14], [17, 12], [16, 16], [19, 17]], red);
+      break;
+    case 'chem':
+    case 'withdrawal':
+      polygon([[8, 22], [10, 24], [23, 11], [21, 9]], white);
+      polygon([[18, 7], [20, 5], [27, 12], [25, 14]], white);
+      line([[17, 9], [23, 15]], white);
+      line([[7, 21], [5, 23]], white);
+      line([[19, 7], [21, 5]], white);
+      line([[22, 7], [25, 10]], white);
+      break;
+    case 'gas-mask':
+      polygon([[8, 11], [16, 8], [24, 11], [23, 19], [16, 25], [9, 19]], black);
+      circle(12.3, 15.3, 2.1, white);
+      circle(19.7, 15.3, 2.1, white);
+      line([[14, 20], [18, 20]], white);
+      line([[8, 14], [5.5, 12.5]], black);
+      line([[24, 14], [26.5, 12.5]], black);
+      break;
+    case 'drunk':
+      polygon([[13, 5], [19, 5], [19, 10], [21, 12], [21, 24], [19, 27], [13, 27], [11, 24], [11, 12], [13, 10]], white);
+      polygon([[13, 15], [19, 15], [19, 17], [13, 17]], green);
+      line([[14, 5], [18, 5]], white);
+      break;
+    case 'unconscious': {
+      const segments: Record<string, string[]> = {
+        '0': ['a', 'b', 'c', 'd', 'e', 'f'],
+        '1': ['b', 'c'],
+        '2': ['a', 'b', 'g', 'e', 'd'],
+        '3': ['a', 'b', 'g', 'c', 'd'],
+        '4': ['f', 'g', 'b', 'c'],
+        '5': ['a', 'f', 'g', 'c', 'd'],
+        '6': ['a', 'f', 'g', 'e', 'c', 'd'],
+        '7': ['a', 'b', 'c'],
+        '8': ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+        '9': ['a', 'b', 'c', 'd', 'f', 'g'],
+      };
+      const polygons: Record<string, number[][]> = {
+        a: [[1, 0], [6, 0], [5, 1], [2, 1]],
+        g: [[2, 6], [5, 6], [6, 7], [5, 8], [2, 8], [1, 7]],
+        d: [[2, 12], [5, 12], [6, 13], [1, 13]],
+        f: [[0, 1], [1, 2], [1, 5], [0, 6], [-1, 5], [-1, 2]],
+        b: [[6, 1], [7, 2], [7, 5], [6, 6], [5, 5], [5, 2]],
+        e: [[0, 7], [1, 8], [1, 11], [0, 12], [-1, 11], [-1, 8]],
+        c: [[6, 7], [7, 8], [7, 11], [6, 12], [5, 11], [5, 8]],
+      };
+      const digits = String(Math.max(0, Math.min(99, Math.floor(badge.count ?? 0))));
+      const digitWidth = digits.length === 1 ? 10 : 7;
+      const startX = digits.length === 1 ? 11 : 9;
+      [...digits].forEach((digit, digitIndex) => {
+        const offsetX = startX + digitIndex * digitWidth;
+        for (const segment of segments[digit] ?? []) {
+          polygon(polygons[segment].map(([x, y]) => [x + offsetX, y + 9]), palette.warningForeground);
+        }
+      });
+      break;
+    }
+  }
+  return group;
+}
+
 function addObstacleArtworkFallback(
   parent: THREE.Group,
   runtime: Runtime,
@@ -1419,6 +1610,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const character = characters.find(item => item.id === token.characterId);
     if (!character || character.inStorage) continue;
     const isVehicle = !!character.vehicle;
+    const isDeadCharacter = !isVehicle && character.currentHp <= 0;
+    const deadTint = isDeadCharacter ? colorHex(color.destructive) : null;
     const position = cellPoint(token, board.grid, CELL);
     const selected = props.selectedId === character.id;
     const active = props.activeId === character.id;
@@ -1566,6 +1759,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const hp = Math.max(0, Math.min(1, character.currentHp / Math.max(1, character.maxHp)));
     const apCount = isVehicle ? 0 : Math.max(0, Math.min(20, Math.floor(character.currentAP)));
     const visualSize = Math.max(token.width, token.length);
+    const statusBadges = !isVehicle ? combatStatusBadgesFor(character) : [];
+    const statusBadgePalette = {
+      border: color.border,
+      destructive: color.destructive,
+      warning: color.warning,
+      warningForeground: color.warningForeground,
+    };
     const characterImage = !isVehicle
       ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character))
       : undefined;
@@ -1661,10 +1861,38 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       dots.renderOrder = 10002;
       statusGroup.add(dots);
     }
+    const statusBadgeSize = 0.2;
+    const statusBadgeX = -(Math.max(statusWidth / 2, visualSize * 0.55 * (token.modelScale ?? 1)) + 0.03 + statusBadgeSize / 2);
+    statusBadges.forEach((badge, index) => {
+      const iconY = -0.32 - statusBadgeSize / 2 - index * (statusBadgeSize + 0.035);
+      if (Platform.OS === 'web') {
+        addTexture(runtime, combatStatusBadgeDataUri(badge, statusBadgePalette), generation, texture => {
+          const icon = new THREE.Mesh(
+            new THREE.PlaneGeometry(statusBadgeSize, statusBadgeSize),
+            new THREE.MeshBasicMaterial({
+              map: texture,
+              transparent: true,
+              alphaTest: 0.01,
+              side: THREE.DoubleSide,
+              depthTest: false,
+              depthWrite: false,
+            }),
+          );
+          icon.position.set(statusBadgeX, iconY, 0.015);
+          icon.renderOrder = 10003;
+          statusGroup.add(icon);
+        });
+      } else {
+        const icon = createNativeCombatStatusBadge(badge, statusBadgePalette, statusBadgeSize);
+        icon.position.set(statusBadgeX, iconY, 0.015);
+        statusGroup.add(icon);
+      }
+    });
 
     const addCharacterStandee = () => {
       if (!characterImage) {
         makeFallbackStandee(modelGroup, character, colorHex(color.primary), token);
+        if (deadTint) applyDeadCharacterTint(modelGroup, deadTint);
         reportVisualBaseContact('fallback', modelGroup);
         return;
       }
@@ -1677,6 +1905,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           depthWrite: true,
         });
         const image = new THREE.Sprite(material);
+        if (deadTint) applyDeadCharacterTint(image, deadTint);
         const textureImage = texture.image as { width?: number; height?: number } | null;
         const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
         const scale = token.imageScale ?? 1;
@@ -1730,6 +1959,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         colorHex(color.primary),
         fallback,
         model => {
+          if (deadTint) applyDeadCharacterTint(model, deadTint);
           reportVisualBaseContact(token.modelFormat ?? 'stl', modelGroup);
           if (!props.onVisualTexturePixelSample) return;
           let hasLoadedTextureMap = false;

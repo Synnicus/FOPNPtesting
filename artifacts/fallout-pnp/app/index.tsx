@@ -280,12 +280,19 @@ export default function MainMenuScreen() {
       continueButtonPlayer.play();
     }
     continueCampaign();
+    completeAction('campaign-ready');
   };
 
   const startNewCampaign = () => {
     setNewCampaignName('My Campaign');
     setNewCampaignNameError(false);
     setShowNewCampaign(true);
+    completeAction('new-campaign-opened');
+  };
+
+  const openCampaignLibrary = () => {
+    setShowLibrary(true);
+    completeAction('campaign-library-opened');
   };
 
   const confirmNewCampaign = async () => {
@@ -303,7 +310,7 @@ export default function MainMenuScreen() {
     if (result.ok) {
       setShowNewCampaign(false);
       router.push('/(tabs)');
-      completeAction('campaign-created');
+      completeAction('campaign-ready');
     } else {
       if (Platform.OS === 'web') window.alert(result.message);
       else LocalizedAlert.alert('Could not start a new campaign', result.message);
@@ -315,12 +322,13 @@ export default function MainMenuScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel="Choose a language"
-        testID="menu-language-selector"
-        onPress={() => setShowLanguages(true)}
-        style={{
+      <AppTourTarget id="main.language">
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Choose a language"
+          testID="menu-language-selector"
+          onPress={() => setShowLanguages(true)}
+          style={{
           position: 'absolute',
           zIndex: 2,
           top: Math.max(insets.top, webTopInset) + 10,
@@ -336,11 +344,12 @@ export default function MainMenuScreen() {
           borderColor: colors.border,
           borderRadius: colors.radius,
           backgroundColor: colors.card,
-        }}
-      >
-        <FlagIcon locale={locale} size={26} outline={colors.border} />
-        <Feather name="chevron-down" size={12} color={colors.primary} />
-      </TouchableOpacity>
+          }}
+        >
+          <FlagIcon locale={locale} size={26} outline={colors.border} />
+          <Feather name="chevron-down" size={12} color={colors.primary} />
+        </TouchableOpacity>
+      </AppTourTarget>
 
       <ScrollView
         contentContainerStyle={{
@@ -405,13 +414,21 @@ export default function MainMenuScreen() {
           </View>
 
           <View style={{ gap: 10, width: '100%', maxWidth: desktopWeb ? 380 : undefined }}>
-            <MenuButton label="Continue" icon="play" primary onPress={handleContinue} disabled={!loaded || isContinuePending} testID="continue-campaign" />
-            <AppTourTarget id="main.newCampaign" onTourPress={() => handleMainMenuAction(startNewCampaign)} style={{ width: '100%' }}>
+            <AppTourTarget id="main.continue" style={{ width: '100%' }}>
+              <MenuButton label="Continue" icon="play" primary onPress={handleContinue} disabled={!loaded || isContinuePending} testID="continue-campaign" />
+            </AppTourTarget>
+            <AppTourTarget id="main.newCampaign" style={{ width: '100%' }}>
               <MenuButton label="New Campaign" icon="file-plus" onPress={() => handleMainMenuAction(startNewCampaign)} disabled={!loaded || isContinuePending} testID="new-campaign" />
             </AppTourTarget>
-            <MenuButton label="Load Campaign" icon="folder" onPress={() => handleMainMenuAction(() => setShowLibrary(true))} disabled={!loaded || isContinuePending} testID="open-campaign-library" />
-            <MenuButton label="Options" icon="settings" onPress={() => handleMainMenuAction(() => setShowOptions(true))} disabled={!loaded || isContinuePending} testID="open-menu-options" />
-            <MenuButton label="About This App" icon="info" onPress={() => handleMainMenuAction(() => setShowAbout(true))} testID="open-about-this-app" />
+            <AppTourTarget id="main.loadCampaign" style={{ width: '100%' }}>
+              <MenuButton label="Load Campaign" icon="folder" onPress={() => handleMainMenuAction(openCampaignLibrary)} disabled={!loaded || isContinuePending} testID="open-campaign-library" />
+            </AppTourTarget>
+            <AppTourTarget id="main.options" style={{ width: '100%' }}>
+              <MenuButton label="Options" icon="settings" onPress={() => handleMainMenuAction(() => setShowOptions(true))} disabled={!loaded || isContinuePending} testID="open-menu-options" />
+            </AppTourTarget>
+            <AppTourTarget id="main.about" style={{ width: '100%' }}>
+              <MenuButton label="About This App" icon="info" onPress={() => handleMainMenuAction(() => setShowAbout(true))} testID="open-about-this-app" />
+            </AppTourTarget>
           </View>
         </View>
       </ScrollView>
@@ -484,7 +501,7 @@ export default function MainMenuScreen() {
               >
                 <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>Cancel</Text>
               </TouchableOpacity>
-              <AppTourTarget id="main.newCampaign.confirm" onTourPress={confirmNewCampaign}>
+              <AppTourTarget id="main.newCampaign.confirm">
                 <TouchableOpacity
                   testID="new-campaign-confirm"
                   onPress={confirmNewCampaign}
@@ -510,6 +527,7 @@ export default function MainMenuScreen() {
         onCampaignLoaded={() => {
           setShowLibrary(false);
           router.push('/(tabs)');
+          completeAction('campaign-ready');
         }}
       />
       <AboutThisAppModal

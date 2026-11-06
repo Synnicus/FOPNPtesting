@@ -40,7 +40,7 @@ export default function CombatantPortrait({ character, size = 28, active = false
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{
-        width, height: size, borderRadius: radius, overflow: 'hidden',
+        width, height: size, borderRadius: radius, overflow: 'hidden', position: 'relative',
         borderWidth: active ? 2 : 1, borderColor: active ? c.primary : c.border,
         alignItems: 'center', justifyContent: 'center', backgroundColor: c.card, flexShrink: 0,
       }}
@@ -58,6 +58,12 @@ export default function CombatantPortrait({ character, size = 28, active = false
           <Path d={raceIconPath(character?.race ?? race)} fill="none" stroke={c.text} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
         </Svg>
       )}
+      {character && !character.vehicle && character.currentHp <= 0 ? (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: c.destructive, opacity: 0.3, borderRadius: radius }}
+        />
+      ) : null}
     </View>
   );
 }

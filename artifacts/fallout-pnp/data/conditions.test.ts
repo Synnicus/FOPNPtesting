@@ -1,15 +1,41 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  ADDICTION_STATUS_IDS,
   CONDITION_IDS,
   applyTemporaryDerivedDeltas,
   computeConditionModifiers,
   computeTemporaryDerivedDeltas,
   getAllConditionDefinitions,
+  isAddictionStatusId,
   isCampaignStatusDefinition,
   isHealingBlocked,
+  setAddictionStatus,
   resolveHpChange,
 } from './conditions.ts';
+
+test('addiction status selection replaces other stages and can be cleared', () => {
+  assert.deepEqual(ADDICTION_STATUS_IDS, [
+    CONDITION_IDS.minorWithdrawal,
+    CONDITION_IDS.majorWithdrawal,
+    CONDITION_IDS.addictionRecovery,
+  ]);
+  assert.equal(isAddictionStatusId(CONDITION_IDS.majorWithdrawal), true);
+  assert.equal(isAddictionStatusId(CONDITION_IDS.drunk), false);
+
+  const selected = setAddictionStatus([
+    CONDITION_IDS.minorWithdrawal,
+    CONDITION_IDS.majorWithdrawal,
+    CONDITION_IDS.drunk,
+    'custom-status',
+  ], CONDITION_IDS.addictionRecovery);
+  assert.deepEqual(selected, [
+    CONDITION_IDS.drunk,
+    'custom-status',
+    CONDITION_IDS.addictionRecovery,
+  ]);
+  assert.deepEqual(setAddictionStatus(selected), [CONDITION_IDS.drunk, 'custom-status']);
+});
 
 test('minor withdrawal applies AGI/PER penalties and blocks healing', () => {
   const char = { conditions: [CONDITION_IDS.minorWithdrawal] };

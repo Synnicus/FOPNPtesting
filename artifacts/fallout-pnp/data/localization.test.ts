@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import * as ts from 'typescript';
 import { BUILT_IN_RULE_TAGS } from './customRules.ts';
+import { APP_TOUR_TOPICS } from './appTour.ts';
 
 const localeIds = [
   'fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant',
@@ -600,6 +601,36 @@ test('About and guided-tour copy is translated and wired for every supported loc
       }
     });
   }
+});
+
+test('guided tours require user clicks, preserve route targets, and transition between sections', () => {
+  const startHere = APP_TOUR_TOPICS.find(topic => topic.id === 'start-here');
+  assert.ok(startHere, 'Campaign & Tabs tutorial exists');
+  assert.equal(startHere.steps[0]?.target, 'main.continue');
+  for (const target of [
+    'main.newCampaign',
+    'main.loadCampaign',
+    'main.options',
+    'main.about',
+    'main.language',
+  ]) {
+    assert.ok(startHere.steps.some(step => step.target === target), `Campaign & Tabs explains ${target}`);
+  }
+  assert.deepEqual(
+    startHere.steps.filter(step => step.target?.startsWith('navigation.')).map(step => step.target),
+    ['navigation.combat', 'navigation.characters', 'navigation.bestiary', 'navigation.equipment', 'navigation.campaign'],
+  );
+  assert.equal(APP_TOUR_TOPICS[1]?.title, 'Character Creation & Combat');
+  assert.ok(startHere.steps.some(step => step.targets?.includes('campaign-library.load')));
+
+  const overlay = readFileSync(new URL('../components/AppTourOverlay.tsx', import.meta.url), 'utf8');
+  const target = readFileSync(new URL('../components/AppTourTarget.tsx', import.meta.url), 'utf8');
+  const provider = readFileSync(new URL('../context/AppTourContext.tsx', import.meta.url), 'utf8');
+  assert.ok(!overlay.includes('activateTarget'));
+  assert.ok(!overlay.includes('autoClick'));
+  assert.ok(!target.includes('onTourPress'));
+  assert.ok(overlay.includes('onPress={nextStep}'), 'Next remains available on every step');
+  assert.ok(provider.includes("setScreen('section-complete')"), 'finishing a topic shows its transition screen');
 });
 
 test('3D combat-board controls and upload messages are translated for every supported locale', () => {

@@ -68,7 +68,7 @@ import { TRAITS, MAX_TRAITS, getTraitById, canTakeTrait, computeTraitEffects } f
 import { PREMADE_CHARACTERS, PremadeCharacter, createCharacterFromPremade } from '@/data/premades';
 import { INJURY_LOCATION_INFO, computeInjuryEffects, computeInjurySkillPenalty, getEffectiveCripplingInjuries, getInjuryCauseText } from '@/data/injuries';
 import { clearTemporaryEffectsFromActiveCharacters } from '@/data/statusEffects';
-import { getChem, getChemProfileChoices } from '@/data/chems';
+import { ALCOHOL_CONSUMABLES, getAlcoholConsumable, getChem, getChemProfileChoices } from '@/data/chems';
 import { makeChemEffect, makeCustomChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
 import { poisonEffectName } from '@/data/poisonEffects';
 import { applyImmediateTraitSpecial, calculateHealingRate, calculateSkillPointsPerLevel as calculateRuleSkillPointsPerLevel, calculateTagSkillRules, calculatePerkCadence } from '@/data/effectiveRules';
@@ -90,7 +90,7 @@ import {
 import { refundPerk } from '@/data/perkRefund';
 import { getCharacterPerkReminders } from '@/data/perkReminders';
 import { hasUnsavedCharacterChanges, snapshotCharacterDraft } from '@/data/characterDraft';
-import { computeConditionModifiers, getAllConditionDefinitions, isHealingBlocked, resolveHpChange } from '@/data/conditions';
+import { CONDITION_IDS, computeConditionModifiers, getAllConditionDefinitions, isAddictionStatusId, isHealingBlocked, resolveHpChange, setAddictionStatus } from '@/data/conditions';
 import { getLegacyPremadeRepairCandidateWeaponIds } from '@/data/condition';
 import {
   resolveVehiclePerformance,
@@ -100,6 +100,8 @@ import {
   vehicleUpgradePlayNotes,
 } from '@/data/vehicles';
 import { aggregateArmorEffects, resolveArmorAwareSheet, resolveGasExposureResistances } from '@/data/armorEffects';
+import { wornArmor } from '@/data/armorCondition';
+import { formatActiveEffectModifiers, formatArmorProtection } from '@/data/characterStatusSummary';
 import { clearUnconsciousness, setUnconsciousness } from '@/data/unconsciousness';
 import {
   adjustRadiation,
@@ -414,6 +416,10 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     return custom ? customPerkAsPerk(custom) : undefined;
   }, [customPerks]);
   const [char, setChar] = useState<Character>(character ?? makeDefaultCharacter());
+  const [unconsciousRoundsDraft, setUnconsciousRoundsDraft] = useState(1);
+  useEffect(() => {
+    setUnconsciousRoundsDraft(Math.max(1, character?.isKnockedOut ? character.knockOutRoundsLeft : 1));
+  }, [character?.id, visible]);
   const staticPortrait = useStaticArtworkUri(char.portrait);
   const initialDraftRef = useRef<unknown>(snapshotCharacterDraft(char));
   const [showUnsavedChangesPrompt, setShowUnsavedChangesPrompt] = useState(false);
@@ -433,6 +439,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const [showInventoryPick, setShowInventoryPick] = useState(false);
   const [inventoryNotice, setInventoryNotice] = useState('');
   const [showChemPick, setShowChemPick] = useState(false);
+  const [showAddictionStatusPick, setShowAddictionStatusPick] = useState(false);
 
   // Perks tab: only-show-available toggle
   const [onlyAvailablePerks, setOnlyAvailablePerks] = useState(false);
@@ -498,6 +505,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       });
     }
   }
+  const alcoholActive = (char.conditions ?? []).includes(CONDITION_IDS.drunk);
+  const addictionStatusOptions = conditionDefinitions.filter(condition => isAddictionStatusId(condition.id));
+  const activeAddictionStatus = addictionStatusOptions.find(condition => (char.conditions ?? []).includes(condition.id));
   const combatVoiceProfileId = getCombatCharacterSoundProfileId(char, customCombatVoiceProfiles);
   const combatVoiceProfile = getCombatVoiceProfile(combatVoiceProfileId, customCombatVoiceProfiles);
   const combatVoiceAssets = getCombatVoiceSoundAssets(combatVoiceProfileId, customCombatVoiceProfiles);
@@ -585,6 +595,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     () => radiationSicknessEffect(char.accumulatedRadiation ?? 0, armorSheet.radiationSicknessImmune),
     [char.accumulatedRadiation, armorSheet.radiationSicknessImmune],
   );
+  const statusArmor = wornArmor(char, allArmor);
   const ghoulNaturalRadiationZero = armorSheet.ghoulRadiationHealingDivisor !== null;
   const radiationResistanceLocked = isRadiationResistanceLocked(char.race, {
     mutantGhoulRadiationRules,
@@ -1101,6 +1112,16 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, [customConsumables]);
 
+  const addAlcoholEffect = useCallback(() => {
+    setChar(prev => {
+      const conditions = prev.conditions ?? [];
+      return conditions.includes(CONDITION_IDS.drunk)
+        ? prev
+        : { ...prev, conditions: [...conditions, CONDITION_IDS.drunk] };
+    });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, []);
+
   const removeEffect = useCallback((id: string) => {
     setChar(prev => ({ ...prev, effects: (prev.effects ?? []).filter(e => e.id !== id) }));
   }, []);
@@ -1334,7 +1355,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
             {character ? 'EDIT CHARACTER' : 'NEW CHARACTER'}
           </Text>
-          <AppTourTarget id="character-editor.save" onTourPress={handleSave}>
+          <AppTourTarget id="character-editor.save">
             <TouchableOpacity testID="character-save" onPress={handleSave} disabled={!isValid}>
               <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: isValid ? colors.primary : colors.mutedForeground }}>SAVE</Text>
             </TouchableOpacity>
@@ -2483,13 +2504,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 </View>
               )}
 
-              {char.injuries.length === 0 ? (
-                <View style={{ alignItems: 'center', padding: 30, gap: 8 }}>
-                  <Feather name="check-circle" size={32} color={colors.mutedForeground} />
-                  <Text style={{ fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>No injuries</Text>
-                </View>
-              ) : (
-                char.injuries.map(inj => {
+              {char.injuries.length > 0 && char.injuries.map(inj => {
                   const info = INJURY_LOCATION_INFO.find(l => l.location === inj.location);
                   const causeText = getInjuryCauseText(inj.source);
                   return (
@@ -2583,8 +2598,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                       </TouchableOpacity>
                     </View>
                   );
-                })
-              )}
+                })}
 
               {/* Computed mechanical effects (auto-applied in combat) */}
               {(() => {
@@ -2645,7 +2659,23 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 >
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>MANAGE CAMPAIGN STATUSES</Text>
                 </TouchableOpacity>
-                {conditionDefinitions.map(condition => {
+                <TouchableOpacity
+                  testID="character-open-addiction-status-picker"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Addiction status${activeAddictionStatus ? `: ${activeAddictionStatus.name}` : ': none'}`}
+                  onPress={() => setShowAddictionStatusPick(true)}
+                  style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.secondary }}
+                >
+                  <Feather name="plus" size={13} color={colors.primary} />
+                  <View>
+                    <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>ADDICTION STATUS</Text>
+                    <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                      {activeAddictionStatus?.name ?? 'No active status'}
+                    </Text>
+                  </View>
+                  <Feather name="chevron-down" size={13} color={colors.primary} />
+                </TouchableOpacity>
+                {conditionDefinitions.filter(condition => condition.id !== CONDITION_IDS.drunk && !isAddictionStatusId(condition.id)).map(condition => {
                   const active = (char.conditions ?? []).includes(condition.id);
                   return (
                     <TouchableOpacity
@@ -2673,24 +2703,71 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     </TouchableOpacity>
                   );
                 })}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  <TouchableOpacity
+                    testID="character-toggle-unconscious"
+                    accessibilityRole="button"
+                    accessibilityLabel={char.isKnockedOut ? 'Remove unconsciousness' : `Add unconsciousness for ${unconsciousRoundsDraft} rounds`}
+                    onPress={() => setChar(c => c.isKnockedOut
+                      ? clearUnconsciousness(c)
+                      : { ...setUnconsciousness(c, unconsciousRoundsDraft), position: 'prone', currentAP: 0 }
+                    )}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: char.isKnockedOut ? colors.destructive + '88' : colors.primary + '66' }}
+                  >
+                    <Feather name={char.isKnockedOut ? 'x' : 'plus'} size={13} color={char.isKnockedOut ? colors.destructive : colors.primary} />
+                    <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: char.isKnockedOut ? colors.destructive : colors.primary }}>{char.isKnockedOut ? 'REMOVE UNCONSCIOUS' : 'ADD UNCONSCIOUS'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Add chem effect"
+                    onPress={() => setShowChemPick(true)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.primary + '66' }}
+                  >
+                    <Feather name="plus" size={13} color={colors.primary} />
+                    <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>ADD CHEM</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 9, borderRadius: 6, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
+                  <Text style={{ flex: 1, fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.5 }}>UNCONSCIOUS DURATION · ROUNDS</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <TouchableOpacity
+                      testID="character-unconscious-rounds-decrease"
+                      accessibilityRole="button"
+                      accessibilityLabel="Decrease unconscious rounds"
+                      disabled={(char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) <= 1}
+                      onPress={() => {
+                        const next = Math.max(1, (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) - 1);
+                        if (char.isKnockedOut) setChar(c => ({ ...setUnconsciousness(c, next), position: 'prone', currentAP: 0 }));
+                        else setUnconsciousRoundsDraft(next);
+                      }}
+                      style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) <= 1 ? 0.4 : 1 }}
+                    >
+                      <Feather name="minus" size={14} color={colors.foreground} />
+                    </TouchableOpacity>
+                    <Text testID="character-unconscious-rounds-value" style={{ minWidth: 24, textAlign: 'center', fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
+                      {char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft}
+                    </Text>
+                    <TouchableOpacity
+                      testID="character-unconscious-rounds-increase"
+                      accessibilityRole="button"
+                      accessibilityLabel="Increase unconscious rounds"
+                      disabled={(char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) >= 99}
+                      onPress={() => {
+                        const next = Math.min(99, (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) + 1);
+                        if (char.isKnockedOut) setChar(c => ({ ...setUnconsciousness(c, next), position: 'prone', currentAP: 0 }));
+                        else setUnconsciousRoundsDraft(next);
+                      }}
+                      style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: (char.isKnockedOut ? char.knockOutRoundsLeft : unconsciousRoundsDraft) >= 99 ? 0.4 : 1 }}
+                    >
+                      <Feather name="plus" size={14} color={colors.foreground} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
               </View>
 
               {/* ── ACTIVE EFFECTS ── */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginTop: 10, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16 }}>
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>ACTIVE EFFECTS</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  <TouchableOpacity onPress={() => setChar(c => c.isKnockedOut
-                    ? clearUnconsciousness(c)
-                    : { ...setUnconsciousness(c), position: 'prone', currentAP: 0 }
-                  )} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: char.isKnockedOut ? colors.destructive + '88' : colors.primary + '66' }}>
-                    <Feather name={char.isKnockedOut ? 'x' : 'plus'} size={13} color={char.isKnockedOut ? colors.destructive : colors.primary} />
-                    <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: char.isKnockedOut ? colors.destructive : colors.primary }}>{char.isKnockedOut ? 'REMOVE UNCONSCIOUS' : 'ADD UNCONSCIOUS'}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setShowChemPick(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.primary + '66' }}>
-                    <Feather name="plus" size={13} color={colors.primary} />
-                    <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>ADD CHEM</Text>
-                  </TouchableOpacity>
-                </View>
               </View>
 
               {(() => {
@@ -2736,6 +2813,30 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 </View>
               )}
 
+              {alcoholActive && (
+                <View testID="character-active-alcohol" style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.secondary, gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>ALCOHOL · DRUNK</Text>
+                      <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{ALCOHOL_CONSUMABLES[0].description}</Text>
+                      <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>NO UNIVERSAL MODIFIERS OR DURATION</Text>
+                    </View>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove alcohol effect"
+                      testID="character-remove-alcohol-effect"
+                      onPress={() => setChar(current => ({
+                        ...current,
+                        conditions: (current.conditions ?? []).filter(id => id !== CONDITION_IDS.drunk),
+                      }))}
+                      style={{ padding: 4 }}
+                    >
+                      <Feather name="x" size={16} color={colors.mutedForeground} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
               {radiationEffect && (
                 <View style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '88', backgroundColor: colors.destructive + '14', gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
@@ -2751,8 +2852,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 </View>
               )}
 
-              {(char.effects ?? []).length === 0 && !(char.areaEffects ?? []).length && !char.isKnockedOut && !radiationEffect ? (
-                <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>No active effects. Add unconsciousness or a chem for out-of-combat use.</Text>
+              {(char.effects ?? []).length === 0 && !(char.areaEffects ?? []).length && !char.isKnockedOut && !alcoholActive && !radiationEffect && !statusArmor.bodyArmor && !statusArmor.helmet ? (
+                <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>No active effects. Add a condition or chem, or equip armor to view its effects.</Text>
               ) : (
                 <>
                 {(char.areaEffects ?? []).map(effect => (
@@ -2776,19 +2877,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 {(char.effects ?? []).map(effect => {
                   const chem = effect.chemId ? getChem(effect.chemId) : undefined;
                   const hasNext = chem ? chemHasNextStage(effect, chem) : false;
-                  const statParts: string[] = [];
-                  if (effect.statMods) {
-                    (Object.keys(effect.statMods) as (keyof SPECIALStats)[]).forEach(k => {
-                      const v = effect.statMods![k];
-                      if (typeof v === 'number' && v !== 0) statParts.push(`${SPECIAL_SHORT[k]} ${v > 0 ? '+' : ''}${v}`);
-                    });
-                  }
-                  if (effect.apMod) statParts.push(`AP ${effect.apMod > 0 ? '+' : ''}${effect.apMod}`);
-                  if (effect.acMod) statParts.push(`AC ${effect.acMod > 0 ? '+' : ''}${effect.acMod}`);
-                  if (effect.drMod) statParts.push(`DR ${effect.drMod > 0 ? '+' : ''}${effect.drMod}%`);
-                  if (effect.sequenceMod) statParts.push(`SEQ ${effect.sequenceMod > 0 ? '+' : ''}${effect.sequenceMod}`);
-                  if (effect.radResistMod) statParts.push(`Rad Res ${effect.radResistMod > 0 ? '+' : ''}${effect.radResistMod}%`);
-                  if (effect.hpMod) statParts.push(`HP ${effect.hpMod > 0 ? '+' : ''}${effect.hpMod}`);
+                  const effectModifiers = formatActiveEffectModifiers(effect);
                   return (
                     <View key={effect.id} style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: effect.isActive ? colors.primary + '66' : colors.border, backgroundColor: colors.secondary, gap: 6 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
@@ -2800,7 +2889,11 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                           {chem && chem.stages.length > 1 && effect.stage !== undefined && (
                             <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.5 }}>STAGE {(effect.stage ?? 0) + 1}/{chem.stages.length} · {chem.stages[effect.stage ?? 0].label}</Text>
                           )}
-                          {statParts.length > 0 && <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{statParts.join(' · ')}</Text>}
+                          {effect.description ? <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{effect.description}</Text> : null}
+                          {effect.poisonType ? <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.destructive }}>POISON · TYPE {effect.poisonType}</Text> : null}
+                          {effectModifiers.length > 0 ? (
+                            <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: effect.isActive ? colors.success : colors.mutedForeground }}>{effectModifiers.join(' · ')}</Text>
+                          ) : <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>No numeric modifiers recorded.</Text>}
                           {(effect.notes ?? []).map((n, i) => (
                             <Text key={i} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>• {n}</Text>
                           ))}
@@ -2818,6 +2911,22 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     </View>
                   );
                 })}
+                {statusArmor.bodyArmor ? (
+                  <View testID={`character-active-armor-${statusArmor.bodyArmor.id}`} style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.secondary, gap: 5 }}>
+                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>BODY ARMOR · {statusArmor.bodyArmor.name}</Text>
+                    {formatArmorProtection(statusArmor.bodyArmor).map((line, index) => (
+                      <Text key={`${index}-${line}`} style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.success }}>{line}</Text>
+                    ))}
+                  </View>
+                ) : null}
+                {statusArmor.helmet ? (
+                  <View testID={`character-active-armor-${statusArmor.helmet.id}`} style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.secondary, gap: 5 }}>
+                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>HELMET · {statusArmor.helmet.name}</Text>
+                    {formatArmorProtection(statusArmor.helmet).map((line, index) => (
+                      <Text key={`${index}-${line}`} style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.success }}>{line}</Text>
+                    ))}
+                  </View>
+                ) : null}
                 </>
               )}
             </>
@@ -2968,12 +3077,51 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
         />
         <SelectionModal
           visible={showChemPick} onClose={() => setShowChemPick(false)} title="ADD CHEM EFFECT"
-          items={getChemProfileChoices(customConsumables)} keyFn={c => c.id}
-          onSelect={c => { if (c) addChemEffect(c.id); }}
+          items={[
+            ...getChemProfileChoices(customConsumables),
+            ...ALCOHOL_CONSUMABLES.map(({ id, name, description }) => ({ id, name, description })),
+          ]} keyFn={c => c.id}
+          onSelect={c => {
+            if (!c) return;
+            if (getAlcoholConsumable(c.id)) addAlcoholEffect();
+            else addChemEffect(c.id);
+          }}
           renderItem={c => (
             <View>
               <Text style={{ fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{c.name}</Text>
               <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }} numberOfLines={2}>{c.description}</Text>
+            </View>
+          )}
+        />
+        <SelectionModal
+          visible={showAddictionStatusPick}
+          onClose={() => setShowAddictionStatusPick(false)}
+          title="ADDICTION STATUS"
+          items={addictionStatusOptions}
+          keyFn={status => status.id}
+          onSelect={status => {
+            if (!status) {
+              setChar(current => ({
+                ...current,
+                conditions: setAddictionStatus(current.conditions ?? []),
+              }));
+              return;
+            }
+            const nextStatus = status.id;
+            if (!isAddictionStatusId(nextStatus)) return;
+            setChar(current => ({
+              ...current,
+              conditions: setAddictionStatus(current.conditions ?? [], nextStatus),
+            }));
+          }}
+          renderItem={status => (
+            <View>
+              <Text style={{ fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>
+                {status.name}{status.id === activeAddictionStatus?.id ? ' · ACTIVE' : ''}
+              </Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }} numberOfLines={2}>
+                {status.description}
+              </Text>
             </View>
           )}
         />
@@ -3426,6 +3574,7 @@ export default function CharactersScreen() {
     allWeapons, allArmor, ammoWeightProfiles, customTools, useCustomToolForAutomaticSuccess, customPerks, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     restorePremadeWeaponCondition, customRaces,
   } = useApp();
+  const { completeAction: completeCharacterTourAction } = useAppTour();
   const [editingChar, setEditingChar] = useState<Character | null>(null);
   const [editingVehicleCharacter, setEditingVehicleCharacter] = useState<Character | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -3857,8 +4006,8 @@ export default function CharactersScreen() {
               <Feather name="users" size={14} color={colors.primary} />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>PREMADE</Text>
             </TouchableOpacity>
-            <AppTourTarget id="characters.newCharacter" onTourPress={() => { setEditingChar(null); setShowForm(true); }}>
-              <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); }}>
+            <AppTourTarget id="characters.newCharacter">
+              <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); completeCharacterTourAction('character-form-opened'); }}>
                 <Feather name="plus" size={14} color={colors.primaryForeground} />
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>NEW CHARACTER</Text>
               </TouchableOpacity>
@@ -3901,7 +4050,7 @@ export default function CharactersScreen() {
           <Feather name="users" size={52} color={colors.mutedForeground} />
           <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, textAlign: 'center' }}>{search ? 'No results' : 'No characters yet'}</Text>
           {!search && (
-            <TouchableOpacity style={{ paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); }}>
+            <TouchableOpacity style={{ paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); completeCharacterTourAction('character-form-opened'); }}>
               <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>Create First Character</Text>
             </TouchableOpacity>
           )}

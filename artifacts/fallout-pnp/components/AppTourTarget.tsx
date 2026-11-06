@@ -3,30 +3,26 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { useAppTour } from '@/context/AppTourContext';
 
 /**
- * Wrap a real control so the guided tour can point to it and, for safe
- * navigation controls, invoke the same action as a user tap.
+ * Wrap a real control so the guided tour can point to it without intercepting
+ * or activating the control on the user's behalf.
  */
 export function AppTourTarget({
   id,
-  onTourPress,
   children,
   style,
 }: {
   id: string;
-  onTourPress?: () => void;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
   const viewRef = useRef<View>(null);
   const owner = useRef<object>({});
-  const actionRef = useRef(onTourPress);
-  actionRef.current = onTourPress;
   const { registerTarget } = useAppTour();
 
   const measureTarget = useCallback(() => {
     viewRef.current?.measureInWindow((x, y, width, height) => {
       if (width > 0 && height > 0) {
-        registerTarget(id, owner.current, { x, y, width, height }, actionRef.current);
+        registerTarget(id, owner.current, { x, y, width, height });
       }
     });
   }, [id, registerTarget]);
