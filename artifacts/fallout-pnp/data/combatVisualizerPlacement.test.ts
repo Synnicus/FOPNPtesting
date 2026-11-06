@@ -410,9 +410,9 @@ test('placement toolbar keeps Cancel directly to the right of Confirm', () => {
 });
 
 test('2D and 3D boards still route drags to placement while taps select grid cells', () => {
-  assert.match(board2D, /if \(!g\.moved\) p\.onTap\(toCell\(g\.sx, g\.sy\), g\.hit\)/);
+  assert.match(board2D, /p\.onTap\(toCell\(g\.sx, g\.sy\), g\.hit, \{/);
   assert.match(board2D, /p\.onDrop\(g\.hit\.id, toCell\(g\.sx \+ gs\.dx, g\.sy \+ gs\.dy\)\)/);
-  assert.match(board3D, /propsRef\.current\.onTap\(cell, hit\)/);
+  assert.match(board3D, /propsRef\.current\.onTap\(cell, hit, point\)/);
   assert.match(board3D, /propsRef\.current\.onDrop\(state\.hit\.id, cell\)/);
 });
 

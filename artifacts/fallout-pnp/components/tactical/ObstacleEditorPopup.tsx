@@ -2,11 +2,15 @@ import React from 'react';
 import { ScrollView, View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import {
+  DEFAULT_OBSTACLE_THICKNESS_METERS,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   DEFAULT_OBSTACLE_HEIGHT_METERS,
   MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  MAX_OBSTACLE_THICKNESS_METERS,
   MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  MIN_OBSTACLE_THICKNESS_METERS,
   obstacleLocalOffsetAtCell,
+  obstacleWallEdgeCount,
   obstacleOccupiedCells,
   type BoardObstacle,
   type TacticalBoard,
@@ -129,34 +133,67 @@ export default function ObstacleEditorPopup(props: {
             ? <Note>Marked cover is reported to the calculator; adjust the existing cover penalty there when appropriate.</Note>
             : null}
 
+          {obstacle.displayMode === 'vertical' ? (
+            <>
+              <Row>
+                <Stepper label="WALL EDGE" value={obstacle.wallEdge ?? 0} min={0}
+                  max={obstacleWallEdgeCount(props.board.grid) - 1} step={1}
+                  fmt={value => `Edge ${Math.round(value) + 1}`}
+                  testIDPrefix="obstacle-wall-edge"
+                  onChange={wallEdge => patchObstacle({ wallEdge })} />
+                <Stepper label="3D THICKNESS (M)" value={obstacle.thickness ?? DEFAULT_OBSTACLE_THICKNESS_METERS}
+                  min={MIN_OBSTACLE_THICKNESS_METERS} max={MAX_OBSTACLE_THICKNESS_METERS} step={0.025}
+                  testIDPrefix="obstacle-wall-thickness" fmt={value => `${Number(value.toFixed(3))}`}
+                  onChange={thickness => patchObstacle({ thickness })} />
+              </Row>
+              <Note>One wall segment sits on the selected edge. Its height follows the artwork proportions; either neighboring cell remains open.</Note>
+            </>
+          ) : (
+            <>
+              <Row>
+                <Stepper label="WIDTH" value={obstacle.width} min={1} max={20}
+                  testIDPrefix="obstacle-width" onChange={width => patchObstacle({ width })} />
+                <Stepper label="LENGTH" value={obstacle.length} min={1} max={20}
+                  onChange={length => patchObstacle({ length })} />
+                <Stepper label="ROTATE" value={obstacle.facing} min={-3600} max={3600} step={15}
+                  onChange={facing => patchObstacle({ facing })} />
+              </Row>
+              <Note>Width and length change the artwork only. Use “Edit Affected Hexes” to change which hexes the obstacle affects.</Note>
+            </>
+          )}
           <Row>
-            <Stepper label="WIDTH" value={obstacle.width} min={1} max={20}
-              testIDPrefix="obstacle-width" onChange={width => patchObstacle({ width })} />
-            <Stepper label="LENGTH" value={obstacle.length} min={1} max={20} onChange={length => patchObstacle({ length })} />
-            <Stepper label="ROTATE" value={obstacle.facing} min={-3600} max={3600} step={15} onChange={facing => patchObstacle({ facing })} />
-          </Row>
-          <Note>Width and length change the artwork only. Use “Edit Affected Hexes” to change which hexes the obstacle affects.</Note>
-          <Row>
-            <Stepper label="HEIGHT (M)" value={obstacle.height ?? DEFAULT_OBSTACLE_HEIGHT_METERS} min={0} max={100} step={0.25}
-              onChange={height => patchObstacle({ height })} />
+            {obstacle.displayMode === 'vertical' ? null : (
+              <Stepper label="HEIGHT (M)" value={obstacle.height ?? DEFAULT_OBSTACLE_HEIGHT_METERS} min={0} max={100} step={0.25}
+                onChange={height => patchObstacle({ height })} />
+            )}
             <Stepper label="ELEVATION (M)" value={obstacle.elevation ?? 0} min={-100} max={100} step={0.25}
               onChange={elevation => patchObstacle({ elevation })} />
           </Row>
-          <Row>
-            <Stepper label="3D DISPLAY HEIGHT (M)" value={obstacle.extrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS}
-              min={MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS} max={MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS} step={0.1}
-              testIDPrefix="obstacle-display-height" fmt={value => `${Number(value.toFixed(3))}`}
-              onChange={extrusionHeight => patchObstacle({ extrusionHeight, height: extrusionHeight })} />
-          </Row>
-          <Note>Sight checks use a 1.5 m eye height. Changing 3D display height also updates support height; you can still fine-tune support separately.</Note>
+          {obstacle.displayMode === 'vertical' ? null : (
+            <>
+              <Row>
+                <Stepper label="3D DISPLAY HEIGHT (M)" value={obstacle.extrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS}
+                  min={MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS} max={MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS} step={0.1}
+                  testIDPrefix="obstacle-display-height" fmt={value => `${Number(value.toFixed(3))}`}
+                  onChange={extrusionHeight => patchObstacle({ extrusionHeight, height: extrusionHeight })} />
+              </Row>
+              <Note>Sight checks use a 1.5 m eye height. Changing 3D display height also updates support height; you can still fine-tune support separately.</Note>
+            </>
+          )}
 
-          <Row>
-            <Btn compact icon={props.editingFootprint ? 'check' : 'grid'}
-              label={props.editingFootprint ? 'DONE EDITING HEXES' : 'EDIT AFFECTED HEXES'}
-              active={props.editingFootprint} testID="obstacle-footprint-edit-toggle" onPress={toggleFootprintEdit} />
-          </Row>
-          {props.editingFootprint ? <Note tone="warn">Tap map hexes to add or remove affected cells. The camera still pans and zooms with gestures.</Note> : null}
-          {obstacle.occupiedCells ? (
+          {obstacle.displayMode === 'vertical' ? (
+            <Note>Movement is blocked only when a path crosses this edge; adjacent cells remain occupiable.</Note>
+          ) : (
+            <>
+              <Row>
+                <Btn compact icon={props.editingFootprint ? 'check' : 'grid'}
+                  label={props.editingFootprint ? 'DONE EDITING HEXES' : 'EDIT AFFECTED HEXES'}
+                  active={props.editingFootprint} testID="obstacle-footprint-edit-toggle" onPress={toggleFootprintEdit} />
+              </Row>
+              {props.editingFootprint ? <Note tone="warn">Tap map hexes to add or remove affected cells. The camera still pans and zooms with gestures.</Note> : null}
+            </>
+          )}
+          {obstacle.displayMode !== 'vertical' && obstacle.occupiedCells ? (
             <Note>
               Affected hexes: {obstacleOccupiedCells(obstacle, props.board.grid).map(cell => `${cell.q},${cell.r}`).join(' · ')}
               {obstacle.occupiedCells.length === 1 ? ' — keep at least one hex affected.' : ''}

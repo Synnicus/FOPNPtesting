@@ -161,6 +161,12 @@ export interface BoardObstacle extends BoardCell {
   /** New placements point at the campaign-wide library; older placements may keep inline art. */
   libraryItemId?: string;
   imageDataUri?: string;
+  /** Flat obstacles sit on the ground; vertical obstacles occupy a boundary between cells. */
+  displayMode?: 'flat' | 'vertical';
+  /** Thickness between the two mirrored vertical artwork faces, in meters. */
+  thickness?: number;
+  /** Neighbor direction for a vertical obstacle: 0–5 on hex grids, 0–3 on square grids. */
+  wallEdge?: number;
   width: number;
   length: number;
   facing: number;
@@ -186,6 +192,10 @@ export interface ObstacleLibraryItem {
   modelPreviewDataUri?: string;
   width: number;
   length: number;
+  /** Default ground-plane or boundary-wall rendering mode. */
+  displayMode?: 'flat' | 'vertical';
+  /** Default distance between the two faces of a vertical obstacle, in meters. */
+  defaultThickness?: number;
   /** Defaults copied to each new map placement made from this library item. */
   defaultHeight?: number;
   defaultExtrusionHeight?: number;
@@ -262,6 +272,9 @@ export const MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS = 48_000_000;
 export const DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS = 0.625;
 /** New obstacle rule/support boxes start at the same height as their default 3D artwork. */
 export const DEFAULT_OBSTACLE_HEIGHT_METERS = DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS;
+export const DEFAULT_OBSTACLE_THICKNESS_METERS = 0.15;
+export const MIN_OBSTACLE_THICKNESS_METERS = 0.025;
+export const MAX_OBSTACLE_THICKNESS_METERS = 1;
 export const MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS = 0.1;
 export const MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS = 10;
 
@@ -489,6 +502,11 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
     && (o.providesCover === undefined || typeof o.providesCover === 'boolean')
      && (o.difficultTerrain === undefined || typeof o.difficultTerrain === 'boolean')
+    && (o.displayMode === undefined || o.displayMode === 'flat' || o.displayMode === 'vertical')
+    && (o.thickness === undefined || finite(
+      o.thickness, MIN_OBSTACLE_THICKNESS_METERS, MAX_OBSTACLE_THICKNESS_METERS,
+    ))
+    && (o.wallEdge === undefined || (Number.isInteger(o.wallEdge) && finite(o.wallEdge, 0, 5)))
     && (o.elevation === undefined || finite(o.elevation, -100, 100))
     && (o.height === undefined || finite(o.height, 0, 100))
     && (o.extrusionHeight === undefined || finite(
@@ -520,6 +538,10 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
       || !finite(item.width, 1, 20) || !Number.isInteger(item.width)
       || !finite(item.length, 1, 20) || !Number.isInteger(item.length)) return false;
     return (item.defaultHeight === undefined || finite(item.defaultHeight, 0, 100))
+    && (item.displayMode === undefined || item.displayMode === 'flat' || item.displayMode === 'vertical')
+    && (item.defaultThickness === undefined || finite(
+      item.defaultThickness, MIN_OBSTACLE_THICKNESS_METERS, MAX_OBSTACLE_THICKNESS_METERS,
+    ))
     && (item.defaultExtrusionHeight === undefined || finite(
       item.defaultExtrusionHeight, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS, MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
     ))
@@ -643,7 +665,7 @@ export function boardPlacementBlocker(
   board: TacticalBoard,
 ): BoardPlacementBlocker | undefined {
   const destination = `${token.q}:${token.r}`;
-  const obstacle = board.obstacles.find(item => item.blocksMovement === true
+  const obstacle = board.obstacles.find(item => item.blocksMovement === true && item.displayMode !== 'vertical'
     && obstacleOccupiedCells(item, board.grid).some(cell => destination === `${cell.q}:${cell.r}`));
   if (obstacle) return { kind: 'obstacle', id: obstacle.id, name: obstacle.name };
   return undefined;
@@ -678,6 +700,81 @@ export function obstacleArtworkBounds(obstacle: Pick<BoardObstacle, 'width' | 'l
     width: obstacle.width * cellSize,
     height: obstacle.length * cellSize,
   };
+}
+const HEX_WALL_NEIGHBORS: readonly BoardCell[] = [
+  { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 },
+  { q: -1, r: 0 }, { q: 0, r: -1 }, { q: 1, r: -1 },
+];
+const SQUARE_WALL_NEIGHBORS: readonly BoardCell[] = [
+  { q: 0, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 0 },
+];
+export function obstacleWallEdgeCount(grid: BoardGrid): number {
+  return grid === 'hex' ? HEX_WALL_NEIGHBORS.length : SQUARE_WALL_NEIGHBORS.length;
+}
+function wallNeighborOffset(edge: number, grid: BoardGrid): BoardCell {
+  const neighbors = grid === 'hex' ? HEX_WALL_NEIGHBORS : SQUARE_WALL_NEIGHBORS;
+  const index = ((Math.trunc(edge) % neighbors.length) + neighbors.length) % neighbors.length;
+  return neighbors[index];
+}
+/** A vertical wall lies on the boundary between these cells; neither cell is occupied. */
+export function obstacleWallEdgeCells(
+  obstacle: Pick<BoardObstacle, 'q' | 'r' | 'wallEdge'>,
+  grid: BoardGrid,
+): BoardCell[] {
+  const offset = wallNeighborOffset(obstacle.wallEdge ?? 0, grid);
+  return [{ q: obstacle.q, r: obstacle.r }, { q: obstacle.q + offset.q, r: obstacle.r + offset.r }];
+}
+/** Geometry for one wall segment centered between its anchor cell and the selected neighbor. */
+export function obstacleWallEdgeSegment(
+  obstacle: Pick<BoardObstacle, 'q' | 'r' | 'wallEdge'>,
+  grid: BoardGrid,
+  size = 1,
+) {
+  const cells = obstacleWallEdgeCells(obstacle, grid);
+  const anchor = cellPoint(cells[0], grid, size);
+  const neighbor = cellPoint(cells[1], grid, size);
+  const dx = neighbor.x - anchor.x, dy = neighbor.y - anchor.y;
+  const distance = Math.hypot(dx, dy) || size;
+  const tangent = { x: -dy / distance, y: dx / distance };
+  const center = { x: (anchor.x + neighbor.x) / 2, y: (anchor.y + neighbor.y) / 2 };
+  const length = grid === 'hex' ? distance / Math.sqrt(3) : distance;
+  return { cells, center, tangent, length, angleRadians: Math.atan2(tangent.y, tangent.x) };
+}
+/** Pick the closest boundary edge to a tap point. */
+export function nearestObstacleWallEdge(
+  cell: BoardCell,
+  point: { x: number; y: number },
+  grid: BoardGrid,
+  size = 1,
+): number {
+  const center = cellPoint(cell, grid, size);
+  let nearest = 0;
+  let nearestDistance = Infinity;
+  for (let edge = 0; edge < obstacleWallEdgeCount(grid); edge++) {
+    const offset = wallNeighborOffset(edge, grid);
+    const neighbor = cellPoint({ q: cell.q + offset.q, r: cell.r + offset.r }, grid, size);
+    const distance = Math.hypot(point.x - (center.x + neighbor.x) / 2, point.y - (center.y + neighbor.y) / 2);
+    if (distance < nearestDistance) {
+      nearest = edge;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+export function obstacleWallBetweenCells(
+  obstacle: Pick<BoardObstacle, 'q' | 'r' | 'wallEdge'>,
+  from: BoardCell,
+  to: BoardCell,
+  grid: BoardGrid,
+): boolean {
+  const edgeCells = obstacleWallEdgeCells(obstacle, grid);
+  return (sameCell(edgeCells[0], from) && sameCell(edgeCells[1], to))
+    || (sameCell(edgeCells[0], to) && sameCell(edgeCells[1], from));
+}
+function obstacleAffectedCells(obstacle: BoardObstacle, grid: BoardGrid): BoardCell[] {
+  return obstacle.displayMode === 'vertical'
+    ? obstacleWallEdgeCells(obstacle, grid)
+    : obstacleOccupiedCells(obstacle, grid);
 }
 /** Snap a click on an obstacle's raised artwork to the nearest hex it actually occupies. */
 export function nearestObstacleOccupiedCell(
@@ -731,7 +828,7 @@ export function tokenObstacleSupportElevation(
 ): number {
   const tokenCells = footprint(token, grid);
   return obstacles.reduce((highest, obstacle) => {
-    if (obstacle.height === undefined || obstacle.height <= 0) return highest;
+    if (obstacle.displayMode === 'vertical' || obstacle.height === undefined || obstacle.height <= 0) return highest;
     const overlaps = obstacleOccupiedCells(obstacle, grid).some(obstacleCell =>
       tokenCells.some(tokenCell => tokenCell.q === obstacleCell.q && tokenCell.r === obstacleCell.r));
     return overlaps ? Math.max(highest, (obstacle.elevation ?? 0) + obstacle.height) : highest;
@@ -749,13 +846,17 @@ export function movementObstacleOnPath(
   const obstacles = board.obstacles.filter(obstacle => obstacle.blocksMovement === true);
   if (!obstacles.length) return undefined;
   const occupied = new Map<string, BoardObstacle>();
-  for (const obstacle of obstacles) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+  for (const obstacle of obstacles.filter(item => item.displayMode !== 'vertical')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
     occupied.set(cellKey(cell), obstacle);
   }
   const facingDelta = ((finalFacing - token.facing + 540) % 360) - 180;
+  let previous = { q: token.q, r: token.r };
   for (let index = 0; index < cells.length; index++) {
     const ratio = (index + 1) / cells.length;
     const position = cells[index];
+    const wall = obstacles.find(obstacle => obstacle.displayMode === 'vertical'
+      && obstacleWallBetweenCells(obstacle, previous, position, board.grid));
+    if (wall) return wall;
     const candidate = {
       ...token,
       ...position,
@@ -765,6 +866,7 @@ export function movementObstacleOnPath(
       const obstacle = occupied.get(cellKey(cell));
       if (obstacle) return obstacle;
     }
+    previous = position;
   }
   return undefined;
 }
@@ -794,12 +896,12 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
   const blockers = board.obstacles.filter(obstacle => obstacle.blocksSight === true);
   const cover = board.obstacles.filter(obstacle => obstacle.providesCover === true);
   const blockerCells = new Map<string, BoardObstacle[]>();
-  for (const obstacle of blockers) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+  for (const obstacle of blockers.filter(item => item.displayMode !== 'vertical')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
     const key = cellKey(cell);
     blockerCells.set(key, [...(blockerCells.get(key) ?? []), obstacle]);
   }
   const coverCells = new Map<string, BoardObstacle[]>();
-  for (const obstacle of cover) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+  for (const obstacle of cover.filter(item => item.displayMode !== 'vertical')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
     const key = cellKey(cell);
     coverCells.set(key, [...(coverCells.get(key) ?? []), obstacle]);
   }
@@ -830,6 +932,14 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
       (blockerCells.get(cellKey(cell)) ?? [])
         .filter(obstacle => obstacleIntersectsRay(obstacle, rayHeightAt(cell, candidate.from, candidate.to)))
         .map(obstacle => obstacle.id)));
+    for (let index = 1; index < cells.length; index++) {
+      const from = cells[index - 1], to = cells[index];
+      for (const obstacle of blockers) {
+        if (obstacle.displayMode === 'vertical' && obstacleWallBetweenCells(obstacle, from, to, board.grid)) {
+          hits.add(obstacle.id);
+        }
+      }
+    }
     if (!hits.size) {
       const coverIds = new Set(interior.flatMap(cell =>
         (coverCells.get(cellKey(cell)) ?? [])
@@ -839,6 +949,13 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
         for (const obstacle of coverCells.get(cellKey(cell)) ?? []) {
           if (obstacleIntersectsRay(obstacle, rayHeightAt(cell, candidate.from, candidate.to))) coverIds.add(obstacle.id);
         }
+      }
+      for (const obstacle of cover.filter(item => item.displayMode === 'vertical')) {
+        const wallCells = obstacleWallEdgeCells(obstacle, board.grid);
+        const touchesTarget = targetCells.some(cell => wallCells.some(wallCell => sameCell(cell, wallCell)));
+        const crossesWall = cells.slice(1).some((cell, index) =>
+          obstacleWallBetweenCells(obstacle, cells[index], cell, board.grid));
+        if (touchesTarget || crossesWall) coverIds.add(obstacle.id);
       }
       return { cells, clear: true, blockingObstacleIds: [], coverObstacleIds: [...coverIds] };
     }
@@ -874,7 +991,7 @@ export function movementAP(character: Character, from: BoardCell, to: BoardCell,
   const multiplier = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
   const cells = walkingPathCells(from, to, board.grid);
   const difficultCells = cells.filter(cell => board.obstacles.some(obstacle => obstacle.difficultTerrain
-    && obstacleOccupiedCells(obstacle, board.grid).some(occupied => sameCell(cell, occupied)))).length;
+    && obstacleAffectedCells(obstacle, board.grid).some(occupied => sameCell(cell, occupied)))).length;
   return Math.ceil((cells.length + difficultCells) * board.metersPerCell * multiplier * board.movementTerrain);
 }
 export function walkingPathCells(from: BoardCell, to: BoardCell, grid: BoardGrid): BoardCell[] {
@@ -901,7 +1018,7 @@ export function previewWalking(character: Character, token: BoardToken, cell: Bo
   }
   const meters = cells.length * board.metersPerCell;
   const difficultCells = cells.filter(pathCell => board.obstacles.some(obstacle => obstacle.difficultTerrain
-    && obstacleOccupiedCells(obstacle, board.grid).some(occupied => sameCell(pathCell, occupied)))).length;
+    && obstacleAffectedCells(obstacle, board.grid).some(occupied => sameCell(pathCell, occupied)))).length;
   const terrainMeters = meters + difficultCells * board.metersPerCell;
   const alreadyMoved = token.movementTurn === turn ? token.movedMeters ?? 0 : 0;
   const injury = computeInjuryEffects(character);

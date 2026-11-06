@@ -516,6 +516,7 @@ export function buildVehicleExtrusionBuffers(
   length: number,
   height: number,
   baseY = 0.05,
+  texturedBackFace = false,
 ): ExtrusionBuffers | null {
   if (!mask.width || !mask.height || mask.width * mask.height > VEHICLE_EXTRUSION_MASK_SIDE ** 2
     || mask.pixels.length !== mask.width * mask.height
@@ -539,9 +540,15 @@ export function buildVehicleExtrusionBuffers(
     const z1 = z0 + cellLength;
     const u0 = column / mask.width, u1 = (column + 1) / mask.width;
     const v0 = 1 - row / mask.height, v1 = 1 - (row + 1) / mask.height;
-    appendQuad(fill, [
-      [x0, topY - 0.001, z0], [x0, topY - 0.001, z1], [x1, topY - 0.001, z1], [x1, topY - 0.001, z0],
-    ]);
+    if (texturedBackFace) {
+      appendQuad(fill, [
+        [x0, bottomY, z1], [x0, bottomY, z0], [x1, bottomY, z0], [x1, bottomY, z1],
+      ], [[u0, v1], [u0, v0], [u1, v0], [u1, v1]]);
+    } else {
+      appendQuad(fill, [
+        [x0, topY - 0.001, z0], [x0, topY - 0.001, z1], [x1, topY - 0.001, z1], [x1, topY - 0.001, z0],
+      ]);
+    }
     if (mask.pixels[index]) appendQuad(top, [
       [x0, topY, z0], [x0, topY, z1], [x1, topY, z1], [x1, topY, z0],
     ], [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]);

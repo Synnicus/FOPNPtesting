@@ -6,6 +6,7 @@ import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedToucha
 import { useColors } from '@/hooks/useColors';
 import {
   createTacticalBoard, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS,
+  DEFAULT_OBSTACLE_THICKNESS_METERS,
   MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_ITEMS, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   isObstacleImage, obstacleLibraryItemAssetBytes,
   type BoardGrid, type ObstacleLibrary, type ObstacleLibraryItem,
@@ -21,7 +22,7 @@ export const DEFAULT_OBSTACLE_PRESETS = [
   { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
   { id: 'preset-rock-formation', name: 'Rock formation', image: require('../../assets/images/obstacle-rock-formation.png'), width: 3, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
   { id: 'preset-junk-pile', name: 'Junk pile', image: require('../../assets/images/obstacle-junk-pile.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
-  { id: 'preset-junk-fence', name: 'Junk fence', image: require('../../assets/images/obstacle-junk-fence.png'), width: 4, length: 1, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
+  { id: 'preset-junk-fence', name: 'Junk fence', image: require('../../assets/images/obstacle-junk-fence.png'), width: 4, length: 1, displayMode: 'vertical', defaultThickness: DEFAULT_OBSTACLE_THICKNESS_METERS, blocksMovement: true, blocksSight: true, providesCover: true, difficultTerrain: true },
 ] as const;
 
 export type ObstaclePreset = typeof DEFAULT_OBSTACLE_PRESETS[number];
@@ -29,15 +30,14 @@ export type ObstaclePreset = typeof DEFAULT_OBSTACLE_PRESETS[number];
 export function withPremadeObstacleDefaults(item: ObstacleLibraryItem): ObstacleLibraryItem {
   const preset = DEFAULT_OBSTACLE_PRESETS.find(candidate => candidate.id === item.id);
   if (!preset) return item;
-  if (
-    item.blocksMovement !== undefined
-    && item.blocksSight !== undefined
-    && item.providesCover !== undefined
-    && item.difficultTerrain !== undefined
-  ) return item;
+  const olderJunkFenceDefaults = item.id === 'preset-junk-fence' && item.displayMode === undefined;
   return {
     ...item,
-    blocksMovement: item.blocksMovement ?? preset.blocksMovement,
+    displayMode: item.displayMode ?? ('displayMode' in preset ? preset.displayMode : 'flat'),
+    defaultThickness: item.defaultThickness ?? ('defaultThickness' in preset
+      ? preset.defaultThickness
+      : DEFAULT_OBSTACLE_THICKNESS_METERS),
+    blocksMovement: olderJunkFenceDefaults ? true : item.blocksMovement ?? preset.blocksMovement,
     blocksSight: item.blocksSight ?? preset.blocksSight,
     providesCover: item.providesCover ?? preset.providesCover,
     difficultTerrain: item.difficultTerrain ?? preset.difficultTerrain,
@@ -56,6 +56,8 @@ export async function materializeObstaclePreset(preset: ObstaclePreset): Promise
     length: preset.length,
     defaultHeight: DEFAULT_OBSTACLE_HEIGHT_METERS,
     defaultExtrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    displayMode: ('displayMode' in preset ? preset.displayMode : 'flat'),
+    defaultThickness: ('defaultThickness' in preset ? preset.defaultThickness : DEFAULT_OBSTACLE_THICKNESS_METERS),
     customSupportHeight: false,
     blocksMovement: preset.blocksMovement,
     blocksSight: preset.blocksSight,
@@ -112,6 +114,8 @@ export function ObstacleLibraryManager(props: {
     length: 2,
     defaultHeight: DEFAULT_OBSTACLE_HEIGHT_METERS,
     defaultExtrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    displayMode: 'flat',
+    defaultThickness: DEFAULT_OBSTACLE_THICKNESS_METERS,
     customSupportHeight: false,
     blocksMovement: false,
     blocksSight: false,

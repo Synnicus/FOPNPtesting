@@ -468,6 +468,8 @@ test('obstacle defaults expose per-item rules and premade presets copy active si
   assert.match(obstacleEditor, /DIFFICULT TERRAIN/);
   assert.match(obstacleEditor, /EDIT AFFECTED HEXES/);
   assert.match(obstacleEditor, /MOVE ON MAP/);
+  assert.match(obstacleEditor, /WALL EDGE/);
+  assert.match(obstacleEditor, /3D THICKNESS/);
   assert.match(obstacleEditor, /obstacle-editor-popup/);
   assert.match(obstacleLibrary, /PREMADE OBSTACLES/);
   assert.match(obstacleLibrary, /RESTORE PREMADE/);
@@ -484,7 +486,8 @@ test('obstacle defaults expose per-item rules and premade presets copy active si
   assert.equal((premadePresets.match(/blocksSight: true/g) ?? []).length, 4);
   assert.equal((premadePresets.match(/providesCover: true/g) ?? []).length, 4);
   assert.equal((premadePresets.match(/difficultTerrain: true/g) ?? []).length, 4);
-  assert.equal((premadePresets.match(/blocksMovement: false/g) ?? []).length, 4);
+  assert.equal((premadePresets.match(/blocksMovement: false/g) ?? []).length, 3);
+  assert.match(premadePresets, /name: 'Junk fence'.*displayMode: 'vertical'.*blocksMovement: true/);
   assert.match(obstacleLibrary, /item\.blocksSight \?\? preset\.blocksSight/);
   assert.match(obstacleLibrary, /item\.providesCover \?\? preset\.providesCover/);
   assert.match(obstacleLibrary, /blocksSight: false/);
@@ -498,6 +501,8 @@ test('obstacle defaults expose per-item rules and premade presets copy active si
   assert.match(obstacleLibraryEditor, /DEFAULT WIDTH/);
   assert.match(obstacleLibraryEditor, /DEFAULT LENGTH/);
   assert.match(obstacleLibraryEditor, /3D VISUAL HEIGHT/);
+  assert.match(obstacleLibraryEditor, /DEFAULT THICKNESS/);
+  assert.match(obstacleLibraryEditor, /[Ww]all height follows the image proportions/);
   assert.match(obstacleLibraryEditor, /CUSTOM SUPPORT HEIGHT/);
   assert.match(obstacleLibraryEditor, /disabled=\{!customSupportHeight\}/);
   assert.match(obstacleLibraryEditor, /supportHeightForPreview/);

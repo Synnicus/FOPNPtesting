@@ -3,11 +3,11 @@ name: Tactical combat visualizer rules
 description: User-confirmed visualizer scope, burst shape and vehicle timing.
 ---
 
-Obstacle art never implies mechanics. Library items carry editable defaults for movement, sight, cover, and difficult terrain. Premade templates default to blocking sight, counting as cover, and marking difficult terrain, but not blocking movement. Custom or legacy missing flags remain off. New placements copy library defaults; existing map obstacles keep their own settings. Movement and sight blocks are enforced; cover is advisory and uses the existing calculator adjustment.
+Obstacle art never implies mechanics. Library items carry editable defaults for movement, sight, cover, and difficult terrain. Premade templates generally block sight, count as cover, and mark difficult terrain without blocking movement; Junk fence is the exception, using a vertical wall that blocks movement by default. Custom or legacy missing flags remain off. New placements copy library defaults; existing map obstacles keep their own settings. Movement and sight blocks are enforced; cover is advisory and uses the existing calculator adjustment.
 
-**Why:** The user requested reusable obstacle rule defaults and explicitly chose active sight, cover, and terrain defaults for premade obstacles while retaining opt-in movement blocking.
+**Why:** The user requested reusable obstacle rule defaults, then specified that the junk wall preset is vertical and blocks movement by default.
 
-**How to apply:** Never infer rules from artwork. Copy saved library flags into new placements, preserve existing placements and missing legacy flags, render authored cells consistently in 2D/3D, and route cover through the calculator instead of adding a second to-hit rule.
+**How to apply:** Never infer rules from artwork. Copy saved library flags into new placements, preserve existing placed obstacles, render authored cells consistently in 2D/3D, and route cover through the calculator instead of adding a second to-hit rule. Vertical walls are one edge segment selected by the nearest tapped edge; they block crossing without occupying either adjacent cell so characters can stand beside them.
 
 Obstacle artwork and optional STL models belong to a campaign-wide library, while each map keeps its own placed obstacle instances and their geometry/rules. Removing a used library item hides it but preserves the asset for existing placements.
 

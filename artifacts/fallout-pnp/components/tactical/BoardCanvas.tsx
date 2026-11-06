@@ -17,7 +17,8 @@ import {
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
 import {
-  DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleArtworkBounds, obstacleImageDataUri, obstacleOccupiedCells, pointCell,
+  DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleArtworkBounds,
+  obstacleImageDataUri, obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell,
   type BoardBurstCone, type BoardCell, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 
@@ -66,7 +67,7 @@ interface Props {
   dragTokenId?: string | null;
   cameraControlsEnabled: boolean;
   centerRef: React.MutableRefObject<BoardCell>;
-  onTap: (cell: BoardCell, hit: BoardHit | null) => void;
+  onTap: (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
 }
@@ -239,6 +240,17 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const t = selected ?? overlapping.at(-1);
     if (t) return { kind: 'token', id: t.characterId };
     const o = [...b.obstacles].reverse().find(ob => {
+      if (ob.displayMode === 'vertical') {
+        const wall = obstacleWallEdgeSegment(ob, b.grid, CELL);
+        const relativeX = wx - wall.center.x, relativeY = wy - wall.center.y;
+        const along = Math.max(-wall.length / 2, Math.min(wall.length / 2,
+          relativeX * wall.tangent.x + relativeY * wall.tangent.y));
+        const distance = Math.hypot(
+          relativeX - wall.tangent.x * along,
+          relativeY - wall.tangent.y * along,
+        );
+        return distance <= Math.max(7, (ob.thickness ?? 0.15) / b.metersPerCell * CELL / 2 + 5);
+      }
       const point = cellPoint(ob, b.grid, CELL);
       const dx = wx - point.x, dy = wy - point.y;
       const angle = ob.facing * Math.PI / 180;
@@ -283,7 +295,13 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     },
     onPanResponderRelease: (_e, gs) => {
       const p = propsRef.current;
-      if (!g.moved) p.onTap(toCell(g.sx, g.sy), g.hit);
+      if (!g.moved) {
+        const view = viewRef.current;
+        p.onTap(toCell(g.sx, g.sy), g.hit, {
+          x: (g.sx - view.x) / view.z / CELL,
+          y: (g.sy - view.y) / view.z / CELL,
+        });
+      }
       else if (g.hit?.kind === 'token' && p.dragEnabled
         && (p.dragTokenId == null || p.dragTokenId === g.hit.id) && !g.pinch) {
         p.onDrop(g.hit.id, toCell(g.sx + gs.dx, g.sy + gs.dy));
@@ -674,6 +692,26 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           {(props.movementRangeCells ?? []).map((cell, index) =>
             shape(cell, '#39c96a', '#73e79a', `movement-range-${index}-${cell.q}-${cell.r}`, 0.24))}
           {board.obstacles.map(o => {
+            if (o.displayMode === 'vertical') {
+              const wall = obstacleWallEdgeSegment(o, board.grid, CELL);
+              const half = wall.length / 2;
+              const x1 = wall.center.x - wall.tangent.x * half;
+              const y1 = wall.center.y - wall.tangent.y * half;
+              const x2 = wall.center.x + wall.tangent.x * half;
+              const y2 = wall.center.y + wall.tangent.y * half;
+              const selected = props.selectedObstacleId === o.id;
+              const thickness = Math.max(4, (o.thickness ?? 0.15) / board.metersPerCell * CELL);
+              const wallColor = selected ? c.primary : o.blocksMovement ? c.destructive : c.primary;
+              const path = `M${x1} ${y1}L${x2} ${y2}`;
+              return (
+                <G key={o.id} testID={`obstacle-wall-${o.id}`}>
+                  <Path d={path} stroke={c.background} strokeWidth={thickness + 3}
+                    strokeLinecap="round" fill="none" />
+                  <Path d={path} stroke={wallColor} strokeWidth={thickness}
+                    strokeLinecap="round" fill="none" />
+                </G>
+              );
+            }
             const p = cellPoint(o, board.grid, CELL);
             const bounds = obstacleArtworkBounds(o, CELL);
             const imageUri = obstacleImageDataUri(o, props.obstacleLibrary);
@@ -685,6 +723,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             );
           })}
           {board.obstacles.flatMap(o => {
+            if (o.displayMode === 'vertical') return [];
             const fill = o.blocksMovement ? c.destructive : o.blocksSight ? c.primary
               : o.providesCover ? c.text : o.difficultTerrain ? c.secondary : null;
             if (!fill) return [];
@@ -693,7 +732,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           })}
           {props.selectedObstacleId ? (() => {
             const selected = board.obstacles.find(obstacle => obstacle.id === props.selectedObstacleId);
-            return selected ? obstacleOccupiedCells(selected, board.grid).map((cell, index) =>
+            return selected && selected.displayMode !== 'vertical' ? obstacleOccupiedCells(selected, board.grid).map((cell, index) =>
               shape(cell, 'none', c.primary, `obstacle-selected-${selected.id}-${index}`, 0)) : null;
           })() : null}
           {props.sightlineCells && props.sightlineCells.length > 1 ? (

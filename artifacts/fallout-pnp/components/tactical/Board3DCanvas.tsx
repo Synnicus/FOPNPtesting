@@ -36,9 +36,11 @@ import {
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
-  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_TACTICAL_GRID_LINE_WIDTH,
-  MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
-  boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor, obstacleOccupiedCells, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
+  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_THICKNESS_METERS,
+  DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  MAX_OBSTACLE_THICKNESS_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  MIN_OBSTACLE_THICKNESS_METERS, boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor,
+  obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
   type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
@@ -125,7 +127,7 @@ interface Props {
     blue: number;
     matchesExpectedTexture: boolean;
   }) => void;
-  onTap: (cell: BoardCell, hit: BoardHit | null) => void;
+  onTap: (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
   onFallback: (reason: string) => void;
@@ -1305,6 +1307,17 @@ function addObstacleArtworkFallback(
   addTexture(runtime, sourceUri, generation, texture => {
     const image = texture.image as { width?: number; height?: number } | null;
     const aspect = image?.width && image?.height ? image.width / image.height : 1;
+    if (obstacle.displayMode === 'vertical') {
+      const edge = obstacleWallEdgeSegment(obstacle, board.grid, CELL);
+      const wallHeight = edge.length / Math.max(0.01, aspect);
+      const surface = new THREE.Mesh(
+        new THREE.PlaneGeometry(edge.length, wallHeight),
+        new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide }),
+      );
+      surface.position.y = wallHeight / 2;
+      parent.add(surface);
+      return;
+    }
     const size = vehicleArtworkDimensions(obstacle, aspect, 1, board.grid, true);
     const surface = new THREE.Mesh(
       new THREE.PlaneGeometry(size.width, size.length),
@@ -1334,6 +1347,40 @@ function addObstacleArtworkExtrusion(
     const hasSolid = mask.pixels.some(pixel => pixel > 0);
     const hasTransparent = mask.pixels.some(pixel => pixel === 0);
     if (!hasSolid || !hasTransparent) return fallback();
+    if (obstacle.displayMode === 'vertical') {
+      const edge = obstacleWallEdgeSegment(obstacle, board.grid, CELL);
+      const wallHeight = edge.length * artwork.height / artwork.width;
+      const meters = Math.min(
+        MAX_OBSTACLE_THICKNESS_METERS,
+        Math.max(MIN_OBSTACLE_THICKNESS_METERS, obstacle.thickness ?? DEFAULT_OBSTACLE_THICKNESS_METERS),
+      );
+      const thickness = meters / board.metersPerCell * CELL;
+      const buffers = buildVehicleExtrusionBuffers(
+        mask, edge.length, wallHeight, thickness, -thickness / 2, true,
+      );
+      if (!buffers) return fallback();
+      const texture = createArtworkTexture(artwork);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uvs, 2));
+      geometry.setIndex(new THREE.BufferAttribute(buffers.indices, 1));
+      geometry.addGroup(0, buffers.sideIndexCount, 0);
+      geometry.addGroup(buffers.sideIndexCount, buffers.fillIndexCount, 1);
+      geometry.addGroup(buffers.sideIndexCount + buffers.fillIndexCount, buffers.topIndexCount, 2);
+      geometry.computeVertexNormals();
+      const fillColor = dominantVisibleArtworkColor(artwork) ?? tint;
+      const model = new THREE.Mesh(geometry, [
+        new THREE.MeshStandardMaterial({ color: fillColor, roughness: 0.9, side: THREE.DoubleSide }),
+        new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide }),
+        new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.02, side: THREE.DoubleSide }),
+      ]);
+      model.rotation.x = -Math.PI / 2;
+      model.position.y = wallHeight / 2;
+      model.castShadow = false;
+      model.receiveShadow = false;
+      parent.add(model);
+      return;
+    }
     const dimensions = vehicleArtworkDimensions(obstacle, artwork.width, artwork.height, board.grid, true);
     const meters = Math.min(
       MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
@@ -2280,7 +2327,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         runtime.content.add(volume);
       }
     }
-    const position = cellPoint(obstacle, board.grid, CELL);
+    const vertical = obstacle.displayMode === 'vertical';
+    const wallEdge = vertical ? obstacleWallEdgeSegment(obstacle, board.grid, CELL) : null;
+    const position = wallEdge?.center ?? cellPoint(obstacle, board.grid, CELL);
     const libraryItem = obstacleLibraryItemFor(obstacle, props.obstacleLibrary);
     const imageUri = libraryItem?.imageDataUri ?? obstacle.imageDataUri;
     const obstacleGroup = new THREE.Group();
@@ -2289,9 +2338,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       (obstacle.elevation ?? 0) / board.metersPerCell * CELL,
       position.y,
     );
-    obstacleGroup.rotation.y = -obstacle.facing * Math.PI / 180;
+    obstacleGroup.rotation.y = wallEdge ? -wallEdge.angleRadians : -obstacle.facing * Math.PI / 180;
     obstacleGroup.userData.boardHit = { kind: 'obstacle', id: obstacle.id } satisfies BoardHit;
-    const hasModel = !!libraryItem?.modelDataUri && libraryItem.modelFormat === 'stl'
+    const hasModel = !vertical && !!libraryItem?.modelDataUri && libraryItem.modelFormat === 'stl'
       && installObstacleStl(
         obstacleGroup, runtime, board, obstacle, libraryItem.modelDataUri, generation, color.muted,
       );
@@ -2300,7 +2349,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     }
     addObstacleHitArea(runtime.content, obstacleOccupiedCells(obstacle, board.grid), board.grid, obstacle.id);
     runtime.content.add(obstacleGroup); runtime.interactive.push(obstacleGroup);
-    if (props.selectedObstacleId === obstacle.id) {
+    if (props.selectedObstacleId === obstacle.id && obstacle.displayMode !== 'vertical') {
       addCells(runtime.content, obstacleOccupiedCells(obstacle, board.grid), board.grid, color.primary, 0.3);
     }
   }
@@ -2329,7 +2378,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   appendShotAnimations(runtime, props);
 }
 
-function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, selectedId?: string | null): { cell: BoardCell; hit: BoardHit | null } {
+function pickAt(
+  runtime: Runtime,
+  x: number,
+  y: number,
+  board: TacticalBoard,
+  selectedId?: string | null,
+): { cell: BoardCell; hit: BoardHit | null; point: { x: number; y: number } } {
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2((x / Math.max(1, runtime.size.width)) * 2 - 1, -(y / Math.max(1, runtime.size.height)) * 2 + 1), runtime.camera);
   const hits = raycaster.intersectObjects(runtime.interactive, true);
@@ -2348,8 +2403,11 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, se
   const obstacleHit = nearestHit?.hit.kind === 'obstacle'
     ? board.obstacles.find(item => item.id === nearestHit.hit.id)
     : undefined;
-  const obstacleHitCoversGroundCell = !!obstacleHit && obstacleOccupiedCells(obstacleHit, board.grid)
-    .some(cell => cell.q === groundCell.q && cell.r === groundCell.r);
+  const obstacleHitCoversGroundCell = !!obstacleHit && (
+    obstacleHit.displayMode === 'vertical'
+    || obstacleOccupiedCells(obstacleHit, board.grid)
+      .some(cell => cell.q === groundCell.q && cell.r === groundCell.r)
+  );
   const pickedHit = nearestHit?.hit.kind === 'obstacle' && !obstacleHitCoversGroundCell
     ? null
     : nearestHit;
@@ -2368,6 +2426,7 @@ function pickAt(runtime: Runtime, x: number, y: number, board: TacticalBoard, se
       CELL,
     ),
     hit: resolvedHit,
+    point: { x: groundPoint.x, y: groundPoint.z },
   };
 }
 
@@ -2753,9 +2812,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const state = gestureRef.current, runtime = runtimeRef.current;
       if (!cinematicSequenceRef.current) propsRef.current.onCameraPoseChange?.({ ...poseRef.current });
       if (runtime && !state.moved) {
-        const { cell, hit } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
+        const { cell, hit, point } = pickAt(runtime, state.sx || event.nativeEvent.locationX || gesture.x0,
           state.sy || event.nativeEvent.locationY || gesture.y0, propsRef.current.board, propsRef.current.selectedId);
-        propsRef.current.onTap(cell, hit);
+        propsRef.current.onTap(cell, hit, point);
       } else if (runtime && state.hit?.kind === 'token' && propsRef.current.dragEnabled
         && (propsRef.current.dragTokenId == null || propsRef.current.dragTokenId === state.hit.id) && !state.startMid) {
         const { cell } = pickAt(runtime, state.sx + gesture.dx, state.sy + gesture.dy,

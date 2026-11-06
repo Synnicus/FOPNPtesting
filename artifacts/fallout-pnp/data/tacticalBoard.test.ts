@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import UPNG from 'upng-js';
 import {
-  boardPlaneDimensions, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
+  boardPlaneDimensions, boardPlacementBlocker, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
   applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
   effectiveObstacleSupportHeight,
@@ -11,7 +11,7 @@ import {
   mergeCharacterBoardAppearance,
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   obstacleImageDataUri, obstacleLibraryItemAssetBytes,
-  obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, reachableWalkingCells, facingToward, resolveBoardPickCell,
+  nearestObstacleWallEdge, obstacleWallBetweenCells, obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, reachableWalkingCells, facingToward, resolveBoardPickCell,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
@@ -306,6 +306,24 @@ test('obstacles stay visual-only by default and movement blocking uses the selec
     assert.equal(movementObstacleOnPath(token, path, { ...b, obstacles: [wall] }), undefined,
       'missing legacy rule flags remain visual-only');
   }
+});
+test('vertical obstacles block crossing their edge while leaving both neighboring cells occupiable', () => {
+  const wall = {
+    id: 'vertical-wall', name: 'Junk wall', q: 0, r: 0, width: 1, length: 1, facing: 0,
+    imageDataUri: png, displayMode: 'vertical' as const, wallEdge: 0, thickness: 0.15,
+    blocksMovement: true, blocksSight: true,
+  };
+  const source = makeBoardToken('wall-source', { q: 0, r: 0 });
+  const target = makeBoardToken('wall-target', { q: 1, r: 0 });
+  const b = { ...createTacticalBoard(), grid: 'hex' as const, tokens: [source, target], obstacles: [wall] };
+
+  assert.equal(boardPlacementBlocker(source, b), undefined);
+  assert.equal(boardPlacementBlocker(target, b), undefined);
+  assert.equal(movementObstacleOnPath(source, [{ q: 1, r: 0 }], b)?.id, wall.id);
+  assert.equal(boardSightline(source, target, b).clear, false);
+  assert.equal(obstacleWallBetweenCells(wall, source, target, 'hex'), true);
+  assert.equal(nearestObstacleWallEdge({ q: 0, r: 0 }, { x: 0.5, y: 0 }, 'hex'), 0);
+  assert.equal(nearestObstacleWallEdge({ q: 0, r: 0 }, { x: 0, y: -0.5 }, 'square'), 0);
 });
 test('obstacle geometry supports explicit rotated occupied cells and rejects invalid definitions', () => {
   const custom = {

@@ -26,10 +26,11 @@ import { classifyTargetingRange, type CombatTargetingHighlight, type TargetingRa
 import {
   applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
   boardPlacementBlocker, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, cellDistance,
-  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_THICKNESS_METERS,
   DEFAULT_OBSTACLE_HEIGHT_METERS, facingToward, footprint, makeBoardToken, migratePremadeObstacleHeights,
   mergeBoardTokenPatch, mergeCharacterBoardAppearance, movementObstacleOnPath,
-  obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking, reachableWalkingCells, tokenDistance, walkingPathCells,
+  nearestObstacleWallEdge, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking,
+  reachableWalkingCells, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { vehicleBoardFootprint } from '@/data/vehicles';
@@ -277,10 +278,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       return true;
     } catch (e) { setNotice(e instanceof Error ? e.message : 'Move rejected.'); return false; }
   };
-  const moveObstacle = (id: string, cell: BoardCell) => {
+  const moveObstacle = (id: string, cell: BoardCell, point?: { x: number; y: number }) => {
     update(current => ({
       ...current,
-      obstacles: current.obstacles.map(obstacle => obstacle.id === id ? { ...obstacle, q: cell.q, r: cell.r } : obstacle),
+      obstacles: current.obstacles.map(obstacle => obstacle.id === id ? {
+        ...obstacle,
+        q: cell.q,
+        r: cell.r,
+        ...(obstacle.displayMode === 'vertical' && point
+          ? { wallEdge: nearestObstacleWallEdge(cell, point, current.grid, 1) }
+          : {}),
+      } : obstacle),
     }));
     setObstacleId(id);
   };
@@ -589,7 +597,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     : -1;
   const nextStrayTarget = burst?.inside[p.burstFollowupActive ? followupTargetIndex + 1 : 0];
 
-  const onTap = (cell: BoardCell, hit: BoardHit | null) => {
+  const onTap = (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }) => {
     if (targetingStep && hit?.kind !== 'token' && hit?.kind !== 'crew') return;
     if (pendingPlacement) {
       const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
@@ -630,6 +638,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             r: cell.r,
             width: pendingObstaclePlacement.width,
             length: pendingObstaclePlacement.length,
+            displayMode: pendingObstaclePlacement.displayMode ?? 'flat',
+            ...(pendingObstaclePlacement.displayMode === 'vertical' ? {
+              thickness: pendingObstaclePlacement.defaultThickness ?? DEFAULT_OBSTACLE_THICKNESS_METERS,
+              wallEdge: point ? nearestObstacleWallEdge(cell, point, board.grid, 1) : 0,
+            } : {}),
             facing: 0,
             height: pendingObstaclePlacement.defaultHeight ?? DEFAULT_OBSTACLE_HEIGHT_METERS,
             extrusionHeight: pendingObstaclePlacement.defaultExtrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
@@ -657,7 +670,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       return;
     }
     if (movingObstacleId) {
-      moveObstacle(movingObstacleId, cell);
+      moveObstacle(movingObstacleId, cell, point);
       setMovingObstacleId(null);
       setNotice('');
       return;

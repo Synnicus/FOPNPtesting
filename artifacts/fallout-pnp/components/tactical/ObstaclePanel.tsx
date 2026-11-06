@@ -51,7 +51,7 @@ export default function ObstaclePanel(props: {
   return (
     <>
       {props.menuVisible ? <Section title="OBSTACLES">
-        <Note>Choose an obstacle below, then tap a map hex to place it. Tap an existing obstacle to edit it.</Note>
+        <Note>Choose an obstacle below, then tap the map to place it. For vertical walls, tap near the edge they should follow.</Note>
         <Btn icon="book-open" label="OBSTACLE LIBRARY" testID="obstacle-library-open" onPress={() => setLibraryOpen(true)} />
 
         <Label>AVAILABLE OBSTACLES</Label>

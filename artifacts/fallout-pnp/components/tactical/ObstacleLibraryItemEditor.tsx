@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Modal, ScrollView, useWindowDimensions, View } from 'react-native';
-import Svg, { Image as SvgImage, Polygon } from 'react-native-svg';
+import Svg, { Image as SvgImage, Path, Polygon } from 'react-native-svg';
 import {
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
@@ -8,10 +8,13 @@ import {
 } from '@/components/LocalizedText';
 import {
   createTacticalBoard,
+  DEFAULT_OBSTACLE_THICKNESS_METERS,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   effectiveObstacleSupportHeight,
   MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+  MAX_OBSTACLE_THICKNESS_METERS,
+  MIN_OBSTACLE_THICKNESS_METERS,
   type BoardCell,
   type BoardGrid,
   type ObstacleLibrary,
@@ -65,8 +68,10 @@ export default function ObstacleLibraryItemEditor({
   const colors = useColors();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [name, setName] = useState(item.name);
+  const [displayMode, setDisplayMode] = useState<'flat' | 'vertical'>(item.displayMode ?? 'flat');
   const [width, setWidth] = useState(item.width);
   const [length, setLength] = useState(item.length);
+  const [thickness, setThickness] = useState(item.defaultThickness ?? DEFAULT_OBSTACLE_THICKNESS_METERS);
   const [visualHeight, setVisualHeight] = useState(
     item.defaultExtrusionHeight ?? item.defaultHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   );
@@ -100,6 +105,9 @@ export default function ObstacleLibraryItemEditor({
     r: previewAnchor.r,
     width,
     length,
+    displayMode,
+    thickness,
+    wallEdge: 0,
     facing: 0,
     elevation: 0,
     height: supportHeightForPreview,
@@ -114,6 +122,8 @@ export default function ObstacleLibraryItemEditor({
     name,
     width,
     length,
+    displayMode,
+    thickness,
     supportHeightForPreview,
     visualHeight,
     occupiedCells,
@@ -168,6 +178,8 @@ export default function ObstacleLibraryItemEditor({
       name: name.trim().slice(0, 60) || item.name,
       width,
       length,
+      displayMode,
+      defaultThickness: thickness,
       defaultHeight: supportHeightForPreview,
       defaultExtrusionHeight: visualHeight,
       customSupportHeight,
@@ -295,10 +307,12 @@ export default function ObstacleLibraryItemEditor({
                 </View>
               </View>
               <Text style={{ color: colors.mutedForeground, fontSize: 10, textAlign: 'center' }}>
-                Tap cells below to change the default affected area. The gold outline marks the placement anchor.
+                {displayMode === 'vertical'
+                  ? 'Each placement sits on the nearest tapped edge; its neighboring cells stay open.'
+                  : 'Tap cells below to change the default affected area. The gold outline marks the placement anchor.'}
               </Text>
               <Text style={{ color: colors.primary, fontSize: 9, fontWeight: '800', letterSpacing: 1 }}>
-                {grid === 'hex' ? 'AFFECTED HEXES' : 'AFFECTED CELLS'}
+                {displayMode === 'vertical' ? 'WALL EDGE PREVIEW' : grid === 'hex' ? 'AFFECTED HEXES' : 'AFFECTED CELLS'}
               </Text>
               <Svg
                 testID="obstacle-default-footprint-preview"
@@ -306,15 +320,17 @@ export default function ObstacleLibraryItemEditor({
                 height={previewSize}
                 style={{ alignSelf: 'center', backgroundColor: colors.card, borderRadius: 8 }}
               >
-                <SvgImage
-                  href={item.imageDataUri ?? item.modelPreviewDataUri}
-                  x={center - width * cellSize / 2}
-                  y={center - length * cellSize / 2}
-                  width={width * cellSize}
-                  height={length * cellSize}
-                  opacity={0.72}
-                  preserveAspectRatio="xMidYMid meet"
-                />
+                {displayMode === 'flat' ? (
+                  <SvgImage
+                    href={item.imageDataUri ?? item.modelPreviewDataUri}
+                    x={center - width * cellSize / 2}
+                    y={center - length * cellSize / 2}
+                    width={width * cellSize}
+                    height={length * cellSize}
+                    opacity={0.72}
+                    preserveAspectRatio="xMidYMid meet"
+                  />
+                ) : null}
                 {cellsInPreview.map(cell => {
                   const x = grid === 'hex'
                     ? center + (cell.q + cell.r / 2) * cellSize
@@ -338,10 +354,20 @@ export default function ObstacleLibraryItemEditor({
                       fillOpacity={affected ? 0.4 : 0.1}
                       stroke={anchor ? colors.primary : affected ? colors.primary : colors.border}
                       strokeWidth={anchor ? 2.5 : 1}
-                      onPress={() => toggleCell(cell)}
+                      onPress={displayMode === 'flat' ? () => toggleCell(cell) : undefined}
                     />
                   );
                 })}
+                {displayMode === 'vertical' ? (
+                  <Path
+                    d={grid === 'hex'
+                      ? `M${center + cellSize / 2} ${center - hexRadius / 2}L${center + cellSize / 2} ${center + hexRadius / 2}`
+                      : `M${center - cellSize / 2} ${center - cellSize / 2}L${center + cellSize / 2} ${center - cellSize / 2}`}
+                    stroke={colors.primary}
+                    strokeWidth={Math.max(4, cellSize * 0.08)}
+                    strokeLinecap="round"
+                  />
+                ) : null}
               </Svg>
               <View style={{ gap: 6 }}>
                 <TextInput
@@ -395,48 +421,81 @@ export default function ObstacleLibraryItemEditor({
                 ) : null}
                 <Note>These rule defaults apply to new placements only; existing obstacles keep their current settings.</Note>
                 <Row>
-                  <Stepper label="DEFAULT WIDTH" value={width} min={1} max={20}
-                    testIDPrefix="obstacle-library-width" onChange={setWidth} />
-                  <Stepper label="DEFAULT LENGTH" value={length} min={1} max={20}
-                    testIDPrefix="obstacle-library-length" onChange={setLength} />
+                  <Btn compact icon={displayMode === 'flat' ? 'check-circle' : 'circle'} label="FLAT"
+                    active={displayMode === 'flat'} testID="obstacle-display-mode-flat"
+                    onPress={() => setDisplayMode('flat')} />
+                  <Btn compact icon={displayMode === 'vertical' ? 'check-circle' : 'circle'} label="VERTICAL"
+                    active={displayMode === 'vertical'} testID="obstacle-display-mode-vertical"
+                    disabled={!item.imageDataUri}
+                    onPress={() => setDisplayMode('vertical')} />
                 </Row>
-                <Stepper
-                  label="3D VISUAL HEIGHT (M)"
-                  value={visualHeight}
-                  min={MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS}
-                  max={MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS}
-                  step={0.125}
-                  fmt={value => `${Number(value.toFixed(3))}`}
-                  testIDPrefix="obstacle-library-visual-height"
-                  onChange={setVisualHeight}
-                />
-                <Btn
-                  compact
-                  icon={customSupportHeight ? 'check-square' : 'square'}
-                  label="USE CUSTOM SUPPORT HEIGHT"
-                  active={customSupportHeight}
-                  testID="obstacle-library-custom-support-toggle"
-                  onPress={() => {
-                    setSupportHeight(visualHeight);
-                    setCustomSupportHeight(current => !current);
-                  }}
-                />
-                <Stepper
-                  label="SUPPORT HEIGHT (M)"
-                  value={supportHeightForPreview}
-                  min={0}
-                  max={100}
-                  step={0.25}
-                  fmt={value => `${Number(value.toFixed(3))}`}
-                  testIDPrefix="obstacle-library-support-height"
-                  disabled={!customSupportHeight}
-                  onChange={setSupportHeight}
-                />
-                <Note>Support height matches the 3D visual height unless custom support height is enabled. These defaults apply to new placements.</Note>
                 <Note>
-                  {`${occupiedCells.length} affected ${grid === 'hex'
-                    ? occupiedCells.length === 1 ? 'hex' : 'hexes'
-                    : occupiedCells.length === 1 ? 'cell' : 'cells'} · ${width} × ${length} artwork size`}
+                  {displayMode === 'vertical'
+                    ? 'Vertical walls sit on one grid edge. Wall height follows the image proportions; either neighboring cell remains open.'
+                    : 'Flat obstacles keep their artwork on the ground and use the 3D display height below.'}
+                </Note>
+                {displayMode === 'flat' ? (
+                  <Row>
+                      <Stepper label="DEFAULT WIDTH" value={width} min={1} max={20}
+                        testIDPrefix="obstacle-library-width" onChange={setWidth} />
+                      <Stepper label="DEFAULT LENGTH" value={length} min={1} max={20}
+                        testIDPrefix="obstacle-library-length" onChange={setLength} />
+                  </Row>
+                ) : null}
+                {displayMode === 'vertical' ? (
+                  <Stepper
+                    label="DEFAULT THICKNESS (M)"
+                    value={thickness}
+                    min={MIN_OBSTACLE_THICKNESS_METERS}
+                    max={MAX_OBSTACLE_THICKNESS_METERS}
+                    step={0.025}
+                    fmt={value => `${Number(value.toFixed(3))}`}
+                    testIDPrefix="obstacle-library-thickness"
+                    onChange={setThickness}
+                  />
+                ) : (
+                  <>
+                    <Stepper
+                      label="3D VISUAL HEIGHT (M)"
+                      value={visualHeight}
+                      min={MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS}
+                      max={MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS}
+                      step={0.125}
+                      fmt={value => `${Number(value.toFixed(3))}`}
+                      testIDPrefix="obstacle-library-visual-height"
+                      onChange={setVisualHeight}
+                    />
+                    <Btn
+                      compact
+                      icon={customSupportHeight ? 'check-square' : 'square'}
+                      label="USE CUSTOM SUPPORT HEIGHT"
+                      active={customSupportHeight}
+                      testID="obstacle-library-custom-support-toggle"
+                      onPress={() => {
+                        setSupportHeight(visualHeight);
+                        setCustomSupportHeight(current => !current);
+                      }}
+                    />
+                    <Stepper
+                      label="SUPPORT HEIGHT (M)"
+                      value={supportHeightForPreview}
+                      min={0}
+                      max={100}
+                      step={0.25}
+                      fmt={value => `${Number(value.toFixed(3))}`}
+                      testIDPrefix="obstacle-library-support-height"
+                      disabled={!customSupportHeight}
+                      onChange={setSupportHeight}
+                    />
+                    <Note>Support height matches the 3D visual height unless custom support height is enabled. These defaults apply to new placements.</Note>
+                  </>
+                )}
+                <Note>
+                  {displayMode === 'vertical'
+                    ? `One edge segment · ${Number(thickness.toFixed(3))} m thick`
+                    : `${occupiedCells.length} affected ${grid === 'hex'
+                      ? occupiedCells.length === 1 ? 'hex' : 'hexes'
+                      : occupiedCells.length === 1 ? 'cell' : 'cells'} · ${width} × ${length} artwork size`}
                 </Note>
                 <Row>
                   <Btn compact icon="rotate-ccw" label={grid === 'hex' ? 'ANCHOR HEX ONLY' : 'ANCHOR CELL ONLY'}
