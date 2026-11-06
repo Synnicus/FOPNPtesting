@@ -1924,9 +1924,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const hasCustomCharacterArtwork = !!(token.imageDataUri || character.portrait);
     const removeWhiteBackground = !hasCustomCharacterArtwork;
     const characterImage = !isVehicle
-      ? token.boardArtworkSource === 'characterPortrait'
-        ? character.portrait ?? token.imageDataUri ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
-        : token.imageDataUri ?? character.portrait ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
+      ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
       : undefined;
     const characterImageScaleMultiplier = !isVehicle
       ? defaultRaceStandeeScaleMultiplier(character.race, characterRaceTagIds, hasCustomCharacterArtwork)
@@ -1946,17 +1944,16 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       : modelHeight !== undefined
         ? figureGroup.position.y + modelHeight
         : characterImage
-          ? figureGroup.position.y + characterImageHeight + (token.imageOffsetY ?? 0) * 0.42
+          ? figureGroup.position.y + characterImageHeight
           : figureGroup.position.y + (/super.?mutant|behemoth/i.test(character.race) ? 1.35 : 1.05);
     const estimatedArtBottom = groundY
       + (isVehicle ? 0 : MINIATURE_BASE_TOP)
       + (token.modelDataUri || isVehicle
         ? token.modelOffsetY ?? 0
-        : characterImage ? (token.imageOffsetY ?? 0) * 0.42 : 0);
-    const estimatedImageOffset = !isVehicle && characterImage ? (token.imageOffsetY ?? 0) * 0.42 : 0;
+        : 0);
     const estimatedArtHeight = isVehicle
       ? artHeight
-      : Math.max(0.1, artHeight - MINIATURE_BASE_TOP - estimatedImageOffset);
+      : Math.max(0.1, artHeight - MINIATURE_BASE_TOP);
     if (!visibleArtBounds.has(character.id)) {
       visibleArtBounds.set(character.id, {
         bottom: estimatedArtBottom,
@@ -2215,7 +2212,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
         const scale = token.imageScale ?? 1;
         const visualSize = Math.max(token.width, token.length);
-        texture.offset.y = (token.imageOffsetY ?? 0) * 0.42 / Math.max(0.001, characterImageHeight);
+        texture.offset.x = (token.imageOffsetX ?? 0) * 0.5;
+        texture.offset.y = (token.imageOffsetY ?? 0) * 0.5;
         texture.needsUpdate = true;
         const alphaInsets = visibleAlphaVerticalInsets(texture);
         const alphaBottomInset = alphaInsets?.bottom;
@@ -2223,6 +2221,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         const imageHeight = textureImage?.height ?? 0;
         const bottomGap = alphaBottomInset !== undefined && imageHeight > 0
           ? Math.max(0, alphaBottomInset / imageHeight - texture.offset.y) * characterImageHeight
+          : 0;
+        const baseBottomGap = alphaBottomInset !== undefined && imageHeight > 0
+          ? Math.max(0, alphaBottomInset / imageHeight) * characterImageHeight
           : 0;
         const topGap = alphaTopInset !== undefined && imageHeight > 0
           ? Math.max(0, alphaTopInset / imageHeight + texture.offset.y) * characterImageHeight
@@ -2233,8 +2234,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           1,
         );
         image.position.set(
-          (token.imageOffsetX ?? 0) * 0.42,
-          characterImageHeight / 2 - bottomGap,
+          0,
+          characterImageHeight / 2 - baseBottomGap,
           0,
         );
         const themeOutline = colorHex(color.primary);

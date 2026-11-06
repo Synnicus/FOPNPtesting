@@ -33,6 +33,7 @@ export interface BoardToken extends BoardCell {
   /** Height of the token's ground plane above the board, in meters. */
   elevation?: number;
   imageDataUri?: string;
+  /** Selects the 2D icon source only; a 3D character standee continues to use this board artwork. */
   boardArtworkSource?: 'boardArtwork' | 'characterPortrait';
   /** Vehicle-only top-down map artwork; independent of any GLB/STL model override. */
   mapIconDataUri?: string;
@@ -43,6 +44,7 @@ export interface BoardToken extends BoardCell {
   /** Local yaw correction for vehicle artwork, independent of board-facing direction. */
   artworkRotationY?: number;
   imageScale?: number;
+  /** Legacy-named crop offsets inside the icon/standee texture; these do not translate the 3D sprite. */
   imageOffsetX?: number;
   imageOffsetY?: number;
   /** Board-only 3D replacement; embedded in campaign JSON for portability. */

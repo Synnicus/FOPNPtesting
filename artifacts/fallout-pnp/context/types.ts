@@ -795,12 +795,13 @@ export interface CharacterInventoryItem {
 /** Character-owned board artwork and miniature model settings, reused whenever placed. */
 export interface CharacterBoardAppearance {
   imageDataUri?: string;
-  /** Select which character image supplies the board standee; user images keep their authored alpha. */
+  /** Selects the 2D board icon source; the 3D standee still uses uploaded board artwork. */
   boardArtworkSource?: 'boardArtwork' | 'characterPortrait';
   /** Generated vehicle-image extrusion settings; visual only. */
   extrusionHeight?: number;
   artworkModelColor?: string;
   imageScale?: number;
+  /** Legacy-named crop offsets for the 2D icon and 3D standee texture; they never translate the standee. */
   imageOffsetX?: number;
   imageOffsetY?: number;
   /** Local yaw correction for vehicle artwork, independent of its board-facing heading. */

@@ -132,6 +132,9 @@ export default function BoardArtworkManagerModal({
     ? character.portrait ?? boardArtworkPreviewUri
     : boardArtworkPreviewUri;
   const previewDataUri = typeof previewArtworkUri === 'string' ? previewArtworkUri : undefined;
+  const previewStandeeDataUri = vehicle
+    ? previewDataUri
+    : artworkCleared ? undefined : draftArtworkUri ?? token.imageDataUri;
   const staticArtwork = useStaticArtworkUri(previewArtworkUri);
   const sampledColor = useMemo(() => {
     if (!vehicle || !previewDataUri) return undefined;
@@ -151,7 +154,7 @@ export default function BoardArtworkManagerModal({
     r: 10,
     facing: 0,
     artworkRotationY,
-    imageDataUri: previewDataUri,
+    imageDataUri: previewStandeeDataUri,
     boardArtworkSource,
     mapIconDataUri: undefined,
     imageScale,
@@ -169,7 +172,7 @@ export default function BoardArtworkManagerModal({
     imageOffsetY,
     imageScale,
     modelDraft,
-    previewDataUri,
+    previewStandeeDataUri,
     token,
     vehicle,
   ]);
@@ -461,7 +464,7 @@ export default function BoardArtworkManagerModal({
                 </View>
                 {!vehicle ? (
                   <View style={{ gap: 6, marginBottom: 8 }}>
-                    <Label>ARTWORK SOURCE</Label>
+                    <Label>2D ICON SOURCE</Label>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       {([
                         ['boardArtwork', 'BOARD ARTWORK', true],
@@ -501,6 +504,9 @@ export default function BoardArtworkManagerModal({
                     </View>
                     <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
                       Hold and drag inside the round preview to adjust the crop.
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                      Character Portrait changes only the 2D icon; uploaded Board Artwork stays the 3D standee.
                     </Text>
                   </View>
                 ) : null}

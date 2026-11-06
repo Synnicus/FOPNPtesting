@@ -159,11 +159,11 @@ Generated vehicle models from 2D artwork keep the image texture on top, while th
 
 **How to apply:** Enable white-background removal only for the built-in race-standee fallback. Preserve every custom image pixel and its authored alpha; use that same alpha mask for both outline layers.
 
-Character board standees can use either saved board artwork or the Character Editor portrait. Keep the two sources independent so switching between them does not overwrite the inactive image; board crop controls must not change the character-sheet portrait.
+Uploaded board artwork remains the 3D character standee source. The source selector controls only the 2D round icon, which can show either board artwork or the Character Editor portrait. Crop offsets change pixels within the icon/standee image box, never the standee's position over its base.
 
-**Why:** The user wants to choose either image for the combat-board token and adjust its crop directly in the round preview.
+**Why:** The user clarified that selecting a portrait should not replace uploaded 3D standee art, and dragging the crop must not shift the artwork off its base.
 
-**How to apply:** Persist the chosen source with character board appearance, and apply board zoom/offset only to the board rendering.
+**How to apply:** Keep board artwork and portrait data separate; use the source selection only in the 2D board renderer, and apply crop offsets through texture framing while keeping 3D sprite transforms anchored.
 
 The aimed-shot picker uses the target's race-tag-resolved standee, tinted with the active theme color. Vehicle targets keep their vehicle-specific diagram art instead of receiving a character standee.
 
