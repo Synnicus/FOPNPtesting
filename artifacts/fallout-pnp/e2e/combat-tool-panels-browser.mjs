@@ -852,6 +852,46 @@ try {
     'After target selection the HUD should return to the attacking combatant',
   );
 
+  const ammoApBeforeCancel = await evaluate(
+    `document.querySelector('[data-testid="combat-tool-panels-ammo-ap"]')?.textContent`,
+  );
+  const ammoButtons = await evaluate(`(() => {
+    const reload = document.querySelector('[data-testid="combat-hud-reload"]');
+    const changeAmmo = document.querySelector('[data-testid="combat-hud-change-ammo"]');
+    if (!reload || !changeAmmo) return null;
+    return {
+      reload: reload.getBoundingClientRect().toJSON(),
+      changeAmmo: changeAmmo.getBoundingClientRect().toJSON(),
+    };
+  })()`);
+  assert.ok(ammoButtons, 'The selected weapon should expose Reload and Change Ammo');
+  assert.ok(
+    ammoButtons.changeAmmo.left >= ammoButtons.reload.right - 1,
+    `Change Ammo should sit to the right of Reload: ${JSON.stringify(ammoButtons)}`,
+  );
+  await click('combat-hud-change-ammo');
+  const ammoPopup = await waitFor(`(() => {
+    const popup = document.querySelector('[data-testid="combat-tool-panels-ammo-picker"]');
+    if (!popup) return false;
+    const rect = popup.getBoundingClientRect();
+    const topmost = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
+    return rect.width > 0 && rect.height > 0 && popup.contains(topmost);
+  })()`, 'the ammo picker to appear above the combat visualizer');
+  assert.equal(ammoPopup, true, 'The ammo picker should receive clicks above the visualizer');
+  await click('combat-tool-panels-ammo-picker-cancel');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-tool-panels-ammo-picker"]')`,
+    'the ammo picker to close after cancellation',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-ammo-ap"]')?.textContent`),
+    ammoApBeforeCancel,
+    'Canceling the ammo picker must not spend AP',
+  );
+
   // Check the other main tabs at the same short landscape browser size. This
   // catches route-level overflow and confirms the compact tab bar stays visible.
   await cdp('Emulation.setDeviceMetricsOverride', {

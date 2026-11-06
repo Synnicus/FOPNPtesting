@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Modal, Platform, TouchableOpacity, View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
+import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { useApp } from '@/context/AppContext';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { BUILT_IN_VEHICLES } from '@/data/vehicles';
@@ -18,6 +19,19 @@ export default function CombatToolPanelsTestScreen() {
   const [cameraPose, setCameraPose] = useState<CameraPose | null>(null);
   const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
+  const [showAmmoPicker, setShowAmmoPicker] = useState(false);
+  const combatHudWeapons: CombatHudWeaponSlot[] = testAttackerId === TEST_VEHICLE_ID ? [] : [{
+    id: 'browser-test-ammo-weapon',
+    hand: 'Both hands',
+    name: 'Browser Test Weapon',
+    modes: [{ key: 'S', name: 'Single', ap: 5 }],
+    currentAmmo: 4,
+    magazineSize: 10,
+    reloadApCost: 2,
+    canReload: true,
+    canChangeAmmo: true,
+  }];
+  const selectedCombatantAp = app.initiativeEntries.find(entry => entry.characterId === testAttackerId)?.currentAP;
 
   useEffect(() => {
     if (!app.loaded || seeded.current) return;
@@ -85,6 +99,9 @@ export default function CombatToolPanelsTestScreen() {
       <Text testID="combat-tool-panels-active-ap" style={{ display: 'none' }}>
         {app.initiativeEntries.find(entry => entry.isActive)?.currentAP ?? ''}
       </Text>
+      <Text testID="combat-tool-panels-ammo-ap" style={{ display: 'none' }}>
+        {selectedCombatantAp ?? ''}
+      </Text>
       <CombatVisualizerModal
         visible
         onClose={() => {}}
@@ -95,14 +112,15 @@ export default function CombatToolPanelsTestScreen() {
         combatPanel={null}
         isBurst={false}
         burstRangeCells={0}
-        combatHudWeapons={[]}
-        selectedAttackWeaponId={null}
+        combatHudWeapons={combatHudWeapons}
+        selectedAttackWeaponId={combatHudWeapons[0]?.id ?? null}
         selectedFireMode="S"
         targetedAttackOptions={[]}
         onTargetedAttackSelect={() => {}}
         onAttackWeaponSelect={() => {}}
         onToggleWeapon={() => {}}
         onReloadSelectedWeapon={() => {}}
+        onOpenAmmoPicker={() => setShowAmmoPicker(true)}
         onFireModeSelect={() => {}}
         actionsPopup={null}
         attackPopup={null}
@@ -140,6 +158,17 @@ export default function CombatToolPanelsTestScreen() {
         onCloseInitiativeTracker={() => {}}
         onCameraPoseChange={setCameraPose}
       />
+      <Modal visible={showAmmoPicker} transparent animationType="none" onRequestClose={() => setShowAmmoPicker(false)}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000a' }}>
+          <View testID="combat-tool-panels-ammo-picker" style={{ minWidth: 240, padding: 20, gap: 12, backgroundColor: '#10180f', borderWidth: 2, borderColor: '#9aca5a', borderRadius: 10 }}>
+            <Text style={{ color: '#9aca5a', fontWeight: '900' }}>CHANGE AMMO</Text>
+            <Text style={{ color: '#ffffff' }}>Free — no AP spent</Text>
+            <TouchableOpacity testID="combat-tool-panels-ammo-picker-cancel" onPress={() => setShowAmmoPicker(false)}>
+              <Text style={{ color: '#9aca5a', fontWeight: '900' }}>CANCEL</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

@@ -16,3 +16,11 @@ Doctor's Bags are reusable and must not be consumed when used.
 **Why:** the user explicitly requested that Doctor's Bags aren't consumed.
 
 **How to apply:** under Automatic Inventory Tracking, require a carried bag but keep its quantity; do not extend this exception to medical kits or chems.
+
+## Ammo type switching AP policy
+
+The standard combat calculator's Change Ammo action costs the selected weapon's effective reload AP cost, charged only after a different ammo type is selected; canceling costs nothing. Tactical visualizer character controls and GM override menus remain free.
+
+**Why:** the user explicitly distinguished AP-costed calculator ammo changes from the free visualizer and GM flows.
+
+**How to apply:** keep the shared picker parameterized by cost mode, derive the cost from the selected weapon's reload modifiers, and spend AP only after a valid selection.

@@ -1313,6 +1313,15 @@ export default function CombatScreen() {
   const [showChemPicker, setShowChemPicker] = useState(false);
   const [showInventoryItemPicker, setShowInventoryItemPicker] = useState(false);
   const [showAmmoPicker, setShowAmmoPicker] = useState(false);
+  const [ammoPickerCosted, setAmmoPickerCosted] = useState(false);
+  const openAmmoPicker = useCallback((costed: boolean) => {
+    setAmmoPickerCosted(costed);
+    setShowAmmoPicker(true);
+  }, []);
+  const closeAmmoPicker = useCallback(() => {
+    setShowAmmoPicker(false);
+    setAmmoPickerCosted(false);
+  }, []);
   const [showWeaponPicker, setShowWeaponPicker] = useState(false);
   const [showSpecialUnarmedPicker, setShowSpecialUnarmedPicker] = useState(false);
   const [showCombatSkill, setShowCombatSkill] = useState(false);
@@ -3053,19 +3062,47 @@ export default function CombatScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, [attacker, useInventoryItem, customConsumables, app.addCombatLogEntry]);
 
-  // Set the loaded ammo type. Changing ammo is FREE (GM bookkeeping) — the AP
-  // cost of loading is handled by the RELOAD action, not by picking a type.
+  // Standard calculator ammo changes spend the weapon's reload AP on selection.
+  // GM and visualizer controls still use the same picker without charging AP.
   const handleSetAmmo = useCallback((newAmmoId: string | undefined) => {
     if (!attacker || !weapon) return;
     const currentAmmoId = attacker.weaponAmmoStates.find(state => state.weaponId === weapon.id)?.ammoTypeId;
-    setAmmoType(attacker.id, weapon.id, newAmmoId);
-    if (currentAmmoId !== newAmmoId) {
-      const ammoName = newAmmoId ? allAmmo.find(ammo => ammo.id === newAmmoId)?.name ?? newAmmoId : 'default ammunition';
-      app.addCombatLogEntry(`${attacker.name} changes ${weapon.name} ammunition to ${ammoName}.`, 'action', attacker.id);
+    if (currentAmmoId === newAmmoId) {
+      closeAmmoPicker();
+      return;
     }
-    setShowAmmoPicker(false);
+    const apActor = attackActor ?? attacker;
+    if (ammoPickerCosted && !spendAP(apActor.id, reloadApCost)) {
+      if (Platform.OS === 'web') alert(`Not enough AP (need ${reloadApCost}) to change ammunition.`);
+      else Alert.alert(
+        'Not Enough AP',
+        `Changing ammunition needs ${reloadApCost} AP; ${apActor.name} has ${apActor.currentAP}.`,
+      );
+      return;
+    }
+    setAmmoType(attacker.id, weapon.id, newAmmoId);
+    const ammoName = newAmmoId ? allAmmo.find(ammo => ammo.id === newAmmoId)?.name ?? newAmmoId : 'default ammunition';
+    const actionActor = ammoPickerCosted ? apActor : attacker;
+    const actionText = `${actionActor.name} changes ${weapon.name} ammunition to ${ammoName}.`;
+    app.addCombatLogEntry(
+      ammoPickerCosted ? appendApSpentToCombatLog(actionText, reloadApCost) : actionText,
+      'action',
+      actionActor.id,
+    );
+    closeAmmoPicker();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attacker, weapon, allAmmo, setAmmoType, app.addCombatLogEntry]);
+  }, [
+    attacker,
+    attackActor,
+    weapon,
+    allAmmo,
+    setAmmoType,
+    ammoPickerCosted,
+    reloadApCost,
+    spendAP,
+    closeAmmoPicker,
+    app.addCombatLogEntry,
+  ]);
 
   // Equip into a specific hand, charging AP unless free. Used directly for
   // unambiguous switches and by the hand-choice modal for dual-wield swaps.
@@ -3782,7 +3819,7 @@ export default function CombatScreen() {
           <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>FREE</Text>
         </TouchableOpacity>
         {compatibleAmmo.length > 0 && (
-          <TouchableOpacity style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.mutedForeground }} onPress={() => setShowAmmoPicker(true)}>
+          <TouchableOpacity style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.mutedForeground }} onPress={() => openAmmoPicker(false)}>
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>CHANGE AMMO</Text>
             <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>FREE</Text>
           </TouchableOpacity>
@@ -4918,19 +4955,42 @@ export default function CombatScreen() {
                 </View>
               )}
               {/* Reload belongs below the attack-spend control(s). */}
-              {reloadableHeldWeapons.length > 0 && (
-                <TouchableOpacity disabled={allHeldMagazinesFull} style={{ paddingHorizontal: 12, paddingVertical: 9, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, opacity: allHeldMagazinesFull ? 0.4 : 1 }} onPress={() => {
-                  if (reloadableHeldWeapons.length > 1) setShowReloadPicker(true);
-                  else handleReloadWeapon(reloadableHeldWeapons[0]);
-                }}>
-                  <Feather name="refresh-cw" size={13} color={colors.mutedForeground} />
-                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>
-                    {reloadableHeldWeapons.length > 1 ? 'RELOAD HELD WEAPON' : `RELOAD ${Math.min(
-                      computeModEffects(reloadableHeldWeapons[0]).reloadApOverride ?? AP_COSTS.RELOAD,
-                      computeCustomWeaponModEffects(reloadableHeldWeapons[0].mods, customWeaponMods, reloadableHeldWeapons[0]).reloadApOverride ?? AP_COSTS.RELOAD,
-                    )} AP`}
-                  </Text>
-                </TouchableOpacity>
+              {(reloadableHeldWeapons.length > 0 || compatibleAmmo.length > 0) && (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {reloadableHeldWeapons.length > 0 && (
+                    <TouchableOpacity
+                      disabled={allHeldMagazinesFull}
+                      style={{ flex: 1, minWidth: 0, paddingHorizontal: 8, paddingVertical: 9, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, opacity: allHeldMagazinesFull ? 0.4 : 1 }}
+                      onPress={() => {
+                        if (reloadableHeldWeapons.length > 1) setShowReloadPicker(true);
+                        else handleReloadWeapon(reloadableHeldWeapons[0]);
+                      }}
+                    >
+                      <Feather name="refresh-cw" size={13} color={colors.mutedForeground} />
+                      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>
+                        {reloadableHeldWeapons.length > 1 ? 'RELOAD HELD WEAPON' : `RELOAD ${Math.min(
+                          computeModEffects(reloadableHeldWeapons[0]).reloadApOverride ?? AP_COSTS.RELOAD,
+                          computeCustomWeaponModEffects(reloadableHeldWeapons[0].mods, customWeaponMods, reloadableHeldWeapons[0]).reloadApOverride ?? AP_COSTS.RELOAD,
+                        )} AP`}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {compatibleAmmo.length > 0 && (
+                    <TouchableOpacity
+                      testID="combat-calculator-change-ammo"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Change ammunition (${reloadApCost} AP)`}
+                      accessibilityHint="Select an ammunition type to spend AP; canceling costs nothing."
+                      style={{ flex: 1, minWidth: 0, paddingHorizontal: 8, paddingVertical: 9, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}
+                      onPress={() => openAmmoPicker(true)}
+                    >
+                      <Feather name="layers" size={13} color={colors.primary} />
+                      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary }}>
+                        CHANGE AMMO · {reloadApCost} AP
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               )}
             </View>
           )}
@@ -5113,7 +5173,7 @@ export default function CombatScreen() {
                     {compatibleAmmo.length > 0 && (
                       <TouchableOpacity
                         style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.mutedForeground }}
-                        onPress={() => setShowAmmoPicker(true)}
+                        onPress={() => openAmmoPicker(false)}
                       >
                         <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>CHANGE AMMO</Text>
                         <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>FREE</Text>
@@ -6242,7 +6302,9 @@ export default function CombatScreen() {
       <OptionPickerModal
         visible={showAmmoPicker}
         title="CHANGE AMMO"
-        subtitle="Free — no AP spent (loading costs come from RELOAD)"
+        subtitle={ammoPickerCosted
+          ? `Changing ammo costs ${reloadApCost} AP. Canceling costs no AP.`
+          : 'Free — no AP spent (loading costs come from RELOAD)'}
         options={compatibleAmmo.map(a => ({
           key: a.id,
           label: `${a.name}${a.id === loadedAmmo?.id ? '  (loaded)' : ''}`,
@@ -6250,7 +6312,7 @@ export default function CombatScreen() {
           disabled: a.id === loadedAmmo?.id,
         }))}
         onSelect={(id) => handleSetAmmo(id)}
-        onClose={() => setShowAmmoPicker(false)}
+        onClose={closeAmmoPicker}
       />
       <OptionPickerModal
         visible={showLayDevicePicker}
@@ -6341,6 +6403,7 @@ export default function CombatScreen() {
         currentAmmo,
         magazineSize,
         reloadApCost,
+        canChangeAmmo: !!slotWeapon.compatibleAmmo?.length,
         canReload: magazineSize > 0
           && (currentAmmo ?? magazineSize) < magazineSize
           && (!automaticInventoryTrackingEnabled || reserveAmmo > 0),
@@ -6377,7 +6440,7 @@ export default function CombatScreen() {
         setShowWeaponPicker(false);
         setPendingHandChoice(null);
         setShowReloadPicker(false);
-        setShowAmmoPicker(false);
+        closeAmmoPicker();
         setShowLayDevicePicker(false);
         setPendingLayDevice(null);
         setPendingLayPlacementCell(null);
@@ -6451,6 +6514,7 @@ export default function CombatScreen() {
       onReloadSelectedWeapon={() => {
         if (weapon) handleReloadWeapon(weapon);
       }}
+      onOpenAmmoPicker={() => openAmmoPicker(false)}
       onFireModeSelect={mode => {
         if (mode === 'S') {
           setIsBurst(false);

@@ -22,6 +22,7 @@ export interface CombatHudWeaponSlot {
   magazineSize?: number;
   reloadApCost?: number;
   canReload?: boolean;
+  canChangeAmmo?: boolean;
 }
 
 interface CombatHudDockProps {
@@ -43,6 +44,7 @@ interface CombatHudDockProps {
   onSelectWeapon: (id: string) => void;
   onToggleWeapon: () => void;
   onReloadSelectedWeapon: () => void;
+  onOpenAmmoPicker: () => void;
   onSelectFireMode: (mode: CombatHudModeCost['key']) => void;
   onOpenTargetedAttack: () => void;
   onCloseTargetedAttack: () => void;
@@ -146,7 +148,7 @@ export function CombatHudLogButton({
 export default function CombatHudDock({
   attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
   selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape, bottomInset, onSelectWeapon, onToggleWeapon,
-  onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
+  onReloadSelectedWeapon, onOpenAmmoPicker, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, vehicleStatusPanelOpen,
@@ -400,6 +402,37 @@ export default function CombatHudDock({
                   <Feather name="refresh-cw" size={compact ? 10 : 12} color={slot.canReload ? colors.primary : colors.mutedForeground} />
                   <Text numberOfLines={1} style={{ color: slot.canReload ? colors.primary : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
                     {tr('Reload {0}/{1} · {2} AP', slot.currentAmmo ?? 0, slot.magazineSize ?? 0, slot.reloadApCost ?? 0)}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              {slot === selectedWeaponSlot && slot.canChangeAmmo ? (
+                <TouchableOpacity
+                  testID="combat-hud-change-ammo"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Change ammo for selected weapon')}
+                  accessibilityHint={tr('Free — canceling spends no AP.')}
+                  onPress={onOpenAmmoPicker}
+                  style={{
+                    minWidth: compact ? 58 : 88,
+                    maxWidth: compact ? 82 : 112,
+                    minHeight: compact ? 38 : 42,
+                    paddingHorizontal: compact ? 4 : 7,
+                    paddingVertical: 4,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 2,
+                    borderWidth: 1,
+                    borderColor: colors.primary,
+                    borderRadius: 4,
+                    backgroundColor: colors.secondary,
+                  }}
+                >
+                  <Feather name="layers" size={compact ? 10 : 12} color={colors.primary} />
+                  <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+                    {tr('CHANGE AMMO')}
+                  </Text>
+                  <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
+                    {tr('FREE')}
                   </Text>
                 </TouchableOpacity>
               ) : null}

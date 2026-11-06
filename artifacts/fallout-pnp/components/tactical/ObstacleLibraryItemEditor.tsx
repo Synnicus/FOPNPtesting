@@ -74,6 +74,10 @@ export default function ObstacleLibraryItemEditor({
   const [supportHeight, setSupportHeight] = useState(
     item.defaultHeight ?? item.defaultExtrusionHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   );
+  const [blocksMovement, setBlocksMovement] = useState(item.blocksMovement ?? false);
+  const [blocksSight, setBlocksSight] = useState(item.blocksSight ?? false);
+  const [providesCover, setProvidesCover] = useState(item.providesCover ?? false);
+  const [difficultTerrain, setDifficultTerrain] = useState(item.difficultTerrain ?? false);
   const [occupiedCells, setOccupiedCells] = useState<BoardCell[]>(
     () => (item.occupiedCells ?? [{ q: 0, r: 0 }]).map(cell => ({ ...cell })),
   );
@@ -101,7 +105,24 @@ export default function ObstacleLibraryItemEditor({
     height: supportHeightForPreview,
     extrusionHeight: visualHeight,
     occupiedCells: occupiedCells.map(cell => ({ ...cell })),
-  }), [item.id, name, width, length, supportHeightForPreview, visualHeight, occupiedCells, previewAnchor]);
+    blocksMovement,
+    blocksSight,
+    providesCover,
+    difficultTerrain,
+  }), [
+    item.id,
+    name,
+    width,
+    length,
+    supportHeightForPreview,
+    visualHeight,
+    occupiedCells,
+    previewAnchor,
+    blocksMovement,
+    blocksSight,
+    providesCover,
+    difficultTerrain,
+  ]);
   const previewBoard = useMemo<TacticalBoard>(() => ({
     ...createTacticalBoard(),
     grid,
@@ -151,6 +172,10 @@ export default function ObstacleLibraryItemEditor({
       defaultExtrusionHeight: visualHeight,
       customSupportHeight,
       occupiedCells: occupiedCells.map(cell => ({ ...cell })),
+      blocksMovement,
+      blocksSight,
+      providesCover,
+      difficultTerrain,
     });
     if (error) {
       setMessage(error);
@@ -333,6 +358,42 @@ export default function ObstacleLibraryItemEditor({
                     backgroundColor: colors.card,
                   }}
                 />
+                <Row>
+                  <Btn compact
+                    icon={blocksMovement ? 'check-square' : 'square'}
+                    label="BLOCK MOVEMENT"
+                    active={blocksMovement}
+                    testID="obstacle-default-blocks-movement"
+                    onPress={() => setBlocksMovement(current => !current)}
+                  />
+                  <Btn compact
+                    icon={blocksSight ? 'check-square' : 'square'}
+                    label="BLOCK LINE OF SIGHT"
+                    active={blocksSight}
+                    testID="obstacle-default-blocks-sight"
+                    onPress={() => setBlocksSight(current => !current)}
+                  />
+                </Row>
+                <Row>
+                  <Btn compact
+                    icon={providesCover ? 'check-square' : 'square'}
+                    label="COUNTS AS COVER"
+                    active={providesCover}
+                    testID="obstacle-default-provides-cover"
+                    onPress={() => setProvidesCover(current => !current)}
+                  />
+                  <Btn compact
+                    icon={difficultTerrain ? 'check-square' : 'square'}
+                    label="DIFFICULT TERRAIN"
+                    active={difficultTerrain}
+                    testID="obstacle-default-difficult-terrain"
+                    onPress={() => setDifficultTerrain(current => !current)}
+                  />
+                </Row>
+                {providesCover ? (
+                  <Note>Marked cover is reported to the calculator; adjust the existing cover penalty there when appropriate.</Note>
+                ) : null}
+                <Note>These rule defaults apply to new placements only; existing obstacles keep their current settings.</Note>
                 <Row>
                   <Stepper label="DEFAULT WIDTH" value={width} min={1} max={20}
                     testIDPrefix="obstacle-library-width" onChange={setWidth} />

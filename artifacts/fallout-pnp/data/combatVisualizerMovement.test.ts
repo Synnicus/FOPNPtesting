@@ -72,6 +72,13 @@ test('placement and movement action panels float above the lower character contr
   }
 });
 
+test('placement and movement confirmation replace the shot distance and chance-to-hit prompt', () => {
+  assert.match(
+    visualizer,
+    /\{!pendingPlacement && !movementMode && !gmTokenMoveId && \(targetingStep \|\| displayedDistance !== null\) \? \([\s\S]*?testID="combat-visualizer-hud-prompt"/,
+  );
+});
+
 test('vehicle Drive replaces Move and opens a floating route planner with a pre-confirm Pilot roll', () => {
   assert.match(dock, /const isVehicle = !!attacker\?\.vehicle/);
   assert.match(dock, /\{isVehicle \? \([\s\S]*?testID="combat-hud-drive"[\s\S]*?onPress=\{onOpenDriving\}/);
@@ -267,7 +274,7 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(prompt, /bottom: '100%'/);
   assert.match(prompt, /left: 0,[\s\S]*right: 0,[\s\S]*alignSelf: 'stretch'/);
   assert.match(visualizer, /const displayedDistance = targetDistanceDismissed && !selectedId \? null : dist/);
-  assert.match(visualizer, /\{\(targetingStep \|\| displayedDistance !== null\) \?/);
+  assert.match(visualizer, /\{!pendingPlacement && !movementMode && !gmTokenMoveId && \(targetingStep \|\| displayedDistance !== null\) \?/);
   assert.match(prompt, /Tap a token to set the target\./);
   assert.match(prompt, /testID="combat-visualizer-targeting-name"/);
   assert.match(prompt, /tr\('\{0\} Targeting: \{1\}', nameOf\(p\.attackerId\), nameOf\(p\.defenderId\)\)/);
@@ -445,7 +452,7 @@ test('visualizer calculator icon closes the board and returns to the existing ca
   assert.match(mainScreen, /onClose=\{\(\) => \{\s*setShowBoard\(false\);\s*setUseBoardRange\(false\);[\s\S]*setPendingLayDevice\(null\);[\s\S]*\}\}/);
 });
 
-test('obstacle rules default off, expose independent movement, sight, cover, and custom-cell controls', () => {
+test('obstacle defaults expose per-item rules and premade presets copy active sight, cover, and terrain rules', () => {
   const obstaclePanel = readFileSync(resolve(testDirectory, '../components/tactical/ObstaclePanel.tsx'), 'utf8');
   const obstacleEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleEditorPopup.tsx'), 'utf8');
   const obstacleLibrary = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryManager.tsx'), 'utf8');
@@ -471,6 +478,18 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(obstacleLibrary, /label={isHidden \? 'RESTORE' : 'DELETE'}/);
   assert.match(obstacleLibrary, /icon="settings" label="SETTINGS"/);
   assert.match(obstacleLibrary, /const copyObstacle/);
+  const presetStart = obstacleLibrary.indexOf('export const DEFAULT_OBSTACLE_PRESETS');
+  const presetEnd = obstacleLibrary.indexOf('] as const', presetStart);
+  const premadePresets = obstacleLibrary.slice(presetStart, presetEnd);
+  assert.equal((premadePresets.match(/blocksSight: true/g) ?? []).length, 4);
+  assert.equal((premadePresets.match(/providesCover: true/g) ?? []).length, 4);
+  assert.equal((premadePresets.match(/difficultTerrain: true/g) ?? []).length, 4);
+  assert.equal((premadePresets.match(/blocksMovement: false/g) ?? []).length, 4);
+  assert.match(obstacleLibrary, /item\.blocksSight \?\? preset\.blocksSight/);
+  assert.match(obstacleLibrary, /item\.providesCover \?\? preset\.providesCover/);
+  assert.match(obstacleLibrary, /blocksSight: false/);
+  assert.match(obstacleLibrary, /difficultTerrain: false/);
+  assert.match(obstaclePanel, /withPremadeObstacleDefaults\(rawItem\)/);
   assert.match(obstacleLibraryEditor, /<Board3DCanvas/);
   assert.match(obstacleLibraryEditor, /initialFocusCell=\{previewObstacle\}/);
   assert.match(obstacleLibraryEditor, /editingObstacleFootprint/);
@@ -489,14 +508,27 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(obstacleLibraryEditor, /affected \$\{grid === 'hex'/);
   assert.match(obstacleLibraryEditor, /occupiedCells: occupiedCells\.map/);
   assert.match(obstacleLibraryEditor, /modelPreviewDataUri/);
+  assert.match(obstacleLibraryEditor, /testID="obstacle-default-blocks-movement"/);
+  assert.match(obstacleLibraryEditor, /testID="obstacle-default-blocks-sight"/);
+  assert.match(obstacleLibraryEditor, /testID="obstacle-default-provides-cover"/);
+  assert.match(obstacleLibraryEditor, /testID="obstacle-default-difficult-terrain"/);
+  assert.match(obstacleLibraryEditor, /existing obstacles keep their current settings/);
   assert.match(obstacleModelEditor, /onPreviewSnapshot=/);
   assert.match(obstacleModelEditor, /SAVE 3D OBJECT/);
   assert.match(modelPreviewSnapshot, /GLView\.takeSnapshotAsync/);
   assert.match(obstacleEditor, /height: extrusionHeight/);
   assert.match(tacticalBoard, /customSupportHeight/);
+  assert.match(tacticalBoard, /item\.blocksMovement === undefined \|\| typeof item\.blocksMovement === 'boolean'/);
+  assert.match(tacticalBoard, /item\.blocksSight === undefined \|\| typeof item\.blocksSight === 'boolean'/);
+  assert.match(tacticalBoard, /item\.providesCover === undefined \|\| typeof item\.providesCover === 'boolean'/);
+  assert.match(tacticalBoard, /item\.difficultTerrain === undefined \|\| typeof item\.difficultTerrain === 'boolean'/);
   assert.match(visualizer, /app\.obstacleLibrary/);
   assert.match(visualizer, /pendingObstaclePlacement\.defaultHeight/);
   assert.match(visualizer, /pendingObstaclePlacement\.occupiedCells/);
+  assert.match(visualizer, /blocksMovement: pendingObstaclePlacement\.blocksMovement \?\? false/);
+  assert.match(visualizer, /blocksSight: pendingObstaclePlacement\.blocksSight \?\? false/);
+  assert.match(visualizer, /providesCover: pendingObstaclePlacement\.providesCover \?\? false/);
+  assert.match(visualizer, /difficultTerrain: pendingObstaclePlacement\.difficultTerrain \?\? false/);
   assert.match(visualizer, /hit\?\.kind === 'obstacle'/);
   assert.match(visualizer, /<ObstacleEditorPopup/);
   assert.doesNotMatch(visualizer, /obstacleDragEnabled|onObstacleDrop/);

@@ -77,6 +77,7 @@ export interface CombatVisualizerModalProps {
   onAttackWeaponSelect: (weaponId: string) => void;
   onToggleWeapon: () => void;
   onReloadSelectedWeapon: () => void;
+  onOpenAmmoPicker: () => void;
   onFireModeSelect: (mode: CombatHudWeaponSlot['modes'][number]['key']) => void;
   actionsPopup: React.ReactNode;
   attackPopup: React.ReactNode;
@@ -636,10 +637,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               ? { occupiedCells: pendingObstaclePlacement.occupiedCells.map(cell => ({ ...cell })) }
               : {}),
             elevation: 0,
-            blocksMovement: false,
-            blocksSight: false,
-            providesCover: false,
-            difficultTerrain: false,
+            blocksMovement: pendingObstaclePlacement.blocksMovement ?? false,
+            blocksSight: pendingObstaclePlacement.blocksSight ?? false,
+            providesCover: pendingObstaclePlacement.providesCover ?? false,
+            difficultTerrain: pendingObstaclePlacement.difficultTerrain ?? false,
           }],
         }));
       } catch (error) {
@@ -2007,7 +2008,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 <Btn compact icon="trash-2" danger label={tr('REMOVE FROM BOARD')} onPress={removeGmTokenFromBoard} />
               </View>
             ) : null}
-            {(targetingStep || displayedDistance !== null) ? (
+            {!pendingPlacement && !movementMode && !gmTokenMoveId && (targetingStep || displayedDistance !== null) ? (
               <View
                 testID="combat-visualizer-hud-prompt"
                 pointerEvents={targetingStep ? 'box-none' : 'none'}
@@ -2121,6 +2122,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onSelectWeapon={p.onAttackWeaponSelect}
               onToggleWeapon={p.onToggleWeapon}
               onReloadSelectedWeapon={p.onReloadSelectedWeapon}
+              onOpenAmmoPicker={p.onOpenAmmoPicker}
               onSelectFireMode={p.onFireModeSelect}
               onOpenTargetedAttack={() => setTargetedAttackMenuOpen(true)}
               onCloseTargetedAttack={() => setTargetedAttackMenuOpen(false)}

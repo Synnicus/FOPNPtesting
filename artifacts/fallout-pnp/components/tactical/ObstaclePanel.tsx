@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { type ObstacleLibrary, type ObstacleLibraryItem, type TacticalBoard } from '@/data/tacticalBoard';
 import { Btn, Label, Note, Row, Section } from './ui';
-import { DEFAULT_OBSTACLE_PRESETS, materializeObstaclePreset, ObstacleLibraryManager } from './ObstacleLibraryManager';
+import {
+  DEFAULT_OBSTACLE_PRESETS,
+  materializeObstaclePreset,
+  ObstacleLibraryManager,
+  withPremadeObstacleDefaults,
+} from './ObstacleLibraryManager';
 import { tr } from './i18n';
 
 export default function ObstaclePanel(props: {
@@ -25,10 +30,16 @@ export default function ObstaclePanel(props: {
     !removedItems.has(item.id) && !DEFAULT_OBSTACLE_PRESETS.some(preset => preset.id === item.id));
   const choosePreset = async (preset: typeof DEFAULT_OBSTACLE_PRESETS[number]) => {
     try {
-      const item = props.library.items.find(candidate => candidate.id === preset.id)
-        ?? await materializeObstaclePreset(preset);
-      if (!props.library.items.some(candidate => candidate.id === item.id)) {
-        props.updateLibrary(current => ({ ...current, items: [...current.items, item] }));
+      const existingItem = props.library.items.find(candidate => candidate.id === preset.id);
+      const rawItem = existingItem ?? await materializeObstaclePreset(preset);
+      const item = withPremadeObstacleDefaults(rawItem);
+      if (item !== existingItem) {
+        props.updateLibrary(current => ({
+          ...current,
+          items: current.items.some(candidate => candidate.id === item.id)
+            ? current.items.map(candidate => candidate.id === item.id ? item : candidate)
+            : [...current.items, item],
+        }));
       }
       props.onBeginPlacement(item);
       setMessage('');

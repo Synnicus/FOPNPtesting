@@ -18,13 +18,31 @@ import ObstacleLibraryItemEditor from './ObstacleLibraryItemEditor';
 import ObstacleLibraryModelEditor from './ObstacleLibraryModelEditor';
 
 export const DEFAULT_OBSTACLE_PRESETS = [
-  { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2 },
-  { id: 'preset-rock-formation', name: 'Rock formation', image: require('../../assets/images/obstacle-rock-formation.png'), width: 3, length: 2 },
-  { id: 'preset-junk-pile', name: 'Junk pile', image: require('../../assets/images/obstacle-junk-pile.png'), width: 2, length: 2 },
-  { id: 'preset-junk-fence', name: 'Junk fence', image: require('../../assets/images/obstacle-junk-fence.png'), width: 4, length: 1 },
+  { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
+  { id: 'preset-rock-formation', name: 'Rock formation', image: require('../../assets/images/obstacle-rock-formation.png'), width: 3, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
+  { id: 'preset-junk-pile', name: 'Junk pile', image: require('../../assets/images/obstacle-junk-pile.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
+  { id: 'preset-junk-fence', name: 'Junk fence', image: require('../../assets/images/obstacle-junk-fence.png'), width: 4, length: 1, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
 ] as const;
 
 export type ObstaclePreset = typeof DEFAULT_OBSTACLE_PRESETS[number];
+
+export function withPremadeObstacleDefaults(item: ObstacleLibraryItem): ObstacleLibraryItem {
+  const preset = DEFAULT_OBSTACLE_PRESETS.find(candidate => candidate.id === item.id);
+  if (!preset) return item;
+  if (
+    item.blocksMovement !== undefined
+    && item.blocksSight !== undefined
+    && item.providesCover !== undefined
+    && item.difficultTerrain !== undefined
+  ) return item;
+  return {
+    ...item,
+    blocksMovement: item.blocksMovement ?? preset.blocksMovement,
+    blocksSight: item.blocksSight ?? preset.blocksSight,
+    providesCover: item.providesCover ?? preset.providesCover,
+    difficultTerrain: item.difficultTerrain ?? preset.difficultTerrain,
+  };
+}
 
 export async function materializeObstaclePreset(preset: ObstaclePreset): Promise<ObstacleLibraryItem> {
   const asset = Asset.fromModule(preset.image);
@@ -39,6 +57,10 @@ export async function materializeObstaclePreset(preset: ObstaclePreset): Promise
     defaultHeight: DEFAULT_OBSTACLE_HEIGHT_METERS,
     defaultExtrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
     customSupportHeight: false,
+    blocksMovement: preset.blocksMovement,
+    blocksSight: preset.blocksSight,
+    providesCover: preset.providesCover,
+    difficultTerrain: preset.difficultTerrain,
   };
 }
 
@@ -63,20 +85,21 @@ export function ObstacleLibraryManager(props: {
   const usedItemIds = props.referencedItemIds;
 
   const saveLibraryItem = (updatedItem: ObstacleLibraryItem): string | undefined => {
-    const existingItem = props.library.items.find(item => item.id === updatedItem.id);
+    const savedItem = withPremadeObstacleDefaults(updatedItem);
+    const existingItem = props.library.items.find(item => item.id === savedItem.id);
     if (!existingItem && props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
       return `The obstacle library holds up to ${MAX_OBSTACLE_LIBRARY_ITEMS} items.`;
     }
     const nextBytes = libraryBytes - (existingItem ? obstacleLibraryItemAssetBytes(existingItem) : 0)
-      + obstacleLibraryItemAssetBytes(updatedItem);
+      + obstacleLibraryItemAssetBytes(savedItem);
     if (nextBytes > MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS) {
       return `The obstacle image budget (${(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS / 1e6).toFixed(0)} MB total) would be exceeded.`;
     }
     props.updateLibrary(current => ({
       ...current,
       items: current.items.some(item => item.id === updatedItem.id)
-        ? current.items.map(item => item.id === updatedItem.id ? updatedItem : item)
-        : [...current.items, updatedItem],
+        ? current.items.map(item => item.id === savedItem.id ? savedItem : item)
+        : [...current.items, savedItem],
     }));
     setMessage('');
     return undefined;
@@ -90,6 +113,10 @@ export function ObstacleLibraryManager(props: {
     defaultHeight: DEFAULT_OBSTACLE_HEIGHT_METERS,
     defaultExtrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
     customSupportHeight: false,
+    blocksMovement: false,
+    blocksSight: false,
+    providesCover: false,
+    difficultTerrain: false,
   });
 
   const uploadImage = async (item?: ObstacleLibraryItem, preset?: ObstaclePreset) => {
@@ -149,7 +176,8 @@ export function ObstacleLibraryManager(props: {
 
   const openDefaults = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
     try {
-      const resolved = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      const source = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      const resolved = source ? withPremadeObstacleDefaults(source) : undefined;
       if (!resolved) {
         setMessage('Could not load this obstacle preview.');
         return;
@@ -163,7 +191,8 @@ export function ObstacleLibraryManager(props: {
 
   const openModelEditor = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
     try {
-      const resolved = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      const source = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      const resolved = source ? withPremadeObstacleDefaults(source) : undefined;
       if (!resolved) {
         setMessage('Could not load this obstacle model editor.');
         return;
@@ -188,7 +217,8 @@ export function ObstacleLibraryManager(props: {
 
   const copyObstacle = async (item: ObstacleLibraryItem | undefined, preset?: ObstaclePreset) => {
     try {
-      const source = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      const rawSource = item ?? (preset ? await materializeObstaclePreset(preset) : undefined);
+      const source = rawSource ? withPremadeObstacleDefaults(rawSource) : undefined;
       if (!source) {
         setMessage('Could not load this obstacle to copy.');
         return;

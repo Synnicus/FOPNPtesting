@@ -97,6 +97,7 @@ export default function ObstacleGesturesTestScreen() {
         onAttackWeaponSelect={() => {}}
         onToggleWeapon={() => {}}
         onReloadSelectedWeapon={() => {}}
+        onOpenAmmoPicker={() => {}}
         onFireModeSelect={() => {}}
         actionsPopup={null}
         attackPopup={null}

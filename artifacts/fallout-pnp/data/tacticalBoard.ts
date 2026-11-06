@@ -191,6 +191,11 @@ export interface ObstacleLibraryItem {
   defaultExtrusionHeight?: number;
   customSupportHeight?: boolean;
   occupiedCells?: BoardCell[];
+  /** Rule defaults copied to each new map placement from this item. */
+  blocksMovement?: boolean;
+  blocksSight?: boolean;
+  providesCover?: boolean;
+  difficultTerrain?: boolean;
   modelDataUri?: string;
   modelFormat?: 'stl';
   modelName?: string;
@@ -519,6 +524,10 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
       item.defaultExtrusionHeight, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS, MAX_OBSTACLE_EXTRUSION_HEIGHT_METERS,
     ))
     && (item.customSupportHeight === undefined || typeof item.customSupportHeight === 'boolean')
+    && (item.blocksMovement === undefined || typeof item.blocksMovement === 'boolean')
+    && (item.blocksSight === undefined || typeof item.blocksSight === 'boolean')
+    && (item.providesCover === undefined || typeof item.providesCover === 'boolean')
+    && (item.difficultTerrain === undefined || typeof item.difficultTerrain === 'boolean')
     && (item.occupiedCells === undefined || (Array.isArray(item.occupiedCells) && item.occupiedCells.length > 0
       && item.occupiedCells.length <= 100 && item.occupiedCells.every(cellValid)
       && new Set(item.occupiedCells.map(cell => `${cell.q}:${cell.r}`)).size === item.occupiedCells.length))
