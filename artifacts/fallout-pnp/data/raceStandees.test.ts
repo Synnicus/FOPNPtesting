@@ -39,13 +39,15 @@ const {
 if (originalRequire === undefined) delete testGlobal.require;
 else testGlobal.require = originalRequire;
 
-test('default 3D Deathclaw and Centaur standees are doubled without scaling custom artwork', () => {
+test('default 3D species standees use their intended size without scaling custom artwork', () => {
   assert.equal(defaultRaceStandeeScaleMultiplier('deathclaw'), 2);
   assert.equal(defaultRaceStandeeScaleMultiplier('centaur'), 2);
+  assert.equal(defaultRaceStandeeScaleMultiplier('superMutant'), 1.3);
   assert.equal(defaultRaceStandeeScaleMultiplier('human'), 1);
   assert.equal(defaultRaceStandeeScaleMultiplier('human', ['race-deathclaw']), 2);
   assert.equal(defaultRaceStandeeScaleMultiplier('deathclaw', [], true), 1);
   assert.equal(defaultRaceStandeeScaleMultiplier('centaur', [], true), 1);
+  assert.equal(defaultRaceStandeeScaleMultiplier('superMutant', [], true), 1);
 });
 
 test('every built-in and custom race has a compact portrait standee asset', async () => {

@@ -183,7 +183,7 @@ export function defaultRaceStandee3D(race: RaceType | undefined, raceTagIds: rea
   return THREE_D_WHITE_BACKGROUND_CUTOUTS.get(standee) ?? standee;
 }
 
-/** Enlarge the default Deathclaw and Centaur standees without affecting custom artwork. */
+/** Enlarge selected default species standees without affecting custom artwork. */
 export function defaultRaceStandeeScaleMultiplier(
   race: RaceType | undefined,
   raceTagIds: readonly string[] = [],
@@ -191,6 +191,7 @@ export function defaultRaceStandeeScaleMultiplier(
 ): number {
   if (hasCustomArtwork) return 1;
   const standee = defaultRaceStandee(race, raceTagIds);
+  if (standee === DEFAULT_RACE_STANDEES.superMutant) return 1.3;
   return standee === DEFAULT_RACE_STANDEES.deathclaw || standee === DEFAULT_RACE_STANDEES.centaur ? 2 : 1;
 }
 
