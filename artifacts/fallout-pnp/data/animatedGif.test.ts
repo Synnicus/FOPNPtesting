@@ -42,7 +42,7 @@ test('GIF disposal clears a transparent frame region before drawing the next pat
   const animation = {
     width: 2,
     height: 1,
-    backgroundColorIndex: 0,
+    backgroundColorIndex: 1,
     backgroundColor: [0, 0, 0] as [number, number, number],
     frames: [
       {
@@ -68,6 +68,45 @@ test('GIF disposal clears a transparent frame region before drawing the next pat
     ],
   };
   const state = createAnimatedGifState(animation);
+  assert.deepEqual([...state.pixels], [255, 0, 0, 255, 0, 0, 0, 0],
+    'transparent pixels stay clear even when the transparency and background indices differ');
   advanceAnimatedGifFrame(animation, state, 1);
   assert.deepEqual([...state.pixels], [0, 0, 0, 0, 0, 255, 0, 255]);
+});
+
+test('GIF loop reset keeps the unused logical-screen background transparent', () => {
+  const animation = {
+    width: 2,
+    height: 1,
+    backgroundColorIndex: 0,
+    backgroundColor: [12, 34, 56] as [number, number, number],
+    frames: [
+      {
+        left: 0,
+        top: 0,
+        width: 1,
+        height: 1,
+        delayMs: 100,
+        disposalType: 0,
+        transparentIndex: 1,
+        patch: new Uint8ClampedArray([255, 0, 0, 255]),
+      },
+      {
+        left: 1,
+        top: 0,
+        width: 1,
+        height: 1,
+        delayMs: 100,
+        disposalType: 0,
+        transparentIndex: 1,
+        patch: new Uint8ClampedArray([0, 255, 0, 255]),
+      },
+    ],
+  };
+  const state = createAnimatedGifState(animation);
+  assert.deepEqual([...state.pixels], [255, 0, 0, 255, 0, 0, 0, 0]);
+  advanceAnimatedGifFrame(animation, state, 1);
+  advanceAnimatedGifFrame(animation, state, 0);
+  assert.deepEqual([...state.pixels], [255, 0, 0, 255, 0, 0, 0, 0],
+    'looping clears the previous frame without painting the logical-screen background');
 });

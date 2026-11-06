@@ -144,6 +144,19 @@ function drawPatch(pixels: Uint8Array, canvasWidth: number, frame: AnimatedGifFr
   }
 }
 
+function clearAnimationCanvas(animation: AnimatedGifData, pixels: Uint8Array): void {
+  pixels.fill(0);
+  const firstFrame = animation.frames[0];
+  if (!firstFrame || typeof firstFrame.transparentIndex === 'number') return;
+
+  for (let index = 0; index < pixels.length; index += 4) {
+    pixels[index] = animation.backgroundColor[0];
+    pixels[index + 1] = animation.backgroundColor[1];
+    pixels[index + 2] = animation.backgroundColor[2];
+    pixels[index + 3] = 255;
+  }
+}
+
 /** Creates the fully composited first frame and state for advancing the animation. */
 export function createAnimatedGifState(animation: AnimatedGifData): AnimatedGifState {
   const state: AnimatedGifState = {
@@ -151,16 +164,7 @@ export function createAnimatedGifState(animation: AnimatedGifData): AnimatedGifS
     frameIndex: -1,
     restorePixels: null,
   };
-  const firstFrame = animation.frames[0];
-  if (firstFrame && firstFrame.transparentIndex !== animation.backgroundColorIndex) {
-    state.pixels.fill(0);
-    for (let index = 0; index < state.pixels.length; index += 4) {
-      state.pixels[index] = animation.backgroundColor[0];
-      state.pixels[index + 1] = animation.backgroundColor[1];
-      state.pixels[index + 2] = animation.backgroundColor[2];
-      state.pixels[index + 3] = 255;
-    }
-  }
+  clearAnimationCanvas(animation, state.pixels);
   advanceAnimatedGifFrame(animation, state, 0);
   return state;
 }
@@ -173,16 +177,7 @@ export function advanceAnimatedGifFrame(
 ): void {
   const previousFrame = animation.frames[state.frameIndex];
   if (nextFrameIndex === 0 && state.frameIndex >= 0) {
-    state.pixels.fill(0);
-    const firstFrame = animation.frames[0];
-    if (firstFrame && firstFrame.transparentIndex !== animation.backgroundColorIndex) {
-      for (let index = 0; index < state.pixels.length; index += 4) {
-        state.pixels[index] = animation.backgroundColor[0];
-        state.pixels[index + 1] = animation.backgroundColor[1];
-        state.pixels[index + 2] = animation.backgroundColor[2];
-        state.pixels[index + 3] = 255;
-      }
-    }
+    clearAnimationCanvas(animation, state.pixels);
     state.restorePixels = null;
   } else if (previousFrame?.disposalType === 2) {
     fillRect(
@@ -190,7 +185,7 @@ export function advanceAnimatedGifFrame(
       animation.width,
       previousFrame,
       animation.backgroundColor,
-      previousFrame.transparentIndex === animation.backgroundColorIndex ? 0 : 255,
+      typeof previousFrame.transparentIndex === 'number' ? 0 : 255,
     );
     state.restorePixels = null;
   } else if (previousFrame?.disposalType === 3 && state.restorePixels) {
