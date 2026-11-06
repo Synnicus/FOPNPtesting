@@ -17,6 +17,9 @@ import { useApp } from '@/context/AppContext';
 import type { Character, CharacterBoardAppearance } from '@/context/types';
 import type { BodyPart } from '@/data/criticals';
 import type { AreaDamageProfile } from '@/data/areaEffects';
+import { buildBlastZoneCellHighlights } from '@/data/blastZoneOverlay';
+import { appendApSpentToCombatLog } from '@/data/combatLog';
+import { classifyTargetingRange, type CombatTargetingHighlight, type TargetingRangeProfile } from '@/data/combatTargeting';
 import {
   applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
   boardPlacementBlocker, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, cellDistance,
@@ -27,7 +30,7 @@ import {
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { vehicleBoardFootprint } from '@/data/vehicles';
-import BoardCanvas, { type BoardCanvasHandle, type BoardHit } from './tactical/BoardCanvas';
+import BoardCanvas, { type BoardCanvasHandle, type BoardCellHighlight, type BoardHit } from './tactical/BoardCanvas';
 import Board3DCanvas from './tactical/Board3DCanvas';
 import BlastPanel, { ZONE_COLORS, blastZones } from './tactical/BlastPanel';
 import DrivingPanel from './tactical/DrivingPanel';
@@ -43,6 +46,7 @@ import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
 import CombatHudDock, { CombatHudLogButton, type CombatHudWeaponSlot } from './tactical/CombatHudDock';
+import { vehicleCrewIds } from './tactical/crew';
 import VehicleStatusPanel from './tactical/VehicleStatusPanel';
 import CharacterStatusPanel from './tactical/CharacterStatusPanel';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
@@ -51,6 +55,7 @@ import type { BoardShotAnimation } from '@/data/combatShotVisuals';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
+const EMPTY_BLAST_ZONE_CELLS: BoardCellHighlight[] = [];
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   attackerId: string | null; defenderId: string | null;
@@ -61,6 +66,7 @@ export interface CombatVisualizerModalProps {
   shotAnimations?: readonly BoardShotAnimation[];
   combatHudWeapons: CombatHudWeaponSlot[];
   selectedAttackWeaponId: string | null;
+  targetingRangeProfile?: TargetingRangeProfile;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
   targetedAttackOptions: readonly {
     key: string;
@@ -186,10 +192,15 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const landscapeContentWidth = Math.max(320, winW - sideL - sideR);
   const landscapeInitiativeWidth = Math.round(Math.max(0, winW - sideL - sideR) * 0.5);
   const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
-  const floatingHudWidth = mobileLandscape
-    ? landscapeDockWidth
-    : Math.min(320, Math.max(220, landscapeContentWidth - 104));
+  const floatingHudWidth = Math.min(
+    mobileLandscape ? landscapeDockWidth : 440,
+    Math.max(0, landscapeContentWidth - 16),
+  );
   const floatingHudLeft = sideL + Math.max(0, (landscapeContentWidth - floatingHudWidth) / 2);
+  const floatingHudPortraitWidth = Math.min(76, Math.max(58, Math.round(winW * 0.08)));
+  const floatingHudBottom = Math.max(insets.bottom, 4) + 4;
+  const floatingHudLogLeft = floatingHudLeft + 1 + 6 + (floatingHudPortraitWidth - 40) / 2;
+  const floatingHudLogBottom = floatingHudBottom + 5;
   const toolPanelTop = mapViewportTop + 16 + rightToolbarHeight;
   const toolPanelBottom = Math.max(insets.bottom, 8) + 8;
   const toolPanelRight = mobileLandscape ? 96 : 56;
@@ -461,15 +472,16 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     return tokens.some((token, index) => token !== board.tokens[index]) ? { ...board, tokens } : board;
   }, [board, chars, pendingPlacement, movementMode, movementTarget, movementActor]);
-  const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep
+  const cameraControlsEnabled = !gmTokenMoveId && !movementMode
     && (!!pendingPlacement || (tab !== 'place' && tab !== 'spawn'));
   const tokenDragEnabled = pendingPlacement
     ? true
     : !!selectedId && !gm && !gmTokenMoveId && !movementMode && !targetingStep
       && tab !== 'blast' && tab !== 'place' && tab !== 'spawn' && tab !== 'obstacles';
-  const recordHudLog = useCallback((entry: string, persist = true) => {
-    setHudLogEntries(current => [...current, entry].slice(-4));
-    if (persist) app.addCombatLogEntry(entry, 'action');
+  const recordHudLog = useCallback((entry: string, persist = true, apSpent?: number) => {
+    const loggedEntry = appendApSpentToCombatLog(entry, apSpent);
+    setHudLogEntries(current => [...current, loggedEntry].slice(-4));
+    if (persist) app.addCombatLogEntry(loggedEntry, 'action');
   }, [app.addCombatLogEntry]);
   const requestCombatLogReset = () => {
     if (!app.combatLogEntries.length) return;
@@ -538,6 +550,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const profile = p.areaProfiles.find(x => x.id === blastId);
   const zones = useMemo(() => blastZones(profile, app.areaProfileRangeOverrides), [profile, app.areaProfileRangeOverrides]);
+  const blastZoneCellHighlights = useMemo(() => tab === 'blast'
+    ? buildBlastZoneCellHighlights(board, impact, zones, ZONE_COLORS)
+    : EMPTY_BLAST_ZONE_CELLS,
+  [tab, board.grid, board.columns, board.rows, board.metersPerCell, impact?.q, impact?.r, zones]);
   const rings = useMemo(() => zones.map((z, i) => ({
     radius: z.maxDistance / board.metersPerCell + 0.5,
     color: ZONE_COLORS[i % ZONE_COLORS.length],
@@ -566,6 +582,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const nextStrayTarget = burst?.inside[p.burstFollowupActive ? followupTargetIndex + 1 : 0];
 
   const onTap = (cell: BoardCell, hit: BoardHit | null) => {
+    if (targetingStep && hit?.kind !== 'token' && hit?.kind !== 'crew') return;
     if (pendingPlacement) {
       const destination = { ...pendingPlacement, q: cell.q, r: cell.r };
       const blocker = boardPlacementBlocker(destination, board);
@@ -718,7 +735,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setSelectedId(hit.id); setObstacleId(null);
       setTargetDistanceDismissed(false);
       if (tab === 'token') setTab(null);
-    } else if (hit?.kind === 'obstacle') {
+    } else if (!targetingStep && hit?.kind === 'obstacle') {
       setSelectedId(null);
       setTargetDistanceDismissed(true);
       clearTargetSelection();
@@ -841,7 +858,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     if (!movementMode || !characterId || !destination || !movementPreview || movementPreview.error || !movementPreview.cells.length) return;
     if (move(characterId, destination, outOfTurnApprovedId === characterId)) {
       const movedMeters = Math.round(movementPreview.cells.length * board.metersPerCell * 100) / 100;
-      recordHudLog(tr('{0} moves {1} meters.', nameOf(characterId), movedMeters));
+      recordHudLog(tr('{0} moves {1} meters.', nameOf(characterId), movedMeters), true, movementPreview.cost);
       cancelMovement();
     }
   };
@@ -951,6 +968,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setTargetingStep('attacker');
     setNotice(tr('Tap a token to set the attacker.'));
   };
+  const cancelTargeting = () => {
+    clearTargetSelection();
+    setNotice('');
+  };
   const stagePlacement = (character: Character, keepSpawnPanel = false) => {
     if (character.inStorage) return;
     cancelMovement();
@@ -1002,6 +1023,45 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
   const displayedDistance = targetDistanceDismissed && !selectedId ? null : dist;
+  const targetingRangeProfile = useMemo<TargetingRangeProfile | undefined>(() => {
+    const profile = p.targetingRangeProfile;
+    return profile ? { ...profile } : undefined;
+  }, [
+    p.targetingRangeProfile?.effectiveWeaponRange,
+    p.targetingRangeProfile?.statRange,
+    p.targetingRangeProfile?.meleeOrUnarmed,
+    p.targetingRangeProfile?.doubleShot,
+    p.targetingRangeProfile?.canAttack,
+  ]);
+  const targetingHighlights = useMemo<CombatTargetingHighlight[]>(() => {
+    if (targetingStep !== 'defender') return [];
+    const attackerId = targetingAttackerId ?? p.attackerId;
+    const targetTokens = new Map<string, BoardToken>();
+    for (const token of board.tokens) targetTokens.set(token.characterId, token);
+    for (const token of board.tokens) {
+      const vehicle = chars.find(character => character.id === token.characterId);
+      if (!vehicle?.vehicle) continue;
+      for (const crewId of vehicleCrewIds(vehicle)) {
+        targetTokens.set(crewId, { ...token, characterId: crewId });
+      }
+    }
+    const source = attackerId ? targetTokens.get(attackerId) : undefined;
+    if (!source) return [];
+    return [...targetTokens.entries()].flatMap(([characterId, token]) => {
+      if (characterId === attackerId) return [];
+      const target = chars.find(character => character.id === characterId);
+      if (!target || target.inStorage || (!target.vehicle && target.currentHp <= 0)) return [];
+      const clearShot = boardSightline(source, token, board).clear;
+      return [{
+        characterId,
+        band: !clearShot
+          ? 'unavailable'
+          : targetingRangeProfile
+          ? classifyTargetingRange(tokenDistance(source, token, board), targetingRangeProfile)
+          : 'unavailable',
+      }];
+    });
+  }, [targetingStep, targetingAttackerId, p.attackerId, targetingRangeProfile, board, chars]);
   const err = notice || app.tacticalError;
   const closeBoard = () => {
     setPopup(null);
@@ -1432,6 +1492,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           {threeD ? (
             <Board3DCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
+              targetingHighlights={targetingHighlights}
               facingPreview={facingPreview}
               aimedBodyPart={
                 p.aimedBodyPart === 'head'
@@ -1448,7 +1509,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
-              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
+              impact={tab === 'blast' ? impact : null} blastZoneCells={blastZoneCellHighlights}
+              rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               editingObstacleFootprint={editingObstacleFootprint}
               centerRef={centerRef} panMode={cameraPan} cameraControlsEnabled={cameraControlsEnabled} dragEnabled={tokenDragEnabled}
@@ -1460,6 +1522,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           ) : (
             <BoardCanvas ref={canvas} board={renderedBoard} characters={chars} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
+              targetingHighlights={targetingHighlights}
               facingPreview={facingPreview}
               shotAnimations={p.shotAnimations}
               showFacingIndicator
@@ -1467,7 +1530,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
-              impact={tab === 'blast' ? impact : null} rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
+              impact={tab === 'blast' ? impact : null} blastZoneCells={blastZoneCellHighlights}
+              rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? selectedId}
               cameraControlsEnabled={cameraControlsEnabled} centerRef={centerRef} onTap={onTap}
@@ -1660,6 +1724,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   ? <CharacterStatusPanel
                     character={hudCharacter}
                     allArmor={app.allArmor}
+                    customConsumables={app.customConsumables}
                     campaignStatuses={app.campaignStatuses}
                     hardcoreRadiationRules={app.hardcoreRadiationRules}
                     mutantGhoulRadiationRules={app.mutantGhoulRadiationRules}
@@ -1739,7 +1804,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             style={floatingHud ? {
               position: 'absolute',
               left: floatingHudLeft,
-              bottom: Math.max(insets.bottom, 4) + 4,
+              bottom: floatingHudBottom,
               width: floatingHudWidth,
               zIndex: 40,
               elevation: 18,
@@ -1884,7 +1949,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             {(targetingStep || displayedDistance !== null) ? (
               <View
                 testID="combat-visualizer-hud-prompt"
-                pointerEvents="none"
+                pointerEvents={targetingStep ? 'box-none' : 'none'}
                 style={{
                   position: 'absolute',
                   bottom: '100%',
@@ -1903,17 +1968,30 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 }}
               >
                 {targetingStep ? (
-                  <Text
-                    numberOfLines={2}
-                    style={{
-                      color: c.primary,
-                      textAlign: 'center',
-                      fontSize: mobileLandscape ? 9 : 10,
-                      fontWeight: '700',
-                    }}
-                  >
-                    {notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.')}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text
+                      numberOfLines={2}
+                      style={{
+                        flex: 1,
+                        color: c.primary,
+                        textAlign: 'center',
+                        fontSize: mobileLandscape ? 9 : 10,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {notice || tr(targetingStep === 'attacker' ? 'Tap a token to set the attacker.' : 'Tap a token to set the target.')}
+                    </Text>
+                    <Touch
+                      testID="combat-visualizer-cancel-targeting"
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('Cancel target selection')}
+                      onPress={cancelTargeting}
+                      style={{ minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, borderWidth: 1, borderColor: c.border, borderRadius: 5 }}
+                    >
+                      <Feather name="x" size={12} color={c.primary} />
+                      <Text style={{ color: c.primary, fontSize: 8, fontWeight: '900' }}>{tr('CANCEL')}</Text>
+                    </Touch>
+                  </View>
                 ) : displayedDistance !== null ? (
                   <View style={{ alignItems: 'center', gap: 3 }}>
                     <Text
@@ -1926,7 +2004,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                         fontWeight: '800',
                       }}
                     >
-                      {tr('Targeting: {0}', nameOf(p.defenderId))}
+                      {tr('{0} Targeting: {1}', nameOf(p.attackerId), nameOf(p.defenderId))}
                     </Text>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
                       <Text
@@ -1973,7 +2051,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 ? app.combatLogEntries.slice(-4).map(entry => entry.text)
                 : hudLogEntries}
               onOpenCombatLog={() => setShowCombatLog(true)}
-              showLogButton={!floatingHud}
+              showLogButton={!floatingHud || !!selectedId}
               compact={narrow}
               landscape={floatingHud}
               bottomInset={floatingHud
@@ -2129,14 +2207,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
 
-        {!calc && floatingHud ? (
+        {!calc && floatingHud && !selectedId ? (
           <View
             testID="combat-visualizer-floating-log"
             pointerEvents="box-none"
             style={{
               position: 'absolute',
-              left: sideL + 8,
-              bottom: Math.max(insets.bottom, 4) + 4,
+              left: floatingHudLogLeft,
+              bottom: floatingHudLogBottom,
               zIndex: 41,
               elevation: 20,
             }}

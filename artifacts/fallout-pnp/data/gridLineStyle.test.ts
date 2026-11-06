@@ -28,7 +28,11 @@ test('board grid style defaults and validates without rejecting older campaigns'
 test('map settings control grid style in both board renderers', () => {
   assert.match(settings, /label=\{tr\('GRID LINE WIDTH'\)\}/);
   assert.match(settings, /onChange=\{n => set\(\{ gridLineWidth: n \}\)\}/);
-  assert.match(settings, /onPress=\{\(\) => set\(\{ gridLineColor: color \}\)\}/);
+  assert.match(settings, /import \{ ColorControl \} from '\.\/ModelColorPicker';/);
+  assert.match(settings, /testID="combat-map-grid-color-wheel"/);
+  assert.match(settings, /onChange=\{color => set\(\{ gridLineColor: color \}\)\}/);
+  assert.match(settings, /onPress=\{\(\) => set\(\{ gridLineColor: undefined \}\)\}/);
+  assert.doesNotMatch(settings, /GRID_LINE_COLORS/);
   assert.match(board2d, /stroke=\{board\.gridLineColor \?\? c\.text\}/);
   assert.match(board2d, /board\.gridLineWidth \?\? DEFAULT_TACTICAL_GRID_LINE_WIDTH/);
   assert.match(board3d, /board\.gridLineColor \?\? fallbackColor/);

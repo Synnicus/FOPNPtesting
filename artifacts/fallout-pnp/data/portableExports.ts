@@ -44,6 +44,7 @@ import {
 import { validateCustomPerk, validateCustomWeaponMod } from './customRules.ts';
 import { validateCustomRace } from './races.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
+import { isCharacterAddictionList } from './conditions.ts';
 import { isCustomToolProfile } from './tools.ts';
 import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from './combatVoiceProfiles.ts';
 import {
@@ -785,6 +786,7 @@ function isCharacterRecord(value: unknown): value is Character {
         && Object.entries(value.vehicleCrew.passengerCharacterIds).every(([seat, id]) =>
           /^\d{1,3}$/.test(seat) && Number(seat) > 0 && typeof id === 'string' && id.length <= 128)))
     && isStringArray(value.conditions)
+    && (value.addictions === undefined || isCharacterAddictionList(value.addictions))
     && positionValid
     && (value.effects === undefined || Array.isArray(value.effects))
     && (value.inventoryWeaponIds === undefined || isStringArray(value.inventoryWeaponIds))

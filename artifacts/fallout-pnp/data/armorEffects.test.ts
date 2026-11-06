@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUILT_IN_ARMOR } from './armor.ts';
-import { aggregateArmorEffects, resolveArmorAwareSheet, resolveGasExposureResistances } from './armorEffects.ts';
+import { aggregateArmorEffects, hasGasMaskProtection, resolveArmorAwareSheet, resolveGasExposureResistances } from './armorEffects.ts';
 import { sortInitiativeEntries, syncInitiativeEntrySheet } from './initiativeSync.ts';
 import { UNCONDITIONAL_ARMOR_CLASS_PERKS } from './unconditionalArmorClassPerks.ts';
 
@@ -46,6 +46,14 @@ test('gas mask protects against inhaled gas only and leaves headwear independent
   assert.deepEqual(resistance, { inhaled: 100, contact: 0 });
   assert.equal(sheet.helmet?.id, helmet.id);
   assert.equal(sheet.gasResistance, 100);
+});
+
+test('Power Armor Helmet activates gas-mask protection and removing it restores the previous status', () => {
+  const powerHelmet = armor('power_helmet');
+  assert.equal(hasGasMaskProtection({ equippedHelmetId: powerHelmet.id, wearingGasMask: false }), true);
+  assert.deepEqual(resolveGasExposureResistances({ helmet: powerHelmet }), { inhaled: 100, contact: 0 });
+  assert.equal(hasGasMaskProtection({ equippedHelmetId: undefined, wearingGasMask: false }), false);
+  assert.equal(hasGasMaskProtection({ equippedHelmetId: undefined, wearingGasMask: true }), true);
 });
 
 test('effective radiation resistance includes base, trait, resistance perks, active effects, and worn armor', () => {

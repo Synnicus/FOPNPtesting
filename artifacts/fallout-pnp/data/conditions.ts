@@ -1,4 +1,12 @@
-import type { CampaignStatusDefinition, Character, SPECIALStats } from '../context/types.ts';
+import type {
+  AddictionStatusId as CharacterAddictionStatusId,
+  CampaignStatusDefinition,
+  Character,
+  CharacterAddiction,
+  SPECIALStats,
+} from '../context/types.ts';
+
+export type AddictionStatusId = CharacterAddictionStatusId;
 
 export const CONDITION_IDS = {
   minorWithdrawal: 'minorWithdrawal',
@@ -13,20 +21,51 @@ export const ADDICTION_STATUS_IDS = [
   CONDITION_IDS.addictionRecovery,
 ] as const;
 
-export type AddictionStatusId = typeof ADDICTION_STATUS_IDS[number];
 export type ConditionId = typeof CONDITION_IDS[keyof typeof CONDITION_IDS];
 
 export function isAddictionStatusId(id: string): id is AddictionStatusId {
   return ADDICTION_STATUS_IDS.some(statusId => statusId === id);
 }
 
-/** Keeps at most one withdrawal/recovery stage while preserving unrelated conditions. */
-export function setAddictionStatus(
-  conditions: readonly string[],
-  nextStatus?: AddictionStatusId,
-): string[] {
-  const retainedConditions = conditions.filter(id => !isAddictionStatusId(id));
-  return nextStatus ? [...retainedConditions, nextStatus] : retainedConditions;
+export function isCharacterAddiction(value: unknown): value is CharacterAddiction {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.chemId === 'string'
+    && record.chemId.trim().length > 0
+    && record.chemId.length <= 128
+    && typeof record.stage === 'string'
+    && isAddictionStatusId(record.stage);
+}
+
+export function isCharacterAddictionList(value: unknown): value is CharacterAddiction[] {
+  return Array.isArray(value)
+    && value.length <= 200
+    && value.every(isCharacterAddiction)
+    && new Set(value.map(addiction => addiction.chemId)).size === value.length;
+}
+
+export function normalizeCharacterAddictions(value: unknown): CharacterAddiction[] {
+  if (!Array.isArray(value)) return [];
+  const byChemId = new Map<string, CharacterAddiction>();
+  for (const entry of value) {
+    if (isCharacterAddiction(entry)) {
+      byChemId.set(entry.chemId, { chemId: entry.chemId, stage: entry.stage });
+    }
+  }
+  return [...byChemId.values()];
+}
+
+export function setCharacterAddiction(
+  addictions: readonly CharacterAddiction[] | undefined,
+  chemId: string,
+  stage: AddictionStatusId,
+): CharacterAddiction[] {
+  const normalizedId = chemId.trim();
+  if (!normalizedId) return [...(addictions ?? [])];
+  return [
+    ...(addictions ?? []).filter(addiction => addiction.chemId !== normalizedId),
+    { chemId: normalizedId, stage },
+  ];
 }
 
 export interface ConditionDefinition {
@@ -37,6 +76,8 @@ export interface ConditionDefinition {
   blocksHealing: boolean;
   /** Present for conditions whose activation and removal are not automated. */
   control?: 'user-or-gm';
+  /** Identifies the chem for computed per-addiction status rows. */
+  sourceChemId?: string;
 }
 
 export const CONDITION_DEFINITIONS: readonly ConditionDefinition[] = [
@@ -144,35 +185,47 @@ export function getConditionDefinition(
 }
 
 export function computeConditionModifiers(
-  char: Pick<Character, 'conditions'>,
+  char: Pick<Character, 'conditions' | 'addictions'>,
   campaignStatuses: readonly CampaignStatusDefinition[] = [],
 ): ConditionModifiers {
   const statMods: Partial<SPECIALStats> = {};
   const active: ConditionDefinition[] = [];
   let blocksHealing = false;
 
-  for (const id of char.conditions ?? []) {
-    const condition = getConditionDefinition(id, campaignStatuses);
-    if (!condition) continue;
+  const apply = (condition: ConditionDefinition) => {
     active.push(condition);
     blocksHealing ||= condition.blocksHealing;
     for (const [key, value] of Object.entries(condition.statMods) as [keyof SPECIALStats, number][]) {
       statMods[key] = (statMods[key] ?? 0) + value;
     }
+  };
+
+  for (const id of char.conditions ?? []) {
+    const condition = getConditionDefinition(id, campaignStatuses);
+    if (condition) apply(condition);
+  }
+  for (const addiction of char.addictions ?? []) {
+    const condition = getConditionDefinition(addiction.stage, campaignStatuses);
+    if (!condition) continue;
+    apply({
+      ...condition,
+      id: `addiction:${encodeURIComponent(addiction.chemId)}:${addiction.stage}`,
+      sourceChemId: addiction.chemId,
+    });
   }
 
   return { statMods, blocksHealing, active };
 }
 
 export function isHealingBlocked(
-  char: Pick<Character, 'conditions'>,
+  char: Pick<Character, 'conditions' | 'addictions'>,
   campaignStatuses: readonly CampaignStatusDefinition[] = [],
 ): boolean {
   return computeConditionModifiers(char, campaignStatuses).blocksHealing;
 }
 
 export function resolveHpChange(
-  char: Pick<Character, 'conditions' | 'currentHp' | 'maxHp'>,
+  char: Pick<Character, 'conditions' | 'addictions' | 'currentHp' | 'maxHp'>,
   amount: number,
   campaignStatuses: readonly CampaignStatusDefinition[] = [],
 ): number {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Character } from '../context/types.ts';
-import { assignVehicleSeatExclusive, boardedIds, vehicleCrewIds } from '../components/tactical/crew.ts';
+import { assignVehicleSeatExclusive, boardedIds, vehicleCrewBadgeOffset, vehicleCrewIds } from '../components/tactical/crew.ts';
 import { createTacticalBoard, makeBoardToken, type TacticalBoard } from './tacticalBoard.ts';
 
 const actor = (id: string, extras: Partial<Character> = {}) => ({
@@ -89,4 +89,20 @@ test('replacing an occupied passenger seat restores the released character to th
   assert.equal(currentVehicle.vehicleCrew?.passengerCharacterIds?.['1'], newPassenger.id);
   assert.equal(board.tokens.some(token => token.characterId === newPassenger.id), false);
   assert.equal(board.tokens.some(token => token.characterId === oldPassenger.id), true);
+});
+
+test('vehicle crew portraits include every occupied seat and stay centered as a row', () => {
+  const vehicle = actor('vehicle', {
+    vehicleCrew: {
+      pilotCharacterId: 'pilot',
+      gunnerCharacterId: 'gunner',
+      passengerCharacterIds: { '1': 'passenger-1', '2': 'passenger-2' },
+    },
+  });
+  assert.deepEqual(vehicleCrewIds(vehicle), ['pilot', 'gunner', 'passenger-1', 'passenger-2']);
+
+  const offsets = vehicleCrewIds(vehicle).map((_, index, crew) => vehicleCrewBadgeOffset(index, crew.length, 14));
+  assert.deepEqual(offsets, [-21, -7, 7, 21]);
+  assert.equal(offsets.reduce((sum, offset) => sum + offset, 0), 0);
+  assert.equal(vehicleCrewBadgeOffset(0, 1, 14), 0);
 });

@@ -20,17 +20,29 @@ test('Drunk is no longer a Conditions toggle and can be removed from Active Effe
   assert.match(characters, /filter\(id => id !== CONDITION_IDS\.drunk\)/);
 });
 
-test('withdrawal and recovery are managed through one addiction-status picker', () => {
-  const pickerStart = characters.indexOf('visible={showAddictionStatusPick}');
-  const pickerEnd = characters.indexOf('visible={showBodyPick}', pickerStart);
-  const addictionPicker = characters.slice(pickerStart, pickerEnd);
+test('withdrawal stage is selected before causes and causes are added from active-effect cards', () => {
+  const chemPickerStart = characters.indexOf('visible={showAddictionChemPick}');
+  const stagePickerStart = characters.indexOf('visible={showAddictionStagePick}', chemPickerStart);
+  const bodyPickerStart = characters.indexOf('visible={showBodyPick}', stagePickerStart);
+  const chemPicker = characters.slice(chemPickerStart, stagePickerStart);
+  const stagePicker = characters.slice(stagePickerStart, bodyPickerStart);
 
   assert.match(characters, /testID="character-open-addiction-status-picker"/);
   assert.match(characters, /conditionDefinitions\.filter\(condition => condition\.id !== CONDITION_IDS\.drunk && !isAddictionStatusId\(condition\.id\)\)/);
-  assert.match(addictionPicker, /title="ADDICTION STATUS"/);
-  assert.match(addictionPicker, /items=\{addictionStatusOptions\}/);
-  assert.match(addictionPicker, /if \(!status\) \{[\s\S]*setAddictionStatus\(current\.conditions \?\? \[\]\)/);
-  assert.match(addictionPicker, /const nextStatus = status\.id;[\s\S]*setAddictionStatus\(current\.conditions \?\? \[\], nextStatus\)/);
+  assert.match(characters, /setPendingAddictionStageId\(null\);[\s\S]*setShowAddictionStagePick\(true\)/);
+  assert.doesNotMatch(chemPicker, /setShowAddictionStagePick\(true\)/);
+  assert.match(chemPicker, /title=\{pendingAddictionStageId/);
+  assert.match(chemPicker, /items=\{addictionChemChoices\}/);
+  assert.match(chemPicker, /setCharacterAddiction\(current\.addictions, chem\.id, stage\)/);
+  assert.match(chemPicker, /conditions: legacyStatusId[\s\S]*filter\(id => id !== legacyStatusId\)/);
+  assert.match(stagePicker, /title="ADDICTION STAGE"/);
+  assert.match(stagePicker, /items=\{addictionStatusOptions\}/);
+  assert.match(stagePicker, /conditions\.includes\(stage\)[\s\S]*conditions: \[\.\.\.conditions, stage\]/);
+  assert.match(characters, /testID=\{`character-active-addiction-\$\{addiction\.chemId\}`\}/);
+  assert.match(characters, /testID=\{`character-remove-addiction-\$\{addiction\.chemId\}`\}/);
+  assert.match(characters, /addictions: \(current\.addictions \?\? \[\]\)\.filter\(item => item\.chemId !== addiction\.chemId\)/);
+  assert.match(characters, /testID=\{`character-add-addiction-cause-\$\{addiction\.chemId\}`\}/);
+  assert.match(characters, /testID=\{`character-add-addiction-cause-legacy-\$\{statusId\}`\}/);
 });
 
 test('Add Chem appears above the addiction-status control', () => {

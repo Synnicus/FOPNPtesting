@@ -56,6 +56,11 @@ import { computeConditionModifiers, type ConditionDefinition } from '@/data/cond
 import {
   fastShotAppliesToSkill,
 } from '@/data/effectiveRules';
+import {
+  DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
+  TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES, tacticalAttackLightPenalty,
+} from '@/data/combatLighting';
+import { appendApSpentToCombatLog } from '@/data/combatLog';
 import { resolveArmorAwareSheet } from '@/data/armorEffects';
 import type { ResolvedArmorSheet } from '@/data/armorEffects';
 import { resolveDefenderHandWeapon } from '@/data/combatantEquipment';
@@ -147,7 +152,7 @@ import {
 } from '@/data/areaEffects';
 import { Character, Injury, Weapon, InitiativeEntry, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, NaturalProtection, EMPTY_NATURAL_PROTECTION, CustomToolDefensiveBuffs, DamageType, PositionType, SkillType, CustomToolProfile } from '@/context/types';
 import { createVehicleInitiativeEntry } from '@/data/initiativeSync';
-import { HEAL_FALLEN_AP_COST, HEAL_FALLEN_SKILLS, armorOnlyArmorClass, getHealFallenAPCost, getHealFallenSkillOptions, type CombatSkillResolutionMethod, type HealFallenSkill, type TimedCombatSkillAction } from '@/data/combatSkills';
+import { HEAL_FALLEN_AP_COST, HEAL_FALLEN_SKILLS, armorOnlyArmorClass, getHealFallenAPCost, getHealFallenSkillOptions, planTimedSkillAP, type CombatSkillResolutionMethod, type HealFallenSkill, type TimedCombatSkillAction } from '@/data/combatSkills';
 
 function resolveCombatSheet(
   character: Character,
@@ -166,6 +171,7 @@ function resolveCombatSheet(
     traits: character.traits,
     perks: character.perks,
     conditions: character.conditions,
+    addictions: character.addictions,
     effects: character.effects,
     raceBounds: race ? { min: race.specialMin, max: race.specialMax } : undefined,
     raceDefinition: race,
@@ -207,20 +213,10 @@ function percentileRoll(tens: number, units: number) { return digitVal(tens) * 1
 function genId() { return Date.now().toString() + Math.random().toString(36).substr(2, 9); }
 
 // ─── Modifier tables ──────────────────────────────────────────────────────────
-const LIGHT_OPTIONS = [
-  { label: 'Clear day / Well-lit building', value: 0 },
-  { label: 'Light clouds', value: 5 },
-  { label: 'Medium clouds', value: 10 },
-  { label: 'Heavy clouds', value: 15 },
-  { label: 'Medium-lit building', value: 20 },
-  { label: 'Light rain or dust', value: 30 },
-  { label: 'Medium rain or dust', value: 40 },
-  { label: 'Bad light indoors', value: 50 },
-  { label: 'Heavy rain or dust', value: 60 },
-  { label: 'Downpour / Cave with torch', value: 80 },
-  { label: 'Blizzard / Hurricane', value: 150 },
-  { label: 'Total darkness', value: 200 },
-];
+const LIGHT_OPTIONS = TACTICAL_LIGHTING_CONDITIONS.map(({ label, penalty }) => ({
+  label,
+  value: penalty,
+}));
 
 interface TargetedOption { label: string; ranged: number; melee: number; key: string; bodyPart: BodyPart | null; }
 const TARGETED_OPTIONS: TargetedOption[] = [
@@ -1028,7 +1024,7 @@ export default function CombatScreen() {
   const combatSfxPlayer13 = useAudioPlayer(null);
   const combatSfxPlayer14 = useAudioPlayer(null);
   const combatSfxPlayer15 = useAudioPlayer(null);
-  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, spendAttackResources, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP, addTempAC,
+  const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, spendAttackResources, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
     pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash,
     customCombatVoiceProfiles,
@@ -1892,7 +1888,22 @@ export default function CombatScreen() {
 
   // Blind attacker suffers worst-case darkness penalty (manual light table).
   const blindDarknessPenalty = attackerInjury?.blind ? TOTAL_DARKNESS_PENALTY : 0;
-  const rawLightPenalty = Math.max(lightPenalty, blindDarknessPenalty);
+  const boardLightingCondition = app.tacticalBoard.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION;
+  const boardMoonPhase = app.tacticalBoard.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE;
+  const mapLightingApplies = !!boardSource;
+  const activeLightPenalty = tacticalAttackLightPenalty({
+    mappedAttacker: mapLightingApplies,
+    manualPenalty: lightPenalty,
+    condition: boardLightingCondition,
+    moonPhase: boardMoonPhase,
+  });
+  const boardLightingLabel = TACTICAL_LIGHTING_CONDITIONS.find(option => option.id === boardLightingCondition)?.label
+    ?? TACTICAL_LIGHTING_CONDITIONS[0].label;
+  const boardMoonLabel = TACTICAL_MOON_PHASES.find(option => option.id === boardMoonPhase);
+  const activeLightLabel = mapLightingApplies
+    ? `${boardLightingLabel}${boardMoonLabel && boardMoonLabel.penalty > 0 ? ` · ${boardMoonLabel.label} (−${boardMoonLabel.penalty}%)` : ''}`
+    : LIGHT_OPTIONS.find(option => option.value === lightPenalty)?.label ?? '—';
+  const rawLightPenalty = Math.max(activeLightPenalty, blindDarknessPenalty);
 
   // Light penalty after Night Vision perk; a night sight or armor optics ignores it entirely.
   const effectiveLightPenalty = modEffects.ignoresLightPenalty || attackerSheet?.ignoresLightPenalties
@@ -2156,7 +2167,7 @@ export default function CombatScreen() {
     resetAttackState();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attackerId, defenderId, weapon?.id, isBurst, burstShots, burstMode, doubleShotActive,
-      rangeMod, lightPenalty, coverPenalty, weaponBonus, targetedIdx, specialUnarmedAttackId]);
+      rangeMod, activeLightPenalty, coverPenalty, weaponBonus, targetedIdx, specialUnarmedAttackId]);
 
   useEffect(() => {
     setIsBurst(false); setBurstShots(3); setTargetedIdx(0);
@@ -2217,17 +2228,21 @@ export default function CombatScreen() {
           ? 'targeted'
           : 'single');
     app.addCombatLogEntry(
-      `${attacker.name} attacks ${defender.name} with ${weapon?.name ?? 'Unarmed attack'} (${mode})...`,
+      appendApSpentToCombatLog(
+        `${attacker.name} attacks ${defender.name} with ${weapon?.name ?? 'Unarmed attack'} (${mode})...`,
+        effectiveAPCost,
+      ),
       'attack',
       attacker.id,
       defender.id,
     );
-  }, [app.addCombatLogEntry, attacker, defender, weapon, isBurst, doubleShotActive, isAimed]);
+  }, [app.addCombatLogEntry, attacker, defender, weapon, isBurst, doubleShotActive, isAimed, effectiveAPCost]);
 
   const recordAttackOutcome = useCallback((
     outcome: string,
     damage: number,
     additionalDamage: string[] = [],
+    apSpent?: number,
   ) => {
     if (attackOutcomeLoggedRef.current || !attacker || !defender) return;
     attackOutcomeLoggedRef.current = true;
@@ -2243,7 +2258,10 @@ export default function CombatScreen() {
       ...additionalDamage.filter(Boolean),
     ].join(' + ');
     app.addCombatLogEntry(
-      `${attacker.name} ${outcome}! ${defender.name} takes ${damageText}!`,
+      appendApSpentToCombatLog(
+        `${attacker.name} ${outcome}! ${defender.name} takes ${damageText}!`,
+        apSpent,
+      ),
       'damage',
       attacker.id,
       defender.id,
@@ -2276,6 +2294,7 @@ export default function CombatScreen() {
       const luckUnits = rollD10();
       const luckRoll = percentileRoll(luckTens, luckUnits);
       if (luckRoll > attacker.special.luck * 10) {
+        const apLost = attacker.currentAP;
         setTensFace(luckTens);
         setUnitsFace(luckUnits);
         setShotDamages(null);
@@ -2283,9 +2302,9 @@ export default function CombatScreen() {
         setPrimaryIsCrit(false);
         setIsCritFail(false);
         setShowCritFailModal(false);
-        spendAP(attacker.id, attacker.currentAP);
+        if (apLost > 0) spendAP(attacker.id, apLost);
         notify('Beta Software Check Failed', `Luck check ${luckRoll} exceeded ${attacker.special.luck * 10}. The tagged-skill action fails and all remaining AP are lost.`);
-        recordAttackOutcome('fails the Beta Software check', 0);
+        recordAttackOutcome('fails the Beta Software check and loses all remaining AP', 0, [], apLost);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         return;
       }
@@ -2828,6 +2847,10 @@ export default function CombatScreen() {
   const selectAttackWeapon = useCallback((weaponId: string) => {
     if (weapon?.id === weaponId) return;
     setAttackWeaponId(weaponId === activeWeapon?.id ? null : weaponId);
+    const selectedWeapon = allWeapons.find(item => item.id === weaponId);
+    if (attacker && selectedWeapon) {
+      app.addCombatLogEntry(`${attacker.name} selects ${selectedWeapon.name} for attacks.`, 'action', attacker.id);
+    }
     setIsBurst(false);
     setBurstShots(3);
     setTargetedIdx(0);
@@ -2836,7 +2859,7 @@ export default function CombatScreen() {
     setDamageOverride('');
     resetAttackState();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [weapon, activeWeapon, attacker, hasAmmo, weaponBroken, loadedAmmo, automaticInventoryTrackingEnabled, reloadApCost, spendAP, reloadWeapon, resetAttackState]);
+  }, [weapon, activeWeapon, attacker, allWeapons, app.addCombatLogEntry, hasAmmo, weaponBroken, loadedAmmo, automaticInventoryTrackingEnabled, reloadApCost, spendAP, reloadWeapon, resetAttackState]);
 
   // Reload a SPECIFIC held gun (dual-wield chooser) — uses that weapon's own
   // mods for reload cost/magazine, not the active weapon's.
@@ -2869,8 +2892,13 @@ export default function CombatScreen() {
       return;
     }
     reloadWeapon(attacker.id, w.id);
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(`${attackActor?.name ?? attacker.name} reloads ${w.name}.`, cost),
+      'action',
+      attackActor?.id ?? attacker.id,
+    );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-  }, [attacker, attackActor, customWeaponMods, allAmmo, automaticInventoryTrackingEnabled, spendAP, reloadWeapon]);
+  }, [attacker, attackActor, customWeaponMods, allAmmo, automaticInventoryTrackingEnabled, spendAP, reloadWeapon, app.addCombatLogEntry]);
 
   // Using a chem costs 3 AP. Inventory, AP, and immediate effect changes are
   // committed together when Automatic Inventory Tracking is enabled.
@@ -2899,8 +2927,13 @@ export default function CombatScreen() {
       return;
     }
     setShowChemPicker(false);
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(`${attacker.name} takes ${chem.name}.`, CHEM_AP_COST),
+      'action',
+      attacker.id,
+    );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-  }, [attacker, useInventoryItem]);
+  }, [attacker, useInventoryItem, app.addCombatLogEntry]);
 
   const handleTakeAlcohol = useCallback(() => {
     if (!attacker) return;
@@ -2920,8 +2953,13 @@ export default function CombatScreen() {
       return;
     }
     setShowChemPicker(false);
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(`${attacker.name} drinks ${alcohol.name}.`, CHEM_AP_COST),
+      'action',
+      attacker.id,
+    );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-  }, [attacker, useInventoryItem]);
+  }, [attacker, useInventoryItem, app.addCombatLogEntry]);
 
   const inventoryUseOptions = attacker
     ? [
@@ -2972,17 +3010,30 @@ export default function CombatScreen() {
       return;
     }
     setShowInventoryItemPicker(false);
+    const itemName = category === 'tool'
+      ? BUILT_IN_TOOLS.find(tool => tool.id === itemId)?.name ?? itemId
+      : customConsumables.find(item => item.id === itemId)?.name ?? itemId;
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(`${attacker.name} uses ${itemName}.`, AP_COSTS.USE_ITEM),
+      'action',
+      attacker.id,
+    );
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attacker, useInventoryItem]);
+  }, [attacker, useInventoryItem, customConsumables, app.addCombatLogEntry]);
 
   // Set the loaded ammo type. Changing ammo is FREE (GM bookkeeping) — the AP
   // cost of loading is handled by the RELOAD action, not by picking a type.
   const handleSetAmmo = useCallback((newAmmoId: string | undefined) => {
     if (!attacker || !weapon) return;
+    const currentAmmoId = attacker.weaponAmmoStates.find(state => state.weaponId === weapon.id)?.ammoTypeId;
     setAmmoType(attacker.id, weapon.id, newAmmoId);
+    if (currentAmmoId !== newAmmoId) {
+      const ammoName = newAmmoId ? allAmmo.find(ammo => ammo.id === newAmmoId)?.name ?? newAmmoId : 'default ammunition';
+      app.addCombatLogEntry(`${attacker.name} changes ${weapon.name} ammunition to ${ammoName}.`, 'action', attacker.id);
+    }
     setShowAmmoPicker(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attacker, weapon, setAmmoType]);
+  }, [attacker, weapon, allAmmo, setAmmoType, app.addCombatLogEntry]);
 
   // Equip into a specific hand, charging AP unless free. Used directly for
   // unambiguous switches and by the hand-choice modal for dual-wield swaps.
@@ -2996,10 +3047,20 @@ export default function CombatScreen() {
       }
     }
     equipWeapon(attacker.id, weaponId, hand);
+    const weaponName = allWeapons.find(item => item.id === weaponId)?.name ?? weaponId;
+    const handLabel = hand === 'both' ? 'in both hands' : `in the ${hand} hand`;
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(
+        `${attacker.name} equips ${weaponName} ${handLabel}.`,
+        free ? 0 : AP_COSTS.EQUIP_WEAPON,
+      ),
+      'action',
+      attacker.id,
+    );
     setShowWeaponPicker(false);
     setPendingHandChoice(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attacker, spendAP, equipWeapon]);
+  }, [attacker, allWeapons, spendAP, equipWeapon, app.addCombatLogEntry]);
 
   // Equip/switch to a weapon from the inventory. Free manual SET WEAPON.
   // Hand-aware: a 1H weapon goes to an open hand when one is free; when both
@@ -3016,6 +3077,7 @@ export default function CombatScreen() {
     // hand reassignment — prevents a 1H weapon occupying both hand slots).
     if (weaponId === L || weaponId === R) {
       setActiveWeapon(attacker.id, weaponId);
+      app.addCombatLogEntry(`${attacker.name} switches to ${newW.name}.`, 'action', attacker.id);
       setShowWeaponPicker(false);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       return;
@@ -3028,7 +3090,7 @@ export default function CombatScreen() {
     if (!R) { equipWithHand(weaponId, free, 'right'); return; }  // right hand open
     // Both hands hold 1H weapons → ask which to replace.
     setPendingHandChoice({ weaponId, free });
-  }, [attacker, allWeapons, equipWithHand, setActiveWeapon]);
+  }, [attacker, allWeapons, equipWithHand, setActiveWeapon, app.addCombatLogEntry]);
 
   // Weapons the attacker can switch to: their carried inventory (equipped
   // weapon included as fallback for older characters).
@@ -3041,7 +3103,7 @@ export default function CombatScreen() {
     : [];
 
   // Spend AP on a movement/position action, auto-applying position when relevant.
-  const handleApAction = useCallback((cost: number, newPosition?: PositionType) => {
+  const handleApAction = useCallback((cost: number, newPosition?: PositionType, actionLabel?: string) => {
     if (!attacker) return;
     const ok = spendAP(attacker.id, cost);
     if (!ok) {
@@ -3050,8 +3112,20 @@ export default function CombatScreen() {
       return;
     }
     if (newPosition) setPosition(attacker.id, newPosition);
+    const actionText = newPosition === 'crouching'
+      ? `${attacker.name} crouches.`
+      : newPosition === 'standing'
+        ? `${attacker.name} stands up.`
+        : newPosition === 'prone'
+          ? `${attacker.name} goes prone.`
+          : `${attacker.name} ${actionLabel ?? 'takes an action'}.`;
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(actionText, cost),
+      'action',
+      attacker.id,
+    );
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attacker, spendAP, setPosition]);
+  }, [attacker, spendAP, setPosition, app.addCombatLogEntry]);
 
   // Generic labelled AP action (reload/equip/item/skills/mine). Optionally runs
   // the reload logic on the equipped weapon.
@@ -3064,16 +3138,32 @@ export default function CombatScreen() {
       return;
     }
     if (alsoReload && weapon) reloadWeapon(attacker.id, weapon.id);
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(`${attacker.name} performs ${label}.`, cost),
+      'action',
+      attacker.id,
+    );
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [attacker, weapon, spendAP, reloadWeapon]);
+  }, [attacker, weapon, spendAP, reloadWeapon, app.addCombatLogEntry]);
 
   const handleCombatSkillResolution = useCallback((request: CombatSkillRequest) => {
     if (request.action === 'completeHealFallen') {
       if (!request.actionId || !request.method) return;
+      const pendingAction = (pendingCombatSkillActions ?? []).find(action => action.id === request.actionId);
       completeHealFallen({
         actionId: request.actionId,
         resolution: { method: request.method, roll: request.roll },
       });
+      if (pendingAction) {
+        const actorName = characters.find(character => character.id === pendingAction.actorId)?.name ?? 'Combatant';
+        const targetName = characters.find(character => character.id === pendingAction.targetId)?.name ?? 'target';
+        app.addCombatLogEntry(
+          `${actorName} resolves Heal Fallen on ${targetName}.`,
+          'action',
+          pendingAction.actorId,
+          pendingAction.targetId,
+        );
+      }
       setCompletionHealActionId(null);
     } else if (request.action === 'robotRepair') {
       if (!attacker || !defender || !request.method) return;
@@ -3083,6 +3173,12 @@ export default function CombatScreen() {
         resolution: { method: request.method, roll: request.roll },
         repairDice: request.repairDice,
       });
+      app.addCombatLogEntry(
+        `${attacker.name} attempts Repair on ${defender.name}.`,
+        'action',
+        attacker.id,
+        defender.id,
+      );
     } else if (!attacker) {
       return;
     } else if (request.action === 'general') {
@@ -3090,15 +3186,38 @@ export default function CombatScreen() {
         notify('Start Combat First', 'Timed skill AP and round duration require tracked combat.');
         return;
       }
-      startTimedSkillAction({
-        actorId: attacker.id,
-        label: request.label ?? 'GM skill action',
+      const label = request.label?.trim() || 'GM skill action';
+      const plan = planTimedSkillAP({
+        availableAP: attacker.currentAP,
         apCost: request.ap,
         durationRounds: request.rounds,
         confirmSpendAllRemaining: request.spendAllRemaining,
       });
+      const canBegin = plan.valid
+        && initiativeEntries.some(entry => entry.characterId === attacker.id)
+        && !(pendingCombatSkillActions ?? []).some(action => action.actorId === attacker.id);
+      startTimedSkillAction({
+        actorId: attacker.id,
+        label,
+        apCost: request.ap,
+        durationRounds: request.rounds,
+        confirmSpendAllRemaining: request.spendAllRemaining,
+      });
+      if (canBegin) {
+        app.addCombatLogEntry(
+          appendApSpentToCombatLog(`${attacker.name} begins ${label}.`, plan.spentAP),
+          'action',
+          attacker.id,
+        );
+      }
     } else {
       if (!defender || !request.skill) return;
+      const apPlan = planTimedSkillAP({
+        availableAP: attacker.currentAP,
+        apCost: getHealFallenAPCost(attacker),
+        durationRounds: 1,
+        confirmSpendAllRemaining: request.spendAllRemaining,
+      });
       resolveHealFallen({
         actorId: attacker.id,
         targetId: defender.id,
@@ -3106,10 +3225,26 @@ export default function CombatScreen() {
         resolution: request.method ? { method: request.method, roll: request.roll } : undefined,
         confirmSpendAllRemaining: request.spendAllRemaining,
       });
+      const canBegin = apPlan.valid
+        && !attacker.isKnockedOut
+        && !(pendingCombatSkillActions ?? []).some(action => action.actorId === attacker.id)
+        && (request.method !== undefined || apPlan.completionRoundOffset > 0);
+      if (canBegin) {
+        app.addCombatLogEntry(
+          appendApSpentToCombatLog(`${attacker.name} begins Heal Fallen on ${defender.name}.`, apPlan.spentAP),
+          'action',
+          attacker.id,
+          defender.id,
+        );
+      }
     }
     setShowCombatSkill(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  }, [attacker, defender, combatActive, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen]);
+  }, [
+    attacker, defender, combatActive, initiativeEntries, pendingCombatSkillActions, characters,
+    startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen,
+    app.addCombatLogEntry,
+  ]);
 
   const handleCancelCombatSkillAction = useCallback((action: TimedCombatSkillAction) => {
     const actorName = characters.find(character => character.id === action.actorId)?.name ?? 'this combatant';
@@ -3135,9 +3270,15 @@ export default function CombatScreen() {
   // Setting up a tripod costs ALL remaining AP for the round (success or fail).
   const handleSetupTripod = useCallback(() => {
     if (!attacker || attacker.currentAP < 1) return;
-    spendAP(attacker.id, attacker.currentAP);
+    const apSpent = attacker.currentAP;
+    if (!spendAP(attacker.id, apSpent)) return;
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(`${attacker.name} sets up a tripod.`, apSpent),
+      'action',
+      attacker.id,
+    );
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  }, [attacker, spendAP]);
+  }, [attacker, spendAP, app.addCombatLogEntry]);
 
   const handleLayMine = () => {
     if (!attacker || !attackerSheet) return;
@@ -3156,6 +3297,16 @@ export default function CombatScreen() {
       setPendingLayDevice(null);
       return;
     }
+    app.addCombatLogEntry(
+      appendApSpentToCombatLog(
+        succeeded
+          ? `${attacker.name} lays ${pendingLayDevice.name}.`
+          : `${attacker.name} fails to lay ${pendingLayDevice.name}.`,
+        AP_COSTS.LAYING_MINE,
+      ),
+      'action',
+      attacker.id,
+    );
     if (succeeded) {
       const id = `device-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       const zeroSkills = Object.fromEntries(Object.keys(attacker.skills).map(key => [key, 0])) as unknown as Character['skills'];
@@ -3232,15 +3383,6 @@ export default function CombatScreen() {
     setPendingLayPlacementCell(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
-
-  // Defend: forfeit remaining AP, converting it to temporary AC.
-  const handleDefend = useCallback(() => {
-    if (!attacker || attacker.currentAP < 1) return;
-    const remaining = attacker.currentAP;
-    spendAP(attacker.id, remaining);
-    addTempAC(attacker.id, remaining);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  }, [attacker, spendAP, addTempAC]);
 
   // ─── Injury helpers for crit effects ─────────────────────────────────────────
   const makeInjury = useCallback((location: Injury['location'], description: string): Injury => ({
@@ -3395,6 +3537,7 @@ export default function CombatScreen() {
     if (critFailEntry) return;
     setCritFailEntry(entry);
     const notes: string[] = [`${manual ? 'Manual pick' : 'Rolled'} ${entry.roll}: ${entry.title}`];
+    let apLost = 0;
     const isExplosiveOrEnergy = !!weapon && (weapon.damageType === 'explosion' || weapon.damageType === 'plasma' || weapon.damageType === 'laser' || weapon.damageType === 'fire' || weapon.skill === 'energyWeapons');
 
     if (weapon) {
@@ -3412,7 +3555,8 @@ export default function CombatScreen() {
       if (weapon) { notes.push('Weapon jammed — 1 turn to unjam; ammo discarded'); if (weapon.magazineSize > 0) spendAmmo(attacker.id, weapon.id, currentAmmo); }
     }
     if (entry.loseAllAP) {
-      if (attacker.currentAP > 0) spendAP(attacker.id, attacker.currentAP);
+      const remainingAP = attacker.currentAP;
+      if (remainingAP > 0 && spendAP(attacker.id, remainingAP)) apLost += remainingAP;
       notes.push('Lost all remaining AP');
     }
     if (entry.explode) {
@@ -3439,7 +3583,8 @@ export default function CombatScreen() {
       }
     }
     if (entry.slipAndFall) {
-      if (attacker.currentAP > 0) spendAP(attacker.id, attacker.currentAP);
+      const remainingAP = attacker.currentAP;
+      if (remainingAP > 0 && spendAP(attacker.id, remainingAP)) apLost += remainingAP;
       setPosition(attacker.id, 'prone');
       notes.push('Slipped and fell — lost all AP, now prone (must get up next round; no AGI AC while down)');
     }
@@ -3457,7 +3602,10 @@ export default function CombatScreen() {
     }
     setCritFailNotes(notes);
     app.addCombatLogEntry(
-      `Critical failure effect on ${attacker.name}: ${notes.join('; ')}`,
+      appendApSpentToCombatLog(
+        `Critical failure effect on ${attacker.name}: ${notes.join('; ')}`,
+        apLost,
+      ),
       'critical',
       attacker.id,
       defender?.id,
@@ -3560,7 +3708,11 @@ export default function CombatScreen() {
           { key: 'use_skill', label: 'USE SKILL', cost: AP_COSTS.USE_SKILL, costText: 'GM AP', onPress: () => { setCompletionHealActionId(null); setShowCombatSkill(true); } },
           { key: 'lay_mine', label: 'LAY MINE', cost: AP_COSTS.LAYING_MINE, onPress: handleLayMine },
         ] as { key: string; label: string; cost: number; costText?: string; onPress: () => void }[]).map(action => {
-          const disabled = action.key === 'use_skill' ? attacker.currentAP < 1 : attacker.currentAP < action.cost;
+          const opensPicker = action.key === 'take_chems' || action.key === 'equip'
+            || (action.key === 'grab_use_item' && automaticInventoryTrackingEnabled);
+          const disabled = action.key === 'use_skill'
+            ? attacker.currentAP < 1
+            : !opensPicker && attacker.currentAP < action.cost;
           return (
             <TouchableOpacity key={action.key} disabled={disabled} style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.4 : 1 }} onPress={action.onPress}>
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{action.label}</Text>
@@ -3572,13 +3724,9 @@ export default function CombatScreen() {
           <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>SET UP TRIPOD</Text>
           <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>ALL AP</Text>
         </TouchableOpacity>
-        <TouchableOpacity disabled={attacker.currentAP < 1} style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: '#4a8c3f', opacity: attacker.currentAP < 1 ? 0.4 : 1 }} onPress={handleDefend}>
-          <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: '#4a8c3f' }}>DEFEND</Text>
-          <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>→ +AC</Text>
-        </TouchableOpacity>
       </View>
       <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, fontStyle: 'italic' }}>
-        Set Up Tripod spends ALL remaining AP this round (success or fail). Defend forfeits remaining AP, converting it to temporary AC.
+        Set Up Tripod spends ALL remaining AP this round (success or fail).
       </Text>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         <TouchableOpacity style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.mutedForeground }} onPress={() => { setWeaponPickerFree(true); setShowWeaponPicker(true); }}>
@@ -4830,7 +4978,7 @@ export default function CombatScreen() {
                       const pos = attacker.position ?? 'standing';
                       const moveCost = pos === 'standing' ? AP_COSTS.WALK_1 : pos === 'crouching' ? AP_COSTS.CROUCH_1 : AP_COSTS.PRONE_1;
                       return (
-                        <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary, flexDirection: 'row', justifyContent: 'center', gap: 6 }} onPress={() => handleApAction(moveCost)}>
+                        <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary, flexDirection: 'row', justifyContent: 'center', gap: 6 }} onPress={() => handleApAction(moveCost, undefined, 'moves 1 hex')}>
                           <Feather name="move" size={14} color={colors.primary} />
                           <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary }}>MOVE 1 HEX ({moveCost} AP)</Text>
                         </TouchableOpacity>
@@ -4875,7 +5023,11 @@ export default function CombatScreen() {
                     ] as { key: string; label: string; cost: number; costText?: string; onPress: () => void }[]).map(action => {
                       // Timing is GM-selected in the combat-skill sheet, so it
                       // must remain available for an underfunded skill action.
-                      const disabled = action.key === 'use_skill' ? attacker.currentAP < 1 : attacker.currentAP < action.cost;
+                      const opensPicker = action.key === 'take_chems' || action.key === 'equip'
+                        || (action.key === 'grab_use_item' && automaticInventoryTrackingEnabled);
+                      const disabled = action.key === 'use_skill'
+                        ? attacker.currentAP < 1
+                        : !opensPicker && attacker.currentAP < action.cost;
                       return (
                         <TouchableOpacity
                           key={action.key}
@@ -4897,18 +5049,9 @@ export default function CombatScreen() {
                       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>SET UP TRIPOD</Text>
                       <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>ALL AP</Text>
                     </TouchableOpacity>
-                    {/* Defend — forfeit remaining AP → temp AC */}
-                    <TouchableOpacity
-                      disabled={attacker.currentAP < 1}
-                      style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: '#4a8c3f', opacity: attacker.currentAP < 1 ? 0.4 : 1 }}
-                      onPress={handleDefend}
-                    >
-                      <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: '#4a8c3f' }}>DEFEND</Text>
-                      <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>→ +AC</Text>
-                    </TouchableOpacity>
                   </View>
                   <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, fontStyle: 'italic' }}>
-                    Set Up Tripod spends ALL remaining AP this round (success or fail). Defend forfeits remaining AP, converting it to temporary AC.
+                    Set Up Tripod spends ALL remaining AP this round (success or fail).
                   </Text>
                   {/* GM overrides — free, no AP */}
                   <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
@@ -5108,10 +5251,15 @@ export default function CombatScreen() {
                   <Stepper value={rangeMod} step={3} min={-99} max={99} onChange={v => { setUseBoardRange(false); setRangeMod(v); }} />
                 </View>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>LIGHT</Text><Text numberOfLines={1} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{LIGHT_OPTIONS.find(o => o.value === lightPenalty)?.label ?? '—'}</Text></View>
-                  <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 10, paddingVertical: 6 }} onPress={() => setShowLightPicker(true)}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: lightPenalty === 0 ? '#4a8c3f' : colors.destructive }}>{lightPenalty === 0 ? '0%' : `−${lightPenalty}%`}</Text>
-                    <Feather name="chevron-down" size={14} color={colors.mutedForeground} />
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>{mapLightingApplies ? 'MAP LIGHT' : 'LIGHT'}</Text><Text numberOfLines={1} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{activeLightLabel}</Text></View>
+                  <TouchableOpacity
+                    disabled={mapLightingApplies}
+                    accessibilityLabel={mapLightingApplies ? `Map lighting penalty ${activeLightPenalty} percent` : 'Choose light conditions'}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 10, paddingVertical: 6, opacity: mapLightingApplies ? 0.7 : 1 }}
+                    onPress={() => { if (!mapLightingApplies) setShowLightPicker(true); }}
+                  >
+                    <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: activeLightPenalty === 0 ? '#4a8c3f' : colors.destructive }}>{activeLightPenalty === 0 ? '0%' : `−${activeLightPenalty}%`}</Text>
+                    {mapLightingApplies ? <Feather name="map-pin" size={14} color={colors.mutedForeground} /> : <Feather name="chevron-down" size={14} color={colors.mutedForeground} />}
                   </TouchableOpacity>
                 </View>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -5193,7 +5341,9 @@ export default function CombatScreen() {
                         const selected = posIdxFromChar === i;
                         return (
                           <TouchableOpacity key={i} style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: colors.radius, backgroundColor: selected ? colors.primary : colors.secondary, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }} onPress={() => {
-                            if (attacker) setPosition(attacker.id, posMap[i]);
+                            if (!attacker || (attacker.position ?? 'standing') === posMap[i]) return;
+                            setPosition(attacker.id, posMap[i]);
+                            app.addCombatLogEntry(`${attacker.name} sets attack position to ${posMap[i]}.`, 'action', attacker.id);
                           }}>
                             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: selected ? colors.primaryForeground : colors.mutedForeground }}>{opt.label.toUpperCase()}</Text>
                             {opt.bonus !== 0 && <Text style={{ fontSize: 10, color: selected ? colors.primaryForeground + 'cc' : '#4a8c3f' }}>+{opt.bonus}%</Text>}
@@ -5611,7 +5761,14 @@ export default function CombatScreen() {
         )}
 
       </ScrollView>
-
+    </View>
+  );
+  // Keep picker and confirmation modals outside the visualizer's Modal. When
+  // these live inside combatPanel, React Native Web nests them under the board
+  // portal, leaving them behind the visualizer overlay and making the menu
+  // buttons appear unresponsive.
+  const combatModals = (
+    <>
       <Modal visible={showVehicleSystemPicker && !!defender?.vehicle} transparent animationType="slide" onRequestClose={() => setShowVehicleSystemPicker(false)}>
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.78)' }}>
           <View style={{ maxHeight: '72%', backgroundColor: colors.card, borderTopLeftRadius: 15, borderTopRightRadius: 15, borderWidth: 1, borderColor: colors.border }}>
@@ -5730,7 +5887,7 @@ export default function CombatScreen() {
         });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }} title="ADD COMBATANT" characters={activeCharacters.filter(c => !c.combatDevice && !initiativeEntries.some(e => e.characterId === c.id))} allWeapons={allWeapons} allArmor={allArmor} hardcoreRadiationRules={hardcoreRadiationRules} mutantGhoulRadiationRules={mutantGhoulRadiationRules} ghoulRadiationHealingOption={ghoulRadiationHealingOption} />
-      <LightPickerModal visible={showLightPicker} value={lightPenalty} onChange={setLightPenalty} onClose={() => setShowLightPicker(false)} />
+      <LightPickerModal visible={showLightPicker && !mapLightingApplies} value={lightPenalty} onChange={setLightPenalty} onClose={() => setShowLightPicker(false)} />
       <Modal
         visible={showGlowingAuraModal}
         transparent
@@ -6072,7 +6229,7 @@ export default function CombatScreen() {
           setPendingLayPlacementCell(null);
         }}
       />
-    </View>
+    </>
   );
   const combatHudWeapons: CombatHudWeaponSlot[] = (() => {
     const equippedSlots = attacker?.vehicle
@@ -6170,6 +6327,14 @@ export default function CombatScreen() {
       onCloseInitiativeTracker={closeInitiativeTracker}
       combatHudWeapons={combatHudWeapons}
       selectedAttackWeaponId={weapon?.id ?? null}
+      targetingRangeProfile={{
+        effectiveWeaponRange: effectiveRange,
+        statRange,
+        meleeOrUnarmed: isMeleeOrUnarmed,
+        doubleShot: doubleShotActive,
+        canAttack: !!attacker && !!weapon && !attacker.combatDevice
+          && (!attacker.vehicle || !!vehicleGunner) && selectedAttackModeAvailable,
+      }}
       selectedFireMode={combatHudFireMode}
       targetedAttackOptions={!vehicleTargeting && weaponCanTarget ? TARGETED_OPTIONS.slice(1).map(option => ({
         key: option.key,
@@ -6278,6 +6443,7 @@ export default function CombatScreen() {
         return true;
       }}
     />}
+    {combatModals}
     <VehicleTreadCrashResolutionModal
       event={pendingVehicleTreadCrashes[0] ?? null}
       characters={characters}

@@ -631,6 +631,9 @@ test('guided tours require user clicks, preserve route targets, and transition b
   assert.ok(!target.includes('onTourPress'));
   assert.ok(overlay.includes('onPress={nextStep}'), 'Next remains available on every step');
   assert.ok(provider.includes("setScreen('section-complete')"), 'finishing a topic shows its transition screen');
+  assert.ok(overlay.includes('onMoveShouldSetPanResponderCapture'), 'the tutorial panel can be dragged from its content');
+  assert.ok(overlay.includes('bottom: panelBottomOffset'), 'the tutorial panel defaults above the bottom tab bar');
+  assert.ok(!overlay.includes('Drag tutorial tips') && !overlay.includes('name="move"'), 'the dedicated drag handle is removed');
 });
 
 test('3D combat-board controls and upload messages are translated for every supported locale', () => {

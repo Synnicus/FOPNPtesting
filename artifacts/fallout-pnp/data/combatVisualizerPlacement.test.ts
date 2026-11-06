@@ -170,16 +170,18 @@ test('the bottom portrait is the only token-settings opener', () => {
   assert.match(dock, /variant="portrait"/);
 });
 
-test('2D combat tokens and the lower HUD show tag-aware fallback character artwork', () => {
+test('2D tokens, the lower HUD, and vehicle crew badges use tag-aware cropped portraits', () => {
   const hudPortrait = readFileSync(new URL('../components/tactical/CombatantPortrait.tsx', import.meta.url), 'utf8');
-  assert.match(board2D, /defaultRaceStandee\(ch\.race, getCharacterRaceTagIds\(ch\)\)/);
+  assert.match(board2D, /defaultRacePortrait\(ch\.race, getCharacterRaceTagIds\(ch\)\)/);
   assert.match(board2D, /const customArtwork = t\.imageDataUri \|\| ch\?\.portrait/);
-  assert.match(board2D, /customArtwork \|\| \(ch \? defaultRaceStandee/);
+  assert.match(board2D, /customArtwork \|\| \(ch \? defaultRacePortrait/);
   assert.match(board2D, /fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'/);
+  assert.match(board2D, /defaultRacePortrait\(member\.race, getCharacterRaceTagIds\(member\)\)/);
   assert.match(hudPortrait, /showFallbackCharacterArtwork && character && !isVehicle/);
-  assert.match(hudPortrait, /defaultRaceStandee\(character\.race, getCharacterRaceTagIds\(character\)\)/);
+  assert.match(hudPortrait, /defaultRacePortrait\(character\.race, getCharacterRaceTagIds\(character\)\)/);
+  assert.match(hudPortrait, /contentFit="cover"[\s\S]*?contentPosition=\{\{ left: '50%', top:/);
   assert.match(hudPortrait, /showFallbackCharacterArtwork/);
-  assert.match(hudPortrait, /resizeMode="contain"/);
+  assert.match(board3D, /defaultRacePortrait\(crewMember\.race, getCharacterRaceTagIds\(crewMember\)\)/);
 });
 
 test('3D model fallback and model removal retain the character standee artwork', () => {
@@ -371,7 +373,8 @@ test('GM token controls hug their buttons above the lower combat HUD', () => {
   assert.match(combat, /onPress=\{beginGmTokenMove\}/);
   assert.match(combat, /onPress=\{removeGmTokenFromBoard\}/);
   assert.match(combat, /testID="gm-token-move-panel"/);
-  assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
+  assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.doesNotMatch(combat, /const cameraControlsEnabled =[^;]*targetingStep/);
   assert.match(combat, /cameraControlsEnabled =[\s\S]*?\(\!\!pendingPlacement \|\| \(tab !== 'place' && tab !== 'spawn'\)\)/);
   assert.match(combat, /tokens: current\.tokens\.filter\(token => token\.characterId !== characterId\)/);
   assert.match(combat, /Click a grid cell to move \{0\}, or cancel\./);

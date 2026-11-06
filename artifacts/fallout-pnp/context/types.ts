@@ -814,6 +814,14 @@ export interface CharacterBoardAppearance {
 }
 
 // ─── Character ────────────────────────────────────────────────────────────────
+export type AddictionStatusId = 'minorWithdrawal' | 'majorWithdrawal' | 'addictionRecovery';
+
+/** Withdrawal/recovery stage tracked independently for each chem profile. */
+export interface CharacterAddiction {
+  chemId: string;
+  stage: AddictionStatusId;
+}
+
 export interface Character {
   id: string;
 
@@ -996,6 +1004,8 @@ export interface Character {
   /** Fire/acid and similar hazards tick at the end of this combatant's turn. */
 
   conditions: string[];
+  /** Per-chem withdrawal/recovery stages; one current stage per chem profile. */
+  addictions?: CharacterAddiction[];
 
   // Biography / notes
 

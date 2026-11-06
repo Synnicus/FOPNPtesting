@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import type { Character } from '@/context/types';
 import { useColors } from '@/hooks/useColors';
-import { defaultRaceStandee } from '@/data/raceStandees';
+import { defaultRacePortrait, defaultRacePortraitFocusY } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import { raceIconPath } from './raceIcons';
@@ -32,8 +32,11 @@ export default function CombatantPortrait({ character, size = 28, active = false
   const isVehicle = Boolean(character?.vehicle ?? vehicle);
   const icon = isVehicle ? 'truck' : undefined;
   const fallbackArtwork = showFallbackCharacterArtwork && character && !isVehicle
-    ? defaultRaceStandee(character.race, getCharacterRaceTagIds(character))
+    ? defaultRacePortrait(character.race, getCharacterRaceTagIds(character))
     : undefined;
+  const fallbackFocusY = showFallbackCharacterArtwork && character && !isVehicle
+    ? defaultRacePortraitFocusY(character.race, getCharacterRaceTagIds(character))
+    : 0.5;
   return (
     <View
       accessible={false}
@@ -50,7 +53,12 @@ export default function CombatantPortrait({ character, size = 28, active = false
       ) : displayPortrait ? (
         <Image source={{ uri: displayPortrait }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
       ) : fallbackArtwork ? (
-        <Image source={fallbackArtwork} resizeMode="contain" style={{ width: '100%', height: '100%' }} />
+        <ExpoImage
+          source={fallbackArtwork}
+          contentFit="cover"
+          contentPosition={{ left: '50%', top: `${Math.round(fallbackFocusY * 100)}%` }}
+          style={{ width: '100%', height: '100%' }}
+        />
       ) : icon ? (
         <Feather name={icon} size={size * 0.58} color={c.text} />
       ) : (

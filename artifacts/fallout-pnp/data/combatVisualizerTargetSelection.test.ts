@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const modalSource = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
 const dockSource = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
+const board2DSource = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
+const board3DSource = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
 const tapHandler = modalSource.slice(
   modalSource.indexOf('const onTap ='),
   modalSource.indexOf('const cancelMovement ='),
@@ -38,6 +40,30 @@ test('target selection assigns the attacker and defender together only after cho
     initiativeSelection,
     /else \{\s*recordHudLog\(tr\('Selected: \{0\}', nameOf\(characterId\)\), false\);\s*\}/,
   );
+});
+
+test('targeting mode ignores empty map taps and has an explicit cancel control', () => {
+  assert.match(tapHandler, /if \(targetingStep && hit\?\.kind !== 'token' && hit\?\.kind !== 'crew'\) return;/);
+  assert.match(modalSource, /testID="combat-visualizer-cancel-targeting"/);
+  assert.match(modalSource, /accessibilityLabel=\{tr\('Cancel target selection'\)\}/);
+  assert.match(modalSource, /pointerEvents=\{targetingStep \? 'box-none' : 'none'\}/);
+  assert.match(modalSource, /targetingHighlights=\{targetingHighlights\}/);
+  assert.match(board2DSource, /targetingHighlights\?: readonly CombatTargetingHighlight\[\]/);
+  assert.match(board3DSource, /targetingHighlights\?: readonly \{/);
+  assert.match(modalSource, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.doesNotMatch(modalSource, /const cameraControlsEnabled =[^;]*targetingStep/);
+});
+
+test('2D and 3D tokens receive the same range bands with the requested opacity', () => {
+  assert.match(modalSource, /classifyTargetingRange\(tokenDistance\(source, token, board\), targetingRangeProfile\)/);
+  assert.match(modalSource, /const clearShot = boardSightline\(source, token, board\)\.clear/);
+  assert.match(board2DSource, /targetingOpacity = targetingBand === 'unavailable' \? 0\.15 : 0\.3/);
+  assert.match(board2DSource, /fillOpacity=\{targetingOpacity\}/);
+  assert.match(board3DSource, /targetingOpacity = targetingBand === 'unavailable' \? 0\.15 : 0\.3/);
+  assert.match(board3DSource, /applyCharacterOverlayTint\([\s\S]*?targetingOverlay\.opacity/);
+  assert.match(modalSource, /vehicleCrewIds\(vehicle\)/);
+  assert.match(board2DSource, /crewTargetBand = props\.targetingHighlights\?\.find/);
+  assert.match(board3DSource, /crewTargetBand = props\.targetingHighlights\?\.find/);
 });
 
 test('out-of-turn target selection warns without changing initiative or remaining AP', () => {

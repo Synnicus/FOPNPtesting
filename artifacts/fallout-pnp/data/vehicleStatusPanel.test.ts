@@ -10,10 +10,15 @@ const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisu
 const panel = readFileSync(resolve(testDirectory, '../components/tactical/VehicleStatusPanel.tsx'), 'utf8');
 const characterPanel = readFileSync(resolve(testDirectory, '../components/tactical/CharacterStatusPanel.tsx'), 'utf8');
 
-test('vehicle Status button sits beside Crew and opens a status popup for the selected vehicle', () => {
+test('vehicle Status button sits beneath its portrait and opens a status popup for the selected vehicle', () => {
   const crewButton = dock.indexOf('testID="combat-hud-vehicle-crew"');
   const statusButton = dock.indexOf('testID="combat-hud-vehicle-status"');
-  assert.ok(crewButton >= 0 && statusButton > crewButton);
+  const portraitPanel = dock.indexOf('testID="combat-hud-selected-character-panel"');
+  const centerControls = dock.indexOf('testID="combat-hud-center-controls"');
+  assert.ok(portraitPanel >= 0 && portraitPanel < statusButton && statusButton < centerControls);
+  assert.ok(crewButton > centerControls);
+  assert.match(dock.slice(statusButton, centerControls), /width: portraitWidth/);
+  assert.match(dock.slice(statusButton, centerControls), /minHeight: 21/);
   assert.match(dock.slice(statusButton), /\{tr\('STATUS'\)\}/);
   assert.match(dock, /width: hasSelectedCharacter \? '100%'/);
   assert.match(visualizer, /'vehicleStatus'/);

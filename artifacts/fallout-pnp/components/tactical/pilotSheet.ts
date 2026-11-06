@@ -15,7 +15,7 @@ export function effectivePilotSkill(character: Character, ctx: PilotContext): nu
   const race = getCharacterRaceDefinition(character);
   const sheet = resolveArmorAwareSheet({
     special: character.special, skills: character.skills, taggedSkills: character.taggedSkills, traits: character.traits,
-    perks: character.perks, conditions: character.conditions, effects: character.effects,
+    perks: character.perks, conditions: character.conditions, addictions: character.addictions, effects: character.effects,
     raceBounds: race ? { min: race.specialMin, max: race.specialMax } : undefined, raceDefinition: race,
     nightPersonPeriod: character.nightPersonPeriod, racialNaturalArmorClass: race?.naturalACBonus,
     naturalArmorClass: character.naturalProtection?.armorClass, manualDerivedStats: character.manualDerivedStats,

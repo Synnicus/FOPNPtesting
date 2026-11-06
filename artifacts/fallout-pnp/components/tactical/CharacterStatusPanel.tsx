@@ -2,11 +2,13 @@ import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text } from '@/components/LocalizedText';
-import type { Armor, CampaignStatusDefinition, Character, Injury, SPECIALStats } from '@/context/types';
+import type { Armor, CampaignStatusDefinition, Character, CustomConsumable, Injury, SPECIALStats } from '@/context/types';
 import { CONDITION_IDS, getConditionDefinition } from '@/data/conditions';
+import { ALCOHOL_CONSUMABLES, getChemProfileChoices } from '@/data/chems';
 import { formatActiveEffectModifiers, formatArmorProtection, formatConditionModifiers, formatInjuryModifiers } from '@/data/characterStatusSummary';
 import { computeInjuryEffects, INJURY_LOCATION_INFO } from '@/data/injuries';
 import { armorHits, wornArmor } from '@/data/armorCondition';
+import { hasGasMaskProtection } from '@/data/armorEffects';
 import { MAX_RADIATION, formatHardcoreRadiationPenalties, hardcoreRadiationRule, isRadiationSicknessImmune, radiationSicknessEffect, radiationSicknessLabel, type GhoulRadiationHealingOption } from '@/data/radiation';
 import { useColors } from '@/hooks/useColors';
 import { tr } from './i18n';
@@ -93,6 +95,7 @@ function HealthMeter({ current, max, label, danger = false }: { current: number;
 export default function CharacterStatusPanel({
   character,
   allArmor,
+  customConsumables,
   campaignStatuses,
   hardcoreRadiationRules,
   mutantGhoulRadiationRules,
@@ -101,6 +104,7 @@ export default function CharacterStatusPanel({
 }: {
   character: Character;
   allArmor: readonly Armor[];
+  customConsumables: readonly CustomConsumable[];
   campaignStatuses: readonly CampaignStatusDefinition[];
   hardcoreRadiationRules: boolean;
   mutantGhoulRadiationRules: boolean;
@@ -124,6 +128,11 @@ export default function CharacterStatusPanel({
   const activeInjuries = (character.injuries ?? []).filter(injury => injury.isActive);
   const conditions = [...new Set(character.conditions ?? [])]
     .map(id => ({ id, definition: getConditionDefinition(id, campaignStatuses) }));
+  const addictionChemNames = new Map([
+    ...getChemProfileChoices(customConsumables).map(chem => [chem.id, chem.name] as const),
+    ...ALCOHOL_CONSUMABLES.map(chem => [chem.id, chem.name] as const),
+  ]);
+  const addictions = character.addictions ?? [];
   const withdrawalIds = new Set<string>([CONDITION_IDS.minorWithdrawal, CONDITION_IDS.majorWithdrawal, CONDITION_IDS.addictionRecovery]);
   const withdrawalConditions = conditions.filter(condition => withdrawalIds.has(condition.id));
   const otherConditions = conditions.filter(condition => !withdrawalIds.has(condition.id));
@@ -133,6 +142,7 @@ export default function CharacterStatusPanel({
   const limbInjuryEffects = computeInjuryEffects(character);
   const hasOtherStatus = !!character.isKnockedOut || !!posture || !!character.combatDefenseSuppressed
     || activeInjuries.length > 0 || otherConditions.length > 0 || withdrawalConditions.length > 0
+    || addictions.length > 0
     || activeEffects.length > 0 || areaEffects.length > 0 || !!radiationEffect;
 
   return (
@@ -238,6 +248,23 @@ export default function CharacterStatusPanel({
           </ReadoutCard>
         ))}
 
+        {addictions.map(addiction => {
+          const definition = getConditionDefinition(addiction.stage, campaignStatuses);
+          const chemName = addictionChemNames.get(addiction.chemId) ?? addiction.chemId;
+          return (
+            <ReadoutCard
+              key={addiction.chemId}
+              title={tr('ADDICTION / WITHDRAWAL — {0}', `${chemName} · ${definition?.name ?? addiction.stage}`)}
+              testID={`combat-visualizer-addiction-${addiction.chemId}`}
+            >
+              <DetailLines lines={[
+                ...(definition ? [definition.description, ...formatConditionModifiers(definition)] : [tr('Condition details are not available.')]),
+                tr('Chem: {0}', chemName),
+              ]} tone="danger" />
+            </ReadoutCard>
+          );
+        })}
+
         {otherConditions.map(({ id, definition }) => (
           <ReadoutCard key={id} title={tr(definition?.name ?? id)} testID={`combat-visualizer-condition-${id}`}>
             <DetailLines lines={[
@@ -293,7 +320,7 @@ export default function CharacterStatusPanel({
             </Text>
           </ReadoutCard>
         )) : <Note>{tr('No body armor or helmet is equipped.')}</Note>}
-        {character.wearingGasMask ? (
+        {hasGasMaskProtection(character) ? (
           <ReadoutCard title={tr('GAS MASK')}>
             <DetailLines lines={[tr('Inhaled gas resistance +100%.')]} tone="good" />
           </ReadoutCard>

@@ -34,7 +34,8 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
   assert.match(visualizer, /initiativeOrderActive && activeId !== movementActor\.id && outOfTurnApprovedId !== movementActor\.id/);
   assert.match(appContext, /const hasActiveInitiative = s\.combatActive && s\.initiativeEntries\.length > 0/);
   assert.match(appContext, /hasActiveInitiative && !isActiveTurn && !allowOutOfTurn/);
-  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
+  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.doesNotMatch(visualizer, /const cameraControlsEnabled =[^;]*targetingStep/);
   assert.match(visualizer, /reachableWalkingCells\(/);
   assert.match(visualizer, /faceTokenToward\(attackerId, hit\.id\)/);
   assert.match(visualizer, /faceTokenToward\(attackerId, characterId\)/);
@@ -262,7 +263,7 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(visualizer, /\{\(targetingStep \|\| displayedDistance !== null\) \?/);
   assert.match(prompt, /Tap a token to set the target\./);
   assert.match(prompt, /testID="combat-visualizer-targeting-name"/);
-  assert.match(prompt, /tr\('Targeting: \{0\}', nameOf\(p\.defenderId\)\)/);
+  assert.match(prompt, /tr\('\{0\} Targeting: \{1\}', nameOf\(p\.attackerId\), nameOf\(p\.defenderId\)\)/);
   assert.match(prompt, /Shot distance: \{0\} m/);
   assert.match(prompt, /fontSize: mobileLandscape \? 11 : narrow \? 12 : 13/);
   assert.match(prompt, /fontVariant: \['tabular-nums'\]/);
@@ -274,10 +275,11 @@ test('targeting and range prompts float above the lower combat controls', () => 
 
 test('mobile web combat log and character controls float independently without a reserved bottom band', () => {
   assert.match(visualizer, /testID="combat-visualizer-floating-log"/);
-  assert.match(visualizer, /left: sideL \+ 8/);
-  assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ 4/);
+  assert.match(visualizer, /left: floatingHudLogLeft/);
+  assert.match(visualizer, /bottom: floatingHudLogBottom/);
   assert.match(visualizer, /const floatingHud = mobileLandscape \|\| \(Platform\.OS === 'web' && narrow\)/);
-  assert.match(visualizer, /showLogButton=\{!floatingHud\}/);
+  assert.match(visualizer, /showLogButton=\{!floatingHud \|\| !!selectedId\}/);
+  assert.match(visualizer, /!calc && floatingHud && !selectedId/);
   assert.match(visualizer, /left: floatingHudLeft/);
   assert.match(visualizer, /width: floatingHudWidth/);
   assert.match(visualizer, /iconOnly=\{!mobileLandscape\}/);
@@ -491,7 +493,8 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(visualizer, /hit\?\.kind === 'obstacle'/);
   assert.match(visualizer, /<ObstacleEditorPopup/);
   assert.doesNotMatch(visualizer, /obstacleDragEnabled|onObstacleDrop/);
-  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode && !targetingStep/);
+  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.doesNotMatch(visualizer, /const cameraControlsEnabled =[^;]*targetingStep/);
   assert.match(tacticalBoard, /export function isObstacleLibrary/);
   assert.match(tacticalBoard, /obstacle\.difficultTerrain/);
   assert.match(tacticalBoard, /boardSightline/);

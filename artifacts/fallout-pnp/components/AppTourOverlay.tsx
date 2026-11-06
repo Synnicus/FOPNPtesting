@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
-import { Animated, Easing, Modal, PanResponder, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Modal, PanResponder, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { APP_TOUR_TOPICS } from '@/data/appTour';
@@ -8,6 +8,7 @@ import { useAppTour, type TourLayer } from '@/context/AppTourContext';
 import type { AppTourRoute } from '@/data/appTour';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
+import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 
 const NAVIGATION_TARGET_FOR_ROUTE: Partial<Record<AppTourRoute, string>> = {
@@ -240,6 +241,8 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const mobileWebLandscape = useMobileWebLandscape();
+  const desktopWeb = Platform.OS === 'web' && width >= 900 && !mobileWebLandscape;
   const pathname = usePathname();
   const {
     active,
@@ -255,6 +258,23 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
   const topic = APP_TOUR_TOPICS.find(item => item.id === topicId);
   const step = topic?.steps[stepIndex];
   const normalizeRoute = (path: string) => path.replace(/^\/\(tabs\)/, '') || '/';
+  const onTabScreen = pathname === '/(tabs)'
+    || pathname.startsWith('/(tabs)/')
+    || ['/combat', '/characters', '/bestiary', '/equipment', '/campaign'].includes(pathname)
+    || (pathname === '/' && !!targetRects['navigation.combat']);
+  const bottomPad = Math.max(
+    insets.bottom,
+    mobileWebLandscape ? 4 : Platform.OS === 'web' ? 14 : 20,
+  ) + (mobileWebLandscape ? 2 : 6);
+  const bottomTabBarHeight = onTabScreen && !desktopWeb
+    ? (mobileWebLandscape ? 38 : 58) + bottomPad
+    : 0;
+  const panelBottomOffset = bottomTabBarHeight > 0
+    ? bottomTabBarHeight + 8
+    : Math.max(insets.bottom + 18, 28);
+  const bottomClearance = bottomTabBarHeight > 0
+    ? bottomTabBarHeight + 8
+    : Math.max(8, insets.bottom + 4);
   const routeMatches = step?.route === '/'
     ? (pathname === '/' || pathname === '/main-menu') && !!targetRects['main.continue']
     : step?.route === '/(tabs)'
@@ -315,6 +335,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
   const panResponder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) + Math.abs(gesture.dy) > 4,
+    onMoveShouldSetPanResponderCapture: (_event, gesture) => Math.abs(gesture.dx) + Math.abs(gesture.dy) > 4,
     onPanResponderGrant: () => {
       dragStartRef.current = dragOffsetRef.current;
     },
@@ -323,7 +344,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
       const minX = 8 - layout.x;
       const maxX = width - layout.width - 8 - layout.x;
       const minY = Math.max(8, insets.top + 4) - layout.y;
-      const maxY = height - Math.max(8, insets.bottom + 4) - layout.height - layout.y;
+      const maxY = height - bottomClearance - layout.height - layout.y;
       const next = {
         x: Math.max(Math.min(minX, maxX), Math.min(Math.max(minX, maxX), dragStartRef.current.x + gesture.dx)),
         y: Math.max(Math.min(minY, maxY), Math.min(Math.max(minY, maxY), dragStartRef.current.y + gesture.dy)),
@@ -331,12 +352,9 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
       dragOffsetRef.current = next;
       setDragOffset(next);
     },
-  }), [height, insets.bottom, insets.top, width]);
+  }), [bottomClearance, height, insets.top, width]);
 
   if (!active || minimized || screen !== 'lesson' || !isVisibleLayer || !step) return null;
-
-  const targetCenterY = target ? target.y + target.height / 2 : height / 2;
-  const bubbleAtTop = targetCenterY > height * 0.52;
 
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10000, elevation: 10000 }}>
@@ -381,6 +399,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
       )}
 
       <Animated.View
+        {...panResponder.panHandlers}
         pointerEvents="auto"
         onLayout={event => {
           bubbleLayoutRef.current = event.nativeEvent.layout;
@@ -389,9 +408,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
           position: 'absolute',
           left: 12,
           right: 12,
-          ...(bubbleAtTop
-            ? { top: Math.max(insets.top + 12, 18) }
-            : { bottom: Math.max(insets.bottom + 18, 28) }),
+          bottom: panelBottomOffset,
           maxWidth: 620,
           alignSelf: 'center',
           padding: 14,
@@ -411,14 +428,6 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
           <Text style={{ flex: 1, color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 0.9 }} numberOfLines={1}>
             {topic?.title ?? 'APP TOUR'} · {`STEP ${stepIndex + 1} / ${topic?.steps.length ?? 1}`}
           </Text>
-          <View
-            {...panResponder.panHandlers}
-            accessibilityRole="button"
-            accessibilityLabel="Drag tutorial tips"
-            style={{ minWidth: 28, minHeight: 28, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Feather name="move" size={15} color={colors.mutedForeground} />
-          </View>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="MINIMIZE TOUR" onPress={minimizeTour} style={{ padding: 4 }}>
             <Feather name="minus" size={17} color={colors.mutedForeground} />
           </TouchableOpacity>

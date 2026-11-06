@@ -266,11 +266,13 @@ export function ColorControl({
   value,
   testID,
   onChange,
+  hideTitle = false,
 }: {
   title: string;
   value: string;
   testID: string;
   onChange: (color: string) => void;
+  hideTitle?: boolean;
 }) {
   const colors = useColors();
   const [visible, setVisible] = useState(false);
@@ -278,8 +280,8 @@ export function ColorControl({
   useEffect(() => setSelected(value), [value]);
   return (
     <>
-      <View style={{ gap: 7 }}>
-        <Text style={{ color: colors.foreground, fontSize: 9, fontWeight: '800' }}>{title}</Text>
+      <View style={{ gap: hideTitle ? 0 : 7 }}>
+        {!hideTitle ? <Text style={{ color: colors.foreground, fontSize: 9, fontWeight: '800' }}>{title}</Text> : null}
         <TouchableOpacity
           testID={`${testID}-open`}
           accessibilityRole="button"

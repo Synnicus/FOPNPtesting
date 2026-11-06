@@ -159,11 +159,11 @@ export default function BlastPanel(props: {
           ) : null}
           {props.impact ? <Label>Tap a row to change its zone. Zones come from footprint distance to the impact center.</Label> : null}
           <Row>
-            <Btn icon="target" label="OPEN AOE DAMAGE" testID="combat-visualizer-open-aoe-damage" disabled={!props.impact || !Object.keys(final).length}
+            <Btn icon="target" label="OPEN AOE DAMAGE" testID="combat-visualizer-open-aoe-damage"
               onPress={() => props.onConfirm(profile.id, final)} />
             <Btn icon="x" label="CLEAR" onPress={props.onClear} />
           </Row>
-          <Note>Open the damage resolver to roll each effect and apply the assigned zones. Nothing is damaged from the board directly.</Note>
+          <Note>Open the damage resolver to roll each effect. If no impact was placed or no targets were assigned, choose blast zones there. The board never applies damage directly.</Note>
         </Section>
       ) : null}
     </View>

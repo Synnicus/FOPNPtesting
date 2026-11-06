@@ -2,7 +2,7 @@
  * Pure armor-effect aggregation and sheet resolver.  It deliberately has no
  * React, storage, or catalogue dependency: callers provide the armor list.
  */
-import type { Armor, ArmorEffects, CharacterSkills, CustomToolDefensiveBuffs, ManualDerivedStats, RaceProfile, SPECIALStats } from '../context/types.ts';
+import type { Armor, ArmorEffects, CharacterAddiction, CharacterSkills, CustomToolDefensiveBuffs, ManualDerivedStats, RaceProfile, SPECIALStats } from '../context/types.ts';
 import {
   applyImmediateTraitSpecial,
   applyNightPersonSpecial,
@@ -33,6 +33,15 @@ const SPECIAL_KEYS: (keyof SPECIALStats)[] = [
 const RESISTANCE_KEYS = [
   'gasResistance', 'poisonResistance', 'radiationResistance', 'electricityResistance',
 ] as const;
+
+export const POWER_ARMOR_HELMET_ID = 'power_helmet';
+
+export function hasGasMaskProtection(character: {
+  wearingGasMask?: boolean;
+  equippedHelmetId?: string;
+}): boolean {
+  return character.wearingGasMask === true || character.equippedHelmetId === POWER_ARMOR_HELMET_ID;
+}
 
 export const EMPTY_ARMOR_EFFECTS: Required<Pick<ArmorEffects, 'special' | 'skills'>> & ArmorEffects = {
   special: {},
@@ -118,12 +127,16 @@ export function resolveGasExposureResistances(input: GasExposureResistanceInput)
   contact: number;
 } {
   const helmetGas = input.helmetGasActive === false ? null : input.helmet;
+  const hasMaskProtection = hasGasMaskProtection({
+    wearingGasMask: input.wearingGasMask,
+    equippedHelmetId: input.helmet?.id,
+  });
   return {
     inhaled: Math.min(100,
       numeric(input.gasResistanceInhaled ?? input.gasResistance)
       + numeric(input.bodyArmor?.gasResistanceInhaled)
       + numeric(helmetGas?.gasResistanceInhaled)
-      + (input.wearingGasMask ? 100 : 0)),
+      + (hasMaskProtection ? 100 : 0)),
     contact: Math.min(100,
       numeric(input.gasResistanceContact ?? input.gasResistance)
       + numeric(input.bodyArmor?.gasResistanceContact)
@@ -138,6 +151,7 @@ export interface ArmorResolverInput {
   traits?: readonly string[];
   perks?: readonly { perkId: string; rank?: number }[];
   conditions?: readonly string[];
+  addictions?: readonly CharacterAddiction[];
   effects?: readonly {
     isActive?: boolean;
     statMods?: Partial<SPECIALStats>;
@@ -260,7 +274,10 @@ export function resolveArmorAwareSheet(input: ArmorResolverInput): ResolvedArmor
     withPerks, input.traits, hasTrait(input.traits, 'night_person') ? input.nightPersonPeriod ?? 'day' : undefined, input.raceBounds,
   );
   const effectiveSpecial = { ...nightPerson };
-  const conditionStats = computeConditionModifiers({ conditions: [...(input.conditions ?? [])] }).statMods;
+  const conditionStats = computeConditionModifiers({
+    conditions: [...(input.conditions ?? [])],
+    addictions: input.addictions ? [...input.addictions] : undefined,
+  }).statMods;
   let apMod = 0;
   let acMod = 0;
   let sequenceMod = 0;
@@ -350,7 +367,8 @@ export function resolveArmorAwareSheet(input: ArmorResolverInput): ResolvedArmor
     carryWeight: calculateCarryWeight(effectiveSpecial.strength, input.traits),
     carriedToolDefensiveBuffs: input.carriedToolDefensiveBuffs ?? {},
     gasResistance: clamp(
-      numeric(input.gasResistance) + armorEffects.gasResistance + (input.wearingGasMask ? 100 : 0)
+      numeric(input.gasResistance) + armorEffects.gasResistance
+        + (hasGasMaskProtection(input) ? 100 : 0)
         + numeric(input.carriedToolDefensiveBuffs?.gasResistance),
       0,
       100,

@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { LocalizedText as Text, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
+import { ColorControl } from './ModelColorPicker';
+import {
+  DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
+  TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES, tacticalLightingPenalty,
+} from '@/data/combatLighting';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_BOARD_TOTAL_ASSETS, MAX_TACTICAL_GRID_LINE_WIDTH,
   MIN_TACTICAL_GRID_LINE_WIDTH, type TacticalBoard,
@@ -9,8 +14,6 @@ import {
 import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { boardImageAssetTotal, pickBoardImage } from './boardAssets';
-
-const GRID_LINE_COLORS = ['#F2E6C9', '#A7CD8A', '#8DC3D6', '#D7A750', '#D97869', '#AB8FD0'];
 
 export default function SettingsPanel(props: {
   board: TacticalBoard; update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
@@ -23,6 +26,9 @@ export default function SettingsPanel(props: {
     const r = await pickBoardImage(board, board.backgroundDataUri?.length ?? 0, 0.8);
     if (!r) return; if ('error' in r) setMsg(r.error); else { setMsg(''); set({ backgroundDataUri: r.uri }); }
   };
+  const lightingCondition = board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION;
+  const moonPhase = board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE;
+  const scenePenalty = tacticalLightingPenalty(lightingCondition, moonPhase);
   return (
     <View style={{ gap: 8 }}>
       <Section title="GRID">
@@ -46,38 +52,107 @@ export default function SettingsPanel(props: {
         />
         <View style={{ gap: 5 }}>
           <Label>{tr('GRID LINE COLOR')}</Label>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: 7 }}>
             <Touch
               testID="combat-map-grid-color-default"
-              accessibilityRole="radio"
+              accessibilityRole="button"
               accessibilityLabel={tr('Grid line color {0}', tr('Default'))}
-              accessibilityState={{ selected: !board.gridLineColor }}
               onPress={() => set({ gridLineColor: undefined })}
-              style={{ minWidth: 48, minHeight: 36, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 5, borderWidth: 1, borderColor: !board.gridLineColor ? c.primary : c.border, borderRadius: 7, backgroundColor: c.background }}
+              style={{ minWidth: 48, minHeight: 40, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 5, borderWidth: 1, borderColor: !board.gridLineColor ? c.primary : c.border, borderRadius: 7, backgroundColor: c.background }}
             >
               <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c.text, borderWidth: 1, borderColor: c.border }} />
               <Text style={{ color: c.mutedForeground, fontSize: 8, fontWeight: '700' }}>{tr('Default')}</Text>
             </Touch>
-            {GRID_LINE_COLORS.map(color => {
-              const selected = board.gridLineColor?.toLowerCase() === color.toLowerCase();
-              return (
-                <Touch
-                  key={color}
-                  testID={`combat-map-grid-color-${color.slice(1).toLowerCase()}`}
-                  accessibilityRole="radio"
-                  accessibilityLabel={tr('Grid line color {0}', color)}
-                  accessibilityState={{ selected }}
-                  onPress={() => set({ gridLineColor: color })}
-                  style={{ minWidth: 38, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: selected ? c.primary : c.border, borderRadius: 7, backgroundColor: c.background }}
-                >
-                  <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: color, borderWidth: selected ? 2 : 1, borderColor: selected ? c.primary : c.border }} />
-                </Touch>
-              );
-            })}
+            <ColorControl
+              title={tr('GRID LINE COLOR')}
+              value={board.gridLineColor ?? c.text}
+              testID="combat-map-grid-color-wheel"
+              hideTitle
+              onChange={color => set({ gridLineColor: color })}
+            />
           </View>
         </View>
         <Label>DIFFICULT TERRAIN (AP MULTIPLIER)</Label>
         <Row>{([1, 2, 3] as const).map(t => <Btn key={t} compact label={`x${t}`} active={board.movementTerrain === t} onPress={() => set({ movementTerrain: t })} />)}</Row>
+        <View style={{ gap: 6 }}>
+          <Label>{tr('WEATHER / LIGHTING')}</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {TACTICAL_LIGHTING_CONDITIONS.map(condition => {
+              const active = lightingCondition === condition.id;
+              return (
+                <Touch
+                  key={condition.id}
+                  testID={`combat-map-lighting-${condition.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('{0}, to-hit penalty {1} percent', tr(condition.label), condition.penalty)}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => set({ lightingCondition: condition.id })}
+                  style={{
+                    width: '48%',
+                    flexGrow: 1,
+                    minHeight: 40,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    paddingHorizontal: 8,
+                    paddingVertical: 6,
+                    borderWidth: 1,
+                    borderColor: active ? c.primary : c.border,
+                    borderRadius: 8,
+                    backgroundColor: active ? c.primary + '18' : c.background,
+                  }}
+                >
+                  <Text numberOfLines={2} style={{ flex: 1, color: active ? c.primary : c.text, fontSize: 9, fontWeight: '700' }}>
+                    {tr(condition.label)}
+                  </Text>
+                  <Text style={{ color: condition.penalty === 0 ? c.primary : c.destructive, fontSize: 10, fontWeight: '800' }}>
+                    {condition.penalty === 0 ? '0%' : `−${condition.penalty}%`}
+                  </Text>
+                </Touch>
+              );
+            })}
+          </View>
+          <Label>{tr('MOON PHASE (ADDITIONAL AT NIGHT)')}</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {TACTICAL_MOON_PHASES.map(phase => {
+              const active = moonPhase === phase.id;
+              return (
+                <Touch
+                  key={phase.id}
+                  testID={`combat-map-moon-${phase.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('{0}, additional to-hit penalty {1} percent', tr(phase.label), phase.penalty)}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => set({ moonPhase: phase.id })}
+                  style={{
+                    width: '48%',
+                    flexGrow: 1,
+                    minHeight: 36,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    paddingHorizontal: 8,
+                    paddingVertical: 6,
+                    borderWidth: 1,
+                    borderColor: active ? c.primary : c.border,
+                    borderRadius: 8,
+                    backgroundColor: active ? c.primary + '18' : c.background,
+                  }}
+                >
+                  <Text numberOfLines={1} style={{ flex: 1, color: active ? c.primary : c.text, fontSize: 9, fontWeight: '700' }}>
+                    {tr(phase.label)}
+                  </Text>
+                  <Text style={{ color: phase.penalty === 0 ? c.primary : c.destructive, fontSize: 10, fontWeight: '800' }}>
+                    {phase.penalty === 0 ? '0%' : `−${phase.penalty}%`}
+                  </Text>
+                </Touch>
+              );
+            })}
+          </View>
+          <Note>{tr('Mapped attackers use this automatic to-hit penalty: {0}. Moon phase adds its listed penalty. Clear / sunny is the default.', scenePenalty === 0 ? '0%' : `−${scenePenalty}%`)}</Note>
+        </View>
         <Note>{board.grid === 'square' ? 'Square grids count diagonal steps as one cell (Chebyshev distance).' : 'Hex distance counts cells center to center; range uses the nearest footprint cells.'}</Note>
       </Section>
       <Section title="TERRAIN IMAGE">

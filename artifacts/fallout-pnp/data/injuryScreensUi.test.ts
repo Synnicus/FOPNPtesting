@@ -36,7 +36,7 @@ const injuries = [
   injury('eyes'),
 ];
 
-test('Rabid limb injuries stay out of character-editor hand restrictions and displayed effects', () => {
+test('Rabid limb injuries stay out of character-editor hand restrictions and duplicate effect summaries', () => {
   const character = { special, traits: ['rabid'], injuries };
   const effectiveInjuries = getEffectiveCripplingInjuries(character);
   const effects = computeInjuryEffects(character);
@@ -67,13 +67,13 @@ test('Rabid limb injuries stay out of character-editor hand restrictions and dis
   assert.match(weaponPicker, /weaponLegalForHand\(w, handPick\)/);
   assert.match(weaponPicker, /onSelect=\{w => \{ if \(handPick\) equipHand\(handPick, w\); \}\}/);
 
-  const injurySummary = characterSource.slice(
-    characterSource.indexOf('{/* Computed mechanical effects (auto-applied in combat) */'),
-    characterSource.indexOf('<View style={{ borderTopWidth: 1', characterSource.indexOf('{/* Computed mechanical effects (auto-applied in combat) */')),
-  );
-  assert.match(injurySummary, /computeInjuryEffects\(char\)/);
-  assert.match(injurySummary, /eff\.notes\.map/);
-  assert.match(injurySummary, /eff\.effectiveAgility/);
+  const activeEffectsStart = characterSource.indexOf('>ACTIVE EFFECTS</Text>');
+  const activeEffectsEnd = characterSource.indexOf('No active effects.', activeEffectsStart);
+  const injuryCards = characterSource.slice(activeEffectsStart, activeEffectsEnd);
+  assert.ok(activeEffectsStart >= 0 && activeEffectsEnd > activeEffectsStart);
+  assert.match(injuryCards, /char\.injuries\.length > 0 && char\.injuries\.map/);
+  assert.match(injuryCards, /info\.effectText/);
+  assert.doesNotMatch(characterSource, />INJURIES<\/Text>/);
 });
 
 test('combat uses shared injury results for Rabid attacks, defender stats, and blindness penalties', () => {
@@ -94,7 +94,9 @@ test('combat uses shared injury results for Rabid attacks, defender stats, and b
   assert.match(combatSource, /disabled=\{!canRoll \|\| !!attackBlocked \|\| !attackRollReady\}/);
   assert.match(combatSource, /const injuredAgi = defenderInjury\?\.effectiveAgility/);
   assert.match(combatSource, /const blindDarknessPenalty = attackerInjury\?\.blind \? TOTAL_DARKNESS_PENALTY : 0/);
-  assert.match(combatSource, /const rawLightPenalty = Math\.max\(lightPenalty, blindDarknessPenalty\)/);
+  assert.match(combatSource, /const activeLightPenalty = tacticalAttackLightPenalty\(\{/);
+  assert.match(combatSource, /mappedAttacker: mapLightingApplies/);
+  assert.match(combatSource, /const rawLightPenalty = Math\.max\(activeLightPenalty, blindDarknessPenalty\)/);
   assert.match(combatSource, /Math\.round\(rawLightPenalty \* \(1 - perkBonuses\.lightReduction \/ 100\)\)/);
 });
 

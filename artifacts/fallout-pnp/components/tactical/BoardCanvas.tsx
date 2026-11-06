@@ -2,13 +2,14 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, use
 import { AccessibilityInfo, PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
-import { visibleTokens } from './crew';
+import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
 import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
-import { defaultRaceStandee } from '@/data/raceStandees';
+import { defaultRacePortrait } from '@/data/raceStandees';
+import type { CombatTargetingHighlight } from '@/data/combatTargeting';
 import { getCharacterRaceTagIds } from '@/data/races';
-import { combatStatusBadgeDataUri, combatStatusBadgesFor } from '@/data/combatStatusBadges';
+import { combatStatusBadgeDataUri, combatStatusBadgeStackOffset, combatStatusBadgeStackStartOffset, combatStatusBadgesFor } from '@/data/combatStatusBadges';
 import {
   sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
   type BoardShotAnimation,
@@ -22,6 +23,9 @@ import {
 
 export const CELL = 32;
 const HEX_R = CELL / Math.sqrt(3);
+const VEHICLE_CREW_BADGE_SIZE = 12;
+const VEHICLE_CREW_BADGE_STEP = 14;
+const VEHICLE_CREW_BADGE_CENTER_BELOW_HEALTH = 13.5;
 // Preserve Metro's image source: SVG resolves numeric IDs on native and URI
 // objects on web, where Image.resolveAssetSource is not available.
 const DEFAULT_TERRAIN = require('../../assets/images/combat-desert.jpg');
@@ -33,12 +37,14 @@ export interface BoardCanvasHandle {
   focusOn: (cell: BoardCell, smooth?: boolean) => void;
 }
 export interface BoardRing { radius: number; color: string }
+export interface BoardCellHighlight { cell: BoardCell; color: string }
 
 interface Props {
   board: TacticalBoard;
   obstacleLibrary: ObstacleLibrary;
   characters: readonly Character[];
   selectedId: string | null;
+  targetingHighlights?: readonly CombatTargetingHighlight[];
   attackerId: string | null;
   defenderId: string | null;
   activeId: string | null;
@@ -48,6 +54,7 @@ interface Props {
   sightlineCells?: BoardCell[] | null;
   sightlineColor?: string;
   impact?: BoardCell | null;
+  blastZoneCells?: BoardCellHighlight[];
   shotAnimations?: readonly BoardShotAnimation[];
   showFacingIndicator?: boolean;
   facingPreview?: { characterId: string; facing: number } | null;
@@ -159,10 +166,19 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       const ch = propsRef.current.characters.find(k => k.id === t.characterId);
       if (!ch?.vehicle) continue;
       const tp = cellPoint(t, b.grid, CELL);
-      const ids = [ch.vehicleCrew?.pilotCharacterId, ch.vehicleCrew?.gunnerCharacterId].filter(Boolean) as string[];
+      const ids = vehicleCrewIds(ch).filter(id => {
+        const member = propsRef.current.characters.find(character => character.id === id);
+        return !!member && !member.inStorage;
+      });
+      const width = Math.max(16, t.width * CELL - 6);
+      const height = Math.max(16, t.length * (b.grid === 'hex' ? CELL * Math.sqrt(3) / 2 : CELL) - 6);
+      const tokenRadius = Math.max(width, height) / 2;
+      const badgeY = tp.y + tokenRadius + VEHICLE_CREW_BADGE_CENTER_BELOW_HEALTH;
       for (let i = 0; i < ids.length; i++) {
-        const slot = ids.length === 2 ? i : 0;
-        if (Math.hypot(wx - (tp.x - 9 + slot * 18), wy - (tp.y - CELL * 0.44 - 2)) <= 9) return { kind: 'crew', id: ids[i] };
+        const badgeX = tp.x + vehicleCrewBadgeOffset(i, ids.length, VEHICLE_CREW_BADGE_STEP);
+        if (Math.hypot(wx - badgeX, wy - badgeY) <= VEHICLE_CREW_BADGE_SIZE / 2 + 2) {
+          return { kind: 'crew', id: ids[i] };
+        }
       }
     }
     const inVisibleArt = (t: BoardToken) => {
@@ -341,6 +357,15 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const veh = !!ch?.vehicle;
     const deadCharacter = !!ch && !veh && ch.currentHp <= 0;
     const statusBadges = ch && !veh ? combatStatusBadgesFor(ch) : [];
+    const targetingBand = props.targetingHighlights?.find(highlight => highlight.characterId === t.characterId)?.band;
+    const targetingColor = targetingBand === 'inRange'
+      ? c.targetInRange
+      : targetingBand === 'longRange'
+        ? c.targetLongRange
+        : targetingBand === 'unavailable'
+          ? c.targetUnavailable
+          : null;
+    const targetingOpacity = targetingBand === 'unavailable' ? 0.15 : 0.3;
     const facing = props.facingPreview?.characterId === t.characterId
       ? props.facingPreview.facing
       : t.facing;
@@ -354,7 +379,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const customArtwork = t.imageDataUri || ch?.portrait;
     const uri = veh
       ? (t.mapIconDataUri ?? t.imageDataUri)
-      : (customArtwork || (ch ? defaultRaceStandee(ch.race, getCharacterRaceTagIds(ch)) : undefined));
+      : (customArtwork || (ch ? defaultRacePortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined));
     const fallbackCharacterArtwork = !veh && !!ch && !customArtwork;
     const sc = t.imageScale ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);
@@ -369,7 +394,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const off = offsetFor(t.characterId, p);
     const hitFlashOpacity = (props.shotAnimations ?? []).reduce((max, shot) => shot.defenderId === t.characterId
       ? Math.max(max, sampleShotAnimation(shot, frameNow).flashOpacity) : max, 0);
-    const crew = ch?.vehicle ? [ch.vehicleCrew?.pilotCharacterId, ch.vehicleCrew?.gunnerCharacterId].filter(Boolean).map(id => charOf(id as string)).filter(m => !!m && !m.inStorage) as Character[] : [];
+    const crew = ch?.vehicle
+      ? vehicleCrewIds(ch).map(id => charOf(id)).filter((member): member is Character => !!member && !member.inStorage)
+      : [];
     return (
       <G key={t.characterId} opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1} transform={`translate(${off.x} ${off.y})`}>
         {fp.map((f, i) => shape(f, sel ? c.primary : hue, role ?? (act ? c.primary : c.mutedForeground), `${t.characterId}-${i}`, veh ? 0.18 : 0.12))}
@@ -416,9 +443,25 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               </G>
             )}
             {deadCharacter ? <Circle cx={p.x} cy={p.y} r={r} fill={c.destructive} fillOpacity={0.3} /> : null}
+            {targetingColor ? <Circle cx={p.x} cy={p.y} r={r} fill={targetingColor} fillOpacity={targetingOpacity} /> : null}
             <Circle cx={p.x} cy={p.y} r={r} fill="none" stroke={sel ? c.primary : c.background} strokeWidth={2} />
           </G>
         )}
+        {veh && targetingColor ? (
+          <G transform={`translate(${p.x} ${p.y}) rotate(${vehicleArtworkFacing})`}>
+            <Rect
+              x={-t.width * CELL / 2}
+              y={-t.length * CELL / 2}
+              width={t.width * CELL}
+              height={t.length * CELL}
+              fill={targetingColor}
+              fillOpacity={targetingOpacity}
+              stroke={targetingColor}
+              strokeOpacity={0.85}
+              strokeWidth={1.5}
+            />
+          </G>
+        ) : null}
         {hitFlashOpacity > 0 ? (
           veh
             ? <Rect x={p.x - tokenR} y={p.y - tokenR} width={tokenR * 2} height={tokenR * 2} rx={3}
@@ -428,7 +471,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         ) : null}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
         {statusBadges.map((badge, index) => {
-          const size = 20;
+          const size = 12;
+          const stackStartOffset = combatStatusBadgeStackStartOffset(statusBadges.length, size);
           const palette = {
             border: c.border,
             destructive: c.destructive,
@@ -440,7 +484,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               key={`${t.characterId}-status-${badge.kind}`}
               href={combatStatusBadgeDataUri(badge, palette)}
               x={p.x - tokenR - size - 2}
-              y={p.y - tokenR + index * (size + 2)}
+              y={p.y + stackStartOffset + combatStatusBadgeStackOffset(index, size)}
               width={size}
               height={size}
               preserveAspectRatio="xMidYMid meet"
@@ -464,20 +508,62 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             />
           );
         }) : null}
-        <SvgText x={p.x} y={p.y + tokenR + (apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
-          {(ch?.name ?? '?').slice(0, 14)}
-        </SvgText>
-        {crew.map((m, i) => {
-          const cx = p.x - 9 + (crew.length === 2 ? i : 0) * 18;
+        {crew.map((member, index) => {
+          const size = VEHICLE_CREW_BADGE_SIZE;
+          const cx = p.x + vehicleCrewBadgeOffset(index, crew.length, VEHICLE_CREW_BADGE_STEP);
+          const cy = p.y + tokenR + VEHICLE_CREW_BADGE_CENTER_BELOW_HEALTH;
+          const clipId = `vehicle-crew-${t.characterId}-${index}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+          const portrait = member.portrait ?? defaultRacePortrait(member.race, getCharacterRaceTagIds(member));
+          const selectedCrew = props.selectedId === member.id;
+          const crewTargetBand = props.targetingHighlights?.find(highlight => highlight.characterId === member.id)?.band;
+          const crewTargetColor = crewTargetBand === 'inRange'
+            ? c.targetInRange
+            : crewTargetBand === 'longRange'
+              ? c.targetLongRange
+              : crewTargetBand === 'unavailable'
+                ? c.targetUnavailable
+                : null;
+          const crewTargetOpacity = crewTargetBand === 'unavailable' ? 0.15 : 0.3;
           return (
-            <G key={m.id}>
-              <Circle cx={cx} cy={p.y - r - 2} r={7} fill={props.selectedId === m.id ? c.primary : c.background} stroke={c.primary} strokeWidth={1} />
-              <SvgText x={cx} y={p.y - r + 1} fontSize={8} fontWeight="bold" fill={props.selectedId === m.id ? c.primaryForeground : c.primary} textAnchor="middle">
-                {m.id === ch?.vehicleCrew?.pilotCharacterId ? 'P' : 'G'}
-              </SvgText>
+            <G key={member.id}>
+              <Defs>
+                <ClipPath id={clipId}><Circle cx={cx} cy={cy} r={size / 2} /></ClipPath>
+              </Defs>
+              <Circle
+                cx={cx}
+                cy={cy}
+                r={size / 2}
+                fill={c.card}
+                stroke={selectedCrew ? c.primary : c.border}
+                strokeWidth={selectedCrew ? 1.75 : 0.8}
+              />
+              <StaticTokenImage
+                source={portrait}
+                x={cx - size / 2}
+                y={cy - size / 2}
+                width={size}
+                height={size}
+                preserveAspectRatio="xMidYMid slice"
+                clipPath={`url(#${clipId})`}
+              />
+              {member.currentHp <= 0 ? (
+                <Circle cx={cx} cy={cy} r={size / 2} fill={c.destructive} fillOpacity={0.3} />
+              ) : null}
+              {crewTargetColor ? <Circle cx={cx} cy={cy} r={size / 2} fill={crewTargetColor} fillOpacity={crewTargetOpacity} /> : null}
+              <Circle
+                cx={cx}
+                cy={cy}
+                r={size / 2}
+                fill="none"
+                stroke={selectedCrew ? c.primary : c.border}
+                strokeWidth={selectedCrew ? 1.75 : 0.8}
+              />
             </G>
           );
         })}
+        <SvgText x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
+          {(ch?.name ?? '?').slice(0, 14)}
+        </SvgText>
         {t.path ? <Path d={t.path.cells.map((cl, i) => { const q = cellPoint(cl, board.grid, CELL); return `${i ? 'L' : `M${p.x} ${p.y}L`}${q.x} ${q.y}`; }).join('')}
           stroke={t.path.check === 'failure' ? c.destructive : c.primary} strokeWidth={2} strokeDasharray="5 4" fill="none" /> : null}
       </G>
@@ -541,6 +627,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             strokeWidth={(board.gridLineWidth ?? DEFAULT_TACTICAL_GRID_LINE_WIDTH) / Math.max(0.6, view.z)}
             fill="none"
           />
+          {(props.blastZoneCells ?? []).map(({ cell, color }, index) =>
+            shape(cell, color, color, `blast-zone-${cell.q}-${cell.r}-${index}`, 0.24))}
           {(props.movementRangeCells ?? []).map((cell, index) =>
             shape(cell, '#39c96a', '#73e79a', `movement-range-${index}-${cell.q}-${cell.r}`, 0.24))}
           {board.obstacles.map(o => {
@@ -626,7 +714,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             return (
               <G>
                 {[...(props.rings ?? [])].sort((a, b) => b.radius - a.radius).map((ring, i) => (
-                  <Circle key={i} cx={p.x} cy={p.y} r={ring.radius * CELL} fill={ring.color} fillOpacity={0.14} stroke={ring.color} strokeWidth={2} />
+                  <Circle key={i} cx={p.x} cy={p.y} r={ring.radius * CELL} fill="none" stroke={ring.color} strokeWidth={2} />
                 ))}
                 <Path d={`M${p.x - 8} ${p.y}H${p.x + 8}M${p.x} ${p.y - 8}V${p.y + 8}`} stroke={c.destructive} strokeWidth={2.5} />
               </G>

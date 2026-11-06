@@ -109,3 +109,12 @@ test('visualizer places the trap tool below the vehicle button and combines trap
   assert.match(source, /CHECK SUCCEEDED — PLACE DEVICE/);
   assert.match(source, /makeBoardToken\(id, pendingLayPlacementCell\)/);
 });
+
+test('AOE resolver opens with a configured profile even without an impact or automatic targets', () => {
+  const blastPanel = readFileSync(new URL('../components/tactical/BlastPanel.tsx', import.meta.url), 'utf8');
+  assert.match(blastPanel, /label="OPEN AOE DAMAGE"[\s\S]*?onPress=\{\(\) => props\.onConfirm\(profile\.id, final\)\}/);
+  assert.doesNotMatch(blastPanel, /disabled=\{!props\.impact \|\| !Object\.keys\(final\)\.length\}/);
+  assert.match(blastPanel, /choose blast zones there/);
+  assert.match(source, /setAreaAttackPreset\(\{ kind: profile\.effects\[0\]\.kind, rawDamage: 0, profileId, targetZones: assignments/);
+  assert.match(source, /setShowAreaAttack\(true\)/);
+});

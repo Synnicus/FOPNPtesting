@@ -165,7 +165,7 @@ export default function CombatHudDock({
   const portraitHeight = landscape ? 46 : compact ? 50 : 64;
   const portraitFrameWidth = Math.min(portraitWidth - 6, Math.round(portraitHeight * 0.86));
   const actionWidth = landscape
-    ? Math.min(136, Math.max(124, Math.round(viewportWidth * 0.16)))
+    ? Math.min(136, Math.max(72, Math.round(viewportWidth * 0.21)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
   const ap = Math.max(0, currentAP);
   const apLimit = Math.max(1, maxAP);
@@ -197,7 +197,7 @@ export default function CombatHudDock({
         backgroundColor: colors.card,
       }}
     >
-      {showLogButton ? (
+      {showLogButton && !hasSelectedCharacter ? (
         <CombatHudLogButton logEntries={logEntries} onPress={onOpenCombatLog} compact={compact} landscape={landscape} />
       ) : null}
 
@@ -252,6 +252,42 @@ export default function CombatHudDock({
               {tr('STATUS')}
             </Text>
           </TouchableOpacity>
+        ) : null}
+        {attacker?.vehicle ? (
+          <TouchableOpacity
+            testID="combat-hud-vehicle-status"
+            accessibilityRole="button"
+            accessibilityLabel={tr('Open vehicle status')}
+            accessibilityState={{ selected: vehicleStatusPanelOpen }}
+            onPress={onOpenVehicleStatus}
+            style={{
+              width: portraitWidth,
+              minHeight: 21,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              paddingHorizontal: 4,
+              borderWidth: 1,
+              borderColor: vehicleStatusPanelOpen ? colors.primary : colors.border,
+              borderRadius: 5,
+              backgroundColor: vehicleStatusPanelOpen ? colors.primary : colors.background,
+            }}
+          >
+            <Feather name="activity" size={compact ? 10 : 12} color={vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary} />
+            <Text numberOfLines={1} style={{ color: vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+              {tr('STATUS')}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+        {showLogButton && hasSelectedCharacter ? (
+          <CombatHudLogButton
+            logEntries={logEntries}
+            onPress={onOpenCombatLog}
+            compact={compact}
+            landscape={landscape}
+            iconOnly
+          />
         ) : null}
       </View>
 
@@ -401,31 +437,6 @@ export default function CombatHudDock({
                 <Feather name="users" size={compact ? 11 : 13} color={crewPanelOpen ? colors.primaryForeground : colors.primary} />
                 <Text numberOfLines={1} style={{ color: crewPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
                   {tr('CREW')}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                testID="combat-hud-vehicle-status"
-                accessibilityRole="button"
-                accessibilityLabel={tr('Open vehicle status')}
-                accessibilityState={{ selected: vehicleStatusPanelOpen }}
-                onPress={onOpenVehicleStatus}
-                style={{
-                  minWidth: compact ? 49 : 78,
-                  maxWidth: compact ? 62 : 96,
-                  paddingHorizontal: compact ? 4 : 7,
-                  paddingVertical: 5,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  gap: 2,
-                  borderWidth: 1,
-                  borderColor: vehicleStatusPanelOpen ? colors.primary : colors.border,
-                  borderRadius: 4,
-                  backgroundColor: vehicleStatusPanelOpen ? colors.primary : colors.background,
-                }}
-              >
-                <Feather name="activity" size={compact ? 11 : 13} color={vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary} />
-                <Text numberOfLines={1} style={{ color: vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
-                  {tr('STATUS')}
                 </Text>
               </TouchableOpacity>
             </>

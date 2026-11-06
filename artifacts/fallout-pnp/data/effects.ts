@@ -238,7 +238,7 @@ export interface EffectiveSpecial {
  * by ending (the delta disappears from this computation).
  */
 export function effectiveSpecial(
-  char: Pick<Character, 'special' | 'perks' | 'effects' | 'conditions' | 'traits' | 'race' | 'nightPersonPeriod' | 'customRaceProfile' | 'customRaceId'>,
+  char: Pick<Character, 'special' | 'perks' | 'effects' | 'conditions' | 'addictions' | 'traits' | 'race' | 'nightPersonPeriod' | 'customRaceProfile' | 'customRaceId'>,
 ): EffectiveSpecial {
   const perkBonus = computePerkStatBonuses(char);
   const chem = computeEffectModifiers(char).statMods;

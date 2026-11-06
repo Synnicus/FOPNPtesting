@@ -14,6 +14,12 @@ export const vehicleCrewIds = (v: Character) => [
 ].filter(Boolean) as string[];
 const crewIds = vehicleCrewIds;
 
+/** Horizontal offset for a crew portrait in a centered row. */
+export function vehicleCrewBadgeOffset(index: number, count: number, step: number): number {
+  if (count <= 0 || !Number.isFinite(index) || !Number.isFinite(step)) return 0;
+  return (index - (count - 1) / 2) * step;
+}
+
 /** Characters seated in a deployed vehicle; they are drawn and hit-tested through the vehicle token only. */
 export function boardedIds(characters: readonly Character[]): Set<string> {
   return new Set(characters.filter(c => !c.inStorage && c.vehicle).flatMap(crewIds));

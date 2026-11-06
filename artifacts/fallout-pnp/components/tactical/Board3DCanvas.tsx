@@ -6,10 +6,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { isBoardModel } from '@/data/tacticalBoard';
-import { defaultRaceStandee } from '@/data/raceStandees';
+import { defaultRacePortrait, defaultRaceStandee } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import {
+  CHEM_BADGE_FIGURE_DATA_URI,
+  CROUCHING_BADGE_FIGURE_DATA_URI,
+  GAS_MASK_BADGE_FIGURE_DATA_URI,
+  INJURY_BADGE_FIGURE_DATA_URI,
+  PRONE_BADGE_FIGURE_DATA_URI,
+  WITHDRAWAL_BADGE_FIGURE_DATA_URI,
   combatStatusBadgeDataUri,
+  combatStatusBadgeHorizontalOffset,
+  combatStatusBadgeStackOffset,
   combatStatusBadgesFor,
   type CombatStatusBadge,
   type CombatStatusBadgePalette,
@@ -34,11 +42,12 @@ import {
   type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
-import type { BoardCanvasHandle, BoardHit, BoardRing } from './BoardCanvas';
+import type { BoardCanvasHandle, BoardCellHighlight, BoardHit, BoardRing } from './BoardCanvas';
 import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
+import { vehicleCrewBadgeOffset, vehicleCrewIds } from './crew';
 import { visualAimEdgePoints, visualAimHeight, type VisualAimPart } from '@/data/visualAim';
 import {
   CINEMATIC_ATTACKER_HOLD_MS, createCinematicShotAnimations, sampleShotAnimation,
@@ -60,6 +69,10 @@ interface Props {
   selectedId: string | null;
   attackerId: string | null;
   defenderId: string | null;
+  targetingHighlights?: readonly {
+    characterId: string;
+    band: 'inRange' | 'longRange' | 'unavailable';
+  }[];
   activeId: string | null;
   movementRangeCells?: BoardCell[];
   pathCells?: BoardCell[] | null;
@@ -68,6 +81,7 @@ interface Props {
   sightlineColor?: string;
   aimedBodyPart?: VisualAimPart;
   impact?: BoardCell | null;
+  blastZoneCells?: BoardCellHighlight[];
   shotAnimations?: readonly BoardShotAnimation[];
   cinematicCameraEnabled?: boolean;
   cinematicCameraActive?: boolean;
@@ -436,9 +450,13 @@ function addVehicleArtworkFallback(
   tint: THREE.Color,
   sourceUri: string | undefined,
   generation: number,
+  targetingOverlay?: { color: THREE.Color; opacity: number; cacheKey: string },
 ) {
   if (!runtime.running || runtime.generation !== generation) return;
   makeVehicleSideSilhouette(parent, character, tint, token);
+  if (targetingOverlay) {
+    applyCharacterOverlayTint(parent, targetingOverlay.color, targetingOverlay.opacity, targetingOverlay.cacheKey, 'targetCharacterTint');
+  }
   if (!sourceUri) return;
   addTexture(runtime, sourceUri, generation, texture => {
     const image = texture.image as { width?: number; height?: number } | null;
@@ -450,6 +468,9 @@ function addVehicleArtworkFallback(
     );
     surface.rotation.x = -Math.PI / 2;
     surface.position.y = 0.12;
+    if (targetingOverlay) {
+      applyCharacterOverlayTint(surface, targetingOverlay.color, targetingOverlay.opacity, targetingOverlay.cacheKey, 'targetCharacterTint');
+    }
     parent.add(surface);
   });
 }
@@ -464,6 +485,7 @@ function addVehicleArtworkExtrusion(
   detailColor: string,
   sourceUri: string | undefined,
   generation: number,
+  targetingOverlay?: { color: THREE.Color; opacity: number; cacheKey: string },
 ) {
   const artworkTransform = new THREE.Group();
   artworkTransform.position.set(token.modelOffsetX ?? 0, token.modelOffsetY ?? 0, token.modelOffsetZ ?? 0);
@@ -471,7 +493,7 @@ function addVehicleArtworkExtrusion(
   parent.add(artworkTransform);
   const fallbackTint = token.artworkModelColor ? colorHex(token.artworkModelColor) : colorHex(primaryColor);
   const fallback = () => addVehicleArtworkFallback(
-    artworkTransform, runtime, board, token, character, fallbackTint, sourceUri, generation,
+    artworkTransform, runtime, board, token, character, fallbackTint, sourceUri, generation, targetingOverlay,
   );
   const attach = (artwork: { width: number; height: number; pixels: Uint8Array }, preserveAspect: boolean) => {
     if (!runtime.running || runtime.generation !== generation) return;
@@ -488,7 +510,7 @@ function addVehicleArtworkExtrusion(
     const height = heightMeters / board.metersPerCell * CELL;
     const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
     if (!buffers) {
-      addVehicleArtworkFallback(artworkTransform, runtime, board, token, character, sideTint, sourceUri, generation);
+      addVehicleArtworkFallback(artworkTransform, runtime, board, token, character, sideTint, sourceUri, generation, targetingOverlay);
       return;
     }
     const texture = createArtworkTexture(artwork);
@@ -515,7 +537,10 @@ function addVehicleArtworkExtrusion(
     const model = new THREE.Mesh(geometry, [sideMaterial, fillMaterial, topMaterial]);
     model.castShadow = false;
     model.receiveShadow = false;
-      artworkTransform.add(model);
+    if (targetingOverlay) {
+      applyCharacterOverlayTint(model, targetingOverlay.color, targetingOverlay.opacity, targetingOverlay.cacheKey, 'targetCharacterTint');
+    }
+    artworkTransform.add(model);
   };
 
   if (sourceUri) {
@@ -1045,8 +1070,14 @@ function installModel(
   });
 }
 
-function applyDeadCharacterTint(root: THREE.Object3D, red: THREE.Color) {
-  const redRgb = `${red.r.toFixed(5)}, ${red.g.toFixed(5)}, ${red.b.toFixed(5)}`;
+function applyCharacterOverlayTint(
+  root: THREE.Object3D,
+  tint: THREE.Color,
+  opacity: number,
+  cacheKey: string,
+  userDataKey = 'characterOverlayTint',
+) {
+  const rgb = `${tint.r.toFixed(5)}, ${tint.g.toFixed(5)}, ${tint.b.toFixed(5)}`;
   root.traverse(object => {
     const mesh = object as THREE.Mesh;
     const sprite = object as THREE.Sprite;
@@ -1055,21 +1086,25 @@ function applyDeadCharacterTint(root: THREE.Object3D, red: THREE.Color) {
       ? Array.isArray(mesh.material) ? mesh.material : [mesh.material]
       : [sprite.material];
     for (const material of materials) {
-      if (material.userData.deadCharacterTint) continue;
-      material.userData.deadCharacterTint = true;
+      if (material.userData[userDataKey]) continue;
+      material.userData[userDataKey] = true;
       const originalCompile = material.onBeforeCompile.bind(material);
       material.onBeforeCompile = (shader, renderer) => {
         originalCompile(shader, renderer);
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <opaque_fragment>',
-          `#include <opaque_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${redRgb}), 0.3);`,
+          `#include <opaque_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${rgb}), ${opacity});`,
         );
       };
       const originalCacheKey = material.customProgramCacheKey.bind(material);
-      material.customProgramCacheKey = () => `${originalCacheKey()}|dead-red-overlay-30`;
+      material.customProgramCacheKey = () => `${originalCacheKey()}|${cacheKey}`;
       material.needsUpdate = true;
     }
   });
+}
+
+function applyDeadCharacterTint(root: THREE.Object3D, red: THREE.Color) {
+  applyCharacterOverlayTint(root, red, 0.3, 'dead-red-overlay-30', 'deadCharacterTint');
 }
 
 function createNativeCombatStatusBadge(
@@ -1084,7 +1119,7 @@ function createNativeCombatStatusBadge(
   const red = palette.destructive;
   const background = badge.kind === 'broken-limb' || badge.kind === 'withdrawal'
     ? red
-    : badge.kind === 'chem' || badge.kind === 'drunk'
+    : badge.kind === 'chem' || badge.kind === 'drunk' || badge.kind === 'gas-mask'
       ? green
       : badge.kind === 'unconscious'
         ? palette.warning
@@ -1150,43 +1185,16 @@ function createNativeCombatStatusBadge(
 
   switch (badge.kind) {
     case 'crouching':
-      circle(10.4, 8.2, 2.4, black);
-      polygon([[12, 10], [16, 12], [18, 16], [15, 18], [11, 17], [8, 21], [6, 20], [8, 15], [12, 15], [13, 13], [10, 12]], black);
-      polygon([[13, 11], [26, 11], [26, 13], [13, 13]], black);
-      line([[22, 9.8], [22, 14.2]], black);
-      line([[9, 19], [12, 20], [15, 23]], black);
-      line([[8, 20], [6, 23]], black);
       break;
     case 'prone':
-      circle(7.4, 15.1, 2.3, black);
-      polygon([[9, 14], [14, 12], [18, 14], [22, 14], [22, 16], [16, 17], [12, 16], [9, 19], [5, 18]], black);
-      polygon([[12, 12], [25, 12], [25, 14], [12, 14]], black);
-      line([[22, 10.8], [22, 15]], black);
-      line([[10, 17], [8, 21]], black);
-      line([[14, 17], [17, 21]], black);
       break;
     case 'broken-limb':
-      polygon([[8, 7], [11, 6], [25, 23], [22, 26]], white);
-      circle(8, 7, 3, white);
-      circle(24, 24, 3, white);
-      line([[14, 14], [17, 12], [16, 16], [19, 17]], red);
       break;
     case 'chem':
+      break;
     case 'withdrawal':
-      polygon([[8, 22], [10, 24], [23, 11], [21, 9]], white);
-      polygon([[18, 7], [20, 5], [27, 12], [25, 14]], white);
-      line([[17, 9], [23, 15]], white);
-      line([[7, 21], [5, 23]], white);
-      line([[19, 7], [21, 5]], white);
-      line([[22, 7], [25, 10]], white);
       break;
     case 'gas-mask':
-      polygon([[8, 11], [16, 8], [24, 11], [23, 19], [16, 25], [9, 19]], black);
-      circle(12.3, 15.3, 2.1, white);
-      circle(19.7, 15.3, 2.1, white);
-      line([[14, 20], [18, 20]], white);
-      line([[8, 14], [5.5, 12.5]], black);
-      line([[24, 14], [26.5, 12.5]], black);
       break;
     case 'drunk':
       polygon([[13, 5], [19, 5], [19, 10], [21, 12], [21, 24], [19, 27], [13, 27], [11, 24], [11, 12], [13, 10]], white);
@@ -1509,6 +1517,13 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   });
 
   addBoardGrid(runtime.content, board, color.text);
+  const blastCellsByColor = new Map<string, BoardCell[]>();
+  for (const highlight of props.blastZoneCells ?? []) {
+    const cells = blastCellsByColor.get(highlight.color) ?? [];
+    cells.push(highlight.cell);
+    blastCellsByColor.set(highlight.color, cells);
+  }
+  for (const [tint, cells] of blastCellsByColor) addCells(runtime.content, cells, board.grid, tint, 0.24);
   const chartCells = (cells: BoardCell[] | undefined, tint: string, opacity: number) => {
     if (cells?.length) addCells(runtime.content, cells, board.grid, tint, opacity);
   };
@@ -1612,6 +1627,35 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const isVehicle = !!character.vehicle;
     const isDeadCharacter = !isVehicle && character.currentHp <= 0;
     const deadTint = isDeadCharacter ? colorHex(color.destructive) : null;
+    const targetingBand = props.targetingHighlights?.find(highlight => highlight.characterId === character.id)?.band;
+    const targetingColor = targetingBand === 'inRange'
+      ? color.targetInRange
+      : targetingBand === 'longRange'
+        ? color.targetLongRange
+        : targetingBand === 'unavailable'
+          ? color.targetUnavailable
+          : null;
+    const targetingOpacity = targetingBand === 'unavailable' ? 0.15 : 0.3;
+    const targetingOverlay = targetingBand && targetingColor
+      ? {
+          color: colorHex(targetingColor),
+          opacity: targetingOpacity,
+          cacheKey: `target-range-${targetingBand}-${Math.round(targetingOpacity * 100)}`,
+        }
+      : undefined;
+    const applyCombatantTint = (root: THREE.Object3D) => {
+      if (targetingOverlay) {
+        applyCharacterOverlayTint(
+          root,
+          targetingOverlay.color,
+          targetingOverlay.opacity,
+          targetingOverlay.cacheKey,
+          'targetCharacterTint',
+        );
+      } else if (deadTint) {
+        applyDeadCharacterTint(root, deadTint);
+      }
+    };
     const position = cellPoint(token, board.grid, CELL);
     const selected = props.selectedId === character.id;
     const active = props.activeId === character.id;
@@ -1803,6 +1847,11 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       refreshSightline();
     }
     const statusWidth = isVehicle ? Math.max(0.8, visualSize * 0.75) : 0.84;
+    const vehicleCrew = isVehicle
+      ? vehicleCrewIds(character)
+        .map(id => props.characters.find(member => member.id === id))
+        .filter((member): member is Character => !!member && !member.inStorage)
+      : [];
     const statusGroup = new THREE.Group();
     statusGroup.position.set(
       position.x,
@@ -1861,10 +1910,113 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       dots.renderOrder = 10002;
       statusGroup.add(dots);
     }
+    if (vehicleCrew.length > 0) {
+      const badgeSize = 0.2;
+      const badgeRadius = badgeSize / 2;
+      const badgeStep = badgeSize + 0.04;
+      const badgeY = -0.16;
+      vehicleCrew.forEach((crewMember, index) => {
+        const badgeX = vehicleCrewBadgeOffset(index, vehicleCrew.length, badgeStep);
+        const portrait = crewMember.portrait ?? defaultRacePortrait(crewMember.race, getCharacterRaceTagIds(crewMember));
+        const crewTargetBand = props.targetingHighlights?.find(highlight => highlight.characterId === crewMember.id)?.band;
+        const crewTargetColor = crewTargetBand === 'inRange'
+          ? color.targetInRange
+          : crewTargetBand === 'longRange'
+            ? color.targetLongRange
+            : crewTargetBand === 'unavailable'
+              ? color.targetUnavailable
+              : null;
+        const crewTargetOpacity = crewTargetBand === 'unavailable' ? 0.15 : 0.3;
+        addTexture(runtime, portrait, generation, texture => {
+          const base = new THREE.Mesh(
+            new THREE.CircleGeometry(badgeRadius, 24),
+            new THREE.MeshBasicMaterial({
+              color: color.card,
+              side: THREE.DoubleSide,
+              depthTest: false,
+              depthWrite: false,
+            }),
+          );
+          base.position.set(badgeX, badgeY, 0.02);
+          base.renderOrder = 10003;
+          statusGroup.add(base);
+
+          const badge = new THREE.Mesh(
+            new THREE.CircleGeometry(badgeRadius, 24),
+            new THREE.MeshBasicMaterial({
+              map: texture,
+              transparent: true,
+              alphaTest: 0.01,
+              side: THREE.DoubleSide,
+              depthTest: false,
+              depthWrite: false,
+            }),
+          );
+          badge.position.set(badgeX, badgeY, 0.025);
+          badge.renderOrder = 10004;
+          badge.userData.boardHit = { kind: 'crew', id: crewMember.id } satisfies BoardHit;
+          statusGroup.add(badge);
+          runtime.interactive.push(badge);
+
+          if (crewTargetColor) {
+            const targetOverlay = new THREE.Mesh(
+              new THREE.CircleGeometry(badgeRadius, 24),
+              new THREE.MeshBasicMaterial({
+                color: crewTargetColor,
+                transparent: true,
+                opacity: crewTargetOpacity,
+                side: THREE.DoubleSide,
+                depthTest: false,
+                depthWrite: false,
+              }),
+            );
+            targetOverlay.position.set(badgeX, badgeY, 0.03);
+            targetOverlay.renderOrder = 10005;
+            statusGroup.add(targetOverlay);
+          }
+
+          if (crewMember.currentHp <= 0) {
+            const deadOverlay = new THREE.Mesh(
+              new THREE.CircleGeometry(badgeRadius, 24),
+              new THREE.MeshBasicMaterial({
+                color: color.destructive,
+                transparent: true,
+                opacity: 0.3,
+                side: THREE.DoubleSide,
+                depthTest: false,
+                depthWrite: false,
+              }),
+            );
+            deadOverlay.position.set(badgeX, badgeY, 0.03);
+            deadOverlay.renderOrder = 10005;
+            statusGroup.add(deadOverlay);
+          }
+
+          const selectedCrew = props.selectedId === crewMember.id;
+          const border = new THREE.Mesh(
+            new THREE.RingGeometry(badgeRadius - 0.012, badgeRadius, 24),
+            new THREE.MeshBasicMaterial({
+              color: selectedCrew ? color.primary : color.border,
+              side: THREE.DoubleSide,
+              depthTest: false,
+              depthWrite: false,
+            }),
+          );
+          border.position.set(badgeX, badgeY, 0.035);
+          border.renderOrder = 10006;
+          statusGroup.add(border);
+        }, true);
+      });
+    }
     const statusBadgeSize = 0.2;
-    const statusBadgeX = -(Math.max(statusWidth / 2, visualSize * 0.55 * (token.modelScale ?? 1)) + 0.03 + statusBadgeSize / 2);
+    const statusBadgeX = combatStatusBadgeHorizontalOffset(
+      visualSize,
+      token.modelScale ?? 1,
+      statusBadgeSize,
+      CELL,
+    );
     statusBadges.forEach((badge, index) => {
-      const iconY = -0.32 - statusBadgeSize / 2 - index * (statusBadgeSize + 0.035);
+      const iconY = -0.32 - statusBadgeSize / 2 - combatStatusBadgeStackOffset(index, statusBadgeSize);
       if (Platform.OS === 'web') {
         addTexture(runtime, combatStatusBadgeDataUri(badge, statusBadgePalette), generation, texture => {
           const icon = new THREE.Mesh(
@@ -1886,13 +2038,47 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         const icon = createNativeCombatStatusBadge(badge, statusBadgePalette, statusBadgeSize);
         icon.position.set(statusBadgeX, iconY, 0.015);
         statusGroup.add(icon);
+        const figureSpec = badge.kind === 'crouching'
+          ? { dataUri: CROUCHING_BADGE_FIGURE_DATA_URI, width: 15, height: 22.5 }
+          : badge.kind === 'prone'
+            ? { dataUri: PRONE_BADGE_FIGURE_DATA_URI, width: 25, height: 8.3 }
+            : badge.kind === 'gas-mask'
+              ? { dataUri: GAS_MASK_BADGE_FIGURE_DATA_URI, width: 20, height: 20 }
+            : badge.kind === 'chem'
+              ? { dataUri: CHEM_BADGE_FIGURE_DATA_URI, width: 20, height: 20 }
+            : badge.kind === 'withdrawal'
+              ? { dataUri: WITHDRAWAL_BADGE_FIGURE_DATA_URI, width: 20, height: 20 }
+              : badge.kind === 'broken-limb'
+                ? { dataUri: INJURY_BADGE_FIGURE_DATA_URI, width: 25, height: 10.7 }
+                : null;
+        if (figureSpec) {
+          addTexture(runtime, figureSpec.dataUri, generation, texture => {
+            const figureMesh = new THREE.Mesh(
+              new THREE.PlaneGeometry(
+                statusBadgeSize * figureSpec.width / 32,
+                statusBadgeSize * figureSpec.height / 32,
+              ),
+              new THREE.MeshBasicMaterial({
+                map: texture,
+                transparent: true,
+                alphaTest: 0.01,
+                side: THREE.DoubleSide,
+                depthTest: false,
+                depthWrite: false,
+              }),
+            );
+            figureMesh.position.z = 0.022;
+            figureMesh.renderOrder = 10005;
+            icon.add(figureMesh);
+          });
+        }
       }
     });
 
     const addCharacterStandee = () => {
       if (!characterImage) {
         makeFallbackStandee(modelGroup, character, colorHex(color.primary), token);
-        if (deadTint) applyDeadCharacterTint(modelGroup, deadTint);
+        applyCombatantTint(modelGroup);
         reportVisualBaseContact('fallback', modelGroup);
         return;
       }
@@ -1905,7 +2091,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           depthWrite: true,
         });
         const image = new THREE.Sprite(material);
-        if (deadTint) applyDeadCharacterTint(image, deadTint);
+        applyCombatantTint(image);
         const textureImage = texture.image as { width?: number; height?: number } | null;
         const imageAspect = textureImage?.width && textureImage?.height ? textureImage.width / textureImage.height : 1;
         const scale = token.imageScale ?? 1;
@@ -1948,7 +2134,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       const fallback = () => isVehicle
         ? addVehicleArtworkExtrusion(
           modelGroup, runtime, board, token, character, color.primary, color.background,
-          token.mapIconDataUri ?? token.imageDataUri, generation,
+          token.mapIconDataUri ?? token.imageDataUri, generation, targetingOverlay,
         )
         : addCharacterStandee();
       installModel(
@@ -1959,7 +2145,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         colorHex(color.primary),
         fallback,
         model => {
-          if (deadTint) applyDeadCharacterTint(model, deadTint);
+          applyCombatantTint(model);
           reportVisualBaseContact(token.modelFormat ?? 'stl', modelGroup);
           if (!props.onVisualTexturePixelSample) return;
           let hasLoadedTextureMap = false;
@@ -1983,7 +2169,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     } else if (isVehicle) {
       addVehicleArtworkExtrusion(
         modelGroup, runtime, board, token, character, color.primary, color.background,
-        token.mapIconDataUri ?? token.imageDataUri, generation,
+        token.mapIconDataUri ?? token.imageDataUri, generation, targetingOverlay,
       );
     } else {
       addCharacterStandee();
@@ -1997,16 +2183,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.025, 6, 40),
         new THREE.MeshBasicMaterial({ color: color.destructive, transparent: true, opacity: 0.85 }));
       ring.rotation.x = -Math.PI / 2; ring.position.set(position.x, 0.11, position.y); runtime.content.add(ring);
-    }
-    if (isVehicle) {
-      const crewIds = [character.vehicleCrew?.pilotCharacterId, character.vehicleCrew?.gunnerCharacterId].filter(Boolean) as string[];
-      crewIds.slice(0, 2).forEach((id, index) => {
-        const crewMarker = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6),
-          new THREE.MeshStandardMaterial({ color: index === 0 ? color.primary : color.secondary, roughness: 0.7 }));
-        crewMarker.position.set(index === 0 ? -0.22 : 0.22, 0.55, 0);
-        crewMarker.userData.boardHit = { kind: 'crew', id } satisfies BoardHit;
-        facingGroup.add(crewMarker);
-      });
     }
   }
 
@@ -2362,9 +2538,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations,
-    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.rings, props.burstCone, props.burstTargetIds, props.selectedObstacleId,
+    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
     props.editingObstacleFootprint, props.cinematicCameraEnabled, shotBatchKey,
-    colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted]);
+    colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
+    colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;

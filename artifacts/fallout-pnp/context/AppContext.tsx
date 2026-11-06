@@ -23,7 +23,7 @@ import { calcBaseSkills, calcMaxHP } from '@/data/derived';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects } from '@/data/customRules';
-import { isCampaignStatusDefinition, resolveHpChange } from '@/data/conditions';
+import { isCampaignStatusDefinition, normalizeCharacterAddictions, resolveHpChange } from '@/data/conditions';
 import { spendLoadedAmmo } from '@/data/ammo';
 import {
   getBuiltInRaceTagId, getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace,
@@ -246,6 +246,7 @@ function resolveCharacterArmorSheet(
     traits: c.traits,
     perks: c.perks,
     conditions: c.conditions,
+    addictions: c.addictions,
     effects: c.effects,
     raceBounds: race ? { min: race.specialMin, max: race.specialMax } : undefined,
     raceDefinition: race,
@@ -804,6 +805,15 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     if (effects.length !== (normalized.effects ?? []).length
       || effects.some((effect, index) => effect !== normalized.effects?.[index])) {
       normalized = { ...normalized, effects };
+    }
+    if (normalized.addictions !== undefined) {
+      const addictions = normalizeCharacterAddictions(normalized.addictions);
+      if (addictions.length !== normalized.addictions.length
+        || addictions.some((addiction, index) =>
+          addiction.chemId !== normalized.addictions?.[index]?.chemId
+          || addiction.stage !== normalized.addictions?.[index]?.stage)) {
+        normalized = { ...normalized, addictions };
+      }
     }
     // Break the Rules had no implemented effect before this flag existed, so
     // an older owner necessarily still has the one-time selection available.

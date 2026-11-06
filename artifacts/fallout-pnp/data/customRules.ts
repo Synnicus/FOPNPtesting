@@ -379,6 +379,9 @@ export function snapshotSelectedChemTagLabels(
 
 function characterRuleStatusTags(character: Character): Set<string> {
   const tags = new Set((character.conditions ?? []).map(normalizeRuleTag));
+  for (const addiction of character.addictions ?? []) {
+    tags.add(normalizeRuleTag(addiction.stage));
+  }
   if (character.position) tags.add(normalizeRuleTag(character.position));
   if (character.isKnockedOut) tags.add('unconscious');
   for (const effect of character.effects ?? []) {

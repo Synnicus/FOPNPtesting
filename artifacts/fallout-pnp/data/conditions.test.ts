@@ -7,14 +7,15 @@ import {
   computeConditionModifiers,
   computeTemporaryDerivedDeltas,
   getAllConditionDefinitions,
+  isCharacterAddictionList,
   isAddictionStatusId,
   isCampaignStatusDefinition,
   isHealingBlocked,
-  setAddictionStatus,
+  setCharacterAddiction,
   resolveHpChange,
 } from './conditions.ts';
 
-test('addiction status selection replaces other stages and can be cleared', () => {
+test('addiction stages are tracked and updated independently per chem', () => {
   assert.deepEqual(ADDICTION_STATUS_IDS, [
     CONDITION_IDS.minorWithdrawal,
     CONDITION_IDS.majorWithdrawal,
@@ -23,18 +24,26 @@ test('addiction status selection replaces other stages and can be cleared', () =
   assert.equal(isAddictionStatusId(CONDITION_IDS.majorWithdrawal), true);
   assert.equal(isAddictionStatusId(CONDITION_IDS.drunk), false);
 
-  const selected = setAddictionStatus([
-    CONDITION_IDS.minorWithdrawal,
-    CONDITION_IDS.majorWithdrawal,
-    CONDITION_IDS.drunk,
-    'custom-status',
-  ], CONDITION_IDS.addictionRecovery);
-  assert.deepEqual(selected, [
-    CONDITION_IDS.drunk,
-    'custom-status',
-    CONDITION_IDS.addictionRecovery,
+  const jet = setCharacterAddiction(undefined, 'jet', CONDITION_IDS.minorWithdrawal);
+  const multipleChems = setCharacterAddiction(jet, 'psycho', CONDITION_IDS.majorWithdrawal);
+  const progressedJet = setCharacterAddiction(multipleChems, 'jet', CONDITION_IDS.addictionRecovery);
+  assert.deepEqual(progressedJet, [
+    { chemId: 'psycho', stage: CONDITION_IDS.majorWithdrawal },
+    { chemId: 'jet', stage: CONDITION_IDS.addictionRecovery },
   ]);
-  assert.deepEqual(setAddictionStatus(selected), [CONDITION_IDS.drunk, 'custom-status']);
+  assert.equal(isCharacterAddictionList(progressedJet), true);
+  assert.equal(isCharacterAddictionList([...progressedJet, progressedJet[0]]), false);
+
+  const modifiers = computeConditionModifiers({ conditions: [], addictions: progressedJet });
+  assert.deepEqual(modifiers.statMods, {
+    agility: -3,
+    perception: -3,
+    endurance: -2,
+    strength: -1,
+  });
+  assert.equal(modifiers.blocksHealing, true);
+  assert.deepEqual(modifiers.active.map(condition => condition.sourceChemId), ['psycho', 'jet']);
+  assert.notEqual(modifiers.active[0].id, modifiers.active[1].id);
 });
 
 test('minor withdrawal applies AGI/PER penalties and blocks healing', () => {
@@ -74,6 +83,17 @@ test('addiction recovery lowers END without blocking healing', () => {
   assert.deepEqual(computeConditionModifiers(char).statMods, { endurance: -1 });
   assert.equal(isHealingBlocked(char), false);
   assert.equal(resolveHpChange({ ...char, currentHp: 4, maxHp: 10 }, 3), 7);
+});
+
+test('per-chem withdrawal blocks healing even when no legacy condition is present', () => {
+  const character = {
+    conditions: [],
+    addictions: [{ chemId: 'jet', stage: CONDITION_IDS.minorWithdrawal }],
+    currentHp: 4,
+    maxHp: 10,
+  };
+  assert.equal(isHealingBlocked(character), true);
+  assert.equal(resolveHpChange(character, 3), 4);
 });
 
 test('healing is blocked but damage still applies and clamps', () => {
