@@ -87,11 +87,11 @@ For hex-grid attacks, show a straight center-to-center sightline and measure sho
 
 **How to apply:** Use the unquantized endpoint geometry for the displayed segment and distance; retain quantized cells for checking blockers and cover.
 
-Animated character GIFs should move only in the selected character portrait on the combat HUD. Other character views, including tokens and 3D standees, use the first frame as a static image.
+Animated character GIFs move in the selected combat HUD portrait and in 3D standees only when the map animation option is enabled; otherwise standees use the first frame. Preserve GIF alpha while compositing every frame.
 
-**Why:** The user requested animation only in the combat visualizer portrait so animated art does not move in character cards, menus, icons, or standees.
+**Why:** The user requested opt-in standee animation in map settings while keeping animation out of ordinary character views, and needs transparent regions to stay clear during frame updates.
 
-**How to apply:** Keep the original GIF for the HUD portrait and resolve a first-frame PNG before rendering it anywhere else.
+**How to apply:** Keep the original GIF for the combat HUD portrait and enabled 3D standees; render the first frame for other views and when the map option is off. Initialize and clear transparent GIF canvas regions as alpha zero, independent of palette background-index values.
 
 The 3D board must use the same staggered-row hex coordinates and board bounds as the 2D renderer. Clip map imagery to those playable bounds, and translate pan gestures onto the flat board plane using the camera angle and perspective.
 
