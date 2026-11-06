@@ -2457,3 +2457,36 @@ test('portable campaigns preserve spawned NPC snapshots alongside edited and rem
     `restored://${portraitOwnerId(image)}/${image.mimeType}`);
   assert.equal(restored.state.characters[0].portrait, 'restored://existing-bestiary-npc/image/jpeg');
 });
+
+test('portable character imports accept groin injuries and reject unknown injury fields', () => {
+  const injuryCharacter: Character = {
+    ...character,
+    equippedWeaponId: undefined,
+    inventoryWeaponIds: [],
+    equippedBodyArmorId: undefined,
+    injuries: [{
+      id: 'groin-injury',
+      location: 'groin',
+      severity: 'crippled',
+      description: 'Targeted groin injury',
+      toHitPenalty: 0,
+      skillPenalty: {},
+      movementPenalty: 0,
+      isActive: true,
+    }],
+  };
+  const bundle = createCharacterBundle(injuryCharacter, [], []);
+  assert.equal(parseIndividualFile(JSON.stringify(bundle)).ok, true);
+
+  const invalidLocation = JSON.parse(JSON.stringify(bundle)) as {
+    character: { injuries: Array<Record<string, unknown>> };
+  };
+  invalidLocation.character.injuries[0].location = 'tail';
+  assert.equal(parseIndividualFile(JSON.stringify(invalidLocation)).ok, false);
+
+  const invalidSeverity = JSON.parse(JSON.stringify(bundle)) as {
+    character: { injuries: Array<Record<string, unknown>> };
+  };
+  invalidSeverity.character.injuries[0].severity = 'unconscious';
+  assert.equal(parseIndividualFile(JSON.stringify(invalidSeverity)).ok, false);
+});

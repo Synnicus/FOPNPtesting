@@ -3,7 +3,10 @@ export interface VisualVerticalBounds {
   top: number;
 }
 
-export type VisualAimPart = 'head' | 'eyes' | 'groin' | 'legs' | null | undefined;
+export type VisualAimPart =
+  | 'head' | 'eyes' | 'torso' | 'groin'
+  | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg' | 'legs'
+  | null | undefined;
 
 export interface VisualAimGroundPoint {
   x: number;
@@ -66,7 +69,9 @@ export function visualAimHeight(bounds: VisualVerticalBounds, part: VisualAimPar
   const height = Math.max(0, bounds.top - bounds.bottom);
   if (!Number.isFinite(bounds.bottom) || !Number.isFinite(bounds.top)) return 0;
   if (part === 'head' || part === 'eyes') return bounds.top - height / 16;
-  if (part === 'legs') return bounds.bottom + height / 4;
+  if (part === 'legs' || part === 'leftLeg' || part === 'rightLeg') return bounds.bottom + height / 4;
+  if (part === 'leftArm' || part === 'rightArm') return bounds.bottom + height * 0.58;
   if (part === 'groin') return bounds.bottom + height * 0.4;
+  if (part === 'torso') return bounds.bottom + height * 0.62;
   return bounds.bottom + height / 2;
 }

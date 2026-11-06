@@ -34,6 +34,11 @@ test('visual aim points use artwork center and the requested head or leg region'
   assert.equal(visualAimHeight(bounds, 'eyes'), 17);
   assert.equal(visualAimHeight(bounds, 'groin'), 8.4);
   assert.equal(visualAimHeight(bounds, 'legs'), 6);
+  assert.equal(visualAimHeight(bounds, 'leftArm'), 11.28);
+  assert.equal(visualAimHeight(bounds, 'rightArm'), 11.28);
+  assert.equal(visualAimHeight(bounds, 'leftLeg'), 6);
+  assert.equal(visualAimHeight(bounds, 'rightLeg'), 6);
+  assert.equal(visualAimHeight(bounds, 'torso'), 11.92);
 });
 
 test('visual aim points follow elevated and enlarged artwork bounds', () => {

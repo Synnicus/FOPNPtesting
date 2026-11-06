@@ -3,9 +3,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { URL, fileURLToPath } from 'node:url';
+import UPNG from 'upng-js';
 import { RACES } from './races.ts';
 
 const standeeDirectory = fileURLToPath(new URL('../assets/images/race-standees/', import.meta.url));
+const standee3dDirectory = fileURLToPath(new URL('../assets/images/race-standees-3d/', import.meta.url));
 const portraitDirectory = fileURLToPath(new URL('../assets/images/race-portraits/', import.meta.url));
 const cardBackgroundDirectory = fileURLToPath(new URL('../assets/images/race-card-backgrounds/', import.meta.url));
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -30,9 +32,21 @@ const {
   defaultRacePortrait,
   defaultRacePortraitFocusY,
   defaultRaceStandee,
+  defaultRaceStandee3D,
+  defaultRaceStandeeScaleMultiplier,
+  defaultRaceTokenPortrait,
 } = await import('./raceStandees.ts');
 if (originalRequire === undefined) delete testGlobal.require;
 else testGlobal.require = originalRequire;
+
+test('default 3D Deathclaw and Centaur standees are doubled without scaling custom artwork', () => {
+  assert.equal(defaultRaceStandeeScaleMultiplier('deathclaw'), 2);
+  assert.equal(defaultRaceStandeeScaleMultiplier('centaur'), 2);
+  assert.equal(defaultRaceStandeeScaleMultiplier('human'), 1);
+  assert.equal(defaultRaceStandeeScaleMultiplier('human', ['race-deathclaw']), 2);
+  assert.equal(defaultRaceStandeeScaleMultiplier('deathclaw', [], true), 1);
+  assert.equal(defaultRaceStandeeScaleMultiplier('centaur', [], true), 1);
+});
 
 test('every built-in and custom race has a compact portrait standee asset', async () => {
   const files = (await readdir(standeeDirectory)).sort();
@@ -52,12 +66,60 @@ test('every built-in and custom race has a compact portrait standee asset', asyn
   }
 });
 
+test('3D fallback standees use transparent cutouts and preserve original 2D art', async () => {
+  const cutouts = [
+    ['brahmin', 'brahmin', []],
+    ['centaur', 'centaur', []],
+    ['customRace', 'customRace', []],
+    ['deathclaw', 'deathclaw', []],
+    ['dog', 'dog', []],
+    ['ghoul', 'feralGhoul', ['race-feral-ghoul']],
+    ['floater', 'floater', []],
+    ['ghoul', 'ghoul', []],
+    ['halfMutant', 'halfMutant', []],
+    ['human', 'human', []],
+    ['molerat', 'molerat', []],
+    ['radscorpion', 'radscorpion', []],
+    ['robot', 'robot', []],
+    ['superMutant', 'superMutant', []],
+    ['yaoguai', 'yaoguai', []],
+  ] as const;
+
+  for (const [race, asset, raceTagIds] of cutouts) {
+    assert.equal(
+      defaultRaceStandee3D(race, raceTagIds) as unknown as string,
+      `../assets/images/race-standees-3d/${asset}.png`,
+      `${asset} resolves to its transparent 3D artwork`,
+    );
+    const bytes = await readFile(path.join(standee3dDirectory, `${asset}.png`));
+    const pngBytes = new Uint8Array(bytes.length);
+    pngBytes.set(bytes);
+    const decoded = UPNG.decode(pngBytes.buffer);
+    const pixels = new Uint8Array(UPNG.toRGBA8(decoded)[0]);
+    assert.equal(decoded.width, 384, `${asset} cutout width`);
+    assert.equal(decoded.height, 640, `${asset} cutout height`);
+    assert.equal(pixels[3], 0, `${asset} background corner is transparent`);
+    assert.ok(
+      pixels.some((value, index) => index % 4 === 3 && value > 0),
+      `${asset} artwork remains visible`,
+    );
+  }
+
+  assert.equal(
+    defaultRaceStandee('brahmin') as unknown as string,
+    '../assets/images/race-standees/brahmin.png',
+    '2D artwork preview still uses the original standee',
+  );
+});
+
 test('every race has a square portrait crop for tokens and crew badges', async () => {
   const files = (await readdir(portraitDirectory)).sort();
   const expectedFiles = [
     ...RACES.map(race => `${race.id}.png`),
     ...bestiarySpeciesArtwork.map(([, asset]) => `${asset}.png`),
+    'deathclawToken.png',
     'feralGhoul.png',
+    'feralGhoulToken.png',
   ].sort();
   assert.deepEqual(files, expectedFiles);
 
@@ -128,4 +190,27 @@ test('upright humanoid portraits anchor high while centered creatures keep cente
   assert.equal(defaultRacePortraitFocusY('radscorpion'), 0.5);
   assert.equal(defaultRacePortraitFocusY('deathclaw'), 0.5);
   assert.equal(defaultRacePortraitFocusY('customRace'), 0.5);
+});
+
+test('2D deathclaw tokens use a padded portrait while other default portraits remain unchanged', () => {
+  assert.equal(
+    defaultRaceTokenPortrait('deathclaw') as unknown as string,
+    '../assets/images/race-portraits/deathclawToken.png',
+  );
+  assert.equal(
+    defaultRaceTokenPortrait('human', ['race-deathclaw']) as unknown as string,
+    '../assets/images/race-portraits/deathclawToken.png',
+  );
+  assert.equal(defaultRaceTokenPortrait('human'), defaultRacePortrait('human'));
+});
+
+test('2D feral-ghoul tokens use padded artwork while standard ghoul portraits remain unchanged', () => {
+  assert.equal(
+    defaultRaceTokenPortrait('ghoul', ['race-feral-ghoul']) as unknown as string,
+    '../assets/images/race-portraits/feralGhoulToken.png',
+  );
+  assert.equal(
+    defaultRaceTokenPortrait('ghoul') as unknown as string,
+    defaultRacePortrait('ghoul'),
+  );
 });

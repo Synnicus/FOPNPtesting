@@ -15,7 +15,10 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useAppTour } from '@/context/AppTourContext';
 import { useApp } from '@/context/AppContext';
 import type { Character, CharacterBoardAppearance } from '@/context/types';
-import type { BodyPart } from '@/data/criticals';
+import type { AimedTargetArchetype, AimedTargetKey } from '@/data/aimedTargeting';
+import AimedTargetDiagram, { type AimedTargetOption } from '@/components/AimedTargetDiagram';
+import { getCharacterRaceTagIds } from '@/data/races';
+import { defaultRaceStandee3D } from '@/data/raceStandees';
 import type { AreaDamageProfile } from '@/data/areaEffects';
 import { buildBlastZoneCellHighlights } from '@/data/blastZoneOverlay';
 import { appendApSpentToCombatLog } from '@/data/combatLog';
@@ -46,7 +49,7 @@ import { tr } from './tactical/i18n';
 import { translateText } from '@/data/localization';
 import CombatantPortrait from './tactical/CombatantPortrait';
 import CombatHudDock, { CombatHudLogButton, type CombatHudWeaponSlot } from './tactical/CombatHudDock';
-import { vehicleCrewIds } from './tactical/crew';
+import { assignVehicleSeatExclusive, findVehicleCrewAssignment, vehicleCrewIds } from './tactical/crew';
 import VehicleStatusPanel from './tactical/VehicleStatusPanel';
 import CharacterStatusPanel from './tactical/CharacterStatusPanel';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
@@ -60,7 +63,8 @@ export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   attackerId: string | null; defenderId: string | null;
   chanceToHit?: number | null;
-  aimedBodyPart?: BodyPart | null;
+  aimedBodyPart?: AimedTargetKey | null;
+  targetingArchetype?: AimedTargetArchetype;
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
   combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
@@ -68,13 +72,7 @@ export interface CombatVisualizerModalProps {
   selectedAttackWeaponId: string | null;
   targetingRangeProfile?: TargetingRangeProfile;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
-  targetedAttackOptions: readonly {
-    key: string;
-    label: string;
-    hitPenalty: number;
-    critBonus: number;
-    selected: boolean;
-  }[];
+  targetedAttackOptions: readonly AimedTargetOption[];
   onTargetedAttackSelect: (key: string) => void;
   onAttackWeaponSelect: (weaponId: string) => void;
   onToggleWeapon: () => void;
@@ -115,6 +113,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const app = useApp();
   const board: TacticalBoard = app.tacticalBoard;
   const chars = app.characters;
+  const targetingCharacter = chars.find(character => character.id === p.defenderId);
+  const targetingStandee = targetingCharacter
+    ? defaultRaceStandee3D(targetingCharacter.race, getCharacterRaceTagIds(targetingCharacter))
+    : defaultRaceStandee3D('human');
   const canvas = useRef<BoardCanvasHandle>(null);
   const centerRef = useRef<BoardCell>({ q: 5, r: 5 });
   const initiativeScrollRef = useRef<ScrollView | null>(null);
@@ -204,6 +206,12 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const toolPanelTop = mapViewportTop + 16 + rightToolbarHeight;
   const toolPanelBottom = Math.max(insets.bottom, 8) + 8;
   const toolPanelRight = mobileLandscape ? 96 : 56;
+  const toolPanelAvailableHeight = Math.max(0, winH - toolPanelTop - toolPanelBottom);
+  const isLargeCatalogToolPanel = tab === 'spawn' || tab === 'blast';
+  const largeCatalogToolPanelMaxHeight = Math.min(
+    toolPanelAvailableHeight,
+    Math.max(220, Math.min(420, Math.round(toolPanelAvailableHeight * 0.5))),
+  );
   const toolPanelWidth = mobileLandscape
     ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4)))
     : narrow ? '100%' as const : 440;
@@ -388,9 +396,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setSelectedId(activeId);
     const nextActiveToken = activeId ? boardTokenFor(activeId, board, chars) : undefined;
     if (nextActiveToken) {
-      canvas.current?.focusOn(nextActiveToken, threeD && !!board.cinematicCameraEnabled);
+      canvas.current?.focusOn(nextActiveToken, true);
     }
-  }, [activeId, app.initiativeEntries, board, chars, threeD]);
+  }, [activeId, app.initiativeEntries, board, chars]);
   useEffect(() => () => {
     if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
   }, []);
@@ -472,8 +480,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     return tokens.some((token, index) => token !== board.tokens[index]) ? { ...board, tokens } : board;
   }, [board, chars, pendingPlacement, movementMode, movementTarget, movementActor]);
-  const cameraControlsEnabled = !gmTokenMoveId && !movementMode
-    && (!!pendingPlacement || (tab !== 'place' && tab !== 'spawn'));
+  const cameraControlsEnabled = !gmTokenMoveId && !movementMode;
   const tokenDragEnabled = pendingPlacement
     ? true
     : !!selectedId && !gm && !gmTokenMoveId && !movementMode && !targetingStep
@@ -602,6 +609,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       return;
     }
     if (tab === 'obstacles' && pendingObstaclePlacement) {
+      if (hit) {
+        setNotice('That cell is occupied. Choose an open hex or cancel placement.');
+        return;
+      }
       if (board.obstacles.length >= 100) {
         setNotice(tr('The board holds at most 100 obstacles.'));
         return;
@@ -635,7 +646,6 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         setNotice(error instanceof Error ? error.message : tr('Obstacle placement could not be saved.'));
         return;
       }
-      setPendingObstaclePlacement(null);
       setMovingObstacleId(null);
       setEditingObstacleFootprint(false);
       setNotice('');
@@ -990,12 +1000,42 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     const character = chars.find(item => item.id === characterId);
     if (character) stagePlacement(character);
   };
+  const requestCharacterPlacement = (characterId: string) => {
+    const character = chars.find(item => item.id === characterId);
+    if (!character) return;
+    const assignment = findVehicleCrewAssignment(chars, characterId);
+    if (!assignment) {
+      stagePlacement(character);
+      return;
+    }
+    const role = assignment.seat.kind === 'pilot'
+      ? tr('pilot')
+      : assignment.seat.kind === 'gunner'
+        ? tr('gunner')
+        : tr('passenger (seat {0})', assignment.seat.seatNumber);
+    const title = tr('Character in Vehicle');
+    const message = tr(
+      '{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?',
+      character.name,
+      role,
+      assignment.vehicle.name,
+    );
+    const proceed = () => stagePlacement(character);
+    if (Platform.OS === 'web') {
+      if (localizedConfirm(title, message)) proceed();
+      return;
+    }
+    LocalizedAlert.alert(title, message, [
+      { text: tr('CANCEL'), style: 'cancel' },
+      { text: tr('PROCEED'), onPress: proceed },
+    ]);
+  };
   const confirmPlacement = () => {
     if (!pendingPlacement) return;
     const blocker = boardPlacementBlocker(pendingPlacement, board);
     if (blocker) { setNotice(explainBlocker(blocker, 'Placement')); return; }
     try {
-      app.updateTacticalBoard(current => {
+      const savePlacementToken = (current: TacticalBoard) => {
         const exists = current.tokens.some(token => token.characterId === pendingPlacement.characterId);
         return {
           ...current,
@@ -1003,7 +1043,20 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             ? current.tokens.map(token => token.characterId === pendingPlacement.characterId ? pendingPlacement : token)
             : [...current.tokens, pendingPlacement],
         };
-      });
+      };
+      const assignment = findVehicleCrewAssignment(chars, pendingPlacement.characterId);
+      if (assignment) {
+        assignVehicleSeatExclusive({
+          characters: chars,
+          vehicleId: assignment.vehicle.id,
+          seat: assignment.seat,
+          crewId: undefined,
+          updateCharacter: app.updateCharacter,
+          updateBoard: updateBoard => app.updateTacticalBoard(current => savePlacementToken(updateBoard(current))),
+        });
+      } else {
+        app.updateTacticalBoard(savePlacementToken);
+      }
       recordHudLog(tr('Moved {0} to {1}, {2}.', nameOf(pendingPlacement.characterId), pendingPlacement.q, pendingPlacement.r));
       setPendingPlacement(null);
       setNotice('');
@@ -1499,6 +1552,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 || p.aimedBodyPart === 'eyes'
                 || p.aimedBodyPart === 'groin'
                 || p.aimedBodyPart === 'legs'
+                || p.aimedBodyPart === 'torso'
+                || p.aimedBodyPart === 'leftArm'
+                || p.aimedBodyPart === 'rightArm'
+                || p.aimedBodyPart === 'leftLeg'
+                || p.aimedBodyPart === 'rightLeg'
                   ? p.aimedBodyPart
                   : null
               }
@@ -1667,7 +1725,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 style={{
                   width: toolPanelWidth,
                   maxWidth: '100%',
-                  maxHeight: '100%',
+                  maxHeight: isLargeCatalogToolPanel ? largeCatalogToolPanelMaxHeight : '100%',
                   height: isStatusPanel ? statusPanelHeight : undefined,
                   borderWidth: 1,
                   borderColor: c.border,
@@ -1691,7 +1749,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                         icon="user"
                         label={character.name}
                         testID={`combat-visualizer-place-character-${character.id}`}
-                        onPress={() => beginPlacement(character.id)}
+                        onPress={() => requestCharacterPlacement(character.id)}
                       />
                     ))}
                     {!offBoardCharacters.length ? <Note>{tr('No combatants are available to place.')}</Note> : null}
@@ -1767,8 +1825,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                  }))}
                  addCharacter={app.addCharacter} updateCharacter={app.updateCharacter} update={update}
                  onPlaceVehicle={vehicle => {
-                   if (!chars.some(character => character.id === vehicle.id)) app.addCharacter(vehicle);
-                   stagePlacement(vehicle, true);
+                    const isNewVehicle = !chars.some(character => character.id === vehicle.id);
+                    if (isNewVehicle) app.addCharacter(vehicle);
+                    stagePlacement(vehicle, isNewVehicle);
                  }} /> : null}
                 {tab === 'obstacles' ? <>
                   <Note>Board changes save automatically with this campaign.</Note>
@@ -1842,9 +1901,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                     {tr('Tap/click a hex or drag the token. Drag the map to pan/orbit; pinch/wheel to zoom.')}
                   </Text>
                 </View>
-                <Btn compact icon="x" label={tr('Cancel placement')} testID="combat-visualizer-cancel-placement" onPress={cancelPlacement} />
-                <Btn compact icon="check" label={tr('Confirm placement')} testID="combat-visualizer-confirm-placement"
-                  onPress={confirmPlacement} active />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Btn compact icon="check" label={tr('Confirm placement')} testID="combat-visualizer-confirm-placement"
+                    onPress={confirmPlacement} active />
+                  <Btn compact icon="x" label={tr('Cancel placement')} testID="combat-visualizer-cancel-placement" onPress={cancelPlacement} />
+                </View>
               </View>
             ) : null}
             {!calc && movementMode ? (
@@ -2395,66 +2456,43 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             testID="combat-visualizer-targeted-attack-menu"
             style={{
               position: 'absolute',
-              left: sideL + 8,
+              left: Math.max(8, (winW - Math.min(520, winW - 16)) / 2),
               bottom: Math.max(insets.bottom, 4) + (floatingHud ? (mobileLandscape ? 124 : 172) : 150),
-              width: Math.min(mobileLandscape ? 260 : 220, winW - sideL - sideR - 24),
-              maxHeight: Math.round(winH * 0.34),
+              width: Math.min(520, winW - 16),
+              maxHeight: Math.max(260, winH - Math.max(insets.top, 8) - Math.max(insets.bottom, 4) - (floatingHud ? 190 : 164)),
               zIndex: 74,
               elevation: 52,
-              borderWidth: 1,
-              borderColor: c.primary,
-              borderRadius: 8,
-              padding: 8,
-              backgroundColor: c.background,
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={{ flex: 1, color: c.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
-                {tr('AIM AT BODY PART')}
-              </Text>
-              <Touch
-                testID="combat-visualizer-targeted-attack-close"
-                accessibilityRole="button"
-                accessibilityLabel={tr('Close targeted attack menu')}
-                onPress={() => setTargetedAttackMenuOpen(false)}
-                style={{ padding: 3 }}
-              >
-                <Feather name="x" size={16} color={c.primary} />
-              </Touch>
-            </View>
-            <ScrollView contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }} keyboardShouldPersistTaps="handled">
-              {p.targetedAttackOptions.map(option => (
+            <View style={{ maxHeight: '100%' }}>
+              <View style={{ position: 'absolute', top: 8, right: 8, zIndex: 3 }}>
                 <Touch
-                  key={option.key}
-                  testID={`combat-visualizer-targeted-part-${option.key}`}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: option.selected }}
-                  onPress={() => {
-                    p.onTargetedAttackSelect(option.key);
+                  testID="combat-visualizer-targeted-attack-close"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Close targeted attack menu')}
+                  onPress={() => setTargetedAttackMenuOpen(false)}
+                  style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Feather name="x" size={16} color={c.primary} />
+                </Touch>
+              </View>
+              <ScrollView
+                style={{ maxHeight: '100%' }}
+                contentContainerStyle={{ padding: 4, paddingBottom: Math.max(insets.bottom, 6) }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <AimedTargetDiagram
+                  archetype={p.targetingArchetype ?? 'humanoid'}
+                  artwork={targetingCharacter?.vehicle ? undefined : targetingStandee}
+                  title={chars.find(character => character.id === p.defenderId)?.name ?? tr('TARGET')}
+                  options={p.targetedAttackOptions}
+                  onSelect={key => {
+                    p.onTargetedAttackSelect(key);
                     setTargetedAttackMenuOpen(false);
                   }}
-                  style={{
-                    minWidth: '30%',
-                    flexGrow: 1,
-                    alignItems: 'center',
-                    paddingHorizontal: 7,
-                    paddingVertical: 6,
-                    borderWidth: 1,
-                    borderColor: option.selected ? c.primary : c.border,
-                    borderRadius: 5,
-                    backgroundColor: option.selected ? c.primary : c.secondary,
-                  }}
-                >
-                  <Text numberOfLines={1} style={{ color: option.selected ? c.primaryForeground : c.text, fontSize: 10, fontWeight: '800' }}>
-                    {tr(option.label)}
-                  </Text>
-                  <Text style={{ color: option.selected ? c.primaryForeground : c.mutedForeground, fontSize: 8 }}>
-                    {option.hitPenalty ? `−${option.hitPenalty}%` : tr('No penalty')}
-                    {option.critBonus ? ` · +${option.critBonus}% ${tr('crit')}` : ''}
-                  </Text>
-                </Touch>
-              ))}
-            </ScrollView>
+                />
+              </ScrollView>
+            </View>
           </View>
         ) : null}
 

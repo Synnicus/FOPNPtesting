@@ -14,6 +14,25 @@ export const vehicleCrewIds = (v: Character) => [
 ].filter(Boolean) as string[];
 const crewIds = vehicleCrewIds;
 
+export function findVehicleCrewAssignment(
+  characters: readonly Character[],
+  characterId: string,
+): { vehicle: Character; seat: VehicleCrewSeat } | null {
+  for (const vehicle of characters) {
+    if (!vehicle.vehicle || vehicle.inStorage) continue;
+    const crew = vehicle.vehicleCrew;
+    if (crew?.pilotCharacterId === characterId) return { vehicle, seat: { kind: 'pilot' } };
+    if (crew?.gunnerCharacterId === characterId) return { vehicle, seat: { kind: 'gunner' } };
+    for (const [number, id] of Object.entries(crew?.passengerCharacterIds ?? {})) {
+      const seatNumber = Number(number);
+      if (id === characterId && Number.isInteger(seatNumber) && seatNumber > 0) {
+        return { vehicle, seat: { kind: 'passenger', seatNumber } };
+      }
+    }
+  }
+  return null;
+}
+
 /** Horizontal offset for a crew portrait in a centered row. */
 export function vehicleCrewBadgeOffset(index: number, count: number, step: number): number {
   if (count <= 0 || !Number.isFinite(index) || !Number.isFinite(step)) return 0;

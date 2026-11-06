@@ -50,7 +50,7 @@ test('targeting mode ignores empty map taps and has an explicit cancel control',
   assert.match(modalSource, /targetingHighlights=\{targetingHighlights\}/);
   assert.match(board2DSource, /targetingHighlights\?: readonly CombatTargetingHighlight\[\]/);
   assert.match(board3DSource, /targetingHighlights\?: readonly \{/);
-  assert.match(modalSource, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.match(modalSource, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode;/);
   assert.doesNotMatch(modalSource, /const cameraControlsEnabled =[^;]*targetingStep/);
 });
 

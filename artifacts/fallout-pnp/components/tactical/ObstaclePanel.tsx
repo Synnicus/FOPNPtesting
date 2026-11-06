@@ -60,7 +60,7 @@ export default function ObstaclePanel(props: {
         </View>
         {props.pendingPlacement ? (
           <View style={{ gap: 6 }}>
-            <Note>Tap a map hex to place {props.pendingPlacement.name}. Drag on the map to pan; placement happens on a tap.</Note>
+            <Note>Tap open hexes to place {props.pendingPlacement.name}. Placement stays active until canceled; drag the map to pan.</Note>
             <Btn compact icon="x" label="CANCEL PLACEMENT" onPress={props.onCancelPlacement} />
           </View>
         ) : null}

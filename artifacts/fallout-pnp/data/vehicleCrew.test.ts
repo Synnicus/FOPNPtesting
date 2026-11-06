@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Character } from '../context/types.ts';
-import { assignVehicleSeatExclusive, boardedIds, vehicleCrewBadgeOffset, vehicleCrewIds } from '../components/tactical/crew.ts';
+import {
+  assignVehicleSeatExclusive,
+  boardedIds,
+  findVehicleCrewAssignment,
+  vehicleCrewBadgeOffset,
+  vehicleCrewIds,
+} from '../components/tactical/crew.ts';
 import { createTacticalBoard, makeBoardToken, type TacticalBoard } from './tacticalBoard.ts';
 
 const actor = (id: string, extras: Partial<Character> = {}) => ({
@@ -62,6 +68,25 @@ test('passenger assignments board characters and are exclusive with pilot and gu
   });
   assert.equal(boardedIds([currentVehicle, passenger]).has(passenger.id), false);
   assert.equal(board.tokens.some(token => token.characterId === passenger.id), true);
+});
+
+test('vehicle occupants resolve to the correct vehicle and crew position', () => {
+  const vehicle = actor('vehicle', {
+    name: 'Canyonero SUV',
+    vehicle: { id: 'suv', name: 'SUV' } as Character['vehicle'],
+    vehicleCrew: {
+      pilotCharacterId: 'pilot',
+      gunnerCharacterId: 'gunner',
+      passengerCharacterIds: { '2': 'passenger' },
+    },
+  });
+  const characters = [vehicle, actor('pilot'), actor('gunner'), actor('passenger')];
+
+  assert.deepEqual(findVehicleCrewAssignment(characters, 'pilot'), { vehicle, seat: { kind: 'pilot' } });
+  assert.deepEqual(findVehicleCrewAssignment(characters, 'gunner'), { vehicle, seat: { kind: 'gunner' } });
+  assert.deepEqual(findVehicleCrewAssignment(characters, 'passenger'), { vehicle, seat: { kind: 'passenger', seatNumber: 2 } });
+  assert.equal(findVehicleCrewAssignment(characters, 'unassigned'), null);
+  assert.equal(findVehicleCrewAssignment([{ ...vehicle, inStorage: true }, ...characters.slice(1)], 'pilot'), null);
 });
 
 test('replacing an occupied passenger seat restores the released character to the vehicle token', () => {

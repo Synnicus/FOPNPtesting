@@ -110,6 +110,25 @@ Object.assign(DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG, {
 const FERAL_GHOUL_STANDEE = require('../assets/images/race-standees/feralGhoul.png');
 const FERAL_GHOUL_PORTRAIT = require('../assets/images/race-portraits/feralGhoul.png');
 const FERAL_GHOUL_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/feralGhoul.png');
+const DEATHCLAW_TOKEN_PORTRAIT = require('../assets/images/race-portraits/deathclawToken.png');
+const FERAL_GHOUL_TOKEN_PORTRAIT = require('../assets/images/race-portraits/feralGhoulToken.png');
+const THREE_D_WHITE_BACKGROUND_CUTOUTS = new Map<number, number>([
+  [DEFAULT_RACE_STANDEES.brahmin, require('../assets/images/race-standees-3d/brahmin.png')],
+  [DEFAULT_RACE_STANDEES.centaur, require('../assets/images/race-standees-3d/centaur.png')],
+  [DEFAULT_RACE_STANDEES.customRace, require('../assets/images/race-standees-3d/customRace.png')],
+  [DEFAULT_RACE_STANDEES.deathclaw, require('../assets/images/race-standees-3d/deathclaw.png')],
+  [DEFAULT_RACE_STANDEES.dog, require('../assets/images/race-standees-3d/dog.png')],
+  [FERAL_GHOUL_STANDEE, require('../assets/images/race-standees-3d/feralGhoul.png')],
+  [DEFAULT_RACE_STANDEES.floater, require('../assets/images/race-standees-3d/floater.png')],
+  [DEFAULT_RACE_STANDEES.ghoul, require('../assets/images/race-standees-3d/ghoul.png')],
+  [DEFAULT_RACE_STANDEES.halfMutant, require('../assets/images/race-standees-3d/halfMutant.png')],
+  [DEFAULT_RACE_STANDEES.human, require('../assets/images/race-standees-3d/human.png')],
+  [DEFAULT_RACE_STANDEES.molerat, require('../assets/images/race-standees-3d/molerat.png')],
+  [DEFAULT_RACE_STANDEES.radscorpion, require('../assets/images/race-standees-3d/radscorpion.png')],
+  [DEFAULT_RACE_STANDEES.robot, require('../assets/images/race-standees-3d/robot.png')],
+  [DEFAULT_RACE_STANDEES.superMutant, require('../assets/images/race-standees-3d/superMutant.png')],
+  [DEFAULT_RACE_STANDEES.yaoguai, require('../assets/images/race-standees-3d/yaoguai.png')],
+]);
 const TOP_FOCUSED_RACE_PORTRAITS = new Set<number>([
   DEFAULT_RACE_PORTRAITS.human,
   DEFAULT_RACE_PORTRAITS.ghoul,
@@ -158,6 +177,23 @@ export function defaultRaceStandee(race: RaceType | undefined, raceTagIds: reado
   );
 }
 
+/** Use white-background-removed art for 3D fallback standees without changing 2D previews. */
+export function defaultRaceStandee3D(race: RaceType | undefined, raceTagIds: readonly string[] = []): number {
+  const standee = defaultRaceStandee(race, raceTagIds);
+  return THREE_D_WHITE_BACKGROUND_CUTOUTS.get(standee) ?? standee;
+}
+
+/** Enlarge the default Deathclaw and Centaur standees without affecting custom artwork. */
+export function defaultRaceStandeeScaleMultiplier(
+  race: RaceType | undefined,
+  raceTagIds: readonly string[] = [],
+  hasCustomArtwork = false,
+): number {
+  if (hasCustomArtwork) return 1;
+  const standee = defaultRaceStandee(race, raceTagIds);
+  return standee === DEFAULT_RACE_STANDEES.deathclaw || standee === DEFAULT_RACE_STANDEES.centaur ? 2 : 1;
+}
+
 /** Resolve the square crop for circular tokens, compact portraits, and crew badges. */
 export function defaultRacePortrait(race: RaceType | undefined, raceTagIds: readonly string[] = []): number {
   return resolveRaceArtwork(
@@ -167,6 +203,14 @@ export function defaultRacePortrait(race: RaceType | undefined, raceTagIds: read
     DEFAULT_RACE_PORTRAITS,
     { 'race-feral-ghoul': FERAL_GHOUL_PORTRAIT },
   );
+}
+
+/** Give edge-cropped creature silhouettes extra white margin inside circular 2D tokens. */
+export function defaultRaceTokenPortrait(race: RaceType | undefined, raceTagIds: readonly string[] = []): number {
+  const portrait = defaultRacePortrait(race, raceTagIds);
+  if (portrait === DEFAULT_RACE_PORTRAITS.deathclaw) return DEATHCLAW_TOKEN_PORTRAIT;
+  if (portrait === FERAL_GHOUL_PORTRAIT) return FERAL_GHOUL_TOKEN_PORTRAIT;
+  return portrait;
 }
 
 /** Heads in upright humanoid art sit at the top; creature silhouettes are framed centrally. */

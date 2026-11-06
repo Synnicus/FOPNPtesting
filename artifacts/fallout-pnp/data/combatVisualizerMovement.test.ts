@@ -34,7 +34,7 @@ test('visualizer movement previews hover/tap paths in both board renderers and c
   assert.match(visualizer, /initiativeOrderActive && activeId !== movementActor\.id && outOfTurnApprovedId !== movementActor\.id/);
   assert.match(appContext, /const hasActiveInitiative = s\.combatActive && s\.initiativeEntries\.length > 0/);
   assert.match(appContext, /hasActiveInitiative && !isActiveTurn && !allowOutOfTurn/);
-  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode;/);
   assert.doesNotMatch(visualizer, /const cameraControlsEnabled =[^;]*targetingStep/);
   assert.match(visualizer, /reachableWalkingCells\(/);
   assert.match(visualizer, /faceTokenToward\(attackerId, hit\.id\)/);
@@ -232,7 +232,7 @@ test('ending a visualizer turn selects the new active character in the lower con
   assert.match(visualizer, /pendingEndTurnSelectionRef = useRef/);
   assert.match(visualizer, /if \(!pending \|\| app\.initiativeEntries === pending\.entries\) return;[\s\S]*?setSelectedId\(activeId\)/);
   assert.match(visualizer, /const nextActiveToken = activeId \? boardTokenFor\(activeId, board, chars\) : undefined/);
-  assert.match(visualizer, /canvas\.current\?\.focusOn\(nextActiveToken, threeD && !!board\.cinematicCameraEnabled\)/);
+  assert.match(visualizer, /canvas\.current\?\.focusOn\(nextActiveToken, true\)/);
   const endTurnStart = visualizer.indexOf('onEndTurn={() => {');
   const endTurnEnd = visualizer.indexOf('\n              }}', endTurnStart);
   const handler = visualizer.slice(endTurnStart, endTurnEnd);
@@ -240,9 +240,16 @@ test('ending a visualizer turn selects the new active character in the lower con
   assert.match(handler, /app\.nextTurn\(\)/);
 });
 
-test('turn camera focus snaps in 2D and smoothly pans in cinematic 3D', () => {
-  assert.match(board2d, /focusOn: cell => \{[\s\S]*?setView\(current => \(\{[\s\S]*?x: s\.w \/ 2 - p\.x \* current\.z,[\s\S]*?y: s\.h \/ 2 - p\.y \* current\.z/);
-  assert.match(board3d, /if \(!smooth \|\| !current\.cinematicCameraEnabled\) \{[\s\S]*?poseRef\.current\.x = target\.x/);
+test('turn camera focus smoothly pans in 2D and 3D without the cinematic-camera setting', () => {
+  assert.match(board2d, /const focusOn = \(cell: BoardCell, smooth = false\)/);
+  assert.match(board2d, /if \(!smooth \|\| reduceMotion\)/);
+  assert.match(board2d, /durationMs = 760/);
+  assert.match(board2d, /focusTransitionRaf\.current = requestAnimationFrame\(animate\)/);
+  const focusStart = board3d.indexOf('const focusOn = (cell: BoardCell, smooth = false)');
+  const focusEnd = board3d.indexOf('useImperativeHandle(ref', focusStart);
+  const focusOn = board3d.slice(focusStart, focusEnd);
+  assert.match(focusOn, /if \(!smooth\) \{/);
+  assert.doesNotMatch(focusOn, /cinematicCameraEnabled/);
   assert.match(board3d, /turnFocusTransitionRef\.current = \{\s*from: \{ x: poseRef\.current\.x, z: poseRef\.current\.z \},\s*to: target,[\s\S]*?durationMs: 760/);
   assert.match(board3d, /else if \(!sequence && turnFocusTransitionRef\.current\)/);
 });
@@ -435,7 +442,7 @@ test('visualizer calculator icon closes the board and returns to the existing ca
   const mapMenuStart = visualizer.indexOf("{mapMenuOpen ?");
   const mapMenuEnd = visualizer.indexOf('testID="combat-visualizer-return-to-calculator"', mapMenuStart);
   assert.doesNotMatch(visualizer.slice(mapMenuStart, mapMenuEnd), /icon="calculator"/);
-  assert.match(mainScreen, /onClose=\{\(\) => \{ setShowBoard\(false\); setUseBoardRange\(false\); \}\}/);
+  assert.match(mainScreen, /onClose=\{\(\) => \{\s*setShowBoard\(false\);\s*setUseBoardRange\(false\);[\s\S]*setPendingLayDevice\(null\);[\s\S]*\}\}/);
 });
 
 test('obstacle rules default off, expose independent movement, sight, cover, and custom-cell controls', () => {
@@ -493,7 +500,7 @@ test('obstacle rules default off, expose independent movement, sight, cover, and
   assert.match(visualizer, /hit\?\.kind === 'obstacle'/);
   assert.match(visualizer, /<ObstacleEditorPopup/);
   assert.doesNotMatch(visualizer, /obstacleDragEnabled|onObstacleDrop/);
-  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.match(visualizer, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode;/);
   assert.doesNotMatch(visualizer, /const cameraControlsEnabled =[^;]*targetingStep/);
   assert.match(tacticalBoard, /export function isObstacleLibrary/);
   assert.match(tacticalBoard, /obstacle\.difficultTerrain/);
@@ -527,13 +534,17 @@ test('obstacle editor shares the bottom-bounded tool-panel layout', () => {
   assert.match(visualizer, /setObstacleId\(hit\.id\);\s*setTab\(null\)/);
 });
 
-test('placing a new obstacle closes placement mode without opening the editor', () => {
+test('obstacle placement remains active after placement until explicitly canceled', () => {
+  const obstaclePanel = readFileSync(resolve(testDirectory, '../components/tactical/ObstaclePanel.tsx'), 'utf8');
   const placementStart = visualizer.indexOf("if (tab === 'obstacles' && pendingObstaclePlacement)");
   const placementEnd = visualizer.indexOf('if (editingObstacleFootprint && obstacleId)', placementStart);
   assert.ok(placementStart >= 0 && placementEnd > placementStart);
   const placement = visualizer.slice(placementStart, placementEnd);
-  assert.match(placement, /setPendingObstaclePlacement\(null\)/);
+  assert.match(placement, /if \(hit\) \{[\s\S]*?setNotice\('That cell is occupied\. Choose an open hex or cancel placement\.'\);[\s\S]*?return;/);
+  assert.doesNotMatch(placement, /setPendingObstaclePlacement\(null\)/);
   assert.doesNotMatch(placement, /setObstacleId\(/);
+  assert.match(visualizer, /onCancelPlacement=\{\(\) => setPendingObstaclePlacement\(null\)\}/);
+  assert.match(obstaclePanel, /Placement stays active until canceled/);
 
   const existingObstacleBranch = visualizer.indexOf(
     "if ((tab === null || tab === 'obstacles') && !targetingStep && hit?.kind === 'obstacle')",

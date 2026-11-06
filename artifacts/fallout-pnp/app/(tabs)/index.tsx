@@ -30,6 +30,13 @@ import {
   baseCritChance as calcBaseCritChance, hasPerk, BodyPart, HELMET_HEAD_CRIT_REDUCTION,
   applyHelmetHeadCritReduction, criticalFailureSelfDamage, resolveVehicleCriticalHit,
 } from '@/data/criticals';
+import {
+  AIMED_BODY_TARGETS,
+  aimedBodyTarget,
+  aimedTargetArchetype,
+  vehicleSystemAimRegion,
+  type AimedTargetKey,
+} from '@/data/aimedTargeting';
 import { computeInjuryEffects, computeInjurySkillPenalty, createCombatInjury } from '@/data/injuries';
 import {
   CONDITION_BOXES_MAX, clampConditionBoxes, conditionAfterCriticalFailure, conditionToHitPenalty, isWeaponJammed, conditionLabel,
@@ -218,15 +225,26 @@ const LIGHT_OPTIONS = TACTICAL_LIGHTING_CONDITIONS.map(({ label, penalty }) => (
   value: penalty,
 }));
 
-interface TargetedOption { label: string; ranged: number; melee: number; key: string; bodyPart: BodyPart | null; }
+interface TargetedOption {
+  label: string;
+  ranged: number;
+  melee: number;
+  key: string;
+  bodyPart: BodyPart | null;
+  aimLocation: AimedTargetKey | null;
+  region: string;
+}
 const TARGETED_OPTIONS: TargetedOption[] = [
-  { label: 'None',   ranged: 0,  melee: 0,  key: 'none',  bodyPart: null },
-  { label: 'Torso',  ranged: 0,  melee: 0,  key: 'torso', bodyPart: 'torso' },
-  { label: 'Arms',   ranged: 30, melee: 15, key: 'arms',  bodyPart: 'arms' },
-  { label: 'Legs',   ranged: 20, melee: 10, key: 'legs',  bodyPart: 'legs' },
-  { label: 'Groin',  ranged: 30, melee: 15, key: 'groin', bodyPart: 'groin' },
-  { label: 'Head',   ranged: 40, melee: 20, key: 'head',  bodyPart: 'head' },
-  { label: 'Eyes',   ranged: 60, melee: 30, key: 'eyes',  bodyPart: 'eyes' },
+  { label: 'None', ranged: 0, melee: 0, key: 'none', bodyPart: null, aimLocation: null, region: 'torso' },
+  ...AIMED_BODY_TARGETS.map(target => ({
+    label: target.label,
+    ranged: target.rangedPenalty,
+    melee: target.meleePenalty,
+    key: target.key,
+    bodyPart: target.bodyPart,
+    aimLocation: target.key,
+    region: target.region,
+  })),
 ];
 
 const POSITION_OPTIONS = [
@@ -465,8 +483,9 @@ function OptionPickerModal({ visible, title, subtitle, options, onSelect, onClos
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const desktopWeb = Platform.OS === 'web' && windowWidth >= 900;
+  if (!visible) return null;
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: '#000a', justifyContent: desktopWeb ? 'center' : 'flex-end', alignItems: 'center', padding: desktopWeb ? 24 : 0 }}>
         <View style={{ width: '100%', maxWidth: desktopWeb ? 620 : undefined, backgroundColor: colors.background, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderRadius: desktopWeb ? 16 : 0, maxHeight: '80%', paddingBottom: Math.max(insets.bottom, 12) }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
@@ -1254,8 +1273,10 @@ export default function CombatScreen() {
   // Crit state
   // isCrit: whether the primary shot is a critical hit this roll.
   const [primaryIsCrit, setPrimaryIsCrit] = useState(false);
-  // For aimed crits, the manual targeted effect that will apply (multiplier/injury).
-  const [aimedCritPart, setAimedCritPart] = useState<BodyPart | null>(null);
+  // Keep the selected anatomical side for aimed critical injury attribution.
+  const [aimedCritTargetKey, setAimedCritTargetKey] = useState<AimedTargetKey | null>(null);
+  const aimedCritTarget = aimedBodyTarget(aimedCritTargetKey);
+  const aimedCritPart = aimedCritTarget?.bodyPart ?? null;
   const [aimedCritApplied, setAimedCritApplied] = useState(false);
   const [aimedCritNotes, setAimedCritNotes] = useState<string[]>([]);
   // For non-aimed crits: modal + rolled critical-table entry.
@@ -1656,11 +1677,22 @@ export default function CombatScreen() {
   if (!vehicleTargeting && forceTargetedMode && effTargetedIdx === 0) effTargetedIdx = 1;
   // Sniper scope forces an aimed shot: if no body part is targeted, default to Torso.
   if (modEffects.forcesAimed && weaponCanTarget && effTargetedIdx === 0) effTargetedIdx = 1;
+  const targetedOption = TARGETED_OPTIONS[effTargetedIdx];
   const rawTargetedPenalty = vehicleTargeting ? 0
-    : isRanged ? TARGETED_OPTIONS[effTargetedIdx].ranged : TARGETED_OPTIONS[effTargetedIdx].melee;
+    : isRanged ? targetedOption.ranged : targetedOption.melee;
   // Laser sight negates the aimed-shot to-hit penalty.
   const targetedPenalty = specialUnarmedAttack ? 0 : (modEffects.negatesAimedPenalty ? 0 : rawTargetedPenalty);
-  const targetedBodyPart = vehicleTargeting ? null : TARGETED_OPTIONS[effTargetedIdx].bodyPart;
+  const targetedBodyPart = vehicleTargeting ? null : targetedOption.bodyPart;
+  const targetedAimLocation = vehicleTargeting ? null : targetedOption.aimLocation;
+  const defenderLeftHandWeaponId = defender?.leftHandWeaponId;
+  const defenderRightHandWeaponId = defender?.rightHandWeaponId
+    ?? (defenderLeftHandWeaponId ? undefined : defender?.equippedWeaponId);
+  const defenderLeftHandWeaponName = defenderLeftHandWeaponId
+    ? allWeapons.find(candidate => candidate.id === defenderLeftHandWeaponId)?.name ?? tr('Weapon')
+    : undefined;
+  const defenderRightHandWeaponName = defenderRightHandWeaponId
+    ? allWeapons.find(candidate => candidate.id === defenderRightHandWeaponId)?.name ?? tr('Weapon')
+    : undefined;
   // A vehicle attack always aims at a named system; human body-part penalties do not apply.
   const isAimed = vehicleTargeting || (targetedBodyPart !== null && !specialUnarmedAttack);
   const effectiveAttackerSkills = attackActor && attackerSheet
@@ -2143,7 +2175,7 @@ export default function CombatScreen() {
     setShotDamages(null);
     setDamageApplied(false);
     setPrimaryIsCrit(false);
-    setAimedCritPart(null);
+    setAimedCritTargetKey(null);
     setAimedCritApplied(false);
     setAimedCritNotes([]);
     setShowCritModal(false);
@@ -2162,7 +2194,7 @@ export default function CombatScreen() {
 
   // Reset on combatant/weapon/config change. NOTE: tensFace/unitsFace are NOT
   // deps here — rollDice() sets the crit state right after setting the dice, so
-  // including them would wipe primaryIsCrit/aimedCritPart before damage is rolled.
+  // including them would wipe primaryIsCrit/aimedCritTargetKey before damage is rolled.
   useEffect(() => {
     resetAttackState();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2322,7 +2354,7 @@ export default function CombatScreen() {
     beginAttack();
     setTensFace(t); setUnitsFace(u);
     setShotDamages(null); setDamageApplied(false);
-    setPrimaryIsCrit(false); setAimedCritPart(null); setAimedCritApplied(false); setAimedCritNotes([]);
+    setPrimaryIsCrit(false); setAimedCritTargetKey(null); setAimedCritApplied(false); setAimedCritNotes([]);
     setShowCritModal(false); setCritTableEntry(null); setCritEffectNotes([]);
     setIsCritFail(false); setManualCritFailConfirmed(false); setShowCritFailModal(false); setCritFailEntry(null); setCritFailNotes([]);
     setDivineFavorRoll(null);
@@ -2351,7 +2383,7 @@ export default function CombatScreen() {
         setPrimaryIsCrit(true);
         if (isAimed && targetedBodyPart) {
           // Aimed crit: apply TARGETED_CRIT_EFFECTS[bodyPart].
-          setAimedCritPart(targetedBodyPart);
+          setAimedCritTargetKey(TARGETED_OPTIONS[effTargetedIdx].aimLocation);
         } else {
           // Non-aimed crit: open the critical-hit table modal.
           setShowCritModal(true);
@@ -2416,7 +2448,7 @@ export default function CombatScreen() {
     setCritFailEntry(null);
     setCritFailNotes([]);
     setPrimaryIsCrit(false);
-    setAimedCritPart(null);
+    setAimedCritTargetKey(null);
     setAimedCritApplied(false);
     setAimedCritNotes([]);
     setShowCritModal(false);
@@ -2428,7 +2460,7 @@ export default function CombatScreen() {
         && rollD10() <= attackerLuck) isCrit = true;
       if (isCrit) {
         setPrimaryIsCrit(true);
-        if (isAimed && targetedBodyPart) setAimedCritPart(targetedBodyPart);
+        if (isAimed && targetedBodyPart) setAimedCritTargetKey(TARGETED_OPTIONS[effTargetedIdx].aimLocation);
         else setShowCritModal(true);
       }
     } else if (isCriticalFailureRoll(roll, jinxedPresent, Math.random())) {
@@ -2461,7 +2493,7 @@ export default function CombatScreen() {
     const isCustomCritical = customAttackPerkEffects.automaticCritical
       || (customAttackPerkEffects.criticalOnLuckRoll && rollD10() <= attackerLuck);
     setPrimaryIsCrit(isCustomCritical);
-    setAimedCritPart(isCustomCritical && isAimed ? targetedBodyPart : null);
+    setAimedCritTargetKey(isCustomCritical && isAimed ? TARGETED_OPTIONS[effTargetedIdx].aimLocation : null);
     setAimedCritApplied(false);
     setAimedCritNotes([]);
     setShowCritModal(isCustomCritical && !isAimed);
@@ -2503,7 +2535,7 @@ export default function CombatScreen() {
     setDamageApplied(false);
     setPrimaryIsCrit(confirmsHit);
     // Explicit critical-hit confirmation always uses the selectable table.
-    setAimedCritPart(null);
+    setAimedCritTargetKey(null);
     setAimedCritApplied(false);
     setAimedCritNotes([]);
     setShowCritModal(confirmsHit);
@@ -2585,8 +2617,8 @@ export default function CombatScreen() {
           // Aimed crit — manual targeted effect.
           const fx = TARGETED_CRIT_EFFECTS[aimedCritPart];
           critMult = fx.damageMultiplier;
-          notes.push(`Critical ×${fx.damageMultiplier} (${aimedCritPart})`);
-          notes.push(`Aimed crit (${aimedCritPart}): ${fx.label}`);
+          notes.push(`Critical ×${fx.damageMultiplier} (${aimedCritTarget?.label ?? aimedCritPart})`);
+          notes.push(`Aimed crit (${aimedCritTarget?.label ?? aimedCritPart}): ${fx.label}`);
         } else if (i === 0 && critTableEntry) {
           // Non-aimed crit — rolled table entry.
           if (critTableEntry.damageMultiplier) critMult = critTableEntry.damageMultiplier;
@@ -2736,7 +2768,7 @@ export default function CombatScreen() {
       }
     }
     setShotDamages(damages); setDamageApplied(false);
-  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, isBurst, primaryIsCrit, recordAttackOutcome]);
+  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, aimedCritTarget, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, isBurst, primaryIsCrit, recordAttackOutcome]);
 
   const totalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.finalDmg ?? 0), 0) : 0;
   const totalPhysicalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.physicalDmg ?? 0), 0) : 0;
@@ -3419,8 +3451,24 @@ export default function CombatScreen() {
     }
     const fx = TARGETED_CRIT_EFFECTS[aimedCritPart];
     const notes: string[] = [];
-    if (fx.cripples === 'arm') { const loc = pickLimbSide('arm'); addInjury(defender.id, makeInjury(loc, 'Crippled arm')); notes.push(`Crippled ${loc}`); }
-    if (fx.cripples === 'leg') { const loc = pickLimbSide('leg'); addInjury(defender.id, makeInjury(loc, 'Crippled leg')); notes.push(`Crippled ${loc}`); }
+    if (fx.cripples === 'arm') {
+      const selectedArm = aimedCritTarget?.bodyPart === 'arms'
+        && (aimedCritTarget.injuryLocation === 'leftArm' || aimedCritTarget.injuryLocation === 'rightArm')
+        ? aimedCritTarget.injuryLocation
+        : null;
+      const loc = selectedArm ?? pickLimbSide('arm');
+      addInjury(defender.id, makeInjury(loc, 'Crippled arm'));
+      notes.push(`Crippled ${loc}`);
+    }
+    if (fx.cripples === 'leg') {
+      const selectedLeg = aimedCritTarget?.bodyPart === 'legs'
+        && (aimedCritTarget.injuryLocation === 'leftLeg' || aimedCritTarget.injuryLocation === 'rightLeg')
+        ? aimedCritTarget.injuryLocation
+        : null;
+      const loc = selectedLeg ?? pickLimbSide('leg');
+      addInjury(defender.id, makeInjury(loc, 'Crippled leg'));
+      notes.push(`Crippled ${loc}`);
+    }
     if (fx.blinds) { addInjury(defender.id, makeInjury('eyes', 'Blindness')); notes.push('Blinded (PE → 1)'); }
     if (fx.knocksUnconscious) {
       // Unconscious targets drop prone automatically and skip their turns (1d4).
@@ -3441,7 +3489,7 @@ export default function CombatScreen() {
       );
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  }, [app.addCombatLogEntry, attacker?.id, defender, aimedCritPart, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut]);
+  }, [app.addCombatLogEntry, attacker?.id, defender, aimedCritPart, aimedCritTarget, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut]);
 
   const handleApplyDamage = useCallback(() => {
     if (!defender || attackApplied.current || (totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison)) return;
@@ -5659,7 +5707,7 @@ export default function CombatScreen() {
             <Text style={{ fontSize: 20, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 3 }}>★ CRITICAL HIT</Text>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.primaryForeground + 'dd' }}>
               {isAimed && aimedCritPart
-                ? `Aimed at ${aimedCritPart.toUpperCase()} — ${TARGETED_CRIT_EFFECTS[aimedCritPart].label}`
+                ? `Aimed at ${(aimedCritTarget?.label ?? aimedCritPart).toUpperCase()} — ${TARGETED_CRIT_EFFECTS[aimedCritPart].label}`
                 : critTableEntry ? `${critTableEntry.title}` : 'Roll the Critical Hits table below'}
             </Text>
           </View>
@@ -5670,7 +5718,7 @@ export default function CombatScreen() {
           <View style={{ backgroundColor: colors.primary + '22', borderRadius: colors.radius, padding: 12, borderWidth: 2, borderColor: colors.primary, gap: 6 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Feather name="zap" size={18} color={colors.primary} />
-              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>AIMED CRITICAL — {aimedCritPart.toUpperCase()}</Text>
+              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>AIMED CRITICAL — {(aimedCritTarget?.label ?? aimedCritPart).toUpperCase()}</Text>
             </View>
             <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{TARGETED_CRIT_EFFECTS[aimedCritPart].label} (×{TARGETED_CRIT_EFFECTS[aimedCritPart].damageMultiplier} damage)</Text>
             {!aimedCritApplied ? (
@@ -5816,19 +5864,21 @@ export default function CombatScreen() {
         mutantGhoulRadiationRules={mutantGhoulRadiationRules}
         ghoulRadiationHealingOption={ghoulRadiationHealingOption}
       />
-      <CombatSkillModal
-        visible={showCombatSkill}
-        actor={completionHealAction ? completionHealActor : attacker}
-        target={completionHealAction ? completionHealTarget : defender}
-        effectiveSkills={completionHealAction ? completionHealSkillValues : combatSkillValues}
-        customTools={customTools}
-        currentRound={currentRound}
-        canStart={combatActive}
-        completionAction={completionHealAction}
-        onClose={() => { setShowCombatSkill(false); setCompletionHealActionId(null); }}
-        onResolve={handleCombatSkillResolution}
-        onUseAutomaticSuccessTool={useCustomToolForAutomaticSuccess}
-      />
+      {showCombatSkill ? (
+        <CombatSkillModal
+          visible
+          actor={completionHealAction ? completionHealActor : attacker}
+          target={completionHealAction ? completionHealTarget : defender}
+          effectiveSkills={completionHealAction ? completionHealSkillValues : combatSkillValues}
+          customTools={customTools}
+          currentRound={currentRound}
+          canStart={combatActive}
+          completionAction={completionHealAction}
+          onClose={() => { setShowCombatSkill(false); setCompletionHealActionId(null); }}
+          onResolve={handleCombatSkillResolution}
+          onUseAutomaticSuccessTool={useCustomToolForAutomaticSuccess}
+        />
+      ) : null}
       <AreaAttackModal
         visible={showAreaAttack}
         combatants={areaAttackPreset?.targetZones ? activeCharacters.filter(c => c.currentHp > 0 && !c.combatDevice) : initiativeEntries.flatMap(entry => {
@@ -6218,17 +6268,19 @@ export default function CombatScreen() {
         }}
         onClose={() => setShowLayDevicePicker(false)}
       />
-      <MineTrapPlacementModal
-        visible={!!pendingLayDevice}
-        deviceName={pendingLayDevice?.name ?? ''}
-        effectiveTraps={attackerSheet?.effectiveSkills.traps ?? 0}
-        apCost={AP_COSTS.LAYING_MINE}
-        onOutcome={resolveLayDeviceAttempt}
-        onClose={() => {
-          setPendingLayDevice(null);
-          setPendingLayPlacementCell(null);
-        }}
-      />
+      {pendingLayDevice ? (
+        <MineTrapPlacementModal
+          visible
+          deviceName={pendingLayDevice.name}
+          effectiveTraps={attackerSheet?.effectiveSkills.traps ?? 0}
+          apCost={AP_COSTS.LAYING_MINE}
+          onOutcome={resolveLayDeviceAttempt}
+          onClose={() => {
+            setPendingLayDevice(null);
+            setPendingLayPlacementCell(null);
+          }}
+        />
+      ) : null}
     </>
   );
   const combatHudWeapons: CombatHudWeaponSlot[] = (() => {
@@ -6314,11 +6366,27 @@ export default function CombatScreen() {
     {!showBoard && combatPanel}
     {showBoard && <CombatVisualizerModal
       visible={showBoard}
-      onClose={() => { setShowBoard(false); setUseBoardRange(false); }}
+      onClose={() => {
+        setShowBoard(false);
+        setUseBoardRange(false);
+        setShowVehicleSystemPicker(false);
+        setShowCombatSkill(false);
+        setCompletionHealActionId(null);
+        setShowChemPicker(false);
+        setShowInventoryItemPicker(false);
+        setShowWeaponPicker(false);
+        setPendingHandChoice(null);
+        setShowReloadPicker(false);
+        setShowAmmoPicker(false);
+        setShowLayDevicePicker(false);
+        setPendingLayDevice(null);
+        setPendingLayPlacementCell(null);
+      }}
       attackerId={attackerId}
       defenderId={defenderId}
       chanceToHit={attackActor && defender && weapon ? shotChances[0] : null}
-      aimedBodyPart={isAimed && !vehicleTargeting ? targetedBodyPart : null}
+      aimedBodyPart={isAimed && !vehicleTargeting ? targetedAimLocation : null}
+      targetingArchetype={defender ? aimedTargetArchetype(defender) : 'humanoid'}
       onAttackerChange={id => { setAttackerId(id); setUseBoardRange(true); }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
       combatPanel={combatPanel}
@@ -6336,14 +6404,39 @@ export default function CombatScreen() {
           && (!attacker.vehicle || !!vehicleGunner) && selectedAttackModeAvailable,
       }}
       selectedFireMode={combatHudFireMode}
-      targetedAttackOptions={!vehicleTargeting && weaponCanTarget ? TARGETED_OPTIONS.slice(1).map(option => ({
-        key: option.key,
-        label: option.label,
-        hitPenalty: isRanged ? option.ranged : option.melee,
-        critBonus: option.bodyPart ? TARGETED_CRIT_BONUS[option.bodyPart] : 0,
-        selected: option.bodyPart === targetedBodyPart,
-      })) : []}
+      targetedAttackOptions={weaponCanTarget
+        ? vehicleTargeting
+          ? (defenderVehiclePerformance?.systems ?? []).map((system, index) => ({
+            key: system.id,
+            label: system.name,
+            region: vehicleSystemAimRegion(system, index),
+            hitPenalty: 0,
+            critBonus: 0,
+            selected: system.id === selectedVehicleSystem?.id,
+          }))
+          : TARGETED_OPTIONS.slice(1).map(option => ({
+            key: option.key,
+            label: option.label,
+            region: option.region,
+            hitPenalty: isRanged ? option.ranged : option.melee,
+            critBonus: option.bodyPart ? TARGETED_CRIT_BONUS[option.bodyPart] : 0,
+            selected: option.key === targetedOption.key,
+            ...(option.aimLocation === 'leftArm' && defenderLeftHandWeaponName
+              ? { equipmentLabel: tr('Holds {0}', defenderLeftHandWeaponName) }
+              : option.aimLocation === 'rightArm' && defenderRightHandWeaponName
+                ? { equipmentLabel: tr('Holds {0}', defenderRightHandWeaponName) }
+                : {}),
+          }))
+        : []}
       onTargetedAttackSelect={key => {
+        if (vehicleTargeting && defender) {
+          const system = defenderVehiclePerformance?.systems.find(candidate => candidate.id === key);
+          if (system) {
+            setSelectedVehicleSystemSelection({ defenderId: defender.id, systemId: system.id });
+            resetAttackState();
+          }
+          return;
+        }
         const index = TARGETED_OPTIONS.findIndex(option => option.key === key);
         if (index > 0) {
           setTargetedIdx(index);

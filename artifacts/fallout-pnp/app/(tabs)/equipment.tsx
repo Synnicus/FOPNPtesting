@@ -2584,8 +2584,8 @@ function VehicleCategoryFallbackArtwork({ category }: { category: VehicleProfile
 
   return (
     <View pointerEvents="none" accessible={false} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
-      <Svg width="100%" height="100%" viewBox="0 0 180 100" preserveAspectRatio="none">
-        <G transform="translate(90 50) scale(1.8 1.05) rotate(90) translate(-50 -40)" opacity={0.2}>
+      <Svg width="100%" height="100%" viewBox="0 0 180 100" preserveAspectRatio="xMidYMid meet">
+        <G transform="translate(90 50) rotate(90) translate(-50 -40)" opacity={0.2}>
           <Path d={silhouette.body} fill={colors.primary} stroke={colors.background} strokeWidth={2.5} strokeLinejoin="round" />
           {silhouette.detail.map((path, index) => (
             <Path

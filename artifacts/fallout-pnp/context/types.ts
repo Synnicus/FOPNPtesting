@@ -549,9 +549,13 @@ export interface CampaignMap {
 }
 
 // ─── Injury ───────────────────────────────────────────────────────────────────
+export type InjuryLocation =
+  | 'head' | 'eyes' | 'torso' | 'groin'
+  | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
+
 export interface Injury {
   id: string;
-  location: 'head' | 'eyes' | 'torso' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
+  location: InjuryLocation;
   severity: 'minor' | 'crippled' | 'broken';
   description: string;
   toHitPenalty: number;

@@ -3,66 +3,121 @@
     "PLACE VEHICLES": "PLACER DES VÉHICULES",
     "PLACE VEHICLE": "PLACER LE VÉHICULE",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Choisissez un véhicule, touchez un hexagone pour définir son emplacement de départ, puis confirmez ou annulez. Faites glisser une zone vide de la carte pour la déplacer.",
-    "No existing vehicles are available to place.": "Aucun véhicule existant n’est disponible à placer."
+    "No existing vehicles are available to place.": "Aucun véhicule existant n’est disponible à placer.",
+    "Character in Vehicle": "Personnage dans un véhicule",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} occupe actuellement le poste de {1} dans {2}. Si vous continuez, confirmer son placement le retirera de ce véhicule. Continuer ?",
+    "pilot": "pilote",
+    "gunner": "tireur",
+    "passenger (seat {0})": "passager (siège {0})"
   },
   "it": {
     "PLACE VEHICLES": "POSIZIONA VEICOLI",
     "PLACE VEHICLE": "POSIZIONA VEICOLO",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Scegli un veicolo, tocca un esagono per impostare la posizione iniziale, quindi conferma o annulla. Trascina una zona vuota della mappa per spostarla.",
-    "No existing vehicles are available to place.": "Non ci sono veicoli esistenti da posizionare."
+    "No existing vehicles are available to place.": "Non ci sono veicoli esistenti da posizionare.",
+    "Character in Vehicle": "Personaggio in un veicolo",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} è attualmente assegnato come {1} in {2}. Se continui, confermare il posizionamento lo rimuoverà dal veicolo. Continuare?",
+    "pilot": "pilota",
+    "gunner": "mitragliere",
+    "passenger (seat {0})": "passeggero (posto {0})"
   },
   "de": {
     "PLACE VEHICLES": "FAHRZEUGE PLATZIEREN",
     "PLACE VEHICLE": "FAHRZEUG PLATZIEREN",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Wähle ein Fahrzeug und tippe auf ein Hexfeld, um seine Startposition festzulegen. Bestätige oder brich ab. Ziehe eine freie Kartenfläche, um die Karte zu verschieben.",
-    "No existing vehicles are available to place.": "Es sind keine vorhandenen Fahrzeuge zum Platzieren verfügbar."
+    "No existing vehicles are available to place.": "Es sind keine vorhandenen Fahrzeuge zum Platzieren verfügbar.",
+    "Character in Vehicle": "Charakter in einem Fahrzeug",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} ist derzeit {2} als {1} zugewiesen. Wenn du fortfährst, wird {0} beim Bestätigen der Platzierung aus dem Fahrzeug entfernt. Fortfahren?",
+    "pilot": "Pilot",
+    "gunner": "Schütze",
+    "passenger (seat {0})": "Passagier (Sitz {0})"
   },
   "es-ES": {
     "PLACE VEHICLES": "COLOCAR VEHÍCULOS",
     "PLACE VEHICLE": "COLOCAR VEHÍCULO",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Elige un vehículo y toca un hexágono para establecer su posición inicial. Confirma o cancela. Arrastra una zona vacía del mapa para desplazarlo.",
-    "No existing vehicles are available to place.": "No hay vehículos existentes disponibles para colocar."
+    "No existing vehicles are available to place.": "No hay vehículos existentes disponibles para colocar.",
+    "Character in Vehicle": "Personaje en un vehículo",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} tiene asignado actualmente el puesto de {1} en {2}. Si continúas, al confirmar su colocación saldrá del vehículo. ¿Continuar?",
+    "pilot": "piloto",
+    "gunner": "artillero",
+    "passenger (seat {0})": "pasajero (asiento {0})"
   },
   "es-MX": {
     "PLACE VEHICLES": "COLOCAR VEHÍCULOS",
     "PLACE VEHICLE": "COLOCAR VEHÍCULO",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Elige un vehículo y toca un hexágono para establecer su posición inicial. Confirma o cancela. Arrastra una zona vacía del mapa para desplazarlo.",
-    "No existing vehicles are available to place.": "No hay vehículos existentes disponibles para colocar."
+    "No existing vehicles are available to place.": "No hay vehículos existentes disponibles para colocar.",
+    "Character in Vehicle": "Personaje en un vehículo",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} tiene asignado actualmente el puesto de {1} en {2}. Si continúas, al confirmar su colocación saldrá del vehículo. ¿Continuar?",
+    "pilot": "piloto",
+    "gunner": "artillero",
+    "passenger (seat {0})": "pasajero (asiento {0})"
   },
   "ja": {
     "PLACE VEHICLES": "車両を配置",
     "PLACE VEHICLE": "車両を配置",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "車両を選び、ヘクスをタップして開始位置を設定してから、確定またはキャンセルしてください。マップの空白部分をドラッグすると移動できます。",
-    "No existing vehicles are available to place.": "配置できる既存の車両はありません。"
+    "No existing vehicles are available to place.": "配置できる既存の車両はありません。",
+    "Character in Vehicle": "車両に搭乗中のキャラクター",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0}は現在、{2}の{1}に割り当てられています。続行して配置を確定すると、車両から降ろされます。続行しますか？",
+    "pilot": "パイロット",
+    "gunner": "砲手",
+    "passenger (seat {0})": "乗客（座席{0}）"
   },
   "pl": {
     "PLACE VEHICLES": "UMIEŚĆ POJAZDY",
     "PLACE VEHICLE": "UMIEŚĆ POJAZD",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Wybierz pojazd i dotknij pola, aby ustawić pozycję początkową. Potwierdź lub anuluj. Przeciągnij pusty obszar mapy, aby ją przesunąć.",
-    "No existing vehicles are available to place.": "Brak istniejących pojazdów do umieszczenia."
+    "No existing vehicles are available to place.": "Brak istniejących pojazdów do umieszczenia.",
+    "Character in Vehicle": "Postać w pojeździe",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} jest obecnie przypisany jako {1} w pojeździe {2}. Kontynuowanie i potwierdzenie rozmieszczenia usunie tę postać z pojazdu. Kontynuować?",
+    "pilot": "kierowca",
+    "gunner": "strzelec",
+    "passenger (seat {0})": "pasażer (miejsce {0})"
   },
   "pt-BR": {
     "PLACE VEHICLES": "POSICIONAR VEÍCULOS",
     "PLACE VEHICLE": "POSICIONAR VEÍCULO",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Escolha um veículo e toque em um hexágono para definir a posição inicial. Confirme ou cancele. Arraste uma área vazia do mapa para movê-lo.",
-    "No existing vehicles are available to place.": "Não há veículos existentes disponíveis para posicionar."
+    "No existing vehicles are available to place.": "Não há veículos existentes disponíveis para posicionar.",
+    "Character in Vehicle": "Personagem em um veículo",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} está atualmente atribuído como {1} em {2}. Se continuar, confirmar o posicionamento removerá a pessoa do veículo. Continuar?",
+    "pilot": "piloto",
+    "gunner": "artilheiro",
+    "passenger (seat {0})": "passageiro (assento {0})"
   },
   "ru": {
     "PLACE VEHICLES": "РАЗМЕСТИТЬ ТРАНСПОРТ",
     "PLACE VEHICLE": "РАЗМЕСТИТЬ ТРАНСПОРТ",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "Выберите машину и нажмите на гекс, чтобы задать начальную позицию. Подтвердите или отмените размещение. Перетаскивайте пустую область карты, чтобы сдвинуть её.",
-    "No existing vehicles are available to place.": "Нет готовых машин для размещения."
+    "No existing vehicles are available to place.": "Нет готовых машин для размещения.",
+    "Character in Vehicle": "Персонаж в машине",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0} сейчас назначен как {1} в машине «{2}». Если продолжить и подтвердить размещение, персонаж будет высажен из машины. Продолжить?",
+    "pilot": "водитель",
+    "gunner": "стрелок",
+    "passenger (seat {0})": "пассажир (место {0})"
   },
   "zh-Hans": {
     "PLACE VEHICLES": "放置载具",
     "PLACE VEHICLE": "放置载具",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "选择载具并点击一个六边格来设置起始位置，然后确认或取消。拖动空白地图区域可平移地图。",
-    "No existing vehicles are available to place.": "没有可放置的现有载具。"
+    "No existing vehicles are available to place.": "没有可放置的现有载具。",
+    "Character in Vehicle": "角色正在载具中",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0}当前在{2}中担任{1}。如果继续并确认放置，该角色将离开载具。要继续吗？",
+    "pilot": "驾驶员",
+    "gunner": "炮手",
+    "passenger (seat {0})": "乘客（座位{0}）"
   },
   "zh-Hant": {
     "PLACE VEHICLES": "放置載具",
     "PLACE VEHICLE": "放置載具",
     "Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.": "選擇載具並點選一個六角格來設定起始位置，然後確認或取消。拖曳空白地圖區域可平移地圖。",
-    "No existing vehicles are available to place.": "沒有可放置的現有載具。"
+    "No existing vehicles are available to place.": "沒有可放置的現有載具。",
+    "Character in Vehicle": "角色正在載具中",
+    "{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?": "{0}目前在{2}中擔任{1}。如果繼續並確認放置，該角色將離開載具。要繼續嗎？",
+    "pilot": "駕駛",
+    "gunner": "砲手",
+    "passenger (seat {0})": "乘客（座位{0}）"
   }
 }

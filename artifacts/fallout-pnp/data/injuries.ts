@@ -18,14 +18,28 @@ export interface InjuryLocationInfo {
 }
 
 export const INJURY_LOCATION_INFO: InjuryLocationInfo[] = [
-  { location: 'head', label: 'Head', effectText: 'Head criticals deal 3× damage; severe head trauma can knock the character unconscious.' },
+  { location: 'head', label: 'Head', effectText: 'Targeted criticals deal 3× damage. The manual defines no lasting head-injury penalty.' },
   { location: 'eyes', label: 'Eyes', effectText: 'Blindness: Perception drops to 1 and all attacks suffer total-darkness penalties. Treatable only by a doctor.' },
-  { location: 'torso', label: 'Torso', effectText: 'Torso criticals deal 2× damage. No lasting stat penalty, but the damage is real.' },
+  { location: 'torso', label: 'Torso', effectText: 'Targeted criticals deal 2× damage. The manual defines no lasting torso-injury penalty.' },
+  { location: 'groin', label: 'Groin', effectText: 'Targeted criticals deal 2× damage and knock the target unconscious. No lasting groin-injury penalty is defined.' },
   { location: 'leftArm', label: 'Left Arm', effectText: 'Crippled arm: −1 Agility, cannot use two-handed weapons. Two crippled arms: cannot use any weapon.' },
   { location: 'rightArm', label: 'Right Arm', effectText: 'Crippled arm: −1 Agility, cannot use two-handed weapons. Two crippled arms: cannot use any weapon.' },
   { location: 'leftLeg', label: 'Left Leg', effectText: 'Crippled leg: movement costs 2 AP per hex and effective Agility is halved. Two crippled legs: 1 hex per round, Agility drops to 1.' },
   { location: 'rightLeg', label: 'Right Leg', effectText: 'Crippled leg: movement costs 2 AP per hex and effective Agility is halved. Two crippled legs: 1 hex per round, Agility drops to 1.' },
 ];
+
+export const INJURY_SEVERITIES = ['minor', 'crippled', 'broken'] as const;
+
+const injuryLocationIds = new Set<string>(INJURY_LOCATION_INFO.map(info => info.location));
+const injurySeverityIds = new Set<string>(INJURY_SEVERITIES);
+
+export function isInjuryLocation(value: unknown): value is Injury['location'] {
+  return typeof value === 'string' && injuryLocationIds.has(value);
+}
+
+export function isInjurySeverity(value: unknown): value is Injury['severity'] {
+  return typeof value === 'string' && injurySeverityIds.has(value);
+}
 
 export interface InjuryEffectsSummary {
   effectivePerception: number;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
+import { TARGETED_CRIT_EFFECTS } from './criticals.ts';
 import { createCombatInjury, getInjuryCauseText } from './injuries.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
@@ -19,6 +20,19 @@ test('aimed critical injuries record the selected attacker and weapon', () => {
   assert.equal(injury.source, 'Ranger with Hunting Rifle');
   assert.match(combatSource, /if \(fx\.blinds\) \{\s*addInjury\(defender\.id, makeInjury\('eyes', 'Blindness'\)\)/);
   assert.match(combatSource, /createCombatInjury\(genId\(\), \{ location, description \}, attacker\?\.name, weapon\?\.name\)/);
+});
+
+test('aimed criticals cripple the specifically targeted arm or leg without dropping a weapon', () => {
+  const aimedEffectHandler = combatSource.slice(
+    combatSource.indexOf('const applyAimedCritEffect = useCallback'),
+    combatSource.indexOf('const applyCritEntry = useCallback'),
+  );
+
+  assert.equal(TARGETED_CRIT_EFFECTS.arms.cripples, 'arm');
+  assert.match(aimedEffectHandler, /aimedCritTarget\?\.bodyPart === 'arms'[\s\S]*?aimedCritTarget\.injuryLocation === 'leftArm'[\s\S]*?aimedCritTarget\.injuryLocation === 'rightArm'/);
+  assert.match(aimedEffectHandler, /aimedCritTarget\?\.bodyPart === 'legs'[\s\S]*?aimedCritTarget\.injuryLocation === 'leftLeg'[\s\S]*?aimedCritTarget\.injuryLocation === 'rightLeg'/);
+  assert.match(aimedEffectHandler, /makeInjury\(loc, 'Crippled arm'\)/);
+  assert.doesNotMatch(aimedEffectHandler, /drop.*weapon|weapon.*drop/i);
 });
 
 test('critical-table injuries use the same attacker-and-weapon attribution factory', () => {

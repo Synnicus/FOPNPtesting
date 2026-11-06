@@ -57,6 +57,7 @@ import {
   normalizeCatalogPortraitMap,
   normalizeCatalogPortraitSettingsMap,
 } from './catalogImages.ts';
+import { isInjuryLocation, isInjurySeverity } from './injuries.ts';
 
 export const PORTABLE_EXPORT_FORMAT = 'fallout-pnp-portable';
 export const PORTABLE_EXPORT_VERSION = 1;
@@ -767,8 +768,8 @@ function isCharacterRecord(value: unknown): value is Character {
     && Array.isArray(value.injuries)
     && value.injuries.every(injury => isRecord(injury)
       && typeof injury.id === 'string'
-      && typeof injury.location === 'string'
-      && typeof injury.severity === 'string'
+      && isInjuryLocation(injury.location)
+      && isInjurySeverity(injury.severity)
       && typeof injury.description === 'string'
       && isFiniteNumber(injury.toHitPenalty)
       && isSkillPenalty(injury.skillPenalty)

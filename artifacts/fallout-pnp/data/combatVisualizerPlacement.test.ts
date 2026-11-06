@@ -12,12 +12,15 @@ const mapSettingsPanel = readFileSync(new URL('../components/tactical/SettingsPa
 test('staged placement checks blocking obstacles before moving the combatant to a selected grid cell', () => {
   const onTapStart = combat.indexOf('const onTap =');
   const pendingBranchStart = combat.indexOf('if (pendingPlacement)', onTapStart);
-  const pendingBranchEnd = combat.indexOf("if (tab === 'blast'", pendingBranchStart);
+  const pendingBranchEnd = combat.indexOf('if (gmTokenMoveId)', pendingBranchStart);
+  const tokenSelectionStart = combat.indexOf("if (gm && !targetingStep && hit?.kind === 'token')", onTapStart);
   const pendingBranch = combat.slice(pendingBranchStart, pendingBranchEnd);
 
   assert.ok(onTapStart >= 0 && pendingBranchStart > onTapStart && pendingBranchEnd > pendingBranchStart);
+  assert.ok(tokenSelectionStart > pendingBranchStart, 'placement taps must be handled before map token selection');
   assert.match(pendingBranch, /boardPlacementBlocker\(destination, board/);
   assert.match(pendingBranch, /setPendingPlacement\(destination\)/);
+  assert.doesNotMatch(pendingBranch, /setPendingPlacement\(null\)|setTab\(null\)/);
   assert.match(combat, /const destinationBlocker = token && boardPlacementBlocker/);
   assert.match(combat, /boardPlacementBlocker\(pendingPlacement, board/);
 });
@@ -35,8 +38,13 @@ test('vehicle placement is staged for confirmation and token settings contain no
   assert.match(combat, /const stagePlacement = \(character: Character, keepSpawnPanel = false\)/);
   assert.match(combat, /setTab\(keepSpawnPanel \? 'spawn' : null\)/);
   assert.match(combat, /if \(blocker\) \{ setNotice\(explainBlocker\(blocker, 'Placement'\)\); return; \}/);
-  assert.match(combat, /const cameraControlsEnabled =[\s\S]*?\(\!\!pendingPlacement \|\| \(tab !== 'place' && tab !== 'spawn'\)\)/);
+  assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode;/);
   assert.match(combat, /PLACE VEHICLE'\s*:\s*'PLACE CHARACTER'/);
+});
+
+test('selecting an existing vehicle collapses the spawn panel but new vehicles keep pilot setup open', () => {
+  assert.match(combat, /onPlaceVehicle=\{vehicle => \{\s*const isNewVehicle = !chars\.some\(character => character\.id === vehicle\.id\);[\s\S]*?if \(isNewVehicle\) app\.addCharacter\(vehicle\);[\s\S]*?stagePlacement\(vehicle, isNewVehicle\);/);
+  assert.match(combat, /setTab\(keepSpawnPanel \? 'spawn' : null\)/);
 });
 
 test('token settings combine width and length into display size beside elevation', () => {
@@ -67,6 +75,11 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
     'PLACE VEHICLE',
     'Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.',
     'No existing vehicles are available to place.',
+    'Character in Vehicle',
+    '{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?',
+    'pilot',
+    'gunner',
+    'passenger (seat {0})',
   ];
   const translations = JSON.parse(readFileSync(new URL('./locales/vehicle-placement.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>;
   for (const locale of ['fr', 'it', 'de', 'es-ES', 'es-MX', 'ja', 'pl', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant']) {
@@ -75,6 +88,31 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
       assert.notEqual(translations[locale][key], key, `${locale} should translate "${key}"`);
     }
   }
+});
+
+test('assigned vehicle crew receive a role-specific warning and are released only when placement is confirmed', () => {
+  const requestStart = combat.indexOf('const requestCharacterPlacement =');
+  const confirmStart = combat.indexOf('const confirmPlacement =', requestStart);
+  const request = combat.slice(requestStart, confirmStart);
+  const confirmEnd = combat.indexOf('const cancelPlacement =', confirmStart);
+  const confirm = combat.slice(confirmStart, confirmEnd);
+  const placeButtonStart = combat.indexOf('testID={`combat-visualizer-place-character-${character.id}`}');
+  const placeButtonEnd = combat.indexOf('/>', placeButtonStart);
+  const placeButton = combat.slice(placeButtonStart, placeButtonEnd);
+
+  assert.ok(requestStart >= 0 && confirmStart > requestStart && confirmEnd > confirmStart);
+  assert.match(request, /findVehicleCrewAssignment\(chars, characterId\)/);
+  assert.match(request, /assignment\.vehicle\.name/);
+  assert.match(request, /assignment\.seat\.kind === 'pilot'/);
+  assert.match(request, /assignment\.seat\.kind === 'gunner'/);
+  assert.match(request, /localizedConfirm\(title, message\)/);
+  assert.match(request, /LocalizedAlert\.alert\(title, message/);
+  assert.match(request, /stagePlacement\(character\)/);
+  assert.match(placeButton, /requestCharacterPlacement\(character\.id\)/);
+  assert.match(confirm, /findVehicleCrewAssignment\(chars, pendingPlacement\.characterId\)/);
+  assert.match(confirm, /assignVehicleSeatExclusive/);
+  assert.match(confirm, /updateCharacter: app\.updateCharacter/);
+  assert.match(confirm, /savePlacementToken\(updateBoard\(current\)\)/);
 });
 
 test('vehicle model-front alignment stays separate from its board-facing direction', () => {
@@ -172,9 +210,9 @@ test('the bottom portrait is the only token-settings opener', () => {
 
 test('2D tokens, the lower HUD, and vehicle crew badges use tag-aware cropped portraits', () => {
   const hudPortrait = readFileSync(new URL('../components/tactical/CombatantPortrait.tsx', import.meta.url), 'utf8');
-  assert.match(board2D, /defaultRacePortrait\(ch\.race, getCharacterRaceTagIds\(ch\)\)/);
+  assert.match(board2D, /defaultRaceTokenPortrait\(ch\.race, getCharacterRaceTagIds\(ch\)\)/);
   assert.match(board2D, /const customArtwork = t\.imageDataUri \|\| ch\?\.portrait/);
-  assert.match(board2D, /customArtwork \|\| \(ch \? defaultRacePortrait/);
+  assert.match(board2D, /customArtwork \|\| \(ch \? defaultRaceTokenPortrait/);
   assert.match(board2D, /fallbackCharacterArtwork \? 'xMidYMid meet' : 'xMidYMid slice'/);
   assert.match(board2D, /defaultRacePortrait\(member\.race, getCharacterRaceTagIds\(member\)\)/);
   assert.match(hudPortrait, /showFallbackCharacterArtwork && character && !isVehicle/);
@@ -182,6 +220,20 @@ test('2D tokens, the lower HUD, and vehicle crew badges use tag-aware cropped po
   assert.match(hudPortrait, /contentFit="cover"[\s\S]*?contentPosition=\{\{ left: '50%', top:/);
   assert.match(hudPortrait, /showFallbackCharacterArtwork/);
   assert.match(board3D, /defaultRacePortrait\(crewMember\.race, getCharacterRaceTagIds\(crewMember\)\)/);
+});
+
+test('3D fallback standees use transparent art with paired theme-colored outlines', () => {
+  assert.match(board3D, /defaultRaceStandee3D\(character\.race, characterRaceTagIds\)/);
+  assert.match(board3D, /defaultRaceStandeeScaleMultiplier\(character\.race, characterRaceTagIds, hasCustomCharacterArtwork\)/);
+  assert.match(board3D, /Math\.min\(1\.55, 0\.85 \* \(token\.imageScale \?\? 1\)\) \* visualSize \* characterImageScaleMultiplier/);
+  assert.match(board3D, /imageAspect\) \* visualSize \* characterImageScaleMultiplier/);
+  assert.match(board3D, /function createStandeeOutlineMaterial\(texture: THREE\.Texture, tint: THREE\.Color\)/);
+  assert.match(board3D, /float standeeHasWhiteBackground\(\)/);
+  assert.match(board3D, /diffuseColor\.a \*= 1\.0 - standeeWhiteKey/);
+  assert.match(board3D, /diffuseColor\.rgb = standeeOutlineTint/);
+  assert.match(board3D, /const themeOutline = colorHex\(color\.primary\)/);
+  assert.match(board3D, /outerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.06\)/);
+  assert.match(board3D, /innerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.03\)/);
 });
 
 test('3D model fallback and model removal retain the character standee artwork', () => {
@@ -344,6 +396,19 @@ test('3D obstacle picking uses the raised surface hit and aligned hex volumes', 
   assert.match(combat, /testID="gm-token-move-start"/);
 });
 
+test('placement toolbar keeps Cancel directly to the right of Confirm', () => {
+  const toolbarStart = combat.indexOf('testID="combat-visualizer-placement-toolbar"');
+  const confirmStart = combat.indexOf('testID="combat-visualizer-confirm-placement"', toolbarStart);
+  const cancelStart = combat.indexOf('testID="combat-visualizer-cancel-placement"', toolbarStart);
+  const buttonGroupStart = combat.lastIndexOf("<View style={{ flexDirection: 'row', gap: 8 }}>", confirmStart);
+  const buttonGroupEnd = combat.indexOf('</View>', cancelStart);
+  const buttonGroup = combat.slice(buttonGroupStart, buttonGroupEnd);
+
+  assert.ok(toolbarStart >= 0 && confirmStart > toolbarStart && cancelStart > confirmStart);
+  assert.ok(buttonGroupStart > toolbarStart && buttonGroupEnd > cancelStart);
+  assert.match(buttonGroup, /Confirm placement[\s\S]*Cancel placement/);
+});
+
 test('2D and 3D boards still route drags to placement while taps select grid cells', () => {
   assert.match(board2D, /if \(!g\.moved\) p\.onTap\(toCell\(g\.sx, g\.sy\), g\.hit\)/);
   assert.match(board2D, /p\.onDrop\(g\.hit\.id, toCell\(g\.sx \+ gs\.dx, g\.sy \+ gs\.dy\)\)/);
@@ -373,15 +438,17 @@ test('GM token controls hug their buttons above the lower combat HUD', () => {
   assert.match(combat, /onPress=\{beginGmTokenMove\}/);
   assert.match(combat, /onPress=\{removeGmTokenFromBoard\}/);
   assert.match(combat, /testID="gm-token-move-panel"/);
-  assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode\s*&&/);
+  assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode;/);
   assert.doesNotMatch(combat, /const cameraControlsEnabled =[^;]*targetingStep/);
-  assert.match(combat, /cameraControlsEnabled =[\s\S]*?\(\!\!pendingPlacement \|\| \(tab !== 'place' && tab !== 'spawn'\)\)/);
+  assert.doesNotMatch(combat, /cameraControlsEnabled =[^;]*tab !== 'place'|cameraControlsEnabled =[^;]*tab !== 'spawn'/);
   assert.match(combat, /tokens: current\.tokens\.filter\(token => token\.characterId !== characterId\)/);
   assert.match(combat, /Click a grid cell to move \{0\}, or cancel\./);
 });
 
-test('camera gestures remain available during placement without dragging the pending combatant', () => {
+test('camera gestures remain available during placement', () => {
   assert.match(combat, /Tap\/click a hex or drag the token\. Drag the map to pan\/orbit; pinch\/wheel to zoom\./);
+  assert.match(combat, /const cameraControlsEnabled = !gmTokenMoveId && !movementMode;/);
+  assert.match(combat, /cameraControlsEnabled=\{cameraControlsEnabled\} dragEnabled=\{tokenDragEnabled\}/);
   assert.match(board2D, /propsRef\.current\.dragTokenId == null \|\| propsRef\.current\.dragTokenId === g\.hit\.id/);
   assert.match(board3D, /propsRef\.current\.dragTokenId == null \|\| propsRef\.current\.dragTokenId === state\.hit\.id/);
 });
@@ -398,7 +465,9 @@ test('tool panels anchor over the lower HUD and stay below the right-side toolba
   assert.match(combat, /onLayout=\{event => setRightToolbarHeight\(Math\.ceil\(event\.nativeEvent\.layout\.height\)\)\}/);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /pointerEvents="box-none"/);
   assert.match(combat.slice(overlayStart - 100, overlayStart + 500), /position: 'absolute'/);
-  assert.match(combat.slice(panelStart - 100, panelStart + 600), /maxHeight: '100%'/);
+  assert.match(combat.slice(panelStart - 100, panelStart + 600), /maxHeight: isLargeCatalogToolPanel \? largeCatalogToolPanelMaxHeight : '100%'/);
+  assert.match(combat, /const isLargeCatalogToolPanel = tab === 'spawn' \|\| tab === 'blast'/);
+  assert.match(combat, /const largeCatalogToolPanelMaxHeight = Math\.min\([\s\S]*?Math\.round\(toolPanelAvailableHeight \* 0\.5\)/);
   assert.match(combat.slice(overlayStart, panelStart), /top: toolPanelTop/);
   assert.match(combat.slice(overlayStart, panelStart), /bottom: toolPanelBottom/);
   assert.match(combat.slice(overlayStart, panelStart), /alignItems: 'center'/);

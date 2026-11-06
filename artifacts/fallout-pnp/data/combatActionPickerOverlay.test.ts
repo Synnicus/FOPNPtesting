@@ -24,6 +24,30 @@ test('combat picker modals are hoisted outside the visualizer modal and rendered
   assert.ok(renderStart > hudStart && visualizer > renderStart && hoistedPickers > visualizer);
 });
 
+test('combat action popups mount on demand and are cleared when the visualizer closes', () => {
+  const optionPickerStart = source.indexOf('function OptionPickerModal');
+  const nextFunction = source.indexOf('\nfunction ', optionPickerStart + 1);
+  const optionPicker = source.slice(optionPickerStart, nextFunction);
+  assert.match(optionPicker, /if \(!visible\) return null;/);
+  assert.match(optionPicker, /<Modal visible transparent/);
+
+  const panelStart = source.indexOf('const combatPanel = (');
+  const modalsStart = source.indexOf('const combatModals = (', panelStart);
+  const hudStart = source.indexOf('const combatHudWeapons:', modalsStart);
+  const modalGroup = source.slice(modalsStart, hudStart);
+  assert.match(modalGroup, /\{showCombatSkill \? \([\s\S]*?<CombatSkillModal\s+visible/);
+  assert.match(modalGroup, /\{pendingLayDevice \? \([\s\S]*?<MineTrapPlacementModal\s+visible/);
+
+  const visualizer = source.indexOf('{showBoard && <CombatVisualizerModal');
+  const closeStart = source.indexOf('onClose={() => {', visualizer);
+  const closeEnd = source.indexOf('attackerId=', closeStart);
+  const closeHandler = source.slice(closeStart, closeEnd);
+  assert.match(closeHandler, /setShowChemPicker\(false\)/);
+  assert.match(closeHandler, /setShowWeaponPicker\(false\)/);
+  assert.match(closeHandler, /setShowAmmoPicker\(false\)/);
+  assert.match(closeHandler, /setPendingLayDevice\(null\)/);
+});
+
 test('chem and equipment pickers remain openable at zero AP without spending AP on open', () => {
   assert.equal((source.match(/const opensPicker = action\.key === 'take_chems'/g) ?? []).length, 2);
   assert.equal((source.match(/: !opensPicker && attacker\.currentAP < action\.cost;/g) ?? []).length, 2);

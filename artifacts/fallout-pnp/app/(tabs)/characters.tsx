@@ -1377,7 +1377,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   };
 
   const TABS = ['Basics', 'SPECIAL', 'Skills', 'Perks', 'Traits', 'Equipment', 'Inventory', 'Effects', 'Karma & Reputation'];
-  const INJURY_LOCATIONS: Injury['location'][] = ['head', 'eyes', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
+  const INJURY_LOCATIONS: Injury['location'][] = INJURY_LOCATION_INFO.map(info => info.location);
 
   return (
     <>
@@ -2579,7 +2579,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                         {INJURY_LOCATIONS.map(loc => (
                           <TouchableOpacity key={loc} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: injLocation === loc ? colors.destructive : colors.background, borderWidth: 1, borderColor: injLocation === loc ? colors.destructive : colors.border }} onPress={() => setInjLocation(loc)}>
-                            <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: injLocation === loc ? '#fff' : colors.foreground }}>{loc}</Text>
+                            <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: injLocation === loc ? '#fff' : colors.foreground }}>
+                              {INJURY_LOCATION_INFO.find(info => info.location === loc)?.label ?? loc}
+                            </Text>
                           </TouchableOpacity>
                         ))}
                       </View>

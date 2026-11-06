@@ -5,6 +5,7 @@
 - [Fallout PnP Combat Rounds](fallout-pnp-rounds.md) — AP replenish + tempAC clear ONLY when a combatant's own turn begins, never globally at round start
 - [Fallout PnP Effective Stats](fallout-pnp-effective-stats.md) — one layering: base → Gain-X perks (baked in derived) → chem mods at display time, uncapped; per-level HP perks use takenAtLevel, never retroactive
 - [Fallout PnP Web Quirks](fallout-pnp-web-quirks.md) — Alert.alert is a no-op on RN-web (use notify/window.confirm); AP charged on picker selection, never on open
+- [Combat modal layering](fallout-pnp-modal-layering.md) — on RN-web, mount combat modal portals only while visible and clear picker state when closing the visualizer
 - [Fallout PnP Special Unarmed](fallout-pnp-special-unarmed.md) — techniques use effective tagged Unarmed; piercing ignores AC only; printed pp. 18–19 are authoritative
 - [Fallout PnP Attack Sessions](fallout-pnp-attack-sessions.md) — resolve attacks from a local selected held weapon; do not mutate persistent active equipment for off-hand attacks
 - [Fallout PnP Helmet Gas Ratings](fallout-pnp-helmet-gas-ratings.md) — `GR 100/10` and `100/20` map to +100 Gas only; the second number is intentionally unmodeled
@@ -23,6 +24,7 @@
 - [Fallout PnP localization](fallout-pnp-localization.md) — language choice is device-local, separate from campaigns; player-authored names and notes stay unchanged.
 - [Vault Radio](fallout-pnp-vault-radio.md) — audio stays in public App Storage; station names, ordered filename slots, and song metadata travel in campaign JSON, never audio bytes.
 - [ElevenLabs sound generation](elevenlabs-generation-concurrency.md) — use the connected API for effects and cap requests at four concurrent to avoid 429s.
+- [Gemini image generation](gemini-image-generation.md) — use the user's separately paid Gemini integration; do not use the Replit AI proxy for image generation.
 - [Scrollable tab interaction](fallout-pnp-scrollable-tabs.md) — keep arrows, touch swipe, and mouse-drag support on overflowing tab strips.
 - [Post-merge database push](post-merge-db-push.md) — dependency installation plus Drizzle schema inspection needs more than a 20-second setup timeout.
 - [Campaign library archives](fallout-pnp-campaign-library.md) — embed portraits, map backgrounds, and custom map-marker icons so campaign and map exports remain portable.

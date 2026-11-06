@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 const mainScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
 const dock = readFileSync(new URL('../components/tactical/CombatHudDock.tsx', import.meta.url), 'utf8');
+const aimedTargetDiagram = readFileSync(new URL('../components/AimedTargetDiagram.tsx', import.meta.url), 'utf8');
 
 test('visualizer attack popup shows the to-hit modifiers and resolved hit or miss', () => {
   assert.match(mainScreen, /testID="combat-visualizer-to-hit-breakdown"/);
@@ -103,10 +104,20 @@ test('critical hit and failure tables overlay the visualizer attack popup and ca
 test('targeted fire mode opens a body-part picker above the combat log, not in the attack roll', () => {
   assert.match(visualizer, /testID="combat-visualizer-targeted-attack-menu"/);
   assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ \(floatingHud \? \(mobileLandscape \? 124 : 172\) : 150\)/);
-  assert.match(visualizer, /testID=\{`combat-visualizer-targeted-part-\$\{option\.key\}`\}/);
+  assert.match(visualizer, /<AimedTargetDiagram/);
+  assert.match(visualizer, /archetype=\{p\.targetingArchetype \?\? 'humanoid'\}/);
+  assert.match(visualizer, /defaultRaceStandee3D\(targetingCharacter\.race, getCharacterRaceTagIds\(targetingCharacter\)\)/);
+  assert.match(visualizer, /artwork=\{targetingCharacter\?\.vehicle \? undefined : targetingStandee\}/);
+  assert.match(aimedTargetDiagram, /source=\{artwork\}/);
+  assert.match(aimedTargetDiagram, /tintColor=\{colors\.primary\}/);
+  assert.match(aimedTargetDiagram, /<VehicleFigureArt archetype=\{archetype\} colors=\{colors\} \/>/);
+  assert.match(visualizer, /testID="combat-visualizer-targeted-attack-close"/);
   assert.match(visualizer, /onOpenTargetedAttack=\{\(\) => setTargetedAttackMenuOpen\(true\)\}/);
   assert.match(dock, /if \(mode\.key === 'A'\) onOpenTargetedAttack\(\)/);
-  assert.match(mainScreen, /targetedAttackOptions=\{!vehicleTargeting && weaponCanTarget \? TARGETED_OPTIONS\.slice\(1\)\.map/);
+  assert.match(mainScreen, /targetedAttackOptions=\{weaponCanTarget[\s\S]*?TARGETED_OPTIONS\.slice\(1\)\.map/);
+  assert.match(mainScreen, /region: option\.region/);
+  assert.match(mainScreen, /equipmentLabel: tr\('Holds \{0\}'/);
+  assert.match(mainScreen, /targetingArchetype=\{defender \? aimedTargetArchetype\(defender\)/);
   assert.match(mainScreen, /onTargetedAttackSelect=\{key => \{[\s\S]*?setTargetedIdx\(index\)/);
   const targetPopupStart = mainScreen.indexOf('const attackTargetPopup =');
   const targetPopupEnd = mainScreen.indexOf('const applyStreamlinedBurstDamage', targetPopupStart);

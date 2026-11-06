@@ -21,11 +21,11 @@ For STL-only obstacle items, store a compact captured 3D image as the library-ca
 
 **How to apply:** Prefer authored obstacle artwork for 2D rendering. Use the captured snapshot only for the library thumbnail, and include it in campaign asset-size accounting.
 
-Selecting a placed obstacle opens a floating editor that does not cover the entire map. Keep pan, pinch, orbit, and wheel zoom available during obstacle placement and editing; move a selected obstacle with an explicit move action followed by a destination tap, not by dragging.
+Selecting a placed obstacle opens a floating editor that does not cover the entire map. Keep pan, pinch, orbit, and wheel zoom available during character, vehicle, and obstacle placement and editing. Pending character/vehicle placement captures map taps for location; obstacle placement remains active after each valid placement and exits through Cancel. Occupied hits must not switch selection or open an editor while placement is active.
 
-**Why:** The user asked to edit placed obstacles from their map selection and to keep camera controls available while placing or editing.
+**Why:** The user wants free camera control and explicit placement-mode cancellation, so map taps cannot accidentally switch to another character or obstacle.
 
-**How to apply:** Let taps place obstacles or edit affected hexes, keep gestures dedicated to camera movement, and make the editor intercept input only within its own panel.
+**How to apply:** Enable camera gestures outside explicit movement/GM-token-move modes. Route active placement taps before ordinary entity selection; keep valid obstacle placements active and ignore occupied entity hits until Cancel.
 
 Browser checks for obstacle selection must project cells through the current renderer camera. On narrow screens, choose an affected map cell outside the floating editor instead of assuming a neighboring hex is tappable.
 
@@ -56,6 +56,12 @@ On first load, center both 2D and 3D cameras on the active initiative combatant 
 **Why:** The user asked for the visualizer to open centered on the current initiative character rather than an unrelated token or empty board.
 
 **How to apply:** Use initiative state only for initial framing; preserve manual camera movement and the existing tactical-battlefield fit behavior.
+
+When initiative changes, smoothly center both 2D and 3D cameras by default. Respect reduced-motion preferences in 2D; the cinematic camera setting remains specific to 3D attack-shot sequences, not turn focus.
+
+**Why:** The user wants initiative transitions in both board views without requiring the separate cinematic attack-camera setting.
+
+**How to apply:** Pass smooth focus for turn changes in either renderer and keep the 3D cinematic toggle scoped to its slow-motion attack sequence.
 
 For hex-grid attacks, show a straight center-to-center sightline and measure shot distance from its geometric length using the hex spacing as the meter scale. Keep stepped cell sampling for obstacle and cover checks only.
 
@@ -111,6 +117,12 @@ Vehicle crew assignments include separate Pilot and Gunner roles plus passenger 
 
 **How to apply:** Preserve these assignments with each vehicle and campaign map. Treat every assigned occupant as boarded for board visibility and vehicle blast/crash occupant handling.
 
+When placing an assigned vehicle crew member as an independent board token, identify their vehicle and seat and require confirmation. Keep the seat assignment if either confirmation or placement is canceled; release it only when the board placement is confirmed.
+
+**Why:** The user wants a clear warning with Proceed/Cancel before removing an occupant from their vehicle, without losing the assignment if the placement itself is canceled.
+
+**How to apply:** Stage the character normally after warning. On final placement confirmation, clear the crew seat and place the character at the selected board cell in the same board update.
+
 The 3D board rebuild effect disposes and reloads scene textures, so array-valued overlay props must keep stable references during transient UI updates such as facing-dial movement.
 
 **Why:** Newly allocated empty blast-ring and burst-target arrays retriggered a full scene rebuild on each dial update, briefly removing terrain and standee textures.
@@ -140,3 +152,15 @@ Generated vehicle models from 2D artwork keep the image texture on top, while th
 **Why:** The user wants generated vehicle shapes to match their source artwork without losing its texture, while still allowing a custom side color.
 
 **How to apply:** Sample alpha-visible artwork pixels for the default side color, preserve the original image on the top surface, and apply the override only to image-generated extrusions rather than custom GLB/STL materials.
+
+3D character standees use transparent cutout variants for built-in white-background art, leaving the source assets unchanged for 2D previews. Detect opaque white backgrounds in other standee textures from their corners, and draw two theme-primary outline layers from the resulting alpha mask.
+
+**Why:** The user wants the 3D standees isolated from white rectangles with clear green/orange theme-matched outlines.
+
+**How to apply:** Keep 3D cutout variants separate from shared source artwork. Only key near-white pixels when the texture has an opaque white background; preserve existing transparent textures and use their alpha for both outline layers.
+
+The aimed-shot picker uses the target's race-tag-resolved standee, tinted with the active theme color. Vehicle targets keep their vehicle-specific diagram art instead of receiving a character standee.
+
+**Why:** The user wants recognizable race-based target artwork while preserving vehicle targeting silhouettes.
+
+**How to apply:** Resolve character artwork with the same race-tag lookup as the board, use alpha-preserving image tinting, and leave vehicle archetypes on their dedicated vehicle illustration.

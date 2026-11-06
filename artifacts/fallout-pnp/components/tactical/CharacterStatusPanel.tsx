@@ -14,14 +14,7 @@ import { useColors } from '@/hooks/useColors';
 import { tr } from './i18n';
 import { Label, Note, Section } from './ui';
 
-const LIMB_LOCATIONS: { location: Injury['location']; label: string }[] = [
-  { location: 'leftArm', label: 'Left Arm' },
-  { location: 'rightArm', label: 'Right Arm' },
-  { location: 'leftLeg', label: 'Left Leg' },
-  { location: 'rightLeg', label: 'Right Leg' },
-];
-
-const OTHER_INJURY_LOCATIONS: Injury['location'][] = ['head', 'eyes', 'torso'];
+const LIMB_LOCATION_IDS = new Set<Injury['location']>(['leftArm', 'rightArm', 'leftLeg', 'rightLeg']);
 const SPECIAL_LABELS: Record<keyof SPECIALStats, string> = {
   strength: 'STR', perception: 'PER', endurance: 'END', charisma: 'CHA',
   intelligence: 'INT', agility: 'AGI', luck: 'LCK',
@@ -179,16 +172,18 @@ export default function CharacterStatusPanel({
         ) : null}
       </Section>
 
-      <Section title={tr('LIMB STATUS')}>
+      <Section title={tr('INJURY STATUS')}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-          {LIMB_LOCATIONS.map(({ location, label }) => {
+          {INJURY_LOCATION_INFO.map(({ location, label }) => {
             const injuries = activeInjuries.filter(injury => injury.location === location);
             const state = injuryStateLabel(injuries);
             const impaired = state !== 'CLEAR';
             return (
               <View
                 key={location}
-                testID={`combat-visualizer-limb-${location}`}
+                testID={LIMB_LOCATION_IDS.has(location)
+                  ? `combat-visualizer-limb-${location}`
+                  : `combat-visualizer-injury-location-${location}`}
                 style={{
                   flexGrow: 1,
                   flexBasis: '47%',

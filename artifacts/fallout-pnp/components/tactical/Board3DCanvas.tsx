@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { isBoardModel } from '@/data/tacticalBoard';
-import { defaultRacePortrait, defaultRaceStandee } from '@/data/raceStandees';
+import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import {
   CHEM_BADGE_FIGURE_DATA_URI,
@@ -353,6 +353,60 @@ function addTexture(runtime: Runtime, uri: string | number, generation: number, 
       () => undefined,
     );
   })().catch(() => undefined);
+}
+
+const STANDEE_WHITE_BACKGROUND_GLSL = `
+float standeeWhitePixel(vec4 pixel) {
+  return step(0.92, min(min(pixel.r, pixel.g), pixel.b)) * step(0.95, pixel.a);
+}
+float standeeHasWhiteBackground() {
+  float whiteCorners = 0.0;
+  whiteCorners += standeeWhitePixel(texture2D(map, vec2(0.002, 0.002)));
+  whiteCorners += standeeWhitePixel(texture2D(map, vec2(0.998, 0.002)));
+  whiteCorners += standeeWhitePixel(texture2D(map, vec2(0.002, 0.998)));
+  whiteCorners += standeeWhitePixel(texture2D(map, vec2(0.998, 0.998)));
+  return step(1.5, whiteCorners);
+}
+`;
+
+function configureStandeeMaterial(material: THREE.SpriteMaterial, outlineTint?: THREE.Color): void {
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_pars_fragment>',
+      `#include <map_pars_fragment>\n${STANDEE_WHITE_BACKGROUND_GLSL}`,
+    );
+    if (outlineTint) {
+      shader.uniforms.standeeOutlineTint = { value: outlineTint.clone() };
+      shader.fragmentShader = shader.fragmentShader.replace(
+        'void main() {',
+        'uniform vec3 standeeOutlineTint;\nvoid main() {',
+      );
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+vec4 standeeSourcePixel = texture2D(map, vMapUv);
+float standeeWhiteKey = standeeHasWhiteBackground() * standeeWhitePixel(standeeSourcePixel);
+diffuseColor.a *= 1.0 - standeeWhiteKey;
+${outlineTint ? 'diffuseColor.rgb = standeeOutlineTint;' : ''}`,
+    );
+  };
+  material.customProgramCacheKey = () => outlineTint
+    ? 'fallout-standee-outline-mask-v1'
+    : 'fallout-standee-white-background-cutout-v1';
+}
+
+function createStandeeOutlineMaterial(texture: THREE.Texture, tint: THREE.Color): THREE.SpriteMaterial {
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    alphaTest: 0.02,
+    depthTest: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  configureStandeeMaterial(material, tint);
+  return material;
 }
 
 function visibleAlphaVerticalInsets(texture: THREE.Texture): { top: number; bottom: number } | undefined {
@@ -1810,11 +1864,16 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       warning: color.warning,
       warningForeground: color.warningForeground,
     };
+    const characterRaceTagIds = !isVehicle ? getCharacterRaceTagIds(character) : [];
+    const hasCustomCharacterArtwork = !!(token.imageDataUri || character.portrait);
     const characterImage = !isVehicle
-      ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee(character.race, getCharacterRaceTagIds(character))
+      ? token.imageDataUri ?? character.portrait ?? defaultRaceStandee3D(character.race, characterRaceTagIds)
       : undefined;
+    const characterImageScaleMultiplier = !isVehicle
+      ? defaultRaceStandeeScaleMultiplier(character.race, characterRaceTagIds, hasCustomCharacterArtwork)
+      : 1;
     const characterImageHeight = characterImage
-      ? Math.min(1.55, 0.85 * (token.imageScale ?? 1)) * visualSize
+      ? Math.min(1.55, 0.85 * (token.imageScale ?? 1)) * visualSize * characterImageScaleMultiplier
       : 0;
     const modelHeight = token.modelDataUri
       ? Math.min(8, Math.max(0.4, visualSize * 0.9)) * (token.modelScale ?? 1)
@@ -2090,6 +2149,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           depthTest: true,
           depthWrite: true,
         });
+        configureStandeeMaterial(material);
         const image = new THREE.Sprite(material);
         applyCombatantTint(image);
         const textureImage = texture.image as { width?: number; height?: number } | null;
@@ -2109,7 +2169,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           ? Math.max(0, alphaTopInset / imageHeight + texture.offset.y) * characterImageHeight
           : 0;
         image.scale.set(
-          Math.min(1.15, 0.85 * scale * imageAspect) * visualSize,
+          Math.min(1.15, 0.85 * scale * imageAspect) * visualSize * characterImageScaleMultiplier,
           characterImageHeight,
           1,
         );
@@ -2118,6 +2178,22 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           characterImageHeight / 2 - bottomGap,
           0,
         );
+        const themeOutline = colorHex(color.primary);
+        const outerOutline = new THREE.Sprite(
+          createStandeeOutlineMaterial(texture, themeOutline.clone().multiplyScalar(0.48)),
+        );
+        outerOutline.scale.copy(image.scale).multiplyScalar(1.06);
+        outerOutline.position.copy(image.position);
+        outerOutline.renderOrder = 1;
+        figureGroup.add(outerOutline);
+        const innerOutline = new THREE.Sprite(
+          createStandeeOutlineMaterial(texture, themeOutline.clone().lerp(new THREE.Color(0xffffff), 0.3)),
+        );
+        innerOutline.scale.copy(image.scale).multiplyScalar(1.03);
+        innerOutline.position.copy(image.position);
+        innerOutline.renderOrder = 2;
+        figureGroup.add(innerOutline);
+        image.renderOrder = 3;
         if (alphaInsets) {
           image.userData.visibleBottomOffset = -characterImageHeight / 2 + bottomGap;
           image.userData.visibleTopOffset = characterImageHeight / 2 - topGap;
@@ -2353,7 +2429,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const point = cellPoint(cell, current.board.grid, CELL);
     const target = { x: point.x, z: point.y };
     current.centerRef.current = cell;
-    if (!smooth || !current.cinematicCameraEnabled) {
+    if (!smooth) {
       turnFocusTransitionRef.current = null;
       queuedTurnFocusRef.current = null;
       cinematicSequenceRef.current = null;

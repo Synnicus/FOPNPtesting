@@ -54,6 +54,32 @@ function colorChannel(value: number): number {
   return clampByte(value <= 1 ? value * 255 : value);
 }
 
+/** Composites a white vehicle-fill mask and black line layer using the active theme color. */
+export function composeThemedVehicleArtwork(
+  fillMask: RgbaArtwork,
+  lineArt: RgbaArtwork,
+  themeColor: ArtworkRgb,
+): RgbaArtwork | null {
+  if (fillMask.width !== lineArt.width || fillMask.height !== lineArt.height
+    || fillMask.pixels.length !== fillMask.width * fillMask.height * 4
+    || lineArt.pixels.length !== lineArt.width * lineArt.height * 4) return null;
+
+  const theme = [colorChannel(themeColor.r), colorChannel(themeColor.g), colorChannel(themeColor.b)];
+  const pixels = new Uint8Array(fillMask.pixels.length);
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    const fillAlpha = fillMask.pixels[offset + 3] / 255;
+    const lineAlpha = lineArt.pixels[offset + 3] / 255;
+    const fillContribution = fillAlpha * (1 - lineAlpha);
+    const alpha = lineAlpha + fillContribution;
+    if (alpha <= 0) continue;
+    pixels[offset] = clampByte(theme[0] * fillContribution / alpha);
+    pixels[offset + 1] = clampByte(theme[1] * fillContribution / alpha);
+    pixels[offset + 2] = clampByte(theme[2] * fillContribution / alpha);
+    pixels[offset + 3] = clampByte(alpha * 255);
+  }
+  return { width: fillMask.width, height: fillMask.height, pixels };
+}
+
 /** Returns the dominant 5-bit RGB color among visible artwork pixels as a hex value. */
 export function dominantVisibleArtworkColor(
   artwork: Pick<RgbaArtwork, 'width' | 'height' | 'pixels'>,

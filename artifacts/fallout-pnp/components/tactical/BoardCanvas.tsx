@@ -6,7 +6,7 @@ import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
 import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
-import { defaultRacePortrait } from '@/data/raceStandees';
+import { defaultRacePortrait, defaultRaceTokenPortrait } from '@/data/raceStandees';
 import type { CombatTargetingHighlight } from '@/data/combatTargeting';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { combatStatusBadgeDataUri, combatStatusBadgeStackOffset, combatStatusBadgeStackStartOffset, combatStatusBadgesFor } from '@/data/combatStatusBadges';
@@ -108,35 +108,74 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const { width: boardW, height: boardH } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
+  const [reduceMotion, setReduceMotion] = useState(false);
   const [drag, setDrag] = useState<{ kind: 'token'; id: string; cell: BoardCell } | null>(null);
   const viewRef = useRef(view); viewRef.current = view;
   const propsRef = useRef(props); propsRef.current = props;
   const sizeRef = useRef(size); sizeRef.current = size;
+  const focusTransitionRaf = useRef<number | null>(null);
+  const cancelFocusTransition = () => {
+    if (focusTransitionRaf.current !== null) cancelAnimationFrame(focusTransitionRaf.current);
+    focusTransitionRaf.current = null;
+  };
   const g = useRef({ sx: 0, sy: 0, start: view, moved: false, hit: null as BoardHit | null, pinch: null as null | { d: number; z: number } }).current;
 
   const fit = () => {
+    cancelFocusTransition();
     const s = sizeRef.current; if (!s.w) return;
     const z = Math.min(s.w / boardW, s.h / boardH);
     setView({ z, x: (s.w - boardW * z) / 2 + CELL / 2 * z, y: (s.h - boardH * z) / 2 + CELL / 2 * z });
   };
   const fitRef = useRef(fit); fitRef.current = fit;
+  const focusOn = (cell: BoardCell, smooth = false) => {
+    cancelFocusTransition();
+    const p = cellPoint(cell, propsRef.current.board.grid, CELL);
+    propsRef.current.centerRef.current = cell;
+    const s = sizeRef.current;
+    if (!s.w || !s.h) return;
+    const from = viewRef.current;
+    const target = {
+      ...from,
+      x: s.w / 2 - p.x * from.z,
+      y: s.h / 2 - p.y * from.z,
+    };
+    if (!smooth || reduceMotion) {
+      viewRef.current = target;
+      setView(target);
+      return;
+    }
+    const startedAt = Date.now();
+    const durationMs = 760;
+    const animate = () => {
+      const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = {
+        ...from,
+        x: from.x + (target.x - from.x) * eased,
+        y: from.y + (target.y - from.y) * eased,
+      };
+      viewRef.current = next;
+      setView(next);
+      if (progress >= 1) {
+        focusTransitionRaf.current = null;
+        viewRef.current = target;
+        setView(target);
+      } else {
+        focusTransitionRaf.current = requestAnimationFrame(animate);
+      }
+    };
+    focusTransitionRaf.current = requestAnimationFrame(animate);
+  };
   useImperativeHandle(ref, () => ({
     fit: () => fitRef.current(),
-    focusOn: cell => {
-      const p = cellPoint(cell, propsRef.current.board.grid, CELL);
-      propsRef.current.centerRef.current = cell;
-      const s = sizeRef.current;
-      if (!s.w || !s.h) return;
-      setView(current => ({
-        ...current,
-        x: s.w / 2 - p.x * current.z,
-        y: s.h / 2 - p.y * current.z,
-      }));
+    focusOn,
+    zoomBy: factor => {
+      cancelFocusTransition();
+      setView(v => {
+        const s = sizeRef.current; const z = Math.min(6, Math.max(0.15, v.z * factor));
+        const k = z / v.z; return { z, x: s.w / 2 - (s.w / 2 - v.x) * k, y: s.h / 2 - (s.h / 2 - v.y) * k };
+      });
     },
-    zoomBy: factor => setView(v => {
-      const s = sizeRef.current; const z = Math.min(6, Math.max(0.15, v.z * factor));
-      const k = z / v.z; return { z, x: s.w / 2 - (s.w / 2 - v.x) * k, y: s.h / 2 - (s.h / 2 - v.y) * k };
-    }),
   }));
   const fitted = useRef(false);
   useEffect(() => {
@@ -218,6 +257,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     onMoveShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: e => {
+      cancelFocusTransition();
       g.sx = e.nativeEvent.locationX; g.sy = e.nativeEvent.locationY; g.start = viewRef.current; g.moved = false; g.pinch = null;
       g.hit = hitAt(toCell(g.sx, g.sy), g.sx, g.sy);
     },
@@ -254,7 +294,6 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   })).current;
 
   // Smooth token moves: eased interpolation of a display offset; skipped under reduced motion.
-  const [reduceMotion, setReduceMotion] = useState(false);
   const [, tick] = useState(0);
   const anim = useRef(new Map<string, { fx: number; fy: number; tx: number; ty: number; t0: number }>()).current;
   const lastPos = useRef(new Map<string, { x: number; y: number }>()).current;
@@ -267,6 +306,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       sub?.remove?.();
       if (raf.current !== null) cancelAnimationFrame(raf.current);
       if (shotRaf.current !== null) cancelAnimationFrame(shotRaf.current);
+      if (focusTransitionRaf.current !== null) cancelAnimationFrame(focusTransitionRaf.current);
     };
   }, []);
   const easeAt = (a: { t0: number }, now: number) => { const k = Math.min(1, (now - a.t0) / 280); return { k, e: 1 - Math.pow(1 - k, 3) }; };
@@ -379,7 +419,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const customArtwork = t.imageDataUri || ch?.portrait;
     const uri = veh
       ? (t.mapIconDataUri ?? t.imageDataUri)
-      : (customArtwork || (ch ? defaultRacePortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined));
+      : (customArtwork || (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined));
     const fallbackCharacterArtwork = !veh && !!ch && !customArtwork;
     const sc = t.imageScale ?? 1;
     const iconW = Math.max(16, t.width * CELL - 6);
@@ -575,6 +615,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const previousSize = sizeRef.current;
     if (previousSize.w > 0 && previousSize.h > 0
       && (previousSize.w !== nextSize.w || previousSize.h !== nextSize.h)) {
+      cancelFocusTransition();
       const current = viewRef.current;
       const centerX = (previousSize.w / 2 - current.x) / current.z;
       const centerY = (previousSize.h / 2 - current.y) / current.z;
@@ -590,6 +631,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     onWheel: (e: { deltaY: number; preventDefault?: () => void }) => {
       if (!propsRef.current.cameraControlsEnabled) return;
       e.preventDefault?.();
+      cancelFocusTransition();
       setView(v => {
       const s = sizeRef.current; const z = Math.min(6, Math.max(0.15, v.z * (e.deltaY < 0 ? 1.12 : 0.89))); const k = z / v.z;
       return { z, x: s.w / 2 - (s.w / 2 - v.x) * k, y: s.h / 2 - (s.h / 2 - v.y) * k };

@@ -21,7 +21,7 @@ test('selected character portrait is enlarged and framed, with Status beneath th
   assert.match(dock.slice(status), /\{tr\('STATUS'\)\}/);
 });
 
-test('character Status opens a floating panel with health, radiation, limb, condition, effect, and armor readouts', () => {
+test('character Status opens a floating panel with all injuries and character effect readouts', () => {
   assert.match(visualizer, /'characterStatus'/);
   assert.match(visualizer, /tab === 'characterStatus'[\s\S]*?<CharacterStatusPanel/);
   assert.match(visualizer, /characterStatusPanelOpen=\{tab === 'characterStatus'\}/);
@@ -33,6 +33,9 @@ test('character Status opens a floating panel with health, radiation, limb, cond
   for (const required of [
     'combat-visualizer-character-status-panel',
     'combat-visualizer-limb-',
+    'combat-visualizer-injury-location-',
+    'INJURY STATUS',
+    'INJURY_LOCATION_INFO.map',
     'combat-visualizer-unconscious-status',
     'ADDICTION / WITHDRAWAL',
     'formatActiveEffectModifiers',

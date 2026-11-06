@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { computeInjuryEffects, computeInjurySkillPenalty } from './injuries.ts';
+import type { Injury } from '../context/types.ts';
+import {
+  computeInjuryEffects,
+  computeInjurySkillPenalty,
+  INJURY_LOCATION_INFO,
+  isInjuryLocation,
+  isInjurySeverity,
+} from './injuries.ts';
 
 const injury = (
-  location: 'eyes' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg',
+  location: Injury['location'],
   skillPenalty: Record<string, number> = {},
 ) => ({
   id: location,
@@ -74,4 +81,24 @@ test('Rabid ignores explicit crippled-limb skill penalties but keeps other injur
     ...character,
     traits: [],
   }, 'repair'), -15);
+});
+
+test('injury status supports every targetable body area, including groin', () => {
+  assert.deepEqual(
+    INJURY_LOCATION_INFO.map(info => info.location),
+    ['head', 'eyes', 'torso', 'groin', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'],
+  );
+  for (const location of INJURY_LOCATION_INFO.map(info => info.location)) {
+    assert.equal(isInjuryLocation(location), true);
+  }
+  assert.equal(isInjuryLocation('tail'), false);
+  assert.equal(isInjurySeverity('crippled'), true);
+  assert.equal(isInjurySeverity('broken'), true);
+  assert.equal(isInjurySeverity('unconscious'), false);
+
+  const groinEffects = computeInjuryEffects({ special, injuries: [injury('groin')] });
+  assert.equal(groinEffects.crippledArms, 0);
+  assert.equal(groinEffects.crippledLegs, 0);
+  assert.equal(groinEffects.effectivePerception, 5);
+  assert.equal(groinEffects.effectiveAgility, 6);
 });
