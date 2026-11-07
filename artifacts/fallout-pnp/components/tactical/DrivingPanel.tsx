@@ -3,11 +3,13 @@ import { View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import type { Character } from '@/context/types';
-import { PILOT_TERRAINS, movementObstacleOnPath, planDriving, type BoardCell, type BoardPath, type BoardToken, type TacticalBoard } from '@/data/tacticalBoard';
+import { movementObstacleOnPath, planDriving, type BoardCell, type BoardPath, type BoardToken, type TacticalBoard } from '@/data/tacticalBoard';
+import { DEFAULT_PILOT_TERRAIN_ID, PILOT_TERRAINS } from '@/data/vehicles';
 import { tr } from './i18n';
 import { translateText } from '@/data/localization';
 import { Btn, Label, Note, NumInput, Row, Section } from './ui';
 import { vehicleCrewIds } from './crew';
+import PilotTerrainPicker from './PilotTerrainPicker';
 
 export default function DrivingPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; token: BoardToken | undefined; round: number;
@@ -22,7 +24,6 @@ export default function DrivingPanel(props: {
   const pilot = props.characters.find(ch => ch.id === veh?.vehicleCrew?.pilotCharacterId);
   const [speed, setSpeed] = useState(0);
   const [maneuver, setManeuver] = useState<BoardPath['maneuver']>('straight');
-  const [terrain, setTerrain] = useState(2);
   const [weather, setWeather] = useState(0);
   const [night, setNight] = useState(false);
   const [attacked, setAttacked] = useState(false);
@@ -33,6 +34,8 @@ export default function DrivingPanel(props: {
   let sheetError: string | null = null;
   try { sheetPilot = pilot ? props.effectivePilot(pilot) : 0; } catch (e) { sheetError = e instanceof Error ? e.message : 'Pilot sheet could not be resolved.'; }
   const skill = sheetPilot + gmBonus;
+  const terrain = PILOT_TERRAINS.find(item => item.id === (board.pilotTerrainId ?? DEFAULT_PILOT_TERRAIN_ID))
+    ?? PILOT_TERRAINS.find(item => item.id === DEFAULT_PILOT_TERRAIN_ID)!;
   const turnBlocked = props.combatActive && !props.gm
     && props.activeActorId !== pilot?.id && props.activeActorId !== token?.characterId;
   useEffect(() => { setSpeed(token?.speedKph ?? 0); setGmBonus(0); setCrashRolls(null); }, [pilot?.id, token?.characterId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -41,11 +44,11 @@ export default function DrivingPanel(props: {
     if (sheetError) return { path: null as BoardPath | null, error: null as string | null };
     if (!token || !veh?.vehicle) return { path: null as BoardPath | null, error: null as string | null };
     try {
-      const path = planDriving(token, veh.vehicle, { speedKph: speed, maneuver, pilotSkill: skill, terrainModifier: PILOT_TERRAINS[terrain].modifier, weatherModifier: weather, night, driverAttacked: attacked, round }, board);
+      const path = planDriving(token, veh.vehicle, { speedKph: speed, maneuver, pilotSkill: skill, terrainModifier: terrain.modifier, weatherModifier: weather, night, driverAttacked: attacked, round }, board);
       const obstruction = movementObstacleOnPath(token, path.cells, board, path.facing);
       return { path, error: obstruction ? `Vehicle path is blocked by ${obstruction.name}.` : null };
     } catch (e) { return { path: null, error: e instanceof Error ? e.message : 'Invalid driving plan.' }; }
-  }, [sheetError, token, veh, speed, maneuver, skill, terrain, weather, night, attacked, round, board]);
+  }, [sheetError, token, veh, speed, maneuver, skill, terrain.modifier, weather, night, attacked, round, board]);
   const queued = token?.path?.round === round ? token.path : undefined;
   const planCells = plan.path?.cells ?? null;
   useEffect(() => { props.onPreview(queued ? null : planCells, !queued && !!plan.error); }, [planCells, queued, plan.error]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -77,14 +80,16 @@ export default function DrivingPanel(props: {
         </Row>
         <Label>MANEUVER</Label>
         <Row>
-          {(['left', 'straight', 'right'] as const).map(m => <Btn key={m} compact label={translateText(m.toUpperCase())} active={maneuver === m} icon={m === 'left' ? 'corner-up-left' : m === 'right' ? 'corner-up-right' : 'arrow-up'} onPress={() => setManeuver(m)} />)}
+          {(['left', 'straight', 'right'] as const).map(m => <Btn key={m} compact label={translateText(m.toUpperCase())} active={maneuver === m} testID={`driving-maneuver-${m}`} icon={m === 'left' ? 'corner-up-left' : m === 'right' ? 'corner-up-right' : 'arrow-up'} onPress={() => setManeuver(m)} />)}
           <Btn compact label="NIGHT" active={night} onPress={() => setNight(!night)} />
           <Btn compact label="DRIVER ATTACKED" active={attacked} onPress={() => setAttacked(!attacked)} />
         </Row>
-        <Label>TERRAIN</Label>
-        <Row>
-          {PILOT_TERRAINS.map((t, i) => <Btn key={t.label} compact active={terrain === i} label={`${translateText(t.label)} (${t.modifier >= 0 ? '+' : ''}${t.modifier})`} onPress={() => setTerrain(i)} />)}
-        </Row>
+        <PilotTerrainPicker
+          value={terrain.id}
+          testID="driving-terrain"
+          label="TERRAIN"
+          onChange={pilotTerrainId => props.update(current => ({ ...current, pilotTerrainId }))}
+        />
         {sheetError ? <Note tone="error">{tr('Pilot skill could not be resolved: {0}', sheetError)}</Note> : null}
         {turnBlocked ? <Note tone="warn">Queue this path on the pilot’s character turn or this vehicle’s initiative turn. GM placement overrides this.</Note> : null}
         {plan.error ? <Note tone="error">{plan.error}</Note> : plan.path ? (

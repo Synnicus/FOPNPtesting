@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createMovementAnimation, sampleMovementAnimation } from '../components/tactical/movementAnimation.ts';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
@@ -13,7 +14,9 @@ const facingDial = readFileSync(resolve(testDirectory, '../components/tactical/F
 const tacticalUI = readFileSync(resolve(testDirectory, '../components/tactical/ui.tsx'), 'utf8');
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const drivingPanel = readFileSync(resolve(testDirectory, '../components/tactical/DrivingPanel.tsx'), 'utf8');
+const terrainPicker = readFileSync(resolve(testDirectory, '../components/tactical/PilotTerrainPicker.tsx'), 'utf8');
 const settings = readFileSync(resolve(testDirectory, '../components/tactical/SettingsPanel.tsx'), 'utf8');
+const tacticalBoard = readFileSync(resolve(testDirectory, './tacticalBoard.ts'), 'utf8');
 const mainScreen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
 const appContext = readFileSync(resolve(testDirectory, '../context/AppContext.tsx'), 'utf8');
 
@@ -72,11 +75,12 @@ test('placement and movement action panels float above the lower character contr
   }
 });
 
-test('placement and movement confirmation replace the shot distance and chance-to-hit prompt', () => {
-  assert.match(
-    visualizer,
-    /\{!pendingPlacement && !movementMode && !gmTokenMoveId && \(targetingStep \|\| displayedDistance !== null\) \? \([\s\S]*?testID="combat-visualizer-hud-prompt"/,
-  );
+test('placement confirmation stacks above the targeting prompt without covering either panel', () => {
+  assert.match(visualizer, /const showTargetPrompt = !movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null\)/);
+  assert.match(visualizer, /\{showTargetPrompt \? \([\s\S]*?testID="combat-visualizer-hud-prompt"/);
+  assert.match(visualizer, /marginBottom: showTargetPrompt \? targetPromptHeight \+ 14 : 8/);
+  assert.match(visualizer, /onLayout=\{event => \{\s*const nextHeight = Math\.round\(event\.nativeEvent\.layout\.height\);\s*setTargetPromptHeight/);
+  assert.match(visualizer, /!movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null\)/);
 });
 
 test('vehicle Drive replaces Move and opens a floating route planner with a pre-confirm Pilot roll', () => {
@@ -89,10 +93,49 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
   assert.match(visualizer, /testID="combat-visualizer-drive-popup"[\s\S]*?maxHeight: drivePanelMaxHeight/);
   assert.match(visualizer, /testID="combat-visualizer-drive-scroll"/);
   assert.match(visualizer, /pathCells=\{movementMode \? movementPreview\?\.cells \?\? null : drivePanelOpen \? pathCells : null\}/);
+  assert.match(visualizer, /drivePanelAvailableHeight[\s\S]*?Math\.floor\(drivePanelAvailableHeight \/ 3\)/);
   assert.match(drivingPanel, /testID="driving-plan-preview"/);
   assert.match(drivingPanel, /testID="driving-pilot-roll-preview"/);
   assert.match(drivingPanel, /Required Pilot check: roll d100 at or below \{0\}/);
   assert.match(drivingPanel, /QUEUE PATH/);
+  assert.match(drivingPanel, /testID=\{`driving-maneuver-\$\{m\}`\}/);
+  assert.match(drivingPanel, /testID="driving-terrain"/);
+  assert.doesNotMatch(drivingPanel, /PILOT_TERRAINS\.map/);
+  assert.match(settings, /testID="combat-map-driving-terrain"/);
+  assert.match(settings, /This terrain modifier applies to every vehicle on this map/);
+  assert.match(terrainPicker, /PILOT_TERRAINS\.map/);
+  assert.match(terrainPicker, /testID=\{`\$\{testID\}-popup`\}/);
+  assert.match(tacticalBoard, /pilotTerrainId\?: PilotTerrainId/);
+  assert.match(tacticalBoard, /DEFAULT_PILOT_TERRAIN_ID/);
+  assert.match(board2d, /createMovementAnimation/);
+  assert.match(board3d, /updateTokenMovementAnimations\(runtime, now\)/);
+  assert.match(board3d, /previousPath\?\.check === 'success'/);
+});
+
+test('movement interpolation follows queued vehicle route points and reaches the final cell', () => {
+  const movement = createMovementAnimation(
+    { x: 0, y: 0 },
+    { x: 2, y: 2 },
+    [{ x: 2, y: 0 }],
+    1000,
+  );
+  assert.ok(movement);
+  assert.equal(movement!.durationMs, 1200);
+  const shortMove = createMovementAnimation({ x: 0, y: 0 }, { x: 1, y: 0 }, [], 1000);
+  assert.equal(shortMove?.durationMs, 750, 'even one-cell moves stay visible long enough to read as motion');
+  assert.deepEqual(sampleMovementAnimation(movement!, 1000), {
+    point: { x: 0, y: 0 },
+    complete: false,
+  });
+  const easedStart = sampleMovementAnimation(movement!, 1000 + movement!.durationMs / 4);
+  assert.ok(easedStart.point.x > 0 && easedStart.point.x < 1, 'movement eases in instead of jumping ahead at the start');
+  const underway = sampleMovementAnimation(movement!, 1000 + movement!.durationMs * 0.6);
+  assert.equal(underway.point.x, 2);
+  assert.ok(underway.point.y > 0 && underway.point.y < 2);
+  assert.deepEqual(sampleMovementAnimation(movement!, 1000 + movement!.durationMs), {
+    point: { x: 2, y: 2 },
+    complete: true,
+  });
 });
 
 test('token facing uses a draggable dial with 16-point compass step controls', () => {
@@ -286,7 +329,7 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(prompt, /bottom: '100%'/);
   assert.match(prompt, /left: 0,[\s\S]*right: 0,[\s\S]*alignSelf: 'stretch'/);
   assert.match(visualizer, /const displayedDistance = targetDistanceDismissed && !selectedId \? null : dist/);
-  assert.match(visualizer, /\{!pendingPlacement && !movementMode && !gmTokenMoveId && \(targetingStep \|\| displayedDistance !== null\) \?/);
+  assert.match(visualizer, /\{showTargetPrompt \?/);
   assert.match(prompt, /Tap a token to set the target\./);
   assert.match(prompt, /testID="combat-visualizer-targeting-name"/);
   assert.match(prompt, /tr\('\{0\} Targeting: \{1\}', nameOf\(p\.attackerId\), nameOf\(p\.defenderId\)\)/);

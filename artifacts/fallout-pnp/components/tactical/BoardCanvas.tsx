@@ -19,8 +19,9 @@ import type { Character } from '@/context/types';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleArtworkBounds,
   obstacleImageDataUri, obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell,
-  type BoardBurstCone, type BoardCell, type BoardToken, type ObstacleLibrary, type TacticalBoard,
+  type BoardBurstCone, type BoardCell, type BoardPath, type BoardToken, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
+import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
 
 export const CELL = 32;
 const HEX_R = CELL / Math.sqrt(3);
@@ -364,8 +365,9 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
 
   // Smooth token moves: eased interpolation of a display offset; skipped under reduced motion.
   const [, tick] = useState(0);
-  const anim = useRef(new Map<string, { fx: number; fy: number; tx: number; ty: number; t0: number }>()).current;
+  const anim = useRef(new Map<string, MovementAnimation>()).current;
   const lastPos = useRef(new Map<string, { x: number; y: number }>()).current;
+  const lastPath = useRef(new Map<string, BoardPath | undefined>()).current;
   const raf = useRef<number | null>(null);
   const shotRaf = useRef<number | null>(null);
   useEffect(() => {
@@ -378,27 +380,36 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       if (focusTransitionRaf.current !== null) cancelAnimationFrame(focusTransitionRaf.current);
     };
   }, []);
-  const easeAt = (a: { t0: number }, now: number) => { const k = Math.min(1, (now - a.t0) / 280); return { k, e: 1 - Math.pow(1 - k, 3) }; };
   useEffect(() => {
     const now = Date.now();
     const ids = new Set<string>();
+    if (reduceMotion) anim.clear();
     for (const t of board.tokens) {
       ids.add(t.characterId);
       const p = cellPoint(t, board.grid, CELL);
       const prev = lastPos.get(t.characterId);
       if (prev && !reduceMotion && Math.hypot(prev.x - p.x, prev.y - p.y) > 0.5) {
         const cur = anim.get(t.characterId);
-        let fx = prev.x, fy = prev.y;
-        if (cur) { const { e } = easeAt(cur, now); fx = cur.fx + (cur.tx - cur.fx) * e; fy = cur.fy + (cur.ty - cur.fy) * e; }
-        anim.set(t.characterId, { fx, fy, tx: p.x, ty: p.y, t0: now });
+        const from = cur ? sampleMovementAnimation(cur, now).point : prev;
+        const previousPath = lastPath.get(t.characterId);
+        const route = !cur && previousPath?.check === 'success'
+          ? previousPath.cells.map(cell => cellPoint(cell, board.grid, CELL))
+          : [];
+        const movement = createMovementAnimation(from, p, route, now, 10);
+        if (movement) anim.set(t.characterId, movement);
       }
       lastPos.set(t.characterId, p);
+      lastPath.set(t.characterId, t.path);
     }
-    for (const id of [...lastPos.keys()]) if (!ids.has(id)) { lastPos.delete(id); anim.delete(id); }
+    for (const id of [...lastPos.keys()]) if (!ids.has(id)) {
+      lastPos.delete(id);
+      lastPath.delete(id);
+      anim.delete(id);
+    }
     const step = () => {
       raf.current = null;
       const n = Date.now();
-      for (const [id, a] of [...anim]) if (easeAt(a, n).k >= 1) anim.delete(id);
+      for (const [id, a] of [...anim]) if (sampleMovementAnimation(a, n).complete) anim.delete(id);
       tick(v => v + 1);
       if (anim.size) raf.current = requestAnimationFrame(step);
     };
@@ -431,8 +442,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const offsetFor = (id: string, p: { x: number; y: number }) => {
     const a = anim.get(id);
     if (!a) return { x: 0, y: 0 };
-    const { e } = easeAt(a, Date.now());
-    return { x: a.fx + (a.tx - a.fx) * e - p.x, y: a.fy + (a.ty - a.fy) * e - p.y };
+    const { point } = sampleMovementAnimation(a);
+    return { x: point.x - p.x, y: point.y - p.y };
   };
 
   const gridPath = useMemo(() => {

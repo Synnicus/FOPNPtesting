@@ -219,11 +219,13 @@ export default function CombatHudDock({
   const { width: viewportWidth } = useWindowDimensions();
   const isCalculatorAttacker = attacker?.id === calculatorAttackerId;
   const isVehicle = !!attacker?.vehicle;
-  const portraitWidth = landscape
-    ? Math.min(76, Math.max(58, Math.round(viewportWidth * 0.08)))
-    : compact
-      ? Math.min(76, Math.max(62, Math.round(viewportWidth * 0.16)))
-      : Math.min(96, Math.max(72, Math.round(viewportWidth * 0.12)));
+  const portraitWidth = horizontalLayout
+    ? Math.min(124, Math.max(62, Math.round(horizontalLayoutWidth * 0.16)))
+    : landscape
+      ? Math.min(76, Math.max(58, Math.round(viewportWidth * 0.08)))
+      : compact
+        ? Math.min(76, Math.max(62, Math.round(viewportWidth * 0.16)))
+        : Math.min(96, Math.max(72, Math.round(viewportWidth * 0.12)));
   const portraitHeight = landscape ? 46 : compact ? 50 : 64;
   const [portraitSlotHeight, setPortraitSlotHeight] = React.useState(portraitHeight);
   const portraitDisplayHeight = Math.max(
@@ -235,11 +237,25 @@ export default function CombatHudDock({
     ? Math.min(136, Math.max(72, Math.round(viewportWidth * 0.21)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
   const horizontalCharacterPanelWidth = horizontalLayout
-    ? Math.min(260, Math.max(144, Math.round(horizontalLayoutWidth * 0.34)))
+    ? Math.min(320, Math.max(144, Math.round(horizontalLayoutWidth * 0.34)))
     : portraitWidth;
   const horizontalLogSize = horizontalLayout
     ? Math.max(80, horizontalCharacterPanelWidth - portraitWidth - 6)
     : undefined;
+  const horizontalDockGap = landscape ? 6 : compact ? 7 : 10;
+  const horizontalDockPadding = landscape ? 6 : compact ? 7 : 12;
+  const horizontalCenterWidth = horizontalLayout
+    ? Math.max(0, horizontalLayoutWidth - horizontalCharacterPanelWidth - actionWidth - horizontalDockGap * 2 - horizontalDockPadding * 2)
+    : 0;
+  const horizontalWeaponAmmoWidth = Math.min(
+    compact ? 44 : 52,
+    Math.max(0, horizontalCenterWidth - 6),
+    Math.round(horizontalCenterWidth * 0.27),
+  );
+  const horizontalWeaponControlWidth = Math.min(
+    compact ? 104 : 124,
+    Math.max(0, horizontalCenterWidth - horizontalWeaponAmmoWidth - 6),
+  );
   const ap = Math.max(0, currentAP);
   const apLimit = Math.max(1, maxAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
@@ -258,7 +274,7 @@ export default function CombatHudDock({
         flexDirection: 'row',
         alignItems: 'stretch',
         width: hasSelectedCharacter ? '100%' : undefined,
-        gap: landscape ? 6 : compact ? 7 : 10,
+            gap: horizontalDockGap,
         paddingHorizontal: landscape ? 6 : compact ? 7 : 12,
         paddingTop: landscape ? 5 : 7,
         paddingBottom: landscape ? Math.max(bottomInset, 4) : Math.max(bottomInset, Platform.OS === 'web' ? 12 : 7),
@@ -315,6 +331,23 @@ export default function CombatHudDock({
           }}
         >
         <View style={{ width: portraitWidth, flex: 1, minHeight: portraitHeight + 12, alignItems: 'center', gap: 3 }}>
+          {horizontalLayout ? (
+            <Text
+              testID="combat-hud-selected-character-name"
+              numberOfLines={1}
+              style={{
+                width: portraitWidth,
+                color: colors.foreground,
+                fontSize: landscape ? 8 : compact ? 7 : 9,
+                fontWeight: '700',
+                textAlign: 'center',
+                paddingTop: 2,
+                paddingBottom: 3,
+              }}
+            >
+              {attacker?.name ?? tr('No attacker')}
+            </Text>
+          ) : null}
           <TouchableOpacity
             testID="combat-hud-token-settings"
             accessibilityRole="button"
@@ -345,9 +378,23 @@ export default function CombatHudDock({
               animated={!!attacker && !attacker.vehicle}
             />
           </TouchableOpacity>
-          <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center', paddingVertical: 4, marginBottom: 3 }}>
-            {attacker?.name ?? tr('No attacker')}
-          </Text>
+          {!horizontalLayout ? (
+            <Text
+              testID="combat-hud-selected-character-name"
+              numberOfLines={1}
+              style={{
+                maxWidth: portraitWidth,
+                color: colors.foreground,
+                fontSize: landscape ? 8 : compact ? 7 : 9,
+                fontWeight: '700',
+                textAlign: 'center',
+                paddingVertical: 4,
+                marginBottom: 3,
+              }}
+            >
+              {attacker?.name ?? tr('No attacker')}
+            </Text>
+          ) : null}
         </View>
         <View testID="combat-hud-character-utility-buttons" style={{ width: portraitWidth, gap: 3, justifyContent: 'flex-end' }}>
           {attacker && !attacker.vehicle && !attacker.combatDevice ? (
@@ -458,12 +505,12 @@ export default function CombatHudDock({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={{ width: '100%', flexShrink: 1 }}
+          style={{ width: '100%', maxWidth: '100%', flexShrink: 1, overflow: 'hidden' }}
           contentContainerStyle={{
             gap: 6,
             alignItems: 'stretch',
             flexGrow: horizontalLayout ? 1 : undefined,
-            justifyContent: horizontalLayout ? 'flex-end' : 'flex-start',
+            justifyContent: horizontalLayout ? 'center' : 'flex-start',
           }}
         >
           {weaponSlots.length ? orderedWeaponSlots.map(slot => {
@@ -486,15 +533,15 @@ export default function CombatHudDock({
                 onPress={onReloadSelectedWeapon}
                 style={{
                   width: horizontalLayout ? '100%' : undefined,
-                  minWidth: horizontalLayout ? (compact ? 44 : 64) : compact ? 58 : 88,
-                  maxWidth: horizontalLayout ? (compact ? 44 : 64) : compact ? 82 : 112,
-                  minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
+                  minWidth: horizontalLayout ? 0 : compact ? 58 : 88,
+                  maxWidth: horizontalLayout ? '100%' : compact ? 82 : 112,
+                  minHeight: horizontalLayout ? (compact ? 30 : 34) : compact ? 38 : 42,
                   paddingHorizontal: 0,
-                  paddingVertical: 7.5,
-                  marginTop: 1,
-                  marginBottom: 1,
-                  marginLeft: -3,
-                  marginRight: -3,
+                  paddingVertical: horizontalLayout ? (compact ? 3 : 4) : 7.5,
+                  marginTop: horizontalLayout ? 0 : 1,
+                  marginBottom: horizontalLayout ? 0 : 1,
+                  marginLeft: horizontalLayout ? 0 : -3,
+                  marginRight: horizontalLayout ? 0 : -3,
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -535,15 +582,15 @@ export default function CombatHudDock({
                 onPress={onOpenAmmoPicker}
                 style={{
                   width: horizontalLayout ? '100%' : undefined,
-                  minWidth: horizontalLayout ? (compact ? 52 : 68) : compact ? 58 : 88,
-                  maxWidth: horizontalLayout ? (compact ? 52 : 68) : compact ? 82 : 112,
-                  minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
+                  minWidth: horizontalLayout ? 0 : compact ? 58 : 88,
+                  maxWidth: horizontalLayout ? '100%' : compact ? 82 : 112,
+                  minHeight: horizontalLayout ? (compact ? 30 : 34) : compact ? 38 : 42,
                   paddingHorizontal: 0,
-                  paddingVertical: 7.5,
-                  marginTop: 1,
-                  marginBottom: 1,
-                  marginLeft: -3,
-                  marginRight: -3,
+                  paddingVertical: horizontalLayout ? (compact ? 3 : 4) : 7.5,
+                  marginTop: horizontalLayout ? 0 : 1,
+                  marginBottom: horizontalLayout ? 0 : 1,
+                  marginLeft: horizontalLayout ? 0 : -3,
+                  marginRight: horizontalLayout ? 0 : -3,
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -556,7 +603,7 @@ export default function CombatHudDock({
               >
                 <Feather name="layers" size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12} color={colors.primary} />
                 {horizontalLayout ? (
-                  <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 5 : 7, fontWeight: '900' }}>
+                    <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900' }}>
                     {tr('AMMO · {0} AP', slot.reloadApCost ?? 0)}
                   </Text>
                 ) : (
@@ -582,12 +629,13 @@ export default function CombatHudDock({
                 accessibilityState={{ selected }}
                 onPress={() => selected && canSwitchHeldWeapon ? onToggleWeapon() : onSelectWeapon(slot.id)}
                 style={{
-                  minWidth: compact ? 60 : 94,
-                  maxWidth: compact ? 110 : 168,
+                  width: horizontalLayout ? horizontalWeaponControlWidth : undefined,
+                  minWidth: horizontalLayout ? horizontalWeaponControlWidth : compact ? 60 : 94,
+                  maxWidth: horizontalLayout ? horizontalWeaponControlWidth : compact ? 110 : 168,
                   marginTop: 0,
                   marginBottom: 0,
-                  paddingHorizontal: 5,
-                  paddingVertical: 18,
+                  paddingHorizontal: horizontalLayout ? 7 : 5,
+                  paddingVertical: horizontalLayout ? (compact ? 5 : 6) : 18,
                   justifyContent: 'center',
                   borderWidth: selected ? 1.5 : 1,
                   borderColor: selected ? colors.primary : colors.border,
@@ -595,7 +643,7 @@ export default function CombatHudDock({
                   backgroundColor: selected ? colors.secondary : colors.background,
                   opacity: attacker ? 1 : 0.55,
                   alignSelf: horizontalLayout && slot === selectedWeaponSlot ? 'center' : undefined,
-                  minHeight: horizontalLayout && slot === selectedWeaponSlot ? compact ? 38 : 42 : undefined,
+                  minHeight: horizontalLayout ? (compact ? 68 : 72) : undefined,
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginBottom: 2 }}>
@@ -617,14 +665,16 @@ export default function CombatHudDock({
                 <View
                   testID="combat-hud-weapon-ammo-controls"
                   style={{
-                    width: compact ? 52 : 68,
+                    width: horizontalWeaponAmmoWidth,
+                    maxWidth: horizontalWeaponAmmoWidth,
                     marginRight: 0,
                     paddingLeft: 0,
                     paddingRight: 0,
                     flexShrink: 0,
                     alignSelf: 'center',
                     justifyContent: 'center',
-                    gap: 2,
+                    overflow: 'hidden',
+                    gap: 3,
                   }}
                 >
                   {reloadButton}
@@ -681,12 +731,12 @@ export default function CombatHudDock({
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                style={{ width: '100%', flexShrink: 1 }}
+                style={{ width: '100%', maxWidth: '100%', flexShrink: 1, overflow: 'hidden' }}
                 contentContainerStyle={{
                   gap: 5,
                   alignItems: 'center',
                   flexGrow: horizontalLayout ? 1 : undefined,
-                  justifyContent: horizontalLayout ? 'flex-end' : 'flex-start',
+                  justifyContent: horizontalLayout ? 'center' : 'flex-start',
                 }}
               >
               {selected.modes.map(mode => {
@@ -704,7 +754,7 @@ export default function CombatHudDock({
                       else onCloseTargetedAttack();
                     }}
                     style={{
-                      minWidth: compact ? 47 : 68,
+                      minWidth: horizontalLayout ? (compact ? 56 : 72) : compact ? 47 : 68,
                       paddingHorizontal: 1,
                       paddingVertical: 4,
                       borderWidth: 1,

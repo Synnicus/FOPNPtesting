@@ -155,6 +155,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
   const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
+  const [targetPromptHeight, setTargetPromptHeight] = useState(0);
   const [outOfTurnApprovedId, setOutOfTurnApprovedId] = useState<string | null>(null);
   const [facingPreview, setFacingPreview] = useState<{ characterId: string; facing: number } | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<BoardToken | null>(null);
@@ -245,7 +246,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     ? Math.min(340, Math.max(256, Math.round(landscapeContentWidth * 0.4)))
     : narrow ? '100%' as const : 440;
   const drivePanelWidth = Math.max(0, Math.min(mobileLandscape ? 560 : 480, winW - 16));
-  const drivePanelMaxHeight = Math.max(180, Math.min(Math.round(winH * (mobileLandscape ? 0.8 : 0.72)), 680));
+  const drivePanelAvailableHeight = Math.max(
+    0,
+    winH - Math.max(mapViewportTop, topPad + 43) - Math.max(insets.bottom, 4) - 4,
+  );
+  const drivePanelMaxHeight = Math.max(96, Math.min(680, Math.floor(drivePanelAvailableHeight / 3)));
   const isStatusPanel = tab === 'vehicleStatus' || tab === 'characterStatus';
   const statusPanelHeight = Math.min(300, Math.max(150, Math.round(winH * 0.24)));
   const update = (fn: (b: TacticalBoard) => TacticalBoard) => { try { app.updateTacticalBoard(fn); setNotice(''); } catch (e) { setNotice(e instanceof Error ? e.message : 'Board update rejected.'); } };
@@ -1144,6 +1149,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
   const displayedDistance = targetDistanceDismissed && !selectedId ? null : dist;
+  const showTargetPrompt = !movementMode && !gmTokenMoveId
+    && (targetingStep !== null || displayedDistance !== null);
   const targetingRangeProfile = useMemo<TargetingRangeProfile | undefined>(() => {
     const profile = p.targetingRangeProfile;
     return profile ? { ...profile } : undefined;
@@ -1952,7 +1959,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: 8,
-                marginBottom: 8,
+                marginBottom: showTargetPrompt ? targetPromptHeight + 14 : 8,
                 paddingHorizontal: 10,
                 paddingVertical: 7,
                 borderWidth: 1,
@@ -2086,10 +2093,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 <Btn compact icon="trash-2" danger label={tr('REMOVE FROM BOARD')} onPress={removeGmTokenFromBoard} />
               </View>
             ) : null}
-            {!pendingPlacement && !movementMode && !gmTokenMoveId && (targetingStep || displayedDistance !== null) ? (
+            {showTargetPrompt ? (
               <View
                 testID="combat-visualizer-hud-prompt"
                 pointerEvents={targetingStep ? 'box-none' : 'none'}
+                onLayout={event => {
+                  const nextHeight = Math.round(event.nativeEvent.layout.height);
+                  setTargetPromptHeight(current => current === nextHeight ? current : nextHeight);
+                }}
                 style={{
                   position: 'absolute',
                   bottom: '100%',
@@ -2320,6 +2331,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               </View>
               <ScrollView
                 testID="combat-visualizer-drive-scroll"
+                nestedScrollEnabled
                 style={{ flexShrink: 1 }}
                 contentContainerStyle={{ padding: 8, gap: 8 }}
                 keyboardShouldPersistTaps="handled"

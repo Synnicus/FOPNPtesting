@@ -1,5 +1,8 @@
 import type { Character, CharacterBoardAppearance, VehicleProfile } from '../context/types.ts';
-import { PILOT_TERRAINS, resolveVehiclePerformance, vehicleSystemStatus } from './vehicles.ts';
+import {
+  DEFAULT_PILOT_TERRAIN_ID, PILOT_TERRAINS, resolveVehiclePerformance, vehicleSystemStatus,
+  type PilotTerrainId,
+} from './vehicles.ts';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
   isTacticalLightingCondition, isTacticalMoonPhase,
@@ -265,6 +268,8 @@ export interface TacticalBoard {
   tokens: BoardToken[];
   obstacles: BoardObstacle[];
   movementTerrain: 1 | 2 | 3;
+  /** One map-wide terrain choice used by every vehicle's Pilot check. */
+  pilotTerrainId?: PilotTerrainId;
   lightingCondition?: TacticalLightingCondition;
   moonPhase?: TacticalMoonPhase;
   /** Hides character miniature bases in the 3D renderer while retaining facing arrows. */
@@ -383,6 +388,7 @@ export const createTacticalBoard = (): TacticalBoard => ({
   version: 1, grid: 'hex', metersPerCell: 1, columns: 80, rows: 60,
   gridLineWidth: DEFAULT_TACTICAL_GRID_LINE_WIDTH,
   backgroundScale: 1, tokens: [], obstacles: [], movementTerrain: 1,
+  pilotTerrainId: DEFAULT_PILOT_TERRAIN_ID,
   lightingCondition: DEFAULT_TACTICAL_LIGHTING_CONDITION,
   moonPhase: DEFAULT_TACTICAL_MOON_PHASE,
   removeBases: false,
@@ -479,6 +485,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.cinematicCameraEnabled !== undefined && typeof b.cinematicCameraEnabled !== 'boolean')
     || (b.lightingCondition !== undefined && !isTacticalLightingCondition(b.lightingCondition))
     || (b.moonPhase !== undefined && !isTacticalMoonPhase(b.moonPhase))
+    || (b.pilotTerrainId !== undefined && !PILOT_TERRAINS.some(terrain => terrain.id === b.pilotTerrainId))
     || (b.gridLineWidth !== undefined && !finite(b.gridLineWidth, MIN_TACTICAL_GRID_LINE_WIDTH, MAX_TACTICAL_GRID_LINE_WIDTH))
     || (b.gridLineColor !== undefined && (typeof b.gridLineColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(b.gridLineColor)))
     || !finite(b.backgroundScale, 0.1, 10) || ![1, 2, 3].includes(b.movementTerrain)

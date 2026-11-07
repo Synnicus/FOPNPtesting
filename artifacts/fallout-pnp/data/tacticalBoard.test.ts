@@ -16,7 +16,7 @@ import {
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
-import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
+import { BUILT_IN_VEHICLES, DEFAULT_PILOT_TERRAIN_ID, spawnVehicleCharacter } from './vehicles.ts';
 import { createCampaignBundle, parseCampaignFile, restoreCampaignPortraits } from './portableExports.ts';
 import {
   buildVehicleExtrusionBuffers,
@@ -223,7 +223,10 @@ test('default board is valid, hex-based, and uses manual one-meter hexes', () =>
   assert.equal(board.removeBases, false);
   assert.equal(board.animateStandeeGifs, false);
   assert.equal(board.cinematicCameraEnabled, false);
+  assert.equal(board.pilotTerrainId, DEFAULT_PILOT_TERRAIN_ID);
   assert.ok(isTacticalBoard(board));
+  assert.equal(isTacticalBoard({ ...board, pilotTerrainId: 'unknown-terrain' as never }), false);
+  assert.equal(isTacticalBoard({ ...board, pilotTerrainId: undefined }), true, 'older saved boards without a Pilot terrain remain valid');
   assert.equal(isTacticalBoard({ ...board, removeBases: 'yes' }), false);
   assert.equal(isTacticalBoard({ ...board, animateStandeeGifs: 'yes' }), false);
   assert.equal(isTacticalBoard({ ...board, cinematicCameraEnabled: 'on' }), false);

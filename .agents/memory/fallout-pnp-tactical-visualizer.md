@@ -123,6 +123,12 @@ Vehicle paths can be declared on the driver's character turn or the vehicle's ow
 
 **How to apply:** Keep character AP/status timing unchanged. Do not advance the round while any vehicle entry remains unacted, and preserve this ordering when syncing or loading active combat state.
 
+Driving terrain is saved per map and its Pilot modifier applies to every vehicle on that map. New and legacy maps default to Bad road / open field (+0) unless the GM changes it.
+
+**Why:** The user wants one map setting to update the terrain modifier for every vehicle, replacing independent terrain choices in each driving panel while preserving the existing default.
+
+**How to apply:** Read the selected map's terrain for every vehicle driving plan. Keep this separate from the walking AP difficult-terrain multiplier.
+
 Burst fire uses a continuous stray-fire cone that begins just behind the intended target and opens to three cell-widths at maximum weapon range. Resolve missed rounds sequentially against the next living character in the cone, with the normal hit and damage flow and no extra AP or ammunition.
 
 **Why:** The user explicitly replaced the fixed-width corridor preview with a continuous cone blooming from behind the intended target.

@@ -498,7 +498,7 @@ test('GM token controls hug their buttons above the lower combat HUD', () => {
   assert.match(combat, /const gmActionToken = gm && !pendingPlacement/);
   assert.match(combat, /testID="gm-token-actions"/);
   const tokenActionsStart = combat.indexOf('testID="gm-token-actions"');
-  const tokenActionsEnd = combat.indexOf('{!pendingPlacement && !movementMode && !gmTokenMoveId && (targetingStep || displayedDistance !== null) ?', tokenActionsStart);
+  const tokenActionsEnd = combat.indexOf('{showTargetPrompt ?', tokenActionsStart);
   const tokenActions = combat.slice(tokenActionsStart, tokenActionsEnd);
   assert.ok(tokenActionsStart >= 0 && tokenActionsEnd > tokenActionsStart);
   assert.match(tokenActions, /position: 'absolute'/);

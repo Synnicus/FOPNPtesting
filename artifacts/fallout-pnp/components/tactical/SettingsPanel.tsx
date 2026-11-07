@@ -11,9 +11,11 @@ import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, MAX_BOARD_TOTAL_ASSETS, MAX_TACTICAL_GRID_LINE_WIDTH,
   MIN_TACTICAL_GRID_LINE_WIDTH, type TacticalBoard,
 } from '@/data/tacticalBoard';
+import { DEFAULT_PILOT_TERRAIN_ID } from '@/data/vehicles';
 import { Btn, Label, Note, NumInput, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
 import { boardImageAssetTotal, pickBoardImage } from './boardAssets';
+import PilotTerrainPicker from './PilotTerrainPicker';
 
 export default function SettingsPanel(props: {
   board: TacticalBoard; update: (fn: (b: TacticalBoard) => TacticalBoard) => void;
@@ -165,6 +167,13 @@ export default function SettingsPanel(props: {
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
       <Section title="MAP OPTIONS">
+        <PilotTerrainPicker
+          value={board.pilotTerrainId ?? DEFAULT_PILOT_TERRAIN_ID}
+          testID="combat-map-driving-terrain"
+          label="DRIVING TERRAIN"
+          onChange={pilotTerrainId => set({ pilotTerrainId })}
+        />
+        <Note>{tr('This terrain modifier applies to every vehicle on this map.')}</Note>
         <Btn
           compact
           icon="circle"

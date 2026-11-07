@@ -53,6 +53,7 @@ import {
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardCellHighlight, BoardHit, BoardRing } from './BoardCanvas';
+import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
 import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
@@ -256,6 +257,10 @@ interface Runtime {
     rotation: number;
     cameraFacing: boolean;
   }>;
+  tokenGroups: Map<string, THREE.Group>;
+  tokenStatusGroups: Map<string, THREE.Group>;
+  tokenPaths: Map<string, BoardToken['path']>;
+  movementAnimations: Map<string, MovementAnimation>;
   standeeDirectionPreview: Props['standeeDirectionPreview'];
   animatedGifTextures: Set<AnimatedGifTexturePlayer>;
   textureSampleTargets: Map<string, THREE.Vector3>;
@@ -605,6 +610,25 @@ function createArtworkTexture(artwork: { width: number; height: number; pixels: 
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
   return texture;
+}
+
+function updateTokenMovementAnimations(runtime: Runtime, now: number): void {
+  for (const [characterId, animation] of runtime.movementAnimations) {
+    const tokenGroup = runtime.tokenGroups.get(characterId);
+    if (!tokenGroup) {
+      runtime.movementAnimations.delete(characterId);
+      continue;
+    }
+    const { point, complete } = sampleMovementAnimation(animation, now);
+    tokenGroup.position.x = point.x;
+    tokenGroup.position.z = point.y;
+    const statusGroup = runtime.tokenStatusGroups.get(characterId);
+    if (statusGroup) {
+      statusGroup.position.x = point.x;
+      statusGroup.position.z = point.y;
+    }
+    if (complete) runtime.movementAnimations.delete(characterId);
+  }
 }
 
 function updateAnimatedGifTextures(runtime: Runtime, now: number): void {
@@ -1734,6 +1758,16 @@ function updateShotAnimations(runtime: Runtime, now: number) {
 
 function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
   const generation = ++runtime.generation;
+  const now = Date.now();
+  const previousTokenPositions = new Map<string, { x: number; y: number; z: number }>(
+    [...runtime.tokenGroups].map(([id, group]) => [id, { x: group.position.x, y: group.position.y, z: group.position.z }]),
+  );
+  const previousTokenPaths = new Map(runtime.tokenPaths);
+  const previousMovementAnimations = new Map(runtime.movementAnimations);
+  runtime.tokenGroups.clear();
+  runtime.tokenStatusGroups.clear();
+  runtime.tokenPaths.clear();
+  runtime.movementAnimations.clear();
   pruneModelCache(runtime, props.board);
   for (const child of runtime.content.children) disposeObject(child);
   runtime.content.clear();
@@ -1943,6 +1977,42 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const miniatureBaseTopY = board.removeBases ? 0 : MINIATURE_BASE_TOP;
     const baseScale = Math.max(token.width, token.length);
     tokenGroup.position.set(position.x, groundY, position.y);
+    runtime.tokenGroups.set(character.id, tokenGroup);
+    runtime.tokenPaths.set(character.id, token.path);
+    const previousPosition = previousTokenPositions.get(character.id);
+    const previousAnimation = previousMovementAnimations.get(character.id);
+    const previousSample = previousAnimation ? sampleMovementAnimation(previousAnimation, now) : null;
+    const destinationMatchesPreviousAnimation = previousAnimation
+      ? Math.hypot(
+        previousAnimation.points[previousAnimation.points.length - 1].x - position.x,
+        previousAnimation.points[previousAnimation.points.length - 1].y - position.y,
+      ) < 0.05
+      : false;
+    if (previousAnimation && previousSample && !previousSample.complete && destinationMatchesPreviousAnimation) {
+      runtime.movementAnimations.set(character.id, previousAnimation);
+      tokenGroup.position.x = previousSample.point.x;
+      tokenGroup.position.z = previousSample.point.y;
+    } else if (previousPosition && Math.hypot(previousPosition.x - position.x, previousPosition.z - position.y) > 0.5) {
+      const previousPath = previousTokenPaths.get(character.id);
+      const route = previousPath?.check === 'success'
+        ? previousPath.cells.map(cell => {
+          const point = cellPoint(cell, board.grid, CELL);
+          return { x: point.x, y: point.y };
+        })
+        : [];
+      const movement = createMovementAnimation(
+        { x: previousPosition.x, y: previousPosition.z },
+        { x: position.x, y: position.y },
+        route,
+        now,
+      );
+      if (movement) {
+        runtime.movementAnimations.set(character.id, movement);
+        tokenGroup.position.x = previousPosition.x;
+        tokenGroup.position.y = previousPosition.y;
+        tokenGroup.position.z = previousPosition.z;
+      }
+    }
     const tokenBoardHit = { kind: 'token', id: character.id } satisfies BoardHit;
     tokenGroup.userData.boardHit = tokenBoardHit;
     runtime.content.add(tokenGroup);
@@ -2147,6 +2217,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       groundY + (isVehicle || token.modelDataUri ? token.modelOffsetY ?? 0 : 0) + artHeight + 0.32,
       position.y,
     );
+    statusGroup.position.x = tokenGroup.position.x;
+    statusGroup.position.z = tokenGroup.position.z;
+    runtime.tokenStatusGroups.set(character.id, statusGroup);
     statusGroup.quaternion.copy(runtime.camera.quaternion);
     statusGroup.renderOrder = 10000;
     runtime.billboards.push(statusGroup);
@@ -2812,6 +2885,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         billboards: [],
         facingGroups: new Map(),
         standeeDirectionGroups: new Map(),
+        tokenGroups: new Map(),
+        tokenStatusGroups: new Map(),
+        tokenPaths: new Map(),
+        movementAnimations: new Map(),
         standeeDirectionPreview: propsRef.current.standeeDirectionPreview ?? null,
         animatedGifTextures: new Set(),
         textureSampleTargets: new Map(),
@@ -2916,6 +2993,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         );
         cameraLookAtYRef.current = cameraLookAtY;
         camera.lookAt(pose.x, cameraLookAtY, pose.z);
+        updateTokenMovementAnimations(runtime, now);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         updateCameraFacingStandeeSides(runtime);
         updateAnimatedGifTextures(runtime, now);

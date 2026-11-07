@@ -41,6 +41,8 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(dock, /horizontalCharacterPanelWidth = horizontalLayout[\s\S]*?horizontalLogSize = horizontalLayout/);
   assert.match(dock, /size=\{portraitDisplayHeight\}/);
   assert.match(dock, /portraitSlotHeight,[\s\S]*?portraitWidth \* 1\.25/);
+  assert.match(dock, /testID="combat-hud-selected-character-name"[\s\S]*?testID="combat-hud-token-settings"/);
+  assert.match(dock, /horizontalLayout\s*\?\s*Math\.min\(124, Math\.max\(62, Math\.round\(horizontalLayoutWidth \* 0\.16\)\)\)/);
   assert.match(modal, /const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\)/);
   assert.match(modal, /horizontalLayout=\{horizontalHudLayout\}/);
   assert.match(modal, /horizontalLayoutWidth=\{floatingHud \? floatingHudWidth : landscapeContentWidth\}/);
@@ -55,16 +57,24 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(modal, /buttonWidth=\{mobileLandscape \? floatingHudLogSize : undefined\}/);
 });
 
-test('horizontal combat controls remove AP and HP bars, align weapon rows right, and preserve the right action group', () => {
+test('horizontal weapon controls fit the center column and center fire modes beneath them', () => {
   assert.match(modal, /Math\.max\(0, landscapeContentWidth - 16\)/);
   assert.match(modal, /Math\.min\([\s\S]*?mobileLandscape \? landscapeDockWidth : 440,[\s\S]*?Math\.max\(0, landscapeContentWidth - 16\)/);
   assert.match(dock, /Math\.min\(136, Math\.max\(72, Math\.round\(viewportWidth \* 0\.21\)\)\)/);
   assert.match(dock, /\{!horizontalLayout \? <View style=\{\{ gap: 3 \}\}>/);
   assert.match(dock, /justifyContent: horizontalLayout \? 'flex-start' : 'center'/);
-  assert.equal((dock.match(/justifyContent: horizontalLayout \? 'flex-end' : 'flex-start'/g) ?? []).length, 2);
+  assert.equal((dock.match(/justifyContent: horizontalLayout \? 'center' : 'flex-start'/g) ?? []).length, 2);
   assert.match(dock, /testID="combat-hud-weapon-ammo-controls"/);
-  assert.match(dock, /width: compact \? 52 : 68/);
-  assert.match(dock, /horizontalLayout \? \(compact \? 18 : 20\)/);
-  assert.match(dock, /alignSelf: horizontalLayout && slot === selectedWeaponSlot \? 'center' : undefined/);
+  assert.match(dock, /horizontalCenterWidth = horizontalLayout[\s\S]*?horizontalCharacterPanelWidth[\s\S]*?actionWidth/);
+  assert.match(dock, /horizontalWeaponAmmoWidth = Math\.min\([\s\S]*?horizontalCenterWidth - 6[\s\S]*?horizontalCenterWidth \* 0\.27/);
+  assert.match(dock, /width: horizontalWeaponAmmoWidth/);
+  assert.match(dock, /maxWidth: horizontalWeaponAmmoWidth/);
+  assert.match(dock, /minHeight: horizontalLayout \? \(compact \? 30 : 34\)/);
+  assert.match(dock, /horizontalWeaponControlWidth = Math\.min\([\s\S]*?horizontalCenterWidth - horizontalWeaponAmmoWidth - 6/);
+  assert.match(dock, /width: horizontalLayout \? horizontalWeaponControlWidth : undefined/);
+  assert.match(dock, /overflow: 'hidden'/);
+  assert.match(dock, /paddingVertical: horizontalLayout \? \(compact \? 5 : 6\) : 18/);
+  assert.match(dock, /paddingVertical: horizontalLayout \? \(compact \? 3 : 4\) : 7\.5/);
+  assert.match(dock, /horizontalLayout \? \(compact \? 68 : 72\) : undefined/);
   assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?testID="combat-hud-action-controls"/);
 });
