@@ -164,7 +164,7 @@ export default function BoardArtworkManagerModal({
     ...token,
     q: 10,
     r: 10,
-    facing: 0,
+    facing: token.facing,
     artworkRotationY,
     imageDataUri: previewStandeeDataUri,
     boardArtworkSource,

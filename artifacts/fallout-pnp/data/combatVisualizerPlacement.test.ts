@@ -136,7 +136,7 @@ test('vehicle model-front alignment stays separate from its board-facing directi
   assert.match(boardArtworkManager, /const \[artworkRotationY, setArtworkRotationY\] = useState\(token\.artworkRotationY \?\? 0\)/);
   assert.match(boardArtworkManager, /testID="board-artwork-preview-controls"[\s\S]*?flexDirection: 'row'/);
   assert.match(boardArtworkManager, /FacingDial[\s\S]*?value=\{artworkRotationY\}[\s\S]*?label=\{\`\$\{tr\('BOARD ARTWORK'\)\} \$\{tr\('FACING'\)\}\`\}[\s\S]*?testID="board-artwork-facing-dial"/);
-  assert.match(boardArtworkManager, /previewToken[\s\S]*?facing: 0,\s*artworkRotationY,/);
+  assert.match(boardArtworkManager, /previewToken[\s\S]*?facing: token\.facing,\s*artworkRotationY,/);
   assert.match(boardArtworkManager, /patch\.artworkRotationY = artworkRotationY/);
   assert.doesNotMatch(boardArtworkManager, /patch\.facing\s*=/);
   assert.match(boardArtworkManager, /rotate: `\$\{artworkRotationY\}deg`/);

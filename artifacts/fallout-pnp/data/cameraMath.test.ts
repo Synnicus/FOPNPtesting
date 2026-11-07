@@ -23,10 +23,12 @@ test('2.5D standee front matches the base arrow direction without moving its cen
   const standee = { x: 3, z: 4 };
   assert.equal(isCameraOnStandeeFront({ x: 3, z: 0 }, standee, 0), true);
   assert.equal(isCameraOnStandeeFront({ x: 3, z: 8 }, standee, 0), false);
-  assert.equal(isCameraOnStandeeFront({ x: -1, z: 4 }, standee, 90), true);
-  assert.equal(isCameraOnStandeeFront({ x: 7, z: 4 }, standee, 90), false);
+  assert.equal(isCameraOnStandeeFront({ x: 7, z: 4 }, standee, 90), true);
+  assert.equal(isCameraOnStandeeFront({ x: -1, z: 4 }, standee, 90), false);
   assert.equal(isCameraOnStandeeFront({ x: 3, z: 8 }, standee, 180), true);
   assert.equal(isCameraOnStandeeFront({ x: 3, z: 0 }, standee, 180), false);
+  assert.equal(isCameraOnStandeeFront({ x: -1, z: 4 }, standee, 270), true);
+  assert.equal(isCameraOnStandeeFront({ x: 7, z: 4 }, standee, 270), false);
 });
 
 test('manual 3D orbit stays short of the top-down singularity; reset has an exact 90 degree pose', () => {
