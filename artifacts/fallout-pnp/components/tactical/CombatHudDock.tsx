@@ -345,7 +345,7 @@ export default function CombatHudDock({
               animated={!!attacker && !attacker.vehicle}
             />
           </TouchableOpacity>
-          <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center', marginBottom: 3 }}>
+          <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center', paddingVertical: 4, marginBottom: 3 }}>
             {attacker?.name ?? tr('No attacker')}
           </Text>
         </View>
@@ -490,7 +490,9 @@ export default function CombatHudDock({
                   maxWidth: horizontalLayout ? (compact ? 44 : 64) : compact ? 82 : 112,
                   minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
                   paddingHorizontal: horizontalLayout ? 3 : compact ? 4 : 7,
-                  paddingVertical: horizontalLayout ? 1 : 4,
+                  paddingVertical: 15,
+                  marginTop: -1,
+                  marginBottom: -1,
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -534,8 +536,10 @@ export default function CombatHudDock({
                   minWidth: horizontalLayout ? (compact ? 52 : 68) : compact ? 58 : 88,
                   maxWidth: horizontalLayout ? (compact ? 52 : 68) : compact ? 82 : 112,
                   minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
-                  paddingHorizontal: horizontalLayout ? 3 : compact ? 4 : 7,
-                  paddingVertical: horizontalLayout ? 1 : 4,
+                  paddingHorizontal: 1,
+                  paddingVertical: 4,
+                  marginLeft: 0,
+                  marginRight: 0,
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -590,7 +594,7 @@ export default function CombatHudDock({
                   minHeight: horizontalLayout && slot === selectedWeaponSlot ? compact ? 38 : 42 : undefined,
                 }}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginBottom: 2 }}>
                   <Text numberOfLines={1} style={{ flex: 1, color: selected ? colors.primary : colors.mutedForeground, fontSize: 7, fontWeight: '800', letterSpacing: 0.5 }}>
                     {slot.hand.toUpperCase()}
                   </Text>
@@ -697,8 +701,8 @@ export default function CombatHudDock({
                     }}
                     style={{
                       minWidth: compact ? 47 : 68,
-                      paddingHorizontal: compact ? 4 : 7,
-                      paddingVertical: 3,
+                      paddingHorizontal: 1,
+                      paddingVertical: 4,
                       borderWidth: 1,
                       borderColor: isSelected ? colors.primary : colors.border,
                       borderRadius: 4,
