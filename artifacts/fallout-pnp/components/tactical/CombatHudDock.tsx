@@ -345,7 +345,7 @@ export default function CombatHudDock({
               animated={!!attacker && !attacker.vehicle}
             />
           </TouchableOpacity>
-          <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center' }}>
+          <Text testID="combat-hud-selected-character-name" numberOfLines={1} style={{ maxWidth: portraitWidth, color: colors.foreground, fontSize: landscape ? 8 : compact ? 7 : 9, fontWeight: '700', textAlign: 'center', marginBottom: 3 }}>
             {attacker?.name ?? tr('No attacker')}
           </Text>
         </View>
@@ -576,8 +576,10 @@ export default function CombatHudDock({
                 style={{
                   minWidth: compact ? 60 : 94,
                   maxWidth: compact ? 110 : 168,
-                  paddingHorizontal: 6,
-                  paddingVertical: 4,
+                  marginTop: 0,
+                  marginBottom: 0,
+                  paddingHorizontal: 5,
+                  paddingVertical: 18,
                   justifyContent: 'center',
                   borderWidth: selected ? 1.5 : 1,
                   borderColor: selected ? colors.primary : colors.border,
