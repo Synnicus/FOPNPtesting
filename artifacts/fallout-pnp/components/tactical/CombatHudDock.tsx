@@ -491,7 +491,7 @@ export default function CombatHudDock({
                   minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
                   paddingHorizontal: horizontalLayout ? 3 : compact ? 4 : 7,
                   paddingVertical: horizontalLayout ? 1 : 4,
-                  flexDirection: horizontalLayout ? 'row' : 'column',
+                  flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 2,
@@ -536,7 +536,7 @@ export default function CombatHudDock({
                   minHeight: horizontalLayout ? (compact ? 18 : 20) : compact ? 38 : 42,
                   paddingHorizontal: horizontalLayout ? 3 : compact ? 4 : 7,
                   paddingVertical: horizontalLayout ? 1 : 4,
-                  flexDirection: horizontalLayout ? 'row' : 'column',
+                  flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 2,
@@ -610,6 +610,9 @@ export default function CombatHudDock({
                   testID="combat-hud-weapon-ammo-controls"
                   style={{
                     width: compact ? 52 : 68,
+                    marginRight: 0,
+                    paddingLeft: 0,
+                    paddingRight: 0,
                     flexShrink: 0,
                     alignSelf: 'center',
                     justifyContent: 'center',
