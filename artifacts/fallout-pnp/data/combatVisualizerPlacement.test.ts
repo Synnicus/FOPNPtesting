@@ -255,14 +255,14 @@ test('3D fallback standees keep cutouts while custom artwork preserves its suppl
   assert.match(board3D, /innerOutline\.scale\.copy\(image\.scale\)\.multiplyScalar\(1\.03\)/);
 });
 
-test('directed standees default to a centered 2.5D camera-facing sprite that flips behind its configured front', () => {
+test('directed standees default to a centered 2.5D camera-facing sprite that mirrors by rendered plane side', () => {
   assert.match(board3D, /const cameraFacingStandee = directionalStandee && token\.standeeBillboard !== false/);
   assert.match(board3D, /const image: THREE\.Sprite \| THREE\.Mesh = directionalStandee\s*\?\s*new THREE\.Mesh/);
   assert.match(board3D, /if \(cameraFacingStandee\) runtime\.billboards\.push\(standeeArtGroup\)/);
   assert.match(board3D, /side: THREE\.DoubleSide/);
   assert.match(board3D, /cameraFacingStandee \? 0 : -\(facing \+ preview\) \* Math\.PI \/ 180/);
   assert.match(board3D, /cameraFacing: cameraFacingStandee/);
-  assert.match(board3D, /standee\.group\.scale\.x = isCameraOnStandeeFront\(/);
+  assert.match(board3D, /standee\.group\.scale\.x = isCameraOnStandeeFront\([\s\S]*?standeeArtworkFrontHeading\(standee\.facing \+ standee\.rotation\)/);
   assert.match(board3D, /isCameraOnStandeeFront\(/);
   assert.match(board3D, /updateCameraFacingStandeeSides\(runtime\)/);
   assert.match(board3D, /if \(!standee\.cameraFacing\) standee\.group\.rotation\.y = -\(facing \+ rotation\) \* Math\.PI \/ 180/);

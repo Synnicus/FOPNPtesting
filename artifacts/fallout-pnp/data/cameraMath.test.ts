@@ -10,6 +10,7 @@ import {
   panCameraFocus,
   pinchCameraDistance,
   RESET_CAMERA_PHI,
+  standeeArtworkFrontHeading,
 } from '../components/tactical/cameraMath.ts';
 
 test('initial combat camera centers on the active initiative combatant when placed', () => {
@@ -29,6 +30,15 @@ test('2.5D standee front matches the base arrow direction without moving its cen
   assert.equal(isCameraOnStandeeFront({ x: 3, z: 0 }, standee, 180), false);
   assert.equal(isCameraOnStandeeFront({ x: -1, z: 4 }, standee, 270), true);
   assert.equal(isCameraOnStandeeFront({ x: 7, z: 4 }, standee, 270), false);
+});
+
+test('2.5D mirroring follows the standee plane front, not the opposite-facing base arrow', () => {
+  const standee = { x: 3, z: 4 };
+  assert.equal(standeeArtworkFrontHeading(0), 180);
+  assert.equal(standeeArtworkFrontHeading(90), 270);
+  assert.equal(standeeArtworkFrontHeading(180), 0);
+  assert.equal(isCameraOnStandeeFront({ x: 3, z: 8 }, standee, standeeArtworkFrontHeading(0)), true);
+  assert.equal(isCameraOnStandeeFront({ x: 3, z: 0 }, standee, standeeArtworkFrontHeading(0)), false);
 });
 
 test('manual 3D orbit stays short of the top-down singularity; reset has an exact 90 degree pose', () => {

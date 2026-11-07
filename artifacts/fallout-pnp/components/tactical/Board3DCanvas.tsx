@@ -13,7 +13,7 @@ import {
   type AnimatedGifState,
 } from '@/data/animatedGif';
 import { isBoardModel } from '@/data/tacticalBoard';
-import { isCameraOnStandeeFront } from './cameraMath';
+import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import {
@@ -643,7 +643,7 @@ function updateCameraFacingStandeeSides(runtime: Runtime): void {
     standee.group.scale.x = isCameraOnStandeeFront(
       runtime.camera.position,
       standeeWorldPosition,
-      standee.facing + standee.rotation,
+      standeeArtworkFrontHeading(standee.facing + standee.rotation),
     ) ? 1 : -1;
   }
 }

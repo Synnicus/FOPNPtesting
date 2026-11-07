@@ -24,6 +24,13 @@ export function isCameraOnStandeeFront(
   return (camera.x - standee.x) * forwardX + (camera.z - standee.z) * forwardZ >= 0;
 }
 
+export function standeeArtworkFrontHeading(directionDegrees: number): number {
+  // The standee plane is yawed by -directionDegrees, while PlaneGeometry's
+  // unmirrored front normal starts at +Z. Its visible artwork front is
+  // therefore opposite the base arrow's compass direction.
+  return ((directionDegrees + 180) % 360 + 360) % 360;
+}
+
 export function clampCameraPhi(phi: number): number {
   // Keep manual orbit just shy of straight overhead. The exact bird's-eye
   // pose is reserved for the map-fit/reset button to avoid the orbit singularity.
