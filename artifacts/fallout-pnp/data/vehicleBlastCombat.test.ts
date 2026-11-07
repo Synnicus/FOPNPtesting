@@ -7,6 +7,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
 import {
+  areaVehicleSystemSelectionMissing,
   areaDamageProfileToAttack,
   buildAreaDamageZones,
   createCustomAmmoAreaDamageProfiles,
@@ -32,7 +33,9 @@ test('combat area selection passes its zone and multiple vehicle systems to AppC
   assert.match(modal, /current\.includes\(system\.id\)\s*\?\s*current\.filter\(id => id !== system\.id\)\s*:\s*\[\.\.\.current, system\.id\]/);
   assert.match(modal, /targetZones,/);
   assert.match(modal, /vehicleSystemTargets,/);
-  assert.match(modal, /onApply\(\{\s*\.\.\.attackToApply,\s*\}, applyTargetIds\)/);
+  assert.match(modal, /onApply\(\{\s*\.\.\.attackToApply,\s*vehicleSystemTargets:\s*vehicleSystemTargetsForApply,\s*\}, applyTargetIds\)/);
+  assert.match(modal, /storedIds\.filter\(id => systems\.some\(candidate => candidate\.id === id\)\)/);
+  assert.match(modal, /areaVehicleSystemSelectionMissing\(/);
   assert.match(modal, /submitAreaAttackOnce\(applyingRef,\s*\(\) => \{/);
   const summaryStart = modal.indexOf('{summary ? (');
   const summaryEnd = modal.indexOf(') : (', summaryStart);
@@ -40,6 +43,27 @@ test('combat area selection passes its zone and multiple vehicle systems to AppC
   const summaryView = modal.slice(summaryStart, summaryEnd);
   assert.match(modal, /summary \? 'Applied once\. Closing this summary will not apply it again\.'/);
   assert.doesNotMatch(summaryView, /aoe-apply|onApply\(/, 'the summary only reports results and cannot submit another blast');
+});
+
+test('area blast system validation ignores stale systems but requires a valid added system', () => {
+  const eligible = ['engine', 'drive'];
+  assert.equal(areaVehicleSystemSelectionMissing(['structure', 'engine'], eligible, false), false);
+  assert.equal(areaVehicleSystemSelectionMissing(['removed-system', 'drive'], eligible, false), false);
+  assert.equal(areaVehicleSystemSelectionMissing(['structure'], eligible, false), true);
+  assert.equal(areaVehicleSystemSelectionMissing(['engine', 'drive'], eligible, true), true);
+  assert.equal(areaVehicleSystemSelectionMissing(['removed-system', 'engine'], eligible, true), false);
+});
+
+test('AOE sheet renders in the combat visualizer overlay instead of a competing root modal', () => {
+  const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  const modal = combatSource.slice(
+    combatSource.indexOf('function AreaAttackModal'),
+    combatSource.indexOf('function CombatSkillModal'),
+  );
+  assert.match(combatSource, /visible=\{showAreaAttack && !showBoard\}/);
+  assert.match(combatSource, /areaAttackPopup=\{showAreaAttack \? \([\s\S]*?<AreaAttackModal visible inline/);
+  assert.match(visualizer, /\{p\.areaAttackPopup\}/);
+  assert.match(modal, /testID="combat-visualizer-area-attack-popup-layer"/);
 });
 
 test('AppContext applies a direct-hit vehicle blast once to Structure and both chosen systems, preserving EMP rules', async () => {

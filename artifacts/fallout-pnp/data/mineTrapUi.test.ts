@@ -45,7 +45,7 @@ test('area profiles provide per-target blast zones and a single resolver payload
   assert.match(source, /testID=\{`aoe-profile-\$\{part\.key\}`\}/);
   assert.match(source, /testID=\{`aoe-zone-\$\{c\.id\}-/);
   assert.match(source, /const attackToApply: AreaAttack = areaProfile && selectedComponent/);
-  assert.match(source, /onApply\(\{\s*\.\.\.attackToApply,\s*\}, applyTargetIds\)/);
+  assert.match(source, /onApply\(\{\s*\.\.\.attackToApply,\s*vehicleSystemTargets:\s*vehicleSystemTargetsForApply,\s*\}, applyTargetIds\)/);
 });
 
 test('device placement waits for the GM to confirm the Traps check', () => {

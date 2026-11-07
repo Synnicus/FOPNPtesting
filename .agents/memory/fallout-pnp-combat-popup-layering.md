@@ -3,8 +3,8 @@ name: Combat visualizer popup layering
 description: Keep critical-result tables visible above the combat visualizer attack sheet.
 ---
 
-Critical-hit and critical-failure tables in the combat visualizer should render inside its attack-popup layer, not as separate root-level modals. Keep the calculator-only table presentation as a regular modal.
+Combat-resolution sheets that must cover the combat visualizer should render in its own overlay stack, not as competing root-level modals. Smaller critical tables belong inside the attack-popup layer; full area-damage sheets use a full-screen visualizer overlay. Keep calculator-only presentations as regular modals.
 
-**Why:** The combat visualizer uses its own layered popup stack; resolution content needs to share that stack to stay above the attack controls.
+**Why:** Nested React Native/Web modals can appear behind the combat visualizer or make their controls seem unresponsive. The visualizer's overlay stack is consistently above its board and controls.
 
-**How to apply:** For future combat-roll flows that must cover visualizer controls, pass an inline overlay through the visualizer popup contract and keep the root modal limited to calculator mode.
+**How to apply:** For future resolution flows that must cover visualizer controls, pass inline content through the visualizer popup contract and render it at the appropriate size within that layer. Keep root modals for calculator-only flows.

@@ -82,6 +82,7 @@ export interface CombatVisualizerModalProps {
   onFireModeSelect: (mode: CombatHudWeaponSlot['modes'][number]['key']) => void;
   actionsPopup: React.ReactNode;
   attackPopup: React.ReactNode;
+  areaAttackPopup?: React.ReactNode;
   criticalPopup?: React.ReactNode;
   damagePopup?: React.ReactNode;
   damageReady?: boolean;
@@ -2679,6 +2680,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </ScrollView>
           </View>
         ) : null}
+        {p.areaAttackPopup}
       </View>
       <AppTourGuideLayer layer="combat-visualizer-modal" />
     </Modal>

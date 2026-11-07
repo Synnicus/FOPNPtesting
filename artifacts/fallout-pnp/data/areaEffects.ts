@@ -132,6 +132,17 @@ export interface AreaAttack {
   vehicleSystemTargets?: Record<string, string | string[]>;
 }
 
+/** Ignore stale or automatically included systems when validating blast targets. */
+export function areaVehicleSystemSelectionMissing(
+  selectedSystemIds: readonly string[],
+  eligibleSystemIds: readonly string[],
+  emp: boolean,
+): boolean {
+  const eligible = new Set(eligibleSystemIds);
+  const selected = [...new Set(selectedSystemIds.filter(id => eligible.has(id)))];
+  return selected.length === 0 || (emp && selected.length !== 1);
+}
+
 /**
  * Manual mines and traps share the same area attack shape used by the AoE
  * resolver.  `rawDamage` is intentionally zero until the caller rolls the

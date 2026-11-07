@@ -151,6 +151,7 @@ import {
   buildAreaDamageZones,
   formatAreaResolution,
   missingAreaProfileRanges,
+  areaVehicleSystemSelectionMissing,
   MINE_TRAP_PROFILES,
   type AreaAttack,
   type AreaAttackKind,
@@ -5916,6 +5917,30 @@ export default function CombatScreen() {
   // these live inside combatPanel, React Native Web nests them under the board
   // portal, leaving them behind the visualizer overlay and making the menu
   // buttons appear unresponsive.
+  const areaAttackModalProps = {
+    combatants: areaAttackPreset?.targetZones ? activeCharacters.filter(c => c.currentHp > 0 && !c.combatDevice) : initiativeEntries.flatMap(entry => {
+      const c = characters.find(character => character.id === entry.characterId);
+      return c && c.currentHp > 0 && !c.combatDevice ? [c] : [];
+    }).concat(
+      areaAttackPreset && defender && defender.currentHp > 0
+        && !initiativeEntries.some(entry => entry.characterId === defender.id)
+        ? [defender]
+        : [],
+    ),
+    initialAttack: areaAttackPreset ?? undefined,
+    initialDefenderId: areaAttackPreset?.targetZones ? undefined : areaAttackPreset ? defender?.id : undefined,
+    sourceWeaponName: areaAttackPreset ? weapon?.name : undefined,
+    profiles: [
+      ...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule),
+      ...createCustomAmmoAreaDamageProfiles(allAmmo),
+      ...createCustomWeaponAreaDamageProfiles(allWeapons),
+    ],
+    rangeOverrides: app.areaProfileRangeOverrides,
+    onSaveRange: app.setAreaProfileRangeOverride,
+    onClose: () => { setShowAreaAttack(false); setAreaAttackPreset(null); },
+    onApply: handleAreaAttackApply,
+    receipt: areaAttackReceipt,
+  };
   const combatModals = (
     <>
       <Modal visible={showVehicleSystemPicker && !!defender?.vehicle} transparent animationType="slide" onRequestClose={() => setShowVehicleSystemPicker(false)}>
@@ -5981,29 +6006,8 @@ export default function CombatScreen() {
         />
       ) : null}
       <AreaAttackModal
-        visible={showAreaAttack}
-        combatants={areaAttackPreset?.targetZones ? activeCharacters.filter(c => c.currentHp > 0 && !c.combatDevice) : initiativeEntries.flatMap(entry => {
-          const c = characters.find(character => character.id === entry.characterId);
-          return c && c.currentHp > 0 && !c.combatDevice ? [c] : [];
-        }).concat(
-          areaAttackPreset && defender && defender.currentHp > 0
-            && !initiativeEntries.some(entry => entry.characterId === defender.id)
-            ? [defender]
-            : [],
-        )}
-        initialAttack={areaAttackPreset ?? undefined}
-        initialDefenderId={areaAttackPreset?.targetZones ? undefined : areaAttackPreset ? defender?.id : undefined}
-        sourceWeaponName={areaAttackPreset ? weapon?.name : undefined}
-        profiles={[
-          ...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule),
-          ...createCustomAmmoAreaDamageProfiles(allAmmo),
-          ...createCustomWeaponAreaDamageProfiles(allWeapons),
-        ]}
-        rangeOverrides={app.areaProfileRangeOverrides}
-        onSaveRange={app.setAreaProfileRangeOverride}
-        onClose={() => { setShowAreaAttack(false); setAreaAttackPreset(null); }}
-        onApply={handleAreaAttackApply}
-        receipt={areaAttackReceipt}
+        visible={showAreaAttack && !showBoard}
+        {...areaAttackModalProps}
       />
       <CharacterPickerModal visible={showAddCombatantPicker} onClose={() => setShowAddCombatantPicker(false)} onSelect={(id) => {
         const c = characters.find(ch => ch.id === id);
@@ -6582,6 +6586,9 @@ export default function CombatScreen() {
       }}
       actionsPopup={apActionsPopup}
       attackPopup={attackPopup}
+      areaAttackPopup={showAreaAttack ? (
+        <AreaAttackModal visible inline {...areaAttackModalProps} />
+      ) : null}
       criticalPopup={showCritFailModal ? (
         <CriticalFailureOverlay
           onClose={() => setShowCritFailModal(false)}
@@ -6885,8 +6892,9 @@ function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, g
   );
 }
 
-function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initialAttack, initialDefenderId, sourceWeaponName, profiles, rangeOverrides, onSaveRange }: {
+function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply, receipt, initialAttack, initialDefenderId, sourceWeaponName, profiles, rangeOverrides, onSaveRange }: {
   visible: boolean;
+  inline?: boolean;
   combatants: Character[];
   onClose: () => void;
   onApply: (attack: AreaAttack, targetIds: string[]) => string;
@@ -7117,14 +7125,15 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
   const vehicleSystemTargetMissing = requiresVehicleSystemAssignment && applyTargetIds.some(id => {
     const target = combatants.find(candidate => candidate.id === id);
     if (!target?.vehicle) return false;
-    const selectedIds = selectedVehicleSystemIds(id);
     const eligibleSystems = resolveVehiclePerformance(target.vehicle).systems
       .filter(system => attackToApply.emp
         ? isVehicleSystemElectronic(system)
         : system.kind !== 'structure');
-    return selectedIds.length === 0
-      || (!!attackToApply.emp && selectedIds.length !== 1)
-      || selectedIds.some(systemId => !eligibleSystems.some(system => system.id === systemId));
+    return areaVehicleSystemSelectionMissing(
+      selectedVehicleSystemIds(id),
+      eligibleSystems.map(system => system.id),
+      !!attackToApply.emp,
+    );
   });
   const renderVehicleSystemPicker = (target: Character) => {
     if (!target.vehicle || !requiresVehicleSystemAssignment) return null;
@@ -7162,9 +7171,10 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
                 onPress={() => setVehicleSystemTargets(previous => {
                   if (attackToApply.emp) return { ...previous, [target.id]: [system.id] };
                   const previousValue = previous[target.id];
-                  const current = Array.isArray(previousValue)
+                  const storedIds = Array.isArray(previousValue)
                     ? previousValue
                     : previousValue ? [previousValue] : [];
+                  const current = storedIds.filter(id => systems.some(candidate => candidate.id === id));
                   return {
                     ...previous,
                     [target.id]: current.includes(system.id)
@@ -7212,8 +7222,7 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
       setTargetZones(previous => ({ ...previous, [initialDefenderId]: firstZone.id }));
     }
   };
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+  const panel = (
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#000c' }}>
         <View style={{ maxHeight: '92%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: Math.max(insets.bottom, 12), borderWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
@@ -7460,10 +7469,26 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
                   notify('GM Gas Choice Required', 'Select the canister exposure and enter its GM-determined damage first.');
                   return;
                 }
+                const vehicleSystemTargetsForApply: Record<string, string | string[]> = {};
+                for (const targetId of applyTargetIds) {
+                  const target = combatants.find(candidate => candidate.id === targetId);
+                  if (!target?.vehicle) continue;
+                  const eligibleSystemIds = resolveVehiclePerformance(target.vehicle).systems
+                    .filter(system => attackToApply.emp
+                      ? isVehicleSystemElectronic(system)
+                      : system.kind !== 'structure')
+                    .map(system => system.id);
+                  const selectedIds = [...new Set(selectedVehicleSystemIds(targetId)
+                    .filter(systemId => eligibleSystemIds.includes(systemId)))];
+                  if (selectedIds.length) {
+                    vehicleSystemTargetsForApply[targetId] = attackToApply.emp ? selectedIds[0] : selectedIds;
+                  }
+                }
                 submitAreaAttackOnce(applyingRef, () => {
                   setApplying(true);
                   const requestId = onApply({
                     ...attackToApply,
+                    vehicleSystemTargets: vehicleSystemTargetsForApply,
                   }, applyTargetIds);
                   setPendingRequestId(requestId);
                 });
@@ -7477,6 +7502,17 @@ function AreaAttackModal({ visible, combatants, onClose, onApply, receipt, initi
           )}
         </View>
       </View>
+  );
+  return inline ? (
+    <View
+      testID="combat-visualizer-area-attack-popup-layer"
+      style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 120, elevation: 80 }}
+    >
+      {panel}
+    </View>
+  ) : (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+      {panel}
     </Modal>
   );
 }
