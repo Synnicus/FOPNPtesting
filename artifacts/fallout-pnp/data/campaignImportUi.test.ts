@@ -44,6 +44,14 @@ test('campaign import explanations reach localized status messages in both scree
     'saved-campaign parsing errors are preserved');
   assert.match(savedCampaignLoad, /if \(!imported\.ok\)\s*\{\s*setStatus\(imported\.message\)/,
     'saved-campaign load preserves the importer’s specific rejection or save-failure explanation');
+  assert.match(savedCampaignLoad, /\{ allowPartialRestore: true \}/,
+    'saved-campaign loads commit even when an individual portrait cannot be restored');
+  assert.match(savedCampaignLoad, /onCampaignLoaded\(failedPortraitCount > 0[\s\S]*could not be restored/,
+    'a successful partial portrait restore reports how many portraits are missing');
+  assert.match(savedCampaignLoad, /could not be restored\.`\s*:\s*undefined/,
+    'a full portrait restore sends no warning to the campaign screen');
+  assert.match(campaignTabSource, /onCampaignLoaded=\{statusMessage =>[\s\S]*if \(statusMessage\) showStatus\('success', statusMessage\)/,
+    'the saved-campaign warning remains visible after the library closes');
   assert.ok(
     tabFileImport.indexOf('campaignImportReviewMessage(importedState)')
       < tabFileImport.indexOf('await importCampaignJson(parsed)'),

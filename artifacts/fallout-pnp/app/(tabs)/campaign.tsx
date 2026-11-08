@@ -1362,9 +1362,10 @@ export default function CampaignScreen() {
       <CampaignLibraryModal
         visible={showCampaignLibrary}
         onClose={() => setShowCampaignLibrary(false)}
-        onCampaignLoaded={() => {
+        onCampaignLoaded={statusMessage => {
           setShowCampaignLibrary(false);
           completeAction('campaign-library-loaded');
+          if (statusMessage) showStatus('success', statusMessage);
         }}
       />
 
