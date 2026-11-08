@@ -406,6 +406,71 @@ test('campaign weapon and armor tags connect custom gear to matching custom perk
   assert.equal(perkToHit(untaggedCustomWeapon, untaggedCustomArmor), 0);
 });
 
+test('campaign-specific defender gear tags activate matching custom perk effects', () => {
+  const campaignTags = [
+    { id: 'campaign-defender-weapon', label: 'Arc Weapon', appliesTo: 'weapon' },
+    { id: 'campaign-defender-armor', label: 'Ceramic Weave', appliesTo: 'armor' },
+  ] as const;
+  const selectedWeaponTag = getSelectableWeaponTags(campaignTags)
+    .find(tag => tag.id === 'campaign-defender-weapon');
+  const selectedArmorTag = getSelectableArmorTags(campaignTags)
+    .find(tag => tag.id === 'campaign-defender-armor');
+  assert.deepEqual(selectedWeaponTag, campaignTags[0]);
+  assert.deepEqual(selectedArmorTag, campaignTags[1]);
+
+  const defenderWeapon: Weapon = {
+    ...weapon,
+    id: 'custom-arc-rifle',
+    name: 'Arc Rifle',
+    isCustom: true,
+    tags: [selectedWeaponTag.id],
+  };
+  const untaggedDefenderWeapon: Weapon = { ...defenderWeapon, tags: [] };
+  const defenderArmor: Armor = {
+    ...armor,
+    id: 'custom-ceramic-weave',
+    name: 'Ceramic Weave',
+    isCustom: true,
+    tags: [selectedArmorTag.id],
+  };
+  const untaggedDefenderArmor: Armor = { ...defenderArmor, tags: [] };
+  const perk: CustomPerkDefinition = {
+    id: 'campaign-defender-gear-specialist',
+    name: 'Campaign Defender Gear Specialist',
+    description: 'A bonus against campaign-tagged defender gear.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: {
+      defenderWeaponTags: [selectedWeaponTag.id],
+      defenderArmorTags: [selectedArmorTag.id],
+    },
+    effects: [{ id: 'campaign-defender-gear-bonus', kind: 'toHit', value: 4 }],
+  };
+  const attacker = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const perkToHit = (targetWeapon: Weapon, targetArmor: Armor) => computeCustomPerkEffects(
+    attacker,
+    [perk],
+    {
+      weapon,
+      armor: [armor],
+      mode: 'single',
+      defender: character,
+      defenderWeapon: targetWeapon,
+      defenderArmor: [targetArmor],
+    },
+  ).toHit;
+
+  assert.equal(perkToHit(defenderWeapon, defenderArmor), 4);
+  assert.equal(perkToHit(untaggedDefenderWeapon, defenderArmor), 0);
+  assert.equal(perkToHit(defenderWeapon, untaggedDefenderArmor), 0);
+  assert.equal(perkToHit(untaggedDefenderWeapon, untaggedDefenderArmor), 0);
+});
+
 test('removing a campaign tag definition keeps already-selected weapon and armor tags selectable', () => {
   const removedWeaponTag = 'retired-campaign-weapon-tag';
   const removedArmorTag = 'retired-campaign-armor-tag';
