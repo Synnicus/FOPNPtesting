@@ -252,6 +252,38 @@ test('damaged vehicle systems gate Pilot and NOz actions without hiding moving-t
   assert.equal(vehicleTargetToHitPenalty(treadOut), 0);
 });
 
+test('vehicle actions and warnings switch at the inoperative HP boundary and recover when repaired', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const engine = base.systems.find(system => system.kind === 'engine');
+  assert.ok(engine);
+  const withNoz = { ...base, enhancements: ['NOz Booster'], nitrousTanksAvailable: true };
+  const setEngineHp = (currentHp: number) => ({
+    ...withNoz,
+    systems: withNoz.systems.map(system => system.id === engine.id ? { ...system, currentHp } : system),
+  });
+
+  const operational = setEngineHp(17); // 34% of the engine's 50 HP.
+  assert.equal(vehicleSystemStatus(operational.systems.find(system => system.id === engine.id)!), 'operational');
+  assert.equal(vehicleCanAttemptPilotCheck(operational), true);
+  assert.equal(vehicleNozBoosterBlockReason(operational), null);
+  assert.equal(vehicleSystemEffectDescription(operational.systems.find(system => system.id === engine.id)!), null);
+
+  const inoperative = setEngineHp(16); // 32%: below the 34% operational boundary.
+  assert.equal(vehicleSystemStatus(inoperative.systems.find(system => system.id === engine.id)!), 'disabled');
+  assert.equal(vehicleCanAttemptPilotCheck(inoperative), false);
+  assert.match(vehicleNozBoosterBlockReason(inoperative) ?? '', /Engine inoperative/);
+  assert.equal(
+    vehicleSystemEffectDescription(inoperative.systems.find(system => system.id === engine.id)!),
+    'Vehicle coasts to a halt; it cannot be driven.',
+  );
+
+  const repaired = setEngineHp(17);
+  assert.equal(vehicleCanAttemptPilotCheck(repaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(repaired), null);
+  assert.equal(vehicleSystemEffectDescription(repaired.systems.find(system => system.id === engine.id)!), null);
+});
+
 test('crash damage uses one d10 per full 10 KPH for each occupant', () => {
   assert.equal(vehicleCrashDamageDice(0), 0);
   assert.equal(vehicleCrashDamageDice(9), 0);

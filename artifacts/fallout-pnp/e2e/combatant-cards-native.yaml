@@ -375,6 +375,103 @@ appId: ${APP_ID}
 - tapOn:
     id: vehicle-system-current-engine
 - eraseText: 8
+- inputText: "17"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-engine
+- assertNotVisible:
+    id: combat-attacker-noz-block-reason
+
+# 16/50 HP crosses the inoperative threshold: both actions lock and the warning appears.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
+- inputText: "16"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-engine
+- assertVisible: "Engine: Vehicle coasts to a halt; it cannot be driven."
+- assertVisible:
+    id: combat-attacker-vehicle-block-reason
+- assertVisible: "Engine inoperative: vehicle cannot move."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+
+# Restoring 17/50 HP clears the warning and restores both combat actions.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
+- inputText: "17"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-engine
+- assertNotVisible:
+    id: combat-attacker-noz-block-reason
+
+# Also retain the destroyed-engine check for the full-damage state.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
 - inputText: "0"
 - hideKeyboard
 - tapOn:
