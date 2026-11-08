@@ -20,12 +20,19 @@ export type BoardGrid = 'hex' | 'square';
 export interface BoardPath {
   round: number;
   speedKph: number;
+  /** Player's desired speed; speedKph is the legal speed for this vehicle turn. */
+  desiredSpeedKph?: number;
   maneuver: 'straight' | 'left' | 'right';
   cells: BoardCell[];
   facing: number;
   check: 'pending' | 'success' | 'failure';
   roll?: number;
   target: number;
+  weatherModifier?: number;
+  gmPilotBonus?: number;
+  night?: boolean;
+  /** A failed Pilot roll cannot finish its vehicle turn until crash results are applied. */
+  crashResolved?: boolean;
   driverAttackPenalty?: boolean;
 }
 export interface BoardToken extends BoardCell {
@@ -534,7 +541,12 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     ))
     && (t.path === undefined || (Number.isInteger(t.path.round) && t.path.round >= 1
       && finite(t.path.speedKph, 0, 2000) && ['straight', 'left', 'right'].includes(t.path.maneuver)
+      && (t.path.desiredSpeedKph === undefined || finite(t.path.desiredSpeedKph, 0, 2000))
       && finite(t.path.facing, -3600, 3600) && finite(t.path.target, 0, 200)
+      && (t.path.weatherModifier === undefined || finite(t.path.weatherModifier, -200, 200))
+      && (t.path.gmPilotBonus === undefined || finite(t.path.gmPilotBonus, -200, 200))
+      && (t.path.night === undefined || typeof t.path.night === 'boolean')
+      && (t.path.crashResolved === undefined || typeof t.path.crashResolved === 'boolean')
       && ['pending', 'success', 'failure'].includes(t.path.check)
       && (t.path.driverAttackPenalty === undefined || typeof t.path.driverAttackPenalty === 'boolean')
       && (t.path.roll === undefined || (Number.isInteger(t.path.roll) && finite(t.path.roll, 1, 100)))
@@ -1037,11 +1049,11 @@ export function boardTokenFor(id: string, board: TacticalBoard, characters: read
   return board.tokens.find(t => t.characterId === (vehicle?.id ?? id));
 }
 export function movementAP(character: Character, from: BoardCell, to: BoardCell, board: TacticalBoard): number {
-  const multiplier = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
+  const posture = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
   const cells = walkingPathCells(from, to, board.grid);
   const difficultCells = cells.filter(cell => board.obstacles.some(obstacle => obstacle.difficultTerrain
     && obstacleAffectedCells(obstacle, board.grid).some(occupied => sameCell(cell, occupied)))).length;
-  return Math.ceil((cells.length + difficultCells) * board.metersPerCell * multiplier * board.movementTerrain);
+  return Math.ceil((cells.length + difficultCells) * board.metersPerCell * posture * board.movementTerrain * (character.isSwimming ? 3 : 1));
 }
 export function walkingPathCells(from: BoardCell, to: BoardCell, grid: BoardGrid): BoardCell[] {
   const steps = cellDistance(from, to, grid);
@@ -1074,7 +1086,7 @@ export function previewWalking(character: Character, token: BoardToken, cell: Bo
   const free = (character.perks?.find(p => p.perkId === 'bonus_move')?.rank ?? 0) * 2;
   const freeRemaining = Math.max(0, free - alreadyMoved);
   const posture = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
-  const cost = Math.ceil(Math.max(0, terrainMeters - freeRemaining) * posture * board.movementTerrain * injury.movementApMultiplier);
+  const cost = Math.ceil(Math.max(0, terrainMeters - freeRemaining) * posture * board.movementTerrain * injury.movementApMultiplier * (character.isSwimming ? 3 : 1));
   const blockingObstacle = movementObstacleOnPath(token, cells, board);
   const error = blockingObstacle
     ? `Movement is blocked by ${blockingObstacle.name}.`
@@ -1098,7 +1110,7 @@ export function reachableWalkingCells(
   if (character.vehicle || character.combatDevice || character.currentHp <= 0 || character.isKnockedOut) return [];
   const injury = computeInjuryEffects(character);
   const posture = character.position === 'prone' ? 4 : character.position === 'crouching' ? 2 : 1;
-  const multiplier = Math.max(0.01, posture * board.movementTerrain * injury.movementApMultiplier);
+  const multiplier = Math.max(0.01, posture * board.movementTerrain * injury.movementApMultiplier * (character.isSwimming ? 3 : 1));
   const bonusMove = (character.perks?.find(perk => perk.perkId === 'bonus_move')?.rank ?? 0) * 2;
   const alreadyMoved = token.movementTurn === turn ? token.movedMeters ?? 0 : 0;
   const freeRemaining = Math.max(0, bonusMove - alreadyMoved);
@@ -1200,15 +1212,66 @@ export function burstConeContainsCell(
 export { PILOT_TERRAINS };
 export interface DrivingInput {
   speedKph: number;
+  desiredSpeedKph?: number;
   maneuver: BoardPath['maneuver'];
   pilotSkill: number;
   terrainModifier: number;
   weatherModifier: number;
+  gmPilotBonus?: number;
   night: boolean;
   driverAttacked: boolean;
   round: number;
 }
+export interface DrivingPilotModifier {
+  key: string;
+  value: number;
+}
+export function drivingPilotCheck(
+  token: BoardToken,
+  vehicle: VehicleProfile,
+  input: DrivingInput,
+): { target: number; modifiers: DrivingPilotModifier[] } {
+  const performance = resolveVehiclePerformance(vehicle);
+  const turning = input.maneuver !== 'straight';
+  const driverAttacked = input.driverAttacked || token.driverAttackedRound === input.round;
+  const modifiers: DrivingPilotModifier[] = [
+    { key: 'pilot-skill', value: input.pilotSkill },
+    { key: 'gm-bonus', value: input.gmPilotBonus ?? 0 },
+    { key: 'terrain', value: input.terrainModifier },
+    { key: 'vehicle-terrain', value: performance.terrainPilotModifier },
+    { key: 'weather', value: input.weatherModifier },
+  ];
+  if (vehicle.category === 'motorcycle') modifiers.push({ key: 'motorcycle', value: -10 });
+  if (vehicle.id === 'ultralight' || /^ultralight$/i.test(vehicle.name.trim())) {
+    modifiers.push({ key: 'ultralight', value: -50 });
+  }
+  if (input.night) modifiers.push({ key: 'night', value: -10 });
+  const topSpeed = performance.topSpeedKph ?? vehicle.topSpeedKph;
+  if (topSpeed !== null && input.speedKph > topSpeed / 2) modifiers.push({ key: 'over-half-top-speed', value: -10 });
+  if (input.speedKph > token.speedKph * 2) modifiers.push({ key: 'over-double-current-speed', value: -10 });
+  if (input.speedKph < token.speedKph / 2) modifiers.push({ key: 'under-half-current-speed', value: -15 });
+  if (turning) modifiers.push({ key: 'turning-speed', value: -Math.floor(input.speedKph / 10) * 10 });
+  if (driverAttacked) modifiers.push({ key: 'driver-attacked', value: -20 });
+  const total = modifiers.reduce((sum, modifier) => sum + modifier.value, 0);
+  return { target: Math.max(0, Math.min(200, total)), modifiers };
+}
+export function calculateDrivingSpeedStep(
+  currentSpeedKph: number,
+  desiredSpeedKph: number,
+  accelerationKphPerRound: number | null,
+  brakingKphPerRound: number | null,
+): { speedKph: number; turnsToTarget: number | null } {
+  const difference = desiredSpeedKph - currentSpeedKph;
+  if (difference === 0) return { speedKph: currentSpeedKph, turnsToTarget: 0 };
+  const rate = difference > 0 ? accelerationKphPerRound : brakingKphPerRound;
+  if (rate === null || rate <= 0) return { speedKph: currentSpeedKph, turnsToTarget: null };
+  return {
+    speedKph: currentSpeedKph + Math.sign(difference) * Math.min(Math.abs(difference), rate),
+    turnsToTarget: Math.ceil(Math.abs(difference) / rate),
+  };
+}
 export function planDriving(token: BoardToken, vehicle: VehicleProfile, input: DrivingInput, board: TacticalBoard): BoardPath {
+  if (vehicle.capsized) throw new Error('A capsized vessel cannot maneuver.');
   if (token.lastMovedRound === input.round) throw new Error('This vehicle has already moved this round.');
   const v = resolveVehiclePerformance(vehicle);
   const disabled = (kind: string) => v.systems.some(s => s.kind === kind && vehicleSystemStatus(s) !== 'operational');
@@ -1222,17 +1285,8 @@ export function planDriving(token: BoardToken, vehicle: VehicleProfile, input: D
   if (input.speedKph - token.speedKph > (coasting ? 0 : v.accelerationKphPerRound) || token.speedKph - input.speedKph > v.brakingKphPerRound) throw new Error('Requested speed change exceeds the acceleration or braking rate.');
   if (input.maneuver !== 'straight' && (v.turningRadiusMeters === null || v.turningRadiusMeters <= 0)) throw new Error('This vehicle has no defined turning radius. Use GM placement.');
   const turning = input.maneuver !== 'straight';
-  let target = input.pilotSkill + input.terrainModifier + v.terrainPilotModifier + input.weatherModifier;
-  if (vehicle.category === 'motorcycle') target -= 10;
-  // Deployed vehicles have instance IDs, so preserve the manual model rule by name.
-  if (vehicle.id === 'ultralight' || /^ultralight$/i.test(vehicle.name.trim())) target -= 50;
-  if (input.night) target -= 10;
-  if (input.speedKph > (disabled('engine') ? vehicle.topSpeedKph ?? v.topSpeedKph : v.topSpeedKph) / 2) target -= 10;
-  if (input.speedKph > token.speedKph * 2) target -= 10;
-  if (input.speedKph < token.speedKph / 2) target -= 15;
-  if (turning) target -= Math.floor(input.speedKph / 10) * 10;
   const driverAttackPenalty = input.driverAttacked || token.driverAttackedRound === input.round;
-  if (driverAttackPenalty) target -= 20;
+  const pilotCheck = drivingPilotCheck(token, vehicle, input);
   const meters = Math.floor(input.speedKph * 2.78);
   const radius = v.turningRadiusMeters ?? 0;
   if (turning && meters < radius * Math.PI / 2) throw new Error('Insufficient movement distance for a full 90° turn at this turning radius.');
@@ -1247,7 +1301,20 @@ export function planDriving(token: BoardToken, vehicle: VehicleProfile, input: D
     const sideways = turning ? direction * (radius * (1 - Math.cos(arc)) + Math.max(0, d - arcLength)) : 0;
     cells.push(pointCell(start.x + forward * Math.cos(angle) - sideways * Math.sin(angle), start.y + forward * Math.sin(angle) + sideways * Math.cos(angle), board.grid, board.metersPerCell));
   }
-  return { round: input.round, speedKph: input.speedKph, maneuver: input.maneuver, cells, facing: token.facing + (turning ? direction * 90 : 0), check: 'pending', target: Math.max(0, Math.min(200, target)), driverAttackPenalty };
+  return {
+    round: input.round,
+    speedKph: input.speedKph,
+    ...(input.desiredSpeedKph === undefined ? {} : { desiredSpeedKph: input.desiredSpeedKph }),
+    maneuver: input.maneuver,
+    cells,
+    facing: token.facing + (turning ? direction * 90 : 0),
+    check: 'pending',
+    target: pilotCheck.target,
+    weatherModifier: input.weatherModifier,
+    gmPilotBonus: input.gmPilotBonus ?? 0,
+    night: input.night,
+    driverAttackPenalty,
+  };
 }
 /** Resolve only the active vehicle's queued move on its initiative turn. */
 export function resolveDrivingVehicleTurn(
@@ -1281,6 +1348,9 @@ export function resolveDrivingVehicleTurn(
     };
   }
   if (path.check === 'pending') throw new Error('Resolve this vehicle’s Pilot check before ending its turn.');
+  if (path.check === 'failure' && !path.crashResolved) {
+    throw new Error('Resolve the vehicle crash before ending its turn.');
+  }
   if (vehicle) {
     const performance = resolveVehiclePerformance(vehicle);
     const disabled = (kind: string) => performance.systems.some(s => s.kind === kind && vehicleSystemStatus(s) !== 'operational');

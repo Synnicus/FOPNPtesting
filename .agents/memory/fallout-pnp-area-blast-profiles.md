@@ -11,6 +11,12 @@ Vehicle blast damage always reaches Structure and each selected additional syste
 
 **How to apply:** Keep manual ranges authoritative for built-ins; require custom blast profiles to define every effect's radius before they appear in combat. Combat should assign targets to those saved zones, apply all in-range effects together, and preserve the Structure-plus-selected-systems vehicle rule.
 
+For a targeted shot using explosive ammunition, preview the ammo profile's blast zones around the selected defender until the attack is confirmed. On a hit, open the normal area-damage resolver when at least one additional combatant is within the blast; include all in-range targets in that resolution.
+
+**Why:** The user wants to see the explosion radius before confirming the attack and resolve splash damage through the existing AoE flow when other combatants are caught.
+
+**How to apply:** Center preview zones on the defender's board cell, use the selected ammo's saved profile and range overrides, and do not open the splash resolver when the defender is the only combatant in range.
+
 Keep original built-in explosive-ammo definitions immutable when a house rule supplies missing blast zones. Expose derived copies with the rule's radius, and restore the untouched definitions when the option is disabled.
 
 **Why:** The user explicitly wants the original profiles retained safely so toggling the house rule off can restore their prior behavior.

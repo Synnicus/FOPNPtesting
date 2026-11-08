@@ -12,11 +12,13 @@ import {
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   obstacleImageDataUri, obstacleLibraryItemAssetBytes,
   nearestObstacleWallEdge, obstacleWallBetweenCells, obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, reachableWalkingCells, facingToward, resolveBoardPickCell,
+  calculateDrivingSpeedStep, drivingPilotCheck, movementAP,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   resolveDrivingVehicleTurn, tokenDistance,
 } from './tacticalBoard.ts';
 import { BUILT_IN_VEHICLES, DEFAULT_PILOT_TERRAIN_ID, spawnVehicleCharacter } from './vehicles.ts';
+import { rollVehicleCrashOccupant } from './vehicleCrashRules.ts';
 import { createCampaignBundle, parseCampaignFile, restoreCampaignPortraits } from './portableExports.ts';
 import {
   buildVehicleExtrusionBuffers,
@@ -641,6 +643,51 @@ test('driving previews use manual KPH-to-meters conversion and acceleration limi
   assert.throws(() => planDriving(vt, vehicle, { ...input, speedKph: 2001 }, board), /top speed/);
   assert.throws(() => planDriving({ ...vt, lastMovedRound: 1 }, vehicle, input, board), /already moved/);
 });
+test('desired vehicle speeds advance only by acceleration or braking and report turns to target', () => {
+  assert.deepEqual(calculateDrivingSpeedStep(20, 40, 12, 8), { speedKph: 32, turnsToTarget: 2 });
+  assert.deepEqual(calculateDrivingSpeedStep(40, 20, 12, 8), { speedKph: 32, turnsToTarget: 3 });
+  assert.deepEqual(calculateDrivingSpeedStep(20, 25, null, 8), { speedKph: 20, turnsToTarget: null });
+  assert.deepEqual(calculateDrivingSpeedStep(20, 20, null, null), { speedKph: 20, turnsToTarget: 0 });
+});
+test('Pilot check breakdown totals the same cumulative modifiers shown in the driving panel', () => {
+  const vt = makeBoardToken('v', token, true);
+  const check = drivingPilotCheck(vt, vehicle, {
+    ...input,
+    pilotSkill: 65,
+    terrainModifier: -10,
+    weatherModifier: -5,
+    gmPilotBonus: 3,
+    night: true,
+  });
+  const total = check.modifiers.reduce((sum, modifier) => sum + modifier.value, 0);
+  assert.equal(check.target, Math.max(0, Math.min(200, total)));
+  assert.ok(check.modifiers.some(modifier => modifier.key === 'pilot-skill' && modifier.value === 65));
+  assert.ok(check.modifiers.some(modifier => modifier.key === 'weather' && modifier.value === -5));
+  assert.ok(check.modifiers.some(modifier => modifier.key === 'night' && modifier.value === -10));
+});
+test('swimming triples tactical walking AP cost', () => {
+  const from = { q: 2, r: 2 };
+  const to = { q: 3, r: 2 };
+  const ordinaryCost = movementAP(driver, from, to, board);
+  const swimmingCost = movementAP({ ...driver, isSwimming: true }, from, to, board);
+  assert.equal(swimmingCost, ordinaryCost * 3);
+});
+test('crash rolls apply restrained limb odds and the unrestrained second roll after a head wound', () => {
+  const restrainedRolls = [1, 2, 3, 18];
+  const restrained = rollVehicleCrashOccupant(35, true, () => restrainedRolls.shift()!);
+  assert.equal(restrained.damageDice.reduce((sum, value) => sum + value, 0), 6);
+  assert.equal(restrained.brokenLimbChance, 18);
+  assert.equal(restrained.brokenLimb, true);
+  assert.equal(restrained.limbCheck, 18);
+  assert.equal(restrained.brokenLimbRoll, 18);
+
+  const headWoundRolls = [1, 1, 1, 1, 4, 25];
+  const headWound = rollVehicleCrashOccupant(40, true, () => headWoundRolls.shift()!);
+  assert.equal(headWound.headWound, true);
+  assert.equal(headWound.brokenLimbChance, 40);
+  assert.equal(headWound.brokenLimbRoll, 25);
+  assert.equal(headWound.brokenLimb, true);
+});
 test('driving modifiers stack and already-recorded driver attacks do not apply twice', () => {
   const vt = makeBoardToken('v', token, true);
   const plain = planDriving(vt, vehicle, input, board);
@@ -678,7 +725,14 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
   assert.equal(firstTurn.tokens[0].speedKph, 10);
   assert.equal(firstTurn.tokens[1].q, vt2.q);
   assert.ok(firstTurn.tokens[1].path);
-  const done = resolveDrivingVehicleTurn(firstTurn, 'v2', 1);
+  assert.throws(() => resolveDrivingVehicleTurn(firstTurn, 'v2', 1), /crash/);
+  const crashResolved = {
+    ...firstTurn,
+    tokens: firstTurn.tokens.map(item => item.characterId === 'v2' && item.path
+      ? { ...item, path: { ...item.path, crashResolved: true } }
+      : item),
+  };
+  const done = resolveDrivingVehicleTurn(crashResolved, 'v2', 1);
   assert.equal(done.tokens[0].q, 27); assert.equal(done.tokens[0].speedKph, 10);
   assert.equal(done.tokens[1].q, 5); assert.equal(done.tokens[1].speedKph, 0);
   assert.deepEqual(resolveDrivingVehicleTurn(done, 'v2', 1), done);

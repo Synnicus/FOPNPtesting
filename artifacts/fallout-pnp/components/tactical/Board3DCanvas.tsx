@@ -2593,6 +2593,15 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     } else {
       addCharacterStandee();
     }
+    if (isVehicle && character.vehicle?.capsized) {
+      const rollsAlongLength = token.length >= token.width;
+      modelGroup.rotation.set(
+        rollsAlongLength ? 0 : Math.PI,
+        0,
+        rollsAlongLength ? Math.PI : 0,
+      );
+      modelGroup.position.y = artHeight;
+    }
     if (attacker || defender) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 40),
         new THREE.MeshBasicMaterial({ color: roleColor, transparent: true, opacity: 0.95 }));

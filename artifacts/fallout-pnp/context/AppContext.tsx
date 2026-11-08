@@ -122,6 +122,7 @@ import {
   type VehicleTreadCrashEvent,
 } from '@/data/vehicles';
 import { BUILT_IN_VEHICLES } from '@/data/vehicles';
+import { assignVehicleSeatExclusive, findVehicleCrewAssignment } from '@/components/tactical/crew';
 import {
   DEFAULT_CAMPAIGN_OPTIONS,
   normalizeCampaignOptions,
@@ -612,7 +613,7 @@ function hasValidCharacterRecord(value: unknown): value is Character {
       || (device.kind !== 'mine' && device.kind !== 'trap')
       || typeof device.weaponId !== 'string' || !device.weaponId
       || typeof device.ownerCharacterId !== 'string' || !device.ownerCharacterId
-      || (device.status !== 'armed' && device.status !== 'triggered')) return false;
+      || (device.status !== 'armed' && device.status !== 'disarmed' && device.status !== 'triggered')) return false;
   }
   return true;
 }
@@ -1059,6 +1060,9 @@ function normalizePersistedState(parsed: AppState): AppState {
 interface AppContextValue extends AppState {
   pendingVehicleTreadCrashes: VehicleTreadCrashEvent[];
   resolvePendingVehicleTreadCrash: (eventId: string) => void;
+  completePendingVehicleCrash: (eventId: string) => void;
+  queueVehiclePilotCrash: (vehicleCharacterId: string, speedKph: number) => void;
+  helpWreckageCrew: (helperCharacterId: string, trappedCharacterId: string) => boolean;
   updateTacticalBoard: (update: (board: TacticalBoard) => TacticalBoard) => void;
   updateObstacleLibrary: (update: (library: ObstacleLibrary) => ObstacleLibrary) => void;
   createTacticalMap: (name: string) => void;
@@ -1339,6 +1343,88 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const resolvePendingVehicleTreadCrash = useCallback((eventId: string) => {
     setPendingVehicleTreadCrashes(previous => previous.filter(event => event.id !== eventId));
   }, []);
+  const queueVehiclePilotCrash = useCallback((vehicleCharacterId: string, speedKph: number) => {
+    const vehicleCharacter = latestState.current.characters.find(character =>
+      character.id === vehicleCharacterId && !!character.vehicle,
+    );
+    if (!vehicleCharacter?.vehicle) return;
+    const event: VehicleTreadCrashEvent = {
+      id: genId(),
+      vehicleCharacterId,
+      vehicleName: vehicleCharacter.name,
+      category: vehicleCharacter.vehicle.category,
+      speedKph: Math.max(0, speedKph),
+      wasMoving: speedKph > 0,
+      cause: 'pilot-failure',
+    };
+    setPendingVehicleTreadCrashes(previous => previous.some(item =>
+      item.vehicleCharacterId === vehicleCharacterId && item.cause === 'pilot-failure',
+    ) ? previous : [...previous, event]);
+  }, []);
+  const completePendingVehicleCrash = useCallback((eventId: string) => {
+    const event = pendingVehicleTreadCrashes.find(item => item.id === eventId);
+    if (event?.cause === 'pilot-failure') {
+      setState(current => ({
+        ...current,
+        tacticalBoard: {
+          ...current.tacticalBoard,
+          tokens: current.tacticalBoard.tokens.map(token => token.characterId === event.vehicleCharacterId
+            && token.path?.check === 'failure'
+            ? { ...token, path: { ...token.path, crashResolved: true } }
+            : token),
+        },
+      }));
+    }
+    setPendingVehicleTreadCrashes(previous => previous.filter(item => item.id !== eventId));
+  }, [pendingVehicleTreadCrashes, setState]);
+  const helpWreckageCrew = useCallback((helperCharacterId: string, trappedCharacterId: string) => {
+    const current = latestState.current;
+    const helper = current.characters.find(character => character.id === helperCharacterId);
+    const trapped = current.characters.find(character => character.id === trappedCharacterId);
+    const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+    const assignment = findVehicleCrewAssignment(current.characters, trappedCharacterId);
+    const sameVehicle = assignment
+      && findVehicleCrewAssignment(current.characters, helperCharacterId)?.vehicle.id === assignment.vehicle.id;
+    if (!helper || !trapped || !assignment || !sameVehicle || !trapped.wreckageEscape?.brokenLimb
+      || helper.isKnockedOut || helper.wreckageEscape?.brokenLimb || helper.injuries.some(injury => injury.isActive)
+      || activeEntry?.turnKind === 'vehicle' || activeEntry?.characterId !== helperCharacterId
+      || activeEntry.currentAP <= 0) return false;
+    setState(state => {
+      let characters = state.characters;
+      let tacticalBoard = state.tacticalBoard;
+      assignVehicleSeatExclusive({
+        characters: state.characters,
+        vehicleId: assignment.vehicle.id,
+        seat: assignment.seat,
+        crewId: undefined,
+        updateCharacter: updated => {
+          characters = characters.map(character => character.id === updated.id ? updated : character);
+        },
+        updateBoard: update => { tacticalBoard = update(tacticalBoard); },
+      });
+      characters = characters.map(character => {
+        if (character.id === trappedCharacterId) return { ...character, wreckageEscape: undefined };
+        if (character.id === helperCharacterId) return { ...character, currentAP: 0 };
+        if (character.id !== assignment.vehicle.id || !character.vehicleCrew) return character;
+        return {
+          ...character,
+          vehicleCrew: {
+            ...character.vehicleCrew,
+            restrainedCharacterIds: character.vehicleCrew.restrainedCharacterIds?.filter(id => id !== trappedCharacterId),
+          },
+        };
+      });
+      return {
+        ...state,
+        characters,
+        tacticalBoard,
+        initiativeEntries: state.initiativeEntries.map(entry =>
+          entry.characterId === helperCharacterId ? { ...entry, currentAP: 0 } : entry,
+        ),
+      };
+    });
+    return true;
+  }, [setState]);
   const collectNewTreadCrashEvents = useCallback((
     before: AppState,
     after: AppState,
@@ -1360,6 +1446,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         category: character.vehicle.category,
         speedKph,
         wasMoving,
+        cause: 'tread-failure',
       }];
     });
   }, []);
@@ -2377,7 +2464,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const byId = new Map(results.map(r => [r.targetId, r]));
       const characters = s.characters.map(c => {
         if (c.id === attack.sourceDeviceId && c.combatDevice) {
-          return { ...c, combatDevice: { ...c.combatDevice, status: 'triggered' as const } };
+          const deviceName = c.name.replace(/ — (?:armed|disarmed|triggered)$/, '');
+          return {
+            ...c,
+            name: `${deviceName} — triggered`,
+            combatDevice: { ...c.combatDevice, status: 'triggered' as const },
+          };
         }
         const result = byId.get(c.id);
         if (!result) return c;
@@ -3051,6 +3143,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         return c;
       });
+      let tacticalBoard = s.tacticalBoard;
+      const endingCharacterWasKnockedOut = !!s.characters.find(character =>
+        character.id === currentActive?.characterId,
+      )?.isKnockedOut;
+      const endingCharacter = currentActive?.turnKind === 'vehicle'
+        ? undefined
+        : chars.find(character => character.id === currentActive?.characterId);
+      if (endingCharacter?.wreckageEscape && !endingCharacterWasKnockedOut && !endingCharacter.isKnockedOut) {
+        const { vehicleCharacterId, roundsRemaining } = endingCharacter.wreckageEscape;
+        if (roundsRemaining > 1) {
+          chars = chars.map(character => character.id === endingCharacter.id
+            ? { ...character, wreckageEscape: { ...endingCharacter.wreckageEscape!, roundsRemaining: roundsRemaining - 1 } }
+            : character);
+        } else {
+          const assignment = findVehicleCrewAssignment(chars, endingCharacter.id);
+          if (assignment) {
+            let nextCharacters = chars;
+            assignVehicleSeatExclusive({
+              characters: chars,
+              vehicleId: vehicleCharacterId,
+              seat: assignment.seat,
+              crewId: undefined,
+              updateCharacter: updated => {
+                nextCharacters = nextCharacters.map(character => character.id === updated.id ? updated : character);
+              },
+              updateBoard: update => { tacticalBoard = update(tacticalBoard); },
+            });
+            chars = nextCharacters.map(character => {
+              if (character.id === endingCharacter.id) return { ...character, wreckageEscape: undefined };
+              if (character.id !== vehicleCharacterId || !character.vehicleCrew) return character;
+              return {
+                ...character,
+                vehicleCrew: {
+                  ...character.vehicleCrew,
+                  restrainedCharacterIds: character.vehicleCrew.restrainedCharacterIds?.filter(id => id !== endingCharacter.id),
+                },
+              };
+            });
+          } else {
+            chars = chars.map(character => character.id === endingCharacter.id
+              ? { ...character, wreckageEscape: undefined }
+              : character);
+          }
+        }
+      }
       entries = entries.map(e => {
         const c = chars.find(char => char.id === e.characterId);
         return c ? { ...e, currentHp: c.currentHp, position: c.position } : e;
@@ -3072,14 +3209,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...e, hasActed: false, isActive: i === 0,
           // Only the new active combatant replenishes AP and loses tempAC
           ...(i === 0 ? {
-            currentAP: e.turnKind === 'vehicle' || firstKO || isRevivedAPRestricted(chars.find(c => c.id === firstChar0) ?? { revivedNoAPUntilRound: -1 }, round) ? 0 : e.maxAP,
+          currentAP: e.turnKind === 'vehicle' || firstKO
+            || !!chars.find(c => c.id === firstChar0)?.wreckageEscape
+            || isRevivedAPRestricted(chars.find(c => c.id === firstChar0) ?? { revivedNoAPUntilRound: -1 }, round) ? 0 : e.maxAP,
             tempAC: 0,
           } : {}),
         }));
         if (firstChar0) {
           chars = chars.map(c => c.id === firstChar0 ? {
             ...c,
-            currentAP: c.isKnockedOut || isRevivedAPRestricted(c, round) ? 0 : charMaxAP(
+            currentAP: c.isKnockedOut || !!c.wreckageEscape || isRevivedAPRestricted(c, round) ? 0 : charMaxAP(
               c, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
               s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
             ),
@@ -3095,7 +3234,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             entries, chars, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
             s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
           ),
-          characters: chars, currentRound: round, activeEntryId: entries[0].id,
+          characters: chars, tacticalBoard, currentRound: round, activeEntryId: entries[0].id,
           pendingCombatSkillActions: advancement.pendingActions,
           combatSkillReceipt: lastCompleted ? {
             requestId: lastCompleted.id, kind: lastCompleted.kind, status: 'completed',
@@ -3128,14 +3267,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isActive: i === nextIdx,
         ...(i === nextIdx ? {
           tempAC: 0,
-          currentAP: e.turnKind === 'vehicle' || nextKO || isRevivedAPRestricted(nextCharacter ?? { revivedNoAPUntilRound: -1 }, s.currentRound) ? 0 : e.maxAP,
+        currentAP: e.turnKind === 'vehicle' || nextKO || !!nextCharacter?.wreckageEscape
+          || isRevivedAPRestricted(nextCharacter ?? { revivedNoAPUntilRound: -1 }, s.currentRound) ? 0 : e.maxAP,
         } : {}),
       }));
       const nextActive = entries[nextIdx];
       if (nextActive?.characterId && nextActive.turnKind !== 'vehicle') {
         chars = chars.map(c => c.id === nextActive.characterId ? {
           ...c,
-          currentAP: c.isKnockedOut || isRevivedAPRestricted(c, s.currentRound) ? 0 : charMaxAP(
+          currentAP: c.isKnockedOut || !!c.wreckageEscape || isRevivedAPRestricted(c, s.currentRound) ? 0 : charMaxAP(
             c, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
             s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
           ),
@@ -3146,7 +3286,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const completed = advancement.completed;
       const lastCompleted = completed[completed.length - 1];
       return {
-        ...s,
+          ...s, tacticalBoard,
         initiativeEntries: syncCombatSkillInitiative(
           entries, chars, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
           s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
@@ -3957,6 +4097,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...state,
       pendingVehicleTreadCrashes,
       resolvePendingVehicleTreadCrash,
+      completePendingVehicleCrash,
+      queueVehiclePilotCrash,
+      helpWreckageCrew,
       loaded,
       campaignSaveError,
       campaignSaveRetrying,

@@ -33,11 +33,11 @@ import {
   reachableWalkingCells, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
-import { vehicleBoardFootprint } from '@/data/vehicles';
+import { resolveVehiclePerformance, vehicleBoardFootprint } from '@/data/vehicles';
 import BoardCanvas, { type BoardCanvasHandle, type BoardCellHighlight, type BoardHit } from './tactical/BoardCanvas';
 import Board3DCanvas from './tactical/Board3DCanvas';
 import BlastPanel, { ZONE_COLORS, blastZones } from './tactical/BlastPanel';
-import DrivingPanel from './tactical/DrivingPanel';
+import DrivingPanel, { PilotCheckPanel } from './tactical/DrivingPanel';
 import CrewPanel from './tactical/CrewPanel';
 import TokenPanel from './tactical/TokenPanel';
 import SpawnPanel from './tactical/SpawnPanel';
@@ -72,6 +72,8 @@ export interface CombatVisualizerModalProps {
   combatHudWeapons: CombatHudWeaponSlot[];
   selectedAttackWeaponId: string | null;
   targetingRangeProfile?: TargetingRangeProfile;
+  targetingBlastProfileId?: string | null;
+  attackResolved?: boolean;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
   targetedAttackOptions: readonly AimedTargetOption[];
   onTargetedAttackSelect: (key: string) => void;
@@ -87,6 +89,8 @@ export interface CombatVisualizerModalProps {
   damagePopup?: React.ReactNode;
   damageReady?: boolean;
   onAreaAttack: (profileId: string, assignments: Record<string, string>) => void;
+  onDetonateDevice?: (deviceId: string) => void;
+  onToggleDeviceArmed?: (deviceId: string) => void;
   areaProfiles: readonly AreaDamageProfile[];
   /** Parent-provided follow-up for rounds that missed during a burst; the board never starts attacks itself. */
   onResolveStray?: (targetId: string) => void;
@@ -152,6 +156,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const endTurnSelectionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
+  const [helpCrewOpen, setHelpCrewOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
   const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
@@ -384,7 +389,30 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   };
   const calculatorAttacker = chars.find(x => x.id === p.attackerId) ?? null;
   const hudCharacter = (selectedId ? chars.find(x => x.id === selectedId) : null) ?? calculatorAttacker;
-  const hudVehicleToken = hudCharacter?.vehicle ? boardTokenFor(hudCharacter.id, board, chars) : undefined;
+  const hudVehicleCharacter = hudCharacter?.vehicle
+    ? hudCharacter
+    : chars.find(character => character.vehicleCrew?.pilotCharacterId === hudCharacter?.id);
+  const hudVehicleToken = hudVehicleCharacter?.vehicle
+    ? boardTokenFor(hudVehicleCharacter.id, board, chars)
+    : undefined;
+  const hudVehiclePerformance = hudVehicleCharacter?.vehicle
+    ? resolveVehiclePerformance(hudVehicleCharacter.vehicle)
+    : undefined;
+  const hudVehicleStats = hudVehiclePerformance ? {
+    currentSpeedKph: hudVehicleToken?.speedKph ?? 0,
+    topSpeedKph: hudVehiclePerformance.topSpeedKph,
+    accelerationKphPerRound: hudVehiclePerformance.accelerationKphPerRound,
+    brakingKphPerRound: hudVehiclePerformance.brakingKphPerRound,
+    turningRadiusMeters: hudVehiclePerformance.turningRadiusMeters,
+  } : undefined;
+  const queuedHudVehiclePath = hudVehicleToken?.path?.round === app.currentRound
+    ? hudVehicleToken.path
+    : undefined;
+  const visibleDrivePathCells = drivePanelOpen ? pathCells : queuedHudVehiclePath?.cells ?? null;
+  const visibleDrivePathBlocked = drivePanelOpen
+    ? pathBlocked
+    : queuedHudVehiclePath?.check === 'failure';
+  const drivePanelMode = hudVehicleCharacter?.id === hudCharacter?.id ? 'check' : 'plan';
   useEffect(() => {
     if (tab === 'vehicleStatus' && (!selectedId || !hudCharacter?.vehicle)) {
       setTab(null);
@@ -395,8 +423,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
   }, [tab, selectedId, hudCharacter?.id, Boolean(hudCharacter?.vehicle), Boolean(hudCharacter?.combatDevice)]);
   useEffect(() => {
-    if (drivePanelOpen && !hudCharacter?.vehicle) setDrivePanelOpen(false);
-  }, [drivePanelOpen, hudCharacter?.id, !!hudCharacter?.vehicle]);
+    if (drivePanelOpen && !hudVehicleCharacter?.vehicle) setDrivePanelOpen(false);
+  }, [drivePanelOpen, hudVehicleCharacter?.id, !!hudVehicleCharacter?.vehicle]);
   const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
   const referencedObstacleItemIds = new Set([
     ...board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id),
@@ -405,6 +433,18 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   ]);
   const activeId = activeTurnEntry?.characterId ?? null;
   const initiativeOrderActive = app.combatActive && app.initiativeEntries.length > 0;
+  const helperVehicle = hudCharacter ? chars.find(character => character.vehicle && (
+    character.vehicleCrew?.pilotCharacterId === hudCharacter.id
+    || character.vehicleCrew?.gunnerCharacterId === hudCharacter.id
+    || Object.values(character.vehicleCrew?.passengerCharacterIds ?? {}).includes(hudCharacter.id)
+  )) : undefined;
+  const helpCrewTargets = helperVehicle
+    ? chars.filter(character => character.wreckageEscape?.brokenLimb
+      && character.wreckageEscape.vehicleCharacterId === helperVehicle.id)
+    : [];
+  const canHelpWreckageCrew = !!hudCharacter && !!helperVehicle && helpCrewTargets.length > 0
+    && activeId === hudCharacter.id && hudCharacter.currentAP > 0 && !hudCharacter.isKnockedOut
+    && !hudCharacter.wreckageEscape?.brokenLimb && !(hudCharacter.injuries ?? []).some(injury => injury.isActive);
   useEffect(() => {
     setOutOfTurnApprovedId(null);
   }, [activeId, app.combatActive, app.initiativeEntries.length]);
@@ -603,6 +643,42 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     ? buildBlastZoneCellHighlights(board, impact, zones, ZONE_COLORS)
     : EMPTY_BLAST_ZONE_CELLS,
   [tab, board.grid, board.columns, board.rows, board.metersPerCell, impact?.q, impact?.r, zones]);
+  const targetingBlastProfile = useMemo(
+    () => p.targetingBlastProfileId
+      ? p.areaProfiles.find(candidate => candidate.id === p.targetingBlastProfileId)
+      : undefined,
+    [p.targetingBlastProfileId, p.areaProfiles],
+  );
+  const targetingBlastZones = useMemo(
+    () => blastZones(targetingBlastProfile, app.areaProfileRangeOverrides),
+    [targetingBlastProfile, app.areaProfileRangeOverrides],
+  );
+  const targetingBlastZoneCellHighlights = useMemo(() => {
+    if (tab === 'blast' || p.attackResolved || !p.defenderId || !targetingBlastProfile || !dTok) {
+      return EMPTY_BLAST_ZONE_CELLS;
+    }
+    return buildBlastZoneCellHighlights(
+      board,
+      { q: dTok.q, r: dTok.r },
+      targetingBlastZones,
+      ZONE_COLORS,
+    );
+  }, [
+    tab,
+    p.attackResolved,
+    p.defenderId,
+    targetingBlastProfile,
+    dTok?.q,
+    dTok?.r,
+    board.grid,
+    board.columns,
+    board.rows,
+    board.metersPerCell,
+    targetingBlastZones,
+  ]);
+  const displayedBlastZoneCellHighlights = tab === 'blast'
+    ? blastZoneCellHighlights
+    : targetingBlastZoneCellHighlights;
   const rings = useMemo(() => zones.map((z, i) => ({
     radius: z.maxDistance / board.metersPerCell + 0.5,
     color: ZONE_COLORS[i % ZONE_COLORS.length],
@@ -981,7 +1057,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setNotice('');
       setDrivePanelOpen(true);
     };
-    if (hudCharacter) withTurnOrderWarning(hudCharacter.id, openDrivingPanel);
+    const turnOwnerId = drivePanelMode === 'check' ? hudVehicleCharacter?.id : hudCharacter?.id;
+    if (turnOwnerId) withTurnOrderWarning(turnOwnerId, openDrivingPanel);
   };
   const openTokenSettings = () => {
     const characterId = hudCharacter?.id;
@@ -1642,10 +1719,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               cinematicCameraEnabled={!!board.cinematicCameraEnabled}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
-              pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
-              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
+              pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
+              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
-              impact={tab === 'blast' ? impact : null} blastZoneCells={blastZoneCellHighlights}
+              impact={tab === 'blast' ? impact : null} blastZoneCells={displayedBlastZoneCellHighlights}
               rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               editingObstacleFootprint={editingObstacleFootprint}
@@ -1663,10 +1740,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               shotAnimations={p.shotAnimations}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
-              pathCells={movementMode ? movementPreview?.cells ?? null : drivePanelOpen ? pathCells : null}
-              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : drivePanelOpen && pathBlocked ? c.destructive : undefined}
+              pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
+              pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
-              impact={tab === 'blast' ? impact : null} blastZoneCells={blastZoneCellHighlights}
+              impact={tab === 'blast' ? impact : null} blastZoneCells={displayedBlastZoneCellHighlights}
               rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
               dragEnabled={tokenDragEnabled} dragTokenId={pendingPlacement?.characterId ?? selectedId}
@@ -2269,15 +2346,31 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               vehicleStatusPanelOpen={tab === 'vehicleStatus'}
               characterStatusPanelOpen={tab === 'characterStatus'}
               drivingPanelOpen={drivePanelOpen}
+              driveControlAvailable={!!hudVehicleToken
+                && (gm || activeId === hudCharacter?.id || hudVehicleCharacter?.id === hudCharacter?.id)}
+              vehicleCapsized={!!hudVehicleCharacter?.vehicle?.capsized}
+              vehicleStats={hudVehicleStats}
+              showHelpCrew={canHelpWreckageCrew}
+              onHelpCrew={() => setHelpCrewOpen(true)}
+              canEndSwimming={gm && !!hudCharacter?.isSwimming}
+              onEndSwimming={() => {
+                if (hudCharacter?.isSwimming) app.updateCharacter({ ...hudCharacter, isSwimming: false });
+              }}
               onOpenCrew={() => openTab('crew')}
               onOpenVehicleStatus={() => openTab('vehicleStatus')}
               onOpenCharacterStatus={() => openTab('characterStatus')}
               onOpenDriving={toggleDrivingPanel}
+              onDetonateDevice={() => {
+                if (hudCharacter?.combatDevice) p.onDetonateDevice?.(hudCharacter.id);
+              }}
+              onToggleDeviceArmed={() => {
+                if (hudCharacter?.combatDevice) p.onToggleDeviceArmed?.(hudCharacter.id);
+              }}
             /> : null}
           </View>
         ) : null}
 
-        {!calc && drivePanelOpen && hudCharacter?.vehicle ? (
+        {!calc && drivePanelOpen && hudVehicleCharacter?.vehicle ? (
           <View
             testID="combat-visualizer-drive-overlay"
             pointerEvents="box-none"
@@ -2317,7 +2410,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 backgroundColor: c.background,
               }}>
                 <Text numberOfLines={1} style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>
-                  {tr('DRIVING CONTROLS')}
+                  {drivePanelMode === 'plan' ? tr('DRIVE PLAN') : tr('PILOT CHECK')}
                 </Text>
                 <Touch
                   testID="combat-visualizer-drive-close"
@@ -2336,31 +2429,134 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 contentContainerStyle={{ padding: 8, gap: 8 }}
                 keyboardShouldPersistTaps="handled"
               >
-                <DrivingPanel
-                  board={board}
-                  characters={chars}
-                  token={hudVehicleToken}
-                  round={app.currentRound}
-                  onPreview={(cells, blocked) => {
-                    setPathCells(cells);
-                    setPathBlocked(!!blocked);
-                  }}
-                  update={update}
-                  error={app.tacticalError}
-                  combatActive={app.initiativeEntries.length > 0}
-                  activeActorId={activeId}
-                  gm={gm}
-                  effectivePilot={character => effectivePilotSkill(character, {
-                    allArmor: app.allArmor,
-                    hardcoreRadiationRules: app.hardcoreRadiationRules,
-                    mutantGhoulRadiationRules: app.mutantGhoulRadiationRules,
-                    ghoulRadiationHealingOption: app.ghoulRadiationHealingOption,
-                  })}
-                />
+                {drivePanelMode === 'plan' ? (
+                  <DrivingPanel
+                    board={board}
+                    characters={chars}
+                    token={hudVehicleToken}
+                    round={app.currentRound}
+                    onPreview={(cells, blocked) => {
+                      setPathCells(cells);
+                      setPathBlocked(!!blocked);
+                    }}
+                    update={update}
+                    combatActive={app.initiativeEntries.length > 0}
+                    activeActorId={activeId}
+                    gm={gm}
+                    effectivePilot={character => effectivePilotSkill(character, {
+                      allArmor: app.allArmor,
+                      hardcoreRadiationRules: app.hardcoreRadiationRules,
+                      mutantGhoulRadiationRules: app.mutantGhoulRadiationRules,
+                      ghoulRadiationHealingOption: app.ghoulRadiationHealingOption,
+                    })}
+                  />
+                ) : (
+                  <PilotCheckPanel
+                    board={board}
+                    characters={chars}
+                    token={hudVehicleToken}
+                    round={app.currentRound}
+                    update={update}
+                    combatActive={app.initiativeEntries.length > 0}
+                    activeActorId={activeId}
+                    gm={gm}
+                    onPreview={(cells, blocked) => {
+                      setPathCells(cells);
+                      setPathBlocked(!!blocked);
+                    }}
+                    onClose={() => setDrivePanelOpen(false)}
+                    onCrash={(vehicleCharacterId, speedKph) => app.queueVehiclePilotCrash(vehicleCharacterId, speedKph)}
+                    effectivePilot={character => effectivePilotSkill(character, {
+                      allArmor: app.allArmor,
+                      hardcoreRadiationRules: app.hardcoreRadiationRules,
+                      mutantGhoulRadiationRules: app.mutantGhoulRadiationRules,
+                      ghoulRadiationHealingOption: app.ghoulRadiationHealingOption,
+                    })}
+                  />
+                )}
               </ScrollView>
             </View>
           </View>
         ) : null}
+
+        <Modal
+          visible={helpCrewOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setHelpCrewOpen(false)}
+        >
+          <View style={{ flex: 1, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.78)', padding: 16 }}>
+            <View style={{
+              maxHeight: '80%',
+              borderWidth: 1,
+              borderColor: c.border,
+              borderRadius: 10,
+              backgroundColor: c.card,
+              overflow: 'hidden',
+            }}>
+              <View style={{
+                minHeight: 42,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingLeft: 12,
+                paddingRight: 7,
+                borderBottomWidth: 1,
+                borderBottomColor: c.border,
+                backgroundColor: c.background,
+              }}>
+                <Text style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>
+                  {tr('HELP A TRAPPED ALLY')}
+                </Text>
+                <Touch
+                  testID="combat-visualizer-help-crew-close"
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Close help crew')}
+                  onPress={() => setHelpCrewOpen(false)}
+                  style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Feather name="x" size={18} color={c.text} />
+                </Touch>
+              </View>
+              <ScrollView contentContainerStyle={{ padding: 12, gap: 8 }} keyboardShouldPersistTaps="handled">
+                <Text style={{ color: c.mutedForeground, fontSize: 11 }}>
+                  {tr('An uninjured ally in the same vehicle spends their turn to pull a broken-limb occupant free. This uses all remaining AP.')}
+                </Text>
+                {helpCrewTargets.map(target => (
+                  <Touch
+                    key={target.id}
+                    testID={`combat-visualizer-help-crew-${target.id}`}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      if (!hudCharacter) return;
+                      const helped = app.helpWreckageCrew(hudCharacter.id, target.id);
+                      setHelpCrewOpen(false);
+                      setNotice(helped
+                        ? tr('{0} helps {1} escape the wreck.', hudCharacter.name, target.name)
+                        : tr('Help requires an active, uninjured ally in the same vehicle.'));
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: 10,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      borderRadius: 7,
+                      backgroundColor: c.background,
+                    }}
+                  >
+                    <Text style={{ color: c.text, fontSize: 12, fontWeight: '700' }}>{target.name}</Text>
+                    <Text style={{ color: c.primary, fontSize: 9, fontWeight: '900' }}>
+                      {tr('{0} TURNS', target.wreckageEscape?.roundsRemaining ?? 0)}
+                    </Text>
+                  </Touch>
+                ))}
+                {!helpCrewTargets.length ? <Text style={{ color: c.mutedForeground, fontSize: 11 }}>{tr('No trapped allies can be helped right now.')}</Text> : null}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
 
         {!calc && floatingHud && !selectedId ? (
           <View

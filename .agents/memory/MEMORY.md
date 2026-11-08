@@ -2,7 +2,7 @@
 - [Fallout PnP Damage Formula](fallout-pnp-damage.md) — `finalDmg = max(0, (base−DT) × (1−DR/100))`; 5 damage types N/L/F/P/E; armor DT/DR stacks with Character.naturalProtection
 - [Fallout PnP Skill Points & XP](fallout-pnp-skill-points.md) — `5+2×INT`/level; tagged +20 free; tags lock while purchased offsets exist; INT/race changes reconcile the pool
 - [Fallout PnP Inventory & Ammo](fallout-pnp-inventory.md) — reserve rounds, PC/NPC defaults, and distinct AP rules for calculator versus visualizer ammo changes
-- [GM mine and trap placement](fallout-pnp-gm-device-placement.md) — board-menu placements are GM-owned, need no selected character or AP, and retain manual outcome confirmation
+- [GM mine and trap placement](fallout-pnp-gm-device-placement.md) — GM or successful character placement arms; a failed character check still places a disarmed device
 - [Fallout PnP Combat Rounds](fallout-pnp-rounds.md) — AP replenish + tempAC clear ONLY when a combatant's own turn begins, never globally at round start
 - [Fallout PnP Effective Stats](fallout-pnp-effective-stats.md) — one layering: base → Gain-X perks (baked in derived) → chem mods at display time, uncapped; per-level HP perks use takenAtLevel, never retroactive
 - [Fallout PnP Web Quirks](fallout-pnp-web-quirks.md) — Alert.alert is a no-op on RN-web (use notify/window.confirm); AP charged on picker selection, never on open
@@ -17,7 +17,7 @@
 - [Fallout PnP Radiation](fallout-pnp-radiation.md) — accumulated radiation is a capped persistent meter, separate from HP; resolved combat exposure is already post-resistance
 - [Equipment condition](fallout-pnp-equipment-condition.md) — user confirmed five armor hits per box and whole-box weapons; helmet routing is GM policy, not a printed rule.
 - [Ammo combat breakdown placement](fallout-pnp-ammo-breakdown.md) — show ammo AC adjustments under chance to hit; keep DT bypass and DR changes in damage protection.
-- [Area blast profiles](fallout-pnp-area-blast-profiles.md) — built-ins need printed ranges; configure custom blast zones in Equipment, then assign targets and selected vehicle systems in combat.
+- [Area blast profiles](fallout-pnp-area-blast-profiles.md) — show explosive-ammo blast zones around the defender; open AoE resolution on a hit when bystanders are in range
 - [Native regression verification](fallout-pnp-native-verification.md) — a browser preview cannot validate native modal or storage interactions; run device automation against an installed native build.
 - [Generic Karma titles](fallout-pnp-karma-titles.md) — replace “Vault” with “Wasteland” when adapting Fallout 3 titles, as requested for generic characters.
 - [Faction reputation thresholds](fallout-pnp-faction-reputation.md) — apply shared 0/25/50/75 Fame and Infamy tiers; ignore legacy faction-specific profiles.
@@ -38,7 +38,7 @@
 - [NOz tank availability](fallout-pnp-noz-tanks.md) — NOz requires an explicit available Nitrous-tanks flag; older profiles without it cannot boost until confirmed.
 - [Vehicle targeting](fallout-pnp-vehicle-targeting.md) — targeted parts follow the defender; moving vehicles default to −10% to hit, with no carryover to nonvehicles.
 - [Vehicle criticals and repair](fallout-pnp-vehicle-crit-repair.md) — apply shared crit multipliers to the selected system, skip human injuries, and use the manual's 8-hour Repair/3d10 rule.
-- [Vehicle system limitations](fallout-pnp-vehicle-system-limits.md) — keep manual system limits; for tread crashes use recorded speed and GM-selected occupants, never guessed capacity or top speed.
+- [Vehicle system limitations](fallout-pnp-vehicle-system-limits.md) — retain system limits; ground crashes use recorded speed and actual crew, while sea crashes capsize and follow separate escape rules.
 - [Catalog photo portability](fallout-pnp-catalog-images.md) — catalog images travel with campaigns; trucks and buses share one category and vector fallback.
 - [Expo web font loading](fallout-pnp-expo-web-font-fallback.md) — a pending font hook can leave the browser preview blank even when Metro is healthy; don't gate web rendering on fonts.
 - [Custom consumable mechanics](fallout-pnp-custom-consumables.md) — effect notes stay descriptive and GM-adjudicated until the user defines automated rules.

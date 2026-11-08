@@ -8,3 +8,11 @@ Mine and trap placement from the Combat Visualizer is a GM action: it does not r
 **Why:** The user wants mines and traps placed from the board menu to count as GM placement rather than an action by whichever character happens to be selected. Character AP is committed for the Traps-check attempt, not for the later board-position confirmation.
 
 **How to apply:** Keep the two placement paths distinct. Use a non-character owner for board-menu devices, preserve their manually confirmed success/failure flow, and do not alter the AP or owner behavior of the character-driven Lay Mine action. Stage successful devices as movable previews and persist them only on placement confirmation.
+
+## Arming state
+
+GM-placed devices and devices placed after a successful character Traps check start armed. A character who fails the Traps check still places the device, but it starts disarmed; it can later be armed or disarmed from the selected-device controls. A triggered device is spent and cannot be rearmed.
+
+**Why:** The user specified that failed character placement leaves a disarmed device, while GM placement and successful character placement produce armed devices.
+
+**How to apply:** Keep the skill outcome separate from placement confirmation: character failures still stage a placement preview, but persist `disarmed`; GM failures continue to place nothing, and any placed GM device is armed. Only armed devices can detonate.

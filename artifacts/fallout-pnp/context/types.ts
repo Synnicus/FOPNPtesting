@@ -726,6 +726,8 @@ export interface VehicleProfile {
   /** Default board footprint, measured in tactical grid cells. */
   boardHexWidth?: number;
   boardHexLength?: number;
+  /** Set when a failed sea-vehicle Pilot check capsizes the vessel. */
+  capsized?: boolean;
   topSpeedKph: number | null;
   accelerationKphPerRound: number | null;
   brakingKphPerRound: number | null;
@@ -888,13 +890,19 @@ export interface Character {
     gunnerCharacterId?: string;
     /** Passenger slots are numbered from 1 and sized from the vehicle's printed passenger capacity. */
     passengerCharacterIds?: Record<string, string>;
+    /** Crew who have declared restraints before a crash. */
+    restrainedCharacterIds?: string[];
   };
+  /** True after a sea-vehicle capsize until the character reaches safety. */
+  isSwimming?: boolean;
+  /** Full turns spent escaping a wreck; help from an ally can clear this early. */
+  wreckageEscape?: { vehicleCharacterId: string; roundsRemaining: number; brokenLimb: boolean };
   /** A placed mine or trap represented as a persistent combat-only combatant. */
   combatDevice?: {
     kind: 'mine' | 'trap';
     weaponId: string;
     ownerCharacterId: string;
-    status: 'armed' | 'triggered';
+    status: 'armed' | 'disarmed' | 'triggered';
   };
   /** Trait ids from data/traits.ts — chosen at creation; max 2, never more. */
 

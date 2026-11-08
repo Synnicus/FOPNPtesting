@@ -291,8 +291,8 @@ test('triggered mines and traps play their weapon cue through area resolution', 
     combatScreen.indexOf('const handleAreaAttackApply'),
     combatScreen.indexOf('const selectAttackWeapon'),
   );
-  assert.match(areaApplyHandler, /weapon\?\.category === 'minesTraps'/);
+  assert.match(areaApplyHandler, /soundWeapon\?\.category === 'minesTraps'/);
   assert.match(areaApplyHandler, /attack\.kind === 'explosion'[\s\S]*?attack\.kind === 'fragmentation'[\s\S]*?attack\.kind === 'concussion'/);
-  assert.match(areaApplyHandler, /getCombatAttackSoundFamily\(\s*weapon,\s*isMeleeOrUnarmed,\s*isExplosiveAreaAttack/);
-  assert.match(areaApplyHandler, /playCombatAttackSounds\(soundFamily, 1, weapon\)/);
+  assert.match(areaApplyHandler, /getCombatAttackSoundFamily\(\s*soundWeapon,\s*isMeleeOrUnarmed,\s*isExplosiveAreaAttack/);
+  assert.match(areaApplyHandler, /playCombatAttackSounds\(soundFamily, 1, soundWeapon\)/);
 });

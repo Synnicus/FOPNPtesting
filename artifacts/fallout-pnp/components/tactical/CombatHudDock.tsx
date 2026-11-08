@@ -25,6 +25,14 @@ export interface CombatHudWeaponSlot {
   canChangeAmmo?: boolean;
 }
 
+export interface CombatHudVehicleStats {
+  currentSpeedKph: number;
+  topSpeedKph: number | null;
+  accelerationKphPerRound: number | null;
+  brakingKphPerRound: number | null;
+  turningRadiusMeters: number | null;
+}
+
 interface CombatHudDockProps {
   attacker: Character | null;
   hasSelectedCharacter: boolean;
@@ -69,10 +77,19 @@ interface CombatHudDockProps {
   vehicleStatusPanelOpen: boolean;
   characterStatusPanelOpen: boolean;
   drivingPanelOpen: boolean;
+  driveControlAvailable: boolean;
+  vehicleCapsized: boolean;
+  vehicleStats?: CombatHudVehicleStats;
+  showHelpCrew: boolean;
+  onHelpCrew: () => void;
+  canEndSwimming: boolean;
+  onEndSwimming: () => void;
   onOpenCrew: () => void;
   onOpenVehicleStatus: () => void;
   onOpenCharacterStatus: () => void;
   onOpenDriving: () => void;
+  onDetonateDevice: () => void;
+  onToggleDeviceArmed: () => void;
 }
 
 export function CombatHudLogButton({
@@ -213,12 +230,29 @@ export default function CombatHudDock({
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, vehicleStatusPanelOpen,
   characterStatusPanelOpen, drivingPanelOpen, onOpenCrew, onOpenVehicleStatus,
-  onOpenCharacterStatus, onOpenDriving,
+  onOpenCharacterStatus, onOpenDriving, driveControlAvailable, vehicleCapsized, vehicleStats, showHelpCrew,
+  onHelpCrew, canEndSwimming, onEndSwimming,
+  onDetonateDevice, onToggleDeviceArmed,
 }: CombatHudDockProps) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
   const isCalculatorAttacker = attacker?.id === calculatorAttackerId;
   const isVehicle = !!attacker?.vehicle;
+  const isCombatDevice = !!attacker?.combatDevice;
+  const deviceStatus = attacker?.combatDevice?.status;
+  const hasDriveControl = isVehicle || driveControlAvailable;
+  const isVehicleCapsized = vehicleCapsized || !!attacker?.vehicle?.capsized;
+  const isWreckageEscaping = !!attacker?.wreckageEscape;
+  const vehicleStatRows = [
+    { id: 'current-speed', label: tr('CURRENT SPEED'), value: `${vehicleStats?.currentSpeedKph ?? 0} KPH` },
+    { id: 'top-speed', label: tr('TOP SPEED'), value: vehicleStats?.topSpeedKph == null ? '—' : `${vehicleStats.topSpeedKph} KPH` },
+    { id: 'acceleration', label: tr('ACCELERATION'), value: vehicleStats?.accelerationKphPerRound == null ? '—' : `${vehicleStats.accelerationKphPerRound} KPH/ROUND` },
+    { id: 'braking', label: tr('BRAKING'), value: vehicleStats?.brakingKphPerRound == null ? '—' : `${vehicleStats.brakingKphPerRound} KPH/ROUND` },
+    { id: 'turn-radius', label: tr('TURN RADIUS'), value: vehicleStats?.turningRadiusMeters == null ? '—' : `${vehicleStats.turningRadiusMeters} M` },
+  ];
+  const vehicleButtonWidth = horizontalLayout
+    ? Math.min(88, Math.max(64, Math.round(horizontalLayoutWidth * 0.1)))
+    : Math.min(72, Math.max(58, Math.round(viewportWidth * 0.18)));
   const portraitWidth = horizontalLayout
     ? Math.min(124, Math.max(62, Math.round(horizontalLayoutWidth * 0.16)))
     : landscape
@@ -465,6 +499,188 @@ export default function CombatHudDock({
         </View>
       </View>
 
+      {isVehicle ? (
+        <View
+          testID="combat-hud-vehicle-controls"
+          style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignSelf: 'stretch', gap: 6 }}
+        >
+          <View
+            testID="combat-hud-vehicle-buttons"
+            style={{ width: vehicleButtonWidth, flexShrink: 0, justifyContent: 'center', gap: 4 }}
+          >
+            <TouchableOpacity
+              testID="combat-hud-vehicle-crew"
+              accessibilityRole="button"
+              accessibilityLabel={tr('Open vehicle crew seats')}
+              accessibilityState={{ selected: crewPanelOpen }}
+              onPress={onOpenCrew}
+              style={{
+                minHeight: 28,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                borderWidth: 1,
+                borderColor: crewPanelOpen ? colors.primary : colors.border,
+                borderRadius: 5,
+                backgroundColor: crewPanelOpen ? colors.primary : colors.background,
+              }}
+            >
+              <Feather name="users" size={compact ? 10 : 12} color={crewPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: crewPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+                {tr('CREW')}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="combat-hud-drive"
+              accessibilityRole="button"
+              accessibilityLabel={tr(isVehicleCapsized ? 'Vehicle is capsized' : 'Open vehicle driving controls')}
+              accessibilityState={{ selected: drivingPanelOpen, disabled: isWreckageEscaping || isVehicleCapsized }}
+              disabled={isWreckageEscaping || isVehicleCapsized}
+              onPress={onOpenDriving}
+              style={{
+                minHeight: 28,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                borderWidth: 1,
+                borderColor: drivingPanelOpen ? colors.primary : colors.border,
+                borderRadius: 5,
+                backgroundColor: drivingPanelOpen ? colors.primary : colors.background,
+                opacity: isWreckageEscaping || isVehicleCapsized ? 0.5 : 1,
+              }}
+            >
+              <Feather name="navigation" size={compact ? 10 : 12} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+                {tr(isVehicleCapsized ? 'CAPSIZED' : 'DRIVE')}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="combat-hud-end-turn"
+              accessibilityRole="button"
+              accessibilityLabel={tr(endTurnLabel === 'END VEHICLE TURN' ? 'End vehicle turn' : 'End turn')}
+              accessibilityState={{ disabled: !canEndTurn }}
+              disabled={!canEndTurn}
+              onPress={onEndTurn}
+              style={{
+                minHeight: 28,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: 5,
+                backgroundColor: colors.background,
+                opacity: canEndTurn ? 1 : 0.5,
+              }}
+            >
+              <Feather name="skip-forward" size={compact ? 10 : 12} color={colors.primary} />
+              <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.2 }}>
+                {tr(endTurnLabel)}
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <View
+            testID="combat-hud-vehicle-stats"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              justifyContent: 'center',
+              paddingHorizontal: compact ? 6 : 9,
+              paddingVertical: 4,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 6,
+              backgroundColor: colors.background,
+            }}
+          >
+            {vehicleStatRows.map((row, index) => (
+              <View
+                key={row.id}
+                testID={`combat-hud-vehicle-stat-${row.id}`}
+                style={{
+                  minHeight: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 5,
+                  borderBottomWidth: index === vehicleStatRows.length - 1 ? 0 : 1,
+                  borderBottomColor: colors.border,
+                }}
+              >
+                <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.mutedForeground, fontSize: compact ? 5 : 7, fontWeight: '800', letterSpacing: 0.3 }}>
+                  {row.label}
+                </Text>
+                <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
+                  {row.value}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {isCombatDevice ? (
+        <View
+          testID="combat-hud-device-controls"
+          style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center', gap: 5 }}
+        >
+          <TouchableOpacity
+            testID="combat-hud-device-detonate"
+            accessibilityRole="button"
+            accessibilityLabel={tr(deviceStatus === 'armed' ? 'Detonate mine or trap' : 'Mine or trap cannot be detonated')}
+            accessibilityState={{ disabled: deviceStatus !== 'armed' }}
+            disabled={deviceStatus !== 'armed'}
+            onPress={onDetonateDevice}
+            style={{
+              minHeight: 34,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 5,
+              borderWidth: 1,
+              borderColor: deviceStatus === 'armed' ? colors.destructive : colors.border,
+              borderRadius: 5,
+              backgroundColor: colors.background,
+              opacity: deviceStatus === 'armed' ? 1 : 0.45,
+            }}
+          >
+            <Feather name="zap" size={compact ? 12 : 14} color={deviceStatus === 'armed' ? colors.destructive : colors.mutedForeground} />
+            <Text numberOfLines={1} style={{ color: deviceStatus === 'armed' ? colors.destructive : colors.mutedForeground, fontSize: compact ? 7 : 9, fontWeight: '900' }}>
+              {tr(deviceStatus === 'triggered' ? 'TRIGGERED' : 'DETONATE')}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="combat-hud-device-toggle-armed"
+            accessibilityRole="button"
+            accessibilityLabel={tr(deviceStatus === 'armed' ? 'Disarm mine or trap' : 'Arm mine or trap')}
+            accessibilityState={{ disabled: deviceStatus === 'triggered' }}
+            disabled={deviceStatus === 'triggered'}
+            onPress={onToggleDeviceArmed}
+            style={{
+              minHeight: 34,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 5,
+              borderWidth: 1,
+              borderColor: deviceStatus === 'triggered' ? colors.border : colors.primary,
+              borderRadius: 5,
+              backgroundColor: deviceStatus === 'armed' ? colors.secondary : colors.background,
+              opacity: deviceStatus === 'triggered' ? 0.45 : 1,
+            }}
+          >
+            <Feather name={deviceStatus === 'armed' ? 'unlock' : 'lock'} size={compact ? 11 : 13} color={deviceStatus === 'triggered' ? colors.mutedForeground : colors.primary} />
+            <Text numberOfLines={1} style={{ color: deviceStatus === 'triggered' ? colors.mutedForeground : colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900' }}>
+              {tr(deviceStatus === 'triggered' ? 'SPENT' : deviceStatus === 'armed' ? 'DISARM' : 'ARM')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {!isVehicle && !isCombatDevice ? (
       <View
         testID="combat-hud-center-controls"
         style={{
@@ -695,35 +911,6 @@ export default function CombatHudDock({
               </Text>
             </View>
           ) : null}
-          {attacker?.vehicle ? (
-            <>
-              <TouchableOpacity
-                testID="combat-hud-vehicle-crew"
-                accessibilityRole="button"
-                accessibilityLabel={tr('Open vehicle crew seats')}
-                accessibilityState={{ selected: crewPanelOpen }}
-                onPress={onOpenCrew}
-                style={{
-                  minWidth: compact ? 49 : 78,
-                  maxWidth: compact ? 62 : 96,
-                  paddingHorizontal: compact ? 4 : 7,
-                  paddingVertical: 5,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  gap: 2,
-                  borderWidth: 1,
-                  borderColor: crewPanelOpen ? colors.primary : colors.border,
-                  borderRadius: 4,
-                  backgroundColor: crewPanelOpen ? colors.primary : colors.background,
-                }}
-              >
-                <Feather name="users" size={compact ? 11 : 13} color={crewPanelOpen ? colors.primaryForeground : colors.primary} />
-                <Text numberOfLines={1} style={{ color: crewPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
-                  {tr('CREW')}
-                </Text>
-              </TouchableOpacity>
-            </>
-          ) : null}
         </ScrollView>
         {(() => {
           const selected = weaponSlots.find(slot => slot.id === selectedWeaponId);
@@ -778,14 +965,51 @@ export default function CombatHudDock({
           ) : null;
         })()}
       </View>
+      ) : null}
 
+      {!isVehicle && !isCombatDevice ? (
+      <>
+      {attacker?.wreckageEscape ? (
+        <Text testID="combat-hud-wreckage-escape" style={{ color: colors.destructive, fontSize: 8, fontWeight: '900' }}>
+          {tr('ESCAPING WRECKAGE · {0} TURNS LEFT', attacker.wreckageEscape.roundsRemaining)}
+        </Text>
+      ) : null}
+      {attacker?.isSwimming ? (
+        <View testID="combat-hud-swimming-status" style={{ gap: 3 }}>
+          <Text style={{ color: colors.primary, fontSize: 8, fontWeight: '900' }}>{tr('SWIMMING · MOVEMENT COST ×3 AP')}</Text>
+          <Text style={{ color: colors.mutedForeground, fontSize: 8 }}>{tr('Keep one hand free; apply the Swimming flotation limit.')}</Text>
+          {canEndSwimming ? (
+            <TouchableOpacity
+              testID="combat-hud-end-swimming"
+              accessibilityRole="button"
+              onPress={onEndSwimming}
+              style={{ minHeight: 25, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5, backgroundColor: colors.background }}
+            >
+              <Text style={{ color: colors.primary, fontSize: 8, fontWeight: '900' }}>{tr('GM: MARK SAFE ASHORE')}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+      {showHelpCrew ? (
+        <TouchableOpacity
+          testID="combat-hud-help-crew"
+          accessibilityRole="button"
+          accessibilityLabel={tr('Help a trapped ally; spend this turn')}
+          onPress={onHelpCrew}
+          style={{ minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderColor: colors.primary, borderRadius: 5, backgroundColor: colors.background }}
+        >
+          <Feather name="user-plus" size={12} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontSize: 8, fontWeight: '900' }}>{tr('HELP CREW · SPEND TURN')}</Text>
+        </TouchableOpacity>
+      ) : null}
       <View testID="combat-hud-action-controls" style={{ width: actionWidth, gap: 5 }}>
         <View style={{ flexDirection: 'row', gap: 5 }}>
           <TouchableOpacity
             testID="combat-hud-target"
             accessibilityRole="button"
             accessibilityLabel={tr(targeting ? 'Cancel target selection' : 'Select a defender')}
-            accessibilityState={{ selected: targeting }}
+            accessibilityState={{ selected: targeting, disabled: isWreckageEscaping }}
+            disabled={isWreckageEscaping}
             onPress={onTarget}
             style={{
               flex: 1,
@@ -805,12 +1029,13 @@ export default function CombatHudDock({
               {tr('TARGET')}
             </Text>
           </TouchableOpacity>
-          {isVehicle ? (
+          {hasDriveControl ? (
             <TouchableOpacity
               testID="combat-hud-drive"
               accessibilityRole="button"
-              accessibilityLabel={tr('Open vehicle driving controls')}
-              accessibilityState={{ selected: drivingPanelOpen }}
+              accessibilityLabel={tr(isVehicleCapsized ? 'Vehicle is capsized' : 'Open vehicle driving controls')}
+              accessibilityState={{ selected: drivingPanelOpen, disabled: isWreckageEscaping || isVehicleCapsized }}
+              disabled={isWreckageEscaping || isVehicleCapsized}
               onPress={onOpenDriving}
               style={{
                 flex: 1,
@@ -827,7 +1052,7 @@ export default function CombatHudDock({
             >
               <Feather name="navigation" size={compact ? 12 : 15} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
               <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
-                {tr('DRIVE')}
+                {tr(isVehicleCapsized ? 'CAPSIZED' : 'DRIVE')}
               </Text>
             </TouchableOpacity>
           ) : (
@@ -835,8 +1060,8 @@ export default function CombatHudDock({
               testID="combat-hud-move"
               accessibilityRole="button"
               accessibilityLabel={tr(movementMode ? 'Cancel movement' : 'Move selected attacker')}
-              accessibilityState={{ selected: movementMode, disabled: !canMove }}
-              disabled={!canMove}
+              accessibilityState={{ selected: movementMode, disabled: !canMove || isWreckageEscaping }}
+              disabled={!canMove || isWreckageEscaping}
               onPress={onToggleMove}
               style={{
                 flex: 1,
@@ -864,8 +1089,8 @@ export default function CombatHudDock({
             testID="combat-hud-attack"
             accessibilityRole="button"
             accessibilityLabel={tr('Open attack roll')}
-            accessibilityState={{ disabled: !canAttack }}
-            disabled={!canAttack}
+            accessibilityState={{ disabled: !canAttack || isWreckageEscaping }}
+            disabled={!canAttack || isWreckageEscaping}
             onPress={onAttack}
             style={{
               flex: 1,
@@ -890,8 +1115,8 @@ export default function CombatHudDock({
           testID="combat-hud-open-actions"
           accessibilityRole="button"
           accessibilityLabel={tr('Open combat actions')}
-              accessibilityState={{ disabled: !attacker || isVehicle || !!attacker.combatDevice }}
-              disabled={!attacker || isVehicle || !!attacker.combatDevice}
+              accessibilityState={{ disabled: !attacker || isVehicle || !!attacker.combatDevice || isWreckageEscaping }}
+              disabled={!attacker || isVehicle || !!attacker.combatDevice || isWreckageEscaping}
           onPress={onOpenActions}
           style={{
             flex: 1,
@@ -939,6 +1164,8 @@ export default function CombatHudDock({
           </Text>
         </TouchableOpacity>
       </View>
+      </>
+      ) : null}
         </>
       ) : null}
     </View>

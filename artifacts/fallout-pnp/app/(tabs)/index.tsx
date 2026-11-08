@@ -15,12 +15,14 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import { findVehicleCrewAssignment } from '@/components/tactical/crew';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { useAppTour } from '@/context/AppTourContext';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { TacticalHeaderContainer, TacticalHeaderIconButton } from '@/components/tactical/ui';
 import { boardSightline, boardTokenFor, tokenDistance, burstConeContainsCell, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
+import VehicleCrashResolutionModal from '@/components/tactical/VehicleCrashResolutionModal';
 import { createBoardShotAnimations, shotAnimationDurationMs, type BoardShotAnimation } from '@/data/combatShotVisuals';
 import { tr } from '@/components/tactical/i18n';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
@@ -87,7 +89,6 @@ import {
   vehicleUpgradePlayNotes,
   vehicleCanAttemptPilotCheck,
   vehicleCanStartMoving,
-  vehicleCrashDamageDice,
   vehicleMovementBlockReason,
   vehicleNozBoosterBlockReason,
   vehicleRequiresImmediatePilotCheck,
@@ -97,7 +98,6 @@ import {
   useVehicleNozBooster,
   PILOT_TERRAINS,
   vehiclePilotTerrainModifier,
-  type VehicleTreadCrashEvent,
 } from '@/data/vehicles';
 import {
   getAvailableCombatAttackSoundPlayer,
@@ -159,6 +159,7 @@ import {
   type AreaProfileRangeOverrides,
   type AreaResolution,
 } from '@/data/areaEffects';
+import { autoAssign as autoAssignBlastTargets } from '@/components/tactical/BlastPanel';
 import { Character, Injury, Weapon, InitiativeEntry, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, NaturalProtection, EMPTY_NATURAL_PROTECTION, CustomToolDefensiveBuffs, DamageType, PositionType, SkillType, CustomToolProfile } from '@/context/types';
 import { createVehicleInitiativeEntry } from '@/data/initiativeSync';
 import { HEAL_FALLEN_AP_COST, HEAL_FALLEN_SKILLS, armorOnlyArmorClass, getHealFallenAPCost, getHealFallenSkillOptions, planTimedSkillAP, type CombatSkillResolutionMethod, type HealFallenSkill, type TimedCombatSkillAction } from '@/data/combatSkills';
@@ -1047,7 +1048,7 @@ export default function CombatScreen() {
   const combatSfxPlayer15 = useAudioPlayer(null);
   const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, spendAttackResources, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
-    pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash,
+    pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash, completePendingVehicleCrash,
     customCombatVoiceProfiles,
     customCombatWeaponSoundProfiles,
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
@@ -1321,6 +1322,8 @@ export default function CombatScreen() {
   // A mine/trap opens the same area-attack modal as the GM AoE action, but
   // carries its catalog profile and selected defender into that modal.
   const [areaAttackPreset, setAreaAttackPreset] = useState<AreaAttack | null>(null);
+  const explosiveAmmoAutoPopupKeyRef = useRef<string | null>(null);
+  const [dismissedExplosiveAmmoPopupKey, setDismissedExplosiveAmmoPopupKey] = useState<string | null>(null);
   const [showChemPicker, setShowChemPicker] = useState(false);
   const [showInventoryItemPicker, setShowInventoryItemPicker] = useState(false);
   const [showAmmoPicker, setShowAmmoPicker] = useState(false);
@@ -2100,6 +2103,92 @@ export default function CombatScreen() {
     && (!attacker.vehicle || vehicleGunner) && selectedAttackModeAvailable);
   const canRoll = canConfigureAttack && vehicleSystemSelectionValid;
   const attackResolved = rollTotal !== null || physicalHitConfirmed || manualCritFailConfirmed;
+  const areaDamageProfiles = useMemo(() => [
+    ...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule),
+    ...createCustomAmmoAreaDamageProfiles(allAmmo),
+    ...createCustomWeaponAreaDamageProfiles(allWeapons),
+  ], [missingExplosiveBlastZoneHouseRule, allAmmo, allWeapons]);
+  const explosiveAmmoAreaProfile = loadedAmmo
+    ? areaDamageProfiles.find(profile => profile.id === `ammo:${loadedAmmo.id}`
+      && profile.effects.some(effect => ['explosion', 'fragmentation', 'concussion'].includes(effect.kind)))
+    : undefined;
+  const explosiveAmmoTargetZones = useMemo(() => {
+    if (!explosiveAmmoAreaProfile || !defender) return {};
+    const defenderVehicle = findVehicleCrewAssignment(characters, defender.id)?.vehicle;
+    const impactToken = app.tacticalBoard.tokens.find(token => token.characterId === defender.id)
+      ?? (defenderVehicle
+        ? app.tacticalBoard.tokens.find(token => token.characterId === defenderVehicle.id)
+        : undefined);
+    if (!impactToken) return {};
+    const zones = buildAreaDamageZones(explosiveAmmoAreaProfile, app.areaProfileRangeOverrides, {});
+    if (!zones.length) return {};
+    const availableTokens = app.tacticalBoard.tokens.filter(token => {
+      const target = characters.find(character => character.id === token.characterId);
+      return !!target && !target.inStorage && target.currentHp > 0 && !target.combatDevice;
+    });
+    const unfilteredAssignments = autoAssignBlastTargets(
+      app.tacticalBoard,
+      zones,
+      { q: impactToken.q, r: impactToken.r },
+      availableTokens,
+    );
+    const assignments = Object.fromEntries(
+      Object.entries(unfilteredAssignments).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    );
+    if (!assignments[defender.id]) assignments[defender.id] = zones[0]!.id;
+    return assignments;
+  }, [
+    explosiveAmmoAreaProfile,
+    defender?.id,
+    app.tacticalBoard,
+    app.areaProfileRangeOverrides,
+    characters,
+  ]);
+  const explosiveAmmoSplashTargetIds = Object.keys(explosiveAmmoTargetZones)
+    .filter(id => id !== defender?.id);
+  const explosiveAmmoAutoAttackKey = attacker && defender && weapon && loadedAmmo
+    ? `${attacker.id}:${defender.id}:${weapon.id}:${loadedAmmo.id}:${rollTotal ?? 'manual'}:${shotResults.length}`
+    : null;
+  const explosiveAmmoSplashResolutionPending = attackResolved
+    && shotResults.some(result => result.hit)
+    && !!explosiveAmmoAreaProfile
+    && explosiveAmmoSplashTargetIds.length > 0
+    && (!isBurst || burstMode === 'complex');
+  const explosiveAmmoSplashPopupRequired = explosiveAmmoSplashResolutionPending
+    && explosiveAmmoAutoAttackKey !== null
+    && dismissedExplosiveAmmoPopupKey !== explosiveAmmoAutoAttackKey;
+
+  useEffect(() => {
+    if (!attackResolved) {
+      explosiveAmmoAutoPopupKeyRef.current = null;
+      setDismissedExplosiveAmmoPopupKey(current => current === null ? current : null);
+      return;
+    }
+    if (!explosiveAmmoSplashResolutionPending || !explosiveAmmoAreaProfile || !defender || !attacker || !weapon || !explosiveAmmoAutoAttackKey || showAreaAttack) return;
+    const key = explosiveAmmoAutoAttackKey;
+    if (explosiveAmmoAutoPopupKeyRef.current === key) return;
+    explosiveAmmoAutoPopupKeyRef.current = key;
+    setAreaAttackPreset({
+      kind: explosiveAmmoAreaProfile.effects[0]!.kind,
+      rawDamage: 0,
+      profileId: explosiveAmmoAreaProfile.id,
+      targetZones: explosiveAmmoTargetZones,
+      directHitTargetId: defender.id,
+      ...(explosiveAmmoAreaProfile.emp ? { emp: true } : {}),
+      ...(explosiveAmmoAreaProfile.nonBiologicalOnly ? { nonBiologicalOnly: true } : {}),
+    });
+    setShowAreaAttack(true);
+  }, [
+    attackResolved,
+    explosiveAmmoSplashResolutionPending,
+    explosiveAmmoAutoAttackKey,
+    explosiveAmmoAreaProfile,
+    explosiveAmmoTargetZones,
+    defender,
+    attacker,
+    weapon,
+    showAreaAttack,
+  ]);
 
   // ─── AP cost (per-weapon apSingle/apTargeted/apBurst; fallback AP_COSTS) ───────
   const wSingle = weapon?.apSingle ?? AP_COSTS.ATTACK_SINGLE;
@@ -2833,8 +2922,13 @@ export default function CombatScreen() {
     attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, spendAttackResources]);
 
   const openWeaponAreaAttack = useCallback(() => {
-    if (attacker?.combatDevice?.status === 'triggered') {
-      notify('DEVICE ALREADY TRIGGERED', 'This placed mine or trap has already been used.');
+    if (attacker?.combatDevice && attacker.combatDevice.status !== 'armed') {
+      notify(
+        attacker.combatDevice.status === 'triggered' ? 'DEVICE ALREADY TRIGGERED' : 'DEVICE IS DISARMED',
+        attacker.combatDevice.status === 'triggered'
+          ? 'This placed mine or trap has already been used.'
+          : 'Arm this mine or trap before detonating it.',
+      );
       return;
     }
     if (!weaponAreaAttack || !weapon) {
@@ -2880,24 +2974,123 @@ export default function CombatScreen() {
         : {}),
     });
     setShowAreaAttack(true);
-  }, [attacker, weaponPerkOwner, weaponAreaAttack, weapon, loadedAmmo, empAttack, isVehicleCannonAreaAttack, defender, selectedVehicleSystem?.id]);
+  }, [
+    attacker,
+    weaponPerkOwner,
+    weaponAreaAttack,
+    weapon,
+    loadedAmmo,
+    empAttack,
+    isVehicleCannonAreaAttack,
+    defender,
+    selectedVehicleSystem?.id,
+  ]);
+
+  const openVisualizerDeviceDetonation = useCallback((deviceId: string) => {
+    const device = characters.find(character => character.id === deviceId);
+    if (!device?.combatDevice) return;
+    if (device.combatDevice.status !== 'armed') {
+      notify(
+        device.combatDevice.status === 'triggered' ? 'DEVICE ALREADY TRIGGERED' : 'DEVICE IS DISARMED',
+        device.combatDevice.status === 'triggered'
+          ? 'This placed mine or trap has already been used.'
+          : 'Arm this mine or trap before detonating it.',
+      );
+      return;
+    }
+    const deviceWeapon = allWeapons.find(candidate => candidate.id === device.combatDevice?.weaponId);
+    if (!deviceWeapon) {
+      notify('Missing device weapon', 'This mine or trap no longer has a matching weapon profile.');
+      return;
+    }
+    const deviceAreaAttack = getWeaponAreaAttack(deviceWeapon) ?? (deviceWeapon.category === 'minesTraps' ? {
+      kind: 'explosion' as const,
+      rawDamage: 0,
+      damageDieCount: deviceWeapon.damageDieCount,
+      damageDie: deviceWeapon.damageDie,
+      damageBonus: deviceWeapon.damageBonus,
+      damageType: deviceWeapon.damageType,
+      notes: ['Custom device profile. Set a range for this campaign and enter GM-resolved damage if the weapon has no printed dice.'],
+    } : undefined);
+    if (!deviceAreaAttack) {
+      notify('Missing Area Profile', `${deviceWeapon.name} has no area-damage profile.`);
+      return;
+    }
+    const profileId = deviceAreaAttack.profileId ?? (deviceWeapon.areaAttackProfileId
+      ? `trap:${deviceWeapon.areaAttackProfileId}`
+      : `trap:custom-${deviceWeapon.id}`);
+    const detonationProfile = areaDamageProfiles.find(profile => profile.id === profileId);
+    const deviceToken = app.tacticalBoard.tokens.find(token => token.characterId === device.id);
+    const unfilteredTargetZones = detonationProfile && deviceToken
+      ? autoAssignBlastTargets(
+          app.tacticalBoard,
+          buildAreaDamageZones(detonationProfile, app.areaProfileRangeOverrides, {}),
+          { q: deviceToken.q, r: deviceToken.r },
+          app.tacticalBoard.tokens.filter(token => {
+            const target = characters.find(character => character.id === token.characterId);
+            return !!target && !target.inStorage && target.currentHp > 0 && !target.combatDevice;
+          }),
+        )
+      : undefined;
+    const targetZones = unfilteredTargetZones
+      ? Object.fromEntries(
+          Object.entries(unfilteredTargetZones).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+        )
+      : undefined;
+    const owner = characters.find(character => character.id === device.combatDevice?.ownerCharacterId) ?? null;
+    const perkEffects = computeWeaponPerkEffects(owner, deviceWeapon, getPerkById);
+    const attack: AreaAttack = {
+      ...deviceAreaAttack,
+      profileId,
+      sourceDeviceId: device.id,
+      ...(detonationProfile ? { targetZones: targetZones ?? {} } : {}),
+      ...(deviceWeapon.emp ? { emp: true } : {}),
+      ...(perkEffects.setExplosiveDamageMultiplier !== 1
+        ? { damageMultiplier: perkEffects.setExplosiveDamageMultiplier }
+        : {}),
+      ...(perkEffects.detonationTimingGuaranteed ? { detonationTimingGuaranteed: true } : {}),
+      ...(perkEffects.areaAttackNotes.length
+        ? { notes: [...(deviceAreaAttack.notes ?? []), ...perkEffects.areaAttackNotes] }
+        : {}),
+    };
+    setAttackerId(device.id);
+    setDefenderId(null);
+    setAreaAttackPreset(attack);
+    setShowAreaAttack(true);
+  }, [
+    characters,
+    allWeapons,
+    areaDamageProfiles,
+    app.tacticalBoard,
+    app.areaProfileRangeOverrides,
+    getPerkById,
+  ]);
 
   const handleAreaAttackApply = useCallback((attack: AreaAttack, targetIds: string[]) => {
-    const requestId = applyAreaAttack(attack, targetIds, attacker?.id, weapon?.name);
-    if (weapon?.category === 'minesTraps') {
+    const sourceDevice = attack.sourceDeviceId
+      ? characters.find(character => character.id === attack.sourceDeviceId)
+      : undefined;
+    const sourceWeaponName = sourceDevice?.combatDevice
+      ? allWeapons.find(candidate => candidate.id === sourceDevice.combatDevice?.weaponId)?.name
+      : weapon?.name;
+    const requestId = applyAreaAttack(attack, targetIds, attack.sourceDeviceId ?? attacker?.id, sourceWeaponName);
+    const soundWeapon = sourceDevice?.combatDevice
+      ? allWeapons.find(candidate => candidate.id === sourceDevice.combatDevice?.weaponId)
+      : weapon;
+    if (soundWeapon?.category === 'minesTraps') {
       const isExplosiveAreaAttack = attack.kind === 'explosion'
         || attack.kind === 'fragmentation'
         || attack.kind === 'concussion';
       const soundFamily = getCombatAttackSoundFamily(
-        weapon,
+        soundWeapon,
         isMeleeOrUnarmed,
         isExplosiveAreaAttack,
       );
-      if (soundFamily) playCombatAttackSounds(soundFamily, 1, weapon);
+      if (soundFamily) playCombatAttackSounds(soundFamily, 1, soundWeapon);
     }
     if (attack.directHitTargetId) setDamageApplied(true);
     return requestId;
-  }, [applyAreaAttack, attacker?.id, weapon, isMeleeOrUnarmed, playCombatAttackSounds]);
+  }, [applyAreaAttack, attacker?.id, weapon, isMeleeOrUnarmed, playCombatAttackSounds, characters, allWeapons]);
 
   const selectAttackWeapon = useCallback((weaponId: string) => {
     if (weapon?.id === weaponId) return;
@@ -3412,16 +3605,17 @@ export default function CombatScreen() {
         'action',
       );
     }
-    if (succeeded) {
+    if (succeeded || !gmPlacement) {
       const id = `device-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       const deviceTemplate = placementActor ?? createCharacterFromPremade(PREMADE_CHARACTERS[0]!, id);
       const deviceOwnerCharacterId = placementActor?.id ?? `gm-placement:${id}`;
       const zeroSkills = Object.fromEntries(Object.keys(deviceTemplate.skills).map(key => [key, 0])) as unknown as Character['skills'];
       const neutralSpecial = Object.fromEntries(Object.keys(deviceTemplate.special).map(key => [key, 1])) as unknown as Character['special'];
+      const deviceStatus = succeeded || gmPlacement ? 'armed' as const : 'disarmed' as const;
       const deviceCharacter: Character = {
         ...deviceTemplate,
         id,
-        name: `${pendingLayDevice.name} — armed`,
+        name: `${pendingLayDevice.name} — ${deviceStatus}`,
         type: 'npc',
         race: 'robot',
         raceTags: [],
@@ -3476,7 +3670,7 @@ export default function CombatScreen() {
           kind: pendingLayDevice.id.toLowerCase().includes('mine') || pendingLayDevice.name.toLowerCase().includes('mine') ? 'mine' : 'trap',
           weaponId: pendingLayDevice.id,
           ownerCharacterId: deviceOwnerCharacterId,
-          status: 'armed',
+          status: deviceStatus,
         },
       };
       setPendingTrapBoardPlacement({
@@ -4127,7 +4321,10 @@ export default function CombatScreen() {
     </View>
   );
 
-  const damageCalculationPanel = attackResolved && !usesAreaAttackProfile && !isVehicleCannonAreaAttack && shotResults.some(s => s.hit) && weapon && (!isBurst || burstMode === 'complex') ? (
+  const damageCalculationPanel = attackResolved && !usesAreaAttackProfile && !isVehicleCannonAreaAttack
+    && shotResults.some(s => s.hit)
+    && !explosiveAmmoSplashPopupRequired
+    && weapon && (!isBurst || burstMode === 'complex') ? (
     <View testID="combat-visualizer-damage-panel" style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>DAMAGE CALCULATION</Text>
       <View style={{ gap: 2 }}>
@@ -5042,13 +5239,15 @@ export default function CombatScreen() {
               the direct-hit point; other combatants are assigned to blast zones. */}
           {attacker?.combatDevice && (
             <View testID="device-blast-profile-manager" style={{ gap: 8, padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: attacker.combatDevice.status === 'armed' ? colors.primary : colors.mutedForeground, backgroundColor: colors.secondary }}>
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.5 }}>BLAST PROFILE MANAGER · {attacker.combatDevice.status === 'armed' ? 'ARMED' : 'SPENT'}</Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.5 }}>BLAST PROFILE MANAGER · {attacker.combatDevice.status === 'armed' ? 'ARMED' : attacker.combatDevice.status === 'disarmed' ? 'DISARMED' : 'SPENT'}</Text>
               <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
                 {attacker.combatDevice.status === 'armed'
                   ? weaponAreaAttack
                     ? 'Select the defender who triggered the device, then assign active combatants to its configured blast zones. Only the selected defender is the direct-hit point.'
                     : 'This device has no automatic blast profile; resolve it using GM adjudication.'
-                  : 'This mine or trap has already been triggered and cannot be used again.'}
+                  : attacker.combatDevice.status === 'disarmed'
+                    ? 'This device is disarmed. Select it in the Combat Visualizer to rearm it or detonate it.'
+                    : 'This mine or trap has already been triggered and cannot be used again.'}
               </Text>
               {attacker.combatDevice.status === 'armed' && (
                 <TouchableOpacity
@@ -5928,16 +6127,30 @@ export default function CombatScreen() {
         : [],
     ),
     initialAttack: areaAttackPreset ?? undefined,
-    initialDefenderId: areaAttackPreset?.targetZones ? undefined : areaAttackPreset ? defender?.id : undefined,
-    sourceWeaponName: areaAttackPreset ? weapon?.name : undefined,
-    profiles: [
-      ...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule),
-      ...createCustomAmmoAreaDamageProfiles(allAmmo),
-      ...createCustomWeaponAreaDamageProfiles(allWeapons),
-    ],
+    initialDefenderId: areaAttackPreset?.sourceDeviceId || areaAttackPreset?.targetZones
+      ? undefined
+      : areaAttackPreset ? defender?.id : undefined,
+    sourceWeaponName: areaAttackPreset?.sourceDeviceId
+      ? (() => {
+          const source = characters.find(character => character.id === areaAttackPreset.sourceDeviceId);
+          return source?.combatDevice
+            ? allWeapons.find(candidate => candidate.id === source.combatDevice?.weaponId)?.name
+            : weapon?.name;
+        })()
+      : areaAttackPreset ? weapon?.name : undefined,
+    profiles: areaDamageProfiles,
     rangeOverrides: app.areaProfileRangeOverrides,
     onSaveRange: app.setAreaProfileRangeOverride,
-    onClose: () => { setShowAreaAttack(false); setAreaAttackPreset(null); },
+    onClose: () => {
+      if (areaAttackPreset
+        && areaAttackPreset.profileId === explosiveAmmoAreaProfile?.id
+        && areaAttackPreset.directHitTargetId
+        && explosiveAmmoAutoPopupKeyRef.current) {
+        setDismissedExplosiveAmmoPopupKey(explosiveAmmoAutoPopupKeyRef.current);
+      }
+      setShowAreaAttack(false);
+      setAreaAttackPreset(null);
+    },
     onApply: handleAreaAttackApply,
     receipt: areaAttackReceipt,
   };
@@ -6621,19 +6834,39 @@ export default function CombatScreen() {
       ) : null}
       shotAnimations={shotAnimations}
       damagePopup={damageCalculationPanel}
-      damageReady={attackResolved && shotResults.some(shot => shot.hit) && !!weapon && !usesAreaAttackProfile && !isVehicleCannonAreaAttack && (!isBurst || burstMode === 'complex')}
+      damageReady={attackResolved && shotResults.some(shot => shot.hit) && !!weapon
+        && !usesAreaAttackProfile && !isVehicleCannonAreaAttack
+        && !explosiveAmmoSplashPopupRequired
+        && (!isBurst || burstMode === 'complex')}
       isBurst={isBurst}
       burstRangeCells={Math.ceil((effectiveRange + statRange) / app.tacticalBoard.metersPerCell)}
-      areaProfiles={[...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule), ...createCustomAmmoAreaDamageProfiles(allAmmo), ...createCustomWeaponAreaDamageProfiles(allWeapons)]}
+      areaProfiles={areaDamageProfiles}
+      targetingBlastProfileId={explosiveAmmoAreaProfile?.id ?? null}
+      attackResolved={attackResolved}
       onResolveStray={id => continueBurstAt(id)}
       burstAim={burstFollowup?.aim}
       burstAimTargetId={burstFollowup?.aimTargetId}
       burstFollowupActive={!!burstFollowup}
       onAreaAttack={(profileId, assignments) => {
-        const profile = [...getBuiltInAreaDamageProfiles(missingExplosiveBlastZoneHouseRule), ...createCustomAmmoAreaDamageProfiles(allAmmo), ...createCustomWeaponAreaDamageProfiles(allWeapons)].find(p => p.id === profileId);
+        const profile = areaDamageProfiles.find(p => p.id === profileId);
         if (!profile) return;
         setAreaAttackPreset({ kind: profile.effects[0].kind, rawDamage: 0, profileId, targetZones: assignments, emp: profile.emp, nonBiologicalOnly: profile.nonBiologicalOnly });
         setShowAreaAttack(true);
+      }}
+      onDetonateDevice={deviceId => {
+        openVisualizerDeviceDetonation(deviceId);
+      }}
+      onToggleDeviceArmed={deviceId => {
+        const device = characters.find(character => character.id === deviceId);
+        if (!device?.combatDevice || device.combatDevice.status === 'triggered') return;
+        const status = device.combatDevice.status === 'armed' ? 'disarmed' : 'armed';
+        const deviceName = device.name.replace(/ — (?:armed|disarmed|triggered)$/, '');
+        app.updateCharacter({
+          ...device,
+          name: `${deviceName} — ${status}`,
+          combatDevice: { ...device.combatDevice, status },
+        });
+        app.addCombatLogEntry(`${deviceName} is now ${status}.`, 'action', device.id);
       }}
       pendingTrapPlacement={pendingTrapBoardPlacement}
       actionMenuDismissRequest={combatActionMenuDismissRequest}
@@ -6645,7 +6878,7 @@ export default function CombatScreen() {
           ...current,
           tokens: [...current.tokens.filter(existing => existing.characterId !== character.id), token],
         }));
-        const deviceName = character.name.replace(/ — armed$/, '');
+        const deviceName = character.name.replace(/ — (?:armed|disarmed)$/, '');
         if (pending.gmPlacement) {
           app.addCombatLogEntry(`The GM places ${deviceName} at ${token.q}, ${token.r}.`, 'action');
         } else {
@@ -6662,7 +6895,7 @@ export default function CombatScreen() {
       onCancelTrapPlacement={() => {
         const pending = pendingTrapBoardPlacement;
         if (!pending) return;
-        const deviceName = pending.character.name.replace(/ — armed$/, '');
+        const deviceName = pending.character.name.replace(/ — (?:armed|disarmed)$/, '');
         app.addCombatLogEntry(
           `${pending.gmPlacement ? 'The GM' : pending.actorName ?? 'The character'} cancels placement of ${deviceName}.`,
           'action',
@@ -6680,177 +6913,23 @@ export default function CombatScreen() {
       }}
     />}
     {combatModals}
-    <VehicleTreadCrashResolutionModal
+    <VehicleCrashResolutionModal
       event={pendingVehicleTreadCrashes[0] ?? null}
       characters={characters}
-      onResolve={resolvePendingVehicleTreadCrash}
+      weapons={allWeapons}
+      armor={allArmor}
+      supplyNames={Object.fromEntries(
+        [...allAmmo, ...customTools, ...customConsumables].map(item => [item.id, item.name]),
+      )}
+      applyDamage={applyDamage}
+      updateCharacter={updateCharacter}
+      addInjury={addInjury}
+      setKnockedOut={setKnockedOut}
+      updateTacticalBoard={app.updateTacticalBoard}
+      onComplete={completePendingVehicleCrash}
+      onDismiss={resolvePendingVehicleTreadCrash}
     />
   </>;
-}
-
-function VehicleTreadCrashResolutionModal({ event, characters, onResolve }: {
-  event: VehicleTreadCrashEvent | null;
-  characters: Character[];
-  onResolve: (eventId: string) => void;
-}) {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
-  const [speedText, setSpeedText] = useState('');
-  const [occupantIds, setOccupantIds] = useState<string[]>([]);
-  const [restrainedIds, setRestrainedIds] = useState<string[]>([]);
-  const [damageRolls, setDamageRolls] = useState<Record<string, number[]> | null>(null);
-  const vehicleCharacter = event ? characters.find(character => character.id === event.vehicleCharacterId) : undefined;
-  const crewedElsewhere = new Set(characters.flatMap(character => character.vehicle && character.id !== event?.vehicleCharacterId
-    ? [
-      character.vehicleCrew?.pilotCharacterId,
-      character.vehicleCrew?.gunnerCharacterId,
-      ...Object.values(character.vehicleCrew?.passengerCharacterIds ?? {}),
-    ].filter((id): id is string => !!id)
-    : []));
-  const eligibleOccupants = characters.filter(character =>
-    !character.vehicle && !character.inStorage && !character.combatDevice && !crewedElsewhere.has(character.id));
-  const occupants = eligibleOccupants.filter(character => occupantIds.includes(character.id));
-  const speed = /^\d+$/.test(speedText) ? Number(speedText) : null;
-  const validSpeed = speed !== null && Number.isInteger(speed) && speed <= 2000;
-  const dicePerOccupant = validSpeed ? vehicleCrashDamageDice(speed) : null;
-  const boat = event?.category === 'boat';
-
-  useEffect(() => {
-    if (!event) return;
-    setSpeedText(event.speedKph === null ? '' : String(event.speedKph));
-    const eligibleIds = new Set(eligibleOccupants.map(character => character.id));
-    const assignedIds = [
-      vehicleCharacter?.vehicleCrew?.pilotCharacterId,
-      vehicleCharacter?.vehicleCrew?.gunnerCharacterId,
-      ...Object.values(vehicleCharacter?.vehicleCrew?.passengerCharacterIds ?? {}),
-    ].filter((id): id is string => !!id && eligibleIds.has(id));
-    setOccupantIds([...new Set(assignedIds)]);
-    setRestrainedIds([]);
-    setDamageRolls(null);
-  }, [event?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const finish = () => { if (event) onResolve(event.id); };
-  const toggleId = (values: string[], id: string, update: (next: string[]) => void) => {
-    update(values.includes(id) ? values.filter(value => value !== id) : [...values, id]);
-    setDamageRolls(null);
-  };
-  const rollCrashDamage = () => {
-    if (!validSpeed || dicePerOccupant === null || !occupants.length || boat) return;
-    setDamageRolls(Object.fromEntries(occupants.map(occupant => [
-      occupant.id,
-      Array.from({ length: dicePerOccupant }, () => 1 + Math.floor(Math.random() * 10)),
-    ])));
-  };
-
-  return (
-    <Modal visible={!!event} transparent animationType="slide" onRequestClose={() => {}}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.78)' }}>
-        <View style={{ maxHeight: '90%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 15, borderBottomWidth: 1, borderColor: colors.border }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.destructive, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.1 }}>TREAD FAILURE · OCCUPANT CRASH</Text>
-              {event && <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 3 }}>{event.vehicleName} · {event.wasMoving ? 'Moving before failure' : 'Stopped before failure'}</Text>}
-            </View>
-            <TouchableOpacity testID="tread-crash-close" accessibilityRole="button" accessibilityLabel="Close crash resolution" onPress={finish} style={{ padding: 6 }}>
-              <Feather name="x" size={20} color={colors.mutedForeground} />
-            </TouchableOpacity>
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 18 }}>
-            <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_500Medium' }}>
-              Tread failure stops the vehicle; the manual treats it as a crash for everyone inside. Select its actual occupants. Assigned pilot and gunner are preselected; add passengers as needed.
-            </Text>
-            <View style={{ gap: 5 }}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>SPEED BEFORE THE TREAD FAILED (KPH)</Text>
-              <TextInput
-                testID="tread-crash-speed"
-                value={speedText}
-                onChangeText={value => { setSpeedText(value); setDamageRolls(null); }}
-                keyboardType="number-pad"
-                placeholder="Enter current speed"
-                placeholderTextColor={colors.mutedForeground}
-                style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.foreground, borderRadius: colors.radius, padding: 10, fontFamily: 'Inter_500Medium', fontSize: 14 }}
-              />
-              {!validSpeed && <Text style={{ color: colors.destructive, fontSize: 10 }}>Enter the known speed at the moment of failure. Do not substitute the vehicle’s top speed.</Text>}
-              {validSpeed && <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>{boat ? 'Sea vehicles overturn instead of taking ordinary crash damage.' : `Manual crash damage: ${dicePerOccupant}d10 per selected occupant (one d10 per full 10 KPH).`}</Text>}
-            </View>
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>OCCUPANTS</Text>
-              {eligibleOccupants.map(character => {
-                const selected = occupantIds.includes(character.id);
-                const restrained = restrainedIds.includes(character.id);
-                return (
-                  <View key={character.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <TouchableOpacity
-                      testID={`tread-crash-occupant-${character.id}`}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected }}
-                      onPress={() => toggleId(occupantIds, character.id, setOccupantIds)}
-                      style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 9, borderRadius: colors.radius, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary + '18' : colors.background }}
-                    >
-                      <Feather name={selected ? 'check-square' : 'square'} size={16} color={selected ? colors.primary : colors.mutedForeground} />
-                      <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: 'Inter_600SemiBold' }}>{character.name}</Text>
-                    </TouchableOpacity>
-                    {selected && (
-                      <TouchableOpacity
-                        testID={`tread-crash-restraint-${character.id}`}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: restrained }}
-                        accessibilityLabel={`${character.name} restraint`}
-                        onPress={() => toggleId(restrainedIds, character.id, setRestrainedIds)}
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: restrained ? colors.primary : colors.border, backgroundColor: colors.background }}
-                      >
-                        <Feather name={restrained ? 'check-square' : 'square'} size={14} color={restrained ? colors.primary : colors.mutedForeground} />
-                        <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>RESTRAINED</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                );
-              })}
-              {eligibleOccupants.length === 0 && (
-                <Text style={{ color: colors.mutedForeground, fontSize: 11 }}>No eligible characters are available to select.</Text>
-              )}
-            </View>
-            {validSpeed && !boat && occupants.map(occupant => {
-              const breakChance = restrainedIds.includes(occupant.id) ? Math.ceil(speed! / 2) : speed!;
-              const rolls = damageRolls?.[occupant.id];
-              const total = rolls?.reduce((sum, value) => sum + value, 0);
-              return (
-                <View key={`crash-result-${occupant.id}`} style={{ padding: 10, gap: 4, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
-                  <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{occupant.name}{rolls ? ` · ${rolls.join(' + ') || 'no damage dice'} = ${total} crash damage` : ''}</Text>
-                  <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>Broken-limb chance: {breakChance}%{restrainedIds.includes(occupant.id) ? ' (restrained)' : ''}. Head wound and unconsciousness: a roll of 5 or less; manual outcome is 10 HP and wakes after 15 rounds minus Endurance.</Text>
-                </View>
-              );
-            })}
-            {boat && <Text style={{ color: colors.primary, fontSize: 11 }}>Sea vehicles overturn rather than take ordinary crash damage; the GM adjudicates the overturn and its occupants.</Text>}
-            {!boat && damageRolls && (
-              <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
-                Apply the displayed damage on each character sheet. The manual does not specify which vehicle systems take crash damage, so distribute that damage by GM adjudication. Occupants need at least one full round to get out; three rounds with broken limbs unless helped.
-              </Text>
-            )}
-            {!boat && (
-              <TouchableOpacity
-                testID="tread-crash-roll-damage"
-                accessibilityRole="button"
-                disabled={!validSpeed || !occupants.length}
-                onPress={rollCrashDamage}
-                style={{ alignItems: 'center', padding: 12, borderRadius: colors.radius, backgroundColor: validSpeed && occupants.length ? colors.primary : colors.border, opacity: validSpeed && occupants.length ? 1 : 0.55 }}
-              >
-                <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>ROLL CRASH DAMAGE</Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              testID="tread-crash-resolved"
-              accessibilityRole="button"
-              onPress={finish}
-              style={{ alignItems: 'center', padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}
-            >
-              <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>CLOSE · RECORD OUTCOMES MANUALLY</Text>
-            </TouchableOpacity>
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
-  );
 }
 
 function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, gmPlacement, onOutcome, onClose }: {
@@ -6873,14 +6952,14 @@ function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, g
           <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
             {gmPlacement
               ? 'GM placement: the GM confirms the Traps check. No character or AP is required. A successful check opens a movable placement preview.'
-              : `Roll Traps yourself (effective skill ${effectiveTraps}%). Confirm the outcome below. The app spends ${apCost} AP either way. A successful check opens a movable placement preview; canceling that placement does not refund AP.`}
+              : `Roll Traps yourself (effective skill ${effectiveTraps}%). Confirm the outcome below. The app spends ${apCost} AP either way. Success opens an armed placement preview; failure opens a disarmed placement preview. Canceling either placement does not refund AP.`}
           </Text>
           <TouchableOpacity testID="place-device-success" onPress={() => onOutcome(true)} style={{ padding: 12, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}>
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>CHECK SUCCEEDED — PLACE DEVICE</Text>
           </TouchableOpacity>
           <TouchableOpacity testID="place-device-failure" onPress={() => onOutcome(false)} style={{ padding: 12, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive }}>
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.destructive }}>
-              {gmPlacement ? 'CHECK FAILED — PLACE NOTHING' : 'CHECK FAILED — SPEND AP, PLACE NOTHING'}
+              {gmPlacement ? 'CHECK FAILED — PLACE NOTHING' : 'CHECK FAILED — SPEND AP, PLACE DISARMED DEVICE'}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity testID="place-device-cancel" onPress={onClose} style={{ padding: 10, alignItems: 'center' }}>

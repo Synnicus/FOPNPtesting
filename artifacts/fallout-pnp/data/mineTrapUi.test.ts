@@ -51,9 +51,34 @@ test('area profiles provide per-target blast zones and a single resolver payload
 test('device placement waits for the GM to confirm the Traps check', () => {
   assert.match(source, /GM rolls Traps/);
   assert.match(source, /CHECK SUCCEEDED — PLACE DEVICE/);
-  assert.match(source, /CHECK FAILED — SPEND AP, PLACE NOTHING/);
-  assert.match(source, /if \(succeeded\) \{/);
+  assert.match(source, /CHECK FAILED — SPEND AP, PLACE DISARMED DEVICE/);
+  assert.match(source, /if \(succeeded \|\| !gmPlacement\) \{/);
+  assert.match(source, /const deviceStatus = succeeded \|\| gmPlacement \? 'armed' as const : 'disarmed' as const/);
   assert.match(source, /combatDevice:\s*\{/);
+});
+
+test('explosive ammo shows its blast zones before confirmation and opens AoE for bystanders on a hit', () => {
+  const visualizer = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  assert.match(source, /explosiveAmmoAreaProfile/);
+  assert.match(source, /explosiveAmmoSplashTargetIds\.length > 0/);
+  assert.match(source, /targetZones: explosiveAmmoTargetZones/);
+  assert.match(source, /setShowAreaAttack\(true\)/);
+  assert.match(visualizer, /targetingBlastProfileId/);
+  assert.match(visualizer, /targetingBlastZoneCellHighlights/);
+  assert.match(visualizer, /p\.attackResolved/);
+});
+
+test('selected mines and traps get detonate and arm controls with persistent status', () => {
+  const dock = readFileSync(new URL('../components/tactical/CombatHudDock.tsx', import.meta.url), 'utf8');
+  const types = readFileSync(new URL('../context/types.ts', import.meta.url), 'utf8');
+  const appContext = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
+  assert.match(dock, /testID="combat-hud-device-controls"/);
+  assert.match(dock, /testID="combat-hud-device-detonate"/);
+  assert.match(dock, /testID="combat-hud-device-toggle-armed"/);
+  assert.match(dock, /deviceStatus === 'triggered' \? 'SPENT' : deviceStatus === 'armed' \? 'DISARM' : 'ARM'/);
+  assert.match(source, /const status = device\.combatDevice\.status === 'armed' \? 'disarmed' : 'armed'/);
+  assert.match(types, /status: 'armed' \| 'disarmed' \| 'triggered'/);
+  assert.match(appContext, /device\.status !== 'armed' && device\.status !== 'disarmed' && device\.status !== 'triggered'/);
 });
 
 test('legacy custom mines/traps keep their normal custom-dice path', () => {
@@ -86,7 +111,7 @@ test('vehicle cannon hits resolve blast zones instead of applying a second direc
   assert.match(source, /weaponAreaAttack\?\.profileId\?\.startsWith\('vehicle-cannon:'\)/);
   assert.match(source, /testID="resolve-vehicle-cannon-area"/);
   assert.match(source, /directHitTargetId: defender\.id/);
-  assert.match(source, /!isVehicleCannonAreaAttack && shotResults\.some\(s => s\.hit\)/);
+  assert.match(source, /!isVehicleCannonAreaAttack\s*&&\s*shotResults\.some\(s => s\.hit\)/);
   assert.match(source, /Apply the BLAST once, plus any in-range CONCUSSION/);
   assert.match(source, /vehicleCannonMissingEffects/);
   assert.match(source, /Roll or enter positive damage for both BLAST and CONCUSSION/);

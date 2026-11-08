@@ -84,23 +84,29 @@ test('placement confirmation stacks above the targeting prompt without covering 
 });
 
 test('vehicle Drive replaces Move and opens a floating route planner with a pre-confirm Pilot roll', () => {
-  assert.match(dock, /const isVehicle = !!attacker\?\.vehicle/);
-  assert.match(dock, /\{isVehicle \? \([\s\S]*?testID="combat-hud-drive"[\s\S]*?onPress=\{onOpenDriving\}/);
+  assert.match(dock, /const hasDriveControl = isVehicle \|\| driveControlAvailable/);
+  assert.match(dock, /\{hasDriveControl \? \([\s\S]*?testID="combat-hud-drive"[\s\S]*?onPress=\{onOpenDriving\}/);
   assert.match(dock, /testID="combat-hud-move"/);
   assert.doesNotMatch(dock, /combat-hud-vehicle-driving/);
   assert.match(visualizer, /onOpenDriving=\{toggleDrivingPanel\}/);
   assert.match(visualizer, /testID="combat-visualizer-drive-overlay"/);
   assert.match(visualizer, /testID="combat-visualizer-drive-popup"[\s\S]*?maxHeight: drivePanelMaxHeight/);
   assert.match(visualizer, /testID="combat-visualizer-drive-scroll"/);
-  assert.match(visualizer, /pathCells=\{movementMode \? movementPreview\?\.cells \?\? null : drivePanelOpen \? pathCells : null\}/);
+  assert.match(visualizer, /const hudVehicleCharacter = hudCharacter\?\.vehicle[\s\S]*?vehicleCrew\?\.pilotCharacterId/);
+  assert.match(visualizer, /drivePanelMode === 'plan'[\s\S]*?<DrivingPanel/);
+  assert.match(visualizer, /<PilotCheckPanel[\s\S]*?queueVehiclePilotCrash/);
+  assert.match(visualizer, /pathCells=\{movementMode \? movementPreview\?\.cells \?\? null : visibleDrivePathCells\}/);
   assert.match(visualizer, /drivePanelAvailableHeight[\s\S]*?Math\.floor\(drivePanelAvailableHeight \/ 3\)/);
-  assert.match(drivingPanel, /testID="driving-plan-preview"/);
-  assert.match(drivingPanel, /testID="driving-pilot-roll-preview"/);
-  assert.match(drivingPanel, /Required Pilot check: roll d100 at or below \{0\}/);
+  assert.match(drivingPanel, /testID="driving-performance-readouts"/);
+  assert.match(drivingPanel, /testID="driving-speed-minus"/);
+  assert.match(drivingPanel, /testID="driving-speed-plus"/);
+  assert.match(drivingPanel, /export function PilotCheckPanel/);
+  assert.match(drivingPanel, /testID="pilot-check-modifiers"/);
+  assert.match(drivingPanel, /testID="pilot-check-auto-roll"/);
+  assert.match(drivingPanel, /testID="pilot-check-apply-roll"/);
   assert.match(drivingPanel, /QUEUE PATH/);
-  assert.match(drivingPanel, /testID=\{`driving-maneuver-\$\{m\}`\}/);
-  assert.match(drivingPanel, /testID="driving-terrain"/);
-  assert.doesNotMatch(drivingPanel, /PILOT_TERRAINS\.map/);
+  assert.match(drivingPanel, /testID=\{`driving-maneuver-\$\{value\}`\}/);
+  assert.doesNotMatch(drivingPanel, /PilotTerrainPicker/);
   assert.match(settings, /testID="combat-map-driving-terrain"/);
   assert.match(settings, /This terrain modifier applies to every vehicle on this map/);
   assert.match(terrainPicker, /PILOT_TERRAINS\.map/);
@@ -110,6 +116,13 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
   assert.match(board2d, /createMovementAnimation/);
   assert.match(board3d, /updateTokenMovementAnimations\(runtime, now\)/);
   assert.match(board3d, /previousPath\?\.check === 'success'/);
+});
+
+test('capsized sea vehicles render overturned in 3D and carry a clear 2D marker', () => {
+  assert.match(board3d, /if \(isVehicle && character\.vehicle\?\.capsized\)[\s\S]*?modelGroup\.rotation\.set/);
+  assert.match(board2d, /const capsized = veh && ch\?\.vehicle\?\.capsized === true/);
+  assert.match(board2d, /rotate\(\$\{vehicleArtworkFacing \+ \(capsized \? 180 : 0\)\}\)/);
+  assert.match(board2d, /CAPSIZED/);
 });
 
 test('movement interpolation follows queued vehicle route points and reaches the final cell', () => {

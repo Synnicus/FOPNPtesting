@@ -249,6 +249,14 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     })));
     await change(() => current().nextTurn());
     assert.equal(current().tacticalBoard.tokens.find(token => token.characterId === vehicleTwo.id)?.q, 45, 'a failed Pilot check leaves the vehicle in place');
+    assert.equal(current().currentRound, 1, 'the vehicle turn cannot end before crash outcomes are applied');
+    await change(() => current().updateTacticalBoard(board => ({
+      ...board,
+      tokens: board.tokens.map(token => token.characterId === vehicleTwo.id && token.path
+        ? { ...token, path: { ...token.path, crashResolved: true } }
+        : token),
+    })));
+    await change(() => current().nextTurn());
     assert.equal(current().currentRound, 2);
     assert.equal(current().characters.find(character => character.id === runner.id)?.currentAP, runner.maxAP, 'AP refreshes when the runner begins their own next-round turn');
     assert.deepEqual(boardTokenFor(gunner.id, current().tacticalBoard, current().characters), movedOne, 'the assigned gunner follows the vehicle position');

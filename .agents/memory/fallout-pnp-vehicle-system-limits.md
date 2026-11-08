@@ -1,12 +1,14 @@
 ---
 name: Vehicle system limitations
-description: Manual-derived behavior and the movement-state simplification for disabled vehicle systems.
+description: Manual-derived behavior for disabled vehicle systems, crashes, wreckage escape, and sea-vehicle capsizing.
 ---
 
 Apply the manual's per-system consequences when a vehicle system becomes inoperative: engine failure halts the vehicle, controls prevent steering/speed control, drive failure prevents acceleration but permits coasting, tread failure stops the vehicle, and tire failure requires an immediate Pilot check and reduces top speed to 25%. Structural failure remains descriptive.
 
-For a tread crash, use a positive tactical-board speed only when the vehicle was marked moving. If the vehicle is moving but no current speed is recorded, ask the GM for its speed rather than using top speed. Let the GM select actual occupants; do not infer passengers from capacity. Roll the printed per-occupant d10 damage and leave unspecific vehicle-system distribution and injury application to GM adjudication.
+For ground crashes, use the recorded positive tactical-board speed; never substitute top speed. The actual occupants and vehicle frame each take one d10 per full 10 KPH. A restrained occupant's limb-break chance is half speed, rounded up; a d100 result of 5 or less is a head wound and triggers a second, unrestrained limb roll. A head wound caps HP at 10 and knocks the character out for 15 minus Endurance rounds. Uninjured survivors spend one full round escaping wreckage; a broken-limb survivor spends three, unless an uninjured ally spends a full turn helping.
 
-**Why:** Vehicle profiles track a moving/stopped flag but do not store velocity or passenger crash state. Engine and tread failures therefore set movement to stopped immediately; drive failure preserves an existing moving state while zeroing acceleration.
+Sea vehicles use a separate crash result: no standard impact damage or broken-limb rolls. A failed Pilot check capsizes the vehicle, throws its crew into the water, and sinks unsecured firearms, loose supplies, and heavy metallic armor. Mark occupants as swimming; tactical movement costs triple AP. Keep free-hand and flotation-capacity restrictions as GM adjudication rather than guessing from incomplete inventory weights.
 
-**How to apply:** Keep combat movement controls, resolved performance, hit modifiers, and the character vehicle panel consistent with these rules. Any later velocity or crash-resolution model should replace the current immediate-stop simplification without changing the manual consequences.
+**Why:** Vehicle profiles track only moving/stopped state, and crew/inventory records do not reliably establish actual occupants, restraints, secured gear, or complete flotation weight. Use recorded speed and explicit GM choices instead of inventing those values.
+
+**How to apply:** Preserve the normal vehicle initiative: queue the route on the pilot's turn, resolve its Pilot check and crash on the vehicle's turn, then apply escape time only across a conscious character's own full turn. Keep disabled-system effects and the sea exception distinct from ground crash handling.

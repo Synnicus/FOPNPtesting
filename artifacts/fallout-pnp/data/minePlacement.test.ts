@@ -17,9 +17,9 @@ test('placement confirmation shows effective Traps and delegates the roll to the
   assert.match(modal, /Roll Traps yourself/);
   assert.match(modal, /A successful check opens a movable placement preview/);
   assert.match(modal, /CHECK SUCCEEDED — PLACE DEVICE/);
-  assert.match(modal, /CHECK FAILED — SPEND AP, PLACE NOTHING/);
+  assert.match(modal, /CHECK FAILED — SPEND AP, PLACE DISARMED DEVICE/);
   assert.match(placement, /spendAP\(placementActor\.id, AP_COSTS\.LAYING_MINE\)/);
-  assert.match(placement, /if \(succeeded\) \{/);
+  assert.match(placement, /if \(succeeded \|\| !gmPlacement\) \{/);
   assert.doesNotMatch(modal, /Math\.random|rollDie|rollD10/);
   assert.match(source, /label: 'LAY MINE'.*onPress: handleLayMine/);
   assert.match(modal, /gmPlacement\s*\?\s*'GM placement: the GM confirms the Traps check/);

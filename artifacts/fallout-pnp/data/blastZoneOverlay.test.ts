@@ -30,7 +30,7 @@ test('51mm mortar hexes use red through 20m and orange from 21–50m', () => {
 
 test('blast zone cells are shared by the 2D and 3D board renderers', () => {
   assert.match(visualizerSource, /buildBlastZoneCellHighlights\(board, impact, zones, ZONE_COLORS\)/);
-  assert.equal(visualizerSource.match(/blastZoneCells=\{blastZoneCellHighlights\}/g)?.length, 2);
+  assert.equal(visualizerSource.match(/blastZoneCells=\{displayedBlastZoneCellHighlights\}/g)?.length, 2);
   assert.match(board2dSource, /props\.blastZoneCells/);
   assert.match(board3dSource, /props\.blastZoneCells/);
 });

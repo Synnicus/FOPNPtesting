@@ -475,6 +475,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const renderToken = (t: BoardToken) => {
     const ch = charOf(t.characterId);
     const veh = !!ch?.vehicle;
+    const capsized = veh && ch?.vehicle?.capsized === true;
     const deadCharacter = !!ch && !veh && ch.currentHp <= 0;
     const statusBadges = ch && !veh ? combatStatusBadgesFor(ch) : [];
     const targetingBand = props.targetingHighlights?.find(highlight => highlight.characterId === t.characterId)?.band;
@@ -537,12 +538,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           </G>
         ) : null}
         {veh && uri ? (
-          <G transform={`translate(${p.x} ${p.y}) rotate(${vehicleArtworkFacing})`}>
+          <G transform={`translate(${p.x} ${p.y}) rotate(${vehicleArtworkFacing + (capsized ? 180 : 0)})`}>
             <RecoverableSvgImage reloadKey={assetReloadKey} href={uri} x={-t.width * CELL / 2} y={-t.length * CELL / 2}
               width={t.width * CELL} height={t.length * CELL} preserveAspectRatio="xMidYMid meet" />
           </G>
         ) : veh ? (
-          <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
+          <G transform={`translate(${p.x} ${p.y}) rotate(${facing + (capsized ? 180 : 0)})`}>
             {uri ? (
               <RecoverableSvgImage reloadKey={assetReloadKey} href={uri} x={-iconW / 2} y={-iconH / 2} width={iconW} height={iconH} preserveAspectRatio="xMidYMid meet" />
             ) : vehiclePaths ? (
@@ -573,6 +574,30 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             <Circle cx={p.x} cy={p.y} r={r} fill="none" stroke={sel ? c.primary : c.background} strokeWidth={2} />
           </G>
         )}
+        {capsized ? (
+          <G pointerEvents="none">
+            <Rect
+              x={p.x - 27}
+              y={p.y - tokenR - 6}
+              width={54}
+              height={12}
+              rx={3}
+              fill={c.destructive}
+              stroke={c.background}
+              strokeWidth={1}
+            />
+            <SvgText
+              x={p.x}
+              y={p.y - tokenR + 2}
+              textAnchor="middle"
+              fontSize={7}
+              fontWeight="900"
+              fill={c.background}
+            >
+              CAPSIZED
+            </SvgText>
+          </G>
+        ) : null}
         {veh && targetingColor ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${vehicleArtworkFacing})`}>
             <Rect

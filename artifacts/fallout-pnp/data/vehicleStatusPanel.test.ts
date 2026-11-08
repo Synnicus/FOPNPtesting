@@ -15,9 +15,11 @@ test('vehicle Status button sits beneath its portrait and opens a status popup f
   const crewButton = dock.indexOf('testID="combat-hud-vehicle-crew"');
   const statusButton = dock.indexOf('testID="combat-hud-vehicle-status"');
   const portraitPanel = dock.indexOf('testID="combat-hud-selected-character-panel"');
+  const vehicleControls = dock.indexOf('testID="combat-hud-vehicle-controls"');
+  const vehicleStats = dock.indexOf('testID="combat-hud-vehicle-stats"');
   const centerControls = dock.indexOf('testID="combat-hud-center-controls"');
   assert.ok(portraitPanel >= 0 && portraitPanel < statusButton && statusButton < centerControls);
-  assert.ok(crewButton > centerControls);
+  assert.ok(vehicleControls < crewButton && crewButton < vehicleStats && vehicleStats < centerControls);
   assert.match(dock.slice(statusButton, centerControls), /width: portraitWidth/);
   assert.match(dock.slice(statusButton, centerControls), /minHeight: 21/);
   assert.match(dock.slice(statusButton), /\{tr\('STATUS'\)\}/);

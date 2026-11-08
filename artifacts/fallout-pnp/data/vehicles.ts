@@ -9,6 +9,7 @@ export interface VehicleTreadCrashEvent {
   category: VehicleCategory;
   speedKph: number | null;
   wasMoving: boolean;
+  cause?: 'tread-failure' | 'pilot-failure';
 }
 
 /** Number of d10 crash-damage dice per occupant: one for each full 10 KPH. */

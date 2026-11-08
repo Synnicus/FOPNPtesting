@@ -78,3 +78,16 @@ test('horizontal weapon controls fit the center column and center fire modes ben
   assert.match(dock, /horizontalLayout \? \(compact \? 68 : 72\) : undefined/);
   assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?testID="combat-hud-action-controls"/);
 });
+
+test('vehicle HUD stacks only crew, drive, and end-turn beside vertical performance stats', () => {
+  const vehicleControlsStart = dock.indexOf('testID="combat-hud-vehicle-controls"');
+  const vehicleControlsEnd = dock.indexOf('testID="combat-hud-center-controls"', vehicleControlsStart);
+  const vehicleControls = dock.slice(vehicleControlsStart, vehicleControlsEnd);
+  assert.ok(vehicleControlsStart >= 0 && vehicleControlsEnd > vehicleControlsStart);
+  assert.match(vehicleControls, /testID="combat-hud-vehicle-crew"[\s\S]*?testID="combat-hud-drive"[\s\S]*?testID="combat-hud-end-turn"/);
+  assert.doesNotMatch(vehicleControls, /combat-hud-target|combat-hud-attack|combat-hud-open-actions/);
+  assert.match(vehicleControls, /testID="combat-hud-vehicle-stats"/);
+  assert.match(dock, /vehicleStatRows = \[[\s\S]*?CURRENT SPEED[\s\S]*?TOP SPEED[\s\S]*?ACCELERATION[\s\S]*?BRAKING[\s\S]*?TURN RADIUS/);
+  assert.match(modal, /vehicleStats=\{hudVehicleStats\}/);
+  assert.match(dock, /\{!isVehicle && !isCombatDevice \? \([\s\S]*?testID="combat-hud-action-controls"/);
+});

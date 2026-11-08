@@ -85,8 +85,8 @@ test('the lower HUD opens actions and movement for the selected character', () =
   assert.match(modalSource, /hasSelectedCharacter=\{!!selectedId\}/);
   assert.match(modalSource, /const movementActorId = movementCharacterId \?\? selectedId \?\? p\.attackerId/);
   assert.match(modalSource, /p\.onAttackerChange\(characterId\);[\s\S]*?setPopup\('actions'\)/);
-  assert.match(dockSource, /disabled=\{!canMove\}/);
-  assert.match(dockSource, /disabled=\{!attacker \|\| isVehicle \|\| !!attacker\.combatDevice\}/);
+  assert.match(dockSource, /disabled=\{!canMove \|\| isWreckageEscaping\}/);
+  assert.match(dockSource, /disabled=\{!attacker \|\| isVehicle \|\| !!attacker\.combatDevice \|\| isWreckageEscaping\}/);
   assert.match(dockSource, /HP \{0\}\/\{1\}/);
 });
 
