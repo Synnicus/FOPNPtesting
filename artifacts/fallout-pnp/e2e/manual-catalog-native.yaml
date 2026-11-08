@@ -158,6 +158,16 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "Protectron"
 
+# Leaving and reopening Bestiary must restore its default Beast category.
+- tapOn: "Campaign"
+- tapOn: "Bestiary"
+- assertVisible: "BESTIARY"
+- scrollUntilVisible:
+    element: "Giant Rat"
+    direction: DOWN
+- assertVisible: "Giant Rat"
+- assertNotVisible: "Protectron"
+
 # Catalog navigation must not lose the active campaign character.
 - tapOn: "Campaign"
 - scrollUntilVisible:
