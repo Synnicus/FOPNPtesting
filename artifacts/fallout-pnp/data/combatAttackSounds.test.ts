@@ -15,10 +15,12 @@ import {
   getCombatWeaponSoundPlaybackIntervalMs,
   getCombatWeaponSoundProfile,
 } from './combatSoundProfiles.ts';
+import { createCombatAttackSoundPlayback } from './combatSoundPlayback.ts';
 
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const equipmentScreen = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
 const combatSoundAssets = readFileSync(new URL('./combatSoundAssets.ts', import.meta.url), 'utf8');
+const combatSoundPlayback = readFileSync(new URL('./combatSoundPlayback.ts', import.meta.url), 'utf8');
 
 function getEncodedMp3DurationMs(assetPath: string): number {
   const bytes = readFileSync(new URL(`../assets/combat-generated/${assetPath}`, import.meta.url));
@@ -175,6 +177,72 @@ test('burst players stay reserved through each tail and queue instead of replaci
   });
 });
 
+test('interrupting a queued burst pauses its player pool and a new attack can play', () => {
+  const pauses = [0, 0, 0];
+  const played: Array<{ shotIndex: number; playerIndex: number }> = [];
+  let nowMs = 0;
+  let nextTimerId = 0;
+  let soundsEnabled = true;
+  const timers = new Map<number, { callback: () => void; dueAtMs: number }>();
+  const scheduler = {
+    now: () => nowMs,
+    setTimeout: (callback: () => void, delayMs: number) => {
+      const timerId = ++nextTimerId;
+      timers.set(timerId, { callback, dueAtMs: nowMs + delayMs });
+      return timerId;
+    },
+    clearTimeout: (timer: unknown) => { timers.delete(timer as number); },
+  };
+  const advanceBy = (durationMs: number) => {
+    const endAtMs = nowMs + durationMs;
+    while (true) {
+      const nextTimer = [...timers.entries()]
+        .filter(([, timer]) => timer.dueAtMs <= endAtMs)
+        .sort(([, left], [, right]) => left.dueAtMs - right.dueAtMs)[0];
+      if (!nextTimer) break;
+      const [timerId, timer] = nextTimer;
+      nowMs = timer.dueAtMs;
+      timers.delete(timerId);
+      timer.callback();
+    }
+    nowMs = endAtMs;
+  };
+  const playback = createCombatAttackSoundPlayback(
+    pauses.map((_, playerIndex) => ({
+      pause: () => { pauses[playerIndex] += 1; },
+    })),
+    scheduler,
+  );
+  const sequence = {
+    shotCount: 8,
+    intervalMs: 20,
+    tailDurationMs: 500,
+    isEnabled: () => soundsEnabled,
+    playShot: (shotIndex: number, playerIndex: number) => played.push({ shotIndex, playerIndex }),
+  };
+
+  playback.play(sequence);
+  advanceBy(60);
+  assert.deepEqual([...new Set(played.map(shot => shot.playerIndex))], [0, 1, 2]);
+  assert.equal(timers.size, 1, 'the next queued shot waits for a player tail to finish');
+
+  playback.interrupt();
+  const playedAtInterruption = played.length;
+  assert.equal(timers.size, 0, 'interruption clears the queued shot timer');
+  advanceBy(1000);
+  assert.equal(played.length, playedAtInterruption, 'queued shots must not return after focus resumes');
+  assert.deepEqual(pauses, [1, 1, 1], 'each dedicated attack player is paused');
+
+  playback.play({ ...sequence, shotCount: 1 });
+  assert.deepEqual(played.at(-1), { shotIndex: 0, playerIndex: 0 });
+
+  playback.play({ ...sequence, shotCount: 2 });
+  const playedBeforeMute = played.length;
+  soundsEnabled = false;
+  advanceBy(20);
+  assert.equal(played.length, playedBeforeMute, 'a muted preference also suppresses queued follow-up shots');
+});
+
 test('sound spacing exceeds each short effect duration for clear sequential playback', () => {
   assert.ok(getCombatAttackSoundIntervalMs('firearm') > 230);
   assert.ok(getCombatAttackSoundIntervalMs('blade') > 360);
@@ -213,11 +281,14 @@ test('every weapon sound profile has measured tail timing and burst playback use
     assert.ok(COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] > 0, `${profile.id} needs measured tail timing`);
   }
   assert.match(combatScreen, /getCombatWeaponSoundPlaybackIntervalMs\(profile,\s*safeShotCount\)/);
-  assert.match(combatScreen, /getAvailableCombatAttackSoundPlayer\(\s*attackSoundPlayerBusyUntilRef\.current,\s*Date\.now\(\)/);
-  assert.match(combatScreen, /attackSoundPlayerBusyUntilRef\.current\[playerChoice\.playerIndex\]\s*=\s*Date\.now\(\)\s*\+\s*tailDurationMs/);
-  assert.match(combatScreen, /playerChoice\.playerIndex === null[\s\S]*?setTimeout\(\(\) => playShot\(shotIndex\), playerChoice\.delayMs\)/);
+  assert.match(combatSoundPlayback, /getAvailableCombatAttackSoundPlayer\(playerBusyUntil,\s*scheduler\.now\(\)\)/);
+  assert.match(combatSoundPlayback, /playerBusyUntil\[playerChoice\.playerIndex\]\s*=\s*scheduler\.now\(\)\s*\+\s*sequence\.tailDurationMs/);
+  assert.match(combatSoundPlayback, /playerChoice\.playerIndex === null[\s\S]*?schedule\(\(\) => playShot\(shotIndex\), playerChoice\.delayMs\)/);
   assert.match(combatScreen, /const combatAttackSfxPlayers = \[\s*combatAttackSfxPlayer0,\s*combatAttackSfxPlayer1,\s*combatAttackSfxPlayer2/);
   assert.match(combatScreen, /attackPlayerIndex === undefined[\s\S]*?combatAttackSfxPlayers\[attackPlayerIndex % combatAttackSfxPlayers\.length\]/);
+  assert.match(combatScreen, /combatAttackSoundPlayback\.play\(\{[\s\S]*?tailDurationMs,[\s\S]*?playShot:/);
+  assert.match(combatScreen, /isEnabled: \(\) => combatSoundsEnabledRef\.current/);
+  assert.match(combatScreen, /combatAttackSoundPlayback\.interrupt\(\)/);
 });
 
 test('every mapped weapon clip duration matches its recorded tail timing', () => {
@@ -256,7 +327,7 @@ test('grenade launcher, mortar, and rocket launcher profiles use previewable cli
 
 test('weapon previews use the combat volume and stop when replaced or closed', () => {
   assert.match(equipmentScreen, /previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME \* combatSoundsVolume/);
-  assert.match(combatScreen, /playCombatSfx\(\s*source,\s*COMBAT_WEAPON_SOUND_BASE_VOLUME,\s*playerChoice\.playerIndex/);
+  assert.match(combatScreen, /playCombatSfx\(\s*source,\s*COMBAT_WEAPON_SOUND_BASE_VOLUME,\s*playerIndex/);
   assert.match(equipmentScreen, /const stopPreview = useCallback\(\(\) => \{\s*previewPlayer\.pause\(\);/);
   assert.match(equipmentScreen, /stopPreview\(\);\s*previewPlayer\.volume = COMBAT_WEAPON_SOUND_BASE_VOLUME/);
   assert.match(equipmentScreen, /visible=\{visible && showCombatSoundPicker\}/);
@@ -284,7 +355,7 @@ test('new attack cues are connected to audio players and still follow Combat Sou
   assert.match(combatScreen, /if \(!combatSoundsEnabledRef\.current\) return/);
   assert.match(combatScreen, /player\.volume = volume \* combatSoundsVolumeRef\.current/);
   assert.match(combatScreen, /player\.replace\(source\)/);
-  assert.match(combatScreen, /sequenceId !== attackSoundSequenceIdRef\.current/);
+  assert.match(combatSoundPlayback, /currentSequenceId !== sequenceId/);
 });
 
 test('triggered mines and traps play their weapon cue through area resolution', () => {

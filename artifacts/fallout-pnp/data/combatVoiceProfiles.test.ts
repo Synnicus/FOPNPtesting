@@ -8,6 +8,7 @@ import {
   isCustomCombatVoiceProfileCollection,
 } from './combatVoiceProfiles.ts';
 import { getBestiaryCombatSoundProfileId } from './combatSoundProfiles.ts';
+import { pauseCombatVoiceCuePlayers } from './combatSoundPlayback.ts';
 
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
@@ -54,12 +55,28 @@ test('character injury cues use the latest selected campaign Combat Sounds prefe
     combatScreen.indexOf('const lastAreaImpactRequestId'),
   );
   assert.match(soundEffect, /getCharacterHpSoundEvents\(previousHp, characters\)/);
-  assert.match(soundEffect, /if \(source !== undefined\) playCombatSfx\(source, 0\.54\)/);
+  assert.match(soundEffect, /if \(source !== undefined\) playCombatSfx\(source, 0\.54, undefined, true\)/);
   const sharedSoundPlayer = combatScreen.slice(
     combatScreen.indexOf('const playCombatSfx = useCallback'),
     combatScreen.indexOf('const playCombatImpact'),
   );
   assert.match(sharedSoundPlayer, /if \(!combatSoundsEnabledRef\.current\) return/);
+  assert.match(sharedSoundPlayer, /if \(isVoiceCue\) combatVoiceCuePlayersRef\.current\.add\(player\)/);
+});
+
+test('lifecycle interruptions pause voice cues and resume with clean attack players', () => {
+  const paused: string[] = [];
+  pauseCombatVoiceCuePlayers([
+    { pause: () => paused.push('voice one') },
+    { pause: () => paused.push('voice two') },
+  ]);
+  assert.deepEqual(paused, ['voice one', 'voice two']);
+
+  assert.match(combatScreen, /state !== 'active'[\s\S]*?combatImpactPlayback\.interrupt\(\);[\s\S]*?interruptCombatSoundCues\(\)/);
+  assert.match(combatScreen, /if \(wasInterrupted\) \{[\s\S]*?combatImpactPlayback\.interrupt\(\);[\s\S]*?interruptCombatSoundCues(?:\(true\))?/);
+  assert.match(combatScreen, /pauseCombatVoiceCuePlayers\(combatVoiceCuePlayersRef\.current\)/);
+  assert.match(combatScreen, /interruptCombatSoundCues\(true\)/);
+  assert.match(combatScreen, /if \(clearVoiceCuePlayers\) combatVoiceCuePlayersRef\.current\.clear\(\)/);
 });
 
 test('voice profile validation accepts campaign audio and enforces unique IDs and size limits', () => {

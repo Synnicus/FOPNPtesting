@@ -82,6 +82,7 @@ import {
   hasAreaCombatDamage,
   hasDirectCombatDamage,
 } from '@/data/combatImpact';
+import { createCombatAttackSoundPlayback, pauseCombatVoiceCuePlayers } from '@/data/combatSoundPlayback';
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
 import {
   resolveVehiclePerformance,
@@ -103,14 +104,12 @@ import {
   vehiclePilotTerrainModifier,
 } from '@/data/vehicles';
 import {
-  getAvailableCombatAttackSoundPlayer,
   getCombatAttackSoundFamily,
   getCombatAttackSoundIntervalMs,
   getCombatAttackSoundShotCount,
   type CombatAttackSoundFamily,
 } from '@/data/combatAttackSounds';
 import {
-  COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
   COMBAT_WEAPON_SOUND_TAIL_MS,
   getCombatCharacterSoundProfileId,
   getCombatWeaponSoundProfile,
@@ -1071,34 +1070,13 @@ export default function CombatScreen() {
     ),
     [combatImpactPlayer],
   );
-  useEffect(() => {
-    let wasInterrupted = false;
-    const subscription = AppState.addEventListener('change', state => {
-      setIsAppActive(state === 'active');
-      if (state !== 'active') {
-        wasInterrupted = true;
-        combatImpactPlayback.interrupt();
-        return;
-      }
-      if (wasInterrupted) combatImpactPlayback.interrupt();
-      wasInterrupted = false;
-    });
-    return () => {
-      subscription.remove();
-      combatImpactPlayback.interrupt();
-    };
-  }, [combatImpactPlayback]);
   const combatOutcomeSoundPlayers: CombatOutcomeSoundPlayers = {
     miss: combatMissPlayer,
     critical: combatCriticalHitPlayer,
   };
   const outcomeSoundReceiptRef = useRef('');
-  const attackSoundSequenceIdRef = useRef(0);
-  const attackSoundTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const attackSoundPlayerBusyUntilRef = useRef<number[]>(
-    Array.from({ length: COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS }, () => 0),
-  );
   const combatSfxPlayerCursorRef = useRef(0);
+  const combatVoiceCuePlayersRef = useRef(new Set<{ pause: () => void }>());
   const combatAttackSfxPlayer0 = useAudioPlayer(null);
   const combatAttackSfxPlayer1 = useAudioPlayer(null);
   const combatAttackSfxPlayer2 = useAudioPlayer(null);
@@ -1107,7 +1085,20 @@ export default function CombatScreen() {
     combatAttackSfxPlayer1,
     combatAttackSfxPlayer2,
   ];
-  const playCombatSfx = useCallback((source: CombatAudioSource, volume = 0.48, attackPlayerIndex?: number) => {
+  const combatAttackSoundPlayback = useMemo(
+    () => createCombatAttackSoundPlayback([
+      combatAttackSfxPlayer0,
+      combatAttackSfxPlayer1,
+      combatAttackSfxPlayer2,
+    ]),
+    [combatAttackSfxPlayer0, combatAttackSfxPlayer1, combatAttackSfxPlayer2],
+  );
+  const playCombatSfx = useCallback((
+    source: CombatAudioSource,
+    volume = 0.48,
+    attackPlayerIndex?: number,
+    isVoiceCue = false,
+  ) => {
     if (!combatSoundsEnabledRef.current) return;
     const players = [
       combatSfxPlayer0, combatSfxPlayer1, combatSfxPlayer2, combatSfxPlayer3,
@@ -1120,6 +1111,8 @@ export default function CombatScreen() {
       : combatAttackSfxPlayers[attackPlayerIndex % combatAttackSfxPlayers.length];
     if (!player) return;
     if (attackPlayerIndex === undefined) combatSfxPlayerCursorRef.current += 1;
+    if (isVoiceCue) combatVoiceCuePlayersRef.current.add(player);
+    else combatVoiceCuePlayersRef.current.delete(player);
     player.volume = volume * combatSoundsVolumeRef.current;
     player.replace(source);
     player.play();
@@ -1138,10 +1131,7 @@ export default function CombatScreen() {
     shotCount: number,
     weapon?: Weapon | null,
   ) => {
-    attackSoundSequenceIdRef.current += 1;
-    const sequenceId = attackSoundSequenceIdRef.current;
-    attackSoundTimersRef.current.forEach(clearTimeout);
-    attackSoundTimersRef.current = [];
+    combatAttackSoundPlayback.cancelPending();
     if (!combatSoundsEnabledRef.current) return;
     const profileId = getCombatWeaponSoundProfileId(weapon, customCombatWeaponSoundProfiles);
     const profile = getCombatWeaponSoundProfile(profileId, customCombatWeaponSoundProfiles);
@@ -1158,33 +1148,45 @@ export default function CombatScreen() {
     const intervalMs = profile
       ? getCombatWeaponSoundPlaybackIntervalMs(profile, safeShotCount)
       : (family ? getCombatAttackSoundIntervalMs(family) : 300);
-    const playShot = (shotIndex: number) => {
-      if (sequenceId !== attackSoundSequenceIdRef.current || !combatSoundsEnabledRef.current) return;
-      const playerChoice = getAvailableCombatAttackSoundPlayer(
-        attackSoundPlayerBusyUntilRef.current,
-        Date.now(),
-      );
-      if (playerChoice.playerIndex === null) {
-        attackSoundTimersRef.current.push(setTimeout(() => playShot(shotIndex), playerChoice.delayMs));
-        return;
-      }
-      attackSoundPlayerBusyUntilRef.current[playerChoice.playerIndex] = Date.now() + tailDurationMs;
-      playCombatSfx(
+    combatAttackSoundPlayback.play({
+      shotCount: safeShotCount,
+      intervalMs,
+      tailDurationMs,
+      isEnabled: () => combatSoundsEnabledRef.current,
+      playShot: (_shotIndex, playerIndex) => playCombatSfx(
         source,
         COMBAT_WEAPON_SOUND_BASE_VOLUME,
-        playerChoice.playerIndex,
-      );
-      if (shotIndex + 1 < safeShotCount) {
-        attackSoundTimersRef.current.push(setTimeout(() => playShot(shotIndex + 1), intervalMs));
-      }
+        playerIndex,
+      ),
+    });
+  }, [combatAttackSoundPlayback, customCombatWeaponSoundProfiles, playCombatSfx]);
+  useEffect(() => {
+    let wasInterrupted = false;
+    const interruptCombatSoundCues = (clearVoiceCuePlayers = false) => {
+      combatAttackSoundPlayback.interrupt();
+      pauseCombatVoiceCuePlayers(combatVoiceCuePlayersRef.current);
+      if (clearVoiceCuePlayers) combatVoiceCuePlayersRef.current.clear();
     };
-    playShot(0);
-  }, [customCombatWeaponSoundProfiles, playCombatSfx]);
-  useEffect(() => () => {
-    attackSoundSequenceIdRef.current += 1;
-    attackSoundTimersRef.current.forEach(clearTimeout);
-    attackSoundTimersRef.current = [];
-  }, []);
+    const subscription = AppState.addEventListener('change', state => {
+      setIsAppActive(state === 'active');
+      if (state !== 'active') {
+        wasInterrupted = true;
+        combatImpactPlayback.interrupt();
+        interruptCombatSoundCues();
+        return;
+      }
+      if (wasInterrupted) {
+        combatImpactPlayback.interrupt();
+        interruptCombatSoundCues(true);
+      }
+      wasInterrupted = false;
+    });
+    return () => {
+      subscription.remove();
+      combatImpactPlayback.interrupt();
+      interruptCombatSoundCues(true);
+    };
+  }, [combatAttackSoundPlayback, combatImpactPlayback]);
   const previousCharacterHpRef = useRef<Map<string, number> | null>(null);
   useEffect(() => {
     const previousHp = previousCharacterHpRef.current;
@@ -1193,7 +1195,7 @@ export default function CombatScreen() {
         const profileId = getCombatCharacterSoundProfileId(character, customCombatVoiceProfiles);
         const sounds = getCombatVoiceSoundAssets(profileId, customCombatVoiceProfiles);
         const source = sounds?.[kind];
-        if (source !== undefined) playCombatSfx(source, 0.54);
+        if (source !== undefined) playCombatSfx(source, 0.54, undefined, true);
       });
     }
     previousCharacterHpRef.current = new Map(characters.map(character => [character.id, character.currentHp]));

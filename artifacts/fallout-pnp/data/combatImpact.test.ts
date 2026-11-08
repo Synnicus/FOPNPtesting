@@ -159,7 +159,7 @@ test('direct and area combat handlers request at most one impact for HP damage o
   assert.match(combatScreen, /attackApplied\.current \|\|/);
   assert.match(combatScreen, /createCombatImpactPlayback\([\s\S]*?\(\) => combatSoundsEnabledRef\.current,[\s\S]*?\(\) => combatSoundsVolumeRef\.current/);
   assert.match(combatScreen, /AppState\.addEventListener\('change', state =>/);
-  assert.match(combatScreen, /if \(wasInterrupted\) combatImpactPlayback\.interrupt\(\)/);
+  assert.match(combatScreen, /if \(wasInterrupted\) \{[\s\S]*?combatImpactPlayback\.interrupt\(\)/);
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-impact\.wav'\)\)/);
   assert.doesNotMatch(combatScreen, /systemSoundsEnabled|musicEnabled|musicVolume/);
 });
