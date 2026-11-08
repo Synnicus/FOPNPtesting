@@ -11,18 +11,21 @@ const packageSource = JSON.parse(readFileSync(new URL('../package.json', import.
 };
 
 test('native custom perk grant fixture includes skill and SPECIAL source records', () => {
-  assert.match(fixtureSource, /kind: 'skillBonus', skill: 'smallGuns', amount: 10/);
-  assert.match(fixtureSource, /kind: 'specialBonus', special: 'strength', amount: 1/);
+  assert.match(fixtureSource, /level: 6/);
+  assert.match(fixtureSource, /perks: \[\]/);
+  assert.match(fixtureSource, /maxRanks: 2/);
+  assert.match(fixtureSource, /kind: 'skillBonus', skill: 'smallGuns', value: 10, perRank: true/);
+  assert.match(fixtureSource, /kind: 'specialBonus', special: 'strength', value: 1, perRank: false/);
   assert.match(fixtureSource, /application: 'oneTime'/);
   assert.match(fixtureSource, /unspentSkillPoints: 5/);
 });
 
-test('native custom perk grant flow checks persisted grants by refunding after a cold restart', () => {
-  assert.match(nativeFlowSource, /# The cold restart[\s\S]*?- stopApp\s*- launchApp[\s\S]*?character-refund-all-perk-ranks-\$\{PERK_ID\}/);
-  assert.match(nativeFlowSource, /character-active-perk-\$\{PERK_ID\}[\s\S]*?assertVisible: "Rank 1\/1"/);
-  assert.match(nativeFlowSource, /character-special-strength-effective[\s\S]*?text: "7"[\s\S]*?text: "6"/);
-  assert.match(nativeFlowSource, /character-skill-smallGuns-effective[\s\S]*?text: "36%"[\s\S]*?text: "26%"/);
-  assert.match(nativeFlowSource, /# Confirm the refund[\s\S]*?- stopApp\s*- launchApp/);
+test('native custom perk grant flow refunds one persisted rank and keeps rank-one grants after a second restart', () => {
+  assert.match(nativeFlowSource, /character-perk-option-\$\{PERK_ID\}[\s\S]*?character-increase-perk-rank-\$\{PERK_ID\}/);
+  assert.match(nativeFlowSource, /# The cold restart[\s\S]*?- stopApp\s*- launchApp[\s\S]*?Rank 2\/2[\s\S]*?character-refund-perk-rank-\$\{PERK_ID\}/);
+  assert.match(nativeFlowSource, /Rank 1\/2[\s\S]*?character-special-strength-effective[\s\S]*?text: "7"/);
+  assert.match(nativeFlowSource, /character-skill-smallGuns-effective[\s\S]*?text: "46%"[\s\S]*?text: "36%"/);
+  assert.match(nativeFlowSource, /# Confirm the refund[\s\S]*?- stopApp\s*- launchApp[\s\S]*?Rank 1\/2/);
   assert.match(packageSource.scripts['test:native:custom-perk-grants'] ?? '', /e2e\/custom-perk-grants-native\.yaml/);
 });
 

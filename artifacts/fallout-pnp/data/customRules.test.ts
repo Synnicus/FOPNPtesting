@@ -1262,6 +1262,43 @@ test('custom perk one-time skill and SPECIAL grants are recorded per rank and re
   assert.equal(rankTwo.special.strength, 6); // Fixed grants are not repeated for later ranks.
   assert.equal(rankTwo.perks[0].appliedCustomPerkGrants?.length, 3);
 
+  const rankTwoWithLaterChanges = {
+    ...rankTwo,
+    skills: {
+      ...rankTwo.skills,
+      smallGuns: rankTwo.skills.smallGuns + 7,
+      meleeWeapons: rankTwo.skills.meleeWeapons + 4,
+    },
+    special: { ...rankTwo.special, strength: rankTwo.special.strength + 2 },
+  };
+  const afterFirstRestart = JSON.parse(JSON.stringify(rankTwoWithLaterChanges)) as Character;
+  assert.equal(afterFirstRestart.perks[0].rank, 2);
+  assert.equal(afterFirstRestart.perks[0].appliedCustomPerkGrants?.length, 3);
+
+  const partialRefund = syncCustomPerkOneTimeGrants(afterFirstRestart, perk, 2, 1);
+  assert.equal(partialRefund.perks[0].rank, 1);
+  assert.deepEqual(
+    partialRefund.perks[0].appliedCustomPerkGrants?.map(({ effectId, rank }) => ({ effectId, rank })),
+    [{ effectId: 'skill-grant', rank: 1 }, { effectId: 'special-grant', rank: 1 }],
+    'refunding rank two removes only its per-rank grant and retains rank-one grants',
+  );
+  assert.equal(computeCustomPerkEffects(partialRefund, [perk]).skillBonuses.smallGuns, 4);
+  assert.equal(partialRefund.skills.smallGuns, original.skills.smallGuns + 7);
+  assert.equal(partialRefund.skills.meleeWeapons, rankTwoWithLaterChanges.skills.meleeWeapons);
+  assert.equal(partialRefund.special.strength, 8, 'rank-one fixed grant and later SPECIAL edit remain');
+
+  const afterSecondRestart = JSON.parse(JSON.stringify(partialRefund)) as Character;
+  assert.equal(afterSecondRestart.perks[0].rank, 1);
+  assert.deepEqual(
+    afterSecondRestart.perks[0].appliedCustomPerkGrants,
+    partialRefund.perks[0].appliedCustomPerkGrants,
+    'the partial refund source records survive another character serialization',
+  );
+  assert.equal(computeCustomPerkEffects(afterSecondRestart, [perk]).skillBonuses.smallGuns, 4);
+  assert.equal(afterSecondRestart.skills.smallGuns, original.skills.smallGuns + 7);
+  assert.equal(afterSecondRestart.special.strength, 8);
+  assert.deepEqual(syncCustomPerkOneTimeGrants(afterSecondRestart, perk, 1, 1), afterSecondRestart);
+
   const rankOneAgain = syncCustomPerkOneTimeGrants(rankTwo, perk, 2, 1);
   assert.equal(rankOneAgain.skills.smallGuns, original.skills.smallGuns);
   assert.equal(rankOneAgain.special.strength, 6);

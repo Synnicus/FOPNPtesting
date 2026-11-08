@@ -134,7 +134,7 @@ Run against an installed, launchable Android or iOS build using:
 pnpm --filter @workspace/fallout-pnp run test:native:custom-perk-grants
 ```
 
-This flow imports a disposable campaign fixture containing a character with recorded one-time Small Guns and Strength grants, makes separate skill and SPECIAL edits, and cold-restarts the app. It then checks the saved values, removes the perk, and confirms only the two grant amounts are reversed. A second cold restart verifies the refund and unrelated edits remain saved. Campaign import replaces active campaign data, so use a disposable campaign/device. Source-level tests do not replace running this flow on a native device or simulator.
+This flow imports a disposable campaign fixture, buys two ranks of a custom perk with per-rank Small Guns and rank-one-only Strength grants, then makes separate skill and SPECIAL edits. After a cold restart it checks both ranks and the combined values, refunds only rank two, and confirms rank one's grants and unrelated edits remain. A second cold restart verifies the partial refund and edits are still saved. Campaign import replaces active campaign data, so use a disposable campaign/device. Source-level tests do not replace running this flow on a native device or simulator.
 
 # Native tactical combat view regression
 

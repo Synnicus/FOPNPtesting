@@ -16,9 +16,27 @@ appId: ${APP_ID}
     id: campaign-import-json-submit
 - waitForAnimationToEnd
 
-# Make unrelated character edits after the one-time grants have been applied.
+# Buy both ranks so the per-rank and rank-one-only grants are applied by the app.
 - tapOn: "Characters"
 - tapOn: ${TEST_NAME}
+- tapOn: "Perks"
+- scrollUntilVisible:
+    element:
+      id: character-perk-option-${PERK_ID}
+    direction: DOWN
+- tapOn:
+    id: character-perk-option-${PERK_ID}
+- scrollUntilVisible:
+    element:
+      id: character-increase-perk-rank-${PERK_ID}
+    direction: UP
+- tapOn:
+    id: character-increase-perk-rank-${PERK_ID}
+- assertVisible:
+    id: character-active-perk-rank-${PERK_ID}
+    text: "Rank 2/2"
+
+# Make unrelated character edits after both ranks have granted their effects.
 - tapOn: "SPECIAL"
 - scrollUntilVisible:
     element:
@@ -37,13 +55,34 @@ appId: ${APP_ID}
     id: character-save
 - waitForAnimationToEnd
 
-# The cold restart must restore rank and the grant source records. Refunding the
-# perk below proves the sources survived: the skill and SPECIAL totals must each
-# lose only the recorded grant, not the later character edits.
+# The cold restart must restore both ranks and all grant source records.
 - stopApp
 - launchApp
 - tapOn: "Characters"
 - tapOn: ${TEST_NAME}
+- tapOn: "Perks"
+- assertVisible:
+    id: character-active-perk-${PERK_ID}
+- assertVisible:
+    id: character-active-perk-rank-${PERK_ID}
+    text: "Rank 2/2"
+- tapOn: "SPECIAL"
+- assertVisible:
+    id: character-special-strength-effective
+    text: "7"
+- tapOn: "Skills"
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "46%"
+- tapOn: "Perks"
+- tapOn:
+    id: character-refund-perk-rank-${PERK_ID}
+- assertVisible: "REFUND PERK?"
+- tapOn: "REFUND 1 RANK"
+- assertVisible:
+    id: character-active-perk-rank-${PERK_ID}
+    text: "Rank 1/2"
+
 - tapOn: "SPECIAL"
 - assertVisible:
     id: character-special-strength-effective
@@ -52,25 +91,6 @@ appId: ${APP_ID}
 - assertVisible:
     id: character-skill-smallGuns-effective
     text: "36%"
-- tapOn: "Perks"
-- assertVisible:
-    id: character-active-perk-${PERK_ID}
-- assertVisible: "Rank 1/1"
-- tapOn:
-    id: character-refund-all-perk-ranks-${PERK_ID}
-- assertVisible: "REFUND PERK?"
-- tapOn: "REFUND ALL"
-- assertNotVisible:
-    id: character-active-perk-${PERK_ID}
-
-- tapOn: "SPECIAL"
-- assertVisible:
-    id: character-special-strength-effective
-    text: "6"
-- tapOn: "Skills"
-- assertVisible:
-    id: character-skill-smallGuns-effective
-    text: "26%"
 - tapOn:
     id: character-save
 - waitForAnimationToEnd
@@ -82,13 +102,16 @@ appId: ${APP_ID}
 - tapOn: "Characters"
 - tapOn: ${TEST_NAME}
 - tapOn: "Perks"
-- assertNotVisible:
+- assertVisible:
     id: character-active-perk-${PERK_ID}
+- assertVisible:
+    id: character-active-perk-rank-${PERK_ID}
+    text: "Rank 1/2"
 - tapOn: "SPECIAL"
 - assertVisible:
     id: character-special-strength-effective
-    text: "6"
+    text: "7"
 - tapOn: "Skills"
 - assertVisible:
     id: character-skill-smallGuns-effective
-    text: "26%"
+    text: "36%"

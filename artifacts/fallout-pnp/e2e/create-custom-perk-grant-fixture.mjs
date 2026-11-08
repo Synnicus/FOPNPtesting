@@ -1,5 +1,5 @@
 const characterName = process.argv[2] ?? 'Native custom perk grant regression';
-const strength = 6;
+const strength = 5;
 const special = {
   strength,
   perception: 5,
@@ -41,7 +41,7 @@ process.stdout.write(JSON.stringify({
     name: characterName,
     type: 'pc',
     race: 'human',
-    level: 3,
+    level: 6,
     xp: 0,
     karma: 0,
     karmaLog: [],
@@ -58,15 +58,7 @@ process.stdout.write(JSON.stringify({
     skills,
     taggedSkills: [],
     unspentSkillPoints: 5,
-    perks: [{
-      perkId,
-      rank: 1,
-      takenAtLevel: 1,
-      appliedCustomPerkGrants: [
-        { effectId: skillGrantId, rank: 1, kind: 'skillBonus', skill: 'smallGuns', amount: 10 },
-        { effectId: specialGrantId, rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
-      ],
-    }],
+    perks: [],
     radiationResistance: 0,
     gasResistance: 0,
     electricityResistance: 0,
@@ -80,13 +72,13 @@ process.stdout.write(JSON.stringify({
   customPerks: [{
     id: perkId,
     name: `${characterName} Training`,
-    description: 'Native restart coverage for one-time skill and SPECIAL grants.',
+    description: 'Native restart coverage for per-rank skill and fixed SPECIAL grants.',
     category: 'utility',
     minLevel: 1,
-    maxRanks: 1,
+    maxRanks: 2,
     programmatic: true,
     effects: [
-      { id: skillGrantId, kind: 'skillBonus', skill: 'smallGuns', value: 10, application: 'oneTime' },
+      { id: skillGrantId, kind: 'skillBonus', skill: 'smallGuns', value: 10, perRank: true, application: 'oneTime' },
       { id: specialGrantId, kind: 'specialBonus', special: 'strength', value: 1, perRank: false, application: 'oneTime' },
     ],
   }],

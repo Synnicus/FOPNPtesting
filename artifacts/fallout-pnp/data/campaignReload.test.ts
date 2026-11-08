@@ -48,7 +48,11 @@ import {
 import { createCampaignSaveAttemptTracker } from './campaignPersistence.ts';
 import { createSystemUiClickPlayback } from './systemUiSounds.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
-import { computeCustomPerkEffects, reverseCustomPerkOneTimeGrants } from './customRules.ts';
+import {
+  computeCustomPerkEffects,
+  reverseCustomPerkOneTimeGrants,
+  syncCustomPerkOneTimeGrants,
+} from './customRules.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -449,6 +453,30 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         special: { ...npc.special, strength: npc.special.strength + 2 },
       };
       assert.equal(computeCustomPerkEffects(npc, restored.customPerks).skillBonuses.smallGuns, 10);
+      assert.equal(computeCustomPerkEffects(npc, restored.customPerks).skillBonuses.repair, 10);
+      const partialRefund = syncCustomPerkOneTimeGrants(laterEdits, customPerk, 2, 1);
+      assert.equal(partialRefund.perks[0].rank, 1, `${reload}: one-rank refund retains rank one`);
+      assert.deepEqual(
+        partialRefund.perks[0].appliedCustomPerkGrants?.map(({ effectId, rank }) => ({ effectId, rank })),
+        [
+          { effectId: 'repair-training', rank: 1 },
+          { effectId: 'small-guns-training', rank: 1 },
+          { effectId: 'strength-training', rank: 1 },
+        ],
+        `${reload}: rank-one grant sources survive the partial refund`,
+      );
+      assert.equal(computeCustomPerkEffects(partialRefund, restored.customPerks).skillBonuses.repair, 5);
+      assert.equal(computeCustomPerkEffects(partialRefund, restored.customPerks).skillBonuses.smallGuns, 10);
+      const reloadedPartialRefund = JSON.parse(JSON.stringify(partialRefund)) as Character;
+      assert.equal(reloadedPartialRefund.perks[0].rank, 1, `${reload}: partial rank survives serialization`);
+      assert.deepEqual(
+        reloadedPartialRefund.perks[0].appliedCustomPerkGrants,
+        partialRefund.perks[0].appliedCustomPerkGrants,
+        `${reload}: remaining grant sources survive serialization`,
+      );
+      assert.equal(computeCustomPerkEffects(reloadedPartialRefund, restored.customPerks).skillBonuses.repair, 5);
+      assert.equal(reloadedPartialRefund.skills.smallGuns, npc.skills.smallGuns + 3);
+      assert.equal(reloadedPartialRefund.special.strength, npc.special.strength + 2);
       const afterRefund = reverseCustomPerkOneTimeGrants(laterEdits, customPerk.id);
       assert.equal(
         afterRefund.skills.smallGuns,
