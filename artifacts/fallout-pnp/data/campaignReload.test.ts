@@ -243,6 +243,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
   const reads: string[] = [];
   const writes: string[] = [];
   let rejectNextWrite = false;
+  let holdNextWrite = false;
+  let releaseHeldWrite: (() => void) | undefined;
   const storageUrl = 'test:campaign-storage';
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -305,6 +307,12 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       if (rejectNextWrite) {
         rejectNextWrite = false;
         throw new Error('simulated storage write failure');
+      }
+      if (holdNextWrite) {
+        holdNextWrite = false;
+        await new Promise<void>(resolve => {
+          releaseHeldWrite = resolve;
+        });
       }
       storage.set(key, value);
     },
@@ -827,6 +835,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await Promise.resolve();
       });
       assert.equal(current().campaignSaveError, true, 'a rejected autosave is exposed to the app');
+      assert.equal(current().campaignSaveSucceeded, false, 'a rejected write never reports a successful save');
       assert.equal(storage.get(STORAGE_KEY), storedBefore, 'a failed autosave does not replace the previous saved campaign');
 
       rejectNextWrite = true;
@@ -841,9 +850,25 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(await current().retryCampaignSave(), true, 'retry reports a successful write');
       });
       assert.equal(current().campaignSaveError, false, 'successful retry clears the warning');
+      assert.equal(current().campaignSaveSucceeded, true, 'successful retry confirms the local campaign write');
       const savedAfterRetry = JSON.parse(storage.get(STORAGE_KEY)!);
       assert.equal(savedAfterRetry.hardcoreRadiationRules, true, 'retry persists the original pending campaign change');
       assert.equal(savedAfterRetry.mutantGhoulRadiationRules, true, 'retry includes newer changes made after the first failed save');
+
+      holdNextWrite = true;
+      await act(async () => {
+        current().setHardcoreRadiationRules(false);
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      });
+      assert.equal(typeof releaseHeldWrite, 'function', 'the next storage write is still pending');
+      assert.equal(current().campaignSaveSucceeded, false, 'a pending write does not show a successful-save confirmation');
+      await act(async () => {
+        releaseHeldWrite?.();
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      });
+      releaseHeldWrite = undefined;
+      assert.equal(current().campaignSaveSucceeded, true, 'the confirmation appears after storage accepts the pending write');
+
       await act(async () => renderer!.unmount());
       renderer = undefined;
     });
@@ -2091,6 +2116,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         });
         assert.ok(campaign);
         assertCustomArmorAC(campaign, 'imported state');
+        assert.equal(currentCampaign().campaignSaveSucceeded, true, 'a successfully written import confirms the local save');
         assert.deepEqual(writes.slice(writesBeforeImport), [STORAGE_KEY], 'imported custom armor campaign is saved back');
         assertCustomArmorAC(JSON.parse(storage.get(STORAGE_KEY)!), 'saved import');
 
@@ -2517,6 +2543,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           ok: false,
           message: 'Campaign could not be saved. Your current campaign was kept.',
         }, 'the simulated replacement write fails');
+        assert.equal(current().campaignSaveSucceeded, false, 'a failed import write does not show a successful-save confirmation');
         assert.equal(usablePortraitFiles.has(importedPortraitUri), false, 'the failed import removes its newly restored portrait');
         assert.equal(usablePortraitFiles.has(previousPortraitUri), true, 'the previous campaign portrait remains usable');
 

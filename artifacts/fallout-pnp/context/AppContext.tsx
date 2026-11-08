@@ -1080,6 +1080,8 @@ interface AppContextValue extends AppState {
   clearCombatLogEntries: () => void;
   loaded: boolean;
   campaignSaveError: boolean;
+  campaignSaveSucceeded: boolean;
+  campaignSaveSuccessId: number;
   campaignSaveRetrying: boolean;
   retryCampaignSave: () => Promise<boolean>;
   allWeapons: Weapon[];
@@ -1298,6 +1300,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const latestState = useRef(state);
   const [pendingVehicleTreadCrashes, setPendingVehicleTreadCrashes] = useState<VehicleTreadCrashEvent[]>([]);
   const [campaignSaveError, setCampaignSaveError] = useState(false);
+  const [campaignSaveSucceeded, setCampaignSaveSucceeded] = useState(false);
+  const [campaignSaveSuccessId, setCampaignSaveSuccessId] = useState(0);
   const [campaignSaveRetrying, setCampaignSaveRetrying] = useState(false);
   const saveAttemptRef = useRef(0);
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -1602,6 +1606,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const persistCampaignSnapshot = useCallback((serialized: string) => {
     const attempt = ++saveAttemptRef.current;
+    setCampaignSaveSucceeded(false);
     let saved = false;
     const write = persistQueueRef.current.catch(() => {}).then(async () => {
       saved = await saveCampaignSnapshot(AsyncStorage, STORAGE_KEY, serialized);
@@ -1611,6 +1616,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (attempt === saveAttemptRef.current) {
         setCampaignSaveError(!saved);
         setCampaignSaveRetrying(false);
+        setCampaignSaveSucceeded(saved);
+        if (saved) setCampaignSaveSuccessId(id => id + 1);
       }
       return saved;
     });
@@ -3883,13 +3890,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return { ok: false, message: 'This campaign file contains invalid data.' };
     }
-    if (!await saveCampaignSnapshot(AsyncStorage, STORAGE_KEY, serialized)) {
+    if (!await persistCampaignSnapshot(serialized)) {
       return { ok: false, message: 'Campaign could not be saved. Your current campaign was kept.' };
     }
     skipNextPersistRef.current = serialized;
     setState(importedState);
     return { ok: true };
-  }, []);
+  }, [persistCampaignSnapshot]);
 
   const adjustRadiation = useCallback((characterId: string, delta: number) => {
     setState(s => {
@@ -4106,6 +4113,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       helpWreckageCrew,
       loaded,
       campaignSaveError,
+      campaignSaveSucceeded,
+      campaignSaveSuccessId,
       campaignSaveRetrying,
       retryCampaignSave,
       allWeapons, allArmor, allAmmo, allVehicles,
