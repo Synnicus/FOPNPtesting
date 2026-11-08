@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   compactCampaignSnapshotState,
+  createCampaignSaveAttemptTracker,
   loadCampaignSnapshot,
   restoreCampaignBoardAppearances,
   saveCampaignSnapshot,
@@ -1303,7 +1304,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [campaignSaveSucceeded, setCampaignSaveSucceeded] = useState(false);
   const [campaignSaveSuccessId, setCampaignSaveSuccessId] = useState(0);
   const [campaignSaveRetrying, setCampaignSaveRetrying] = useState(false);
-  const saveAttemptRef = useRef(0);
+  const saveAttemptTrackerRef = useRef<ReturnType<typeof createCampaignSaveAttemptTracker> | null>(null);
+  if (!saveAttemptTrackerRef.current) {
+    saveAttemptTrackerRef.current = createCampaignSaveAttemptTracker(saved => {
+      setCampaignSaveError(!saved);
+      setCampaignSaveRetrying(false);
+      setCampaignSaveSucceeded(saved);
+      if (saved) setCampaignSaveSuccessId(id => id + 1);
+    });
+  }
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   // Imperative combat actions return a success flag to their caller. React may
   // defer functional state updaters, so evaluate them against the latest queued
@@ -1605,7 +1614,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const skipNextPersistRef = useRef<string | null>(null);
 
   const persistCampaignSnapshot = useCallback((serialized: string) => {
-    const attempt = ++saveAttemptRef.current;
+    const tracker = saveAttemptTrackerRef.current!;
+    const attempt = tracker.begin();
     setCampaignSaveSucceeded(false);
     let saved = false;
     const write = persistQueueRef.current.catch(() => {}).then(async () => {
@@ -1613,12 +1623,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     persistQueueRef.current = write;
     return write.then(() => {
-      if (attempt === saveAttemptRef.current) {
-        setCampaignSaveError(!saved);
-        setCampaignSaveRetrying(false);
-        setCampaignSaveSucceeded(saved);
-        if (saved) setCampaignSaveSuccessId(id => id + 1);
-      }
+      tracker.complete(attempt, saved);
       return saved;
     });
   }, []);

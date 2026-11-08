@@ -45,11 +45,65 @@ import {
   portraitAsset,
   restoreAndCommitCampaign,
 } from './portableExports.ts';
+import { createCampaignSaveAttemptTracker } from './campaignPersistence.ts';
 import { createSystemUiClickPlayback } from './systemUiSounds.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import { computeCustomPerkEffects, reverseCustomPerkOneTimeGrants } from './customRules.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
+
+test('campaign save status follows the newest result when writes finish in reverse order', async () => {
+  const storage = new Map([['campaign', 'last known successful campaign']]);
+  const pendingWrites: Array<{
+    value: string;
+    succeed: () => void;
+    fail: () => void;
+  }> = [];
+  let campaignSaveError = false;
+  let campaignSaveSucceeded = false;
+  const tracker = createCampaignSaveAttemptTracker(saved => {
+    campaignSaveError = !saved;
+    campaignSaveSucceeded = saved;
+  });
+  const persist = (value: string) => {
+    const attempt = tracker.begin();
+    campaignSaveSucceeded = false;
+    const write = new Promise<boolean>(resolve => {
+      pendingWrites.push({
+        value,
+        succeed: () => {
+          storage.set('campaign', value);
+          resolve(true);
+        },
+        fail: () => resolve(false),
+      });
+    });
+    return write.then(saved => {
+      tracker.complete(attempt, saved);
+      return saved;
+    });
+  };
+
+  const olderSave = persist('older successful snapshot');
+  const newerSave = persist('newer rejected snapshot');
+  assert.deepEqual(pendingWrites.map(write => write.value), [
+    'older successful snapshot',
+    'newer rejected snapshot',
+  ], 'both campaign writes are pending in controlled storage');
+
+  pendingWrites[1].fail();
+  assert.equal(await newerSave, false);
+  assert.equal(campaignSaveError, true, 'the newest rejected write exposes a warning');
+  assert.equal(storage.get('campaign'), 'last known successful campaign',
+    'a rejected write leaves the previously stored campaign intact');
+
+  pendingWrites[0].succeed();
+  assert.equal(await olderSave, true);
+  assert.equal(campaignSaveError, true, 'the older success cannot clear the newer failure warning');
+  assert.equal(campaignSaveSucceeded, false, 'the older success cannot confirm the newer failed save');
+  assert.equal(storage.get('campaign'), 'older successful snapshot',
+    'storage retains the last successful campaign snapshot');
+});
 
 test('AppProvider campaign storage lifecycle', async (t) => {
   const brahmin = MANUAL_BESTIARY.find(template => template.id === 'brahmin')!;
@@ -245,6 +299,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
   let rejectNextWrite = false;
   let holdNextWrite = false;
   let releaseHeldWrite: (() => void) | undefined;
+  let rejectHeldWrite: (() => void) | undefined;
   const storageUrl = 'test:campaign-storage';
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -304,16 +359,16 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     },
     async setItem(key, value) {
       writes.push(key);
-      if (rejectNextWrite) {
-        rejectNextWrite = false;
-        throw new Error('simulated storage write failure');
-      }
+      const rejectAfterHold = rejectNextWrite;
+      rejectNextWrite = false;
       if (holdNextWrite) {
         holdNextWrite = false;
-        await new Promise<void>(resolve => {
+        await new Promise<void>((resolve, reject) => {
           releaseHeldWrite = resolve;
+          rejectHeldWrite = () => reject(new Error('simulated storage write failure'));
         });
       }
+      if (rejectAfterHold) throw new Error('simulated storage write failure');
       storage.set(key, value);
     },
   };
@@ -871,6 +926,77 @@ test('AppProvider campaign storage lifecycle', async (t) => {
 
       await act(async () => renderer!.unmount());
       renderer = undefined;
+    });
+
+    await t.test('an older successful save cannot clear a newer queued save warning', async () => {
+      storage.clear();
+      campaign = undefined;
+
+      try {
+        await mount();
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+        assert.ok(storage.get(STORAGE_KEY), 'the initial campaign save completed');
+
+        rejectNextWrite = true;
+        await act(async () => {
+          current().setHardcoreRadiationRules(true);
+          await Promise.resolve();
+        });
+        assert.equal(current().campaignSaveError, true, 'a failed save establishes the warning');
+
+        holdNextWrite = true;
+        await act(async () => {
+          current().setHardcoreRadiationRules(false);
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        });
+        const releaseOlderWrite = releaseHeldWrite;
+        assert.equal(typeof releaseOlderWrite, 'function', 'the older save is held by controlled storage');
+
+        holdNextWrite = true;
+        rejectNextWrite = true;
+        const writesBeforeNewerSave = writes.length;
+        await act(async () => {
+          current().setMutantGhoulRadiationRules(true);
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        });
+        assert.equal(writes.length, writesBeforeNewerSave,
+          'the newer save is queued while the older storage write is pending');
+
+        await act(async () => {
+          releaseOlderWrite?.();
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        });
+        assert.equal(typeof rejectHeldWrite, 'function', 'the newer failing save has reached controlled storage');
+        assert.equal(current().campaignSaveError, true,
+          'the older success does not clear the warning while the newer save is pending');
+        assert.equal(current().campaignSaveSucceeded, false,
+          'the older success does not show confirmation for the newer save');
+
+        await act(async () => {
+          rejectHeldWrite?.();
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        });
+        releaseHeldWrite = undefined;
+        rejectHeldWrite = undefined;
+
+        assert.equal(current().campaignSaveError, true, 'the newer failed save remains visible');
+        const storedCampaign = storage.get(STORAGE_KEY);
+        assert.ok(storedCampaign, 'the last successful campaign remains stored');
+        const lastSuccessfulCampaign = JSON.parse(storedCampaign);
+        assert.equal(lastSuccessfulCampaign.hardcoreRadiationRules, false,
+          'the older successful snapshot remains stored');
+        assert.equal(lastSuccessfulCampaign.mutantGhoulRadiationRules, false,
+          'the rejected newer change does not replace the last successful snapshot');
+      } finally {
+        releaseHeldWrite?.();
+        rejectHeldWrite?.();
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
     });
 
     await t.test('successful campaign import clears a stale autosave warning', async () => {

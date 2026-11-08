@@ -11,6 +11,20 @@ export interface CampaignSnapshotStorage {
   removeItem?(key: string): Promise<void>;
 }
 
+export function createCampaignSaveAttemptTracker(onLatestResult: (saved: boolean) => void) {
+  let latestAttempt = 0;
+  return {
+    begin() {
+      return ++latestAttempt;
+    },
+    complete(attempt: number, saved: boolean) {
+      if (attempt !== latestAttempt) return false;
+      onLatestResult(saved);
+      return true;
+    },
+  };
+}
+
 const CAMPAIGN_DATABASE_NAME = 'fallout-pnp-campaigns';
 const CAMPAIGN_STORE_NAME = 'snapshots';
 const CAMPAIGN_DATABASE_VERSION = 1;
