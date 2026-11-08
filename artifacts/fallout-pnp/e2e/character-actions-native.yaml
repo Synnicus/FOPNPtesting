@@ -22,6 +22,103 @@ appId: ${APP_ID}
 - tapOn:
     id: character-save
 
+# The separate rank control refunds one point; the full-refund control clears
+# every remaining rank and returns all of its points.
+- tapOn: "NEW"
+- tapOn:
+    id: character-name-input
+- inputText: ${TEST_NAME}-Perks
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: character-level-increase
+    direction: DOWN
+- tapOn:
+    id: character-level-increase
+- tapOn:
+    id: character-level-increase
+- tapOn:
+    id: character-level-increase
+- tapOn:
+    id: character-level-increase
+- tapOn:
+    id: character-level-increase
+- tapOn:
+    id: character-level-increase
+- tapOn:
+    id: character-level-increase
+- tapOn:
+    id: character-level-increase
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-perception-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-perception-increase
+- tapOn: "PERKS"
+- scrollUntilVisible:
+    element:
+      id: character-perk-option-earlier_sequence
+    direction: DOWN
+- tapOn:
+    id: character-perk-option-earlier_sequence
+- scrollUntilVisible:
+    element:
+      id: character-increase-perk-rank-earlier_sequence
+    direction: UP
+- tapOn:
+    id: character-increase-perk-rank-earlier_sequence
+- tapOn:
+    id: character-increase-perk-rank-earlier_sequence
+- assertVisible:
+    id: character-active-perk-rank-earlier_sequence
+    text: "Rank 3/3"
+- scrollUntilVisible:
+    element:
+      id: character-perk-points-remaining
+    direction: UP
+- assertVisible:
+    id: character-perk-points-remaining
+    text: "0"
+- scrollUntilVisible:
+    element:
+      id: character-refund-perk-rank-earlier_sequence
+    direction: DOWN
+- tapOn:
+    id: character-refund-perk-rank-earlier_sequence
+- assertVisible: "Remove 1 rank of Earlier Sequence and refund 1 perk point?"
+- tapOn: "REFUND 1 RANK"
+- assertVisible:
+    id: character-active-perk-rank-earlier_sequence
+    text: "Rank 2/3"
+- scrollUntilVisible:
+    element:
+      id: character-perk-points-remaining
+    direction: UP
+- assertVisible:
+    id: character-perk-points-remaining
+    text: "1"
+- scrollUntilVisible:
+    element:
+      id: character-refund-all-perk-ranks-earlier_sequence
+    direction: DOWN
+- tapOn:
+    id: character-refund-all-perk-ranks-earlier_sequence
+- assertVisible: "Remove 2 ranks of Earlier Sequence and refund 2 perk points?"
+- tapOn: "REFUND ALL"
+- assertNotVisible:
+    id: character-active-perk-earlier_sequence
+- scrollUntilVisible:
+    element:
+      id: character-perk-points-remaining
+    direction: UP
+- assertVisible:
+    id: character-perk-points-remaining
+    text: "3"
+- tapOn:
+    id: character-save
+
 - tapOn: "NEW"
 - tapOn:
     id: character-name-input

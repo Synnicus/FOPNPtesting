@@ -175,7 +175,7 @@ function makeDefaultCharacter(): Character {
 }
 
 // ─── Point Counter Badge ──────────────────────────────────────────────────────
-function PointCounter({ label, remaining, total, warn }: { label: string; remaining: number; total: number; warn?: boolean }) {
+function PointCounter({ label, remaining, total, warn, valueTestID }: { label: string; remaining: number; total: number; warn?: boolean; valueTestID?: string }) {
   const colors = useColors();
   const isOver = remaining < 0;
   const color = isOver ? colors.destructive : warn && remaining === 0 ? colors.warning : colors.success;
@@ -185,7 +185,7 @@ function PointCounter({ label, remaining, total, warn }: { label: string; remain
         <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: color, letterSpacing: 1 }}>{label}</Text>
         <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{total - remaining} used / {total} total</Text>
       </View>
-      <Text style={{ fontSize: 28, fontFamily: 'Inter_700Bold', color, lineHeight: 34 }}>{remaining}</Text>
+      <Text testID={valueTestID} style={{ fontSize: 28, fontFamily: 'Inter_700Bold', color, lineHeight: 34 }}>{remaining}</Text>
       <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color }}>left</Text>
     </View>
   );
@@ -2004,7 +2004,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           {/* ── PERKS ── */}
           {activeTab === 3 && (
             <>
-              <PointCounter label="PERK POINTS REMAINING" remaining={perkPointsRemaining} total={perkPointsAvailable} warn />
+              <PointCounter label="PERK POINTS REMAINING" remaining={perkPointsRemaining} total={perkPointsAvailable} warn valueTestID="character-perk-points-remaining" />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Each rank costs 1 perk point. Use the minus button to refund one rank, or the refund button to remove every rank.</Text>
               <TouchableOpacity
                 testID="character-open-custom-perk-manager"
@@ -2044,7 +2044,10 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     return (
                       <View key={cp.perkId} testID={`character-active-perk-${cp.perkId}`} style={{ flexDirection: 'row', alignItems: 'center', padding: 10, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary + '44', gap: 10 }}>
                         <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{perk.name} <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Rank {cp.rank}/{perk.maxRanks}</Text></Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 4 }}>
+                            <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{perk.name}</Text>
+                            <Text testID={`character-active-perk-rank-${cp.perkId}`} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Rank {cp.rank}/{perk.maxRanks}</Text>
+                          </View>
                           {perk.combatEffect?.combatNote && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.success }}>⚔ {perk.combatEffect.combatNote}</Text>}
                         </View>
                         {cp.perkId === 'tag' && (
@@ -2064,7 +2067,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                           </TouchableOpacity>
                         )}
                          {cp.rank < perk.maxRanks && (
-                           <TouchableOpacity onPress={() => togglePerk(cp.perkId)} style={{ padding: 4 }}>
+                            <TouchableOpacity testID={`character-increase-perk-rank-${cp.perkId}`} onPress={() => togglePerk(cp.perkId)} style={{ padding: 4 }}>
                              <Feather name="plus-circle" size={18} color={perkPointsRemaining > 0 ? colors.primary : colors.mutedForeground} />
                            </TouchableOpacity>
                          )}
@@ -2132,6 +2135,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   return (
                     <TouchableOpacity
                       key={perk.id}
+                      testID={`character-perk-option-${perk.id}`}
                       disabled={disabled}
                       style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: existing ? colors.primary + '88' : colors.border, backgroundColor: existing ? colors.primary + '11' : colors.secondary, opacity: disabled ? 0.45 : 1, gap: 4 }}
                        onPress={() => atMax ? setPerkRefundId(perk.id) : togglePerk(perk.id)}>
