@@ -4083,7 +4083,7 @@ export default function CharactersScreen() {
             <View key={system.id} style={{ gap: 2 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                 <Text style={{ flex: 1, color: colors.foreground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>{system.name}</Text>
-                <Text style={{ color: vehicleSystemStatus(system) === 'operational' ? colors.mutedForeground : colors.destructive, fontSize: 10, fontFamily: 'Inter_700Bold' }}>
+                <Text testID={`vehicle-character-system-status-${item.vehicle!.id}-${system.id}`} style={{ color: vehicleSystemStatus(system) === 'operational' ? colors.mutedForeground : colors.destructive, fontSize: 10, fontFamily: 'Inter_700Bold' }}>
                   {system.currentHp}/{system.maxHp} HP · {vehicleSystemStatus(system).toUpperCase()}
                 </Text>
               </View>

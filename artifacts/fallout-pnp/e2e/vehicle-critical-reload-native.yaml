@@ -1,0 +1,180 @@
+# Imports a disposable campaign and verifies that a selected-system vehicle
+# critical survives both campaign-library reload and a cold native restart.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- waitForAnimationToEnd
+
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Attacker"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Vehicle"
+
+# Choose Engine explicitly; the Instant Death result must not fall back to
+# Structure or mutate any of the other Corvega systems.
+- tapOn:
+    id: combat-target-vehicle-system
+- tapOn:
+    id: combat-vehicle-system-option-engine
+- scrollUntilVisible:
+    element:
+      id: combat-confirm-attack-spend
+    direction: DOWN
+- tapOn:
+    id: combat-confirm-attack-spend
+- scrollUntilVisible:
+    element: "CONFIRM CRITICAL HIT"
+    direction: DOWN
+- tapOn: "CONFIRM CRITICAL HIT"
+- assertVisible: "CRITICAL HIT!"
+- tapOn:
+    id: combat-critical-hit-entry-10
+- assertVisible: "Instant Death (!)"
+- tapOn:
+    id: combat-critical-hit-close
+
+# Assert the selected Engine alone is destroyed before saving.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-${TEST_VEHICLE_ID}
+    direction: DOWN
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-structure
+    text: "175/175 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
+    text: "0/50 HP · DESTROYED"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
+    text: "40/40 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-drive
+    text: "40/40 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-1
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-2
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-3
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-4
+    text: "10/10 HP · OPERATIONAL"
+
+# Save the resolved state, switch campaigns, then reload the saved snapshot.
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: "${TEST_NAME}"
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+- tapOn:
+    id: close-campaign-library
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${ALT_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "Campaign loaded successfully."
+- tapOn:
+    id: campaign-save-button
+- scrollUntilVisible:
+    element: "Load ${TEST_NAME}"
+    direction: UP
+- tapOn: "Load ${TEST_NAME}"
+- tapOn: "Load"
+- waitForAnimationToEnd
+
+# Confirm every system after the campaign-library load and after a cold restart.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-${TEST_VEHICLE_ID}
+    direction: DOWN
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-structure
+    text: "175/175 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
+    text: "0/50 HP · DESTROYED"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
+    text: "40/40 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-drive
+    text: "40/40 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-1
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-2
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-3
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-4
+    text: "10/10 HP · OPERATIONAL"
+- stopApp
+- launchApp
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-${TEST_VEHICLE_ID}
+    direction: DOWN
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-structure
+    text: "175/175 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
+    text: "0/50 HP · DESTROYED"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
+    text: "40/40 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-drive
+    text: "40/40 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-1
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-2
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-3
+    text: "10/10 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-4
+    text: "10/10 HP · OPERATIONAL"

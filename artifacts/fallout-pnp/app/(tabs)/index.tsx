@@ -817,7 +817,7 @@ function CriticalHitModal({ visible, onClose, rolledEntry, onRoll, onSelect, bet
               <Feather name="zap" size={20} color={colors.primary} />
               <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>CRITICAL HIT!</Text>
             </View>
-            <TouchableOpacity onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
+            <TouchableOpacity testID="combat-critical-hit-close" accessibilityRole="button" accessibilityLabel="Close critical hit table" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
           </View>
           <ScrollView contentContainerStyle={{ padding: 14, gap: 6 }}>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2, marginBottom: 4 }}>CRITICAL HITS</Text>
@@ -835,7 +835,7 @@ function CriticalHitModal({ visible, onClose, rolledEntry, onRoll, onSelect, bet
             {CRITICAL_HIT_TABLE.map(entry => {
               const active = rolledEntry?.roll === entry.roll;
               return (
-                <TouchableOpacity key={entry.roll} disabled={!!rolledEntry} onPress={() => onSelect(entry)} style={{ flexDirection: 'row', gap: 10, padding: 8, borderRadius: 6, opacity: rolledEntry && !active ? 0.5 : 1, backgroundColor: active ? colors.primary + '33' : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }}>
+                <TouchableOpacity key={entry.roll} testID={`combat-critical-hit-entry-${entry.roll}`} disabled={!!rolledEntry} onPress={() => onSelect(entry)} style={{ flexDirection: 'row', gap: 10, padding: 8, borderRadius: 6, opacity: rolledEntry && !active ? 0.5 : 1, backgroundColor: active ? colors.primary + '33' : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }}>
                   <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: active ? colors.primary : colors.mutedForeground, minWidth: 22, textAlign: 'center' }}>{entry.roll}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: active ? colors.primary : colors.foreground }}>{entry.title}</Text>
@@ -5020,6 +5020,7 @@ export default function CombatScreen() {
                         )}
                         <TouchableOpacity
                           accessibilityRole="button"
+                          testID="combat-target-vehicle-system"
                           accessibilityLabel={`Choose vehicle system to target. Current target: ${selectedVehicleSystem?.name ?? 'Structure'}`}
                           onPress={event => {
                             event.stopPropagation?.();
@@ -6223,6 +6224,7 @@ export default function CombatScreen() {
               renderItem={({ item: system }) => (
                 <TouchableOpacity
                   accessibilityRole="button"
+                  testID={`combat-vehicle-system-option-${system.id}`}
                   accessibilityLabel={`Target ${system.name}, ${system.currentHp} of ${system.maxHp} HP`}
                   onPress={() => {
                     if (defender) setSelectedVehicleSystemSelection({ defenderId: defender.id, systemId: system.id });

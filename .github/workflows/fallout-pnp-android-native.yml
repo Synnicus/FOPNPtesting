@@ -142,6 +142,21 @@ jobs:
               -e "ALT_CAMPAIGN_JSON=$ALT_CAMPAIGN_JSON" \
               -e "TARGET_CAMPAIGN_JSON=$TARGET_CAMPAIGN_JSON" \
               e2e/status-cleanup-native.yaml
+            TEST_RUN_ID="$(date +%s)"
+            TEST_NAME="Vehicle critical reload $TEST_RUN_ID"
+            TEST_IMPORT_JSON="$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types e2e/create-vehicle-critical-fixture.mjs "$TEST_RUN_ID" "$TEST_NAME")"
+            ALT_IMPORT_JSON="$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types e2e/create-vehicle-critical-fixture.mjs "$TEST_RUN_ID" "$TEST_NAME Alternate" alternate)"
+            maestro test \
+              --test-output-dir="$EVIDENCE_DIR/maestro/vehicle-critical-reload" \
+              --format=junit \
+              --output="$EVIDENCE_DIR/reports/vehicle-critical-reload.xml" \
+              -e "APP_ID=$APP_ID" \
+              -e "TEST_RUN_ID=$TEST_RUN_ID" \
+              -e "TEST_NAME=$TEST_NAME" \
+              -e "TEST_VEHICLE_ID=$TEST_RUN_ID-vehicle" \
+              -e "TEST_IMPORT_JSON=$TEST_IMPORT_JSON" \
+              -e "ALT_IMPORT_JSON=$ALT_IMPORT_JSON" \
+              e2e/vehicle-critical-reload-native.yaml
 
       - name: Upload Android emulator failure evidence
         if: failure() && steps.native-regression.outcome == 'failure'
