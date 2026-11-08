@@ -25,6 +25,7 @@ import { BUILT_IN_WEAPONS } from './weapons.ts';
 import {
   applyVehicleSystemDamage,
   BUILT_IN_VEHICLES,
+  resolveVehiclePerformance,
   resolveVehicleRepairAttempt,
   spawnVehicleCharacter,
 } from './vehicles.ts';
@@ -856,6 +857,15 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         id: 'campaign-custom-highwayman',
         name: 'Campaign Highwayman',
         isCustom: true,
+        topSpeedKph: 211,
+        accelerationKphPerRound: 37,
+        brakingKphPerRound: 29,
+        turningRadiusMeters: 13,
+        rangeKm: 180,
+        carryingWeightLb: '1,200',
+        terrainPilotModifier: 3,
+        enhancements: ['Slicks', 'NOz Booster', 'Reinforced Struts', 'Fuel Cell Converter'],
+        nitrousTanksAvailable: true,
         systems: baseVehicle.systems.map(system => system.id === 'engine'
           ? { ...system, currentHp: 17 }
           : { ...system }),
@@ -887,6 +897,33 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const imported = state.customVehicles.find(vehicle => vehicle.id === customVehicle.id);
         assert.ok(imported, `${stage}: custom vehicle remains in catalog`);
         assert.equal(imported.isCustom, true, `${stage}: custom vehicle classification`);
+        assert.deepEqual(
+          imported.enhancements,
+          customVehicle.enhancements,
+          `${stage}: multiple selected enhancements remain available`,
+        );
+        assert.equal(imported.nitrousTanksAvailable, true, `${stage}: Nitrous availability is retained`);
+        assert.deepEqual({
+          topSpeedKph: imported.topSpeedKph,
+          accelerationKphPerRound: imported.accelerationKphPerRound,
+          brakingKphPerRound: imported.brakingKphPerRound,
+          turningRadiusMeters: imported.turningRadiusMeters,
+          rangeKm: imported.rangeKm,
+          carryingWeightLb: imported.carryingWeightLb,
+          terrainPilotModifier: imported.terrainPilotModifier,
+        }, {
+          topSpeedKph: 211,
+          accelerationKphPerRound: 37,
+          brakingKphPerRound: 29,
+          turningRadiusMeters: 13,
+          rangeKm: 180,
+          carryingWeightLb: '1,200',
+          terrainPilotModifier: 3,
+        }, `${stage}: custom performance settings are preserved`);
+        const resolvedPerformance = resolveVehiclePerformance(imported);
+        assert.equal(resolvedPerformance.topSpeedKph, 211 * 1.2);
+        assert.equal(resolvedPerformance.accelerationKphPerRound, 47);
+        assert.equal(resolvedPerformance.rangeKm, 270);
         assert.equal(imported.systems.find(system => system.id === 'engine')?.currentHp, 17, `${stage}: engine condition`);
         assert.deepEqual(imported.weaponSlots, customVehicle.weaponSlots, `${stage}: structured mounted weapons`);
         assert.deepEqual(imported.mountedWeapons, customVehicle.mountedWeapons, `${stage}: mounted weapon names`);
