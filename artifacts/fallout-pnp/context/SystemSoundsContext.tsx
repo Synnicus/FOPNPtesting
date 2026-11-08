@@ -1,10 +1,10 @@
-import React, { createContext, useCallback, useContext, useRef } from 'react';
+import React, { createContext, useContext, useMemo, useRef } from 'react';
 import { useAudioPlayer } from 'expo-audio';
 import { usePathname, useSegments } from 'expo-router';
 import { useApp } from '@/context/AppContext';
+import { createSystemUiClickPlayback } from '@/data/systemUiSounds';
 
 const SystemSoundsContext = createContext({ playUiClick: () => {} });
-const UI_CLICK_DEBOUNCE_MS = 70;
 
 export function SystemSoundsProvider({ children }: { children: React.ReactNode }) {
   const { systemSoundsEnabled } = useApp();
@@ -13,24 +13,16 @@ export function SystemSoundsProvider({ children }: { children: React.ReactNode }
   const isMainMenuRoute = (pathname === '/' || pathname === '/main-menu')
     && !segments.includes('(tabs)');
   const clickPlayer = useAudioPlayer(require('../assets/ui-button-click.mp3'));
-  const lastPlayedAt = useRef(0);
-
-  const playUiClick = useCallback(() => {
-    if (!systemSoundsEnabled || isMainMenuRoute) return;
-
-    const now = Date.now();
-    if (now - lastPlayedAt.current < UI_CLICK_DEBOUNCE_MS) return;
-    lastPlayedAt.current = now;
-
-    clickPlayer.volume = 0.35;
-    void clickPlayer.seekTo(0)
-      .then(() => {
-        if (systemSoundsEnabled && !isMainMenuRoute) {
-          clickPlayer.play();
-        }
-      })
-      .catch(() => {});
-  }, [clickPlayer, isMainMenuRoute, systemSoundsEnabled]);
+  const latestSystemSoundsEnabled = useRef(systemSoundsEnabled);
+  latestSystemSoundsEnabled.current = systemSoundsEnabled;
+  const latestIsMainMenuRoute = useRef(isMainMenuRoute);
+  latestIsMainMenuRoute.current = isMainMenuRoute;
+  const clickPlayback = useMemo(() => createSystemUiClickPlayback(
+    clickPlayer,
+    () => latestSystemSoundsEnabled.current,
+    () => latestIsMainMenuRoute.current,
+  ), [clickPlayer]);
+  const playUiClick = clickPlayback.play;
 
   return (
     <SystemSoundsContext.Provider value={{ playUiClick }}>

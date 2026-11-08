@@ -43,6 +43,7 @@ import {
   portraitAsset,
   restoreAndCommitCampaign,
 } from './portableExports.ts';
+import { createSystemUiClickPlayback } from './systemUiSounds.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import { computeCustomPerkEffects, reverseCustomPerkOneTimeGrants } from './customRules.ts';
 
@@ -1289,6 +1290,82 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(calls.seekTo, 1, 'silent campaigns skip audio work');
         assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatSoundsEnabled, false);
         assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).combatSoundsVolume, 0.2);
+        assert.equal(empty.loaded, true);
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('System sounds follow the selected saved campaign', async () => {
+      storage.clear();
+      campaign = undefined;
+      try {
+        const empty = await mount();
+        const silentCampaign = JSON.stringify({
+          ...fixture,
+          campaignName: 'Silent campaign',
+          systemSoundsEnabled: false,
+        });
+        const audibleCampaign = JSON.stringify({
+          ...fixture,
+          campaignName: 'Audible campaign',
+          systemSoundsEnabled: true,
+        });
+        const calls = { seekTo: 0, play: 0 };
+        const pendingSeeks: Array<() => void> = [];
+        const player = {
+          volume: 1,
+          seekTo: async () => {
+            calls.seekTo += 1;
+            await new Promise<void>(resolve => pendingSeeks.push(resolve));
+          },
+          play: () => { calls.play += 1; },
+        };
+        let now = 1000;
+        const playback = createSystemUiClickPlayback(
+          player,
+          () => currentCampaign().systemSoundsEnabled,
+          () => false,
+          () => now,
+        );
+        const selectCampaign = async (campaignJson: string) => {
+          await act(async () => {
+            assert.deepEqual(await currentCampaign().importCampaign(campaignJson), { ok: true });
+          });
+        };
+
+        await selectCampaign(silentCampaign);
+        playback.play();
+        assert.equal(calls.seekTo, 0, 'a silent campaign skips audio work');
+        assert.equal(calls.play, 0);
+
+        await selectCampaign(audibleCampaign);
+        now += 100;
+        playback.play();
+        assert.equal(calls.seekTo, 1, 'an audible campaign seeks to the start of the click');
+        pendingSeeks.shift()!();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(calls.play, 1, 'an audible campaign plays system feedback');
+        assert.equal(player.volume, 0.35);
+
+        await selectCampaign(silentCampaign);
+        now += 100;
+        playback.play();
+        assert.equal(calls.seekTo, 1, 'returning to the silent campaign restores silence');
+        assert.equal(calls.play, 1);
+
+        await selectCampaign(audibleCampaign);
+        now += 100;
+        playback.play();
+        assert.equal(calls.seekTo, 2);
+        await selectCampaign(silentCampaign);
+        pendingSeeks.shift()!();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(calls.play, 1, 'a pending click cannot play after switching to a silent campaign');
         assert.equal(empty.loaded, true);
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
