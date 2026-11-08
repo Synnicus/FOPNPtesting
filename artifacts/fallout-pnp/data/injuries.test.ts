@@ -4,6 +4,7 @@ import type { Injury } from '../context/types.ts';
 import {
   computeInjuryEffects,
   computeInjurySkillPenalty,
+  getEffectiveCripplingInjuries,
   INJURY_LOCATION_INFO,
   isInjuryLocation,
   isInjurySeverity,
@@ -66,6 +67,60 @@ test('Rabid still applies blindness while ignoring crippled limbs', () => {
   assert.equal(effects.blind, true);
   assert.equal(effects.effectivePerception, 1);
   assert.ok(effects.notes.some(note => note.includes('Blind')));
+});
+
+test('adding and removing Rabid immediately restores limb effects but never removes blindness', () => {
+  const character = {
+    special,
+    traits: [] as string[],
+    injuries: [
+      injury('leftArm'),
+      injury('rightArm'),
+      injury('leftLeg'),
+      injury('rightLeg'),
+      injury('eyes'),
+    ],
+  };
+
+  const ordinaryEffects = computeInjuryEffects(character);
+  assert.deepEqual(
+    getEffectiveCripplingInjuries(character).map(({ location }) => location),
+    ['leftArm', 'rightArm', 'leftLeg', 'rightLeg', 'eyes'],
+  );
+  assert.equal(ordinaryEffects.cannotUseWeapons, true);
+  assert.equal(ordinaryEffects.oneHexPerRound, true);
+  assert.equal(ordinaryEffects.effectiveAgility, 1);
+  assert.equal(ordinaryEffects.blind, true);
+  assert.equal(ordinaryEffects.effectivePerception, 1);
+
+  character.traits = ['rabid'];
+  const rabidEffects = computeInjuryEffects(character);
+  assert.deepEqual(
+    getEffectiveCripplingInjuries(character).map(({ location }) => location),
+    ['eyes'],
+  );
+  assert.equal(rabidEffects.crippledArms, 0);
+  assert.equal(rabidEffects.crippledLegs, 0);
+  assert.equal(rabidEffects.cannotUseWeapons, false);
+  assert.equal(rabidEffects.cannotUseTwoHanded, false);
+  assert.equal(rabidEffects.movementApMultiplier, 1);
+  assert.equal(rabidEffects.oneHexPerRound, false);
+  assert.equal(rabidEffects.effectiveAgility, special.agility);
+  assert.equal(rabidEffects.blind, true);
+  assert.equal(rabidEffects.effectivePerception, 1);
+  assert.deepEqual(rabidEffects.notes, ['Blind: PE 1, attacks at total-darkness penalty']);
+
+  character.traits = [];
+  const restoredEffects = computeInjuryEffects(character);
+  assert.deepEqual(
+    getEffectiveCripplingInjuries(character).map(({ location }) => location),
+    ['leftArm', 'rightArm', 'leftLeg', 'rightLeg', 'eyes'],
+  );
+  assert.equal(restoredEffects.cannotUseWeapons, true);
+  assert.equal(restoredEffects.oneHexPerRound, true);
+  assert.equal(restoredEffects.effectiveAgility, 1);
+  assert.equal(restoredEffects.blind, true);
+  assert.equal(restoredEffects.effectivePerception, 1);
 });
 
 test('Rabid ignores explicit crippled-limb skill penalties but keeps other injury penalties', () => {
