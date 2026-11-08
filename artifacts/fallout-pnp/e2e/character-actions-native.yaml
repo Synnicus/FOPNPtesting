@@ -196,12 +196,65 @@ appId: ${APP_ID}
 - assertVisible:
     id: character-special-max-hp
     text: "32"
+
+# Canceling the unsaved form close keeps the edited core detail available to save.
+- tapOn:
+    id: character-editor-close
+- assertVisible:
+    id: character-unsaved-changes-prompt
+- tapOn:
+    id: character-unsaved-keep-editing
+- assertNotVisible:
+    id: character-unsaved-changes-prompt
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "6"
+- assertVisible:
+    id: character-special-max-hp
+    text: "32"
 - tapOn:
     id: character-save
 - assertVisible: "${TEST_NAME}-Delta-Edited"
 
+# Confirming discard after a second core-stat edit leaves the saved character unchanged.
+- tapOn: "${TEST_NAME}-Delta-Edited"
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-endurance-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-endurance-increase
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "7"
+- tapOn:
+    id: character-editor-close
+- assertVisible:
+    id: character-unsaved-changes-prompt
+- tapOn:
+    id: character-unsaved-discard
+- assertNotVisible:
+    id: character-unsaved-changes-prompt
+- assertVisible: "${TEST_NAME}-Delta-Edited"
+- tapOn: "${TEST_NAME}-Delta-Edited"
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-endurance-effective
+    direction: DOWN
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "6"
+- assertVisible:
+    id: character-special-max-hp
+    text: "32"
+- tapOn:
+    id: character-editor-close
+
 # Cold app restart must preserve form edits alongside confirmed healing,
-# storage, copy, deletion, and order actions, while canceled actions stay unapplied.
+# storage, copy, deletion, order, and saved form actions, while canceled actions
+# and the discarded form edit stay unapplied.
 - stopApp
 - launchApp
 - tapOn: "Characters"

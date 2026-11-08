@@ -72,3 +72,22 @@ test('native character action flow verifies confirmed and canceled state after a
   assert.match(nativeFlowSource, /Move \$\{TEST_NAME\}-Gamma down[\s\S]*?Move \$\{TEST_NAME\}-Gamma one position down in the list\?/);
   assert.match(nativeFlowSource, /Return \$\{TEST_NAME\}-Alpha from storage[\s\S]*?assertVisible: "HP 30\/30"/);
 });
+
+test('native character form flow keeps canceled edits and discards only after confirmation', () => {
+  const cancelEditStart = nativeFlowSource.indexOf(
+    '# Canceling the unsaved form close keeps the edited core detail available to save.',
+  );
+  const discardEditStart = nativeFlowSource.indexOf(
+    '# Confirming discard after a second core-stat edit leaves the saved character unchanged.',
+  );
+  assert.ok(cancelEditStart >= 0, 'native flow covers canceling the discard prompt');
+  assert.ok(discardEditStart > cancelEditStart, 'native flow covers discard after the canceled-edit case');
+
+  const cancelEditFlow = nativeFlowSource.slice(cancelEditStart, discardEditStart);
+  assert.match(cancelEditFlow, /character-editor-close[\s\S]*?character-unsaved-changes-prompt[\s\S]*?character-unsaved-keep-editing/);
+  assert.match(cancelEditFlow, /character-special-endurance-effective[\s\S]*?text: "6"[\s\S]*?character-save/);
+
+  const discardEditFlow = nativeFlowSource.slice(discardEditStart);
+  assert.match(discardEditFlow, /character-special-endurance-effective[\s\S]*?text: "7"[\s\S]*?character-editor-close[\s\S]*?character-unsaved-changes-prompt[\s\S]*?character-unsaved-discard/);
+  assert.match(discardEditFlow, /character-unsaved-discard[\s\S]*?character-special-endurance-effective[\s\S]*?text: "6"[\s\S]*?character-special-max-hp[\s\S]*?text: "32"/);
+});
