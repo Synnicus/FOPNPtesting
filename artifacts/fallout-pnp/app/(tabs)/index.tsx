@@ -4890,7 +4890,7 @@ export default function CombatScreen() {
                         {!vehicleCanAttemptPilotCheck(attacker.vehicle) && !!vehicleMovementBlockReason(attacker.vehicle) && (
                           <Text testID="combat-attacker-vehicle-block-reason" style={{ fontSize: 9, color: colors.destructive }}>{vehicleMovementBlockReason(attacker.vehicle)}</Text>
                         )}
-                        {pilotRollResult && <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: pilotRollResult.includes('SUCCESS') ? '#4a8c3f' : colors.destructive }}>Pilot: {pilotRollResult}</Text>}
+                        {pilotRollResult && <Text testID="combat-attacker-pilot-result" style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: pilotRollResult.includes('SUCCESS') ? '#4a8c3f' : colors.destructive }}>Pilot: {pilotRollResult}</Text>}
                         {vehicleUpgradePlayNotes(attacker.vehicle).map((note, index) => (
                           <Text key={`attacker-vehicle-upgrade-${index}`} style={{ fontSize: 8, fontFamily: 'Inter_600SemiBold', color: colors.primary }}>{note}</Text>
                         ))}

@@ -64,6 +64,16 @@ pnpm --filter @workspace/fallout-pnp run test:native:combatant-cards
 
 This flow creates four uniquely named characters, chooses different attacker and defender characters, replaces each role, and clears each role while asserting the opposite card stays unchanged. It also verifies that selecting a previously used attacker does not restore an old defender after both roles are cleared. Then it creates a temporary driver, spawns a Corvega from Equipment, assigns the driver and NOz, and exercises engine, controls, drive, tire, and tread failures through the vehicle editor while combat remains native. It checks whether Pilot and NOz actions are enabled, shows the relevant system/movement warning, and confirms that stopped vehicles lose the moving-target penalty while a moving vehicle retains −10%. Only the test characters and spawned vehicle are removed. Run against an installed native build; source checks and browser previews do not verify native interaction.
 
+# Native Antigrav terrain and vehicle Pilot regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:antigrav-terrain
+```
+
+The flow imports a uniquely named disposable campaign fixture, selects the Antigrav vehicle in the native combat screen, opens its Pilot terrain picker, and checks the resulting chances for muddy ground (57%), drenched ground/wet sand (57%), and rockiest ground (27%). Those values include the Pilot's 50 skill and the vehicle's +7 modifier; Antigrav removes the first two terrain penalties but not the rockiest-ground penalty. It then selects the vehicle without Antigrav Plates and confirms muddy ground produces 32%. Campaign import replaces active campaign data, so use a disposable campaign/device. This must run on a native device or simulator; rule tests and browser previews do not verify native interaction.
+
 # Native manual catalog navigation regression
 
 Run against an installed, launchable Android or iOS build using:

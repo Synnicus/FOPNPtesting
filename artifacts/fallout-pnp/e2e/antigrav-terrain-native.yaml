@@ -1,0 +1,80 @@
+# This imports a disposable campaign fixture and exercises terrain selection
+# and the resulting Pilot chance from the native combat screen.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- waitForAnimationToEnd
+
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Antigrav"
+- assertVisible:
+    id: combat-attacker-pilot-check
+- tapOn:
+    id: combat-attacker-pilot-check
+- assertVisible: "PILOT CHECK TERRAIN"
+- scrollUntilVisible:
+    element: "Muddy ground"
+    direction: DOWN
+- tapOn: "Muddy ground"
+- assertVisible:
+    id: combat-attacker-pilot-result
+    text: ".*vs 57%.*"
+
+# Antigrav also ignores a different ordinary ground penalty.
+- tapOn:
+    id: combat-attacker-pilot-check
+- assertVisible: "PILOT CHECK TERRAIN"
+- scrollUntilVisible:
+    element: "Drenched ground / wet sand"
+    direction: DOWN
+- tapOn: "Drenched ground / wet sand"
+- assertVisible:
+    id: combat-attacker-pilot-result
+    text: ".*vs 57%.*"
+
+# The rockiest-ground exception retains both its −30% terrain penalty and
+# the vehicle's +7% Pilot modifier.
+- tapOn:
+    id: combat-attacker-pilot-check
+- assertVisible: "PILOT CHECK TERRAIN"
+- scrollUntilVisible:
+    element: "Rockiest ground"
+    direction: DOWN
+- tapOn: "Rockiest ground"
+- assertVisible:
+    id: combat-attacker-pilot-result
+    text: ".*vs 27%.*"
+
+# Without Antigrav Plates, muddy ground's −25% remains alongside +7%.
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Standard"
+- assertVisible:
+    id: combat-attacker-pilot-check
+- tapOn:
+    id: combat-attacker-pilot-check
+- assertVisible: "PILOT CHECK TERRAIN"
+- scrollUntilVisible:
+    element: "Muddy ground"
+    direction: DOWN
+- tapOn: "Muddy ground"
+- assertVisible:
+    id: combat-attacker-pilot-result
+    text: ".*vs 32%.*"
