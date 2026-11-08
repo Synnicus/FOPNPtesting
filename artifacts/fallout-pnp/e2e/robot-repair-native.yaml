@@ -1,0 +1,102 @@
+# Imports a disposable campaign and exercises Repair Robot HP from the native
+# GM skill sheet, including failure, Tight Nuts, and maximum-HP capping.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- waitForAnimationToEnd
+
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Mechanic"
+
+# Automatic failure leaves the selected robot at its original 20/40 HP.
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Failure Robot"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME} Failure Robot"
+- scrollUntilVisible:
+    element: "USE SKILL"
+    direction: DOWN
+- tapOn: "USE SKILL"
+- assertVisible: "REPAIR ROBOT HP"
+- assertVisible: "This is separate from the 1-HP Heal Fallen action."
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "20/40"
+- tapOn:
+    id: robot-repair-auto-failure
+- assertVisible:
+    id: robot-repair-result
+    text: ".*FAILURE.*no HP restored.*"
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "20/40"
+- tapOn:
+    id: close-combat-skill
+
+# Success applies the visible 2d10 result to the robot's current HP.
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Success Robot"
+- tapOn: "USE SKILL"
+- assertVisible: "REPAIR ROBOT HP"
+- tapOn:
+    id: robot-repair-roll-d100
+- assertVisible:
+    id: robot-repair-result
+    text: ".*Repair check [0-9]+: SUCCESS.*RESTORED [0-9]+ HP.*"
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "2[2-9]/40|3[0-9]/40|40/40"
+- tapOn:
+    id: close-combat-skill
+
+# Tight Nuts is visible in the result and halves the displayed recovery.
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Tight Nuts Robot"
+- tapOn: "USE SKILL"
+- assertVisible: "REPAIR ROBOT HP"
+- tapOn:
+    id: robot-repair-auto-success
+- assertVisible:
+    id: robot-repair-result
+    text: ".*RESTORED [0-9]+(\\.5)? HP · TIGHT NUTS ×0\\.5.*"
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "2[1-9]/40|30/40"
+- tapOn:
+    id: close-combat-skill
+
+# A 2d10 recovery from 39/40 HP is capped at 40/40.
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Capped Robot"
+- tapOn: "USE SKILL"
+- assertVisible: "REPAIR ROBOT HP"
+- tapOn:
+    id: robot-repair-auto-success
+- assertVisible:
+    id: robot-repair-result
+    text: ".*RESTORED 1 HP.*MAX HP CAPPED.*"
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "40/40"

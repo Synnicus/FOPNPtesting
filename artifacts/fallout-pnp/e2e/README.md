@@ -64,6 +64,16 @@ pnpm --filter @workspace/fallout-pnp run test:native:combatant-cards
 
 This flow creates four uniquely named characters, chooses different attacker and defender characters, replaces each role, and clears each role while asserting the opposite card stays unchanged. It also verifies that selecting a previously used attacker does not restore an old defender after both roles are cleared. Then it creates a temporary driver, spawns a Corvega from Equipment, assigns the driver and NOz, and exercises engine, controls, drive, tire, and tread failures through the vehicle editor while combat remains native. It checks whether Pilot and NOz actions are enabled, shows the relevant system/movement warning, and confirms that stopped vehicles lose the moving-target penalty while a moving vehicle retains −10%. Only the test characters and spawned vehicle are removed. Run against an installed native build; source checks and browser previews do not verify native interaction.
 
+# Native robot Repair HP regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:robot-repair
+```
+
+The flow imports a disposable campaign with a Repair-100 mechanic and damaged robots, then uses the native Combat screen and distinct Repair Robot HP section. It verifies that automatic failure leaves HP unchanged, success visibly raises HP, Tight Nuts reports half recovery alongside the updated HP, and a 39/40 robot is capped at 40/40. Campaign import replaces active campaign data; use a disposable campaign/device. A browser preview or source-level test is not a native interaction pass.
+
 # Native Antigrav terrain and vehicle Pilot regression
 
 Run against an installed, launchable Android or iOS build using:

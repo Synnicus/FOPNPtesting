@@ -164,7 +164,7 @@ import {
 import { autoAssign as autoAssignBlastTargets } from '@/components/tactical/BlastPanel';
 import { Character, Injury, Weapon, InitiativeEntry, DAMAGE_TYPE_LABELS, DAMAGE_TYPE_NAMES, NaturalProtection, EMPTY_NATURAL_PROTECTION, CustomToolDefensiveBuffs, DamageType, PositionType, SkillType, CustomToolProfile } from '@/context/types';
 import { createVehicleInitiativeEntry } from '@/data/initiativeSync';
-import { HEAL_FALLEN_AP_COST, HEAL_FALLEN_SKILLS, armorOnlyArmorClass, getHealFallenAPCost, getHealFallenSkillOptions, planTimedSkillAP, type CombatSkillResolutionMethod, type HealFallenSkill, type TimedCombatSkillAction } from '@/data/combatSkills';
+import { HEAL_FALLEN_AP_COST, HEAL_FALLEN_SKILLS, applyRobotRepairHealing, armorOnlyArmorClass, getHealFallenAPCost, getHealFallenSkillOptions, planTimedSkillAP, type CombatSkillResolutionMethod, type HealFallenSkill, type TimedCombatSkillAction } from '@/data/combatSkills';
 
 function resolveCombatSheet(
   character: Character,
@@ -7703,6 +7703,8 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
   const [robotRepairOutcome, setRobotRepairOutcome] = useState<CombatSkillOutcome | null>(null);
   const [robotRepairRoll, setRobotRepairRoll] = useState<number | null>(null);
   const [robotRepairDice, setRobotRepairDice] = useState<readonly [number, number] | null>(null);
+  const [robotRepairRestoredHp, setRobotRepairRestoredHp] = useState<number | null>(null);
+  const [robotRepairWasCapped, setRobotRepairWasCapped] = useState(false);
 
   const isCompletion = !!completionAction;
   const isRobot = target?.race === 'robot';
@@ -7742,6 +7744,8 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
       setRobotRepairOutcome(null);
       setRobotRepairRoll(null);
       setRobotRepairDice(null);
+      setRobotRepairRestoredHp(null);
+      setRobotRepairWasCapped(false);
     }
     if (visible && completionAction?.skill) {
       setSelectedSkill(completionAction.skill);
@@ -7756,9 +7760,19 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
     const dice: readonly [number, number] | undefined = nextOutcome === 'success'
       ? [Math.floor(Math.random() * 10) + 1, Math.floor(Math.random() * 10) + 1]
       : undefined;
+    const hasTightNuts = (target.traits ?? []).some(
+      trait => trait.toLowerCase().replace(/[-\s]+/g, '_') === 'tight_nuts',
+    );
+    const rolledHp = dice?.reduce((total, die) => total + die, 0) ?? 0;
+    const repairOutcome = dice ? applyRobotRepairHealing(target, true, dice) : null;
     setRobotRepairOutcome(nextOutcome);
     setRobotRepairRoll(nextRoll ?? null);
     setRobotRepairDice(dice ?? null);
+    setRobotRepairRestoredHp(repairOutcome?.restoredHp ?? null);
+    setRobotRepairWasCapped(
+      !!repairOutcome?.applied
+      && target.currentHp + rolledHp * (hasTightNuts ? 0.5 : 1) > target.maxHp,
+    );
     onResolve({
       action: 'robotRepair',
       method,
@@ -7929,14 +7943,14 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
                   </View>
                 )}
 
-                {isRobot && target.currentHp < target.maxHp && !isCompletion && (
+                {isRobot && (target.currentHp < target.maxHp || robotRepairOutcome) && !isCompletion && (
                   <View testID="robot-repair-hp-action" style={{ gap: 8, padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '10' }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <View style={{ flex: 1 }}>
                         <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>REPAIR ROBOT HP</Text>
                         <Text style={{ marginTop: 2, fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>One hour · successful Repair restores 2d10 HP, capped at {target.maxHp} HP. The manual allows two attempts per 24 hours; track uses as GM.</Text>
                       </View>
-                      <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{target.currentHp}/{target.maxHp}</Text>
+                      <Text testID="robot-repair-target-hp" style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{target.currentHp}/{target.maxHp}</Text>
                     </View>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>
                       {target.isKnockedOut ? 'Restores HP only; use Heal Fallen separately to revive this robot.' : 'This is separate from the 1-HP Heal Fallen action.'}
@@ -7972,10 +7986,10 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
                       </TouchableOpacity>
                     </View>
                     {robotRepairOutcome && (
-                      <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: robotRepairOutcome === 'success' ? colors.primary : colors.destructive }}>
+                      <Text testID="robot-repair-result" style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: robotRepairOutcome === 'success' ? colors.primary : colors.destructive }}>
                         {robotRepairRoll ? `Repair check ${robotRepairRoll}: ` : 'GM ruling: '}
                         {robotRepairOutcome === 'success'
-                          ? `SUCCESS · 2d10 ${robotRepairDice?.join(' + ')} = ${(robotRepairDice ?? [0, 0]).reduce((total, die) => total + die, 0)} HP`
+                          ? `SUCCESS · 2d10 ${robotRepairDice?.join(' + ')} = ${(robotRepairDice ?? [0, 0]).reduce((total, die) => total + die, 0)} HP · RESTORED ${robotRepairRestoredHp ?? 0} HP${(target.traits ?? []).some(trait => trait.toLowerCase().replace(/[-\s]+/g, '_') === 'tight_nuts') ? ' · TIGHT NUTS ×0.5' : ''}${robotRepairWasCapped ? ' · MAX HP CAPPED' : ''}`
                           : 'FAILURE · no HP restored'}
                       </Text>
                     )}
