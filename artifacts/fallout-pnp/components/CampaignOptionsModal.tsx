@@ -1096,7 +1096,7 @@ export default function CampaignOptionsModal({
             )}
             <PreferenceSwitchRow
               label="Enable Radio"
-              description="Turn radio playback on or off."
+              description="Pauses in the background and resumes on return. Calls or other interruptions resume only if the device restores audio focus."
               value={musicEnabled}
               onValueChange={setMusicEnabled}
               testID="radio-toggle"

@@ -81,6 +81,38 @@ appId: ${APP_ID}
 - tapOn: "Close campaign options"
 - waitForAnimationToEnd
 
+# Returning from the background resumes the same radio session without changing
+# the selected campaign station or saved volume. Run this flow on iOS and Android.
+- pressKey: HOME
+- waitForAnimationToEnd
+- launchApp
+- waitForAnimationToEnd
+- tapOn:
+    id: campaign-options-button
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: true
+    direction: DOWN
+- assertVisible:
+    id: radio-toggle
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: radio-volume-value
+    direction: DOWN
+- assertVisible: "Radio volume: 75%"
+- tapOn:
+    id: radio-station-change
+- assertVisible:
+    id: radio-station-name-restart-check-radio
+- assertVisible:
+    id: radio-station-status-restart-check-radio
+- assertVisible: "Currently playing"
+- tapOn:
+    id: radio-stations-close
+- tapOn: "Close campaign options"
+
 # A full stop and relaunch must restore the custom station, radio volume, and
 # the other campaign preferences.
 - stopApp

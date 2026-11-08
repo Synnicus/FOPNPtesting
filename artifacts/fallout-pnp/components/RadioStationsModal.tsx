@@ -44,7 +44,12 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
     selectRadioStation,
     setMusicEnabled,
   } = useApp();
-  const { availableTracks, isTrackListLoading, hasPlaybackError } = useVaultRadioStatus();
+  const {
+    availableTracks,
+    isRadioPlaying,
+    isTrackListLoading,
+    hasPlaybackError,
+  } = useVaultRadioStatus();
   const [mode, setMode] = useState<'stations' | 'editor' | 'audioPicker'>('stations');
   const [draft, setDraft] = useState<RadioStation | null>(null);
   const [pickerSongId, setPickerSongId] = useState<string | null>(null);
@@ -277,7 +282,8 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
               Choose a station to play or edit its name, description, and track list.
             </Text>
             {radioStations.map(station => {
-              const isPlaying = musicEnabled && activeRadioStationId === station.id;
+              const isSelected = musicEnabled && activeRadioStationId === station.id;
+              const isPlaying = isSelected && isRadioPlaying;
               const availableCount = station.songs.filter(song =>
                 !!song.file && availableTracks.some(track => track.file === song.file),
               ).length;
@@ -287,7 +293,7 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                     accessibilityRole="button"
                     accessibilityLabel="Select station"
                     accessibilityHint="Starts this station and closes the station list."
-                    accessibilityState={{ selected: isPlaying }}
+                    accessibilityState={{ selected: isSelected }}
                     testID={`radio-station-play-${station.id}`}
                     disabled={isTrackListLoading}
                     onPress={() => selectStation(station)}
@@ -312,9 +318,9 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
                       testID={`radio-station-status-${station.id}`}
                       style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: isPlaying ? palette.primary : palette.mutedForeground }}
                     >
-                      {isPlaying ? 'Currently playing' : 'Songs available'}
+                      {isPlaying ? 'Currently playing' : isSelected ? 'Paused' : 'Songs available'}
                     </Text>
-                    {!isPlaying && (
+                    {!isSelected && (
                       <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: palette.mutedForeground }}>
                         {availableCount}/{station.songs.length}
                       </Text>

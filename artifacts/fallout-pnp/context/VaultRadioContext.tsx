@@ -27,6 +27,7 @@ const CACHE_FOLDER = 'vault-radio-cache';
 const METADATA_STORAGE_KEY = 'fallout_pnp_vault_radio_metadata_v1';
 type VaultRadioStatus = {
   hasPlaybackError: boolean;
+  isRadioPlaying: boolean;
   currentTrack: VaultRadioTrack | null;
   availableTracks: VaultRadioTrack[];
   customTracks: VaultRadioTrack[];
@@ -42,6 +43,7 @@ type VaultRadioStatus = {
 
 const VaultRadioStatusContext = createContext<VaultRadioStatus>({
   hasPlaybackError: false,
+  isRadioPlaying: false,
   currentTrack: null,
   availableTracks: [],
   customTracks: [],
@@ -164,6 +166,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
   const enabledRef = useRef(musicEnabled);
   const volumeRef = useRef(musicVolume);
   const [hasPlaybackError, setHasPlaybackError] = useState(false);
+  const [isRadioPlaying, setIsRadioPlaying] = useState(false);
   const [currentTrack, setCurrentTrack] = useState<VaultRadioTrack | null>(null);
 
   enabledRef.current = musicEnabled;
@@ -211,12 +214,14 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
       player.loop = false;
       player.volume = volumeRef.current;
       player.play();
+      setIsRadioPlaying(true);
       setCurrentTrack(track);
       setHasPlaybackError(false);
     } catch (error) {
       if (generation.current !== playbackGeneration || !enabledRef.current) return;
       console.warn(`Vault Radio could not load ${track.id}.`, error);
       player.pause();
+      setIsRadioPlaying(false);
       setCurrentTrack(null);
       setHasPlaybackError(true);
     }
@@ -244,6 +249,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     const subscription = player.addListener('playbackStatusUpdate', status => {
+      setIsRadioPlaying(status.playing);
       if (status.didJustFinish && enabledRef.current && !finishedTrack.current) {
         if (radioTracks.length === 0) return;
         finishedTrack.current = true;
@@ -262,6 +268,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
     const playbackGeneration = ++generation.current;
     if (!musicEnabled) {
       currentTrackIndex.current = null;
+      setIsRadioPlaying(false);
       setCurrentTrack(null);
       player.pause();
       setHasPlaybackError(false);
@@ -272,6 +279,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
 
     if (trackListLoading) {
       currentTrackIndex.current = null;
+      setIsRadioPlaying(false);
       setCurrentTrack(null);
       player.pause();
       setHasPlaybackError(false);
@@ -282,6 +290,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
 
     if (radioTracks.length === 0) {
       currentTrackIndex.current = null;
+      setIsRadioPlaying(false);
       setCurrentTrack(null);
       player.pause();
       setHasPlaybackError(true);
@@ -305,6 +314,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
   return (
     <VaultRadioStatusContext.Provider value={{
       hasPlaybackError,
+      isRadioPlaying,
       currentTrack: currentTrack
         ? radioTracks.find(track => track.id === currentTrack.id)
           ?? radioTracks.find(track => track.file === currentTrack.file)

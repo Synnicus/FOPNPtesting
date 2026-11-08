@@ -720,9 +720,11 @@ test('custom-ammo deletion confirmations translate the carried reserve count for
 test('radio playback uses its own toggle and station changes remain a separate action', () => {
   assert.match(
     radioStationsRenderedSource,
-    /<PreferenceSwitchRow\s+label="Enable Radio"\s+description="Turn radio playback on or off\."/,
+    /<PreferenceSwitchRow\s+label="Enable Radio"\s+description="Pauses in the background and resumes on return\. Calls or other interruptions resume only if the device restores audio focus\."/,
   );
   assert.match(radioStationsRenderedSource, /onValueChange=\{setMusicEnabled\}/);
+  assert.match(radioStationsRenderedSource, /const isPlaying = isSelected && isRadioPlaying;/);
+  assert.match(radioStationsRenderedSource, /isPlaying \? 'Currently playing' : isSelected \? 'Paused' : 'Songs available'/);
   assert.match(radioStationsRenderedSource, /\{musicEnabled && \(\s*<>\s*<VaultRadioNowPlaying/);
   assert.match(radioStationsRenderedSource, /testID="radio-station-change"/);
   assert.match(radioStationsRenderedSource, /onPress=\{\(\) => setShowRadioStations\(true\)\}/);
