@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { URL } from 'node:url';
 import { DEFAULT_SKILLS } from '../context/types.ts';
 import type {
   Armor,
@@ -55,6 +57,8 @@ import {
   restoreCampaignPortraits,
   restoreCharacterPortrait,
   restoreVehiclePortrait,
+  withParsedCampaignFile,
+  withParsedIndividualFile,
   type PortablePortraitAsset,
   vehiclePortraitAsset,
 } from './portableExports.ts';
@@ -1311,7 +1315,7 @@ test('portable campaign imports reject malformed injury attribution', () => {
   assert.equal(parseCampaignFile(JSON.stringify(malformed)).ok, false);
 });
 
-test('character and campaign imports reject malformed injury skill penalties', () => {
+test('character and campaign imports reject malformed injury skill penalties without mutating active data', async () => {
   const injury = {
     id: 'injury-skill-penalty',
     location: 'leftArm' as const,
@@ -1384,6 +1388,75 @@ test('character and campaign imports reject malformed injury skill penalties', (
   assert.equal(parseIndividualFile(overflowIndividual).ok, false);
   assert.equal(parseCampaignFile(overflowPortableCampaign).ok, false);
   assert.equal(parseCampaignFile(overflowLegacyCampaign).ok, false);
+
+  const invalidInjury = { ...injury, skillPenalty: { unknownSkill: -1 } };
+  const invalidIndividual = {
+    ...individual,
+    character: { ...individual.character, injuries: [invalidInjury] },
+    customWeapons: [customWeapon],
+    customArmor: [customArmor],
+  };
+  const invalidCampaign = JSON.parse(JSON.stringify(portableCampaign)) as {
+    state: { characters: Array<{ injuries: unknown[] }> };
+  };
+  invalidCampaign.state.characters[0].injuries = [invalidInjury];
+
+  const activeData = {
+    campaignName: 'Current campaign',
+    characters: [character],
+    customWeapons: [customWeapon],
+    customArmor: [customArmor],
+  };
+  const unchangedSnapshot = structuredClone(activeData);
+  let importCallbackCalled = false;
+
+  const campaignResult = await withParsedCampaignFile(
+    JSON.stringify(invalidCampaign),
+    parsed => {
+      importCallbackCalled = true;
+      activeData.campaignName = parsed.source === 'portable'
+        ? parsed.bundle.state.campaignName ?? 'Imported campaign'
+        : parsed.state.campaignName ?? 'Imported campaign';
+      activeData.characters = parsed.source === 'portable'
+        ? parsed.bundle.state.characters
+        : parsed.state.characters;
+      activeData.customWeapons = parsed.source === 'portable'
+        ? parsed.bundle.state.customWeapons
+        : parsed.state.customWeapons;
+      activeData.customArmor = parsed.source === 'portable'
+        ? parsed.bundle.state.customArmor
+        : parsed.state.customArmor;
+    },
+  );
+  assert.equal(campaignResult.ok, false, 'campaign import rejects the invalid injury');
+  assert.equal(importCallbackCalled, false, 'campaign state replacement is never reached');
+  assert.deepEqual(activeData, unchangedSnapshot, 'campaign, character, and linked gear remain unchanged');
+
+  const individualResult = await withParsedIndividualFile(
+    JSON.stringify(invalidIndividual),
+    parsed => {
+      importCallbackCalled = true;
+      if (parsed.kind !== 'character') return;
+      activeData.characters = [parsed.bundle.character];
+      activeData.customWeapons = parsed.bundle.customWeapons;
+      activeData.customArmor = parsed.bundle.customArmor;
+    },
+  );
+  assert.equal(individualResult.ok, false, 'individual character import rejects the invalid injury');
+  assert.equal(importCallbackCalled, false, 'character and linked equipment updates are never reached');
+  assert.deepEqual(activeData, unchangedSnapshot, 'campaign, character, and linked gear remain unchanged');
+
+  const campaignScreen = readFileSync(
+    new URL('../app/(tabs)/campaign.tsx', import.meta.url),
+    'utf8',
+  );
+  const campaignLibrary = readFileSync(
+    new URL('../components/CampaignLibraryModal.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(campaignScreen, /withParsedCampaignFile\(trimmed/);
+  assert.match(campaignScreen, /withParsedIndividualFile\(trimmed/);
+  assert.match(campaignLibrary, /withParsedCampaignFile\(record\.campaignJson/);
 });
 
 test('portable campaign exports round-trip theme, audio, and mutant radiation preferences', () => {

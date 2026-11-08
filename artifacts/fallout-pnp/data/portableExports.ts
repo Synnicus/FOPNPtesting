@@ -1294,6 +1294,24 @@ export function parseCampaignFile(json: string): CampaignParseResult {
   };
 }
 
+export async function withParsedCampaignFile<TResult>(
+  json: string,
+  commit: (parsed: Extract<CampaignParseResult, { ok: true }>) => TResult | Promise<TResult>,
+): Promise<{ ok: false; error: string } | { ok: true; result: TResult }> {
+  const parsed = parseCampaignFile(json);
+  if (!parsed.ok) return parsed;
+  return { ok: true, result: await commit(parsed) };
+}
+
+export async function withParsedIndividualFile<TResult>(
+  json: string,
+  commit: (parsed: Extract<IndividualFileParseResult, { ok: true }>) => TResult | Promise<TResult>,
+): Promise<{ ok: false; error: string } | { ok: true; result: TResult }> {
+  const parsed = parseIndividualFile(json);
+  if (!parsed.ok) return parsed;
+  return { ok: true, result: await commit(parsed) };
+}
+
 export async function restoreCharacterPortrait(
   bundle: PortableCharacterBundle,
   materialize: (asset: PortablePortraitAsset) => Promise<string>,

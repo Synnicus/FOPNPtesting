@@ -33,6 +33,7 @@ import {
   portraitDataUri,
   restoreAndCommitCampaign,
   vehiclePortraitAsset,
+  withParsedCampaignFile,
   type CampaignStateSnapshot,
   type PortablePortraitAsset,
 } from '@/data/portableExports';
@@ -549,11 +550,12 @@ export default function CampaignLibraryModal({
       let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
       try {
         await yieldToUi();
-        const parsed = parseCampaignFile(record.campaignJson);
-        if (!parsed.ok) {
-          setStatus(parsed.error);
+        const validated = await withParsedCampaignFile(record.campaignJson, parsed => parsed);
+        if (!validated.ok) {
+          setStatus(validated.error);
           return;
         }
+        const parsed = validated.result;
         let imported: Awaited<ReturnType<typeof importCampaign>>;
         if (parsed.source === 'portable') {
           importSession = createPortraitImportSession();

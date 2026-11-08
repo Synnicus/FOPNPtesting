@@ -43,6 +43,8 @@ import {
   vehiclePortraitAsset,
   restoreCharacterPortrait,
   restoreVehiclePortrait,
+  withParsedCampaignFile,
+  withParsedIndividualFile,
 } from '@/data/portableExports';
 
 function defaultExportName(campaignName: string) {
@@ -688,20 +690,18 @@ export default function CampaignScreen() {
     setOperationProgress('Checking JSON file…');
     await yieldToUi();
     const trimmed = json.trim();
-    const campaign = parseCampaignFile(trimmed);
-    if (campaign.ok) {
+    const campaign = await withParsedCampaignFile(trimmed, async parsed => {
       setBusyAction(null);
       setOperationProgress(null);
-      await importCampaignJson(campaign);
-      return;
-    }
-    const individual = parseIndividualFile(trimmed);
-    if (individual.ok) {
+      await importCampaignJson(parsed);
+    });
+    if (campaign.ok) return;
+    const individual = await withParsedIndividualFile(trimmed, async parsed => {
       setBusyAction(null);
       setOperationProgress(null);
-      await importIndividualJson(individual);
-      return;
-    }
+      await importIndividualJson(parsed);
+    });
+    if (individual.ok) return;
     setBusyAction(null);
     setOperationProgress(null);
     const error = campaign.error.includes('individual asset file')
