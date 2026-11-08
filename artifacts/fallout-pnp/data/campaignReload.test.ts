@@ -873,6 +873,48 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       renderer = undefined;
     });
 
+    await t.test('successful campaign import clears a stale autosave warning', async () => {
+      storage.clear();
+      campaign = undefined;
+
+      try {
+        await mount();
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+
+        rejectNextWrite = true;
+        await act(async () => {
+          current().setHardcoreRadiationRules(true);
+          await Promise.resolve();
+        });
+        assert.equal(current().campaignSaveError, true, 'the failed autosave exposes a warning');
+
+        const replacementName = 'Imported campaign after save warning';
+        await act(async () => {
+          assert.deepEqual(
+            await current().importCampaign(JSON.stringify({ ...fixture, campaignName: replacementName })),
+            { ok: true },
+            'the replacement campaign saves successfully',
+          );
+        });
+
+        assert.equal(current().campaignName, replacementName, 'the imported campaign becomes active');
+        assert.equal(current().campaignSaveError, false, 'the durable import clears the stale warning');
+        assert.equal(current().campaignSaveSucceeded, true, 'the import confirms the replacement save');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).campaignName,
+          replacementName,
+          'the replacement campaign is durably stored',
+        );
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('importCampaign preserves custom vehicle profiles through storage and remount', async () => {
       storage.clear();
       campaign = undefined;
@@ -2544,6 +2586,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           message: 'Campaign could not be saved. Your current campaign was kept.',
         }, 'the simulated replacement write fails');
         assert.equal(current().campaignSaveSucceeded, false, 'a failed import write does not show a successful-save confirmation');
+        assert.equal(current().campaignSaveError, true, 'a failed import write exposes the unsaved-campaign warning');
         assert.equal(usablePortraitFiles.has(importedPortraitUri), false, 'the failed import removes its newly restored portrait');
         assert.equal(usablePortraitFiles.has(previousPortraitUri), true, 'the previous campaign portrait remains usable');
 
