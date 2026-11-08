@@ -1047,6 +1047,10 @@ function normalizePersistedState(parsed: AppState): AppState {
       mountedWeapons: [...(vehicle.mountedWeapons ?? [])],
       enhancements: [...(vehicle.enhancements ?? [])],
       notes: [...(vehicle.notes ?? [])],
+      repairHistory: (vehicle.repairHistory ?? []).map(record => ({
+        ...record,
+        repairDice: [...record.repairDice],
+      })),
     })),
     lootTables: (parsed.lootTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     encounterTables: (parsed.encounterTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),

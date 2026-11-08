@@ -865,6 +865,20 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           { id: 'coax', name: 'M2HB', weaponId: 'm2hb', quantity: 2 },
         ],
         notes: ['Keep the reinforced canopy sealed during sandstorms.'],
+        repairHistory: [{
+          id: 'campaign-highwayman-engine-repair',
+          systemId: 'engine',
+          systemName: 'Engine',
+          mechanicCharacterId: 'campaign-mechanic',
+          mechanicName: 'Mara',
+          repairSkill: 72,
+          checkRoll: 41,
+          succeeded: true,
+          repairDice: [4, 7, 9],
+          rolledRepairHp: 20,
+          restoredHp: 20,
+          createdAt: '2026-11-08T12:00:00.000Z',
+        }],
       };
       const assertCustomVehicle = (
         state: Pick<ReturnType<typeof useApp>, 'customVehicles'>,
@@ -877,6 +891,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.deepEqual(imported.weaponSlots, customVehicle.weaponSlots, `${stage}: structured mounted weapons`);
         assert.deepEqual(imported.mountedWeapons, customVehicle.mountedWeapons, `${stage}: mounted weapon names`);
         assert.deepEqual(imported.notes, customVehicle.notes, `${stage}: vehicle notes`);
+        assert.deepEqual(imported.repairHistory, customVehicle.repairHistory, `${stage}: vehicle repair history`);
       };
 
       try {
