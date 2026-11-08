@@ -257,7 +257,12 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.equal(crash?.vehicleCharacterId, trackedVehicle.id);
     assert.equal(crash?.speedKph, 37, 'the board speed is captured before the vehicle is stopped');
     assert.equal(crash?.wasMoving, true);
-    await act(async () => current().resolvePendingVehicleTreadCrash(crash!.id));
+    await act(async () => current().dismissPendingVehicleTreadCrash(crash!.id));
+    assert.equal(current().pendingVehicleTreadCrashes.length, 1, 'closing the crash sheet keeps the pending result');
+    assert.equal(current().pendingVehicleTreadCrashes[0]?.dismissed, true);
+    await act(async () => current().reopenPendingVehicleTreadCrash(crash!.id));
+    assert.equal(current().pendingVehicleTreadCrashes[0]?.dismissed, false);
+    await act(async () => current().completePendingVehicleCrash(crash!.id));
     assert.equal(current().pendingVehicleTreadCrashes.length, 0);
 
     const areaTarget = spawnVehicleCharacter(

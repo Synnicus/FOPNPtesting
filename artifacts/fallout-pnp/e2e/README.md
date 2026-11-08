@@ -74,6 +74,16 @@ pnpm --filter @workspace/fallout-pnp run test:native:antigrav-terrain
 
 The flow imports a uniquely named disposable campaign fixture, selects the Antigrav vehicle in the native combat screen, opens its Pilot terrain picker, and checks the resulting chances for muddy ground (57%), drenched ground/wet sand (57%), and rockiest ground (27%). Those values include the Pilot's 50 skill and the vehicle's +7 modifier; Antigrav removes the first two terrain penalties but not the rockiest-ground penalty. It then selects the vehicle without Antigrav Plates and confirms muddy ground produces 32%. Campaign import replaces active campaign data, so use a disposable campaign/device. This must run on a native device or simulator; rule tests and browser previews do not verify native interaction.
 
+# Native tread-crash resolution regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:tread-crash
+```
+
+The flow imports a disposable active-combat fixture with two shooters, two Corvegas, and assigned crew/passengers. It damages each operational tread through the native Combat calculator. The first vehicle captures its board speed (37 KPH); the second has no usable token speed and requires GM entry (26 KPH). For each crash, it selects occupants, marks a restraint, rolls the results, closes and reopens the sheet, and verifies the dice count, selected occupant results, restraint detail, and rolled data remain available. Campaign import replaces active campaign data; use a disposable campaign/device. Run on an installed native device or simulator; a browser preview is not equivalent.
+
 # Native manual catalog navigation regression
 
 Run against an installed, launchable Android or iOS build using:

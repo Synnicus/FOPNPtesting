@@ -1,0 +1,218 @@
+# Imports a disposable active-combat fixture, damages each vehicle's tread
+# through the calculator, and verifies both crash speed paths on native.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- waitForAnimationToEnd
+
+- tapOn: "Combat"
+- tapOn:
+    id: initiative-round-tracker-toggle
+- assertVisible: "${TEST_NAME} Shooter One"
+
+# The imported board's 37 KPH speed is captured when the operational tread
+# takes combat damage. Both crew occupants can be selected and one restrained.
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Shooter One"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Captured Speed"
+- scrollUntilVisible:
+    element:
+      id: vehicle-target-system-tread-1
+    direction: DOWN
+- tapOn:
+    id: vehicle-target-system-tread-1
+- scrollUntilVisible:
+    element:
+      id: combat-confirm-attack-spend
+    direction: DOWN
+- tapOn:
+    id: combat-confirm-attack-spend
+- scrollUntilVisible:
+    element: "CONFIRM PHYSICAL HIT"
+    direction: DOWN
+- tapOn:
+    id: combat-confirm-physical-hit
+- scrollUntilVisible:
+    element:
+      id: combat-visualizer-roll-damage
+    direction: DOWN
+- tapOn:
+    id: combat-visualizer-roll-damage
+- scrollUntilVisible:
+    element: "APPLY"
+    direction: DOWN
+- tapOn:
+    text: "APPLY .* DMG.*"
+- assertVisible: "TREAD FAILURE · CRASH"
+- assertVisible:
+    id: tread-crash-dice-count
+    text: "3d10 to each occupant and the vehicle frame."
+- tapOn:
+    id: tread-crash-occupant-${TEST_PILOT_ONE_ID}
+- tapOn:
+    id: tread-crash-occupant-${TEST_PILOT_ONE_ID}
+- tapOn:
+    id: tread-crash-occupant-${TEST_PASSENGER_ONE_ID}
+- tapOn:
+    id: tread-crash-occupant-${TEST_PASSENGER_ONE_ID}
+- scrollUntilVisible:
+    element:
+      id: tread-crash-restraint-${TEST_PILOT_ONE_ID}
+    direction: DOWN
+- tapOn:
+    id: tread-crash-restraint-${TEST_PILOT_ONE_ID}
+- scrollUntilVisible:
+    element:
+      id: tread-crash-roll-damage
+    direction: DOWN
+- tapOn:
+    id: tread-crash-roll-damage
+- scrollUntilVisible:
+    element:
+      id: tread-crash-result-details-${TEST_PILOT_ONE_ID}
+    direction: DOWN
+- assertVisible:
+    id: tread-crash-result-${TEST_PILOT_ONE_ID}
+- assertVisible:
+    id: tread-crash-result-${TEST_PASSENGER_ONE_ID}
+- assertVisible:
+    id: tread-crash-result-details-${TEST_PILOT_ONE_ID}
+    text: ".*restrained.*"
+
+# Closing the sheet keeps the resolution and its rolled data available.
+- tapOn:
+    id: tread-crash-close
+- assertVisible:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
+- tapOn:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
+- assertVisible:
+    id: tread-crash-dice-count
+    text: "3d10 to each occupant and the vehicle frame."
+- assertVisible:
+    id: tread-crash-result-details-${TEST_PILOT_ONE_ID}
+    text: ".*restrained.*"
+- assertVisible:
+    id: tread-crash-result-${TEST_PASSENGER_ONE_ID}
+- tapOn:
+    id: tread-crash-close
+
+# Advance to the second shooter. This vehicle is moving, but its token has no
+# captured speed, so the GM must enter the speed instead.
+- scrollUntilVisible:
+    element: "END TURN"
+    direction: UP
+- tapOn: "END TURN"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Shooter Two"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Manual Speed"
+- scrollUntilVisible:
+    element:
+      id: vehicle-target-system-tread-1
+    direction: DOWN
+- tapOn:
+    id: vehicle-target-system-tread-1
+- scrollUntilVisible:
+    element:
+      id: combat-confirm-attack-spend
+    direction: DOWN
+- tapOn:
+    id: combat-confirm-attack-spend
+- scrollUntilVisible:
+    element: "CONFIRM PHYSICAL HIT"
+    direction: DOWN
+- tapOn:
+    id: combat-confirm-physical-hit
+- scrollUntilVisible:
+    element:
+      id: combat-visualizer-roll-damage
+    direction: DOWN
+- tapOn:
+    id: combat-visualizer-roll-damage
+- scrollUntilVisible:
+    element: "APPLY"
+    direction: DOWN
+- tapOn:
+    text: "APPLY .* DMG.*"
+- assertVisible: "TREAD FAILURE · CRASH"
+- tapOn:
+    id: tread-crash-speed
+- inputText: "26"
+- hideKeyboard
+- assertVisible:
+    id: tread-crash-dice-count
+    text: "2d10 to each occupant and the vehicle frame."
+- tapOn:
+    id: tread-crash-occupant-${TEST_PILOT_TWO_ID}
+- tapOn:
+    id: tread-crash-occupant-${TEST_PILOT_TWO_ID}
+- tapOn:
+    id: tread-crash-occupant-${TEST_PASSENGER_TWO_ID}
+- tapOn:
+    id: tread-crash-occupant-${TEST_PASSENGER_TWO_ID}
+- scrollUntilVisible:
+    element:
+      id: tread-crash-restraint-${TEST_PILOT_TWO_ID}
+    direction: DOWN
+- tapOn:
+    id: tread-crash-restraint-${TEST_PILOT_TWO_ID}
+- scrollUntilVisible:
+    element:
+      id: tread-crash-roll-damage
+    direction: DOWN
+- tapOn:
+    id: tread-crash-roll-damage
+- scrollUntilVisible:
+    element:
+      id: tread-crash-result-details-${TEST_PILOT_TWO_ID}
+    direction: DOWN
+- assertVisible:
+    id: tread-crash-result-details-${TEST_PILOT_TWO_ID}
+    text: ".*restrained.*"
+- assertVisible:
+    id: tread-crash-result-${TEST_PASSENGER_TWO_ID}
+
+- tapOn:
+    id: tread-crash-close
+- assertVisible:
+    id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- tapOn:
+    id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- assertVisible:
+    id: tread-crash-speed
+    text: "26"
+- assertVisible:
+    id: tread-crash-dice-count
+    text: "2d10 to each occupant and the vehicle frame."
+- assertVisible:
+    id: tread-crash-result-details-${TEST_PILOT_TWO_ID}
+    text: ".*restrained.*"
+- assertVisible:
+    id: tread-crash-result-${TEST_PASSENGER_TWO_ID}
+- tapOn:
+    id: tread-crash-close

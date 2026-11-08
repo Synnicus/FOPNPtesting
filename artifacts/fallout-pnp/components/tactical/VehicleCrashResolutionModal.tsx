@@ -485,7 +485,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
                     <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: 'Inter_700Bold' }}>{speed} KPH</Text>
                   )}
                   {!validSpeed ? <Text style={{ color: colors.destructive, fontSize: 10 }}>Enter the known speed at the moment of failure; do not substitute top speed.</Text> : (
-                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>{dicePerOccupant}d10 to each occupant and the vehicle frame.</Text>
+                    <Text testID="tread-crash-dice-count" style={{ color: colors.mutedForeground, fontSize: 10 }}>{dicePerOccupant}d10 to each occupant and the vehicle frame.</Text>
                   )}
                 </View>
                 <View style={{ gap: 6 }}>
@@ -528,11 +528,11 @@ export default function VehicleCrashResolutionModal(props: Props) {
                   const damage = result.damageDice.reduce((sum, roll) => sum + roll, 0);
                   const chance = result.brokenLimbChance;
                   return (
-                    <View key={`crash-result-${occupant.id}`} style={{ padding: 10, gap: 5, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
-                      <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+                    <View key={`crash-result-${occupant.id}`} testID={`tread-crash-result-${occupant.id}`} style={{ padding: 10, gap: 5, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
+                      <Text testID={`tread-crash-result-name-${occupant.id}`} style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
                         {occupant.name} · {result.damageDice.join(' + ') || '0'} = {damage} damage
                       </Text>
-                      <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                      <Text testID={`tread-crash-result-details-${occupant.id}`} style={{ color: colors.mutedForeground, fontSize: 10 }}>
                         Head-wound roll {result.limbCheck}: {result.headWound ? `head wound · HP to 10 · unconscious for ${headWoundRounds(occupant)} rounds` : 'no head wound'}.
                         {' '}Broken-limb roll {result.brokenLimbRoll}: {result.brokenLimb ? 'broken limb' : 'no break'} · chance {chance}%{restrainedIds.includes(occupant.id) ? ' restrained' : ''}.
                       </Text>

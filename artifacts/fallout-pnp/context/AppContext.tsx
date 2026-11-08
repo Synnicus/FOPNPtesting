@@ -1071,7 +1071,8 @@ function normalizePersistedState(parsed: AppState): AppState {
 }
 
 interface AppContextValue extends AppState {
-  resolvePendingVehicleTreadCrash: (eventId: string) => void;
+  dismissPendingVehicleTreadCrash: (eventId: string) => void;
+  reopenPendingVehicleTreadCrash: (eventId: string) => void;
   updatePendingVehicleTreadCrash: (eventId: string, resolution: Partial<VehicleTreadCrashResolution>) => void;
   completePendingVehicleCrash: (eventId: string) => void;
   queueVehiclePilotCrash: (vehicleCharacterId: string, speedKph: number) => void;
@@ -1365,11 +1366,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearCombatLogEntries = useCallback(() => {
     setState(s => s.combatLogEntries.length ? { ...s, combatLogEntries: [] } : s);
   }, [setState]);
-  const resolvePendingVehicleTreadCrash = useCallback((eventId: string) => {
+  const dismissPendingVehicleTreadCrash = useCallback((eventId: string) => {
     setState(current => current.pendingVehicleTreadCrashes.some(event => event.id === eventId)
       ? {
         ...current,
-        pendingVehicleTreadCrashes: current.pendingVehicleTreadCrashes.filter(event => event.id !== eventId),
+        pendingVehicleTreadCrashes: current.pendingVehicleTreadCrashes.map(event => event.id === eventId
+          ? { ...event, dismissed: true }
+          : event),
+      }
+      : current);
+  }, [setState]);
+  const reopenPendingVehicleTreadCrash = useCallback((eventId: string) => {
+    setState(current => current.pendingVehicleTreadCrashes.some(event => event.id === eventId)
+      ? {
+        ...current,
+        pendingVehicleTreadCrashes: current.pendingVehicleTreadCrashes.map(event => event.id === eventId
+          ? { ...event, dismissed: false }
+          : event),
       }
       : current);
   }, [setState]);
@@ -4169,7 +4182,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppContext.Provider value={{
       ...state,
-      resolvePendingVehicleTreadCrash,
+      dismissPendingVehicleTreadCrash,
+      reopenPendingVehicleTreadCrash,
       updatePendingVehicleTreadCrash,
       completePendingVehicleCrash,
       queueVehiclePilotCrash,

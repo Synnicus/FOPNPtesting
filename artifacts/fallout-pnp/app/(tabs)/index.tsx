@@ -1050,7 +1050,7 @@ export default function CombatScreen() {
   const combatSfxPlayer15 = useAudioPlayer(null);
   const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, spendAttackResources, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
-    pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash, updatePendingVehicleTreadCrash,
+    pendingVehicleTreadCrashes, dismissPendingVehicleTreadCrash, reopenPendingVehicleTreadCrash, updatePendingVehicleTreadCrash,
     completePendingVehicleCrash,
     customCombatVoiceProfiles,
     customCombatWeaponSoundProfiles,
@@ -4167,7 +4167,7 @@ export default function CombatScreen() {
         <Feather name="crosshair" size={16} color={canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground} />
         <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: physicalHitConfirmed ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={confirmPhysicalHit} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
+      <TouchableOpacity testID="combat-confirm-physical-hit" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: physicalHitConfirmed ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={confirmPhysicalHit} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
         <Feather name="check-circle" size={16} color={physicalHitConfirmed ? '#4a8c3f' : colors.primary} />
         <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: physicalHitConfirmed ? '#4a8c3f' : colors.primary }}>{physicalHitConfirmed ? 'PHYSICAL HIT CONFIRMED' : 'CONFIRM PHYSICAL HIT'}</Text>
       </TouchableOpacity>
@@ -4598,6 +4598,19 @@ export default function CombatScreen() {
       >
         {!!app.tacticalError && <Text style={{ color: colors.destructive }}>{app.tacticalError}</Text>}
         {!!boardAttackBlock && <Text style={{ color: colors.destructive }}>{boardAttackBlock}</Text>}
+        {pendingVehicleTreadCrashes.filter(event => event.dismissed).map(event => (
+          <TouchableOpacity
+            key={event.id}
+            testID={`reopen-vehicle-crash-${event.vehicleCharacterId}`}
+            accessibilityRole="button"
+            onPress={() => reopenPendingVehicleTreadCrash(event.id)}
+            style={{ padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive, backgroundColor: colors.card }}
+          >
+            <Text style={{ color: colors.destructive, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
+              REOPEN CRASH RESOLUTION · {event.vehicleName}
+            </Text>
+          </TouchableOpacity>
+        ))}
         {boardDistance !== null && isBurst && (
           <View style={{ padding: 10, gap: 8, borderWidth: 1, borderColor: colors.primary, borderRadius: colors.radius }}>
     <Text style={{ color: colors.primary }}>{burstFollowup ? tr('{0} already-fired rounds at this target. Do not spend AP or ammunition again.', burstFollowup.remaining) : 'Burst misses continue through the widening cone, nearest target first.'}</Text>
@@ -5148,6 +5161,7 @@ export default function CombatScreen() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {!apSpent && !burstFollowup && (
                   <TouchableOpacity
+                    testID="combat-confirm-attack-spend"
                     disabled={!canRoll || !attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked}
                     accessibilityRole="button"
                     accessibilityLabel={`Confirm attack and spend ${effectiveAPCost} AP with ${weapon?.name ?? 'weapon'}`}
@@ -6958,7 +6972,7 @@ export default function CombatScreen() {
     />}
     {combatModals}
     <VehicleCrashResolutionModal
-      event={pendingVehicleTreadCrashes[0] ?? null}
+      event={pendingVehicleTreadCrashes.find(event => !event.dismissed) ?? null}
       characters={characters}
       weapons={allWeapons}
       armor={allArmor}
@@ -6971,7 +6985,7 @@ export default function CombatScreen() {
       setKnockedOut={setKnockedOut}
       updateTacticalBoard={app.updateTacticalBoard}
       onComplete={completePendingVehicleCrash}
-      onDismiss={resolvePendingVehicleTreadCrash}
+      onDismiss={dismissPendingVehicleTreadCrash}
       updateResolution={updatePendingVehicleTreadCrash}
     />
   </>;

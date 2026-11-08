@@ -10,6 +10,7 @@ export interface VehicleTreadCrashEvent {
   speedKph: number | null;
   wasMoving: boolean;
   cause?: 'tread-failure' | 'pilot-failure';
+  dismissed?: boolean;
   resolution?: VehicleTreadCrashResolution;
 }
 
@@ -167,6 +168,7 @@ export function normalizePendingVehicleTreadCrashes(
       speedKph,
       wasMoving: candidate.wasMoving,
       cause,
+      ...(candidate.dismissed === true ? { dismissed: true } : {}),
       ...(isRecord(candidate.resolution) ? {
         resolution: normalizeVehicleTreadCrashResolution(
           candidate.resolution,
