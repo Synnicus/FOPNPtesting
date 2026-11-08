@@ -280,6 +280,7 @@ test('new attack cues are connected to audio players and still follow Combat Sou
   assert.match(combatScreen, /useAudioPlayer\(null\)/);
   assert.match(combatScreen, /COMBAT_LEGACY_ATTACK_SOUND_ASSETS\[family\]/);
   assert.match(combatScreen, /getCombatWeaponSoundAsset\(profile\.id,\s*customCombatWeaponSoundProfiles\)/);
+  assert.match(combatScreen, /const combatSoundsEnabledRef = useRef\(app\.combatSoundsEnabled\);\s*combatSoundsEnabledRef\.current = app\.combatSoundsEnabled;/);
   assert.match(combatScreen, /if \(!combatSoundsEnabledRef\.current\) return/);
   assert.match(combatScreen, /player\.volume = volume \* combatSoundsVolumeRef\.current/);
   assert.match(combatScreen, /player\.replace\(source\)/);

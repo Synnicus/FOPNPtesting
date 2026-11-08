@@ -37,6 +37,7 @@ import {
   EXPLOSIVE_AMMO_AREA_PROFILES,
 } from './areaEffects.ts';
 import { requestCombatImpact, type CombatImpactPlayer } from './combatImpact.ts';
+import { requestCombatOutcomeSound, type CombatOutcomeSoundKind, type CombatOutcomeSoundPlayers } from './combatOutcomeSounds.ts';
 import {
   createCampaignBundle,
   parseCampaignFile,
@@ -1263,6 +1264,22 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           play: () => { calls.play += 1; },
           pause: () => { calls.pause += 1; },
         };
+        const outcomeCalls: Record<CombatOutcomeSoundKind, { seekTo: number; play: number }> = {
+          miss: { seekTo: 0, play: 0 },
+          critical: { seekTo: 0, play: 0 },
+        };
+        const outcomePlayers: CombatOutcomeSoundPlayers = {
+          miss: {
+            volume: 1,
+            seekTo: async () => { outcomeCalls.miss.seekTo += 1; },
+            play: () => { outcomeCalls.miss.play += 1; },
+          },
+          critical: {
+            volume: 1,
+            seekTo: async () => { outcomeCalls.critical.seekTo += 1; },
+            play: () => { outcomeCalls.critical.play += 1; },
+          },
+        };
         const assertSelectedCampaignImpact = async (
           campaignJson: string,
           expectedEnabled: boolean,
@@ -1282,6 +1299,24 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           await Promise.resolve();
           assert.equal(calls.play, expectedPlays);
           if (expectedEnabled) assert.equal(player.volume, 0.55 * currentCampaign().combatSoundsVolume);
+
+          for (const kind of ['miss', 'critical'] as const) {
+            const previousPlays = outcomeCalls[kind].play;
+            const previousSeeks = outcomeCalls[kind].seekTo;
+            requestCombatOutcomeSound(
+              kind,
+              outcomePlayers,
+              () => currentCampaign().combatSoundsEnabled,
+              () => currentCampaign().combatSoundsVolume,
+            );
+            await Promise.resolve();
+            await Promise.resolve();
+            assert.equal(outcomeCalls[kind].play, previousPlays + (expectedEnabled ? 1 : 0));
+            assert.equal(outcomeCalls[kind].seekTo, previousSeeks + (expectedEnabled ? 1 : 0));
+            if (expectedEnabled) {
+              assert.equal(outcomePlayers[kind].volume, 0.6 * currentCampaign().combatSoundsVolume);
+            }
+          }
         };
 
         await assertSelectedCampaignImpact(silentCampaign, false, 0);

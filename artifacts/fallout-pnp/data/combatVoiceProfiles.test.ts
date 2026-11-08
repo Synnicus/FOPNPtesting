@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { URL } from 'node:url';
 import type { Character, CustomCombatVoiceProfile } from '../context/types.ts';
 import {
   getCharacterHpSoundEvents,
   isCustomCombatVoiceProfileCollection,
 } from './combatVoiceProfiles.ts';
 import { getBestiaryCombatSoundProfileId } from './combatSoundProfiles.ts';
+
+const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
 const character = (id: string, hp: number, extra: Partial<Character> = {}) => ({
   id,
@@ -41,6 +45,21 @@ test('living damage plays hit, while healed, unchanged, and already-down charact
   assert.deepEqual(events.map(event => ({ id: event.character.id, kind: event.kind })), [
     { id: 'hit', kind: 'hit' },
   ]);
+});
+
+test('character injury cues use the latest selected campaign Combat Sounds preference', () => {
+  assert.match(combatScreen, /combatSoundsEnabledRef\.current = app\.combatSoundsEnabled;/);
+  const soundEffect = combatScreen.slice(
+    combatScreen.indexOf('const previousCharacterHpRef'),
+    combatScreen.indexOf('const lastAreaImpactRequestId'),
+  );
+  assert.match(soundEffect, /getCharacterHpSoundEvents\(previousHp, characters\)/);
+  assert.match(soundEffect, /if \(source !== undefined\) playCombatSfx\(source, 0\.54\)/);
+  const sharedSoundPlayer = combatScreen.slice(
+    combatScreen.indexOf('const playCombatSfx = useCallback'),
+    combatScreen.indexOf('const playCombatImpact'),
+  );
+  assert.match(sharedSoundPlayer, /if \(!combatSoundsEnabledRef\.current\) return/);
 });
 
 test('voice profile validation accepts campaign audio and enforces unique IDs and size limits', () => {

@@ -103,6 +103,36 @@ test('turning Combat Sounds off while an outcome cue is seeking suppresses playb
   assert.deepEqual(calls.miss, { seekTo: 0, play: 0 });
 });
 
+test('outcome cues follow the selected campaign when it changes between attacks', async () => {
+  let selectedCampaignSoundsEnabled = false;
+  const { players, calls } = createPlayers();
+  const playEligibleOutcomes = async () => {
+    requestCombatOutcomeSound('miss', players, () => selectedCampaignSoundsEnabled);
+    requestCombatOutcomeSound('critical', players, () => selectedCampaignSoundsEnabled);
+    await flushPromises();
+  };
+
+  await playEligibleOutcomes();
+  assert.deepEqual(calls, {
+    miss: { seekTo: 0, play: 0 },
+    critical: { seekTo: 0, play: 0 },
+  });
+
+  selectedCampaignSoundsEnabled = true;
+  await playEligibleOutcomes();
+  assert.deepEqual(calls, {
+    miss: { seekTo: 1, play: 1 },
+    critical: { seekTo: 1, play: 1 },
+  });
+
+  selectedCampaignSoundsEnabled = false;
+  await playEligibleOutcomes();
+  assert.deepEqual(calls, {
+    miss: { seekTo: 1, play: 1 },
+    critical: { seekTo: 1, play: 1 },
+  });
+});
+
 test('combat screen plays one gated outcome cue per resolved attack receipt', () => {
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-miss\.wav'\)\)/);
   assert.match(combatScreen, /useAudioPlayer\(require\('\.\.\/\.\.\/assets\/combat-critical-hit\.wav'\)\)/);
