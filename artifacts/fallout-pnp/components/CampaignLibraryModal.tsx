@@ -26,6 +26,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import {
+  campaignImportReviewMessage,
   createCampaignBundle,
   parseCampaignFile,
   parsePortraitDataUri,
@@ -130,6 +131,22 @@ async function collectPortraitAssets(
 }
 
 const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+function confirmCampaignReplacement(title: string, message: string): Promise<boolean> {
+  if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${message}`));
+  return new Promise(resolve => {
+    let settled = false;
+    const settle = (confirmed: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(confirmed);
+    };
+    LocalizedAlert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel', onPress: () => settle(false) },
+      { text: 'Replace Campaign', style: 'destructive', onPress: () => settle(true) },
+    ], { cancelable: true, onDismiss: () => settle(false) });
+  });
+}
 
 function createPortraitImportSession(): {
   materialize: (asset: PortablePortraitAsset) => Promise<string>;
@@ -556,6 +573,12 @@ export default function CampaignLibraryModal({
           return;
         }
         const parsed = validated.result;
+        const importedState = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
+        const confirmed = await confirmCampaignReplacement(
+          'Review campaign before replacing',
+          campaignImportReviewMessage(importedState, record.name),
+        );
+        if (!confirmed) return;
         let imported: Awaited<ReturnType<typeof importCampaign>>;
         if (parsed.source === 'portable') {
           importSession = createPortraitImportSession();
@@ -597,16 +620,7 @@ export default function CampaignLibraryModal({
         setOperationProgress(null);
       }
     };
-    const title = 'Are you sure?';
-    const message = 'Loading will replace unsaved changes in the current campaign.';
-    if (Platform.OS === 'web') {
-      if (window.confirm(`${title}\n\n${message}`)) void confirmLoad();
-    } else {
-      LocalizedAlert.alert(title, message, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Load', style: 'destructive', onPress: () => void confirmLoad() },
-      ]);
-    }
+    void confirmLoad();
   };
 
   const confirmDelete = (record: SavedCampaignRecord) => {

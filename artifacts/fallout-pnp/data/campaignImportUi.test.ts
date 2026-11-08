@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
+import {
+  campaignImportReviewMessage,
+  type CampaignStateSnapshot,
+} from './portableExports.ts';
 
 const campaignTabSource = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
 const campaignLibrarySource = readFileSync(new URL('../components/CampaignLibraryModal.tsx', import.meta.url), 'utf8');
@@ -29,7 +33,7 @@ test('campaign import explanations reach localized status messages in both scree
   const savedCampaignLoad = sourceBetween(
     campaignLibrarySource,
     'const loadCampaign =',
-    'const title =',
+    'const confirmDelete =',
   );
 
   assert.match(tabImport, /if \(!result\.ok\)\s*\{\s*showStatus\('error', result\.message\)/,
@@ -40,6 +44,20 @@ test('campaign import explanations reach localized status messages in both scree
     'saved-campaign parsing errors are preserved');
   assert.match(savedCampaignLoad, /if \(!imported\.ok\)\s*\{\s*setStatus\(imported\.message\)/,
     'saved-campaign load preserves the importer’s specific rejection or save-failure explanation');
+  assert.ok(
+    tabFileImport.indexOf('campaignImportReviewMessage(importedState)')
+      < tabFileImport.indexOf('await importCampaignJson(parsed)'),
+    'a campaign file is reviewed before the campaign import can persist it',
+  );
+  assert.match(tabFileImport, /if \(!confirmed\) return;/,
+    'canceling a campaign file review stops before import');
+  assert.ok(
+    savedCampaignLoad.indexOf('campaignImportReviewMessage(importedState, record.name)')
+      < savedCampaignLoad.indexOf('restoreAndCommitCampaign('),
+    'a saved campaign is reviewed before restoring portraits or committing it',
+  );
+  assert.match(savedCampaignLoad, /if \(!confirmed\) return;/,
+    'canceling a saved campaign review stops before restoration');
 
   assert.match(campaignTabSource, /<Text[^>]*>\s*\{status\.message\}\s*<\/Text>/,
     'campaign-tab status is rendered through its localized Text component');
@@ -47,4 +65,35 @@ test('campaign import explanations reach localized status messages in both scree
     'campaign-library status is rendered through its localized Text component');
   assert.match(localizedTextSource, /function LocalizedText[\s\S]*?translateChildren\(children, locale\)/,
     'the shared Text component translates dynamic status content');
+});
+
+test('campaign review shows the imported name and key campaign counts', () => {
+  const state = {
+    campaignName: 'The right campaign',
+    characters: [{ type: 'npc' }, { type: 'pc' }],
+    customWeapons: [{}],
+    customArmor: [{}],
+    customVehicles: [{}],
+    customAmmo: [{}],
+    customConsumables: [{}],
+    campaignMaps: [{}],
+  } as unknown as CampaignStateSnapshot;
+
+  assert.equal(
+    campaignImportReviewMessage(state),
+    [
+      'Campaign: The right campaign',
+      'Characters: 2',
+      'Custom NPCs: 1',
+      'Equipment: 5',
+      'Maps: 1',
+      '',
+      'Replacing will discard unsaved changes in the current campaign.',
+    ].join('\n'),
+  );
+  assert.match(
+    campaignImportReviewMessage(state, 'Library display name'),
+    /Campaign: Library display name/,
+    'saved campaign reviews use the name that will become active',
+  );
 });

@@ -211,6 +211,28 @@ export type CampaignParseResult =
   | { ok: true; source: 'legacy'; state: CampaignStateSnapshot }
   | { ok: false; error: string };
 
+export function campaignImportReviewMessage(
+  state: CampaignStateSnapshot,
+  campaignName = state.campaignName,
+): string {
+  const name = campaignName?.trim() || 'Unnamed campaign';
+  const equipmentCount = (state.customWeapons?.length ?? 0)
+    + (state.customArmor?.length ?? 0)
+    + (state.customVehicles?.length ?? 0)
+    + (state.customAmmo?.length ?? 0)
+    + (state.customConsumables?.length ?? 0);
+  const npcCount = state.characters.filter(character => character.type === 'npc').length;
+  return [
+    `Campaign: ${name}`,
+    `Characters: ${state.characters.length}`,
+    `Custom NPCs: ${npcCount}`,
+    `Equipment: ${equipmentCount}`,
+    `Maps: ${state.campaignMaps?.length ?? 0}`,
+    '',
+    'Replacing will discard unsaved changes in the current campaign.',
+  ].join('\n');
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

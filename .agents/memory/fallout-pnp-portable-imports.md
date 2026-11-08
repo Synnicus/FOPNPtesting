@@ -9,6 +9,12 @@ Portable campaign imports must validate the complete stable campaign structure a
 
 **How to apply:** Keep portrait MIME/base64 and size limits at the parse boundary, restore assets with bounded concurrency into isolated storage, abort and clean up if any required campaign portrait fails, persist before switching active state, and preserve legacy raw JSON compatibility separately from the versioned bundle path. For legacy-only checks, validate the specific unsafe field rather than imposing the complete portable character schema. For optional embedded artwork such as board icons, discard only the malformed artwork and retain otherwise valid campaign data and assets.
 
+Before replacing the active campaign, show the validated campaign name and key counts, then require explicit confirmation before restoring portraits or persisting state. Cancel must leave both active state and storage unchanged.
+
+**Why:** A replacement is destructive to unsaved campaign work, and users need to identify the selected file before any imported assets or campaign data are written.
+
+**How to apply:** Parse and validate first, but defer portrait materialization and the campaign commit until confirmation. Apply this to direct file imports and saved-campaign loads.
+
 Individual character and equipment imports preserve exported IDs. Reject collisions with built-in equipment IDs; for custom-record collisions, require an explicit replace, keep-existing, or cancel choice before mutating state.
 
 **Why:** Stable IDs preserve character loadout references, while silent replacement can overwrite campaign-specific custom gear or characters.

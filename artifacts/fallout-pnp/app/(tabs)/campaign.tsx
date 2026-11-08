@@ -30,6 +30,7 @@ import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import {
   CampaignStateSnapshot,
   PortablePortraitAsset,
+  campaignImportReviewMessage,
   createCampaignBundle,
   createCharacterBundle,
   createEquipmentBundle,
@@ -256,6 +257,22 @@ function createPortraitImportSession(): {
 }
 
 const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+function confirmCampaignReplacement(title: string, message: string): Promise<boolean> {
+  if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${message}`));
+  return new Promise(resolve => {
+    let settled = false;
+    const settle = (confirmed: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(confirmed);
+    };
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel', onPress: () => settle(false) },
+      { text: 'Replace Campaign', style: 'destructive', onPress: () => settle(true) },
+    ], { cancelable: true, onDismiss: () => settle(false) });
+  });
+}
 
 export default function CampaignScreen() {
   const colors = useColors();
@@ -693,6 +710,12 @@ export default function CampaignScreen() {
     const campaign = await withParsedCampaignFile(trimmed, async parsed => {
       setBusyAction(null);
       setOperationProgress(null);
+      const importedState = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
+      const confirmed = await confirmCampaignReplacement(
+        'Review campaign before replacing',
+        campaignImportReviewMessage(importedState),
+      );
+      if (!confirmed) return;
       await importCampaignJson(parsed);
     });
     if (campaign.ok) return;
