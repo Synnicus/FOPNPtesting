@@ -17,7 +17,7 @@
 - [Fallout PnP Radiation](fallout-pnp-radiation.md) — accumulated radiation is a capped persistent meter, separate from HP; resolved combat exposure is already post-resistance
 - [Equipment condition](fallout-pnp-equipment-condition.md) — user confirmed five armor hits per box and whole-box weapons; helmet routing is GM policy, not a printed rule.
 - [Ammo combat breakdown placement](fallout-pnp-ammo-breakdown.md) — show ammo AC adjustments under chance to hit; keep DT bypass and DR changes in damage protection.
-- [Area blast profiles](fallout-pnp-area-blast-profiles.md) — show explosive-ammo blast zones around the defender; open AoE resolution on a hit when bystanders are in range
+- [Area blast profiles](fallout-pnp-area-blast-profiles.md) — show mine radii on token selection and ammo radii around a defender; open AoE on hits with bystanders
 - [Native regression verification](fallout-pnp-native-verification.md) — a browser preview cannot validate native modal or storage interactions; run device automation against an installed native build.
 - [Generic Karma titles](fallout-pnp-karma-titles.md) — replace “Vault” with “Wasteland” when adapting Fallout 3 titles, as requested for generic characters.
 - [Faction reputation thresholds](fallout-pnp-faction-reputation.md) — apply shared 0/25/50/75 Fame and Infamy tiers; ignore legacy faction-specific profiles.
@@ -44,7 +44,7 @@
 - [Expo web font loading](fallout-pnp-expo-web-font-fallback.md) — a pending font hook can leave the browser preview blank even when Metro is healthy; don't gate web rendering on fonts.
 - [Custom consumable mechanics](fallout-pnp-custom-consumables.md) — effect notes stay descriptive and GM-adjudicated until the user defines automated rules.
 - [Fallout PnP addiction tracking](fallout-pnp-addiction-tracking.md) — choose a status stage first; attach causes later and keep each chem’s withdrawal stage independent.
-- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — board art fits the 2D icon; status bars depth-test against opaque standee pixels.
+- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — use selected transparent 2D standee art with the same targeted body-region overlay as default standees.
 - [Vehicle crew seats](fallout-pnp-tactical-visualizer.md) — keep pilot/gunner roles plus passenger assignments based on printed capacity; ranges use their maximum.
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
 - [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.

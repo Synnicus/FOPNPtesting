@@ -107,6 +107,10 @@ test('targeted fire mode opens a body-part picker above the combat log, not in t
   assert.match(visualizer, /<AimedTargetDiagram/);
   assert.match(visualizer, /archetype=\{p\.targetingArchetype \?\? 'humanoid'\}/);
   assert.match(visualizer, /defaultRaceStandee3D\(targetingCharacter\.race, getCharacterRaceTagIds\(targetingCharacter\)\)/);
+  assert.match(visualizer, /targetingBoardToken = targetingCharacter && !targetingCharacter\.vehicle/);
+  assert.match(visualizer, /applyCharacterBoardAppearance\(targetingBoardToken, targetingCharacter\)/);
+  assert.match(visualizer, /targetingAppearanceToken\?\.boardArtworkSource === 'characterPortrait'/);
+  assert.match(visualizer, /targetingAppearanceToken\?\.imageDataUri/);
   assert.match(visualizer, /artwork=\{targetingCharacter\?\.vehicle \? undefined : targetingStandee\}/);
   assert.match(aimedTargetDiagram, /source=\{artwork\}/);
   assert.match(aimedTargetDiagram, /tintColor=\{colors\.primary\}/);

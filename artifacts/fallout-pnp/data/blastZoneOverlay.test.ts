@@ -7,6 +7,7 @@ import { buildBlastZoneCellHighlights } from './blastZoneOverlay.ts';
 const visualizerSource = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
 const board2dSource = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
 const board3dSource = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
+const combatScreenSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
 test('51mm mortar hexes use red through 20m and orange from 21–50m', () => {
   const highlights = buildBlastZoneCellHighlights(
@@ -33,6 +34,14 @@ test('blast zone cells are shared by the 2D and 3D board renderers', () => {
   assert.equal(visualizerSource.match(/blastZoneCells=\{displayedBlastZoneCellHighlights\}/g)?.length, 2);
   assert.match(board2dSource, /props\.blastZoneCells/);
   assert.match(board3dSource, /props\.blastZoneCells/);
+});
+
+test('selecting a placed mine or trap previews its profile around the selected board token', () => {
+  assert.match(combatScreenSource, /deviceBlastProfileIds = useMemo/);
+  assert.match(combatScreenSource, /deviceBlastProfileIds=\{deviceBlastProfileIds\}/);
+  assert.match(visualizerSource, /p\.deviceBlastProfileIds\?\.\[selectedTokenCharacter\.id\]/);
+  assert.match(visualizerSource, /buildBlastZoneCellHighlights\(\s*board,\s*\{\s*q:\s*sel\.q,\s*r:\s*sel\.r\s*\},\s*selectedDeviceBlastZones/);
+  assert.match(visualizerSource, /selectedDeviceBlastZoneCellHighlights\.length/);
 });
 
 test('no impact or zones produces no board highlight cells', () => {

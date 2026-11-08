@@ -75,6 +75,8 @@ export interface CombatVisualizerModalProps {
   selectedAttackWeaponId: string | null;
   targetingRangeProfile?: TargetingRangeProfile;
   targetingBlastProfileId?: string | null;
+  /** Area-profile lookup for placed devices, keyed by their character ID. */
+  deviceBlastProfileIds?: Readonly<Record<string, string>>;
   attackResolved?: boolean;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
   targetedAttackOptions: readonly AimedTargetOption[];
@@ -145,8 +147,21 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       : chars;
   }, [chars, p.pendingTrapPlacement?.character]);
   const targetingCharacter = chars.find(character => character.id === p.defenderId);
+  const targetingBoardToken = targetingCharacter && !targetingCharacter.vehicle
+    ? boardTokenFor(targetingCharacter.id, board, chars)
+    : undefined;
+  const targetingAppearanceToken = targetingBoardToken && targetingCharacter
+    ? applyCharacterBoardAppearance(targetingBoardToken, targetingCharacter)
+    : targetingBoardToken;
+  const targetingCustomStandee = targetingCharacter && !targetingCharacter.vehicle
+    ? targetingAppearanceToken?.boardArtworkSource === 'characterPortrait'
+      ? targetingCharacter.portrait ?? targetingAppearanceToken.imageDataUri
+      : targetingAppearanceToken?.imageDataUri ?? targetingCharacter.portrait
+    : undefined;
   const targetingStandee = targetingCharacter
-    ? defaultRaceStandee3D(targetingCharacter.race, getCharacterRaceTagIds(targetingCharacter))
+    ? targetingCustomStandee
+      ? { uri: targetingCustomStandee }
+      : defaultRaceStandee3D(targetingCharacter.race, getCharacterRaceTagIds(targetingCharacter))
     : defaultRaceStandee3D('human');
   const canvas = useRef<BoardCanvasHandle>(null);
   const centerRef = useRef<BoardCell>({ q: 5, r: 5 });
@@ -655,6 +670,38 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       : undefined,
     [p.targetingBlastProfileId, p.areaProfiles],
   );
+  const selectedDeviceBlastProfileId = selectedTokenCharacter?.combatDevice
+    ? p.deviceBlastProfileIds?.[selectedTokenCharacter.id]
+    : undefined;
+  const selectedDeviceBlastProfile = useMemo(
+    () => selectedDeviceBlastProfileId
+      ? p.areaProfiles.find(candidate => candidate.id === selectedDeviceBlastProfileId)
+      : undefined,
+    [selectedDeviceBlastProfileId, p.areaProfiles],
+  );
+  const selectedDeviceBlastZones = useMemo(
+    () => blastZones(selectedDeviceBlastProfile, app.areaProfileRangeOverrides),
+    [selectedDeviceBlastProfile, app.areaProfileRangeOverrides],
+  );
+  const selectedDeviceBlastZoneCellHighlights = useMemo(() => {
+    if (tab === 'blast' || !selectedDeviceBlastProfile || !sel) return EMPTY_BLAST_ZONE_CELLS;
+    return buildBlastZoneCellHighlights(
+      board,
+      { q: sel.q, r: sel.r },
+      selectedDeviceBlastZones,
+      ZONE_COLORS,
+    );
+  }, [
+    tab,
+    selectedDeviceBlastProfile,
+    sel?.q,
+    sel?.r,
+    board.grid,
+    board.columns,
+    board.rows,
+    board.metersPerCell,
+    selectedDeviceBlastZones,
+  ]);
   const targetingBlastZones = useMemo(
     () => blastZones(targetingBlastProfile, app.areaProfileRangeOverrides),
     [targetingBlastProfile, app.areaProfileRangeOverrides],
@@ -684,7 +731,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   ]);
   const displayedBlastZoneCellHighlights = tab === 'blast'
     ? blastZoneCellHighlights
-    : targetingBlastZoneCellHighlights;
+    : selectedDeviceBlastZoneCellHighlights.length
+      ? selectedDeviceBlastZoneCellHighlights
+      : targetingBlastZoneCellHighlights;
   const rings = useMemo(() => zones.map((z, i) => ({
     radius: z.maxDistance / board.metersPerCell + 0.5,
     color: ZONE_COLORS[i % ZONE_COLORS.length],

@@ -136,6 +136,8 @@ test('movement interpolation follows queued vehicle route points and reaches the
   assert.equal(movement!.durationMs, 1200);
   const shortMove = createMovementAnimation({ x: 0, y: 0 }, { x: 1, y: 0 }, [], 1000);
   assert.equal(shortMove?.durationMs, 750, 'even one-cell moves stay visible long enough to read as motion');
+  const veryLongMove = createMovementAnimation({ x: 0, y: 0 }, { x: 20, y: 0 }, [], 1000);
+  assert.equal(veryLongMove?.durationMs, 2500, 'long moves should stop at the 2.5 second cap');
   assert.deepEqual(sampleMovementAnimation(movement!, 1000), {
     point: { x: 0, y: 0 },
     complete: false,

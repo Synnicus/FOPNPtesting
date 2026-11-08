@@ -41,7 +41,7 @@ export function createMovementAnimation(
     cumulativeDistances,
     totalDistance,
     startedAt,
-    durationMs: Math.min(4200, Math.max(750, totalDistance * durationPerUnitMs)),
+    durationMs: Math.min(2500, Math.max(750, totalDistance * durationPerUnitMs)),
   };
 }
 

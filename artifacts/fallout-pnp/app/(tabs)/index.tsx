@@ -2109,6 +2109,23 @@ export default function CombatScreen() {
     ...createCustomAmmoAreaDamageProfiles(allAmmo),
     ...createCustomWeaponAreaDamageProfiles(allWeapons),
   ], [missingExplosiveBlastZoneHouseRule, allAmmo, allWeapons]);
+  const deviceBlastProfileIds = useMemo(() => {
+    const profileIds: Record<string, string> = {};
+    for (const character of characters) {
+      if (!character.combatDevice) continue;
+      const deviceWeapon = allWeapons.find(candidate => candidate.id === character.combatDevice?.weaponId);
+      if (!deviceWeapon) continue;
+      const deviceAreaAttack = getWeaponAreaAttack(deviceWeapon);
+      if (!deviceAreaAttack) continue;
+      const profileId = deviceAreaAttack.profileId ?? (deviceWeapon.areaAttackProfileId
+        ? `trap:${deviceWeapon.areaAttackProfileId}`
+        : `trap:custom-${deviceWeapon.id}`);
+      if (areaDamageProfiles.some(profile => profile.id === profileId)) {
+        profileIds[character.id] = profileId;
+      }
+    }
+    return profileIds;
+  }, [characters, allWeapons, areaDamageProfiles]);
   const explosiveAmmoAreaProfile = loadedAmmo
     ? areaDamageProfiles.find(profile => profile.id === `ammo:${loadedAmmo.id}`
       && profile.effects.some(effect => ['explosion', 'fragmentation', 'concussion'].includes(effect.kind)))
@@ -6865,6 +6882,7 @@ export default function CombatScreen() {
       burstRangeCells={Math.ceil((effectiveRange + statRange) / app.tacticalBoard.metersPerCell)}
       areaProfiles={areaDamageProfiles}
       targetingBlastProfileId={explosiveAmmoAreaProfile?.id ?? null}
+      deviceBlastProfileIds={deviceBlastProfileIds}
       attackResolved={attackResolved}
       onResolveStray={id => continueBurstAt(id)}
       burstAim={burstFollowup?.aim}

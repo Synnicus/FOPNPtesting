@@ -189,11 +189,11 @@ Uploaded board artwork remains the 3D character standee source. The source selec
 
 **How to apply:** Keep board artwork and portrait data separate; use contain/meet for board artwork in the round preview and 2D renderer, and keep source selection, `iconZoom`, and crop offsets confined to the 2D icon. Use standee zoom and independent width/height factors for the image standee, and reuse the existing XYZ transform controls only when no custom model is uploaded; keep the base centered and fixed.
 
-The aimed-shot picker uses the target's race-tag-resolved standee, tinted with the active theme color. Vehicle targets keep their vehicle-specific diagram art instead of receiving a character standee.
+The aimed-shot picker uses the target's selected 2D board art when available, including transparent custom standees, and applies the same theme tint and body-region overlay as the default race standee. Otherwise use the race-tag-resolved standee; vehicle targets keep their vehicle-specific diagram art.
 
-**Why:** The user wants recognizable race-based target artwork while preserving vehicle targeting silhouettes.
+**Why:** The user wants custom transparent 2D standees to appear in the targeting menu with the same matching body-region treatment as default standees.
 
-**How to apply:** Resolve character artwork with the same race-tag lookup as the board, use alpha-preserving image tinting, and leave vehicle archetypes on their dedicated vehicle illustration.
+**How to apply:** Resolve the selected target's board-art source using the same source preference as the 2D board, preserve image alpha through tinting and overlays, fall back to race-tag art, and leave vehicle archetypes on their dedicated vehicle illustration.
 
 Health and AP billboards must depth-test against standee alpha so their bars cannot draw across opaque artwork. Keep depth writing disabled for the bars.
 
