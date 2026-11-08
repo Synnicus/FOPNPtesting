@@ -1,0 +1,365 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const baseUrl = process.env.COMBAT_SHOT_TRACERS_TEST_BASE_URL;
+if (!baseUrl) {
+  throw new Error(
+    'Set COMBAT_SHOT_TRACERS_TEST_BASE_URL to the running Fallout PnP web preview before running this browser regression.',
+  );
+}
+const chromium = process.env.CHROMIUM_BIN
+  ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
+const profile = await mkdtemp(path.join(tmpdir(), 'fallout-shot-tracers-'));
+let chrome;
+let socket;
+let nextId = 1;
+const pending = new Map();
+const browserOutput = [];
+
+function connectCdp(url) {
+  socket = new WebSocket(url);
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (message.method === 'Runtime.consoleAPICalled') {
+      browserOutput.push(`${message.params.type}: ${message.params.args
+        .map(arg => arg.value ?? arg.description ?? '').join(' ')}`);
+    } else if (message.method === 'Runtime.exceptionThrown') {
+      browserOutput.push(`exception: ${message.params.exceptionDetails.text}`);
+    }
+    if (!message.id) return;
+    const waiter = pending.get(message.id);
+    if (!waiter) return;
+    pending.delete(message.id);
+    if (message.error) waiter.reject(new Error(message.error.message));
+    else waiter.resolve(message.result);
+  });
+  return new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+}
+
+function cdp(method, params = {}) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression) {
+  const result = await cdp('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  }
+  return result.result.value;
+}
+
+async function waitFor(expression, description, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastValue;
+  while (Date.now() < deadline) {
+    try {
+      lastValue = await evaluate(expression);
+      if (lastValue) return lastValue;
+    } catch {}
+    await delay(100);
+  }
+  throw new Error(`Timed out waiting for ${description}; last value: ${JSON.stringify(lastValue)}`);
+}
+
+async function click(testID) {
+  const clicked = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="${testID}"]');
+    if (!element) return false;
+    element.click();
+    return true;
+  })()`);
+  assert.equal(clicked, true, `Expected ${testID} to exist`);
+}
+
+async function canvasHash() {
+  const rect = await evaluate(`(() => {
+    const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
+    if (!canvas) return null;
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    return { x: left, y: top, width, height, pixelWidth: canvas.width, pixelHeight: canvas.height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0 && rect.pixelWidth > 0 && rect.pixelHeight > 0,
+    `Expected an initialized WebGL board: ${JSON.stringify(rect)}`);
+  const screenshot = await cdp('Page.captureScreenshot', {
+    format: 'png',
+    clip: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scale: 1 },
+  });
+  return createHash('sha256').update(Buffer.from(screenshot.data, 'base64')).digest('hex');
+}
+
+async function closePopup() {
+  await click('combat-visualizer-popup-close');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
+    'the attack popup to close',
+  );
+}
+
+async function runCase(kind, hits, boardMode, index) {
+  const id = `shot-${boardMode}-${kind}-${index}`;
+  const shotNow = await evaluate('Date.now()');
+  const defenderId = await evaluate(
+    `document.querySelector('[data-testid="combat-shot-test-defender-id"]').textContent`,
+  );
+  await click('combat-hud-attack');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
+    'the real combat visualizer attack popup to open',
+  );
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-scenario', {
+    detail: {
+      id: ${JSON.stringify(id)},
+      kind: ${JSON.stringify(kind)},
+      hits: ${JSON.stringify(hits)},
+      boardMode: ${JSON.stringify(boardMode)},
+      now: ${shotNow},
+    },
+  }))`);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes(${JSON.stringify(id)})`,
+    `${kind} ${boardMode} test attack to update the popup`,
+  );
+
+  for (let shot = 0; shot < hits.length; shot += 1) {
+    const outcome = await waitFor(
+      `document.querySelector('[data-testid="combat-shot-test-outcome-${shot + 1}"]')?.textContent.includes(${JSON.stringify(hits[shot] ? 'HIT' : 'MISS')})`,
+      `attack popup to show shot ${shot + 1} as ${hits[shot] ? 'HIT' : 'MISS'}`,
+    );
+    assert.equal(outcome, true);
+  }
+
+  const expectedFrames = hits.map((_, shot) => `${id}-${shot}`);
+  const frameExpression = `(() => {
+    const frames = ${JSON.stringify(expectedFrames)}.map(id =>
+      (window.__combatShotFrames ?? []).find(item => item.id === id),
+    );
+    const ready = frames.every((frame, index) => !!frame && (${JSON.stringify(hits)}[index]
+      ? frame.flashOpacity > 0
+      : (frame.projectileVisible || frame.beamVisible) && frame.progress >= 1));
+    return ready ? JSON.stringify(frames) : null;
+  })()`;
+  const frameSnapshot = await waitFor(
+    frameExpression,
+    `${boardMode} renderer to show the ${kind} hit or miss effect`,
+  ).catch(async error => {
+    if (boardMode === '3D') {
+      console.error(`Last 3D frames: ${JSON.stringify(await evaluate('window.__combatShotFrames ?? null'))}`);
+      console.error(`Recent browser output: ${browserOutput.slice(-20).join('\n')}`);
+    }
+    throw error;
+  });
+  let frames = JSON.parse(frameSnapshot);
+  for (let shot = 0; shot < hits.length; shot += 1) {
+    const frame = frames.find(item => item.id === expectedFrames[shot]);
+    assert.equal(frame.hit, hits[shot], `${boardMode} ${kind} shot ${shot + 1}: outcome should reach the board`);
+    if (hits[shot]) {
+      assert.ok(frame.flashOpacity > 0,
+        `${boardMode} ${kind} hit should flash the defender red; frame=${JSON.stringify(frame)}`);
+      assert.ok(frame.beamVisible || frame.projectileVisible || frame.progress >= 1,
+        `${boardMode} ${kind} hit should reach the defender`);
+      if (boardMode === '3D') {
+        assert.equal(frame.flashVisible, true, `3D ${kind} hit flash mesh should be rendered`);
+        assert.ok(frame.flashMeshOpacity > 0, `3D ${kind} hit flash mesh should have visible opacity`);
+        assert.deepEqual(frame.position, frame.target, `3D ${kind} hit should stop at the defender`);
+        const canvasSize = await evaluate(`(() => {
+          const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
+          const bounds = canvas?.getBoundingClientRect();
+          return bounds ? { width: bounds.width, height: bounds.height } : null;
+        })()`);
+        assert.ok(frame.targetScreen && canvasSize
+          && frame.targetScreen.x >= 0 && frame.targetScreen.x <= canvasSize.width
+          && frame.targetScreen.y >= 0 && frame.targetScreen.y <= canvasSize.height,
+        `3D ${kind} hit flash should project onto the visible board`);
+      }
+    } else {
+      const along = (frame.position.x - frame.target.x) * (frame.end.x - frame.target.x)
+        + (frame.position.y - frame.target.y) * (frame.end.y - frame.target.y)
+        + (frame.position.z - frame.target.z) * (frame.end.z - frame.target.z);
+      assert.ok(along > 0, `${boardMode} ${kind} miss should pass behind the defender`);
+      assert.ok(frame.projectileVisible || frame.beamVisible,
+        `${boardMode} ${kind} miss should remain visible while overshooting`);
+      if (boardMode === '3D') {
+        assert.ok(frame.positionScreen?.x >= 0 && frame.positionScreen?.y >= 0,
+          `3D ${kind} miss should project to a visible board position`);
+      }
+    }
+  }
+
+  if (boardMode === '2D') {
+    for (let shotIndex = 0; shotIndex < expectedFrames.length; shotIndex += 1) {
+      if (hits[shotIndex]) continue;
+      const shot = expectedFrames[shotIndex];
+      const found = await evaluate(`(() => {
+        const effect = document.querySelector('[data-testid="tactical-shot-${shot}"]');
+        return !!effect && !!effect.querySelector('path, circle');
+      })()`);
+      assert.equal(found, true, `2D ${kind} shot ${shot} should have an SVG tracer or beam`);
+    }
+    if (hits.some(Boolean)) {
+      const opacity = await evaluate(
+        `document.querySelector('[data-testid="tactical-hit-flash-${defenderId}"]')?.getAttribute('fill-opacity')`,
+      );
+      assert.ok(Number(opacity) > 0, `2D ${kind} hit should show a red flash on the defender`);
+    }
+  }
+  await closePopup();
+  if (boardMode === '3D') {
+    const effectHash = await canvasHash();
+    const blankHash = await evaluate('window.__combatShotBlankCanvasHash');
+    assert.notEqual(effectHash, blankHash,
+      `3D ${kind} ${hits.map(hit => hit ? 'hit' : 'miss').join('/')} should change the rendered board`);
+  }
+
+  // Let each miss complete its overshoot fade, then verify the renderer removes
+  // the projectile instead of leaving a tracer stuck on the board.
+  if (hits.some(hit => !hit)) {
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${shotNow + 300} },
+    }))`);
+    await waitFor(
+      `(${JSON.stringify(expectedFrames)}).every((id, index) =>
+        ${JSON.stringify(hits)}[index]
+          || (window.__combatShotFrames ?? []).some(frame =>
+            frame.id === id && !frame.projectileVisible && !frame.beamVisible && frame.opacity === 0),
+      )`,
+      `${boardMode} misses to finish their fade`,
+    );
+    frames = await evaluate('window.__combatShotFrames');
+    for (let shot = 0; shot < hits.length; shot += 1) {
+      if (hits[shot]) continue;
+      const frame = frames.find(item => item.id === expectedFrames[shot]);
+      assert.ok(frame && !frame.projectileVisible && !frame.beamVisible && frame.opacity === 0,
+        `${boardMode} ${kind} miss should disappear after passing the defender`);
+      if (boardMode === '2D') {
+        const lingering = await evaluate(
+          `!!document.querySelector('[data-testid="tactical-shot-${expectedFrames[shot]}"]')`,
+        );
+        assert.equal(lingering, false, `2D ${kind} miss should be removed after its fade`);
+      }
+    }
+  }
+
+  console.log(`${boardMode}: ${kind} ${hits.map(hit => hit ? 'hit' : 'miss').join('/')} passed`);
+}
+
+async function stopProcess(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise(resolve => {
+    const forceKill = setTimeout(() => child.kill('SIGKILL'), 2_000);
+    child.once('exit', () => {
+      clearTimeout(forceKill);
+      resolve();
+    });
+    child.kill('SIGTERM');
+  });
+}
+
+try {
+  const response = await fetch(`${baseUrl}/combat-shot-tracers-test?platform=web`);
+  assert.ok(response.ok, `The tracer browser-test route returned HTTP ${response.status}`);
+  chrome = spawn(chromium, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--enable-webgl',
+    '--enable-unsafe-swiftshader',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--remote-allow-origins=*',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,
+    'about:blank',
+  ], { stdio: 'ignore' });
+  const devToolsFile = path.join(profile, 'DevToolsActivePort');
+  let debugPort;
+  const debugDeadline = Date.now() + 15_000;
+  while (!debugPort && Date.now() < debugDeadline) {
+    try {
+      debugPort = Number((await readFile(devToolsFile, 'utf8')).split('\n')[0]);
+    } catch {
+      if (chrome.exitCode !== null) throw new Error(`Chromium exited with code ${chrome.exitCode}`);
+      await delay(100);
+    }
+  }
+  assert.ok(debugPort, 'Chromium did not start its DevTools endpoint');
+  const targetResponse = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: 'PUT' });
+  assert.ok(targetResponse.ok, `Could not create Chromium page: HTTP ${targetResponse.status}`);
+  const target = await targetResponse.json();
+  await connectCdp(target.webSocketDebuggerUrl);
+  await cdp('Page.enable');
+  await cdp('Runtime.enable');
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-shot-tracers-test?platform=web` });
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-shot-test-attacker-id"]')
+      && !!document.querySelector('[data-testid="combat-shot-test-defender-id"]')
+      && (() => {
+        const id = document.querySelector('[data-testid="combat-shot-test-attacker-id"]')?.textContent;
+        return !!id && !!document.querySelector('[data-testid="tactical-board-token-' + id + '"]');
+      })()`,
+    'the test combatants and board tokens to load',
+    90_000,
+  );
+  await waitFor(
+    `document.querySelector('[data-testid="combat-hud-attack"]')?.disabled === false`,
+    'the browser fixture attacker to be selected for the attack popup',
+  );
+  const kinds = ['ballistic', 'laser', 'plasma'];
+  for (const mode of ['2D', '3D']) {
+    if (mode === '3D') {
+      await waitFor(
+        `!!document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas')
+          && document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas').width > 0`,
+        'the already selected 3D tactical board to remain rendered',
+        20_000,
+      ).catch(async error => {
+        console.error(`3D view state: ${JSON.stringify(await evaluate(`(() => ({
+          body: document.body.innerText.slice(-1200),
+          canvasCount: document.querySelectorAll('canvas').length,
+          boardInput: !!document.querySelector('[data-testid="tactical-3d-board-input"]'),
+          toggleLabel: document.querySelector('[data-testid="combat-visualizer-toggle-3d"]')?.getAttribute('aria-label'),
+        }))()`))}`);
+        console.error(`Browser output: ${browserOutput.slice(-30).join('\n')}`);
+        throw error;
+      });
+      const blankHash = await canvasHash();
+      await evaluate(`window.__combatShotBlankCanvasHash = ${JSON.stringify(blankHash)}`);
+    }
+    for (const kind of kinds) {
+      await runCase(kind, [true], mode, 1);
+      await runCase(kind, [false], mode, 2);
+      await runCase(kind, [true, false, true], mode, 3);
+    }
+    if (mode === '2D') {
+      await evaluate(`window.dispatchEvent(new Event('combat-shot-tracers-test-clear'))`);
+      await click('combat-visualizer-toggle-3d');
+      await waitFor(
+        `!!document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas')`,
+        'the 3D tactical board to mount after switching views',
+      );
+    }
+  }
+  console.log('Browser hit/miss tracer checks passed in both board views.');
+} finally {
+  if (socket?.readyState === WebSocket.OPEN) socket.close();
+  await stopProcess(chrome);
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}

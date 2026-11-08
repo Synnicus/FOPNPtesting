@@ -55,7 +55,7 @@ import VehicleStatusPanel from './tactical/VehicleStatusPanel';
 import CharacterStatusPanel from './tactical/CharacterStatusPanel';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
-import type { BoardShotAnimation } from '@/data/combatShotVisuals';
+import type { BoardShotAnimation, BoardShotRenderFrame } from '@/data/combatShotVisuals';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
@@ -69,6 +69,8 @@ export interface CombatVisualizerModalProps {
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
   combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
+  /** Optional deterministic clock for browser projectile regressions. */
+  shotNow?: number;
   combatHudWeapons: CombatHudWeaponSlot[];
   selectedAttackWeaponId: string | null;
   targetingRangeProfile?: TargetingRangeProfile;
@@ -102,6 +104,10 @@ export interface CombatVisualizerModalProps {
   burstFollowupActive?: boolean;
   /** Reports the live 3D camera pose for browser regression checks. */
   onCameraPoseChange?: (pose: { theta: number; phi: number; distance: number; x: number; z: number }) => void;
+  /** Reports the rendered projectile state for browser regression checks. */
+  onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
+  /** Optional initial board selection, used by browser regression fixtures. */
+  initialSelectedId?: string | null;
   /** A successful mine/trap check starts a movable board placement preview. */
   pendingTrapPlacement?: {
     character: Character;
@@ -157,7 +163,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [helpCrewOpen, setHelpCrewOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(p.initialSelectedId ?? null);
   const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
   const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
   const [targetPromptHeight, setTargetPromptHeight] = useState(0);
@@ -1716,6 +1722,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   : null
               }
               shotAnimations={p.shotAnimations}
+              shotNow={p.shotNow}
+              onShotFrame={p.onShotFrame}
               cinematicCameraEnabled={!!board.cinematicCameraEnabled}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
@@ -1738,6 +1746,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               targetingHighlights={targetingHighlights}
               facingPreview={facingPreview}
               shotAnimations={p.shotAnimations}
+              shotNow={p.shotNow}
+              onShotFrame={p.onShotFrame}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
               pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
@@ -2676,7 +2686,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
                   {tr(popup === 'attack' ? 'ATTACK' : 'ROLL FOR DAMAGE')}
                 </Text>
-                <Touch accessibilityLabel={tr('Close popup')} onPress={() => setPopup(null)} style={{ padding: 4 }}>
+                <Touch testID="combat-visualizer-popup-close" accessibilityLabel={tr('Close popup')}
+                  onPress={() => setPopup(null)} style={{ padding: 4 }}>
                   <Feather name="x" size={20} color={c.primary} />
                 </Touch>
               </View>

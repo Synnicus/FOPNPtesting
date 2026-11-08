@@ -12,7 +12,7 @@ import { getCharacterRaceTagIds } from '@/data/races';
 import { combatStatusBadgeDataUri, combatStatusBadgeStackOffset, combatStatusBadgeStackStartOffset, combatStatusBadgesFor } from '@/data/combatStatusBadges';
 import {
   sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
-  type BoardShotAnimation,
+  type BoardShotAnimation, type BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
@@ -58,6 +58,8 @@ interface Props {
   impact?: BoardCell | null;
   blastZoneCells?: BoardCellHighlight[];
   shotAnimations?: readonly BoardShotAnimation[];
+  shotNow?: number;
+  onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   showFacingIndicator?: boolean;
   facingPreview?: { characterId: string; facing: number } | null;
   rings?: BoardRing[];
@@ -149,6 +151,7 @@ function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, cl
 const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(props, ref) {
   const c = useColors();
   const { board } = props;
+  const frameNow = props.shotNow ?? Date.now();
   const backgroundClipId = `board-background-${useId().replace(/:/g, '')}`;
   const { width: boardW, height: boardH } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   const [assetReloadKey, setAssetReloadKey] = useState(0);
@@ -426,6 +429,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         return sample.visible || sample.flashOpacity > 0;
       });
       if (!hasVisibleEffect) {
+        tick(value => value + 1);
         shotRaf.current = null;
         return;
       }
@@ -439,6 +443,41 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       shotRaf.current = null;
     };
   }, [props.shotAnimations, reduceMotion]);
+  useEffect(() => {
+    if (!props.onShotFrame) return;
+    const frames = (props.shotAnimations ?? []).map(shot => {
+      const sample = sampleShotAnimation(shot, frameNow);
+      const start = cellPoint(shot.from, board.grid, CELL);
+      const target = cellPoint(shot.to, board.grid, CELL);
+      const distance = Math.hypot(target.x - start.x, target.y - start.y) || 1;
+      const ux = (target.x - start.x) / distance;
+      const uy = (target.y - start.y) / distance;
+      const end = shot.hit
+        ? target
+        : {
+            x: target.x + ux * SHOT_MISS_OVERSHOOT_CELLS * CELL,
+            y: target.y + uy * SHOT_MISS_OVERSHOOT_CELLS * CELL,
+          };
+      return {
+        id: shot.id,
+        kind: shot.kind,
+        hit: shot.hit,
+        projectileVisible: sample.projectileVisible,
+        beamVisible: sample.beamVisible,
+        progress: sample.progress,
+        opacity: sample.opacity,
+        flashOpacity: sample.flashOpacity,
+        position: {
+          x: start.x + (end.x - start.x) * sample.progress,
+          y: start.y + (end.y - start.y) * sample.progress,
+          z: 0,
+        },
+        target: { x: target.x, y: target.y, z: 0 },
+        end: { x: end.x, y: end.y, z: 0 },
+      } satisfies BoardShotRenderFrame;
+    });
+    props.onShotFrame(frames);
+  }, [board.grid, frameNow, props.onShotFrame, props.shotAnimations]);
   const offsetFor = (id: string, p: { x: number; y: number }) => {
     const a = anim.get(id);
     if (!a) return { x: 0, y: 0 };
@@ -468,7 +507,6 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   };
 
   const charOf = (id: string) => props.characters.find(ch => ch.id === id);
-  const frameNow = Date.now();
   const bg = board.backgroundDataUri ?? DEFAULT_TERRAIN;
   const bgS = board.backgroundScale;
 
@@ -524,7 +562,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       ? vehicleCrewIds(ch).map(id => charOf(id)).filter((member): member is Character => !!member && !member.inStorage)
       : [];
     return (
-      <G key={t.characterId} opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1} transform={`translate(${off.x} ${off.y})`}>
+      <G key={t.characterId} testID={`tactical-board-token-${t.characterId}`}
+        opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1} transform={`translate(${off.x} ${off.y})`}>
         {fp.map((f, i) => shape(f, sel ? c.primary : hue, role ?? (act ? c.primary : c.mutedForeground), `${t.characterId}-${i}`, veh ? 0.18 : 0.12))}
         {props.showFacingIndicator && !veh ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
@@ -617,7 +656,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           veh
             ? <Rect x={p.x - tokenR} y={p.y - tokenR} width={tokenR * 2} height={tokenR * 2} rx={3}
               fill="#ff3038" fillOpacity={hitFlashOpacity * 0.42} stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
-            : <Circle cx={p.x} cy={p.y} r={r} fill="#ff3038" fillOpacity={hitFlashOpacity * 0.42}
+            : <Circle testID={`tactical-hit-flash-${t.characterId}`}
+              cx={p.x} cy={p.y} r={r} fill="#ff3038" fillOpacity={hitFlashOpacity * 0.42}
               stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
         ) : null}
         {role || burst ? <Circle cx={p.x} cy={p.y} r={tokenR + 4} fill="none" stroke={role ?? c.primary} strokeWidth={2} strokeDasharray={burst ? '3 3' : undefined} /> : null}
@@ -865,10 +905,11 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             const tailX = x - ux * SHOT_TRACER_TAIL_CELLS * CELL;
             const tailY = y - uy * SHOT_TRACER_TAIL_CELLS * CELL;
             return (
-              <G key={shot.id} opacity={sample.opacity}>
+              <G key={shot.id} testID={`tactical-shot-${shot.id}`} opacity={sample.opacity}>
                 {sample.beamVisible ? (
                   <>
-                    <Path d={`M${start.x} ${start.y}L${x} ${y}`} stroke={shot.color}
+                    <Path testID={`tactical-shot-beam-${shot.id}`}
+                      d={`M${start.x} ${start.y}L${x} ${y}`} stroke={shot.color}
                       strokeWidth={5 / Math.max(0.6, view.z)} strokeLinecap="round" />
                     <Path d={`M${start.x} ${start.y}L${x} ${y}`} stroke="#ffe4e4"
                       strokeWidth={1.4 / Math.max(0.6, view.z)} strokeLinecap="round" />
@@ -876,9 +917,11 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                 ) : null}
                 {sample.projectileVisible ? (
                   <>
-                    <Path d={`M${tailX} ${tailY}L${x} ${y}`} stroke={shot.color}
+                    <Path testID={`tactical-shot-tracer-${shot.id}`}
+                      d={`M${tailX} ${tailY}L${x} ${y}`} stroke={shot.color}
                       strokeWidth={2.7 / Math.max(0.6, view.z)} strokeLinecap="round" />
-                    <Circle cx={x} cy={y} r={3.5 / Math.max(0.6, view.z)} fill={shot.color} />
+                    <Circle testID={`tactical-shot-projectile-${shot.id}`}
+                      cx={x} cy={y} r={3.5 / Math.max(0.6, view.z)} fill={shot.color} />
                     <Circle cx={x} cy={y} r={1.35 / Math.max(0.6, view.z)} fill="#fff8d8" />
                   </>
                 ) : null}

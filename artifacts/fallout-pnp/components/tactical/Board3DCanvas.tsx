@@ -63,7 +63,7 @@ import { visualAimEdgePoints, visualAimHeight, type VisualAimPart } from '@/data
 import {
   CINEMATIC_ATTACKER_HOLD_MS, createCinematicShotAnimations, sampleShotAnimation,
   shotAnimationDurationMs, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
-  type BoardShotAnimation,
+  type BoardShotAnimation, type BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
 import {
   clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, initialCameraFocus, panCameraFocus, pinchCameraDistance, RESET_CAMERA_PHI,
@@ -94,6 +94,8 @@ interface Props {
   impact?: BoardCell | null;
   blastZoneCells?: BoardCellHighlight[];
   shotAnimations?: readonly BoardShotAnimation[];
+  shotNow?: number;
+  onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   cinematicCameraEnabled?: boolean;
   cinematicCameraActive?: boolean;
   /** Show each board token's facing direction. */
@@ -1725,17 +1727,19 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
   }
 }
 
-function updateShotAnimations(runtime: Runtime, now: number) {
-  const up = new THREE.Vector3(0, 1, 0);
+function updateShotAnimations(runtime: Runtime, now: number, reportFrames = false) {
+  const frames: BoardShotRenderFrame[] = [];
   for (const shot of runtime.shotEffects) {
     const sample = sampleShotAnimation(shot.animation, now);
     const current = shot.start.clone().lerp(shot.end, sample.progress);
     if (shot.projectile) {
       shot.projectile.visible = sample.projectileVisible;
       shot.projectile.position.copy(current);
+      (shot.projectile.material as THREE.MeshBasicMaterial).opacity = sample.opacity;
     }
     if (shot.tracer) {
       shot.tracer.visible = sample.projectileVisible;
+      (shot.tracer.material as THREE.MeshBasicMaterial).opacity = sample.opacity * 0.9;
       const direction = shot.end.clone().sub(shot.start).normalize();
       const tail = current.clone().addScaledVector(direction, -SHOT_TRACER_TAIL_CELLS);
       orientShotCylinder(shot.tracer, tail, current);
@@ -1753,7 +1757,37 @@ function updateShotAnimations(runtime: Runtime, now: number) {
       shot.flash.visible = sample.flashOpacity > 0;
       (shot.flash.material as THREE.MeshBasicMaterial).opacity = sample.flashOpacity * 0.42;
     }
+    if (reportFrames) {
+      const positionNdc = current.clone().project(runtime.camera);
+      const targetNdc = shot.target.clone().project(runtime.camera);
+      frames.push({
+        id: shot.animation.id,
+        kind: shot.animation.kind,
+        hit: shot.animation.hit,
+        projectileVisible: shot.projectile?.visible ?? false,
+        beamVisible: shot.beam?.visible ?? false,
+        progress: sample.progress,
+        opacity: sample.opacity,
+        flashOpacity: sample.flashOpacity,
+        position: { x: current.x, y: current.y, z: current.z },
+        target: { x: shot.target.x, y: shot.target.y, z: shot.target.z },
+        end: { x: shot.end.x, y: shot.end.y, z: shot.end.z },
+        flashVisible: shot.flash?.visible ?? false,
+        flashMeshOpacity: shot.flash
+          ? (shot.flash.material as THREE.MeshBasicMaterial).opacity
+          : 0,
+        positionScreen: {
+          x: (positionNdc.x + 1) * runtime.size.width / 2,
+          y: (1 - positionNdc.y) * runtime.size.height / 2,
+        },
+        targetScreen: {
+          x: (targetNdc.x + 1) * runtime.size.width / 2,
+          y: (1 - targetNdc.y) * runtime.size.height / 2,
+        },
+      });
+    }
   }
+  return frames;
 }
 
 function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
@@ -3002,11 +3036,17 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         );
         cameraLookAtYRef.current = cameraLookAtY;
         camera.lookAt(pose.x, cameraLookAtY, pose.z);
+        camera.updateMatrixWorld();
         updateTokenMovementAnimations(runtime, now);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         updateCameraFacingStandeeSides(runtime);
         updateAnimatedGifTextures(runtime, now);
-        updateShotAnimations(runtime, now);
+        const onShotFrame = propsRef.current.onShotFrame;
+        const shotFrames = updateShotAnimations(
+          runtime,
+          propsRef.current.shotNow ?? now,
+          !!onShotFrame,
+        );
         syncRendererDrawingBuffer(runtime);
         renderer.render(scene, camera);
         for (const [characterId, center] of runtime.textureSampleTargets) {
@@ -3028,6 +3068,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           });
         }
         gl.endFrameEXP();
+        onShotFrame?.(shotFrames);
         if (!previewSnapshotAttemptedRef.current && propsRef.current.onPreviewSnapshot) {
           previewSnapshotAttemptedRef.current = true;
           void captureModelPreviewSnapshot(gl).then(dataUri => {

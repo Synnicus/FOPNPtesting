@@ -68,3 +68,14 @@ test('cinematic bursts hold on the attacker, track one slow shot, then sequence 
   assert.equal(cinematic[2].delayMs, cinematic[1].delayMs + 120);
   assert.equal(cinematic[0].startedAt, 500);
 });
+
+test('miss projectiles remain visible through their overshoot fade while hit projectiles stop at impact', () => {
+  const [hit, miss] = createBoardShotAnimations({
+    id: 'fade', attackerId: 'a', defenderId: 'd', from: { q: 0, r: 0 }, to: { q: 4, r: 0 },
+    weapon, hits: [true, false], startedAt: 500,
+  });
+  assert.equal(sampleShotAnimation(hit, 691).projectileVisible, false);
+  assert.equal(sampleShotAnimation(miss, 760).projectileVisible, true);
+  assert.ok(sampleShotAnimation(miss, 760).opacity > 0);
+  assert.equal(sampleShotAnimation(miss, 900).projectileVisible, false);
+});

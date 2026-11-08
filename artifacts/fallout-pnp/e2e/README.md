@@ -123,3 +123,13 @@ pnpm --filter @workspace/fallout-pnp run test:native:textured-model
 ```
 
 The flow opens the development-only `character-base-test` route and checks that its embedded cyan PNG is mapped and sampled as the expected rendered pixel on both the combat board and model-manager preview. It does not import or modify a campaign. The browser version runs with `pnpm --filter @workspace/fallout-pnp run test:character-base-browser`; a native run must use Maestro and an installed native build.
+
+# Browser hit/miss projectile regression
+
+With the Fallout PnP Expo workflow running, run:
+
+```sh
+COMBAT_SHOT_TRACERS_TEST_BASE_URL=https://$REPLIT_EXPO_DEV_DOMAIN pnpm --filter @workspace/fallout-pnp run test:shot-tracers-browser
+```
+
+The browser flow opens the dedicated `combat-shot-tracers-test` route, selects its seeded attacker, and exercises the combat visualizer attack popup and both tactical-board renderers. It checks ballistic, laser, and plasma hits and misses, a three-shot hit/miss burst, defender flashes, miss overshoots, and tracer cleanup in 2D and 3D. The 3D path requires Chromium WebGL; the 2D path also asserts the rendered SVG tracer and defender flash.

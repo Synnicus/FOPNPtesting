@@ -33,6 +33,24 @@ export interface ShotAnimationSample {
   flashOpacity: number;
 }
 
+export interface BoardShotRenderFrame {
+  id: string;
+  kind: ProjectileKind;
+  hit: boolean;
+  projectileVisible: boolean;
+  beamVisible: boolean;
+  progress: number;
+  opacity: number;
+  flashOpacity: number;
+  position: { x: number; y: number; z: number };
+  target: { x: number; y: number; z: number };
+  end: { x: number; y: number; z: number };
+  flashVisible?: boolean;
+  flashMeshOpacity?: number;
+  positionScreen?: { x: number; y: number };
+  targetScreen?: { x: number; y: number };
+}
+
 const RANGED_GUN_CATEGORIES = new Set<Weapon['category']>(['smallGuns', 'bigGuns', 'energyWeapons']);
 export const SHOT_FLASH_DURATION_MS = 200;
 export const SHOT_MISS_FADE_MS = 130;
@@ -139,7 +157,7 @@ export function sampleShotAnimation(shot: BoardShotAnimation, now: number): Shot
     : 0;
   return {
     visible,
-    projectileVisible: visible && shot.kind !== 'laser' && age <= shot.travelMs,
+    projectileVisible: visible && shot.kind !== 'laser' && (!shot.hit || age <= shot.travelMs),
     beamVisible: visible && shot.kind === 'laser',
     progress,
     opacity,
