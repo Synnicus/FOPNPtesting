@@ -2382,6 +2382,35 @@ test('custom vehicle profiles export as importable individual files with portrai
   }
 });
 
+test('standalone vehicle files preserve Nitrous availability and accept legacy files', () => {
+  const source: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'nitrous-vehicle-file',
+    name: 'Nitrous Vehicle File',
+    isCustom: true,
+    systems: BUILT_IN_VEHICLES[0].systems.map(system => ({ ...system })),
+  };
+
+  for (const tanksAvailable of [true, false]) {
+    const bundle = createVehicleBundle({ ...source, nitrousTanksAvailable: tanksAvailable });
+    const parsed = parseIndividualFile(JSON.stringify(bundle));
+
+    assert.equal(parsed.ok, true, `tanks available: ${tanksAvailable}`);
+    if (parsed.ok && parsed.kind === 'vehicle') {
+      assert.equal(parsed.bundle.vehicle.nitrousTanksAvailable, tanksAvailable);
+    }
+  }
+
+  const bundle = createVehicleBundle(source);
+  const { nitrousTanksAvailable: _nitrousTanksAvailable, ...legacyVehicle } = bundle.vehicle;
+  const legacyFile = parseIndividualFile(JSON.stringify({ ...bundle, vehicle: legacyVehicle }));
+
+  assert.equal(legacyFile.ok, true, 'legacy files without a tank setting remain importable');
+  if (legacyFile.ok && legacyFile.kind === 'vehicle') {
+    assert.equal(legacyFile.bundle.vehicle.nitrousTanksAvailable, undefined);
+  }
+});
+
 test('vehicle bundles omit unresolved and built-in-only mounted weapon references', () => {
   const source: VehicleProfile = {
     ...BUILT_IN_VEHICLES[0],
