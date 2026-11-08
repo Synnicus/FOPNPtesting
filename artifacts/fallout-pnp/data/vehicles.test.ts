@@ -395,7 +395,7 @@ test('NOz requires available Nitrous tanks and damages the engine by 5 HP per us
   const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
   assert.ok(base);
   const withBooster = { ...base, enhancements: ['NOz Booster'] };
-  assert.equal(vehicleNozBoosterBlockReason(withBooster), 'Nitrous tanks are unavailable.');
+  assert.equal(vehicleNozBoosterBlockReason(withBooster), 'NOz Booster requires Nitrous tanks to be installed and available.');
   assert.equal(useVehicleNozBooster(withBooster), null);
   const withTanks = { ...withBooster, nitrousTanksAvailable: true };
   assert.equal(vehicleNozBoosterBlockReason(withTanks), null);

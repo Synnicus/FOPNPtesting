@@ -696,7 +696,7 @@ export function vehicleMovementBlockReason(vehicle: VehicleProfile): string | nu
 
 export function vehicleNozBoosterBlockReason(vehicle: VehicleProfile): string | null {
   if (!vehicleUpgradeEffects(vehicle).nozBooster) return 'NOz Booster is not installed.';
-  if (vehicle.nitrousTanksAvailable !== true) return 'Nitrous tanks are unavailable.';
+  if (vehicle.nitrousTanksAvailable !== true) return 'NOz Booster requires Nitrous tanks to be installed and available.';
   return vehicleMovementBlockReason(vehicle);
 }
 

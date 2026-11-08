@@ -320,11 +320,9 @@ appId: ${APP_ID}
       id: vehicle-nitrous-tanks-available
     direction: DOWN
 - tapOn:
-    id: vehicle-nitrous-tanks-available
-- tapOn:
     id: vehicle-form-save
 
-# Engine failure stops movement, blocks Pilot and NOz, and removes the moving-target penalty.
+# NOz stays locked until the vehicle editor confirms tanks are installed and available.
 - tapOn: "Combat"
 - scrollUntilVisible:
     element:
@@ -336,6 +334,33 @@ appId: ${APP_ID}
 - tapOn:
     id: combat-defender-card
 - tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+    text: "NOz Booster requires Nitrous tanks to be installed and available."
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-nitrous-tanks-available
+    direction: DOWN
+- tapOn:
+    id: vehicle-nitrous-tanks-available
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+
+# Engine failure stops movement, blocks Pilot and NOz, and removes the moving-target penalty.
 - tapOn: "Characters"
 - scrollUntilVisible:
     element:
