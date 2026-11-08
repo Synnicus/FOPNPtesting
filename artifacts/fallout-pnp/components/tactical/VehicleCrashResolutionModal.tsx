@@ -7,19 +7,16 @@ import type { TacticalBoard } from '@/data/tacticalBoard';
 import { makeBoardToken } from '@/data/tacticalBoard';
 import { createCombatInjury } from '@/data/injuries';
 import { rollVehicleCrashOccupant } from '@/data/vehicleCrashRules';
-import { vehicleCrashDamageDice, type VehicleTreadCrashEvent } from '@/data/vehicles';
+import {
+  vehicleCrashDamageDice,
+  type VehicleCrashLimbLocation,
+  type VehicleCrashOccupantRoll,
+  type VehicleTreadCrashEvent,
+  type VehicleTreadCrashResolution,
+} from '@/data/vehicles';
 import { useColors } from '@/hooks/useColors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-type LimbLocation = 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
-type CrashRoll = {
-  damageDice: number[];
-  limbCheck: number;
-  headWound: boolean;
-  brokenLimb: boolean;
-  brokenLimbRoll: number;
-  brokenLimbChance: number;
-};
 type SinkingGearCandidate = {
   key: string;
   characterId: string;
@@ -42,9 +39,10 @@ type Props = {
   updateTacticalBoard: (update: (board: TacticalBoard) => TacticalBoard) => void;
   onComplete: (eventId: string) => void;
   onDismiss: (eventId: string) => void;
+  updateResolution: (eventId: string, resolution: Partial<VehicleTreadCrashResolution>) => void;
 };
 
-const LIMBS: { value: LimbLocation; label: string }[] = [
+const LIMBS: { value: VehicleCrashLimbLocation; label: string }[] = [
   { value: 'leftArm', label: 'LEFT ARM' },
   { value: 'rightArm', label: 'RIGHT ARM' },
   { value: 'leftLeg', label: 'LEFT LEG' },
@@ -65,9 +63,9 @@ export default function VehicleCrashResolutionModal(props: Props) {
   const [speedText, setSpeedText] = useState('');
   const [occupantIds, setOccupantIds] = useState<string[]>([]);
   const [restrainedIds, setRestrainedIds] = useState<string[]>([]);
-  const [crashRolls, setCrashRolls] = useState<Record<string, CrashRoll> | null>(null);
+  const [crashRolls, setCrashRolls] = useState<Record<string, VehicleCrashOccupantRoll> | null>(null);
   const [frameRolls, setFrameRolls] = useState<number[] | null>(null);
-  const [limbLocations, setLimbLocations] = useState<Record<string, LimbLocation>>({});
+  const [limbLocations, setLimbLocations] = useState<Record<string, VehicleCrashLimbLocation>>({});
   const [sinkingGearIds, setSinkingGearIds] = useState<string[]>([]);
   const [applying, setApplying] = useState(false);
 
@@ -150,40 +148,75 @@ export default function VehicleCrashResolutionModal(props: Props) {
     }
     return [...candidates.values()];
   })();
-  const gearCandidateSignature = gearCandidates.map(item => item.key).join('|');
-
   useEffect(() => {
     if (!event) return;
-    setSpeedText(event.speedKph === null ? '' : String(event.speedKph));
     const eligibleIds = new Set(eligibleOccupants.map(character => character.id));
-    const preselected = [...new Set(assignedIds.filter(id => eligibleIds.has(id)))];
+    const savedResolution = event.resolution;
+    const preselected = savedResolution
+      ? savedResolution.occupantIds.filter(id => eligibleIds.has(id))
+      : [...new Set(assignedIds.filter(id => eligibleIds.has(id)))];
+    const selected = new Set(preselected);
+    const availableGearIds = new Set(gearCandidates.map(item => item.key));
+    const defaultSinkingGear = gearCandidates.filter(item => item.defaultSinks).map(item => item.key);
+    const initialSpeedText = savedResolution?.speedText ?? (event.speedKph === null ? '' : String(event.speedKph));
+    const initialRestrainedIds = savedResolution
+      ? savedResolution.restrainedIds.filter(id => selected.has(id))
+      : (vehicleCharacter?.vehicleCrew?.restrainedCharacterIds ?? []).filter(id => selected.has(id));
+    const initialSinkingGearIds = savedResolution
+      ? savedResolution.sinkingGearIds.filter(id => availableGearIds.has(id))
+      : defaultSinkingGear;
+    setSpeedText(initialSpeedText);
     setOccupantIds(preselected);
-    setRestrainedIds((vehicleCharacter?.vehicleCrew?.restrainedCharacterIds ?? []).filter(id => preselected.includes(id)));
+    setRestrainedIds(initialRestrainedIds);
+    setCrashRolls(savedResolution?.crashRolls ?? null);
+    setFrameRolls(savedResolution?.frameRolls ?? null);
+    setLimbLocations(savedResolution?.limbLocations ?? {});
+    setSinkingGearIds(initialSinkingGearIds);
+    setApplying(false);
+    if (!savedResolution) {
+      props.updateResolution(event.id, {
+        speedText: initialSpeedText,
+        occupantIds: preselected,
+        restrainedIds: initialRestrainedIds,
+        crashRolls: null,
+        frameRolls: null,
+        limbLocations: {},
+        sinkingGearIds: initialSinkingGearIds,
+      });
+    }
+  }, [event?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const updateResolution = (changes: Partial<VehicleTreadCrashResolution>) => {
+    if (event) props.updateResolution(event.id, changes);
+  };
+
+  const updateSelection = (
+    values: string[],
+    id: string,
+    update: (next: string[]) => void,
+    field: 'occupantIds' | 'restrainedIds',
+  ) => {
+    const next = values.includes(id) ? values.filter(value => value !== id) : [...values, id];
+    update(next);
+    const nextRestrainedIds = field === 'occupantIds'
+      ? restrainedIds.filter(value => next.includes(value))
+      : next;
+    if (field === 'occupantIds') setRestrainedIds(nextRestrainedIds);
     setCrashRolls(null);
     setFrameRolls(null);
     setLimbLocations({});
-    setSinkingGearIds(gearCandidates.filter(item => item.defaultSinks).map(item => item.key));
-    setApplying(false);
-  }, [event?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const defaults = gearCandidates.filter(item => item.defaultSinks).map(item => item.key);
-    setSinkingGearIds(current => {
-      const existing = new Set(current);
-      const additions = defaults.filter(id => !existing.has(id));
-      return additions.length ? [...current, ...additions] : current;
+    updateResolution({
+      [field]: next,
+      ...(field === 'occupantIds' ? { restrainedIds: nextRestrainedIds } : {}),
+      crashRolls: null,
+      frameRolls: null,
+      limbLocations: {},
     });
-  }, [gearCandidateSignature]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const updateSelection = (values: string[], id: string, update: (next: string[]) => void) => {
-    update(values.includes(id) ? values.filter(value => value !== id) : [...values, id]);
-    setCrashRolls(null);
-    setFrameRolls(null);
   };
 
   const rollCrashResults = () => {
     if (!validSpeed || dicePerOccupant === null) return;
-    const results: Record<string, CrashRoll> = {};
+    const results: Record<string, VehicleCrashOccupantRoll> = {};
     for (const occupant of occupants) {
       results[occupant.id] = rollVehicleCrashOccupant(
         speed!,
@@ -192,8 +225,10 @@ export default function VehicleCrashResolutionModal(props: Props) {
       );
     }
     setCrashRolls(results);
-    setFrameRolls(Array.from({ length: dicePerOccupant }, () => rollDie(10)));
+    const nextFrameRolls = Array.from({ length: dicePerOccupant }, () => rollDie(10));
+    setFrameRolls(nextFrameRolls);
     setLimbLocations({});
+    updateResolution({ crashRolls: results, frameRolls: nextFrameRolls, limbLocations: {} });
   };
 
   const applyGroundCrash = () => {
@@ -387,9 +422,13 @@ export default function VehicleCrashResolutionModal(props: Props) {
                         testID={`capsize-gear-${item.key}`}
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: sinks }}
-                        onPress={() => setSinkingGearIds(current => current.includes(item.key)
-                          ? current.filter(id => id !== item.key)
-                          : [...current, item.key])}
+                        onPress={() => {
+                          const next = sinkingGearIds.includes(item.key)
+                            ? sinkingGearIds.filter(id => id !== item.key)
+                            : [...sinkingGearIds, item.key];
+                          setSinkingGearIds(next);
+                          updateResolution({ sinkingGearIds: next });
+                        }}
                         style={{
                           flexDirection: 'row',
                           alignItems: 'center',
@@ -430,7 +469,13 @@ export default function VehicleCrashResolutionModal(props: Props) {
                     <TextInput
                       testID="tread-crash-speed"
                       value={speedText}
-                      onChangeText={value => { setSpeedText(value); setCrashRolls(null); setFrameRolls(null); }}
+                      onChangeText={value => {
+                        setSpeedText(value);
+                        setCrashRolls(null);
+                        setFrameRolls(null);
+                        setLimbLocations({});
+                        updateResolution({ speedText: value, crashRolls: null, frameRolls: null, limbLocations: {} });
+                      }}
                       keyboardType="number-pad"
                       placeholder="Enter current speed"
                       placeholderTextColor={colors.mutedForeground}
@@ -454,7 +499,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
                           testID={`tread-crash-occupant-${character.id}`}
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked: selected }}
-                          onPress={() => updateSelection(occupantIds, character.id, setOccupantIds)}
+                          onPress={() => updateSelection(occupantIds, character.id, setOccupantIds, 'occupantIds')}
                           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 9, borderRadius: colors.radius, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary + '18' : colors.background }}
                         >
                           <Feather name={selected ? 'check-square' : 'square'} size={16} color={selected ? colors.primary : colors.mutedForeground} />
@@ -466,7 +511,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: restrained }}
                             accessibilityLabel={`${character.name} restraint`}
-                            onPress={() => updateSelection(restrainedIds, character.id, setRestrainedIds)}
+                            onPress={() => updateSelection(restrainedIds, character.id, setRestrainedIds, 'restrainedIds')}
                             style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: restrained ? colors.primary : colors.border, backgroundColor: colors.background }}
                           >
                             <Feather name={restrained ? 'check-square' : 'square'} size={14} color={restrained ? colors.primary : colors.mutedForeground} />
@@ -499,7 +544,11 @@ export default function VehicleCrashResolutionModal(props: Props) {
                               testID={`crash-limb-${occupant.id}-${limb.value}`}
                               accessibilityRole="radio"
                               accessibilityState={{ selected: limbLocations[occupant.id] === limb.value }}
-                              onPress={() => setLimbLocations(current => ({ ...current, [occupant.id]: limb.value }))}
+                              onPress={() => {
+                                const next = { ...limbLocations, [occupant.id]: limb.value };
+                                setLimbLocations(next);
+                                updateResolution({ limbLocations: next });
+                              }}
                               style={{ padding: 7, borderWidth: 1, borderRadius: colors.radius, borderColor: limbLocations[occupant.id] === limb.value ? colors.primary : colors.border }}
                             >
                               <Text style={{ color: colors.foreground, fontSize: 9 }}>{limb.label}</Text>

@@ -118,9 +118,12 @@ import {
   applyVehicleBlastDamage,
   applyVehicleSystemDamage,
   isVehicleSystemElectronic,
+  normalizePendingVehicleTreadCrashes,
+  normalizeVehicleTreadCrashResolution,
   resolveVehiclePerformance,
   vehicleTreadsOperational,
   type VehicleTreadCrashEvent,
+  type VehicleTreadCrashResolution,
 } from '@/data/vehicles';
 import { BUILT_IN_VEHICLES } from '@/data/vehicles';
 import { assignVehicleSeatExclusive, findVehicleCrewAssignment } from '@/components/tactical/crew';
@@ -466,6 +469,7 @@ interface AppState extends CampaignOptions {
   currentRound: number;
   combatActive: boolean;
   activeEntryId: string | null;
+  pendingVehicleTreadCrashes: VehicleTreadCrashEvent[];
   /** Ephemeral receipt for the last atomic AoE transaction. */
   areaAttackReceipt?: { requestId: string; results: AreaResolution[] };
   /** GM-defined blast ranges for profiles whose manual entries omit a distance. */
@@ -1056,6 +1060,10 @@ function normalizePersistedState(parsed: AppState): AppState {
     lootTables: (parsed.lootTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     encounterTables: (parsed.encounterTables ?? []).map(normalizeCampaignTable).filter((table): table is CampaignTable => table !== null),
     campaignMaps: (parsed.campaignMaps ?? []).map(normalizeCampaignMap).filter((map): map is CampaignMap => map !== null),
+    pendingVehicleTreadCrashes: normalizePendingVehicleTreadCrashes(
+      parsed.pendingVehicleTreadCrashes,
+      normalizedCharacters,
+    ),
     characters: normalizedCharacters.map(character => character.vehicle
       ? { ...character, vehicleCrew: activeMap.crewLinks[character.id] }
       : character),
@@ -1063,8 +1071,8 @@ function normalizePersistedState(parsed: AppState): AppState {
 }
 
 interface AppContextValue extends AppState {
-  pendingVehicleTreadCrashes: VehicleTreadCrashEvent[];
   resolvePendingVehicleTreadCrash: (eventId: string) => void;
+  updatePendingVehicleTreadCrash: (eventId: string, resolution: Partial<VehicleTreadCrashResolution>) => void;
   completePendingVehicleCrash: (eventId: string) => void;
   queueVehiclePilotCrash: (vehicleCharacterId: string, speedKph: number) => void;
   helpWreckageCrew: (helperCharacterId: string, trappedCharacterId: string) => boolean;
@@ -1280,6 +1288,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   currentRound: 1,
   combatActive: false,
   activeEntryId: null,
+  pendingVehicleTreadCrashes: [],
   pendingCombatSkillActions: [],
   hardcoreRadiationRules: false,
   ...DEFAULT_CAMPAIGN_OPTIONS,
@@ -1299,7 +1308,6 @@ function validateTacticalMapName(name: string, maps: readonly TacticalMap[], exc
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, commitState] = useState<AppState>(defaultState);
   const latestState = useRef(state);
-  const [pendingVehicleTreadCrashes, setPendingVehicleTreadCrashes] = useState<VehicleTreadCrashEvent[]>([]);
   const [campaignSaveError, setCampaignSaveError] = useState(false);
   const [campaignSaveSucceeded, setCampaignSaveSucceeded] = useState(false);
   const [campaignSaveSuccessId, setCampaignSaveSuccessId] = useState(0);
@@ -1358,8 +1366,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => s.combatLogEntries.length ? { ...s, combatLogEntries: [] } : s);
   }, [setState]);
   const resolvePendingVehicleTreadCrash = useCallback((eventId: string) => {
-    setPendingVehicleTreadCrashes(previous => previous.filter(event => event.id !== eventId));
-  }, []);
+    setState(current => current.pendingVehicleTreadCrashes.some(event => event.id === eventId)
+      ? {
+        ...current,
+        pendingVehicleTreadCrashes: current.pendingVehicleTreadCrashes.filter(event => event.id !== eventId),
+      }
+      : current);
+  }, [setState]);
+  const updatePendingVehicleTreadCrash = useCallback((
+    eventId: string,
+    resolution: Partial<VehicleTreadCrashResolution>,
+  ) => {
+    setState(current => {
+      const event = current.pendingVehicleTreadCrashes.find(item => item.id === eventId);
+      if (!event) return current;
+      const validCharacterIds = new Set(current.characters.map(character => character.id));
+      return {
+        ...current,
+        pendingVehicleTreadCrashes: current.pendingVehicleTreadCrashes.map(item => item.id === eventId
+          ? {
+            ...item,
+            resolution: normalizeVehicleTreadCrashResolution(
+              { ...item.resolution, ...resolution },
+              item.speedKph,
+              validCharacterIds,
+            ),
+          }
+          : item),
+      };
+    });
+  }, [setState]);
   const queueVehiclePilotCrash = useCallback((vehicleCharacterId: string, speedKph: number) => {
     const vehicleCharacter = latestState.current.characters.find(character =>
       character.id === vehicleCharacterId && !!character.vehicle,
@@ -1374,26 +1410,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       wasMoving: speedKph > 0,
       cause: 'pilot-failure',
     };
-    setPendingVehicleTreadCrashes(previous => previous.some(item =>
+    setState(current => current.pendingVehicleTreadCrashes.some(item =>
       item.vehicleCharacterId === vehicleCharacterId && item.cause === 'pilot-failure',
-    ) ? previous : [...previous, event]);
-  }, []);
+    ) ? current : {
+      ...current,
+      pendingVehicleTreadCrashes: [...current.pendingVehicleTreadCrashes, event],
+    });
+  }, [setState]);
   const completePendingVehicleCrash = useCallback((eventId: string) => {
-    const event = pendingVehicleTreadCrashes.find(item => item.id === eventId);
-    if (event?.cause === 'pilot-failure') {
-      setState(current => ({
+    setState(current => {
+      const event = current.pendingVehicleTreadCrashes.find(item => item.id === eventId);
+      if (!event) return current;
+      return {
         ...current,
-        tacticalBoard: {
-          ...current.tacticalBoard,
-          tokens: current.tacticalBoard.tokens.map(token => token.characterId === event.vehicleCharacterId
-            && token.path?.check === 'failure'
-            ? { ...token, path: { ...token.path, crashResolved: true } }
-            : token),
-        },
-      }));
-    }
-    setPendingVehicleTreadCrashes(previous => previous.filter(item => item.id !== eventId));
-  }, [pendingVehicleTreadCrashes, setState]);
+        tacticalBoard: event.cause === 'pilot-failure'
+          ? {
+            ...current.tacticalBoard,
+            tokens: current.tacticalBoard.tokens.map(token => token.characterId === event.vehicleCharacterId
+              && token.path?.check === 'failure'
+              ? { ...token, path: { ...token.path, crashResolved: true } }
+              : token),
+          }
+          : current.tacticalBoard,
+        pendingVehicleTreadCrashes: current.pendingVehicleTreadCrashes.filter(item => item.id !== eventId),
+      };
+    });
+  }, [setState]);
   const helpWreckageCrew = useCallback((helperCharacterId: string, trappedCharacterId: string) => {
     const current = latestState.current;
     const helper = current.characters.find(character => character.id === helperCharacterId);
@@ -1941,7 +1983,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
     const events = collectNewTreadCrashEvents(before, latestState.current);
-    if (events.length) setPendingVehicleTreadCrashes(previous => [...previous, ...events]);
+    if (events.length) setState(current => ({
+      ...current,
+      pendingVehicleTreadCrashes: [
+        ...current.pendingVehicleTreadCrashes,
+        ...events.filter(event => !current.pendingVehicleTreadCrashes.some(item =>
+          item.vehicleCharacterId === event.vehicleCharacterId && item.cause === event.cause,
+        )),
+      ],
+    }));
   }, [collectNewTreadCrashEvents]);
 
   const healCharacter = useCallback((characterId: string, amount: number) => {
@@ -2598,9 +2648,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
     const events = collectNewTreadCrashEvents(before, latestState.current);
-    if (events.length) setPendingVehicleTreadCrashes(previous => [...previous, ...events]);
+    if (events.length) setState(current => ({
+      ...current,
+      pendingVehicleTreadCrashes: [
+        ...current.pendingVehicleTreadCrashes,
+        ...events.filter(event => !current.pendingVehicleTreadCrashes.some(item =>
+          item.vehicleCharacterId === event.vehicleCharacterId && item.cause === event.cause,
+        )),
+      ],
+    }));
     return requestId;
-  }, [collectNewTreadCrashEvents]);
+  }, [collectNewTreadCrashEvents, setState]);
 
   const markAreaEffectForRemoval = useCallback((characterId: string, effectId: string) => {
     setState(s => ({
@@ -4111,8 +4169,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppContext.Provider value={{
       ...state,
-      pendingVehicleTreadCrashes,
       resolvePendingVehicleTreadCrash,
+      updatePendingVehicleTreadCrash,
       completePendingVehicleCrash,
       queueVehiclePilotCrash,
       helpWreckageCrew,

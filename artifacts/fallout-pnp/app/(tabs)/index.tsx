@@ -1050,7 +1050,8 @@ export default function CombatScreen() {
   const combatSfxPlayer15 = useAudioPlayer(null);
   const { characters, allWeapons, allArmor, allAmmo, customConsumables, customTools, customWeaponMods, customPerks, campaignChemTags, addCharacter, applyDamage, applyCombatDamage, adjustRadiation, applyAreaAttack, areaAttackReceipt, markAreaEffectForRemoval, removeAreaEffect, spendAmmo, spendAttackResources, reloadWeapon, jamWeapon, setWeaponCondition, setAmmoType, equipWeapon, setActiveWeapon, useInventoryItem, useCustomToolForAutomaticSuccess, addEffect, setPosition, setKnockedOut, addInjury, updateCharacter, spendAP,
     initiativeEntries, currentRound, combatActive, activeEntryId, pendingCombatSkillActions, combatSkillReceipt,
-    pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash, completePendingVehicleCrash,
+    pendingVehicleTreadCrashes, resolvePendingVehicleTreadCrash, updatePendingVehicleTreadCrash,
+    completePendingVehicleCrash,
     customCombatVoiceProfiles,
     customCombatWeaponSoundProfiles,
     hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
@@ -6971,6 +6972,7 @@ export default function CombatScreen() {
       updateTacticalBoard={app.updateTacticalBoard}
       onComplete={completePendingVehicleCrash}
       onDismiss={resolvePendingVehicleTreadCrash}
+      updateResolution={updatePendingVehicleTreadCrash}
     />
   </>;
 }

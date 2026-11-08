@@ -10,6 +10,172 @@ export interface VehicleTreadCrashEvent {
   speedKph: number | null;
   wasMoving: boolean;
   cause?: 'tread-failure' | 'pilot-failure';
+  resolution?: VehicleTreadCrashResolution;
+}
+
+export type VehicleCrashLimbLocation = 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
+
+export interface VehicleCrashOccupantRoll {
+  damageDice: number[];
+  limbCheck: number;
+  headWound: boolean;
+  brokenLimb: boolean;
+  brokenLimbRoll: number;
+  brokenLimbChance: number;
+}
+
+export interface VehicleTreadCrashResolution {
+  /** The GM-entered speed is separate from speedKph, which captures board speed. */
+  speedText: string;
+  occupantIds: string[];
+  restrainedIds: string[];
+  crashRolls: Record<string, VehicleCrashOccupantRoll> | null;
+  frameRolls: number[] | null;
+  limbLocations: Record<string, VehicleCrashLimbLocation>;
+  sinkingGearIds: string[];
+}
+
+const VALID_VEHICLE_CATEGORIES: VehicleCategory[] = [
+  'car', 'truck', 'motorcycle', 'boat', 'aircraft', 'apc', 'tank', 'trailer', 'artillery',
+];
+const VEHICLE_CRASH_LIMBS: VehicleCrashLimbLocation[] = ['leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function uniqueStringArray(value: unknown, allowedIds?: ReadonlySet<string>): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item): item is string =>
+    typeof item === 'string' && item.length > 0 && item.length <= 300
+    && (!allowedIds || allowedIds.has(item)),
+  ))];
+}
+
+function validDieArray(value: unknown, sides: number, expectedLength: number): number[] | null {
+  if (!Array.isArray(value) || value.length !== expectedLength
+    || !value.every(face => Number.isInteger(face) && face >= 1 && face <= sides)) return null;
+  return [...value] as number[];
+}
+
+function normalizeCrashRolls(
+  value: unknown,
+  occupantIds: ReadonlySet<string>,
+  diceCount: number,
+): Record<string, VehicleCrashOccupantRoll> | null {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) return null;
+  const rolls: Record<string, VehicleCrashOccupantRoll> = {};
+  for (const [characterId, candidate] of Object.entries(value)) {
+    if (!occupantIds.has(characterId) || !isRecord(candidate)) continue;
+    const damageDice = validDieArray(candidate.damageDice, 10, diceCount);
+    const limbCheck = candidate.limbCheck;
+    const brokenLimbRoll = candidate.brokenLimbRoll;
+    const brokenLimbChance = candidate.brokenLimbChance;
+    if (!damageDice || typeof limbCheck !== 'number' || !Number.isInteger(limbCheck) || limbCheck < 1 || limbCheck > 100
+      || typeof brokenLimbRoll !== 'number' || !Number.isInteger(brokenLimbRoll) || brokenLimbRoll < 1 || brokenLimbRoll > 100
+      || typeof brokenLimbChance !== 'number' || !Number.isInteger(brokenLimbChance) || brokenLimbChance < 0 || brokenLimbChance > 100
+      || typeof candidate.headWound !== 'boolean' || candidate.headWound !== (limbCheck <= 5)
+      || typeof candidate.brokenLimb !== 'boolean'
+      || candidate.brokenLimb !== (brokenLimbRoll <= brokenLimbChance)) continue;
+    rolls[characterId] = {
+      damageDice,
+      limbCheck,
+      headWound: candidate.headWound,
+      brokenLimb: candidate.brokenLimb,
+      brokenLimbRoll,
+      brokenLimbChance,
+    };
+  }
+  return Object.keys(rolls).length ? rolls : null;
+}
+
+export function normalizeVehicleTreadCrashResolution(
+  value: unknown,
+  eventSpeedKph: number | null,
+  validCharacterIds?: ReadonlySet<string>,
+): VehicleTreadCrashResolution {
+  const source = isRecord(value) ? value : {};
+  const occupantIds = uniqueStringArray(source.occupantIds, validCharacterIds);
+  const occupantIdSet = new Set(occupantIds);
+  const restrainedIds = uniqueStringArray(source.restrainedIds, occupantIdSet);
+  const rawSpeedText = typeof source.speedText === 'string' ? source.speedText : '';
+  const speedText = eventSpeedKph !== null
+    ? String(eventSpeedKph)
+    : /^\d{0,4}$/.test(rawSpeedText) && (rawSpeedText === '' || Number(rawSpeedText) <= 2000)
+      ? rawSpeedText
+      : '';
+  const speed = eventSpeedKph ?? (/^\d+$/.test(speedText) ? Number(speedText) : null);
+  const diceCount = speed === null ? -1 : vehicleCrashDamageDice(speed);
+  const rawFrameRolls = source.frameRolls;
+  const frameRolls = diceCount >= 0 && rawFrameRolls !== null && rawFrameRolls !== undefined
+    ? validDieArray(rawFrameRolls, 10, diceCount)
+    : null;
+  const crashRolls = diceCount >= 0
+    ? normalizeCrashRolls(source.crashRolls, occupantIdSet, diceCount)
+    : null;
+  const limbLocations: Record<string, VehicleCrashLimbLocation> = {};
+  if (isRecord(source.limbLocations) && crashRolls) {
+    for (const [characterId, location] of Object.entries(source.limbLocations)) {
+      if (crashRolls[characterId]?.brokenLimb
+        && VEHICLE_CRASH_LIMBS.includes(location as VehicleCrashLimbLocation)) {
+        limbLocations[characterId] = location as VehicleCrashLimbLocation;
+      }
+    }
+  }
+  return {
+    speedText,
+    occupantIds,
+    restrainedIds,
+    crashRolls,
+    frameRolls,
+    limbLocations,
+    sinkingGearIds: uniqueStringArray(source.sinkingGearIds),
+  };
+}
+
+/** Keep only pending crashes whose vehicle and captured movement data still make sense. */
+export function normalizePendingVehicleTreadCrashes(
+  value: unknown,
+  characters: readonly Character[],
+): VehicleTreadCrashEvent[] {
+  if (!Array.isArray(value)) return [];
+  const vehicles = new Map(characters.filter(character => !!character.vehicle).map(character => [character.id, character]));
+  const eventIds = new Set<string>();
+  return value.flatMap(candidate => {
+    if (!isRecord(candidate) || typeof candidate.id !== 'string' || !candidate.id
+      || eventIds.has(candidate.id) || typeof candidate.vehicleCharacterId !== 'string') return [];
+    const vehicle = vehicles.get(candidate.vehicleCharacterId);
+    if (!vehicle) return [];
+    const rawSpeedKph = candidate.speedKph;
+    if (!(rawSpeedKph === null || (typeof rawSpeedKph === 'number'
+      && Number.isInteger(rawSpeedKph) && rawSpeedKph >= 0 && rawSpeedKph <= 2000))
+      || typeof candidate.wasMoving !== 'boolean') return [];
+    const speedKph = rawSpeedKph as number | null;
+    const category = VALID_VEHICLE_CATEGORIES.includes(candidate.category as VehicleCategory)
+      ? candidate.category as VehicleCategory
+      : vehicle.vehicle!.category;
+    const cause = candidate.cause === 'pilot-failure' ? 'pilot-failure' : 'tread-failure';
+    eventIds.add(candidate.id);
+    return [{
+      id: candidate.id,
+      vehicleCharacterId: vehicle.id,
+      vehicleName: typeof candidate.vehicleName === 'string' && candidate.vehicleName.trim()
+        ? candidate.vehicleName.trim().slice(0, 120)
+        : vehicle.name,
+      category,
+      speedKph,
+      wasMoving: candidate.wasMoving,
+      cause,
+      ...(isRecord(candidate.resolution) ? {
+        resolution: normalizeVehicleTreadCrashResolution(
+          candidate.resolution,
+          speedKph,
+          new Set(characters.map(character => character.id)),
+        ),
+      } : {}),
+    }];
+  });
 }
 
 /** Number of d10 crash-damage dice per occupant: one for each full 10 KPH. */

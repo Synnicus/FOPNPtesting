@@ -16,6 +16,7 @@ import {
 } from './areaEffects.ts';
 import { submitAreaAttackOnce } from './areaAttackSubmission.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
+import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
 import { makeBoardToken } from './tacticalBoard.ts';
 import type { AmmoType } from './ammo.ts';
@@ -119,11 +120,14 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
   };
   const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let storedCampaignSnapshot: string | null = null;
   globals.__vehicleBlastStorage = {
     async getItem() {
-      return null;
+      return storedCampaignSnapshot;
     },
-    async setItem() {},
+    async setItem(_key, value) {
+      storedCampaignSnapshot = value;
+    },
   };
 
   let renderer: ReactTestRenderer | undefined;
@@ -422,6 +426,68 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
         `${source}: the selected vehicle system receives resolved EMP damage`);
       assertOnlySelectedSystemChanged(before, after, selectedSystem.id, source);
     }
+
+    const occupant = createCharacterFromPremade(
+      PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+      'crash-reload-occupant',
+    );
+    await act(async () => current().addCharacter(occupant));
+    const pendingCrash = current().pendingVehicleTreadCrashes.find(
+      event => event.vehicleCharacterId === areaTarget.id,
+    );
+    assert.ok(pendingCrash, 'tread failure is still pending after campaign state changes');
+    const savedOccupantRoll = {
+      damageDice: [3, 7, 2],
+      limbCheck: 50,
+      headWound: false,
+      brokenLimb: false,
+      brokenLimbRoll: 50,
+      brokenLimbChance: 19,
+    };
+    await act(async () => current().updatePendingVehicleTreadCrash(pendingCrash.id, {
+      speedText: '37',
+      occupantIds: [occupant.id],
+      restrainedIds: [occupant.id],
+      crashRolls: { [occupant.id]: savedOccupantRoll },
+      frameRolls: [8, 4, 6],
+      limbLocations: {},
+      sinkingGearIds: ['stowed-rifle'],
+    }));
+    assert.equal(await current().retryCampaignSave(), true, 'unfinished resolution is committed before simulated reload');
+    assert.ok(storedCampaignSnapshot);
+
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    app = undefined;
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
+    });
+    const restoredCrash = current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id);
+    assert.ok(restoredCrash, 'unfinished crash event restores after provider reload');
+    assert.equal(restoredCrash.speedKph, null, 'captured unknown board speed remains unknown');
+    assert.equal(restoredCrash.resolution?.speedText, '37', 'GM-entered speed restores independently');
+    assert.deepEqual(restoredCrash.resolution?.occupantIds, [occupant.id]);
+    assert.deepEqual(restoredCrash.resolution?.restrainedIds, [occupant.id]);
+    assert.deepEqual(restoredCrash.resolution?.crashRolls?.[occupant.id], savedOccupantRoll);
+    assert.deepEqual(restoredCrash.resolution?.frameRolls, [8, 4, 6]);
+    assert.deepEqual(restoredCrash.resolution?.sinkingGearIds, ['stowed-rifle']);
+
+    const treadHpBeforeCompletion = current().characters.find(character => character.id === areaTarget.id)!
+      .vehicle!.systems.find(system => system.kind === 'tread')!.currentHp;
+    await act(async () => current().completePendingVehicleCrash(restoredCrash.id));
+    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === restoredCrash.id), false);
+    assert.equal(current().characters.find(character => character.id === areaTarget.id)!
+      .vehicle!.systems.find(system => system.kind === 'tread')!.currentHp, treadHpBeforeCompletion,
+    'completing the pending prompt does not replay the tread damage');
+    assert.equal(await current().retryCampaignSave(), true);
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    app = undefined;
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
+    });
+    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === restoredCrash.id), false,
+      'completed event does not return after another reload');
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     hooks.deregister();
