@@ -17,7 +17,10 @@ const special = {
   luck: 5,
 };
 
-const injury = (location: 'eyes' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg') => ({
+const injury = (
+  location: 'eyes' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg',
+  isActive = true,
+) => ({
   id: location,
   location,
   severity: 'crippled' as const,
@@ -25,7 +28,7 @@ const injury = (location: 'eyes' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLe
   toHitPenalty: 0,
   skillPenalty: {},
   movementPenalty: 0,
-  isActive: true,
+  isActive,
 });
 
 const injuries = [
@@ -98,6 +101,54 @@ test('combat uses shared injury results for Rabid attacks, defender stats, and b
   assert.match(combatSource, /mappedAttacker: mapLightingApplies/);
   assert.match(combatSource, /const rawLightPenalty = Math\.max\(activeLightPenalty, blindDarknessPenalty\)/);
   assert.match(combatSource, /Math\.round\(rawLightPenalty \* \(1 - perkBonuses\.lightReduction \/ 100\)\)/);
+});
+
+test('healed limb records stay inactive in editor and combat while remaining in history', () => {
+  const healedInjuries = [
+    injury('leftArm', false),
+    injury('rightArm', false),
+    injury('leftLeg', false),
+    injury('rightLeg', false),
+  ];
+
+  for (const traits of [[], ['rabid']]) {
+    const character = { special, traits, injuries: healedInjuries };
+    const effectiveInjuries = getEffectiveCripplingInjuries(character);
+    const effects = computeInjuryEffects(character);
+
+    assert.deepEqual(effectiveInjuries, []);
+    assert.equal(effects.cannotUseWeapons, false);
+    assert.equal(effects.cannotUseTwoHanded, false);
+    assert.equal(effects.effectiveAgility, special.agility);
+    assert.equal(effects.movementApMultiplier, 1);
+    assert.equal(effects.oneHexPerRound, false);
+
+    const armStatus = characterSource.slice(
+      characterSource.indexOf('const armStatus = useMemo'),
+      characterSource.indexOf('// Is a weapon legal for a given hand'),
+    );
+    assert.match(armStatus, /getEffectiveCripplingInjuries\(char\)/);
+    assert.match(armStatus, /crippling\.some\(i => i\.location === 'leftArm'\)/);
+    assert.match(armStatus, /crippling\.some\(i => i\.location === 'rightArm'\)/);
+
+    const attackBlockRules = combatSource.slice(
+      combatSource.indexOf('const cannotUseWeapons ='),
+      combatSource.indexOf('// Prone attacker cannot make melee/unarmed attacks'),
+    );
+    assert.match(attackBlockRules, /attackerInjury\?\.cannotUseWeapons/);
+    assert.match(attackBlockRules, /attackerInjury\?\.cannotUseTwoHanded/);
+    assert.equal(effects.cannotUseWeapons || effects.cannotUseTwoHanded, false);
+
+    assert.equal(character.injuries.length, 4);
+    assert.ok(character.injuries.every(injury => !injury.isActive));
+  }
+
+  const activeEffectsStart = characterSource.indexOf('>ACTIVE EFFECTS</Text>');
+  const activeEffectsEnd = characterSource.indexOf('No active effects.', activeEffectsStart);
+  const injuryCards = characterSource.slice(activeEffectsStart, activeEffectsEnd);
+  assert.match(injuryCards, /char\.injuries\.length > 0 && char\.injuries\.map/);
+  assert.match(injuryCards, /!inj\.isActive/);
+  assert.match(injuryCards, /translateText\('Healed'\)/);
 });
 
 test('non-Rabid characters retain normal arm, leg, and weapon restrictions in both screens', () => {

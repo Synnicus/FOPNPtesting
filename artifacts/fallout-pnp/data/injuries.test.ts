@@ -13,6 +13,7 @@ import {
 const injury = (
   location: Injury['location'],
   skillPenalty: Record<string, number> = {},
+  isActive = true,
 ) => ({
   id: location,
   location,
@@ -21,7 +22,7 @@ const injury = (
   toHitPenalty: 0,
   skillPenalty,
   movementPenalty: 0,
-  isActive: true,
+  isActive,
 });
 
 const special = {
@@ -53,6 +54,39 @@ test('Rabid ignores crippled limb effects in combat and character injury summari
     cannotUseWeapons: false,
     notes: [],
   });
+});
+
+test('inactive crippled limb injuries never impose effects with or without Rabid', () => {
+  const healedInjuries = [
+    injury('leftArm', { repair: -10 }, false),
+    injury('rightArm', {}, false),
+    injury('leftLeg', {}, false),
+    injury('rightLeg', {}, false),
+  ];
+
+  for (const traits of [[], ['rabid']]) {
+    const character = { special, traits, injuries: healedInjuries };
+    const effects = computeInjuryEffects(character);
+
+    assert.deepEqual(getEffectiveCripplingInjuries(character), []);
+    assert.equal(effects.crippledArms, 0);
+    assert.equal(effects.crippledLegs, 0);
+    assert.equal(effects.effectiveAgility, special.agility);
+    assert.equal(effects.cannotUseWeapons, false);
+    assert.equal(effects.cannotUseTwoHanded, false);
+    assert.equal(effects.movementApMultiplier, 1);
+    assert.equal(effects.oneHexPerRound, false);
+    assert.deepEqual(effects.notes, []);
+    assert.equal(computeInjurySkillPenalty(character, 'repair'), 0);
+
+    // In the editor, both arm flags are derived from this effective list, so
+    // healed arms leave every hand legal. Combat consumes the same effects.
+    const crippledArms = getEffectiveCripplingInjuries(character)
+      .filter(({ location }) => location === 'leftArm' || location === 'rightArm');
+    assert.equal(crippledArms.length, 0);
+    assert.equal(effects.cannotUseWeapons || effects.cannotUseTwoHanded, false);
+    assert.equal(character.injuries.length, 4, 'healed injury history remains intact');
+  }
 });
 
 test('Rabid still applies blindness while ignoring crippled limbs', () => {
