@@ -5,6 +5,7 @@ import { resolveDamagePipeline, resolveDamageProtection } from './attackResoluti
 import {
   applyVehicleSystemDamage,
   BUILT_IN_VEHICLES,
+  resolveVehiclePerformance,
   resolveVehicleRepairAttempt,
   spawnVehicleCharacter,
   VEHICLE_REPAIR_HOURS,
@@ -137,22 +138,31 @@ test('vehicle critical resolution skips character-only effects but retains damag
 });
 
 test('vehicle instant death zeros only the selected system in the saved combatant', () => {
-  const defender = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'critical-instant-death');
-  const engineBefore = defender.vehicle!.systems.find(system => system.id === 'engine')!;
-  const nonTargetSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== engineBefore.id);
+  const slicksVehicle = { ...BUILT_IN_VEHICLES[0], enhancements: ['Slicks'] };
+  const defender = spawnVehicleCharacter(slicksVehicle, 'critical-instant-death');
+  const selectedTire = resolveVehiclePerformance(defender.vehicle!).systems.find(system => system.id === 'tire-1')!;
+  const nonTargetSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== selectedTire.id);
   const instantDeath = CRITICAL_HIT_TABLE.find(entry => entry.roll === 10)!;
-  const result = resolveVehicleCriticalHit(defender, instantDeath, engineBefore.id);
+  const result = resolveVehicleCriticalHit(defender, instantDeath, selectedTire.id);
 
   assert.ok(result);
   assert.notEqual(result.character, defender, 'the resolver returns an updated combatant to persist');
-  assert.equal(result.character.vehicle?.systems.find(system => system.id === engineBefore.id)?.currentHp, 0);
+  assert.deepEqual(result.targetSystem, selectedTire, 'the critical targets the performance-resolved system selected by combat');
+  assert.equal(result.targetSystem.currentHp, 5, 'Slicks lowers the tire system HP used for the critical');
+  assert.equal(result.targetSystem.maxHp, 5);
+  assert.equal(result.character.vehicle?.systems.find(system => system.id === selectedTire.id)?.currentHp, 0);
   assert.deepEqual(
-    result.character.vehicle?.systems.filter(system => system.id !== engineBefore.id),
+    result.character.vehicle?.systems.filter(system => system.id !== selectedTire.id),
     nonTargetSystemsBefore,
   );
-  assert.equal(result.character.currentHp, defender.currentHp, 'destroying the engine does not destroy vehicle structure');
+  assert.deepEqual(
+    result.character.vehicle?.systems.find(system => system.kind === 'structure'),
+    defender.vehicle?.systems.find(system => system.kind === 'structure'),
+    'destroying a performance-modified tire does not change vehicle structure',
+  );
+  assert.equal(result.character.currentHp, defender.currentHp, 'destroying a tire does not destroy vehicle structure');
   assert.equal(result.character.maxHp, defender.maxHp);
-  assert.match(result.notes.join(' '), /Engine destroyed by the critical hit/);
+  assert.match(result.notes.join(' '), /Tire 1 destroyed by the critical hit/);
 
   const structureResult = resolveVehicleCriticalHit(defender, instantDeath, 'structure');
   assert.ok(structureResult);
@@ -161,6 +171,11 @@ test('vehicle instant death zeros only the selected system in the saved combatan
   assert.equal(
     structureResult.character.vehicle?.systems.find(system => system.id === 'engine')?.currentHp,
     defender.vehicle?.systems.find(system => system.id === 'engine')?.currentHp,
+  );
+  assert.deepEqual(
+    structureResult.character.vehicle?.systems.filter(system => system.id !== 'structure'),
+    defender.vehicle?.systems.filter(system => system.id !== 'structure'),
+    'destroying Structure leaves every performance-modified subsystem unchanged',
   );
 });
 
