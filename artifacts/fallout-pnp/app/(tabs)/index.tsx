@@ -50,7 +50,7 @@ import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades'
 import { AP_COSTS } from '@/data/apCosts';
 import { isMeleeWeapon, isRangedWeapon, getWeaponHands, getWeaponAttackModes, getWeaponAreaAttack, compactWeaponCombatLabel, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER } from '@/data/weapons';
 import { computeModEffects } from '@/data/mods';
-import { computeCustomPerkEffects, computeCustomWeaponModEffects, weaponMatchesTags } from '@/data/customRules';
+import { computeAttackCustomPerkEffects, computeCustomPerkEffects, computeCustomWeaponModEffects, weaponMatchesTags } from '@/data/customRules';
 import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, getAttackAmmoCost, rollWeaponAmmoDamage, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
 import { getInventoryItemQuantity } from '@/data/inventory';
 import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs } from '@/data/tools';
@@ -1738,8 +1738,6 @@ export default function CombatScreen() {
       : 0;
 
   // Perk bonuses
-  const attackRuleArmor = allArmor.filter(armor =>
-    armor.id === attackActor?.equippedBodyArmorId || armor.id === attackActor?.equippedHelmetId);
   const defenderRuleWeapon = defender?.equippedWeaponId
     ? allWeapons.find(candidate => candidate.id === defender.equippedWeaponId) ?? null
     : null;
@@ -1758,8 +1756,8 @@ export default function CombatScreen() {
   const defenderRuleArmor = allArmor.filter(armor =>
     armor.id === defender?.equippedBodyArmorId || armor.id === defender?.equippedHelmetId);
   const actionRuleMode = isBurst ? 'burst' : isAimed ? 'targeted' : 'single';
-  const customAttackPerkEffects = computeCustomPerkEffects(attackActor, customPerks, {
-    weapon, armor: attackRuleArmor, mode: actionRuleMode,
+  const customAttackPerkEffects = computeAttackCustomPerkEffects(attackActor, customPerks, {
+    selectedWeapon: weapon, allArmor, mode: actionRuleMode,
     defender, defenderWeapon: defenderRuleWeapon, defenderWeapons: defenderRuleWeapons, defenderArmor: defenderRuleArmor,
     campaignChemTags,
   });

@@ -12,6 +12,7 @@ import type {
 } from '../context/types.ts';
 import {
   BUILT_IN_RULE_TAGS,
+  computeAttackCustomPerkEffects,
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
   convertBuiltInPerkCombatEffects,
@@ -392,18 +393,26 @@ test('campaign weapon and armor tags connect custom gear to matching custom perk
   };
   const owner = {
     ...character,
+    equippedWeaponId: untaggedCustomWeapon.id,
+    equippedBodyArmorId: customArmor.id,
     perks: [{ perkId: perk.id, rank: 1 }],
   } as unknown as Character;
-  const perkToHit = (selectedWeapon: Weapon, selectedArmor: Armor) => computeCustomPerkEffects(
-    owner,
+  const perkToHit = (selectedWeapon: Weapon, attacker: Character = owner) => computeAttackCustomPerkEffects(
+    attacker,
     [perk],
-    { weapon: selectedWeapon, armor: [selectedArmor], mode: 'single' },
+    { selectedWeapon, allArmor: [customArmor, untaggedCustomArmor], mode: 'single' },
   ).toHit;
 
-  assert.equal(perkToHit(customWeapon, customArmor), 3);
-  assert.equal(perkToHit(untaggedCustomWeapon, customArmor), 0);
-  assert.equal(perkToHit(customWeapon, untaggedCustomArmor), 0);
-  assert.equal(perkToHit(untaggedCustomWeapon, untaggedCustomArmor), 0);
+  assert.equal(perkToHit(customWeapon), 3);
+  assert.equal(perkToHit(untaggedCustomWeapon), 0);
+  assert.equal(perkToHit(customWeapon, {
+    ...owner,
+    equippedBodyArmorId: untaggedCustomArmor.id,
+  }), 0);
+  assert.equal(perkToHit(untaggedCustomWeapon, {
+    ...owner,
+    equippedBodyArmorId: untaggedCustomArmor.id,
+  }), 0);
 });
 
 test('campaign-specific defender gear tags activate matching custom perk effects', () => {

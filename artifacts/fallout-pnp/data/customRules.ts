@@ -892,6 +892,41 @@ export function computeCustomPerkEffects(
   return result;
 }
 
+/**
+ * Resolve attacker gear from the current combat session before evaluating
+ * custom perk conditions. `selectedWeapon` is the weapon chosen for this
+ * attack, which may differ from the character's normally equipped weapon.
+ */
+export function computeAttackCustomPerkEffects(
+  character: Character | null | undefined,
+  definitions: CustomPerkDefinition[],
+  context: {
+    selectedWeapon?: Weapon | null;
+    allArmor: Armor[];
+    mode?: RuleAttackMode | null;
+    defender?: Character | null;
+    defenderWeapon?: Weapon | null;
+    defenderWeapons?: Weapon[];
+    defenderArmor?: Armor[];
+    campaignChemTags?: readonly CampaignChemTag[];
+  },
+): CustomPerkTotals {
+  const wornArmor = character
+    ? context.allArmor.filter(armor =>
+      armor.id === character.equippedBodyArmorId || armor.id === character.equippedHelmetId)
+    : [];
+  return computeCustomPerkEffects(character, definitions, {
+    weapon: context.selectedWeapon,
+    armor: wornArmor,
+    mode: context.mode,
+    defender: context.defender,
+    defenderWeapon: context.defenderWeapon,
+    defenderWeapons: context.defenderWeapons,
+    defenderArmor: context.defenderArmor,
+    campaignChemTags: context.campaignChemTags,
+  });
+}
+
 export function customPerkAsPerk(perk: CustomPerkDefinition): BuiltInPerk {
   return {
     id: perk.id,
