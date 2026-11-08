@@ -65,17 +65,9 @@ jobs:
           fi
 
           log="$RUNNER_TEMP/fallout-pnp-validation.log"
-          expo_log="$(sed -n '/check:expo-compat/,$p' "$log")"
-          if [ -n "$expo_log" ] && printf '%s\n' "$expo_log" | grep -Eiq 'ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|network|fetch failed|socket hang up|timed out|registry.*(error|unavailable)|service unavailable|proxy error|HTTP (502|503|504)'; then
-            category="Network or Expo service access failure"
-            guidance="The Expo metadata or package service could not be reached. Restore service/network access and rerun validation; this is not an SDK compatibility finding."
-          elif [ -n "$expo_log" ] && printf '%s\n' "$expo_log" | grep -Eiq 'should be updated for best compatibility|expected version|incompatible|unsupported.*version|version.*(mismatch|incompatible)|packages.*not compatible|check that packages match versions required by installed Expo SDK'; then
-            category="Expo SDK compatibility finding"
-            guidance="Expo reported a package version that does not match the installed SDK. Review the reported package versions; this check does not install or upgrade dependencies."
-          else
-            category="Fallout PnP validation failure"
-            guidance="Review the validation output above for a type, rules-test, or other check failure."
-          fi
+          classification="$(node artifacts/fallout-pnp/scripts/classify-validation-output.mjs "$log")"
+          category="${classification%%$'\n'*}"
+          guidance="${classification#*$'\n'}"
 
           echo "::error title=$category::$guidance"
           {
