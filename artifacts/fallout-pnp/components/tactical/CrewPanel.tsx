@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { TouchableOpacity, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import { vehiclePassengerSeatCount } from '@/data/vehicleSeats';
@@ -16,6 +17,7 @@ export default function CrewPanel(props: {
   characters: readonly Character[];
   updateCharacter: (character: Character) => void;
   updateBoard: (fn: (board: TacticalBoard) => TacticalBoard) => void;
+  onClose: () => void;
 }) {
   const colors = useColors();
   const [openSeat, setOpenSeat] = useState<string | null>(null);
@@ -67,7 +69,20 @@ export default function CrewPanel(props: {
 
   return (
     <View style={{ gap: 8 }}>
-      <Section title={tr('VEHICLE CREW — {0}', vehicle.name.toUpperCase())}>
+      <Section
+        title={tr('VEHICLE CREW — {0}', vehicle.name.toUpperCase())}
+        action={(
+          <TouchableOpacity
+            testID="combat-visualizer-close-vehicle-crew"
+            accessibilityRole="button"
+            accessibilityLabel={tr('Close vehicle crew')}
+            onPress={props.onClose}
+            style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5 }}
+          >
+            <Feather name="x" size={16} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+      >
         <Note>
           {tr('Passenger seats use the printed capacity; ranges use their maximum. Pilot and gunner are separate roles. Assigning a character moves them from any other vehicle seat.')}
         </Note>

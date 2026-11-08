@@ -1848,7 +1848,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               ) : null}
               {tab === 'crew' ? (
                 hudCharacter?.vehicle
-                  ? <CrewPanel vehicle={hudCharacter} characters={chars} updateCharacter={app.updateCharacter} updateBoard={update} />
+                  ? <CrewPanel vehicle={hudCharacter} characters={chars} updateCharacter={app.updateCharacter} updateBoard={update} onClose={closeStatusPanel} />
                   : <Note>{tr('Select a vehicle combatant to manage its crew and seats.')}</Note>
               ) : null}
               {tab === 'vehicleStatus' ? (

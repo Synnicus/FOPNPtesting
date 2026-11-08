@@ -9,6 +9,7 @@ const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatH
 const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
 const panel = readFileSync(resolve(testDirectory, '../components/tactical/VehicleStatusPanel.tsx'), 'utf8');
 const characterPanel = readFileSync(resolve(testDirectory, '../components/tactical/CharacterStatusPanel.tsx'), 'utf8');
+const crewPanel = readFileSync(resolve(testDirectory, '../components/tactical/CrewPanel.tsx'), 'utf8');
 
 test('vehicle Status button sits beneath its portrait and opens a status popup for the selected vehicle', () => {
   const crewButton = dock.indexOf('testID="combat-hud-vehicle-crew"');
@@ -40,6 +41,14 @@ test('status popups are compact bottom panels with scrollable content', () => {
   assert.match(visualizer, /const statusPanelHeight = Math\.min\(300, Math\.max\(150, Math\.round\(winH \* 0\.24\)\)\)/);
   assert.match(visualizer, /height: isStatusPanel \? statusPanelHeight : undefined/);
   assert.match(visualizer, /justifyContent: 'flex-end'/);
+});
+
+test('vehicle crew popup has a top-right close button that closes the panel', () => {
+  assert.match(visualizer, /<CrewPanel[\s\S]*?onClose=\{closeStatusPanel\}/);
+  assert.match(crewPanel, /<Section[\s\S]*?title=\{tr\('VEHICLE CREW — \{0\}', vehicle\.name\.toUpperCase\(\)\)\}[\s\S]*?action=\{\([\s\S]*?testID="combat-visualizer-close-vehicle-crew"/);
+  assert.match(crewPanel, /accessibilityLabel=\{tr\('Close vehicle crew'\)\}/);
+  assert.match(crewPanel, /onPress=\{props\.onClose\}/);
+  assert.match(crewPanel, /<Feather name="x"/);
 });
 
 test('vehicle status shows overall Structure HP and every non-Structure system with its current state', () => {
