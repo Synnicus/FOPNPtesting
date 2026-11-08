@@ -183,6 +183,19 @@ appId: ${APP_ID}
 - eraseText: 60
 - inputText: "${TEST_NAME}-Delta-Edited"
 - hideKeyboard
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-endurance-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-endurance-increase
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "6"
+- assertVisible:
+    id: character-special-max-hp
+    text: "32"
 - tapOn:
     id: character-save
 - assertVisible: "${TEST_NAME}-Delta-Edited"
@@ -234,6 +247,17 @@ appId: ${APP_ID}
 - scrollUntilVisible:
     element: "${TEST_NAME}-Delta-Edited"
     direction: DOWN
+- assertVisible: "${TEST_NAME}-Delta-Edited"
+- tapOn: "${TEST_NAME}-Delta-Edited"
+- tapOn: "SPECIAL"
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "6"
+- assertVisible:
+    id: character-special-max-hp
+    text: "32"
+- tapOn:
+    id: character-save
 - assertVisible: "${TEST_NAME}-Delta-Edited"
 - assertVisible: "Return ${TEST_NAME}-Alpha from storage"
 - assertNotVisible: "Store ${TEST_NAME}-Alpha"
