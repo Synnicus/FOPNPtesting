@@ -7,6 +7,10 @@ import {
   rebaseSkillValue,
   reconcileUnspentSkillPoints,
 } from './skillAdvancement.ts';
+import { calcBaseSkills } from './derived.ts';
+import { calculateSkillPointsPerLevel } from './effectiveRules.ts';
+import { syncCustomPerkOneTimeGrants } from './customRules.ts';
+import type { Character, CustomPerkDefinition, SPECIALStats } from '../context/types.ts';
 
 test('normal skill spends one point for +1%', () => {
   assert.deepEqual(
@@ -186,4 +190,84 @@ test('pool reductions preserve overspend debt so refunds cannot mint points', ()
   assert.equal(skillValue, oldBase);
   assert.equal(unspent, 13);
   assert.equal(canChangeSkillTags([skillValue], [oldBase]), true);
+});
+
+test('refunding one Intelligence-granting perk rank restores the pool and preserves debt and skill offsets', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'intelligence-training',
+    name: 'Intelligence Training',
+    description: 'A permanent Intelligence increase.',
+    category: 'utility',
+    minLevel: 1,
+    maxRanks: 2,
+    programmatic: true,
+    effects: [{
+      id: 'intelligence-grant',
+      kind: 'specialBonus',
+      special: 'intelligence',
+      value: 1,
+      application: 'oneTime',
+    }],
+  };
+  const special: SPECIALStats = {
+    strength: 5,
+    perception: 5,
+    endurance: 5,
+    charisma: 5,
+    intelligence: 5,
+    agility: 5,
+    luck: 5,
+  };
+  const baseSkills = calcBaseSkills(special);
+  const initial = {
+    special,
+    traits: [],
+    level: 2,
+    unspentSkillPoints: -10,
+    skills: { ...baseSkills, science: baseSkills.science + 7 },
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const poolTotal = (character: Character) =>
+    calculateSkillPointsPerLevel(character.special.intelligence, character.traits)
+      * character.level;
+  const applyRankChange = (
+    character: Character,
+    previousRank: number,
+    targetRank: number,
+  ): Character => {
+    const oldTotal = poolTotal(character);
+    const updated = {
+      ...character,
+      perks: character.perks.map(owned => owned.perkId === perk.id
+        ? { ...owned, rank: targetRank }
+        : owned),
+    };
+    const withGrants = syncCustomPerkOneTimeGrants(updated, perk, previousRank, targetRank);
+    return {
+      ...withGrants,
+      unspentSkillPoints: reconcileUnspentSkillPoints(
+        character.unspentSkillPoints,
+        oldTotal,
+        poolTotal(withGrants),
+      ),
+    };
+  };
+
+  const rankOne = applyRankChange(initial, 0, 1);
+  assert.equal(rankOne.special.intelligence, 6);
+  assert.equal(poolTotal(rankOne), 34);
+  assert.equal(rankOne.unspentSkillPoints, -6);
+
+  const rankTwo = applyRankChange(rankOne, 1, 2);
+  assert.equal(rankTwo.special.intelligence, 7);
+  assert.equal(poolTotal(rankTwo), 38);
+  assert.equal(rankTwo.unspentSkillPoints, -2);
+
+  const refunded = applyRankChange(rankTwo, 2, 1);
+  assert.equal(refunded.perks[0].rank, 1);
+  assert.equal(refunded.special.intelligence, 6);
+  assert.equal(poolTotal(refunded), 34);
+  assert.equal(refunded.unspentSkillPoints, -6);
+  assert.equal(refunded.skills.science, baseSkills.science + 4 + 7);
+  assert.equal(refunded.skills.science - calcBaseSkills(refunded.special).science, 7);
 });
