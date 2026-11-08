@@ -3,6 +3,7 @@ import { Modal, Platform, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  LocalizedAlert as Alert,
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
   LocalizedTouchableOpacity as TouchableOpacity,
@@ -13,6 +14,7 @@ import type {
   CampaignChemTag,
   CampaignRuleTag,
   CampaignStatusDefinition,
+  Character,
   CustomPerkCategory,
   CustomPerkDefinition,
   CustomRuleEffect,
@@ -39,6 +41,7 @@ import {
   convertBuiltInPerkCombatEffects,
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
+import { translateText } from '@/data/localization';
 
 type Section = 'mods' | 'perks' | 'statuses' | 'tags' | 'chems' | 'campaign-tags';
 
@@ -452,11 +455,13 @@ function PerkTemplatePicker({
 }
 
 export default function CustomRulesPanel({
-  section, visible = false, onClose,
+  section, visible = false, onClose, onCustomPerkDeleted, draftCharacter,
 }: {
   section: Section;
   visible?: boolean;
   onClose?: () => void;
+  onCustomPerkDeleted?: (perkId: string, perkName: string) => void;
+  draftCharacter?: Character | null;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -464,6 +469,7 @@ export default function CustomRulesPanel({
     customWeaponMods, customPerks, campaignRuleTags, saveCustomRules,
     customConsumables,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
+    updateCharacter,
     campaignStatuses, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
   } = useApp();
   const [campaignTagManagerTab, setCampaignTagManagerTab] = useState<'tags' | 'chems'>('tags');
@@ -524,6 +530,45 @@ export default function CustomRulesPanel({
     customPerks: changes.customPerks ?? customPerks,
     campaignRuleTags: changes.campaignRuleTags ?? campaignRuleTags,
   });
+
+  const deleteCustomPerk = (perk: CustomPerkDefinition) => {
+    const charactersById = new Map(characters.map(character => [character.id, character]));
+    if (draftCharacter) charactersById.set(draftCharacter.id, draftCharacter);
+    const owners = [...charactersById.values()]
+      .filter(character => character.perks.some(owned => owned.perkId === perk.id));
+    const removeDefinition = () => {
+      owners.forEach(character => {
+        const savedCharacter = characters.find(candidate => candidate.id === character.id);
+        if (!savedCharacter) return;
+        if (savedCharacter.perks.some(owned => owned.perkId === perk.id
+          && !owned.customPerkNameSnapshot)) {
+          updateCharacter({
+            ...savedCharacter,
+            perks: savedCharacter.perks.map(owned => owned.perkId === perk.id && !owned.customPerkNameSnapshot
+              ? { ...owned, customPerkNameSnapshot: perk.name }
+              : owned),
+          });
+        }
+      });
+      onCustomPerkDeleted?.(perk.id, perk.name);
+      changeRules({ customPerks: customPerks.filter(item => item.id !== perk.id) });
+    };
+    if (owners.length === 0) {
+      removeDefinition();
+      return;
+    }
+
+    const characterList = owners.map(character => character.name).join(', ');
+    const message = `${owners.length} character${owners.length === 1 ? '' : 's'} (${characterList}) currently own ${perk.name}. Deleting the definition removes it from future selection and stops its ongoing effects. Existing ranks and recorded one-time grants stay on those characters, and can still be refunded later. Continue?`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`${translateText('Delete custom perk?')}\n\n${translateText(message)}`)) removeDefinition();
+      return;
+    }
+    Alert.alert('Delete custom perk?', message, [
+      { text: 'CANCEL', style: 'cancel' },
+      { text: 'DELETE', style: 'destructive', onPress: removeDefinition },
+    ]);
+  };
 
   const visibleModWeaponTags = getSelectableWeaponTags(campaignRuleTags, modAppliesToTags, modAppliesToTagLabels);
   const visiblePerkWeaponTags = getSelectableWeaponTags(campaignRuleTags, perkWeaponTags, perkWeaponTagLabels);
@@ -1184,7 +1229,14 @@ export default function CustomRulesPanel({
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>{perk.name} · {perk.category}</Text>
                 <TouchableOpacity onPress={() => editPerk(perk)}><Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text></TouchableOpacity>
-                <TouchableOpacity onPress={() => changeRules({ customPerks: customPerks.filter(item => item.id !== perk.id) })}><Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>DELETE</Text></TouchableOpacity>
+                <TouchableOpacity
+                  testID={`custom-perk-delete-${perk.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete custom perk ${perk.name}`}
+                  onPress={() => deleteCustomPerk(perk)}
+                >
+                  <Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>DELETE</Text>
+                </TouchableOpacity>
               </View>
               <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>{perk.description}</Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>

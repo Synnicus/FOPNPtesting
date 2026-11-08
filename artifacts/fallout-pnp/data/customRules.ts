@@ -770,16 +770,27 @@ export function syncCustomPerkOneTimeGrants(
 
 /** Reverse all recorded custom gains for a perk, even if its definition was deleted. */
 export function reverseCustomPerkOneTimeGrants(character: Character, perkId: string): Character {
+  return reverseCustomPerkOneTimeGrantsAboveRank(character, perkId, 0);
+}
+
+/** Reverse recorded grants for removed ranks, even if the perk definition was deleted. */
+export function reverseCustomPerkOneTimeGrantsAboveRank(
+  character: Character,
+  perkId: string,
+  retainedRank: number,
+): Character {
   const owned = character.perks.find(perk => perk.perkId === perkId);
   if (!owned?.appliedCustomPerkGrants?.length) return character;
   let nextCharacter = character;
-  for (const grant of owned.appliedCustomPerkGrants) {
+  const retainedGrants = owned.appliedCustomPerkGrants.filter(grant => grant.rank <= retainedRank);
+  const removedGrants = owned.appliedCustomPerkGrants.filter(grant => grant.rank > retainedRank);
+  for (const grant of removedGrants) {
     nextCharacter = applyCustomPerkGrant(nextCharacter, grant, -1);
   }
   return {
     ...nextCharacter,
     perks: nextCharacter.perks.map(perk => perk.perkId === perkId
-      ? { ...perk, appliedCustomPerkGrants: [] }
+      ? { ...perk, appliedCustomPerkGrants: retainedGrants }
       : perk),
   };
 }

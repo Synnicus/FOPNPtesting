@@ -36,3 +36,10 @@ test('character editor exposes stable native-test controls for grant reversal ch
   assert.match(characterSource, /testID=\{`character-active-perk-\$\{cp\.perkId\}`\}/);
   assert.match(characterSource, /reverseCustomPerkOneTimeGrants\(prev, perkRefundId\)/);
 });
+
+test('deleted custom perks remain visible and refundable, including partial grant reversal', () => {
+  assert.match(characterSource, /customPerkNameSnapshot/);
+  assert.match(characterSource, /definition deleted/);
+  assert.match(characterSource, /reverseCustomPerkOneTimeGrantsAboveRank\(updated, perkRefundId, targetRank\)/);
+  assert.match(characterSource, /onCustomPerkDeleted=\{\(perkId, perkName\)/);
+});

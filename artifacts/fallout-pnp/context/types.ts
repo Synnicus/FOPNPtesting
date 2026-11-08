@@ -458,6 +458,8 @@ export interface CharacterPerk {
   rank: number;
   /** Exact custom skill/SPECIAL gains applied at each rank, for safe reversal. */
   appliedCustomPerkGrants?: CustomPerkGrant[];
+  /** Name retained so owned custom perks remain identifiable after definition deletion. */
+  customPerkNameSnapshot?: string;
   /** Level at which the perk was (first) taken — used so per-level HP perks
    *  (Lifegiver, Brutish Hulk) only count levels gained AFTER acquisition. */
   takenAtLevel?: number;

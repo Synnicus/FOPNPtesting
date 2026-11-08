@@ -68,6 +68,7 @@ import {
   customPerkAsPerk,
   normalizeRuleTag,
   reverseCustomPerkOneTimeGrants,
+  reverseCustomPerkOneTimeGrantsAboveRank,
   syncCustomPerkOneTimeGrants,
 } from '@/data/customRules';
 import { breakTheRulesPendingAfterPurchase } from '@/data/breakTheRules';
@@ -1039,7 +1040,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
         const customDefinition = customPerks.find(perk => perk.id === perkRefundId);
         const withReversedGrants = customDefinition
           ? syncCustomPerkOneTimeGrants(updated, customDefinition, owned.rank, targetRank)
-          : updated;
+          : reverseCustomPerkOneTimeGrantsAboveRank(updated, perkRefundId, targetRank);
         const oldSkillPointTotal = calculateRuleSkillPointsPerLevel(
           permanentIntelligence(prev),
           prev.traits,
@@ -2040,24 +2041,28 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>ACTIVE PERKS</Text>
                   {char.perks.map(cp => {
                     const perk = resolvePerkById(cp.perkId);
-                    if (!perk) return null;
+                    const isDeletedCustomPerk = !perk && !!cp.customPerkNameSnapshot;
+                    if (!perk && !isDeletedCustomPerk) return null;
+                    const perkName = perk?.name ?? cp.customPerkNameSnapshot ?? 'Deleted custom perk';
                     return (
                       <View key={cp.perkId} testID={`character-active-perk-${cp.perkId}`} style={{ flexDirection: 'row', alignItems: 'center', padding: 10, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary + '44', gap: 10 }}>
                         <View style={{ flex: 1 }}>
                           <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 4 }}>
-                            <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{perk.name}</Text>
-                            <Text testID={`character-active-perk-rank-${cp.perkId}`} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Rank {cp.rank}/{perk.maxRanks}</Text>
+                            <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{perkName}</Text>
+                            <Text testID={`character-active-perk-rank-${cp.perkId}`} style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                              {isDeletedCustomPerk ? `Rank ${cp.rank} · definition deleted` : `Rank ${cp.rank}/${perk!.maxRanks}`}
+                            </Text>
                           </View>
-                          {perk.combatEffect?.combatNote && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.success }}>⚔ {perk.combatEffect.combatNote}</Text>}
+                          {perk?.combatEffect?.combatNote && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.success }}>⚔ {perk.combatEffect.combatNote}</Text>}
                         </View>
-                        {cp.perkId === 'tag' && (
+                        {!isDeletedCustomPerk && cp.perkId === 'tag' && (
                           <TouchableOpacity onPress={() => setTagPerkPickerId(cp.perkId)} style={{ paddingHorizontal: 8, paddingVertical: 6, borderRadius: 5, borderWidth: 1, borderColor: colors.primary + '66' }}>
                             <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>
                               {cp.bonusTaggedSkill ? `TAG: ${SKILL_LABELS[cp.bonusTaggedSkill]}` : 'CHOOSE BONUS TAG'}
                             </Text>
                           </TouchableOpacity>
                         )}
-                        {cp.perkId === 'mutate' && (
+                        {!isDeletedCustomPerk && cp.perkId === 'mutate' && (
                           <TouchableOpacity onPress={() => beginMutateTraitSelection(cp.perkId)} style={{ paddingHorizontal: 8, paddingVertical: 6, borderRadius: 5, borderWidth: 1, borderColor: colors.primary + '66' }}>
                             <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>
                               {cp.replacedTrait
@@ -2066,7 +2071,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                             </Text>
                           </TouchableOpacity>
                         )}
-                         {cp.rank < perk.maxRanks && (
+                         {!isDeletedCustomPerk && cp.rank < perk!.maxRanks && (
                             <TouchableOpacity testID={`character-increase-perk-rank-${cp.perkId}`} onPress={() => togglePerk(cp.perkId)} style={{ padding: 4 }}>
                              <Feather name="plus-circle" size={18} color={perkPointsRemaining > 0 ? colors.primary : colors.mutedForeground} />
                            </TouchableOpacity>
@@ -2075,7 +2080,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                            <TouchableOpacity
                              testID={`character-refund-perk-rank-${cp.perkId}`}
                              accessibilityRole="button"
-                             accessibilityLabel={`Refund one rank of ${perk.name}`}
+                              accessibilityLabel={`Refund one rank of ${perkName}`}
                              onPress={() => {
                                setPerkRefundMode('one');
                                setPerkRefundId(cp.perkId);
@@ -2088,7 +2093,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                          <TouchableOpacity
                            testID={`character-refund-all-perk-ranks-${cp.perkId}`}
                            accessibilityRole="button"
-                           accessibilityLabel={`Refund all ranks of ${perk.name}`}
+                            accessibilityLabel={`Refund all ranks of ${perkName}`}
                            onPress={() => {
                              setPerkRefundMode('all');
                              setPerkRefundId(cp.perkId);
@@ -3092,7 +3097,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
             const perk = perkRefundId ? resolvePerkById(perkRefundId) : undefined;
             const rank = owned?.rank ?? 0;
             const isSingular = rank === 1;
-            const perkName = translateText(perk?.name ?? 'this perk');
+            const perkName = translateText(perk?.name ?? owned?.customPerkNameSnapshot ?? 'this perk');
             if (perkRefundMode === 'one' && rank > 1) {
               return `Remove 1 rank of ${perkName} and refund 1 perk point?`;
             }
@@ -3349,6 +3354,15 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       section="perks"
       visible={showCustomPerkManager}
       onClose={() => setShowCustomPerkManager(false)}
+      draftCharacter={char}
+      onCustomPerkDeleted={(perkId, perkName) => {
+        setChar(current => ({
+          ...current,
+          perks: current.perks.map(owned => owned.perkId === perkId && !owned.customPerkNameSnapshot
+            ? { ...owned, customPerkNameSnapshot: perkName }
+            : owned),
+        }));
+      }}
     />
     <CustomRulesPanel
       section="statuses"

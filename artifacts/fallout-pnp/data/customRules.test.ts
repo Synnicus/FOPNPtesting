@@ -26,6 +26,7 @@ import {
   inferArmorTags,
   inferWeaponTags,
   reverseCustomPerkOneTimeGrants,
+  reverseCustomPerkOneTimeGrantsAboveRank,
   snapshotSelectedChemTagLabels,
   snapshotSelectedRuleTagLabels,
   syncCustomPerkOneTimeGrants,
@@ -1367,6 +1368,43 @@ test('custom perk one-time skill and SPECIAL grants are recorded per rank and re
   assert.equal(ongoing.skillBonuses.repair, 2);
   assert.equal(ongoing.specialBonuses.strength, undefined);
   assert.equal(ongoing.specialBonuses.luck, 1);
+});
+
+test('deleted custom perk rank refunds reverse only grants from removed ranks', () => {
+  const deletedPerkId = 'deleted-custom-perk';
+  const characterWithDeletedPerk = {
+    ...character,
+    special: { strength: 8, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+    skills: {
+      smallGuns: 25, bigGuns: 10, energyWeapons: 10, meleeWeapons: 20, unarmed: 20, throwing: 20,
+      firstAid: 20, doctor: 10, sneak: 20, lockpick: 20, steal: 15, traps: 20,
+      science: 20, repair: 15, speech: 25, barter: 20, gambling: 25, outdoorsman: 20, pilot: 20,
+    },
+    perks: [{
+      perkId: deletedPerkId,
+      rank: 2,
+      customPerkNameSnapshot: 'Trained Specialist',
+      appliedCustomPerkGrants: [
+        { effectId: 'special-grant', rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
+        { effectId: 'skill-grant', rank: 1, kind: 'skillBonus', skill: 'smallGuns', amount: 4 },
+        { effectId: 'skill-grant', rank: 2, kind: 'skillBonus', skill: 'smallGuns', amount: 4 },
+        { effectId: 'special-rank-two', rank: 2, kind: 'specialBonus', special: 'strength', amount: 1 },
+      ],
+    }],
+  } as unknown as Character;
+
+  const afterOneRankRefund = reverseCustomPerkOneTimeGrantsAboveRank(characterWithDeletedPerk, deletedPerkId, 1);
+  assert.equal(afterOneRankRefund.special.strength, 7, 'only the removed rank grant is reversed; another later SPECIAL point remains');
+  assert.equal(afterOneRankRefund.skills.smallGuns, characterWithDeletedPerk.skills.smallGuns);
+  assert.equal(
+    afterOneRankRefund.skills.meleeWeapons,
+    characterWithDeletedPerk.skills.meleeWeapons - 2,
+    'Strength reversal rebases its dependent melee skill while preserving unrelated skills',
+  );
+  assert.deepEqual(
+    afterOneRankRefund.perks[0].appliedCustomPerkGrants?.map(({ effectId, rank }) => ({ effectId, rank })),
+    [{ effectId: 'special-grant', rank: 1 }, { effectId: 'skill-grant', rank: 1 }],
+  );
 });
 
 test('custom perk one-time classification rejects unsupported effect kinds and malformed targets', () => {

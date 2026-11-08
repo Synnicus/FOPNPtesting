@@ -49,6 +49,7 @@
 - [Vehicle crew seats](fallout-pnp-tactical-visualizer.md) — keep pilot/gunner roles plus passenger assignments based on printed capacity; ranges use their maximum.
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
 - [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.
+- [Custom perk deletion](fallout-pnp-custom-perk-deletion.md) — deleting a definition stops future selection and ongoing effects, but preserves owned ranks and reversible one-time grants.
 - [Campaign status definitions](fallout-pnp-campaign-statuses.md) — custom statuses are character-state labels and perk triggers, not automatic mechanics.
 - [Campaign equipment tags](fallout-pnp-campaign-rule-tags.md) — tag IDs are stable references; rename labels only and retire definitions as portable tombstones.
 - [Campaign chem tags](fallout-pnp-campaign-chem-tags.md) — retired tags stay active for saved perk conditions, but are hidden from new selections and editable by label.
