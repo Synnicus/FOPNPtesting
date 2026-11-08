@@ -102,3 +102,15 @@ test('injury status supports every targetable body area, including groin', () =>
   assert.equal(groinEffects.effectivePerception, 5);
   assert.equal(groinEffects.effectiveAgility, 6);
 });
+
+test('head, torso, and groin injuries add no undefined lasting stat penalties', () => {
+  for (const location of ['head', 'torso', 'groin'] as const) {
+    const effects = computeInjuryEffects({ special, injuries: [injury(location)] });
+    assert.equal(effects.effectivePerception, special.perception);
+    assert.equal(effects.effectiveAgility, special.agility);
+    assert.equal(effects.blind, false);
+    assert.equal(effects.crippledArms, 0);
+    assert.equal(effects.crippledLegs, 0);
+    assert.deepEqual(effects.notes, []);
+  }
+});

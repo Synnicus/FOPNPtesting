@@ -1062,6 +1062,52 @@ test('portable campaign round-trips injury attribution, descriptions, and effect
   }
 });
 
+test('all supported injury locations survive campaign and character imports', () => {
+  const locations = [
+    'head', 'torso', 'groin', 'eyes',
+    'leftArm', 'rightArm', 'leftLeg', 'rightLeg',
+  ] as const;
+  const injuries = locations.map(location => ({
+    id: `injury-${location}`,
+    location,
+    severity: 'crippled' as const,
+    description: `${location} injury`,
+    toHitPenalty: 0,
+    skillPenalty: {},
+    movementPenalty: 0,
+    isActive: true,
+  }));
+
+  const campaign = createCampaignBundle({
+    ...state,
+    characters: [{ ...character, injuries }],
+  }, []);
+  const campaignImport = parseCampaignFile(JSON.stringify(campaign));
+  assert.equal(campaignImport.ok, true);
+  if (campaignImport.ok && campaignImport.source === 'portable') {
+    assert.deepEqual(
+      campaignImport.bundle.state.characters[0].injuries.map(injury => injury.location),
+      locations,
+    );
+  }
+
+  const individual = createCharacterBundle({ ...character, injuries }, [], []);
+  const characterImport = parseIndividualFile(JSON.stringify(individual));
+  assert.equal(characterImport.ok, true);
+  if (characterImport.ok && characterImport.kind === 'character') {
+    assert.deepEqual(
+      characterImport.bundle.character.injuries.map(injury => injury.location),
+      locations,
+    );
+  }
+
+  const invalidCampaign = JSON.parse(JSON.stringify(campaign)) as {
+    state: { characters: Array<{ injuries: Array<Record<string, unknown>> }> };
+  };
+  invalidCampaign.state.characters[0].injuries[0].location = 'tail';
+  assert.equal(parseCampaignFile(JSON.stringify(invalidCampaign)).ok, false);
+});
+
 test('legacy campaign imports keep attacker and weapon cause text', () => {
   const injury = {
     id: 'injury-legacy-attributed',

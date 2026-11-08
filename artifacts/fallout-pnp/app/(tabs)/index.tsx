@@ -15,6 +15,7 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import AimedTargetDiagram from '@/components/AimedTargetDiagram';
 import { findVehicleCrewAssignment } from '@/components/tactical/crew';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
@@ -36,6 +37,7 @@ import {
   AIMED_BODY_TARGETS,
   aimedBodyTarget,
   aimedTargetArchetype,
+  aimedTargetHandWeaponIds,
   vehicleSystemAimRegion,
   type AimedTargetKey,
 } from '@/data/aimedTargeting';
@@ -61,7 +63,8 @@ import { calcMeleeDamageBonus, calcSequence } from '@/data/derived';
 import { applyProtection } from '@/data/armor';
 import { computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, type DamageProtectionBreakdown } from '@/data/attackResolution';
 import { computeWeaponPerkEffects, getWeaponPerkOwner } from '@/data/weaponPerkEffects';
-import { getCharacterRaceDefinition } from '@/data/races';
+import { getCharacterRaceDefinition, getCharacterRaceTagIds } from '@/data/races';
+import { defaultRaceStandee3D } from '@/data/raceStandees';
 import { computeConditionModifiers, type ConditionDefinition } from '@/data/conditions';
 import {
   fastShotAppliesToSkill,
@@ -1707,14 +1710,12 @@ export default function CombatScreen() {
   const targetedPenalty = specialUnarmedAttack ? 0 : (modEffects.negatesAimedPenalty ? 0 : rawTargetedPenalty);
   const targetedBodyPart = vehicleTargeting ? null : targetedOption.bodyPart;
   const targetedAimLocation = vehicleTargeting ? null : targetedOption.aimLocation;
-  const defenderLeftHandWeaponId = defender?.leftHandWeaponId;
-  const defenderRightHandWeaponId = defender?.rightHandWeaponId
-    ?? (defenderLeftHandWeaponId ? undefined : defender?.equippedWeaponId);
-  const defenderLeftHandWeaponName = defenderLeftHandWeaponId
-    ? allWeapons.find(candidate => candidate.id === defenderLeftHandWeaponId)?.name ?? tr('Weapon')
+  const defenderHandWeaponIds = aimedTargetHandWeaponIds(defender);
+  const defenderLeftHandWeaponName = defenderHandWeaponIds.left
+    ? allWeapons.find(candidate => candidate.id === defenderHandWeaponIds.left)?.name ?? tr('Weapon')
     : undefined;
-  const defenderRightHandWeaponName = defenderRightHandWeaponId
-    ? allWeapons.find(candidate => candidate.id === defenderRightHandWeaponId)?.name ?? tr('Weapon')
+  const defenderRightHandWeaponName = defenderHandWeaponIds.right
+    ? allWeapons.find(candidate => candidate.id === defenderHandWeaponIds.right)?.name ?? tr('Weapon')
     : undefined;
   // A vehicle attack always aims at a named system; human body-part penalties do not apply.
   const isAimed = vehicleTargeting || (targetedBodyPart !== null && !specialUnarmedAttack);
@@ -5736,19 +5737,37 @@ export default function CombatScreen() {
                       </View>
                     </>
                   ) : (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                      {TARGETED_OPTIONS.map((opt, i) => {
-                        const pen = isRanged ? opt.ranged : opt.melee;
-                        const critB = opt.bodyPart ? TARGETED_CRIT_BONUS[opt.bodyPart] : 0;
-                        return (
-                          <TouchableOpacity key={i} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: targetedIdx === i ? colors.primary : colors.secondary, borderWidth: 1, borderColor: targetedIdx === i ? colors.primary : colors.border }} onPress={() => setTargetedIdx(i)}>
-                            <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: targetedIdx === i ? colors.primaryForeground : colors.foreground }}>{opt.label}</Text>
-                            {pen !== 0 && <Text style={{ fontSize: 10, color: targetedIdx === i ? colors.primaryForeground + 'cc' : colors.destructive }}>−{pen}%</Text>}
-                            {critB > 0 && <Text style={{ fontSize: 10, color: targetedIdx === i ? colors.primaryForeground + 'cc' : colors.primary }}>+{critB}% crit</Text>}
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
+                    <AimedTargetDiagram
+                      archetype={defender ? aimedTargetArchetype(defender) : 'humanoid'}
+                      artwork={defender && !defender.vehicle
+                        ? defaultRaceStandee3D(defender.race, getCharacterRaceTagIds(defender))
+                        : undefined}
+                      title={defender?.name ?? tr('TARGET')}
+                      options={TARGETED_OPTIONS.slice(1).map(option => ({
+                        key: option.key,
+                        label: option.label,
+                        region: option.region,
+                        hitPenalty: isRanged ? option.ranged : option.melee,
+                        critBonus: option.bodyPart ? TARGETED_CRIT_BONUS[option.bodyPart] : 0,
+                        selected: option.key === targetedOption.key,
+                        ...(option.aimLocation === 'leftArm'
+                          ? { equipmentLabel: defenderLeftHandWeaponName
+                            ? tr('Holds {0}', defenderLeftHandWeaponName)
+                            : tr('Empty hand') }
+                          : option.aimLocation === 'rightArm'
+                            ? { equipmentLabel: defenderRightHandWeaponName
+                              ? tr('Holds {0}', defenderRightHandWeaponName)
+                              : tr('Empty hand') }
+                            : {}),
+                      }))}
+                      onSelect={key => {
+                        const index = TARGETED_OPTIONS.findIndex(option => option.key === key);
+                        if (index > 0 && index !== targetedIdx) {
+                          setTargetedIdx(index);
+                          resetAttackState();
+                        }
+                      }}
+                    />
                   )}
                 </View>
                 )}
@@ -6745,10 +6764,14 @@ export default function CombatScreen() {
             hitPenalty: isRanged ? option.ranged : option.melee,
             critBonus: option.bodyPart ? TARGETED_CRIT_BONUS[option.bodyPart] : 0,
             selected: option.key === targetedOption.key,
-            ...(option.aimLocation === 'leftArm' && defenderLeftHandWeaponName
-              ? { equipmentLabel: tr('Holds {0}', defenderLeftHandWeaponName) }
-              : option.aimLocation === 'rightArm' && defenderRightHandWeaponName
-                ? { equipmentLabel: tr('Holds {0}', defenderRightHandWeaponName) }
+            ...(option.aimLocation === 'leftArm'
+              ? { equipmentLabel: defenderLeftHandWeaponName
+                ? tr('Holds {0}', defenderLeftHandWeaponName)
+                : tr('Empty hand') }
+              : option.aimLocation === 'rightArm'
+                ? { equipmentLabel: defenderRightHandWeaponName
+                  ? tr('Holds {0}', defenderRightHandWeaponName)
+                  : tr('Empty hand') }
                 : {}),
           }))
         : []}

@@ -116,7 +116,7 @@ test('targeted fire mode opens a body-part picker above the combat log, not in t
   assert.match(dock, /if \(mode\.key === 'A'\) onOpenTargetedAttack\(\)/);
   assert.match(mainScreen, /targetedAttackOptions=\{weaponCanTarget[\s\S]*?TARGETED_OPTIONS\.slice\(1\)\.map/);
   assert.match(mainScreen, /region: option\.region/);
-  assert.match(mainScreen, /equipmentLabel: tr\('Holds \{0\}'/);
+  assert.match(mainScreen, /equipmentLabel: defenderLeftHandWeaponName[\s\S]*?tr\('Holds \{0\}'/);
   assert.match(mainScreen, /targetingArchetype=\{defender \? aimedTargetArchetype\(defender\)/);
   assert.match(mainScreen, /onTargetedAttackSelect=\{key => \{[\s\S]*?setTargetedIdx\(index\)/);
   const targetPopupStart = mainScreen.indexOf('const attackTargetPopup =');
@@ -124,4 +124,25 @@ test('targeted fire mode opens a body-part picker above the combat log, not in t
   const targetPopup = mainScreen.slice(targetPopupStart, targetPopupEnd);
   assert.doesNotMatch(targetPopup, /TARGETED_OPTIONS\.map/);
   assert.match(targetPopup, /VEHICLE SYSTEM TARGET/);
+});
+
+test('calculator and visualizer use selectable diagrams with explicit occupied or empty hands', () => {
+  const diagramStart = mainScreen.indexOf('<AimedTargetDiagram');
+  const diagramEnd = mainScreen.indexOf('</AimedTargetDiagram>', diagramStart);
+  const calculatorPicker = mainScreen.slice(diagramStart, diagramEnd);
+  assert.ok(calculatorPicker.includes('aimedTargetArchetype(defender)'));
+  assert.ok(calculatorPicker.includes('TARGETED_OPTIONS.slice(1)'));
+  assert.ok(calculatorPicker.includes('resetAttackState()'));
+  assert.match(calculatorPicker, /tr\('Holds \{0\}'/);
+  assert.match(calculatorPicker, /tr\('Empty hand'\)/);
+
+  const visualizerOptions = mainScreen.slice(
+    mainScreen.indexOf('targetedAttackOptions={weaponCanTarget'),
+    mainScreen.indexOf('onTargetedAttackSelect={key => {', mainScreen.indexOf('targetedAttackOptions={weaponCanTarget')),
+  );
+  assert.match(visualizerOptions, /option\.aimLocation === 'leftArm'/);
+  assert.match(visualizerOptions, /option\.aimLocation === 'rightArm'/);
+  assert.match(visualizerOptions, /tr\('Empty hand'\)/);
+  assert.match(aimedTargetDiagram, /aimedTargetRegionPoint\(archetype, option\.region\)/);
+  assert.match(aimedTargetDiagram, /accessibilityLabel=.*option\.equipmentLabel/);
 });

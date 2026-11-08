@@ -3,6 +3,7 @@ import { Image, type ImageSourcePropType, LayoutChangeEvent, StyleSheet, View } 
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { LocalizedText, LocalizedTouchableOpacity } from '@/components/LocalizedText';
+import { aimedTargetRegionPoint } from '@/data/aimedTargeting';
 
 export type AimedTargetArchetype =
   | 'humanoid'
@@ -78,31 +79,6 @@ function VehicleFigureArt({ archetype, colors }: { archetype: AimedTargetArchety
   );
 }
 
-function regionPoint(archetype: AimedTargetArchetype, region: string): { x: number; y: number } {
-  const value = region.toLowerCase();
-  const y =
-    /head|eye|horn|antenna|sensor|turret|driver|windshield/.test(value) ? 31 :
-    /arm|claw|front leg|left leg|right leg|wheel|track|tire/.test(value) ? 95 :
-    /hand|weapon|tail|stinger|rear leg|back leg/.test(value) ? 147 :
-    /foot|leg|engine|rear|hull/.test(value) ? 188 :
-    /torso|body|chest|abdomen|core|cabin|door/.test(value) ? 105 : 72;
-
-  const x =
-    /head|eye|horn|antenna|sensor|turret|driver|windshield/.test(value) ? 56 :
-    /arm|claw|front leg|left leg|right leg/.test(value) ? 38 :
-    /hand|weapon|tail|stinger|rear leg|back leg/.test(value) ? 82 :
-    /wheel|track|tire/.test(value) ? 82 :
-    /torso|body|chest|abdomen|core|cabin|door|engine|hull/.test(value) ? 59 : 60;
-
-  if (archetype === 'dog' || archetype === 'brahmin' || archetype === 'radscorpion') {
-    return { x: y < 60 ? 82 : y > 140 ? 38 : x, y: y < 60 ? 71 : y > 140 ? 162 : y };
-  }
-  if (archetype === 'car' || archetype === 'militaryCar' || archetype === 'tank') {
-    return { x: /wheel|track|tire/.test(value) ? 34 : /rear|engine/.test(value) ? 95 : x, y: y < 60 ? 78 : y > 140 ? 143 : 112 };
-  }
-  return { x, y };
-}
-
 export default function AimedTargetDiagram({
   archetype,
   artwork,
@@ -143,7 +119,7 @@ export default function AimedTargetDiagram({
               viewBox={`0 0 ${stageWidth} ${stageHeight}`}
             >
               {options.map((option, index) => {
-                const point = regionPoint(archetype, option.region);
+                const point = aimedTargetRegionPoint(archetype, option.region);
                 const startX = figureWidth * (point.x / 120);
                 const startY = figureTop + point.y;
                 const endY = index * ROW_HEIGHT + ROW_HEIGHT / 2;
@@ -198,7 +174,7 @@ export default function AimedTargetDiagram({
                   <Line key={`scan-${y}`} x1="5" y1={figureTop + y} x2="115" y2={figureTop + y} stroke={colors.card} strokeWidth="1" opacity={0.27} />
                 ))}
                 {options.map((option) => {
-                  const point = regionPoint(archetype, option.region);
+                  const point = aimedTargetRegionPoint(archetype, option.region);
                   return (
                     <Circle
                       key={`node-${option.key}`}
@@ -220,7 +196,7 @@ export default function AimedTargetDiagram({
                   key={option.key}
                   testID={`aimed-target-option-${option.key}`}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${option.label}. ${option.hitPenalty ? `${option.hitPenalty}% hit penalty` : 'No hit penalty'}${option.critBonus ? `, ${option.critBonus}% critical bonus` : ''}${option.equipmentLabel ? `, ${option.equipmentLabel} occupied` : ''}`}
+                  accessibilityLabel={`${option.label}. ${option.hitPenalty ? `${option.hitPenalty}% hit penalty` : 'No hit penalty'}${option.critBonus ? `, ${option.critBonus}% critical bonus` : ''}${option.equipmentLabel ? `, ${option.equipmentLabel}` : ''}`}
                   accessibilityState={{ selected: option.selected, disabled: Boolean(option.disabled) }}
                   disabled={option.disabled}
                   activeOpacity={0.78}
