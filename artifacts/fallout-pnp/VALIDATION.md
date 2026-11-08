@@ -38,5 +38,8 @@ adjust a fixture in `scripts/fixtures/` so the expected CI label remains tested.
 GitHub Actions runs this same `validate` script for pull requests and pushes
 that change the app or its shared workspace dependencies. Its failure summary
 labels Expo network/service access errors separately from SDK compatibility
-findings. Dependency installation uses the frozen lockfile, and the validation
-job does not change package versions.
+findings. Failures during the earlier dependency-install step are also
+classified: registry or network access errors are labeled as service outages,
+while lockfile and package-resolution failures retain a separate label.
+Dependency installation uses `pnpm install --frozen-lockfile`; CI does not
+update dependencies.

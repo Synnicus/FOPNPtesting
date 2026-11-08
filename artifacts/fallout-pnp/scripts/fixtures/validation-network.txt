@@ -1,0 +1,5 @@
+> @workspace/fallout-pnp@0.0.0 check:expo-compat
+> CI=1 pnpm exec expo install --check && CI=1 pnpm exec expo-doctor
+
+Error: getaddrinfo ENOTFOUND exp.host
+FetchError: request to https://exp.host/--/api/v2/versions failed, reason: getaddrinfo ENOTFOUND exp.host

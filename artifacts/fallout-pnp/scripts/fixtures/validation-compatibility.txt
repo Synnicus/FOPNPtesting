@@ -1,0 +1,6 @@
+> @workspace/fallout-pnp@0.0.0 check:expo-compat
+> CI=1 pnpm exec expo install --check && CI=1 pnpm exec expo-doctor
+
+The following packages should be updated for best compatibility with the installed expo version:
+  react-native@0.0.0 - expected version: 0.0.0
+Your project may not work correctly until you install the expected versions.

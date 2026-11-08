@@ -1,0 +1,5 @@
+> @workspace/fallout-pnp@0.0.0 check:expo-compat
+> CI=1 pnpm exec expo install --check && CI=1 pnpm exec expo-doctor
+
+Expo Doctor completed without compatibility findings.
+The validation command exited with an unrelated local script error.

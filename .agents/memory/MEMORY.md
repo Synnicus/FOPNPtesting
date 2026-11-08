@@ -30,6 +30,7 @@
 - [Post-merge database push](post-merge-db-push.md) — dependency installation plus Drizzle schema inspection needs more than a 20-second setup timeout.
 - [Campaign library archives](fallout-pnp-campaign-library.md) — embed portraits, map backgrounds, and custom map-marker icons so campaign and map exports remain portable.
 - [Node test imports](node-test-imports.md) — direct `node:test` TypeScript runs need relative paths with explicit `.ts`; app `@/` aliases and extensionless imports fail.
+- [Tracked log fixtures](tracked-log-fixtures.md) — this environment globally ignores `*.log`; use a trackable extension for committed sample logs.
 - [React test renderer host queries](react-test-renderer-host-queries.md) — test host wrappers can duplicate prop-query matches; verify rendered rows with stable IDs and underlying data counts.
 - [Combat visualizer popup layering](fallout-pnp-combat-popup-layering.md) — critical-result tables must render in the visualizer’s attack-popup layer, not as root-level modals.
 - [Expo workflow restarts](expo-workflow-restarts.md) — check for an existing Metro process before restarting; duplicate Expo sessions can prompt to move off the injected port.

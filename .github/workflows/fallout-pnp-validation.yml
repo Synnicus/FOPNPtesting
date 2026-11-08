@@ -49,7 +49,31 @@ jobs:
           cache: pnpm
 
       - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
+        shell: bash
+        run: |
+          set +e
+          pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/fallout-pnp-install.log"
+          result=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$result" -eq 0 ]; then
+            exit 0
+          fi
+
+          log="$RUNNER_TEMP/fallout-pnp-install.log"
+          classification="$(node artifacts/fallout-pnp/scripts/classify-validation-output.mjs --install "$log")"
+          category="${classification%%$'\n'*}"
+          guidance="${classification#*$'\n'}"
+
+          echo "::error title=$category::$guidance"
+          {
+            echo "## $category"
+            echo
+            echo "$guidance"
+            echo
+            echo "The complete dependency installation output is in the failed step log."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$result"
 
       - name: Run Fallout PnP validation
         shell: bash
