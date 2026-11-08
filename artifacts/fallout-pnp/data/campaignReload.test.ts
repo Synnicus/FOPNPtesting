@@ -2539,6 +2539,85 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('successfully imported campaign portraits remain readable after reload', async () => {
+      storage.clear();
+      campaign = undefined;
+
+      try {
+        const empty = await mount();
+        assert.equal(empty.loaded, true);
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+        const importedCharacter = {
+          ...printedNpc,
+          id: 'portable-portrait-character',
+          name: 'Portable Portrait Character',
+        };
+        const asset = portraitAsset(importedCharacter.id, 'image/png', 'AQID');
+        assert.ok(asset, 'the portable campaign contains a valid embedded portrait');
+        const bundle = createCampaignBundle({
+          ...fixture,
+          campaignName: 'Portable portrait campaign',
+          currentRound: 0,
+          combatActive: false,
+          activeEntryId: null,
+          characters: [importedCharacter],
+        }, [asset]);
+        const parsed = parseCampaignFile(JSON.stringify(bundle));
+        assert.ok(parsed.ok && parsed.source === 'portable', 'the portable campaign parses successfully');
+        if (!parsed.ok || parsed.source !== 'portable') return;
+
+        const restoredPortraitUri = 'file:///campaign-import/portable-portrait-character.png';
+        const portraitFiles = new Map<string, string>();
+        const writesBeforeImport = writes.length;
+        let outcome: Awaited<ReturnType<typeof restoreAndCommitCampaign>> | undefined;
+        await act(async () => {
+          outcome = await restoreAndCommitCampaign(
+            parsed.bundle,
+            async restoredAsset => {
+              assert.equal(restoredAsset.kind, 'character-portrait');
+              portraitFiles.set(restoredPortraitUri, restoredAsset.base64);
+              return restoredPortraitUri;
+            },
+            importedState => current().importCampaign(JSON.stringify(importedState)),
+            () => portraitFiles.clear(),
+            failedCount => ({
+              ok: false,
+              message: `${failedCount} campaign portrait could not be restored.`,
+            }),
+          );
+        });
+
+        assert.ok(outcome, 'portrait restoration and campaign import complete');
+        assert.equal(outcome.restoration.restored, 1);
+        assert.equal(outcome.restoration.failed, 0);
+        assert.deepEqual(outcome.result, { ok: true }, 'the imported campaign saves successfully');
+        assert.equal(writes.length, writesBeforeImport + 1, 'the import writes the campaign once');
+        assert.equal(
+          current().characters.find(character => character.id === importedCharacter.id)?.portrait,
+          restoredPortraitUri,
+          'the active campaign references the restored portrait',
+        );
+        assert.equal(portraitFiles.get(restoredPortraitUri), asset.base64,
+          'the restored portrait file remains available after a successful commit');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloaded = await mount();
+        const reloadedCharacter = reloaded.characters.find(character => character.id === importedCharacter.id);
+        assert.equal(reloadedCharacter?.portrait, restoredPortraitUri,
+          'a fresh provider reload still references the restored portrait');
+        assert.equal(portraitFiles.get(reloadedCharacter!.portrait!), asset.base64,
+          'the reloaded portrait URI still resolves to the restored file contents');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
     await t.test('campaign portrait restoration failure keeps the current and saved campaign after reload', async () => {
       storage.clear();
       campaign = undefined;
