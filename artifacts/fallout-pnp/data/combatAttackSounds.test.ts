@@ -177,6 +177,62 @@ test('burst players stay reserved through each tail and queue instead of replaci
   });
 });
 
+test('burst waits for an active browser player after its measured tail deadline', () => {
+  const activePlayers = [false, false, false];
+  const played: Array<{ shotIndex: number; playerIndex: number; atMs: number }> = [];
+  let nowMs = 0;
+  let nextTimerId = 0;
+  const timers = new Map<number, { callback: () => void; dueAtMs: number }>();
+  const scheduler = {
+    now: () => nowMs,
+    setTimeout: (callback: () => void, delayMs: number) => {
+      const timerId = ++nextTimerId;
+      timers.set(timerId, { callback, dueAtMs: nowMs + delayMs });
+      return timerId;
+    },
+    clearTimeout: (timer: unknown) => { timers.delete(timer as number); },
+  };
+  const advanceBy = (durationMs: number) => {
+    const endAtMs = nowMs + durationMs;
+    while (true) {
+      const nextTimer = [...timers.entries()]
+        .filter(([, timer]) => timer.dueAtMs <= endAtMs)
+        .sort(([, left], [, right]) => left.dueAtMs - right.dueAtMs)[0];
+      if (!nextTimer) break;
+      const [timerId, timer] = nextTimer;
+      nowMs = timer.dueAtMs;
+      timers.delete(timerId);
+      timer.callback();
+    }
+    nowMs = endAtMs;
+  };
+  const playback = createCombatAttackSoundPlayback(
+    activePlayers.map((_, playerIndex) => ({
+      pause: () => { activePlayers[playerIndex] = false; },
+      isPlaying: () => activePlayers[playerIndex],
+    })),
+    scheduler,
+  );
+
+  playback.play({
+    shotCount: 4,
+    intervalMs: 100,
+    tailDurationMs: 250,
+    isEnabled: () => true,
+    playShot: (shotIndex, playerIndex) => {
+      activePlayers[playerIndex] = true;
+      played.push({ shotIndex, playerIndex, atMs: nowMs });
+    },
+  });
+  advanceBy(300);
+  assert.deepEqual(played.map(shot => shot.playerIndex), [0, 1, 2]);
+  assert.equal(timers.size, 1, 'the fourth shot waits while all browser players are still active');
+
+  activePlayers[0] = false;
+  advanceBy(50);
+  assert.deepEqual(played.at(-1), { shotIndex: 3, playerIndex: 0, atMs: 350 });
+});
+
 test('interrupting a queued burst pauses its player pool and a new attack can play', () => {
   const pauses = [0, 0, 0];
   const played: Array<{ shotIndex: number; playerIndex: number }> = [];
@@ -281,7 +337,7 @@ test('every weapon sound profile has measured tail timing and burst playback use
     assert.ok(COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] > 0, `${profile.id} needs measured tail timing`);
   }
   assert.match(combatScreen, /getCombatWeaponSoundPlaybackIntervalMs\(profile,\s*safeShotCount\)/);
-  assert.match(combatSoundPlayback, /getAvailableCombatAttackSoundPlayer\(playerBusyUntil,\s*scheduler\.now\(\)\)/);
+  assert.match(combatSoundPlayback, /getAvailableCombatAttackSoundPlayer\(effectiveBusyUntil,\s*nowMs\)/);
   assert.match(combatSoundPlayback, /playerBusyUntil\[playerChoice\.playerIndex\]\s*=\s*scheduler\.now\(\)\s*\+\s*sequence\.tailDurationMs/);
   assert.match(combatSoundPlayback, /playerChoice\.playerIndex === null[\s\S]*?schedule\(\(\) => playShot\(shotIndex\), playerChoice\.delayMs\)/);
   assert.match(combatScreen, /const combatAttackSfxPlayers = \[\s*combatAttackSfxPlayer0,\s*combatAttackSfxPlayer1,\s*combatAttackSfxPlayer2/);

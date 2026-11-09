@@ -39,6 +39,7 @@ function RootLayoutNav() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="combat-tool-panels-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-shot-tracers-test" options={{ headerShown: false }} />
+        <Stack.Screen name="combat-burst-audio-test" options={{ headerShown: false }} />
       </Stack>
       <AppTourOverlay />
     </View>

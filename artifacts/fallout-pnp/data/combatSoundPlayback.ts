@@ -2,6 +2,7 @@ import { getAvailableCombatAttackSoundPlayer } from './combatAttackSounds.ts';
 
 export interface CombatAttackSoundPlayer {
   pause: () => void;
+  isPlaying?: () => boolean;
 }
 
 export interface CombatAttackSoundSequence {
@@ -61,7 +62,13 @@ export function createCombatAttackSoundPlayback(
 
       const playShot = (shotIndex: number) => {
         if (currentSequenceId !== sequenceId || !sequence.isEnabled()) return;
-        const playerChoice = getAvailableCombatAttackSoundPlayer(playerBusyUntil, scheduler.now());
+        const nowMs = scheduler.now();
+        const effectiveBusyUntil = playerBusyUntil.map((busyUntil, playerIndex) =>
+          players[playerIndex].isPlaying?.()
+            ? Math.max(busyUntil, nowMs + 50)
+            : busyUntil,
+        );
+        const playerChoice = getAvailableCombatAttackSoundPlayer(effectiveBusyUntil, nowMs);
         if (playerChoice.playerIndex === null) {
           schedule(() => playShot(shotIndex), playerChoice.delayMs);
           return;

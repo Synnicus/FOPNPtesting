@@ -1091,7 +1091,10 @@ export default function CombatScreen() {
       combatAttackSfxPlayer0,
       combatAttackSfxPlayer1,
       combatAttackSfxPlayer2,
-    ]),
+    ].map(player => ({
+      pause: () => player.pause(),
+      isPlaying: () => Platform.OS === 'web' && !player.paused,
+    }))),
     [combatAttackSfxPlayer0, combatAttackSfxPlayer1, combatAttackSfxPlayer2],
   );
   const playCombatSfx = useCallback((

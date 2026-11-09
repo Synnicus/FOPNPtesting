@@ -14,6 +14,7 @@
     "test:native:textured-model": "maestro test -e APP_ID=com.pnpcalculator.app e2e/textured-model-native.yaml",
     "test:combat-panels-browser": "node e2e/combat-tool-panels-browser.mjs",
     "test:shot-tracers-browser": "node e2e/shot-tracers-browser.mjs",
+    "test:burst-audio-browser": "node e2e/burst-audio-browser.mjs",
     "test:obstacle-gestures-browser": "node e2e/obstacle-gestures-browser.mjs",
     "check:expo-compat": "CI=1 pnpm exec expo install --check && CI=1 pnpm exec expo-doctor",
     "validate": "pnpm run typecheck && pnpm run test:rules && pnpm run test:ci-classification && pnpm run check:expo-compat",
