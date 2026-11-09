@@ -7,6 +7,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
 import type { Character, Weapon } from '../context/types.ts';
+import { createCampaignBundle, parseCampaignFile, type CampaignStateSnapshot } from './portableExports.ts';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { computeWeaponPerkEffects, getWeaponPerkOwner } from './weaponPerkEffects.ts';
 import { BUILT_IN_WEAPONS, getWeaponAreaAttack } from './weapons.ts';
@@ -166,11 +167,14 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
   };
   const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let storedCampaign: string | null = null;
   globals.__placedExplosiveStorage = {
-    async getItem() {
-      return null;
+    async getItem(key) {
+      return key === '@fallout_pnp_v4' ? storedCampaign : null;
     },
-    async setItem() {},
+    async setItem(key, value) {
+      if (key === '@fallout_pnp_v4') storedCampaign = value;
+    },
   };
 
   let renderer: ReactTestRenderer | undefined;
@@ -183,9 +187,10 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
       return null;
     }
 
-    await act(async () => {
+    const mount = async () => act(async () => {
       renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
     });
+    await mount();
     assert.ok(app);
 
     const expertSetter = character('mine-setter-expert', 'Expert Setter', true);
@@ -193,6 +198,8 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     const laterExpert = character('mine-trigger-expert', 'Unrelated Expert', true);
     const firstMine = placedDevice(expertSetter, 'mine-set-by-expert', mine, 'mine');
     const secondMine = placedDevice(ordinarySetter, 'mine-set-by-ordinary', mine, 'mine');
+    const transferredExpertMine = placedDevice(expertSetter, 'transferred-mine-set-by-expert', mine, 'mine');
+    const transferredOrdinaryMine = placedDevice(ordinarySetter, 'transferred-mine-set-by-ordinary', mine, 'mine');
     const customExpertSetter = character('custom-trap-setter-expert', 'Custom Expert Setter', true);
     const customOrdinarySetter = character('custom-trap-setter-ordinary', 'Custom Ordinary Setter');
     const customExpertTrap = placedDevice(customExpertSetter, 'custom-trap-set-by-expert', customTrap, 'trap');
@@ -201,9 +208,71 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
 
     await act(async () => {
       [expertSetter, ordinarySetter, laterExpert, firstMine, secondMine,
+        transferredExpertMine, transferredOrdinaryMine,
         customExpertSetter, customOrdinarySetter, customExpertTrap, customOrdinaryTrap, target]
         .forEach(record => current().addCharacter(record));
     });
+
+    const campaignSnapshot = JSON.parse(current().exportCampaign()) as CampaignStateSnapshot;
+    const portableCampaign = createCampaignBundle(campaignSnapshot, []);
+    const parsedPortableCampaign = parseCampaignFile(JSON.stringify(portableCampaign));
+    assert.equal(parsedPortableCampaign.ok, true, 'the portable campaign export parses before transfer');
+    if (!parsedPortableCampaign.ok || parsedPortableCampaign.source !== 'portable') {
+      throw new Error('Expected a portable campaign export');
+    }
+    const portableExpertMine = parsedPortableCampaign.bundle.state.characters
+      .find(record => record.id === transferredExpertMine.id)!;
+    const portableOrdinaryMine = parsedPortableCampaign.bundle.state.characters
+      .find(record => record.id === transferredOrdinaryMine.id)!;
+    assert.equal(portableExpertMine.combatDevice?.ownerCharacterId, expertSetter.id);
+    assert.equal(portableOrdinaryMine.combatDevice?.ownerCharacterId, ordinarySetter.id);
+    await act(async () => {
+      assert.deepEqual(
+        await current().importCampaign(JSON.stringify(parsedPortableCampaign.bundle.state)),
+        { ok: true },
+        'portable campaign import succeeds',
+      );
+    });
+
+    await act(async () => renderer?.unmount());
+    renderer = undefined;
+    app = undefined;
+    await mount();
+    const reloadedCharacters = current().characters;
+    const reloadedExpertMine = reloadedCharacters.find(record => record.id === transferredExpertMine.id)!;
+    const reloadedOrdinaryMine = reloadedCharacters.find(record => record.id === transferredOrdinaryMine.id)!;
+    assert.equal(reloadedExpertMine.combatDevice?.ownerCharacterId, expertSetter.id,
+      'reload retains the Demolition Expert setter ID');
+    assert.equal(reloadedOrdinaryMine.combatDevice?.ownerCharacterId, ordinarySetter.id,
+      'reload retains the ordinary setter ID despite another character having Demolition Expert');
+
+    const transferredExpertBlast = deviceAttack(reloadedExpertMine, mine, reloadedCharacters, getPerkById);
+    assert.equal(transferredExpertBlast.owner?.id, expertSetter.id);
+    assert.equal(transferredExpertBlast.attack.damageMultiplier, 1.5);
+    assert.equal(transferredExpertBlast.attack.detonationTimingGuaranteed, true);
+    assert.match(transferredExpertBlast.attack.notes.join(' '), /damage ×1\.5; detonation timing guaranteed/i);
+    await act(async () => {
+      current().applyAreaAttack(transferredExpertBlast.attack, [target.id], reloadedExpertMine.id, mine.name);
+    });
+    let transferredReceipt = current().areaAttackReceipt!;
+    assert.equal(transferredReceipt.results.find(result => result.targetId === target.id)?.damage, 150);
+    assert.ok(transferredReceipt.results.find(result => result.targetId === target.id)?.notes
+      .some(note => /set explosive detonates on time/i.test(note)));
+
+    const transferredOrdinaryBlast = deviceAttack(reloadedOrdinaryMine, mine, current().characters, getPerkById);
+    assert.equal(transferredOrdinaryBlast.owner?.id, ordinarySetter.id);
+    assert.equal(transferredOrdinaryBlast.attack.damageMultiplier, 1,
+      'an unrelated character’s Demolition Expert perk does not affect this mine');
+    assert.equal(transferredOrdinaryBlast.attack.detonationTimingGuaranteed, false);
+    await act(async () => {
+      current().applyAreaAttack(
+        transferredOrdinaryBlast.attack, [target.id], reloadedOrdinaryMine.id, mine.name,
+      );
+    });
+    transferredReceipt = current().areaAttackReceipt!;
+    assert.equal(transferredReceipt.results.find(result => result.targetId === target.id)?.damage, 100);
+    assert.ok(!transferredReceipt.results.find(result => result.targetId === target.id)?.notes
+      .some(note => /set explosive detonates on time/i.test(note)));
 
     const savedCharacters = current().characters;
     const savedFirstMine = savedCharacters.find(record => record.id === firstMine.id)!;
