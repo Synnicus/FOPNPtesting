@@ -611,6 +611,107 @@ test('AppProvider campaign storage lifecycle', async (t) => {
 
     const lifecycleReadCount = reads.length;
     const lifecycleWriteCount = writes.length;
+    await t.test('portable campaign transfer keeps custom NPC race tags active for perk conditions after reload', async () => {
+      const builtInSubtypePerk: CustomPerkDefinition = {
+        id: 'transferred-builtin-subtype-perk',
+        name: 'Mutant Hunter',
+        description: 'A bonus against feral ghouls.',
+        category: 'combat',
+        minLevel: 1,
+        maxRanks: 1,
+        conditions: { defenderRaceTags: ['race-feral-ghoul'] },
+        programmatic: true,
+        effects: [{ id: 'subtype-hit', kind: 'toHit', value: 2 }],
+      };
+      const campaignTagPerk: CustomPerkDefinition = {
+        id: 'transferred-campaign-race-perk',
+        name: 'Large Target Hunter',
+        description: 'A bonus against large targets.',
+        category: 'combat',
+        minLevel: 1,
+        maxRanks: 1,
+        conditions: { defenderRaceTags: ['campaign-large-target'] },
+        programmatic: true,
+        effects: [{ id: 'campaign-tag-hit', kind: 'toHit', value: 3 }],
+      };
+      const perkOwner: Character = {
+        ...legacyNpc,
+        perks: [
+          { perkId: builtInSubtypePerk.id, rank: 1 },
+          { perkId: campaignTagPerk.id, rank: 1 },
+        ],
+      };
+      const bundle = createCampaignBundle({
+        ...fixture,
+        characters: [perkOwner],
+        customPerks: [...fixture.customPerks, builtInSubtypePerk, campaignTagPerk],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsed = parseCampaignFile(JSON.stringify(bundle));
+      assert.ok(
+        parsed.ok && parsed.source === 'portable',
+        `the tagged campaign exports as a valid portable file: ${JSON.stringify(parsed)}`,
+      );
+      if (!parsed.ok || parsed.source !== 'portable') {
+        throw new Error('Expected a valid portable campaign transfer');
+      }
+
+      storage.clear();
+      campaign = undefined;
+      try {
+        const emptyCampaign = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await emptyCampaign.importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'the portable campaign with race-tagged perk conditions imports',
+          );
+        });
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        const transferredCampaign = await mount();
+        const importedTemplate = transferredCampaign.customBestiaryTemplates
+          .find(template => template.id === legacyTemplate.id);
+        assert.ok(importedTemplate, 'the custom NPC template is restored after transfer and reload');
+        assert.deepEqual(importedTemplate.raceTags, ['race-feral-ghoul', 'campaign-large-target'],
+          'the built-in subtype and campaign race tags remain on the restored template');
+        const importedPerks = transferredCampaign.customPerks;
+        const importedBuiltInSubtypePerk = importedPerks.find(perk => perk.id === builtInSubtypePerk.id);
+        const importedCampaignTagPerk = importedPerks.find(perk => perk.id === campaignTagPerk.id);
+        assert.ok(importedBuiltInSubtypePerk, 'the built-in subtype perk condition is restored');
+        assert.ok(importedCampaignTagPerk, 'the campaign-tag perk condition is restored');
+        const attacker = transferredCampaign.characters.find(character => character.id === perkOwner.id)!;
+        const spawnedNpc = spawnBestiaryTemplate(
+          importedTemplate,
+          BUILT_IN_WEAPONS,
+          'Transferred Tagged NPC',
+          'transferred-tagged-npc',
+        );
+        assert.ok(spawnedNpc.raceTags?.includes('race-feral-ghoul'),
+          'the spawned NPC keeps its built-in subtype tag');
+        assert.ok(spawnedNpc.raceTags?.includes('campaign-large-target'),
+          'the spawned NPC keeps its campaign race tag');
+
+        assert.equal(computeCustomPerkEffects(attacker, [importedBuiltInSubtypePerk], {
+          defender: spawnedNpc,
+        }).toHit, 2, 'the built-in subtype tag activates its matching perk condition');
+        assert.equal(computeCustomPerkEffects(attacker, [importedCampaignTagPerk], {
+          defender: spawnedNpc,
+        }).toHit, 3, 'the campaign tag activates its matching perk condition');
+        assert.equal(computeCustomPerkEffects(attacker, importedPerks, {
+          defender: { ...spawnedNpc, raceTags: ['race-other', 'campaign-other'] },
+        }).toHit, 0, 'unmatched race tags do not activate either perk');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('transferred target-specific perk bonuses and damage resolve after import and reload', async () => {
       storage.clear();
       campaign = undefined;
