@@ -51,9 +51,11 @@ import { createSystemUiClickPlayback } from './systemUiSounds.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import {
   computeCustomPerkEffects,
+  computeAttackCustomPerkEffects,
   reverseCustomPerkOneTimeGrants,
   syncCustomPerkOneTimeGrants,
 } from './customRules.ts';
+import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
@@ -158,6 +160,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       { id: 'small-guns-training', kind: 'skillBonus', skill: 'smallGuns', value: 10, perRank: false, application: 'oneTime' },
       { id: 'strength-training', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
       { id: 'target-hit-bonus', kind: 'toHit', value: 7, perRank: false },
+      { id: 'target-damage-bonus', kind: 'damage', damageType: 'normal', value: 5, perRank: false },
     ],
   };
   const legacyCustomPerk: CustomPerkDefinition = {
@@ -608,7 +611,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
 
     const lifecycleReadCount = reads.length;
     const lifecycleWriteCount = writes.length;
-    await t.test('transferred target-specific perk bonuses still resolve after import and reload', async () => {
+    await t.test('transferred target-specific perk bonuses and damage resolve after import and reload', async () => {
       storage.clear();
       campaign = undefined;
       const emptyCampaign = await mount();
@@ -720,6 +723,38 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         defenderWeapon,
         defenderArmor: [defenderArmor],
       }).toHit, 0, 'perk does not apply when the attacker armor condition does not match');
+
+      const resolveFinalDamage = (defender: Character) => {
+        const combatAttacker = { ...attacker, equippedBodyArmorId: attackerArmor.id };
+        const perkEffects = computeAttackCustomPerkEffects(combatAttacker, transferredCampaign.customPerks, {
+          selectedWeapon: attackWeapon,
+          allArmor: [attackerArmor],
+          mode: 'single',
+          defender,
+          defenderWeapon,
+          defenderArmor: [defenderArmor],
+          campaignChemTags: transferredCampaign.campaignChemTags,
+        });
+        const weaponDamage = resolveDamagePipeline({
+          initialDiceDamage: 6,
+          flatDamageBonus: 0,
+          criticalMultiplier: 1,
+          damageThreshold: 0,
+          damageResistance: 0,
+        }).finalDamage;
+        const perkDamage = perkEffects.damageComponents.length > 0
+          ? resolveAmmoDamageComponents({
+            components: perkEffects.damageComponents,
+            rollDie: () => 1,
+            resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+          }).totalHpDamage
+          : 0;
+        return weaponDamage + perkDamage;
+      };
+      assert.equal(resolveFinalDamage(matchingDefender), 11,
+        'the matching transferred perk bonus reaches final resolved attack damage');
+      assert.equal(resolveFinalDamage({ ...matchingDefender, race: 'human' }), 6,
+        'a non-matching target receives only the base resolved attack damage');
 
       await act(async () => renderer!.unmount());
       renderer = undefined;

@@ -43,6 +43,7 @@ import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { BUILT_IN_ARMOR } from './armor.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
+import { resolveAmmoDamageComponents } from './attackResolution.ts';
 
 const weapon = {
   id: 'rifle',
@@ -1102,6 +1103,43 @@ test('a target-specific combat perk requires every populated defender condition 
     ...target,
     effects: [{ id: 'inactive-jet', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: false }],
   } as unknown as Character), 0, 'an inactive required chem suppresses the effect');
+});
+
+test('target-specific custom perk damage resolves only for matching defenders', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'target-damage-specialist',
+    name: 'Target Damage Specialist',
+    description: 'Adds damage against a qualifying target.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderRaces: ['human'] },
+    effects: [{ id: 'bonus-damage', kind: 'damage', damageType: 'fire', value: 5, perRank: false }],
+  };
+  const owner = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const target = { ...character, race: 'human' } as Character;
+  const damageAgainst = (defender: Character) => {
+    const effects = computeAttackCustomPerkEffects(owner, [perk], {
+      selectedWeapon: weapon,
+      allArmor: [armor],
+      mode: 'single',
+      defender,
+    });
+    if (effects.damageComponents.length === 0) return 0;
+    return resolveAmmoDamageComponents({
+      components: effects.damageComponents,
+      rollDie: () => 1,
+      resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+    }).totalHpDamage;
+  };
+
+  assert.equal(damageAgainst(target), 5, 'matching defender condition adds final resolved damage');
+  assert.equal(damageAgainst({ ...target, race: 'ghoul' }), 0,
+    'a defender condition mismatch adds no resolved damage');
 });
 
 test('custom perk race conditions match exact races, including distinct Half-Mutant and Super Mutant values', () => {
