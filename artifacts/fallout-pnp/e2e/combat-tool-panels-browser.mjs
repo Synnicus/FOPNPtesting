@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const port = Number(process.env.COMBAT_PANELS_TEST_PORT ?? 8092);
 const baseUrl = process.env.COMBAT_PANELS_TEST_BASE_URL ?? `http://127.0.0.1:${port}`;
+const deviceScaleFactor = 2;
 const chromium = process.env.CHROMIUM_BIN
   ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
 const profile = await mkdtemp(path.join(tmpdir(), 'fallout-combat-panels-'));
@@ -130,6 +131,7 @@ async function geometry() {
       board: rect('[data-testid="tactical-3d-board-input"]'),
       canvas: rect('[data-testid="combat-visualizer-map-viewport"] canvas'),
       canvasPixels: canvas ? { width: canvas.width, height: canvas.height } : null,
+      deviceScaleFactor: window.devicePixelRatio,
       scrollY: window.scrollY,
       viewportOffsetTop: document.querySelector('[data-testid="combat-visualizer-map-viewport"]')?.offsetTop,
       windowSize: { width: window.innerWidth, height: window.innerHeight },
@@ -189,6 +191,7 @@ function assertCameraFocusOrientationNear(actual, expected, label) {
 
 function assertCanvasTracksLayout(actual, width, height, label) {
   assert.deepEqual(actual.windowSize, { width, height }, `${label}: browser viewport did not resize`);
+  assert.equal(actual.deviceScaleFactor, deviceScaleFactor, `${label}: browser device scale factor changed`);
   assert.ok(actual.board && actual.canvas, `${label}: expected the 3D board and canvas bounds`);
   for (const dimension of ['left', 'top', 'width', 'height']) {
     assert.ok(
@@ -197,16 +200,17 @@ function assertCanvasTracksLayout(actual, width, height, label) {
     );
   }
   for (const dimension of ['width', 'height']) {
+    const expectedPixels = Math.floor(actual.canvas[dimension] * deviceScaleFactor);
     assert.ok(
-      Math.abs(actual.canvasPixels[dimension] - actual.canvas[dimension]) < 1.5,
-      `${label}: WebGL ${dimension} ${actual.canvasPixels[dimension]} does not match canvas ${actual.canvas[dimension]}`,
+      Math.abs(actual.canvasPixels[dimension] - expectedPixels) <= 1,
+      `${label}: WebGL ${dimension} ${actual.canvasPixels[dimension]} does not match expected ${deviceScaleFactor}x backing size ${expectedPixels}`,
     );
   }
 }
 
 async function resizeViewport(width, height) {
   await cdp('Emulation.setDeviceMetricsOverride', {
-    width, height, deviceScaleFactor: 1, mobile: false,
+    width, height, deviceScaleFactor, mobile: false,
   });
   await waitFor(
     `window.innerWidth === ${width} && window.innerHeight === ${height}`,
@@ -338,7 +342,7 @@ try {
   await cdp('Page.enable');
   await cdp('Runtime.enable');
   await cdp('Emulation.setDeviceMetricsOverride', {
-    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+    width: 1280, height: 900, deviceScaleFactor, mobile: false,
   });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web` });
@@ -372,6 +376,7 @@ try {
   );
   let baselineGeometry = await stableGeometry();
   let expectedPose = await pose();
+  assertCanvasTracksLayout(baselineGeometry, 1280, 900, '3D board at high-DPI baseline');
   console.log(`Baseline battlefield bounds: ${JSON.stringify(baselineGeometry)}`);
 
   // Browser resizing without a panel must resize both the visible canvas and
@@ -417,6 +422,7 @@ try {
   assertCameraFocusOrientationNear(await pose(), baselinePose, 'Place panel closed after resizing');
   assertCanvasTracksLayout(await resizeViewport(1280, 900), 1280, 900, '3D board restored to its original viewport');
   assertCameraFocusOrientationNear(await pose(), baselinePose, '3D board restored to its original viewport');
+  console.log(`High-DPI battlefield sizing and camera framing passed at ${deviceScaleFactor}x across viewport resizes.`);
   // Rebase overlay checks on the fully settled restored viewport. React Native
   // Web can finish its first layout pass after the initial canvas measurement.
   baselineGeometry = await stableGeometry();
