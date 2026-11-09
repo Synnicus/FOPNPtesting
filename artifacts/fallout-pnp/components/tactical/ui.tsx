@@ -78,9 +78,9 @@ export function TacticalHeaderIconButton({
   );
 }
 
-export function Btn({ label, onPress, icon, iconSize, active, danger, disabled, compact, testID, a11y, portrait, portraitImageUri, portraitVehicle }: {
+export function Btn({ label, onPress, icon, iconSize, active, danger, disabled, compact, square, testID, a11y, portrait, portraitImageUri, portraitVehicle }: {
   label?: string; onPress: () => void; icon?: TacticalIconName; iconSize?: number; active?: boolean; danger?: boolean;
-  disabled?: boolean; compact?: boolean; testID?: string; a11y?: string;
+  disabled?: boolean; compact?: boolean; square?: boolean; testID?: string; a11y?: string;
   portrait?: Character | null;
   portraitImageUri?: string;
   portraitVehicle?: boolean;
@@ -96,6 +96,7 @@ export function Btn({ label, onPress, icon, iconSize, active, danger, disabled, 
       style={{
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
         paddingHorizontal: compact ? 8 : 11, paddingVertical: compact ? 6 : 9, minHeight: compact ? 32 : 38,
+        ...(square ? { width: compact ? 32 : 38, height: compact ? 32 : 38, paddingHorizontal: 0, paddingVertical: 0 } : {}),
         borderRadius: 8, borderWidth: 1, opacity: disabled ? 0.4 : 1,
         borderColor: danger ? c.destructive : active ? c.primary : c.border,
         backgroundColor: active ? c.primary : c.card,
@@ -180,10 +181,10 @@ export function Stepper({ label, value, onChange, min, max, step = 1, fmt, testI
     <View style={{ gap: 3, opacity: disabled ? 0.42 : 1 }}>
       <Label>{label}</Label>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        <Btn compact icon="minus" onPress={() => set(value - step)} disabled={disabled || value <= min} label=""
+        <Btn compact square icon="minus" onPress={() => set(value - step)} disabled={disabled || value <= min} label=""
           testID={testIDPrefix ? `${testIDPrefix}-minus` : undefined} />
         <Text style={{ color: disabled ? c.mutedForeground : c.text, minWidth: 40, textAlign: 'center', fontWeight: '700' }}>{fmt ? fmt(value) : String(value)}</Text>
-        <Btn compact icon="plus" onPress={() => set(value + step)} disabled={disabled || value >= max} label=""
+        <Btn compact square icon="plus" onPress={() => set(value + step)} disabled={disabled || value >= max} label=""
           testID={testIDPrefix ? `${testIDPrefix}-plus` : undefined} />
       </View>
     </View>

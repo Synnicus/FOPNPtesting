@@ -69,16 +69,16 @@ export default function TokenPanel(props: {
               testIDPrefix="token-elevation"
               onChange={elevation => props.patch(token.characterId, { elevation })} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Btn compact icon="minus" label="" a11y={tr('Previous compass direction')} testID="token-facing-step-minus"
+              <Btn compact square icon="minus" label="" a11y={tr('Previous compass direction')} testID="token-facing-step-minus"
                 onPress={() => props.patch(token.characterId, { facing: stepCompassHeading(token.facing, -1) })} />
               <Text
                 testID="token-facing-compass-value"
                 numberOfLines={1}
                 style={{ flex: 1, minWidth: 0, color: c.text, fontSize: 10, fontWeight: '800', textAlign: 'center' }}
               >
-                {compassHeading.text}
+                {compassHeading.direction}
               </Text>
-              <Btn compact icon="plus" label="" a11y={tr('Next compass direction')} testID="token-facing-step-plus"
+              <Btn compact square icon="plus" label="" a11y={tr('Next compass direction')} testID="token-facing-step-plus"
                 onPress={() => props.patch(token.characterId, { facing: stepCompassHeading(token.facing, 1) })} />
             </View>
           </View>

@@ -60,6 +60,7 @@ test('selecting an existing vehicle collapses the spawn panel but new vehicles k
 
 test('token settings place size and elevation controls beside the direction dial', () => {
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
+  const tacticalUi = readFileSync(new URL('../components/tactical/ui.tsx', import.meta.url), 'utf8');
   const closeButtonIndex = tokenPanel.indexOf('testID="token-settings-close"');
   const settingsStart = tokenPanel.lastIndexOf('<Section', closeButtonIndex);
   const settingsEnd = tokenPanel.indexOf('</Section>', closeButtonIndex);
@@ -67,7 +68,10 @@ test('token settings place size and elevation controls beside the direction dial
   assert.match(settings, /flexDirection: 'row', alignItems: 'center', gap: 8[\s\S]*?<FacingDial[\s\S]*?flex: 1, gap: 6, minWidth: 0[\s\S]*?label=\{tr\('DISPLAY SIZE'\)\}[\s\S]*?label=\{tr\('ELEVATION \(M\)'\)\}/);
   assert.match(tokenPanel, /width: Math\.max\(1, Math\.min\(20, token\.width \+ delta\)\)/);
   assert.match(tokenPanel, /length: Math\.max\(1, Math\.min\(20, token\.length \+ delta\)\)/);
-  assert.match(settings, /token-facing-step-minus[\s\S]*?token-facing-compass-value[\s\S]*?token-facing-step-plus/);
+  assert.match(settings, /<Btn compact square icon="minus"[\s\S]*?token-facing-step-minus[\s\S]*?token-facing-compass-value[\s\S]*?\{compassHeading\.direction\}[\s\S]*?<Btn compact square icon="plus"[\s\S]*?token-facing-step-plus/);
+  assert.doesNotMatch(settings, /compassHeading\.text|°/);
+  assert.match(tacticalUi, /<Btn compact square icon="minus"[\s\S]*?<Btn compact square icon="plus"/);
+  assert.match(tacticalUi, /width: compact \? 32 : 38, height: compact \? 32 : 38/);
   assert.doesNotMatch(tokenPanel, /DISPLAY WIDTH|DISPLAY LENGTH/);
   assert.doesNotMatch(tokenPanel, /Board framing never changes the character-sheet portrait/);
 });
