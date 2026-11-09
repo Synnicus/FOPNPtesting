@@ -29,7 +29,11 @@ import {
   spawnVehicleCharacter,
   vehicleBoardFootprint,
 } from './vehicles.ts';
-import { computeCustomWeaponModEffects, customRuleConditionMatches } from './customRules.ts';
+import {
+  computeCustomPerkEffects,
+  computeCustomWeaponModEffects,
+  customRuleConditionMatches,
+} from './customRules.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
@@ -1535,6 +1539,52 @@ test('portable campaigns preserve custom equipment tags and keep imported items 
     weaponTags: ['small guns'],
     armorTags: ['power armor'],
   }), true, 'inferred weapon and armor tags still satisfy perk conditions');
+});
+
+test('portable campaigns retain low-HP perk triggers and their below-threshold behavior', () => {
+  const customPerk: CustomPerkDefinition = {
+    id: 'low-health-aim',
+    name: 'Low Health Aim',
+    description: 'A bonus while badly hurt.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { hpBelowPercent: 50 },
+    effects: [{ id: 'low-health-to-hit', kind: 'toHit', value: 4 }],
+  };
+  const owner: Character = {
+    ...character,
+    perks: [{ perkId: customPerk.id, rank: 1 }],
+    maxHp: 100,
+    currentHp: 50,
+  };
+  const exported = createCampaignBundle({
+    ...state,
+    characters: [owner],
+    customPerks: [customPerk],
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(exported));
+
+  assert.equal(imported.ok, true);
+  if (!imported.ok || imported.source !== 'portable') return;
+  assert.deepEqual(imported.bundle.state.customPerks?.[0].conditions, { hpBelowPercent: 50 });
+
+  const reloadedBundle = createCampaignBundle(imported.bundle.state, []);
+  const reloaded = parseCampaignFile(JSON.stringify(reloadedBundle));
+  assert.equal(reloaded.ok, true);
+  if (!reloaded.ok || reloaded.source !== 'portable') return;
+
+  const transferredPerk = reloaded.bundle.state.customPerks?.[0];
+  const transferredOwner = reloaded.bundle.state.characters[0];
+  assert.deepEqual(transferredPerk?.conditions, { hpBelowPercent: 50 });
+  assert.equal(computeCustomPerkEffects(transferredOwner, [transferredPerk!]).toHit, 0,
+    'the effect is inactive at the configured threshold');
+  assert.equal(computeCustomPerkEffects({
+    ...transferredOwner,
+    currentHp: 49,
+  }, [transferredPerk!]).toHit, 4,
+  'the effect activates below the configured threshold after transfer and reload');
 });
 
 test('portable campaigns preserve custom rule tag definitions and mod/perk references', () => {
