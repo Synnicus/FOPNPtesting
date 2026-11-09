@@ -1,6 +1,6 @@
 ---
 name: Tactical combat visualizer rules
-description: User-confirmed visualizer scope, burst shape and vehicle timing.
+description: User-confirmed visualizer scope, building alpha, burst shape, and vehicle timing.
 ---
 
 Obstacle art never implies mechanics. Library items carry editable defaults for movement, sight, cover, and difficult terrain. Premade templates generally block sight, count as cover, and mark difficult terrain without blocking movement; Junk fence is the exception, using a vertical wall that blocks movement by default. Custom or legacy missing flags remain off. New placements copy library defaults; existing map obstacles keep their own settings. Movement and sight blocks are enforced; cover is advisory and uses the existing calculator adjustment.
@@ -200,3 +200,9 @@ Health and AP billboards must depth-test against standee alpha so their bars can
 **Why:** The user wants health and action-point bars hidden wherever they overlap standee artwork.
 
 **How to apply:** Keep standees writing depth only for alpha-visible pixels; use depth testing for status indicators and avoid writing their depth.
+
+Transparent pixels in building wall textures are visual-only; they do not create movement openings or change sight rules.
+
+**Why:** The user chose visual-only behavior for transparent wall cutouts.
+
+**How to apply:** Preserve alpha when rendering building textures, but never infer movement or sight mechanics from transparent pixels.

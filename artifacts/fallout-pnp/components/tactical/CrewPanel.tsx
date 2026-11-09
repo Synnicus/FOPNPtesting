@@ -3,6 +3,7 @@ import { TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
+import { vehicleWeaponSlotsFromNames } from '@/data/vehicles';
 import { vehiclePassengerSeatCount } from '@/data/vehicleSeats';
 import type { TacticalBoard } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
@@ -23,6 +24,14 @@ export default function CrewPanel(props: {
   const [openSeat, setOpenSeat] = useState<string | null>(null);
   const vehicle = props.vehicle;
   const profile = vehicle.vehicle;
+  const gunnerWeaponSlots = profile
+    ? (profile.weaponSlots ?? vehicleWeaponSlotsFromNames(profile.mountedWeapons))
+      .filter(slot => !!slot.weaponId)
+    : [];
+  const allGunnerWeaponSlotIds = gunnerWeaponSlots.map(slot => slot.id);
+  const selectedGunnerWeaponSlotIds = new Set(
+    vehicle.vehicleCrew?.gunnerWeaponSlotIds ?? allGunnerWeaponSlotIds,
+  );
   const passengerIds = vehicle.vehicleCrew?.passengerCharacterIds ?? {};
   const printedPassengerCount = vehiclePassengerSeatCount(profile?.passengers);
   const assignedPassengerNumbers = Object.keys(passengerIds)
@@ -65,6 +74,17 @@ export default function CrewPanel(props: {
       updateBoard: props.updateBoard,
     });
     setOpenSeat(null);
+  };
+
+  const toggleGunnerWeapon = (slotId: string) => {
+    const current = vehicle.vehicleCrew?.gunnerWeaponSlotIds ?? allGunnerWeaponSlotIds;
+    const next = current.includes(slotId)
+      ? current.filter(id => id !== slotId)
+      : [...current, slotId];
+    props.updateCharacter({
+      ...vehicle,
+      vehicleCrew: { ...vehicle.vehicleCrew, gunnerWeaponSlotIds: next },
+    });
   };
 
   return (
@@ -167,6 +187,54 @@ export default function CrewPanel(props: {
           </View>
         );
       })}
+      <View style={{
+        gap: 7,
+        padding: 10,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 8,
+        backgroundColor: colors.background,
+      }}>
+        <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.8 }}>
+          {tr('GUNNER WEAPONS')}
+        </Text>
+        {gunnerWeaponSlots.length ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {gunnerWeaponSlots.map(slot => {
+              const selected = selectedGunnerWeaponSlotIds.has(slot.id);
+              return (
+                <TouchableOpacity
+                  key={slot.id}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={tr('Assign {0} to gunner', slot.name)}
+                  accessibilityState={{ checked: selected }}
+                  testID={`vehicle-gunner-weapon-${slot.id}`}
+                  onPress={() => toggleGunnerWeapon(slot.id)}
+                  style={{
+                    minHeight: 34,
+                    paddingHorizontal: 10,
+                    justifyContent: 'center',
+                    borderWidth: 1,
+                    borderColor: selected ? colors.primary : colors.border,
+                    borderRadius: 6,
+                    backgroundColor: selected ? colors.primary : colors.card,
+                  }}
+                >
+                  <Text style={{
+                    color: selected ? colors.primaryForeground : colors.foreground,
+                    fontSize: 10,
+                    fontFamily: 'Inter_700Bold',
+                  }}>
+                    {slot.name}{slot.quantity > 1 ? ` ×${slot.quantity}` : ''}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        ) : (
+          <Note>{tr('This vehicle has no assigned mounted weapons.')}</Note>
+        )}
+      </View>
     </View>
   );
 }

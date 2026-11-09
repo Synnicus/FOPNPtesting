@@ -13,7 +13,8 @@ import {
   obstacleLibraryReferencesValidInCampaign, migratePremadeObstacleHeightsInCampaign,
   planWalking, boardTokenFor, makeBoardToken, facingToward,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, isCharacterBoardAppearance,
-  isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap, type BoardCell,
+  nextVehiclePathCollision, isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap,
+  type BoardCell, type VehicleCollisionEvent,
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
@@ -82,7 +83,7 @@ import {
 // When a knocked-out combatant's own turn begins, one KO turn elapses; they
 // wake once the counter runs out (position stays prone until they Get Up).
 import { computeEffectModifiers, effectiveSpecial } from '@/data/effects';
-import { computeDefensivePerkBonuses } from '@/data/attackResolution';
+import { computeDefensivePerkBonuses, resolveDamagePipeline } from '@/data/attackResolution';
 import { getPerkById } from '@/data/perks';
 import { migrateLegacyTraitPerks } from '@/data/legacyPerkMigration';
 import {
@@ -470,6 +471,7 @@ interface AppState extends CampaignOptions {
   combatActive: boolean;
   activeEntryId: string | null;
   pendingVehicleTreadCrashes: VehicleTreadCrashEvent[];
+  pendingVehicleCollision: VehicleCollisionEvent | null;
   /** Ephemeral receipt for the last atomic AoE transaction. */
   areaAttackReceipt?: { requestId: string; results: AreaResolution[] };
   /** GM-defined blast ranges for profiles whose manual entries omit a distance. */
@@ -1064,6 +1066,7 @@ function normalizePersistedState(parsed: AppState): AppState {
       parsed.pendingVehicleTreadCrashes,
       normalizedCharacters,
     ),
+    pendingVehicleCollision: null,
     characters: normalizedCharacters.map(character => character.vehicle
       ? { ...character, vehicleCrew: activeMap.crewLinks[character.id] }
       : character),
@@ -1073,9 +1076,23 @@ function normalizePersistedState(parsed: AppState): AppState {
 interface AppContextValue extends AppState {
   dismissPendingVehicleTreadCrash: (eventId: string) => void;
   reopenPendingVehicleTreadCrash: (eventId: string) => void;
+  dismissPendingVehicleCollision: (eventId: string) => void;
+  reopenPendingVehicleCollision: (eventId: string) => void;
+  resolvePendingVehicleCollision: (outcome: {
+    sourcePilotPassed?: boolean;
+    targetPilotPassed?: boolean;
+    pedestrianDodged?: boolean;
+    pedestrianDamage?: number;
+    pedestrianBrokenLimbLocation?: Injury['location'];
+  }) => void;
   updatePendingVehicleTreadCrash: (eventId: string, resolution: Partial<VehicleTreadCrashResolution>) => void;
   completePendingVehicleCrash: (eventId: string) => void;
-  queueVehiclePilotCrash: (vehicleCharacterId: string, speedKph: number) => void;
+  queueVehiclePilotCrash: (
+    vehicleCharacterId: string,
+    speedKph: number,
+    cause?: 'pilot-failure' | 'nudge',
+    impactCell?: BoardCell,
+  ) => void;
   helpWreckageCrew: (helperCharacterId: string, trappedCharacterId: string) => boolean;
   updateTacticalBoard: (update: (board: TacticalBoard) => TacticalBoard) => void;
   updateObstacleLibrary: (update: (library: ObstacleLibrary) => ObstacleLibrary) => void;
@@ -1111,6 +1128,7 @@ interface AppContextValue extends AppState {
   adjustRadiation: (characterId: string, delta: number) => void;
   hardcoreRadiationRules: boolean;
   setHardcoreRadiationRules: (enabled: boolean) => void;
+  setVehicleCrashExitMode: (mode: AppState['vehicleCrashExitMode']) => void;
   setMissingExplosiveBlastZoneHouseRule: (enabled: boolean) => void;
   setAutomaticInventoryTrackingEnabled: (enabled: boolean) => void;
   setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => void;
@@ -1290,6 +1308,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   combatActive: false,
   activeEntryId: null,
   pendingVehicleTreadCrashes: [],
+  pendingVehicleCollision: null,
   pendingCombatSkillActions: [],
   hardcoreRadiationRules: false,
   ...DEFAULT_CAMPAIGN_OPTIONS,
@@ -1386,6 +1405,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       : current);
   }, [setState]);
+  const dismissPendingVehicleCollision = useCallback((eventId: string) => {
+    setState(current => current.pendingVehicleCollision?.id === eventId
+      ? { ...current, pendingVehicleCollision: { ...current.pendingVehicleCollision, dismissed: true } }
+      : current);
+  }, [setState]);
+  const reopenPendingVehicleCollision = useCallback((eventId: string) => {
+    setState(current => current.pendingVehicleCollision?.id === eventId
+      ? { ...current, pendingVehicleCollision: { ...current.pendingVehicleCollision, dismissed: false } }
+      : current);
+  }, [setState]);
   const updatePendingVehicleTreadCrash = useCallback((
     eventId: string,
     resolution: Partial<VehicleTreadCrashResolution>,
@@ -1409,11 +1438,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
   }, [setState]);
-  const queueVehiclePilotCrash = useCallback((vehicleCharacterId: string, speedKph: number) => {
-    const vehicleCharacter = latestState.current.characters.find(character =>
+  const queueVehiclePilotCrash = useCallback((
+    vehicleCharacterId: string,
+    speedKph: number,
+    cause: 'pilot-failure' | 'nudge' = 'pilot-failure',
+    impactCell?: BoardCell,
+  ) => {
+    const snapshot = latestState.current;
+    const vehicleCharacter = snapshot.characters.find(character =>
       character.id === vehicleCharacterId && !!character.vehicle,
     );
     if (!vehicleCharacter?.vehicle) return;
+    const collision = cause === 'pilot-failure' && !snapshot.pendingVehicleCollision
+      ? nextVehiclePathCollision(snapshot.tacticalBoard, vehicleCharacterId, snapshot.characters)
+      : null;
+    if (collision) {
+      const collisionEvent: VehicleCollisionEvent = { ...collision, id: genId() };
+      setState(current => {
+        if (current.pendingVehicleCollision) return current;
+        return {
+          ...current,
+          pendingVehicleCollision: collisionEvent,
+          tacticalBoard: {
+            ...current.tacticalBoard,
+            tokens: current.tacticalBoard.tokens.map(token => token.characterId === vehicleCharacterId
+              ? { ...token, ...collision.impactCell, facing: token.path?.facing ?? token.facing, speedKph: collision.speedKph }
+              : token),
+          },
+        };
+      });
+      return;
+    }
     const event: VehicleTreadCrashEvent = {
       id: genId(),
       vehicleCharacterId,
@@ -1421,13 +1476,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       category: vehicleCharacter.vehicle.category,
       speedKph: Math.max(0, speedKph),
       wasMoving: speedKph > 0,
-      cause: 'pilot-failure',
+      cause,
     };
-    setState(current => current.pendingVehicleTreadCrashes.some(item =>
-      item.vehicleCharacterId === vehicleCharacterId && item.cause === 'pilot-failure',
-    ) ? current : {
-      ...current,
-      pendingVehicleTreadCrashes: [...current.pendingVehicleTreadCrashes, event],
+    setState(current => {
+      const duplicate = current.pendingVehicleTreadCrashes.some(item =>
+        item.vehicleCharacterId === vehicleCharacterId && item.cause === cause,
+      );
+      const token = current.tacticalBoard.tokens.find(item => item.characterId === vehicleCharacterId);
+      const path = token?.path && (token.path.check === 'failure' || cause === 'nudge') ? token.path : undefined;
+      const crashCell = impactCell ?? path?.cells.at(-1);
+      const collisionPath = cause === 'nudge' && path && impactCell
+        ? {
+          ...path,
+          check: 'failure' as const,
+          cells: path.cells.slice(0, Math.max(1, path.cells.findIndex(cell =>
+            cell.q === impactCell.q && cell.r === impactCell.r,
+          ) + 1)),
+          crashResolved: false,
+        }
+        : path;
+      const destination = crashCell;
+      const tacticalBoard = token && path && destination
+        ? {
+          ...current.tacticalBoard,
+          tokens: current.tacticalBoard.tokens.map(item => item.characterId === vehicleCharacterId
+            ? { ...item, ...crashCell, facing: path.facing, speedKph: path.speedKph, path: collisionPath }
+            : item),
+        }
+        : token && impactCell
+          ? {
+            ...current.tacticalBoard,
+            tokens: current.tacticalBoard.tokens.map(item => item.characterId === vehicleCharacterId
+              ? { ...item, ...impactCell, speedKph }
+              : item),
+          }
+          : current.tacticalBoard;
+      return {
+        ...current,
+        tacticalBoard,
+        ...(duplicate ? {} : { pendingVehicleTreadCrashes: [...current.pendingVehicleTreadCrashes, event] }),
+      };
     });
   }, [setState]);
   const completePendingVehicleCrash = useCallback((eventId: string) => {
@@ -1436,7 +1524,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!event) return current;
       return {
         ...current,
-        tacticalBoard: event.cause === 'pilot-failure'
+        tacticalBoard: event.cause === 'pilot-failure' || event.cause === 'nudge'
           ? {
             ...current.tacticalBoard,
             tokens: current.tacticalBoard.tokens.map(token => token.characterId === event.vehicleCharacterId
@@ -3200,9 +3288,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const nextTurn = useCallback(() => {
     setState(s => {
       if (s.initiativeEntries.length === 0) return s;
+      if (s.pendingVehicleCollision) return s;
       const activeIdx = s.initiativeEntries.findIndex(e => e.id === s.activeEntryId);
       const currentActive = s.initiativeEntries[activeIdx];
       if (currentActive?.turnKind === 'vehicle' && currentActive.characterId) {
+        const collision = nextVehiclePathCollision(
+          s.tacticalBoard,
+          currentActive.characterId,
+          s.characters,
+        );
+        if (collision) {
+          return {
+            ...s,
+            pendingVehicleCollision: { ...collision, id: genId() },
+            tacticalBoard: {
+              ...s.tacticalBoard,
+              tokens: s.tacticalBoard.tokens.map(token => token.characterId === currentActive.characterId
+                ? {
+                  ...token,
+                  ...collision.impactCell,
+                  facing: token.path?.facing ?? token.facing,
+                  speedKph: collision.speedKph,
+                }
+                : token),
+            },
+          };
+        }
         try {
           const tacticalBoard = resolveDrivingVehicleTurn(
             s.tacticalBoard, currentActive.characterId, s.currentRound, s.characters,
@@ -3396,6 +3507,143 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
   }, []);
+
+  const resolvePendingVehicleCollision = useCallback((outcome: {
+    sourcePilotPassed?: boolean;
+    targetPilotPassed?: boolean;
+    pedestrianDodged?: boolean;
+    pedestrianDamage?: number;
+    pedestrianBrokenLimbLocation?: Injury['location'];
+  }) => {
+    const event = latestState.current.pendingVehicleCollision;
+    if (!event) return;
+    const source = latestState.current.characters.find(character => character.id === event.vehicleCharacterId);
+    const target = latestState.current.characters.find(character => character.id === event.targetCharacterId);
+    if (!source || !target) return;
+    const sourceFailed = !!target.vehicle && outcome.sourcePilotPassed === false;
+    const targetFailed = !!target.vehicle && outcome.targetPilotPassed === false;
+    const pedestrianHit = !target.vehicle && outcome.pedestrianDodged === false;
+    setState(current => {
+      if (current.pendingVehicleCollision?.id !== event.id) return current;
+      const tacticalBoard: TacticalBoard = {
+        ...current.tacticalBoard,
+        tokens: current.tacticalBoard.tokens.map(token => {
+          if (token.characterId === event.vehicleCharacterId) {
+            const path = token.path;
+            const impactIndex = path?.cells.findIndex(cell =>
+              cell.q === event.impactCell.q && cell.r === event.impactCell.r,
+            ) ?? -1;
+            const nextPath = path
+              ? sourceFailed
+                ? {
+                  ...path,
+                  check: 'failure' as const,
+                  cells: path.cells.slice(0, Math.max(1, impactIndex + 1)),
+                  crashResolved: false,
+                }
+                : {
+                  ...path,
+                  collisionExemptions: [...new Set([...(path.collisionExemptions ?? []), event.targetCharacterId])],
+                }
+              : undefined;
+            return {
+              ...token,
+              ...event.impactCell,
+              facing: nextPath?.facing ?? token.facing,
+              speedKph: event.speedKph,
+              ...(path ? { path: nextPath } : {}),
+            };
+          }
+          if (token.characterId === event.targetCharacterId && targetFailed) {
+            const path = token.path;
+            return {
+              ...token,
+              ...event.impactCell,
+              speedKph: event.targetSpeedKph,
+              ...(path ? {
+                path: {
+                  ...path,
+                  check: 'failure' as const,
+                  cells: [event.impactCell],
+                  crashResolved: false,
+                },
+              } : {}),
+            };
+          }
+          return token;
+        }),
+      };
+      return { ...current, tacticalBoard, pendingVehicleCollision: null, tacticalError: null };
+    });
+
+    if (pedestrianHit && Number.isFinite(outcome.pedestrianDamage)) {
+      const current = latestState.current;
+      const victim = current.characters.find(character => character.id === target.id);
+      if (victim) {
+        const sheet = resolveCharacterArmorSheet(
+          victim,
+          [...BUILT_IN_ARMOR, ...current.customArmor],
+          false,
+          current.hardcoreRadiationRules,
+          current.mutantGhoulRadiationRules,
+          current.ghoulRadiationHealingOption,
+        );
+        const damageThreshold = (sheet.bodyArmor?.dtNormal ?? 0)
+          + (victim.naturalProtection?.dtNormal ?? 0)
+          + (sheet.carriedToolDefensiveBuffs.damageThreshold?.normal ?? 0);
+        const damageResistance = (sheet.bodyArmor?.drNormal ?? 0)
+          + (victim.naturalProtection?.drNormal ?? 0)
+          + (sheet.carriedToolDefensiveBuffs.damageResistance?.normal ?? 0);
+        const rawDamage = Math.max(0, Math.floor(outcome.pedestrianDamage ?? 0));
+        const mitigated = resolveDamagePipeline({
+          initialDiceDamage: rawDamage,
+          flatDamageBonus: 0,
+          criticalMultiplier: 1,
+          damageThreshold,
+          damageResistance,
+        });
+        applyCombatDamage(
+          genId(),
+          victim.id,
+          mitigated.finalDamage,
+          mitigated.finalDamage > 0 ? 1 : 0,
+          'torso',
+        );
+        setPosition(victim.id, 'prone');
+        if (outcome.pedestrianBrokenLimbLocation) {
+          addInjury(victim.id, {
+            id: genId(),
+            location: outcome.pedestrianBrokenLimbLocation,
+            severity: 'broken',
+            description: 'Broken limb from vehicle impact',
+            toHitPenalty: 0,
+            skillPenalty: {},
+            movementPenalty: 0,
+            isActive: true,
+            source: `${source?.name ?? 'Vehicle'} collision`,
+          });
+        }
+        addCombatLogEntry(
+          `${source?.name ?? 'Vehicle'} runs down ${victim.name}: ${rawDamage} raw damage → ${mitigated.finalDamage} after ${damageThreshold} DT and ${Math.min(90, damageResistance)}% DR; knocked prone${outcome.pedestrianBrokenLimbLocation ? ` with a broken ${outcome.pedestrianBrokenLimbLocation}.` : '.'}`,
+          'damage',
+          event.vehicleCharacterId,
+          victim.id,
+        );
+      }
+    }
+    if (sourceFailed) {
+      queueVehiclePilotCrash(event.vehicleCharacterId, event.speedKph, 'nudge', event.impactCell);
+    }
+    if (targetFailed) {
+      queueVehiclePilotCrash(event.targetCharacterId, event.targetSpeedKph, 'nudge', event.impactCell);
+    }
+    if (!sourceFailed && !targetFailed) {
+      if (event.sourcePilotFailed) queueVehiclePilotCrash(event.vehicleCharacterId, event.speedKph);
+      else nextTurn();
+    } else if (event.sourcePilotFailed && !sourceFailed) {
+      queueVehiclePilotCrash(event.vehicleCharacterId, event.speedKph);
+    }
+  }, [addCombatLogEntry, addInjury, applyCombatDamage, nextTurn, queueVehiclePilotCrash, setPosition, setState]);
 
   const nextRound = useCallback(() => {
     setState(s => {
@@ -4122,6 +4370,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, missingExplosiveBlastZoneHouseRule: enabled }));
   }, []);
 
+  const setVehicleCrashExitMode = useCallback((mode: AppState['vehicleCrashExitMode']) => {
+    setState(s => ({ ...s, vehicleCrashExitMode: mode }));
+  }, []);
+
   const setAutomaticInventoryTrackingEnabled = useCallback((enabled: boolean) => {
     setState(s => {
       const allWeapons = [...BUILT_IN_WEAPONS, ...s.customWeapons];
@@ -4190,6 +4442,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...state,
       dismissPendingVehicleTreadCrash,
       reopenPendingVehicleTreadCrash,
+      dismissPendingVehicleCollision,
+      reopenPendingVehicleCollision,
+      resolvePendingVehicleCollision,
       updatePendingVehicleTreadCrash,
       completePendingVehicleCrash,
       queueVehiclePilotCrash,
@@ -4203,6 +4458,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       allWeapons, allArmor, allAmmo, allVehicles,
         addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry, clearCombatLogEntries,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
+        setVehicleCrashExitMode,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,

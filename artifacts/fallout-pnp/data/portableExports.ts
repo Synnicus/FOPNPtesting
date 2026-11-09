@@ -803,6 +803,9 @@ function isCharacterRecord(value: unknown): value is Character {
     && (value.vehicleCrew === undefined || isRecord(value.vehicleCrew)
       && (value.vehicleCrew.pilotCharacterId === undefined || typeof value.vehicleCrew.pilotCharacterId === 'string')
       && (value.vehicleCrew.gunnerCharacterId === undefined || typeof value.vehicleCrew.gunnerCharacterId === 'string')
+      && (value.vehicleCrew.gunnerWeaponSlotIds === undefined
+        || isStringArray(value.vehicleCrew.gunnerWeaponSlotIds)
+        && value.vehicleCrew.gunnerWeaponSlotIds.length <= 100)
       && (value.vehicleCrew.passengerCharacterIds === undefined
         || isRecord(value.vehicleCrew.passengerCharacterIds)
         && Object.entries(value.vehicleCrew.passengerCharacterIds).length <= 100

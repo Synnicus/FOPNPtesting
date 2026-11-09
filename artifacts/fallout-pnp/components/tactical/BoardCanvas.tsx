@@ -986,7 +986,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               const wallPiece = (side: BuildingWallSide, x: number, y: number, w: number, h: number, key: string) => {
                 const uri = building?.walls[side].textureDataUri ?? item?.imageDataUri;
                 return uri
-                  ? <SvgImage key={key} href={uri} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice" />
+                  ? <RecoverableSvgImage key={key} reloadKey={assetReloadKey} href={uri}
+                    x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice" />
                   : <Rect key={key} x={x} y={y} width={w} height={h} fill={c.primary} />;
               };
               const doorSide = building?.doorwaySide;
@@ -1022,10 +1023,14 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
               };
               return (
                 <G key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`} testID={`obstacle-building-${o.id}`}>
-                  {!board.roofsHidden && building?.roofStyle && building.roofStyle !== 'none' && roofUri ? (
-                    <SvgImage href={roofUri} x={bounds.left} y={bounds.top} width={width} height={depth}
-                      preserveAspectRatio="xMidYMid slice" />
-                  ) : null}
+                  {!board.roofsHidden && building?.roofStyle && building.roofStyle !== 'none'
+                    ? roofUri
+                      ? <RecoverableSvgImage reloadKey={assetReloadKey} href={roofUri}
+                        x={bounds.left} y={bounds.top} width={width} height={depth}
+                        preserveAspectRatio="xMidYMid slice" />
+                      : <Rect x={bounds.left} y={bounds.top} width={width} height={depth}
+                        fill={c.muted} opacity={0.85} />
+                    : null}
                   {horizontalWalls('north', bounds.top)}
                   {horizontalWalls('south', bounds.top + depth - wallThickness)}
                   {verticalWalls('west', bounds.left)}

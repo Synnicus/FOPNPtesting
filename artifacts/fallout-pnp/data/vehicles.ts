@@ -9,7 +9,7 @@ export interface VehicleTreadCrashEvent {
   category: VehicleCategory;
   speedKph: number | null;
   wasMoving: boolean;
-  cause?: 'tread-failure' | 'pilot-failure';
+  cause?: 'tread-failure' | 'pilot-failure' | 'nudge';
   dismissed?: boolean;
   resolution?: VehicleTreadCrashResolution;
 }
@@ -156,7 +156,9 @@ export function normalizePendingVehicleTreadCrashes(
     const category = VALID_VEHICLE_CATEGORIES.includes(candidate.category as VehicleCategory)
       ? candidate.category as VehicleCategory
       : vehicle.vehicle!.category;
-    const cause = candidate.cause === 'pilot-failure' ? 'pilot-failure' : 'tread-failure';
+    const cause = candidate.cause === 'pilot-failure' || candidate.cause === 'nudge'
+      ? candidate.cause
+      : 'tread-failure';
     eventIds.add(candidate.id);
     return [{
       id: candidate.id,

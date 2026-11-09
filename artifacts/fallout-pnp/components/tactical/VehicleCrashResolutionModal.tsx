@@ -3,8 +3,9 @@ import { Modal, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import type { Armor, Character, Injury, Weapon } from '@/context/types';
+import type { VehicleCrashExitMode } from '@/data/campaignOptions';
 import type { TacticalBoard } from '@/data/tacticalBoard';
-import { makeBoardToken } from '@/data/tacticalBoard';
+import { makeBoardToken, vehicleCrashExitPlacements } from '@/data/tacticalBoard';
 import { createCombatInjury } from '@/data/injuries';
 import { rollVehicleCrashOccupant } from '@/data/vehicleCrashRules';
 import {
@@ -28,6 +29,7 @@ type SinkingGearCandidate = {
 
 type Props = {
   inline?: boolean;
+  exitMode: VehicleCrashExitMode;
   event: VehicleTreadCrashEvent | null;
   characters: Character[];
   weapons: Weapon[];
@@ -68,6 +70,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
   const [frameRolls, setFrameRolls] = useState<number[] | null>(null);
   const [limbLocations, setLimbLocations] = useState<Record<string, VehicleCrashLimbLocation>>({});
   const [sinkingGearIds, setSinkingGearIds] = useState<string[]>([]);
+  const [promptExitChoice, setPromptExitChoice] = useState<boolean | null>(null);
   const [applying, setApplying] = useState(false);
 
   const event = props.event;
@@ -173,6 +176,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
     setFrameRolls(savedResolution?.frameRolls ?? null);
     setLimbLocations(savedResolution?.limbLocations ?? {});
     setSinkingGearIds(initialSinkingGearIds);
+    setPromptExitChoice(props.exitMode === 'prompt' ? null : props.exitMode === 'automatic');
     setApplying(false);
     if (!savedResolution) {
       props.updateResolution(event.id, {
@@ -234,6 +238,9 @@ export default function VehicleCrashResolutionModal(props: Props) {
 
   const applyGroundCrash = () => {
     if (!event || !vehicleCharacter || !crashRolls || !frameRolls || applying) return;
+    const forceExit = props.exitMode === 'automatic'
+      || (props.exitMode === 'prompt' && promptExitChoice === true);
+    if (props.exitMode === 'prompt' && promptExitChoice === null) return;
     setApplying(true);
     const frameDamage = frameRolls.reduce((sum, roll) => sum + roll, 0);
     for (const occupant of occupants) {
@@ -247,11 +254,11 @@ export default function VehicleCrashResolutionModal(props: Props) {
       props.updateCharacter({
         ...occupant,
         currentHp: headWoundHp,
-        wreckageEscape: {
+        wreckageEscape: forceExit ? {
           vehicleCharacterId: event.vehicleCharacterId,
           roundsRemaining: escapeRounds,
           brokenLimb: result.brokenLimb,
-        },
+        } : undefined,
         ...(result.headWound ? {
           isKnockedOut: true,
           knockOutRoundsLeft: knockoutRounds,
@@ -281,12 +288,28 @@ export default function VehicleCrashResolutionModal(props: Props) {
       },
     });
     if (frameDamage > 0) props.applyDamage(event.vehicleCharacterId, frameDamage);
-    props.updateTacticalBoard(board => ({
-      ...board,
-      tokens: board.tokens.map(token => token.characterId === event.vehicleCharacterId
-        ? { ...token, speedKph: 0 }
-        : token),
-    }));
+    props.updateTacticalBoard(board => {
+      const occupantIds = occupants.map(occupant => occupant.id);
+      const placements = forceExit
+        ? vehicleCrashExitPlacements(
+          board,
+          event.vehicleCharacterId,
+          occupantIds,
+          vehicleCharacter.vehicleCrew?.pilotCharacterId,
+        )
+        : {};
+      const occupantIdSet = new Set(occupantIds);
+      const tokens = board.tokens
+        .filter(token => !forceExit || !occupantIdSet.has(token.characterId))
+        .map(token => token.characterId === event.vehicleCharacterId ? { ...token, speedKph: 0 } : token);
+      if (forceExit) {
+        for (const occupantId of occupantIds) {
+          const cell = placements[occupantId];
+          if (cell) tokens.push(makeBoardToken(occupantId, cell));
+        }
+      }
+      return { ...board, tokens };
+    });
     props.onComplete(event.id);
   };
 
@@ -358,6 +381,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
     if (event && !applying) props.onDismiss(event.id);
   };
   const canApplyGround = !!crashRolls && !!frameRolls
+    && (props.exitMode !== 'prompt' || promptExitChoice !== null)
     && occupants.every(occupant => !crashRolls[occupant.id]?.brokenLimb || !!limbLocations[occupant.id]);
   const headWoundRounds = (occupant: Character) => Math.max(0, 15 - occupant.special.endurance);
 
@@ -382,7 +406,9 @@ export default function VehicleCrashResolutionModal(props: Props) {
           }}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.destructive, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.1 }}>
-                {boat ? 'SEA VEHICLE CAPSIZE' : event?.cause === 'pilot-failure' ? 'FAILED PILOT CHECK · CRASH' : 'TREAD FAILURE · CRASH'}
+                {boat ? 'SEA VEHICLE CAPSIZE' : event?.cause === 'pilot-failure'
+                  ? 'FAILED PILOT CHECK · CRASH'
+                  : event?.cause === 'nudge' ? 'NUDGE COLLISION · CRASH' : 'TREAD FAILURE · CRASH'}
               </Text>
               {event ? <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 3 }}>
                 {event.vehicleName} · {event.wasMoving ? 'Moving before failure' : 'Stopped before failure'}
@@ -576,6 +602,49 @@ export default function VehicleCrashResolutionModal(props: Props) {
                 >
                   <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>ROLL CRASH RESULTS</Text>
                 </Touch>
+                {props.exitMode === 'prompt' ? (
+                  <View
+                    testID="vehicle-crash-exit-prompt"
+                    style={{ gap: 7, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.background }}
+                  >
+                    <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
+                      FORCE VEHICLE EXIT?
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                      Choose whether occupants must escape this wreck after crash damage is applied.
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 7 }}>
+                      {([
+                        { value: true, label: 'FORCE EXIT' },
+                        { value: false, label: 'KEEP INSIDE' },
+                      ] as const).map(option => {
+                        const selected = promptExitChoice === option.value;
+                        return (
+                          <Touch
+                            key={option.label}
+                            testID={`vehicle-crash-exit-choice-${option.value ? 'exit' : 'inside'}`}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: selected }}
+                            onPress={() => setPromptExitChoice(option.value)}
+                            style={{
+                              flex: 1,
+                              alignItems: 'center',
+                              padding: 9,
+                              borderWidth: 1,
+                              borderColor: selected ? colors.primary : colors.border,
+                              borderRadius: colors.radius,
+                              backgroundColor: selected ? colors.primary : colors.card,
+                            }}
+                          >
+                            <Text style={{ color: selected ? colors.primaryForeground : colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                              {option.label}
+                            </Text>
+                          </Touch>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
                 <Touch
                   testID="tread-crash-apply-results"
                   accessibilityRole="button"

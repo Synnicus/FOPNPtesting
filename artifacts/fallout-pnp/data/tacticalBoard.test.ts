@@ -15,7 +15,7 @@ import {
   calculateDrivingSpeedStep, drivingPilotCheck, movementAP,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
-  resolveDrivingVehicleTurn, tokenDistance,
+  resolveDrivingVehicleTurn, tokenDistance, vehicleCrashExitPlacements, nextVehiclePathCollision,
 } from './tacticalBoard.ts';
 import { BUILT_IN_VEHICLES, DEFAULT_PILOT_TERRAIN_ID, spawnVehicleCharacter } from './vehicles.ts';
 import { rollVehicleCrashOccupant } from './vehicleCrashRules.ts';
@@ -766,7 +766,12 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
     path.cells.at(-1),
   );
   assert.equal(done.tokens[0].speedKph, 10);
-  assert.equal(done.tokens[1].q, 5); assert.equal(done.tokens[1].speedKph, 0);
+  assert.deepEqual(
+    { q: done.tokens[1].q, r: done.tokens[1].r },
+    path2.cells.at(-1),
+    'a failed Pilot check still reaches the queued route destination before stopping',
+  );
+  assert.equal(done.tokens[1].speedKph, 0);
   assert.deepEqual(resolveDrivingVehicleTurn(done, 'v2', 1), done);
   const turningPath = planDriving(vt, vehicle, { ...input, maneuver: 'left' }, board);
   const turned = resolveDrivingVehicleTurn({
@@ -775,6 +780,48 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
   }, 'v', 1);
   assert.equal(turned.tokens[0].facing, turningPath.facing,
     'the vehicle keeps the final heading from its resolved driving path');
+});
+test('vehicle crash egress places the driver on the left and crew in unique clear cells', () => {
+  const vehicleToken = { ...makeBoardToken('crashed-vehicle', { q: 5, r: 5 }, true), facing: 0 };
+  const boardWithVehicle = {
+    ...board,
+    tokens: [
+      vehicleToken,
+      makeBoardToken('blocking-combatant', { q: 4, r: 5 }),
+    ],
+  };
+  const placements = vehicleCrashExitPlacements(
+    boardWithVehicle,
+    'crashed-vehicle',
+    ['driver', 'passenger-1', 'passenger-2'],
+    'driver',
+  );
+  const cells = Object.values(placements);
+  assert.equal(cells.length, 3);
+  assert.equal(new Set(cells.map(cell => `${cell.q}:${cell.r}`)).size, cells.length);
+  assert.ok(!cells.some(cell => cell.q === 4 && cell.r === 5), 'egress does not overlap an occupied cell');
+  const driverBearing = facingToward(vehicleToken, placements.driver, board.grid)!;
+  assert.ok(driverBearing > 180 && driverBearing < 360, 'driver exits on the vehicle’s left side');
+});
+test('queued vehicle paths stop at the first character collision until it is resolved', () => {
+  const vehicleToken = makeBoardToken('moving-vehicle', token, true);
+  const path = { ...planDriving(vehicleToken, vehicle, input, board), check: 'success' as const };
+  const collisionCell = path.cells[0];
+  assert.ok(collisionCell);
+  const targetToken = makeBoardToken('pedestrian', collisionCell);
+  const pedestrian = { id: 'pedestrian', inStorage: false } as unknown as import('../context/types.ts').Character;
+  const pathBoard = { ...board, tokens: [{ ...vehicleToken, path }, targetToken] };
+  const collision = nextVehiclePathCollision(pathBoard, 'moving-vehicle', [pedestrian]);
+  assert.deepEqual(collision?.impactCell, collisionCell);
+  assert.equal(collision?.targetCharacterId, 'pedestrian');
+  assert.equal(collision?.sourcePilotFailed, false);
+  const resolved = nextVehiclePathCollision({
+    ...pathBoard,
+    tokens: pathBoard.tokens.map(item => item.characterId === 'moving-vehicle'
+      ? { ...item, path: { ...path, collisionExemptions: ['pedestrian'] } }
+      : item),
+  }, 'moving-vehicle', [pedestrian]);
+  assert.equal(resolved, null, 'a resolved collision does not reopen on the same route');
 });
 test('a queued vehicle path is rejected if a movement-blocking obstacle is added before resolution', () => {
   const vt = makeBoardToken('v', token, true);

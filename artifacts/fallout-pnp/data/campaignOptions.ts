@@ -4,6 +4,7 @@ import {
 } from './radiation.ts';
 
 export type CampaignVisualTheme = 'western' | 'eastern';
+export type VehicleCrashExitMode = 'automatic' | 'prompt' | 'never';
 
 export interface CampaignOptions {
   visualTheme: CampaignVisualTheme;
@@ -18,6 +19,8 @@ export interface CampaignOptions {
   automaticInventoryTrackingEnabled: boolean;
   mutantGhoulRadiationRules: boolean;
   ghoulRadiationHealingOption: GhoulRadiationHealingOption;
+  /** Whether occupants are forced out of vehicles after a ground crash. */
+  vehicleCrashExitMode: VehicleCrashExitMode;
 }
 
 export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
@@ -32,6 +35,7 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   automaticInventoryTrackingEnabled: false,
   mutantGhoulRadiationRules: false,
   ghoulRadiationHealingOption: 1,
+  vehicleCrashExitMode: 'automatic',
 };
 
 export function normalizeCampaignOptions(value: unknown): CampaignOptions {
@@ -79,5 +83,8 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
       ? options.mutantGhoulRadiationRules
       : DEFAULT_CAMPAIGN_OPTIONS.mutantGhoulRadiationRules,
     ghoulRadiationHealingOption: normalizeGhoulRadiationHealingOption(options.ghoulRadiationHealingOption),
+    vehicleCrashExitMode: options.vehicleCrashExitMode === 'prompt' || options.vehicleCrashExitMode === 'never'
+      ? options.vehicleCrashExitMode
+      : DEFAULT_CAMPAIGN_OPTIONS.vehicleCrashExitMode,
   };
 }

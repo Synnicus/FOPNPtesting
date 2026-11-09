@@ -890,6 +890,8 @@ export interface Character {
   vehicleCrew?: {
     pilotCharacterId?: string;
     gunnerCharacterId?: string;
+    /** Vehicle weapon mount IDs available to the assigned gunner. */
+    gunnerWeaponSlotIds?: string[];
     /** Passenger slots are numbered from 1 and sized from the vehicle's printed passenger capacity. */
     passengerCharacterIds?: Record<string, string>;
     /** Crew who have declared restraints before a crash. */

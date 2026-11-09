@@ -326,9 +326,8 @@ test('building editor, shotgun-shack preset, 2D/3D roofs, and roof toggle are co
   assert.match(obstacleLibrary, /roofStyle: 'gable'/);
   assert.match(buildingEditor, /building-workshop-3d-preview/);
   assert.match(buildingEditor, /building-wall-texture-/);
-  assert.match(buildingEditor, /building-roof-flat/);
-  assert.match(buildingEditor, /building-roof-gable/);
-  assert.match(buildingEditor, /building-roof-none/);
+  assert.match(buildingEditor, /testID=\{`building-roof-\$\{style\}`\}/);
+  assert.match(buildingEditor, /const ROOFS: BuildingRoofStyle\[\] = \['none', 'flat', 'gable'\]/);
   assert.match(buildingEditor, /pickBoardModel\(\['glb', 'stl'\]\)/);
   assert.match(board2D, /o\.displayMode === 'building'[\s\S]*?board\.roofsHidden/);
   assert.match(board3D, /addBuildingWalls[\s\S]*?addBuildingRoof[\s\S]*?!board\.roofsHidden/);

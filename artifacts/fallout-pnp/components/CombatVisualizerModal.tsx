@@ -99,6 +99,7 @@ export interface CombatVisualizerModalProps {
   attackPopup: React.ReactNode;
   areaAttackPopup?: React.ReactNode;
   vehicleCrashPopup?: React.ReactNode;
+  vehicleCollisionPopup?: React.ReactNode;
   criticalPopup?: React.ReactNode;
   damagePopup?: React.ReactNode;
   damageReady?: boolean;
@@ -3096,6 +3097,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         ) : null}
         {p.areaAttackPopup}
         {p.vehicleCrashPopup}
+        {p.vehicleCollisionPopup}
       </View>
       <AppTourGuideLayer layer="combat-visualizer-modal" />
     </Modal>

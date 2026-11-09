@@ -25,6 +25,7 @@ import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { TacticalHeaderContainer, TacticalHeaderIconButton } from '@/components/tactical/ui';
 import { boardSightline, boardTokenFor, tokenDistance, burstConeContainsCell, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
 import VehicleCrashResolutionModal from '@/components/tactical/VehicleCrashResolutionModal';
+import VehicleCollisionResolutionModal from '@/components/tactical/VehicleCollisionResolutionModal';
 import {
   createBoardMeleeAnimation,
   createBoardRangedMotionAnimations,
@@ -1501,6 +1502,12 @@ export default function CombatScreen() {
   const pilotTerrainVehicle = attacker?.vehicle ?? null;
   const defenderVehicleIsMoving = defenderVehiclePerformance?.inMotion ?? false;
   const { pilot: vehiclePilot, gunner: vehicleGunner } = resolveVehicleCrewAssignments(attacker, characters);
+  const selectedGunnerVehicle = attacker && !attacker.vehicle
+    ? characters.find(character => !!character.vehicle
+      && character.vehicleCrew?.gunnerCharacterId === attacker.id) ?? null
+    : null;
+  const mountedWeaponVehicle = attacker?.vehicle ? attacker : selectedGunnerVehicle;
+  const selectedGunnerSeat = !!selectedGunnerVehicle;
   const attackActor = attacker?.vehicle ? vehicleGunner : attacker;
   const pilotSheet = vehiclePilot ? resolveCombatSheet(
     vehiclePilot, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
@@ -1534,17 +1541,25 @@ export default function CombatScreen() {
   ) : null;
   // Empty hands still make a normal Unarmed attack. Treat them as the built-in
   // Fists and Feet profile without mutating the character's carried inventory.
-  const vehicleWeapons = attacker?.vehicle
-    ? (attacker.vehicle.weaponSlots ?? vehicleWeaponSlotsFromNames(attacker.vehicle.mountedWeapons))
+  const vehicleWeapons = mountedWeaponVehicle?.vehicle
+    ? (() => {
+      const slots = mountedWeaponVehicle.vehicle!.weaponSlots
+        ?? vehicleWeaponSlotsFromNames(mountedWeaponVehicle.vehicle!.mountedWeapons);
+      const selectedSlotIds = new Set(mountedWeaponVehicle.vehicleCrew?.gunnerWeaponSlotIds ?? slots.map(slot => slot.id));
+      return slots.filter(slot => selectedSlotIds.has(slot.id))
         .map(slot => [...allWeapons, ...BUILT_IN_VEHICLE_WEAPONS].find(candidate => candidate.id === slot.weaponId))
-        .filter((candidate): candidate is Weapon => !!candidate)
+        .filter((candidate): candidate is Weapon => !!candidate);
+    })()
     : [];
+  const carriedActiveWeapon = attacker
+    ? (attacker.equippedWeaponId
+        ? allWeapons.find(w => w.id === attacker.equippedWeaponId) ?? null
+        : allWeapons.find(w => w.id === 'unarmed') ?? null)
+    : null;
   const activeWeapon = attacker
-    ? attacker.vehicle
-      ? vehicleWeapons[0] ?? null
-      : (attacker.equippedWeaponId
-          ? allWeapons.find(w => w.id === attacker.equippedWeaponId) ?? null
-          : allWeapons.find(w => w.id === 'unarmed') ?? null)
+    ? attacker.vehicle || selectedGunnerSeat
+      ? vehicleWeapons[0] ?? carriedActiveWeapon
+      : carriedActiveWeapon
     : null;
   const defenderWeapon = defender ? resolveDefenderHandWeapon(defender, allWeapons) : null;
   const naturalAttackWeapons = (attacker?.naturalAttacks ?? [])
@@ -1566,12 +1581,20 @@ export default function CombatScreen() {
     ? (activeWeapon?.id === leftWeapon!.id ? rightWeapon : leftWeapon)
     : null;
   const attackCandidates = Array.from(new Map(
-    (attacker?.vehicle ? vehicleWeapons : [leftWeapon, rightWeapon, ...naturalAttackWeapons])
+    (attacker?.vehicle
+      ? vehicleWeapons
+      : selectedGunnerSeat
+        ? [...vehicleWeapons, leftWeapon, rightWeapon, ...naturalAttackWeapons]
+        : [leftWeapon, rightWeapon, ...naturalAttackWeapons])
       .filter((candidate): candidate is Weapon => !!candidate)
       .map(candidate => [candidate.id, candidate]),
   ).values());
   // Every rule below consumes this one authoritative attack-session weapon.
   const weapon = resolveAttackWeapon(activeWeapon, attackWeaponId, attackCandidates);
+  const selectedMountedWeapon = !!weapon && vehicleWeapons.some(candidate => candidate.id === weapon.id);
+  const weaponAmmoOwner = selectedMountedWeapon ? mountedWeaponVehicle : attacker;
+  const weaponAmmoOwnerFor = (candidate: Weapon) =>
+    vehicleWeapons.some(mounted => mounted.id === candidate.id) ? mountedWeaponVehicle : attacker;
   const weaponAreaAttack = weapon
     ? getWeaponAreaAttack(weapon) ?? (weapon.category === 'minesTraps' ? {
         kind: 'explosion' as const,
@@ -1584,22 +1607,23 @@ export default function CombatScreen() {
       } : undefined)
     : undefined;
   const isVehicleCannonAreaAttack = !!(
-    attacker?.vehicle && weaponAreaAttack?.profileId?.startsWith('vehicle-cannon:')
+    selectedMountedWeapon && weaponAreaAttack?.profileId?.startsWith('vehicle-cannon:')
   );
   // Profiled devices use the area resolver. Legacy/custom mines and traps
   // without a profile deliberately retain the normal custom weapon dice path.
   const isMineTrap = weapon?.category === 'minesTraps' || (!!weaponAreaAttack && !isVehicleCannonAreaAttack);
   const usesAreaAttackProfile = !!weaponAreaAttack && !isVehicleCannonAreaAttack;
-  const heldWeapons: Weapon[] = attacker?.vehicle
+  const heldWeapons: Weapon[] = selectedMountedWeapon
     ? (weapon ? [weapon] : [])
     : dualWielding
       ? [leftWeapon, rightWeapon].filter((w): w is Weapon => !!w)
       : (weapon ? [weapon] : []);
   const reserveForWeapon = (heldWeapon: Weapon) => {
-    const state = attacker?.weaponAmmoStates?.find(candidate => candidate.weaponId === heldWeapon.id);
+    const owner = weaponAmmoOwnerFor(heldWeapon);
+    const state = owner?.weaponAmmoStates?.find(candidate => candidate.weaponId === heldWeapon.id);
     const reserveAmmo = resolveEquippedAmmoType(heldWeapon, state?.ammoTypeId, allAmmo);
     return reserveAmmo
-      ? getInventoryItemQuantity(attacker?.inventoryItems, 'ammo', reserveAmmo.id)
+      ? getInventoryItemQuantity(owner?.inventoryItems, 'ammo', reserveAmmo.id)
       : 0;
   };
   const magazineSizeForWeapon = (heldWeapon: Weapon) => {
@@ -1610,11 +1634,11 @@ export default function CombatScreen() {
   const reloadableHeldWeapons = heldWeapons.filter(heldWeapon => {
     if (heldWeapon.magazineSize <= 0) return false;
     const magazineSize = magazineSizeForWeapon(heldWeapon);
-    const currentAmmo = attacker?.weaponAmmoStates?.find(state => state.weaponId === heldWeapon.id)?.currentAmmo ?? magazineSize;
+    const currentAmmo = weaponAmmoOwnerFor(heldWeapon)?.weaponAmmoStates?.find(state => state.weaponId === heldWeapon.id)?.currentAmmo ?? magazineSize;
     return currentAmmo < magazineSize && (!automaticInventoryTrackingEnabled || reserveForWeapon(heldWeapon) > 0);
   });
   const heldAmmoStatuses = [
-    { weapon: attacker?.vehicle ? weapon : activeWeapon, role: 'PRIMARY' },
+    { weapon: selectedMountedWeapon ? weapon : activeWeapon, role: 'PRIMARY' },
     { weapon: offhandWeapon, role: 'OFF-HAND' },
   ]
     .filter((candidate): candidate is { weapon: Weapon; role: string } =>
@@ -1622,7 +1646,8 @@ export default function CombatScreen() {
     .filter((candidate, index, candidates) =>
       candidates.findIndex(other => other.weapon.id === candidate.weapon.id) === index)
     .map(({ weapon: heldWeapon, role }) => {
-      const state = attacker?.weaponAmmoStates.find(candidate => candidate.weaponId === heldWeapon.id);
+      const owner = weaponAmmoOwnerFor(heldWeapon);
+      const state = owner?.weaponAmmoStates.find(candidate => candidate.weaponId === heldWeapon.id);
       const effects = computeModEffects(heldWeapon);
       const customEffects = computeCustomWeaponModEffects(heldWeapon.mods, customWeaponMods, heldWeapon);
       const magazineSize = Math.round(heldWeapon.magazineSize * (effects.magazineMult ?? 1) * customEffects.magazineMult);
@@ -1937,7 +1962,7 @@ export default function CombatScreen() {
 
   // ─── Loaded ammo type (data/ammo.ts) ───────────────────────────────────────
   const ammoTypeId = (attacker && weapon)
-    ? attacker.weaponAmmoStates?.find(a => a.weaponId === weapon.id)?.ammoTypeId
+    ? weaponAmmoOwner?.weaponAmmoStates?.find(a => a.weaponId === weapon.id)?.ammoTypeId
     : undefined;
   const loadedAmmo: AmmoType | null = resolveEquippedAmmoType(weapon, ammoTypeId, allAmmo) ?? null;
   const empAttack = !!weapon?.emp || !!loadedAmmo?.emp;
@@ -2039,7 +2064,7 @@ export default function CombatScreen() {
     : 0;
 
   // Ammo state
-  const ammoState = (attacker && weapon) ? attacker.weaponAmmoStates?.find(a => a.weaponId === weapon.id) : null;
+  const ammoState = (attacker && weapon) ? weaponAmmoOwner?.weaponAmmoStates?.find(a => a.weaponId === weapon.id) : null;
   const currentAmmo = ammoState?.currentAmmo ?? effectiveMagazine;
   const hasAmmo = !weapon || weapon.magazineSize === 0 || currentAmmo > 0;
 
@@ -3012,7 +3037,7 @@ export default function CombatScreen() {
     }
     if (!spendAttackResources(
       attackActor.id,
-      attacker?.id ?? attackActor.id,
+      weaponAmmoOwner?.id ?? attacker?.id ?? attackActor.id,
       weapon?.id ?? null,
       effectiveAPCost,
       attackAmmoCostAtConfirmation,
@@ -3023,7 +3048,7 @@ export default function CombatScreen() {
     setApSpent(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, [attackActor, attacker, weapon, effectiveAPCost, attackerHasAP, attackerHasAmmoForAttack,
-    attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, spendAttackResources]);
+    attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, weaponAmmoOwner, spendAttackResources]);
 
   const openWeaponAreaAttack = useCallback(() => {
     if (attacker?.combatDevice && attacker.combatDevice.status !== 'armed') {
@@ -3199,7 +3224,7 @@ export default function CombatScreen() {
   const selectAttackWeapon = useCallback((weaponId: string) => {
     if (weapon?.id === weaponId) return;
     setAttackWeaponId(weaponId === activeWeapon?.id ? null : weaponId);
-    const selectedWeapon = allWeapons.find(item => item.id === weaponId);
+    const selectedWeapon = attackCandidates.find(item => item.id === weaponId);
     if (attacker && selectedWeapon) {
       app.addCombatLogEntry(`${attacker.name} selects ${selectedWeapon.name} for attacks.`, 'action', attacker.id);
     }
@@ -3211,19 +3236,20 @@ export default function CombatScreen() {
     setDamageOverride('');
     resetAttackState();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [weapon, activeWeapon, attacker, allWeapons, app.addCombatLogEntry, hasAmmo, weaponBroken, loadedAmmo, automaticInventoryTrackingEnabled, reloadApCost, spendAP, reloadWeapon, resetAttackState]);
+  }, [weapon, activeWeapon, attacker, attackCandidates, app.addCombatLogEntry, hasAmmo, weaponBroken, loadedAmmo, automaticInventoryTrackingEnabled, reloadApCost, spendAP, reloadWeapon, resetAttackState]);
 
   // Reload a SPECIFIC held gun (dual-wield chooser) — uses that weapon's own
   // mods for reload cost/magazine, not the active weapon's.
   const handleReloadWeapon = useCallback((w: Weapon) => {
     if (!attacker) return;
+    const ammoOwner = weaponAmmoOwnerFor(w) ?? attacker;
     const fx = computeModEffects(w);
     const customFx = computeCustomWeaponModEffects(w.mods, customWeaponMods, w);
     const mag = Math.round(w.magazineSize * (fx.magazineMult ?? 1) * customFx.magazineMult);
-    const state = attacker.weaponAmmoStates.find(a => a.weaponId === w.id);
+    const state = ammoOwner.weaponAmmoStates.find(a => a.weaponId === w.id);
     const cur = state?.currentAmmo ?? mag;
     const ammo = resolveEquippedAmmoType(w, state?.ammoTypeId, allAmmo);
-    const reserve = ammo ? getInventoryItemQuantity(attacker.inventoryItems, 'ammo', ammo.id) : 0;
+    const reserve = ammo ? getInventoryItemQuantity(ammoOwner.inventoryItems, 'ammo', ammo.id) : 0;
     const cost = Math.min(
       fx.reloadApOverride ?? AP_COSTS.RELOAD,
       customFx.reloadApOverride ?? AP_COSTS.RELOAD,
@@ -3243,14 +3269,14 @@ export default function CombatScreen() {
       else Alert.alert('Not Enough AP', `Reload needs ${cost} AP; ${attackActor?.name ?? 'the gunner'} has ${attackActor?.currentAP ?? 0}.`);
       return;
     }
-    reloadWeapon(attacker.id, w.id);
+    reloadWeapon(ammoOwner.id, w.id);
     app.addCombatLogEntry(
       appendApSpentToCombatLog(`${attackActor?.name ?? attacker.name} reloads ${w.name}.`, cost),
       'action',
       attackActor?.id ?? attacker.id,
     );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-  }, [attacker, attackActor, customWeaponMods, allAmmo, automaticInventoryTrackingEnabled, spendAP, reloadWeapon, app.addCombatLogEntry]);
+  }, [attacker, attackActor, customWeaponMods, allAmmo, automaticInventoryTrackingEnabled, spendAP, reloadWeapon, app.addCombatLogEntry, weaponAmmoOwnerFor]);
 
   // Using a chem costs 3 AP. Inventory, AP, and immediate effect changes are
   // committed together when Automatic Inventory Tracking is enabled.
@@ -3377,13 +3403,14 @@ export default function CombatScreen() {
   // The separate player-action override uses the same picker without charging AP.
   const handleSetAmmo = useCallback((newAmmoId: string | undefined) => {
     if (!attacker || !weapon) return;
-    const currentAmmoId = attacker.weaponAmmoStates.find(state => state.weaponId === weapon.id)?.ammoTypeId;
+    const ammoOwner = weaponAmmoOwnerFor(weapon) ?? attacker;
+    const currentAmmoId = ammoOwner.weaponAmmoStates.find(state => state.weaponId === weapon.id)?.ammoTypeId;
     if (currentAmmoId === newAmmoId) {
       closeAmmoPicker();
       return;
     }
     if (automaticInventoryTrackingEnabled && newAmmoId
-      && getInventoryItemQuantity(attacker.inventoryItems, 'ammo', newAmmoId) <= 0) {
+      && getInventoryItemQuantity(ammoOwner.inventoryItems, 'ammo', newAmmoId) <= 0) {
       const message = 'This ammunition is no longer in the character’s inventory.';
       if (Platform.OS === 'web') alert(message);
       else Alert.alert('Ammo Not Available', message);
@@ -3398,9 +3425,9 @@ export default function CombatScreen() {
       );
       return;
     }
-    setAmmoType(attacker.id, weapon.id, newAmmoId);
+    setAmmoType(ammoOwner.id, weapon.id, newAmmoId);
     const ammoName = newAmmoId ? allAmmo.find(ammo => ammo.id === newAmmoId)?.name ?? newAmmoId : 'default ammunition';
-    const actionActor = ammoPickerCosted ? apActor : attacker;
+    const actionActor = ammoPickerCosted ? apActor : attackActor ?? attacker;
     const actionText = `${actionActor.name} changes ${weapon.name} ammunition to ${ammoName}.`;
     app.addCombatLogEntry(
       ammoPickerCosted ? appendApSpentToCombatLog(actionText, reloadApCost) : actionText,
@@ -3421,6 +3448,7 @@ export default function CombatScreen() {
     spendAP,
     closeAmmoPicker,
     app.addCombatLogEntry,
+    weaponAmmoOwnerFor,
   ]);
 
   // Equip into a specific hand, charging AP unless free. Used directly for
@@ -4102,8 +4130,8 @@ export default function CombatScreen() {
       </Text>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         {(attacker.position ?? 'standing') === 'standing' && (
-          <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => handleApAction(AP_COSTS.CHANGE_POSITION, 'crouching')}>
-            <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>CROUCH ({AP_COSTS.CHANGE_POSITION} AP)</Text>
+          <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => handleApAction(4, 'standing')}>
+            <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>STAND UP (4 AP)</Text>
           </TouchableOpacity>
         )}
         {(attacker.position ?? 'standing') === 'crouching' && (
@@ -5456,8 +5484,8 @@ export default function CombatScreen() {
                   {/* Position transitions — context-appropriate */}
                   <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                     {(attacker.position ?? 'standing') === 'standing' && (
-                      <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => handleApAction(AP_COSTS.CHANGE_POSITION, 'crouching')}>
-                        <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>CROUCH ({AP_COSTS.CHANGE_POSITION} AP)</Text>
+                      <TouchableOpacity style={{ flexGrow: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => handleApAction(4, 'standing')}>
+                        <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.foreground }}>STAND UP (4 AP)</Text>
                       </TouchableOpacity>
                     )}
                     {(attacker.position ?? 'standing') === 'crouching' && (
@@ -6644,18 +6672,37 @@ export default function CombatScreen() {
         subtitle={weaponPickerFree
           ? 'GM override — no AP spent'
           : `${AP_COSTS.EQUIP_WEAPON} AP — charged when a weapon is selected`}
-        options={WEAPON_CATEGORY_ORDER.flatMap(category =>
-          attackerInventory
-            .filter(w => w.category === category)
-            .map(w => ({
-              key: w.id,
-              label: `${w.name}${w.id === attacker?.equippedWeaponId ? '  (equipped)' : ''}`,
-              sublabel: `${w.damageDieCount}d${w.damageDie}${w.damageBonus ? `+${w.damageBonus}` : ''} ${DAMAGE_TYPE_LABELS[w.damageType]} · ${getWeaponHands(w)}H${w.magazineSize > 0 ? ` · mag ${w.magazineSize}` : ''}`,
-              disabled: w.id === attacker?.equippedWeaponId,
-              section: WEAPON_CATEGORY_LABELS[category].toUpperCase(),
-            })),
-        )}
-        onSelect={(id) => handleEquipWeapon(id, weaponPickerFree)}
+        options={[
+          ...WEAPON_CATEGORY_ORDER.flatMap(category =>
+            attackerInventory
+              .filter(w => w.category === category)
+              .map(w => ({
+                key: w.id,
+                label: `${w.name}${w.id === attacker?.equippedWeaponId ? '  (equipped)' : ''}`,
+                sublabel: `${w.damageDieCount}d${w.damageDie}${w.damageBonus ? `+${w.damageBonus}` : ''} ${DAMAGE_TYPE_LABELS[w.damageType]} · ${getWeaponHands(w)}H${w.magazineSize > 0 ? ` · mag ${w.magazineSize}` : ''}`,
+                disabled: w.id === attacker?.equippedWeaponId,
+                section: WEAPON_CATEGORY_LABELS[category].toUpperCase(),
+              })),
+          ),
+          ...(selectedGunnerSeat ? vehicleWeapons.map((mounted, index) => ({
+            key: mounted.id,
+            label: mounted.name,
+            sublabel: `Gunner mount ${index + 1}${mounted.magazineSize > 0 ? ` · mag ${mounted.magazineSize}` : ''}`,
+            section: 'GUNNER SEAT WEAPONS',
+          })) : []),
+        ]}
+        onSelect={id => {
+          if (selectedGunnerSeat && vehicleWeapons.some(mounted => mounted.id === id)) {
+            if (!weaponPickerFree && (!attackActor || !spendAP(attackActor.id, AP_COSTS.EQUIP_WEAPON))) {
+              notify('Not Enough AP', `Switching weapons needs ${AP_COSTS.EQUIP_WEAPON} AP.`);
+              return;
+            }
+            selectAttackWeapon(id);
+            setShowWeaponPicker(false);
+            return;
+          }
+          handleEquipWeapon(id, weaponPickerFree);
+        }}
         onClose={() => setShowWeaponPicker(false)}
       />
       {/* ─── Hand chooser: both hands hold 1H weapons — which gets replaced? ─── */}
@@ -6744,7 +6791,7 @@ export default function CombatScreen() {
     </>
   );
   const combatHudWeapons: CombatHudWeaponSlot[] = (() => {
-    const equippedSlots = attacker?.vehicle
+    const equippedSlots = attacker?.vehicle || selectedMountedWeapon
       ? vehicleWeapons.map((slotWeapon, index) => ({ slotWeapon, hand: tr('Mount {0}', index + 1) }))
       : bothHandsSameWeapon
         ? [{ slotWeapon: leftWeapon!, hand: tr('Both hands') }]
@@ -6769,11 +6816,12 @@ export default function CombatScreen() {
       const magazineSize = slotWeapon.magazineSize > 0
         ? Math.round(slotWeapon.magazineSize * (modEffects.magazineMult ?? 1) * customEffects.magazineMult)
         : 0;
-      const ammoState = attacker?.weaponAmmoStates?.find(state => state.weaponId === slotWeapon.id);
+      const ammoOwner = weaponAmmoOwnerFor(slotWeapon);
+      const ammoState = ammoOwner?.weaponAmmoStates?.find(state => state.weaponId === slotWeapon.id);
       const currentAmmo = magazineSize > 0 ? (ammoState?.currentAmmo ?? magazineSize) : undefined;
       const ammoType = resolveEquippedAmmoType(slotWeapon, ammoState?.ammoTypeId, allAmmo);
       const reserveAmmo = ammoType
-        ? getInventoryItemQuantity(attacker?.inventoryItems, 'ammo', ammoType.id)
+        ? getInventoryItemQuantity(ammoOwner?.inventoryItems, 'ammo', ammoType.id)
         : 0;
       const reloadApCost = Math.min(
         modEffects.reloadApOverride ?? AP_COSTS.RELOAD,
@@ -6826,6 +6874,7 @@ export default function CombatScreen() {
   const vehicleCrashEvent = pendingVehicleTreadCrashes.find(event => !event.dismissed) ?? null;
   const vehicleCrashResolutionProps = {
     event: vehicleCrashEvent,
+    exitMode: app.vehicleCrashExitMode,
     characters,
     weapons: allWeapons,
     armor: allArmor,
@@ -7008,7 +7057,7 @@ export default function CombatScreen() {
       chanceToHit={attackActor && defender && weapon ? shotChances[0] : null}
       aimedBodyPart={isAimed && !vehicleTargeting ? targetedAimLocation : null}
       targetingArchetype={defender ? aimedTargetArchetype(defender) : 'humanoid'}
-      onAttackerChange={id => { setAttackerId(id); setUseBoardRange(true); }}
+      onAttackerChange={id => { setAttackerId(id); setAttackWeaponId(null); setUseBoardRange(true); }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
       combatPanel={combatPanel}
       initiativeTrackerContent={initiativeTrackerContent}
@@ -7017,6 +7066,18 @@ export default function CombatScreen() {
       combatHudWeapons={combatHudWeapons}
       vehicleCrashPopup={vehicleCrashEvent
         ? <VehicleCrashResolutionModal inline {...vehicleCrashResolutionProps} />
+        : null}
+      vehicleCollisionPopup={app.pendingVehicleCollision
+        ? <VehicleCollisionResolutionModal
+          event={app.pendingVehicleCollision}
+          characters={characters}
+          board={app.tacticalBoard}
+          blindsideMode="gm"
+          failedDodgeDamageMode="crashDamage"
+          onResolve={app.resolvePendingVehicleCollision}
+          onDismiss={app.dismissPendingVehicleCollision}
+          onReopen={app.reopenPendingVehicleCollision}
+        />
         : null}
       selectedAttackWeaponId={weapon?.id ?? null}
       targetingRangeProfile={{

@@ -710,6 +710,8 @@ export default function CampaignOptionsModal({
   const {
     hardcoreRadiationRules,
     setHardcoreRadiationRules,
+    vehicleCrashExitMode,
+    setVehicleCrashExitMode,
     missingExplosiveBlastZoneHouseRule,
     setMissingExplosiveBlastZoneHouseRule,
     automaticInventoryTrackingEnabled,
@@ -893,6 +895,63 @@ export default function CampaignOptionsModal({
                   onValueChange={setMissingExplosiveBlastZoneHouseRule}
                   testID="explosive-ammo-mine-radius-toggle"
                 />
+
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="Vehicle crash exit rule"
+                  style={{
+                    padding: 14,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    borderRadius: palette.radius,
+                    backgroundColor: palette.secondary,
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: palette.foreground }}>
+                    Vehicle Crash Exit
+                  </Text>
+                  <Text style={{ fontSize: 11, lineHeight: 16, fontFamily: 'Inter_400Regular', color: palette.mutedForeground }}>
+                    Choose whether a ground-crash automatically makes occupants escape wreckage, asks first, or leaves them inside.
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                    {([
+                      { value: 'automatic', label: 'AUTOMATIC' },
+                      { value: 'prompt', label: 'ASK AFTER CRASH' },
+                      { value: 'never', label: 'NEVER FORCE EXIT' },
+                    ] as const).map(option => {
+                      const selected = vehicleCrashExitMode === option.value;
+                      return (
+                        <TouchableOpacity
+                          key={option.value}
+                          accessibilityRole="radio"
+                          accessibilityLabel={option.label}
+                          accessibilityState={{ checked: selected }}
+                          testID={`vehicle-crash-exit-${option.value}`}
+                          onPress={() => setVehicleCrashExitMode(option.value)}
+                          style={{
+                            minHeight: 38,
+                            paddingHorizontal: 11,
+                            justifyContent: 'center',
+                            borderWidth: 1,
+                            borderColor: selected ? palette.primary : palette.border,
+                            borderRadius: 7,
+                            backgroundColor: selected ? palette.primary : palette.card,
+                          }}
+                        >
+                          <Text style={{
+                            fontSize: 10,
+                            fontFamily: 'Inter_700Bold',
+                            letterSpacing: 0.5,
+                            color: selected ? palette.primaryForeground : palette.foreground,
+                          }}>
+                            {option.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
 
                 <PreferenceSwitchRow
                   label="Automatic Inventory Tracking"

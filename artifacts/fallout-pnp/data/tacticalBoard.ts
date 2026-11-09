@@ -34,6 +34,19 @@ export interface BoardPath {
   /** A failed Pilot roll cannot finish its vehicle turn until crash results are applied. */
   crashResolved?: boolean;
   driverAttackPenalty?: boolean;
+  /** Tokens already resolved as collisions on this queued route. */
+  collisionExemptions?: string[];
+}
+export interface VehicleCollisionEvent {
+  id: string;
+  vehicleCharacterId: string;
+  targetCharacterId: string;
+  impactCell: BoardCell;
+  speedKph: number;
+  targetSpeedKph: number;
+  round: number;
+  sourcePilotFailed: boolean;
+  dismissed?: boolean;
 }
 export interface BoardToken extends BoardCell {
   characterId: string;
@@ -349,6 +362,7 @@ export interface TacticalMap {
   crewLinks: Record<string, {
     pilotCharacterId?: string;
     gunnerCharacterId?: string;
+    gunnerWeaponSlotIds?: string[];
     passengerCharacterIds?: Record<string, string>;
   }>;
 }
@@ -412,6 +426,9 @@ export function isTacticalMap(value: unknown): value is TacticalMap {
     && !Array.isArray(crew)
     && (crew.pilotCharacterId === undefined || typeof crew.pilotCharacterId === 'string' && crew.pilotCharacterId.length <= 128)
     && (crew.gunnerCharacterId === undefined || typeof crew.gunnerCharacterId === 'string' && crew.gunnerCharacterId.length <= 128)
+    && (crew.gunnerWeaponSlotIds === undefined || Array.isArray(crew.gunnerWeaponSlotIds)
+      && crew.gunnerWeaponSlotIds.length <= 100
+      && crew.gunnerWeaponSlotIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128))
     && (crew.passengerCharacterIds === undefined || !!crew.passengerCharacterIds
       && typeof crew.passengerCharacterIds === 'object' && !Array.isArray(crew.passengerCharacterIds)
       && Object.entries(crew.passengerCharacterIds).length <= 100
@@ -434,6 +451,8 @@ export function crewLinksForCharacters(
     .map(character => [character.id, {
       ...(character.vehicleCrew?.pilotCharacterId ? { pilotCharacterId: character.vehicleCrew.pilotCharacterId } : {}),
       ...(character.vehicleCrew?.gunnerCharacterId ? { gunnerCharacterId: character.vehicleCrew.gunnerCharacterId } : {}),
+      ...(character.vehicleCrew?.gunnerWeaponSlotIds?.length
+        ? { gunnerWeaponSlotIds: [...character.vehicleCrew.gunnerWeaponSlotIds] } : {}),
       ...(Object.keys(character.vehicleCrew?.passengerCharacterIds ?? {}).length
         ? { passengerCharacterIds: { ...character.vehicleCrew!.passengerCharacterIds } } : {}),
     }]));
@@ -611,6 +630,9 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && (t.path.crashResolved === undefined || typeof t.path.crashResolved === 'boolean')
       && ['pending', 'success', 'failure'].includes(t.path.check)
       && (t.path.driverAttackPenalty === undefined || typeof t.path.driverAttackPenalty === 'boolean')
+      && (t.path.collisionExemptions === undefined || (Array.isArray(t.path.collisionExemptions)
+        && t.path.collisionExemptions.length <= 100
+        && t.path.collisionExemptions.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)))
       && (t.path.roll === undefined || (Number.isInteger(t.path.roll) && finite(t.path.roll, 1, 100)))
       && Array.isArray(t.path.cells) && t.path.cells.length > 0 && t.path.cells.length <= 1024 && t.path.cells.every(cellValid))))) return false;
   if (!b.obstacles.every(o => o && shape(o, isObstacleImage)
@@ -811,6 +833,101 @@ export function cellDistance(a: BoardCell, b: BoardCell, grid: BoardGrid): numbe
  */
 export function footprint(token: BoardToken, _grid: BoardGrid): BoardCell[] {
   return [{ q: token.q, r: token.r }];
+}
+/** Assign unique, unobstructed cells around a crashed vehicle to its escaping crew. */
+export function vehicleCrashExitPlacements(
+  board: TacticalBoard,
+  vehicleCharacterId: string,
+  occupantIds: readonly string[],
+  driverCharacterId?: string,
+): Record<string, BoardCell> {
+  const vehicleToken = board.tokens.find(token => token.characterId === vehicleCharacterId);
+  if (!vehicleToken || occupantIds.length === 0) return {};
+
+  const crew = new Set(occupantIds);
+  const occupied = new Set(board.tokens
+    .filter(token => token.characterId !== vehicleCharacterId && !crew.has(token.characterId))
+    .flatMap(token => footprint(token, board.grid))
+    .map(cell => `${cell.q}:${cell.r}`));
+  for (const obstacle of board.obstacles) {
+    for (const cell of obstacleAffectedCells(obstacle, board.grid)) occupied.add(`${cell.q}:${cell.r}`);
+  }
+
+  const maxRadius = Math.min(12, Math.max(3, occupantIds.length + 1));
+  const candidates: Array<{ cell: BoardCell; radius: number; bearing: number; side: 'left' | 'right' }> = [];
+  for (let q = vehicleToken.q - maxRadius; q <= vehicleToken.q + maxRadius; q++) {
+    for (let r = vehicleToken.r - maxRadius; r <= vehicleToken.r + maxRadius; r++) {
+      const cell = { q, r };
+      const radius = cellDistance(vehicleToken, cell, board.grid);
+      if (radius < 1 || radius > maxRadius || occupied.has(`${q}:${r}`)) continue;
+      const bearing = facingToward(vehicleToken, cell, board.grid) ?? vehicleToken.facing;
+      const relative = ((bearing - vehicleToken.facing + 360) % 360);
+      candidates.push({ cell, radius, bearing, side: relative > 0 && relative < 180 ? 'right' : 'left' });
+    }
+  }
+  const angleGap = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+  const byDistance = (side: 'left' | 'right') => [...candidates].sort((a, b) =>
+    a.radius - b.radius
+    || angleGap(a.bearing, (vehicleToken.facing + (side === 'left' ? 270 : 90)) % 360)
+      - angleGap(b.bearing, (vehicleToken.facing + (side === 'left' ? 270 : 90)) % 360),
+  );
+  const placements: Record<string, BoardCell> = {};
+  const reserved = new Set<string>();
+  const assign = (id: string, preferredSide: 'left' | 'right') => {
+    const available = (side: 'left' | 'right') =>
+      byDistance(side).find(candidate => candidate.side === side && !reserved.has(`${candidate.cell.q}:${candidate.cell.r}`));
+    const selected = available(preferredSide)
+      ?? available(preferredSide === 'left' ? 'right' : 'left')
+      ?? candidates.find(candidate => !reserved.has(`${candidate.cell.q}:${candidate.cell.r}`));
+    if (!selected) return;
+    const key = `${selected.cell.q}:${selected.cell.r}`;
+    reserved.add(key);
+    placements[id] = selected.cell;
+  };
+
+  const driverId = driverCharacterId && crew.has(driverCharacterId) ? driverCharacterId : occupantIds[0];
+  assign(driverId, 'left');
+  let passengerSide: 'left' | 'right' = 'right';
+  for (const id of occupantIds) {
+    if (id === driverId) continue;
+    assign(id, passengerSide);
+    passengerSide = passengerSide === 'left' ? 'right' : 'left';
+  }
+  return placements;
+}
+export function nextVehiclePathCollision(
+  board: TacticalBoard,
+  vehicleCharacterId: string,
+  characters: readonly Character[],
+): Omit<VehicleCollisionEvent, 'id' | 'dismissed'> | null {
+  const token = board.tokens.find(candidate => candidate.characterId === vehicleCharacterId);
+  const path = token?.path;
+  if (!token || !path || path.check === 'pending') return null;
+  if (movementObstacleOnPath(token, path.cells, board, path.facing)) return null;
+  const exempt = new Set(path.collisionExemptions ?? []);
+  for (const cell of path.cells) {
+    const target = board.tokens.find(candidate =>
+      candidate.characterId !== vehicleCharacterId
+      && !exempt.has(candidate.characterId)
+      && candidate.q === cell.q && candidate.r === cell.r,
+    );
+    if (!target) continue;
+    const character = characters.find(candidate =>
+      candidate.id === target.characterId && !candidate.inStorage && !candidate.combatDevice,
+    );
+    if (!character) continue;
+    const targetPath = target.path?.round === path.round ? target.path : undefined;
+    return {
+      vehicleCharacterId,
+      targetCharacterId: target.characterId,
+      impactCell: cell,
+      speedKph: path.speedKph,
+      targetSpeedKph: character.vehicle ? targetPath?.speedKph ?? target.speedKph : 0,
+      round: path.round,
+      sourcePilotFailed: path.check === 'failure',
+    };
+  }
+  return null;
 }
 /** Legacy rectangular geometry remains in use for obstacles without authored cells. */
 function rectangularCells(token: BoardToken, grid: BoardGrid): BoardCell[] {
@@ -1145,6 +1262,9 @@ export function tokenDistance(a: BoardToken, b: BoardToken, board: TacticalBoard
 }
 /** Crew remain real characters; their tactical position is inherited, not copied. */
 export function boardTokenFor(id: string, board: TacticalBoard, characters: readonly Character[]): BoardToken | undefined {
+  if (characters.find(character => character.id === id)?.wreckageEscape) {
+    return board.tokens.find(token => token.characterId === id);
+  }
   const vehicle = characters.find(c => !c.inStorage && c.vehicle && (
     c.vehicleCrew?.pilotCharacterId === id
     || c.vehicleCrew?.gunnerCharacterId === id
@@ -1475,6 +1595,6 @@ export function resolveDrivingVehicleTurn(
     ...board,
     tokens: board.tokens.map(t => t.characterId !== characterId ? t : path.check === 'success'
       ? { ...t, ...end, facing: path.facing, speedKph: path.speedKph, lastMovedRound: round, path: undefined }
-      : { ...t, speedKph: 0, lastMovedRound: round, path: undefined }),
+      : { ...t, ...end, facing: path.facing, speedKph: 0, lastMovedRound: round, path: undefined }),
   };
 }

@@ -108,8 +108,8 @@ test('combat HUD Change Ammo opens the costed picker, filters inventory, and kee
   const ammoHandlerEnd = source.indexOf('// Equip into a specific hand', ammoHandlerStart);
   assert.ok(ammoHandlerStart >= 0 && ammoHandlerEnd > ammoHandlerStart);
   const ammoHandler = source.slice(ammoHandlerStart, ammoHandlerEnd);
-  assert.match(ammoHandler, /automaticInventoryTrackingEnabled && newAmmoId[\s\S]*?getInventoryItemQuantity\(attacker\.inventoryItems, 'ammo', newAmmoId\) <= 0/);
-  assert.ok(ammoHandler.indexOf('getInventoryItemQuantity(attacker.inventoryItems')
+  assert.match(ammoHandler, /automaticInventoryTrackingEnabled && newAmmoId[\s\S]*?getInventoryItemQuantity\(ammoOwner\.inventoryItems, 'ammo', newAmmoId\) <= 0/);
+  assert.ok(ammoHandler.indexOf('getInventoryItemQuantity(ammoOwner.inventoryItems')
     < ammoHandler.indexOf('ammoPickerCosted && !spendAP(apActor.id, reloadApCost)'),
   'Inventory availability must be checked before charging AP');
   assert.match(ammoHandler, /ammoPickerCosted && !spendAP\(apActor\.id, reloadApCost\)/);

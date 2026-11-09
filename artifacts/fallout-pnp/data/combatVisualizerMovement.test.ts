@@ -643,7 +643,7 @@ test('obstacle defaults expose per-item rules and premade presets copy active si
   assert.match(obstacleLibrary, /PREMADE OBSTACLES/);
   assert.match(obstacleLibrary, /RESTORE PREMADE/);
   assert.match(obstacleLibrary, /label="NEW OBSTACLE"/);
-  assert.match(obstacleLibrary, /UPLOAD 3D FILE \(STL\)/);
+  assert.match(obstacleLibrary, /UPLOAD 3D FILE \(GLB \/ STL\)/);
   assert.match(obstacleLibrary, /ADD IMAGE/);
   assert.match(obstacleLibrary, /ADD 3D OBJECT/);
   assert.match(obstacleLibrary, /label={isHidden \? 'RESTORE' : 'DELETE'}/);
@@ -653,9 +653,9 @@ test('obstacle defaults expose per-item rules and premade presets copy active si
   const presetEnd = obstacleLibrary.indexOf('] as const', presetStart);
   const premadePresets = obstacleLibrary.slice(presetStart, presetEnd);
   assert.equal((premadePresets.match(/blocksSight: true/g) ?? []).length, 4);
-  assert.equal((premadePresets.match(/providesCover: true/g) ?? []).length, 4);
+  assert.equal((premadePresets.match(/providesCover: true/g) ?? []).length, 5);
   assert.equal((premadePresets.match(/difficultTerrain: true/g) ?? []).length, 4);
-  assert.equal((premadePresets.match(/blocksMovement: false/g) ?? []).length, 3);
+  assert.equal((premadePresets.match(/blocksMovement: false/g) ?? []).length, 4);
   assert.match(premadePresets, /name: 'Junk fence'.*displayMode: 'vertical'.*blocksMovement: true/);
   assert.match(obstacleLibrary, /item\.blocksSight \?\? preset\.blocksSight/);
   assert.match(obstacleLibrary, /item\.providesCover \?\? preset\.providesCover/);

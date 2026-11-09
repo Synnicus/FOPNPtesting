@@ -29,6 +29,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     automaticInventoryTrackingEnabled: false,
     mutantGhoulRadiationRules: false,
     ghoulRadiationHealingOption: 1,
+    vehicleCrashExitMode: 'automatic',
   });
   assert.deepEqual(normalizeCampaignOptions({
     visualTheme: 'unknown',
