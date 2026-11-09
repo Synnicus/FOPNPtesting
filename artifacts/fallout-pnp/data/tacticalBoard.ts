@@ -1291,7 +1291,8 @@ export function planDriving(token: BoardToken, vehicle: VehicleProfile, input: D
   const radius = v.turningRadiusMeters ?? 0;
   if (turning && meters < radius * Math.PI / 2) throw new Error('Insufficient movement distance for a full 90° turn at this turning radius.');
   const start = cellPoint(token, board.grid, board.metersPerCell);
-  const angle = token.facing * Math.PI / 180, direction = input.maneuver === 'left' ? -1 : 1;
+  // Compass bearings are clockwise from north; board-point angles are from east with +Y south.
+  const angle = (token.facing - 90) * Math.PI / 180, direction = input.maneuver === 'left' ? -1 : 1;
   const samples = Math.min(1024, Math.max(1, Math.ceil(meters / board.metersPerCell)));
   const cells: BoardCell[] = [];
   for (let i = 1; i <= samples; i++) {

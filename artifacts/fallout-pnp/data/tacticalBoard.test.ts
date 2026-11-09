@@ -638,10 +638,27 @@ test('driving previews use manual KPH-to-meters conversion and acceleration limi
   const vt = makeBoardToken('v', token, true);
   const path = planDriving(vt, vehicle, input, board);
   assert.equal(path.cells.length, 27);
-  assert.deepEqual(path.cells.at(-1), { q: 27, r: 0 });
+  const endpoint = path.cells.at(-1)!;
+  assert.ok(Math.abs(facingToward(vt, endpoint, board.grid) ?? 999) <= 5,
+    'a straight plan starts along the vehicle’s north-facing heading');
   assert.equal(path.target, 65 + vehicle.terrainPilotModifier - (vehicle.category === 'motorcycle' ? 10 : 0) - (vehicle.id === 'ultralight' ? 50 : 0));
   assert.throws(() => planDriving(vt, vehicle, { ...input, speedKph: 2001 }, board), /top speed/);
   assert.throws(() => planDriving({ ...vt, lastMovedRound: 1 }, vehicle, input, board), /already moved/);
+});
+test('straight vehicle paths follow all four compass-facing vehicle fronts', () => {
+  const squareBoard = { ...board, grid: 'square' as const };
+  const cases = [
+    { facing: 0, endpoint: { q: 0, r: -27 } },
+    { facing: 90, endpoint: { q: 27, r: 0 } },
+    { facing: 180, endpoint: { q: 0, r: 27 } },
+    { facing: 270, endpoint: { q: -27, r: 0 } },
+  ];
+  for (const { facing, endpoint } of cases) {
+    const vehicleToken = { ...makeBoardToken(`facing-${facing}`, token, true), facing };
+    const path = planDriving(vehicleToken, vehicle, input, squareBoard);
+    assert.deepEqual(path.cells.at(-1), endpoint, `${facing}° should travel from the matching vehicle front`);
+    assert.equal(path.facing, facing);
+  }
 });
 test('desired vehicle speeds advance only by acceleration or braking and report turns to target', () => {
   assert.deepEqual(calculateDrivingSpeedStep(20, 40, 12, 8), { speedKph: 32, turnsToTarget: 2 });
@@ -721,7 +738,10 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
     { ...vt2, path: { ...path2, check: 'failure' as const } },
   ] };
   const firstTurn = resolveDrivingVehicleTurn(checked, 'v', 1);
-  assert.equal(firstTurn.tokens[0].q, 27);
+  assert.deepEqual(
+    { q: firstTurn.tokens[0].q, r: firstTurn.tokens[0].r },
+    path.cells.at(-1),
+  );
   assert.equal(firstTurn.tokens[0].speedKph, 10);
   assert.equal(firstTurn.tokens[1].q, vt2.q);
   assert.ok(firstTurn.tokens[1].path);
@@ -733,7 +753,11 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
       : item),
   };
   const done = resolveDrivingVehicleTurn(crashResolved, 'v2', 1);
-  assert.equal(done.tokens[0].q, 27); assert.equal(done.tokens[0].speedKph, 10);
+  assert.deepEqual(
+    { q: done.tokens[0].q, r: done.tokens[0].r },
+    path.cells.at(-1),
+  );
+  assert.equal(done.tokens[0].speedKph, 10);
   assert.equal(done.tokens[1].q, 5); assert.equal(done.tokens[1].speedKph, 0);
   assert.deepEqual(resolveDrivingVehicleTurn(done, 'v2', 1), done);
   const turningPath = planDriving(vt, vehicle, { ...input, maneuver: 'left' }, board);
@@ -747,7 +771,8 @@ test('vehicle initiative turns wait for that vehicle’s check and move vehicles
 test('a queued vehicle path is rejected if a movement-blocking obstacle is added before resolution', () => {
   const vt = makeBoardToken('v', token, true);
   const path = planDriving(vt, vehicle, input, board);
-  const wall = { id: 'wall', name: 'Junk fence', q: 5, r: 0, width: 1, length: 1, facing: 0, imageDataUri: png, blocksMovement: true };
+  const blockedCell = path.cells[Math.floor(path.cells.length / 2)];
+  const wall = { id: 'wall', name: 'Junk fence', q: blockedCell.q, r: blockedCell.r, width: 1, length: 1, facing: 0, imageDataUri: png, blocksMovement: true };
   const blocked = { ...board, obstacles: [wall], tokens: [{ ...vt, path: { ...path, check: 'success' as const } }] };
   assert.throws(() => resolveDrivingVehicleTurn(blocked, 'v', 1), /path is blocked by Junk fence/);
 });
