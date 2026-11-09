@@ -410,8 +410,15 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setGmTokenMoveId(null);
     setNotice('');
   };
+  const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
+  const activeId = activeTurnEntry?.characterId ?? null;
+  const activeWreckageCharacter = activeId
+    ? chars.find(character => character.id === activeId && !!character.wreckageEscape)
+    : undefined;
   const calculatorAttacker = chars.find(x => x.id === p.attackerId) ?? null;
-  const hudCharacter = (selectedId ? chars.find(x => x.id === selectedId) : null) ?? calculatorAttacker;
+  const hudCharacter = activeWreckageCharacter
+    ?? (selectedId ? chars.find(x => x.id === selectedId) : null)
+    ?? calculatorAttacker;
   const hudVehicleCharacter = hudCharacter?.vehicle
     ? hudCharacter
     : chars.find(character => character.vehicleCrew?.pilotCharacterId === hudCharacter?.id);
@@ -448,13 +455,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   useEffect(() => {
     if (drivePanelOpen && !hudVehicleCharacter?.vehicle) setDrivePanelOpen(false);
   }, [drivePanelOpen, hudVehicleCharacter?.id, !!hudVehicleCharacter?.vehicle]);
-  const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
   const referencedObstacleItemIds = new Set([
     ...board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id),
     ...app.tacticalMaps.flatMap(map => map.board.obstacles
       .map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id)),
   ]);
-  const activeId = activeTurnEntry?.characterId ?? null;
   const initiativeOrderActive = app.combatActive && app.initiativeEntries.length > 0;
   const helperVehicle = hudCharacter ? chars.find(character => character.vehicle && (
     character.vehicleCrew?.pilotCharacterId === hudCharacter.id
@@ -1283,8 +1288,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
   const displayedDistance = targetDistanceDismissed && !selectedId ? null : dist;
+  const wreckageEscapePrompt = !movementMode && !gmTokenMoveId
+    ? hudCharacter?.wreckageEscape
+    : undefined;
   const showTargetPrompt = !movementMode && !gmTokenMoveId
-    && (targetingStep !== null || displayedDistance !== null);
+    && (targetingStep !== null || displayedDistance !== null || !!wreckageEscapePrompt);
   const targetingRangeProfile = useMemo<TargetingRangeProfile | undefined>(() => {
     const profile = p.targetingRangeProfile;
     return profile ? { ...profile } : undefined;
@@ -2256,7 +2264,21 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   elevation: 20,
                 }}
               >
-                {targetingStep ? (
+                {wreckageEscapePrompt ? (
+                  <Text
+                    testID="combat-visualizer-wreckage-escape-prompt"
+                    numberOfLines={2}
+                    style={{
+                      color: c.destructive,
+                      textAlign: 'center',
+                      fontSize: mobileLandscape ? 9 : 10,
+                      fontWeight: '900',
+                      letterSpacing: 0.35,
+                    }}
+                  >
+                    {tr('ESCAPING WRECKAGE · {0} TURNS LEFT', wreckageEscapePrompt.roundsRemaining)}
+                  </Text>
+                ) : targetingStep ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <Text
                       numberOfLines={2}
@@ -2326,9 +2348,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                 ) : null}
               </View>
             ) : null}
-            {(!mobileLandscape || selectedId) ? <CombatHudDock
+            {(!mobileLandscape || selectedId || activeWreckageCharacter) ? <CombatHudDock
               attacker={hudCharacter}
-              hasSelectedCharacter={!!selectedId}
+              hasSelectedCharacter={!!selectedId || !!activeWreckageCharacter}
               calculatorAttackerId={p.attackerId}
               active={hudCharacter?.id === activeId}
               currentAP={hudCurrentAP}

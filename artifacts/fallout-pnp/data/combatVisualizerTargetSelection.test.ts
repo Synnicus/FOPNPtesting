@@ -80,14 +80,28 @@ test('out-of-turn target selection warns without changing initiative or remainin
 });
 
 test('the lower HUD opens actions and movement for the selected character', () => {
-  assert.match(modalSource, /const hudCharacter = .*selectedId.*calculatorAttacker/);
+  assert.match(modalSource, /const hudCharacter = activeWreckageCharacter[\s\S]*?\?\? \(selectedId/);
   assert.match(modalSource, /attacker=\{hudCharacter\}/);
-  assert.match(modalSource, /hasSelectedCharacter=\{!!selectedId\}/);
+  assert.match(modalSource, /hasSelectedCharacter=\{!!selectedId \|\| !!activeWreckageCharacter\}/);
   assert.match(modalSource, /const movementActorId = movementCharacterId \?\? selectedId \?\? p\.attackerId/);
   assert.match(modalSource, /p\.onAttackerChange\(characterId\);[\s\S]*?setPopup\('actions'\)/);
   assert.match(dockSource, /disabled=\{!canMove \|\| isWreckageEscaping\}/);
   assert.match(dockSource, /disabled=\{!attacker \|\| isVehicle \|\| !!attacker\.combatDevice \|\| isWreckageEscaping\}/);
   assert.match(dockSource, /HP \{0\}\/\{1\}/);
+});
+
+test('wreckage escape keeps the active character endable and disables the rest of the HUD', () => {
+  assert.match(modalSource, /const activeWreckageCharacter = activeId\s*\?\s*chars\.find\(character => character\.id === activeId && !!character\.wreckageEscape\)/);
+  assert.match(modalSource, /canEndTurn=\{app\.initiativeEntries\.length > 0 && hudCharacter\?\.id === activeId\}/);
+  assert.match(modalSource, /testID="combat-visualizer-wreckage-escape-prompt"/);
+  assert.match(modalSource, /marginBottom: showTargetPrompt \? targetPromptHeight \+ 14 : 8/);
+  assert.doesNotMatch(dockSource, /combat-hud-wreckage-escape/);
+  assert.match(dockSource, /disabled=\{!canReload\}/);
+  assert.match(dockSource, /disabled=\{!canChangeAmmo\}/);
+  assert.match(dockSource, /disabled=\{isWreckageEscaping\}/);
+  assert.match(dockSource, /disabled=\{!canMove \|\| isWreckageEscaping\}/);
+  assert.match(dockSource, /disabled=\{!canAttack \|\| isWreckageEscaping\}/);
+  assert.match(dockSource, /disabled=\{!attacker \|\| isVehicle \|\| !!attacker\.combatDevice \|\| isWreckageEscaping\}/);
 });
 
 test('the visualizer does not require tracked initiative for immediate character actions', () => {

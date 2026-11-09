@@ -7,6 +7,12 @@ Apply the manual's per-system consequences when a vehicle system becomes inopera
 
 For ground crashes, use the recorded positive tactical-board speed; never substitute top speed. The actual occupants and vehicle frame each take one d10 per full 10 KPH. A restrained occupant's limb-break chance is half speed, rounded up; a d100 result of 5 or less is a head wound and triggers a second, unrestrained limb roll. A head wound caps HP at 10 and knocks the character out for 15 minus Endurance rounds. Uninjured survivors spend one full round escaping wreckage; a broken-limb survivor spends three, unless an uninjured ally spends a full turn helping.
 
+During an active character's wreckage-escape turn, keep that initiative character in the lower HUD even if board focus differs. Disable and gray out their action controls while leaving End Turn available; show the escape countdown in the floating prompt bar above the HUD.
+
+**Why:** A focus mismatch can make End Turn unavailable even though the character must spend their turn escaping. Enabling End Turn globally would risk advancing the wrong character's initiative.
+
+**How to apply:** Keep initiative as the source of truth for who can end a turn, but prioritize the active escaping character for the HUD and preserve the escape countdown outside the control row.
+
 Keep captured tactical-board speed separate from any speed later entered by the GM when board speed was unknown. A missing captured speed is not zero and must not be replaced with the GM's resolution input.
 
 Sea vehicles use a separate crash result: no standard impact damage or broken-limb rolls. A failed Pilot check capsizes the vehicle, throws its crew into the water, and sinks unsecured firearms, loose supplies, and heavy metallic armor. Mark occupants as swimming; tactical movement costs triple AP. Keep free-hand and flotation-capacity restrictions as GM adjudication rather than guessing from incomplete inventory weights.

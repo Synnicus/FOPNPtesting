@@ -298,7 +298,7 @@ export default function CombatHudDock({
   const orderedWeaponSlots = selectedWeaponSlot
     ? [selectedWeaponSlot, ...weaponSlots.filter(slot => slot !== selectedWeaponSlot)]
     : weaponSlots;
-  const canSwitchHeldWeapon = isCalculatorAttacker && !attacker?.vehicle
+  const canSwitchHeldWeapon = isCalculatorAttacker && !attacker?.vehicle && !isWreckageEscaping
     && weaponSlots.some(slot => slot.id !== selectedWeaponId);
 
   return (
@@ -731,6 +731,8 @@ export default function CombatHudDock({
         >
           {weaponSlots.length ? orderedWeaponSlots.map(slot => {
             const selected = slot.id === selectedWeaponId;
+            const canReload = slot.canReload && !isWreckageEscaping;
+            const canChangeAmmo = slot.canChangeAmmo && !isWreckageEscaping;
             const costSummary = slot.modes.map(mode => `${mode.key}${mode.ap}`).join(' ');
             const accessibleModes = slot.modes.map(mode => `${tr(mode.name)} ${mode.ap} AP`).join(', ');
             const reloadButton = slot === selectedWeaponSlot && (slot.magazineSize ?? 0) > 0 ? (
@@ -744,8 +746,8 @@ export default function CombatHudDock({
                   slot.magazineSize ?? 0,
                   slot.reloadApCost ?? 0,
                 )}
-                accessibilityState={{ disabled: !slot.canReload }}
-                disabled={!slot.canReload}
+                accessibilityState={{ disabled: !canReload }}
+                disabled={!canReload}
                 onPress={onReloadSelectedWeapon}
                 style={{
                   width: horizontalLayout ? '100%' : undefined,
@@ -763,21 +765,21 @@ export default function CombatHudDock({
                   justifyContent: 'center',
                   gap: 2,
                   borderWidth: 1,
-                  borderColor: slot.canReload ? colors.primary : colors.border,
+                  borderColor: canReload ? colors.primary : colors.border,
                   borderRadius: 4,
-                  backgroundColor: slot.canReload ? colors.secondary : colors.background,
-                  opacity: slot.canReload ? 1 : 0.5,
+                  backgroundColor: canReload ? colors.secondary : colors.background,
+                  opacity: canReload ? 1 : 0.45,
                 }}
               >
                 <Feather
                   name="refresh-cw"
                   size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12}
-                  color={slot.canReload ? colors.primary : colors.mutedForeground}
+                  color={canReload ? colors.primary : colors.mutedForeground}
                 />
                 <Text
                   numberOfLines={1}
                   style={{
-                    color: slot.canReload ? colors.primary : colors.mutedForeground,
+                    color: canReload ? colors.primary : colors.mutedForeground,
                     fontSize: horizontalLayout ? compact ? 5 : 7 : compact ? 6 : 8,
                     fontWeight: '900',
                     fontVariant: ['tabular-nums'],
@@ -795,6 +797,8 @@ export default function CombatHudDock({
                 accessibilityRole="button"
                 accessibilityLabel={tr('Change ammo for selected weapon')}
                 accessibilityHint={tr('Changing ammo costs {0} AP; canceling costs no AP.', slot.reloadApCost ?? 0)}
+                accessibilityState={{ disabled: !canChangeAmmo }}
+                disabled={!canChangeAmmo}
                 onPress={onOpenAmmoPicker}
                 style={{
                   width: horizontalLayout ? '100%' : undefined,
@@ -812,19 +816,20 @@ export default function CombatHudDock({
                   justifyContent: 'center',
                   gap: 2,
                   borderWidth: 1,
-                  borderColor: colors.primary,
+                  borderColor: canChangeAmmo ? colors.primary : colors.border,
                   borderRadius: 4,
-                  backgroundColor: colors.secondary,
+                  backgroundColor: canChangeAmmo ? colors.secondary : colors.background,
+                  opacity: canChangeAmmo ? 1 : 0.45,
                 }}
               >
-                <Feather name="layers" size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12} color={colors.primary} />
+                <Feather name="layers" size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12} color={canChangeAmmo ? colors.primary : colors.mutedForeground} />
                 {horizontalLayout ? (
-                    <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900' }}>
+                    <Text numberOfLines={1} style={{ color: canChangeAmmo ? colors.primary : colors.mutedForeground, fontSize: compact ? 6 : 7, fontWeight: '900' }}>
                     {tr('AMMO · {0} AP', slot.reloadApCost ?? 0)}
                   </Text>
                 ) : (
                   <>
-                    <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+                    <Text numberOfLines={1} style={{ color: canChangeAmmo ? colors.primary : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
                       {tr('CHANGE AMMO')}
                     </Text>
                     <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
@@ -842,7 +847,8 @@ export default function CombatHudDock({
                 accessibilityLabel={selected && canSwitchHeldWeapon
                   ? tr('Switch to the other held weapon')
                   : tr('Select weapon {0}', `${slot.hand}, ${slot.name}. ${accessibleModes}`)}
-                accessibilityState={{ selected }}
+                accessibilityState={{ selected, disabled: isWreckageEscaping }}
+                disabled={isWreckageEscaping}
                 onPress={() => selected && canSwitchHeldWeapon ? onToggleWeapon() : onSelectWeapon(slot.id)}
                 style={{
                   width: horizontalLayout ? horizontalWeaponControlWidth : undefined,
@@ -854,23 +860,23 @@ export default function CombatHudDock({
                   paddingVertical: horizontalLayout ? (compact ? 5 : 6) : 18,
                   justifyContent: 'center',
                   borderWidth: selected ? 1.5 : 1,
-                  borderColor: selected ? colors.primary : colors.border,
+                  borderColor: isWreckageEscaping ? colors.border : selected ? colors.primary : colors.border,
                   borderRadius: 4,
-                  backgroundColor: selected ? colors.secondary : colors.background,
-                  opacity: attacker ? 1 : 0.55,
+                  backgroundColor: isWreckageEscaping ? colors.background : selected ? colors.secondary : colors.background,
+                  opacity: isWreckageEscaping ? 0.45 : attacker ? 1 : 0.55,
                   alignSelf: horizontalLayout && slot === selectedWeaponSlot ? 'center' : undefined,
                   minHeight: horizontalLayout ? (compact ? 68 : 72) : undefined,
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginBottom: 2 }}>
-                  <Text numberOfLines={1} style={{ flex: 1, color: selected ? colors.primary : colors.mutedForeground, fontSize: 7, fontWeight: '800', letterSpacing: 0.5 }}>
+                    <Text numberOfLines={1} style={{ flex: 1, color: isWreckageEscaping ? colors.mutedForeground : selected ? colors.primary : colors.mutedForeground, fontSize: 7, fontWeight: '800', letterSpacing: 0.5 }}>
                     {slot.hand.toUpperCase()}
                   </Text>
                   {selected && canSwitchHeldWeapon ? (
                     <Feather name="repeat" size={compact ? 8 : 10} color={colors.primary} />
                   ) : null}
                 </View>
-                <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: compact ? 8 : 10, fontWeight: '800' }}>
+                <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.foreground, fontSize: compact ? 8 : 10, fontWeight: '800' }}>
                   {slot.name}
                 </Text>
                 <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: 7, fontVariant: ['tabular-nums'] }}>
@@ -934,7 +940,8 @@ export default function CombatHudDock({
                     testID={`combat-hud-fire-mode-${mode.key.toLowerCase()}`}
                     accessibilityRole="button"
                     accessibilityLabel={tr('Select {0} attack mode, {1} AP', tr(mode.name), mode.ap)}
-                    accessibilityState={{ selected: isSelected }}
+                    accessibilityState={{ selected: isSelected, disabled: isWreckageEscaping }}
+                    disabled={isWreckageEscaping}
                     onPress={() => {
                       onSelectFireMode(mode.key);
                       if (mode.key === 'A') onOpenTargetedAttack();
@@ -945,17 +952,17 @@ export default function CombatHudDock({
                       paddingHorizontal: 1,
                       paddingVertical: 4,
                       borderWidth: 1,
-                      borderColor: isSelected ? colors.primary : colors.border,
+                      borderColor: isWreckageEscaping ? colors.border : isSelected ? colors.primary : colors.border,
                       borderRadius: 4,
-                      backgroundColor: isSelected ? colors.primary : colors.background,
+                      backgroundColor: isWreckageEscaping ? colors.background : isSelected ? colors.primary : colors.background,
                       alignItems: 'center',
-                      opacity: attacker ? 1 : 0.55,
+                      opacity: isWreckageEscaping ? 0.45 : attacker ? 1 : 0.55,
                     }}
                   >
-                    <Text numberOfLines={1} style={{ color: isSelected ? colors.primaryForeground : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
+                    <Text numberOfLines={1} style={{ color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
                       {tr(mode.name).toUpperCase()}
                     </Text>
-                    <Text style={{ color: isSelected ? colors.primaryForeground : colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
+                    <Text style={{ color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
                       {mode.ap} AP
                     </Text>
                   </TouchableOpacity>
@@ -969,11 +976,6 @@ export default function CombatHudDock({
 
       {!isVehicle && !isCombatDevice ? (
       <>
-      {attacker?.wreckageEscape ? (
-        <Text testID="combat-hud-wreckage-escape" style={{ color: colors.destructive, fontSize: 8, fontWeight: '900' }}>
-          {tr('ESCAPING WRECKAGE · {0} TURNS LEFT', attacker.wreckageEscape.roundsRemaining)}
-        </Text>
-      ) : null}
       {attacker?.isSwimming ? (
         <View testID="combat-hud-swimming-status" style={{ gap: 3 }}>
           <Text style={{ color: colors.primary, fontSize: 8, fontWeight: '900' }}>{tr('SWIMMING · MOVEMENT COST ×3 AP')}</Text>
@@ -1019,13 +1021,14 @@ export default function CombatHudDock({
               justifyContent: 'center',
               gap: 2,
               borderWidth: 1,
-              borderColor: targeting ? colors.primary : colors.border,
+              borderColor: isWreckageEscaping ? colors.border : targeting ? colors.primary : colors.border,
               borderRadius: 5,
-              backgroundColor: targeting ? colors.primary : colors.background,
+              backgroundColor: isWreckageEscaping ? colors.background : targeting ? colors.primary : colors.background,
+              opacity: isWreckageEscaping ? 0.45 : 1,
             }}
           >
-            <Feather name="target" size={compact ? 12 : 15} color={targeting ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: targeting ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+            <Feather name="target" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : targeting ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : targeting ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
               {tr('TARGET')}
             </Text>
           </TouchableOpacity>
@@ -1045,13 +1048,14 @@ export default function CombatHudDock({
                 justifyContent: 'center',
                 gap: 2,
                 borderWidth: 1,
-                borderColor: drivingPanelOpen ? colors.primary : colors.border,
+                borderColor: isWreckageEscaping ? colors.border : drivingPanelOpen ? colors.primary : colors.border,
                 borderRadius: 5,
-                backgroundColor: drivingPanelOpen ? colors.primary : colors.background,
+                backgroundColor: isWreckageEscaping ? colors.background : drivingPanelOpen ? colors.primary : colors.background,
+                opacity: isWreckageEscaping ? 0.45 : 1,
               }}
             >
-              <Feather name="navigation" size={compact ? 12 : 15} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              <Feather name="navigation" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : drivingPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
                 {tr(isVehicleCapsized ? 'CAPSIZED' : 'DRIVE')}
               </Text>
             </TouchableOpacity>
@@ -1071,14 +1075,14 @@ export default function CombatHudDock({
                 justifyContent: 'center',
                 gap: 2,
                 borderWidth: 1,
-                borderColor: movementMode ? colors.primary : colors.border,
+                borderColor: isWreckageEscaping ? colors.border : movementMode ? colors.primary : colors.border,
                 borderRadius: 5,
-                backgroundColor: movementMode ? colors.primary : colors.background,
-                opacity: canMove ? 1 : 0.45,
+                backgroundColor: isWreckageEscaping ? colors.background : movementMode ? colors.primary : colors.background,
+                opacity: canMove && !isWreckageEscaping ? 1 : 0.45,
               }}
             >
-              <Feather name="move" size={compact ? 12 : 15} color={movementMode ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: movementMode ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              <Feather name="move" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : movementMode ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : movementMode ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
                 {tr('MOVE')}
               </Text>
             </TouchableOpacity>
@@ -1100,14 +1104,14 @@ export default function CombatHudDock({
               justifyContent: 'center',
               gap: 2,
               borderWidth: 1,
-              borderColor: colors.primary,
+              borderColor: isWreckageEscaping ? colors.border : colors.primary,
               borderRadius: 5,
-              backgroundColor: colors.secondary,
-              opacity: canAttack ? 1 : 0.45,
+              backgroundColor: isWreckageEscaping ? colors.background : colors.secondary,
+              opacity: canAttack && !isWreckageEscaping ? 1 : 0.45,
             }}
           >
-            <Feather name="crosshair" size={compact ? 12 : 15} color={colors.primary} />
-            <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+            <Feather name="crosshair" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : colors.primary} />
+            <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
               {tr('ATTACK')}
             </Text>
           </TouchableOpacity>
@@ -1126,14 +1130,14 @@ export default function CombatHudDock({
             justifyContent: 'center',
             gap: 3,
             borderWidth: 1,
-            borderColor: colors.primary,
+            borderColor: isWreckageEscaping ? colors.border : colors.primary,
             borderRadius: 5,
-            backgroundColor: colors.secondary,
-              opacity: !attacker || isVehicle || attacker.combatDevice ? 0.5 : 1,
+            backgroundColor: isWreckageEscaping ? colors.background : colors.secondary,
+              opacity: !attacker || isVehicle || attacker.combatDevice || isWreckageEscaping ? 0.45 : 1,
           }}
         >
-          <Feather name="menu" size={compact ? 15 : 18} color={colors.primary} />
-          <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: compact ? 0.2 : 0.8 }}>
+          <Feather name="menu" size={compact ? 15 : 18} color={isWreckageEscaping ? colors.mutedForeground : colors.primary} />
+          <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: compact ? 0.2 : 0.8 }}>
             {tr('ACTIONS')}
           </Text>
           </TouchableOpacity>

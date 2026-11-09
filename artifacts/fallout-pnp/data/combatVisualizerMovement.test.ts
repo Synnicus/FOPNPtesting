@@ -76,11 +76,11 @@ test('placement and movement action panels float above the lower character contr
 });
 
 test('placement confirmation stacks above the targeting prompt without covering either panel', () => {
-  assert.match(visualizer, /const showTargetPrompt = !movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null\)/);
+  assert.match(visualizer, /const showTargetPrompt = !movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null \|\| !!wreckageEscapePrompt\)/);
   assert.match(visualizer, /\{showTargetPrompt \? \([\s\S]*?testID="combat-visualizer-hud-prompt"/);
   assert.match(visualizer, /marginBottom: showTargetPrompt \? targetPromptHeight \+ 14 : 8/);
   assert.match(visualizer, /onLayout=\{event => \{\s*const nextHeight = Math\.round\(event\.nativeEvent\.layout\.height\);\s*setTargetPromptHeight/);
-  assert.match(visualizer, /!movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null\)/);
+  assert.match(visualizer, /!movementMode && !gmTokenMoveId\s*&& \(targetingStep !== null \|\| displayedDistance !== null \|\| !!wreckageEscapePrompt\)/);
 });
 
 test('vehicle Drive replaces Move and opens a floating route planner with a pre-confirm Pilot roll', () => {
