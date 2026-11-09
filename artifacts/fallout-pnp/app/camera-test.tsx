@@ -2,7 +2,10 @@ import React, { useRef, useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import type { BoardCanvasHandle } from '@/components/tactical/BoardCanvas';
-import { createTacticalBoard, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
+import {
+  createTacticalBoard, makeBoardToken, obstacleOccupiedCells,
+  type BoardCell, type BoardObstacle,
+} from '@/data/tacticalBoard';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 
@@ -18,10 +21,23 @@ const tallModelCharacter = {
   currentAP: 7,
 };
 const tallStlModel = 'data:model/stl;base64,c29saWQgdGFsbApmYWNldCBub3JtYWwgMCAwIDEKb3V0ZXIgbG9vcAp2ZXJ0ZXggLTEgMCAtMQp2ZXJ0ZXggMSAwIC0xCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgLTEKdmVydGV4IDEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgMQp2ZXJ0ZXggLTEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAtMSAwIDEKdmVydGV4IC0xIDAgLTEKdmVydGV4IDAgOCAwCmVuZGxvb3AKZW5kZmFjZXQKZW5kc29saWQgdGFsbA==';
+const testObstacle: BoardObstacle = {
+  id: 'camera-test-grid-obstacle',
+  name: 'Camera Test Grid Obstacle',
+  imageDataUri: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEAQMAAACTPww9AAAAAXNSR0IB2cksfwAAAAZQTFRFAAAAkGo+BgefuQAAAAJ0Uk5TAP9bkSK1AAAADklEQVR4nGNgYEgAQgYAAwgAwZZ0khYAAAAASUVORK5CYII=',
+  q: 7,
+  r: 10,
+  width: 1.8,
+  length: 1.1,
+  facing: 0,
+  occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+  blocksMovement: true,
+};
 const board = {
   ...createTacticalBoard(),
   columns: 20,
   rows: 16,
+  obstacles: [testObstacle],
   tokens: [
     makeBoardToken(testVehicle.id, { q: 10, r: 8 }, true),
     makeBoardToken(standeeCharacter.id, { q: 8, r: 8 }),
@@ -72,6 +88,9 @@ export default function CameraTestScreen() {
         </Text>
         <Text testID="camera-test-drop-count" style={{ color: 'white', alignSelf: 'center' }}>
           {dropCount}
+        </Text>
+        <Text testID="camera-test-obstacle-cells" style={{ color: 'white', alignSelf: 'center' }}>
+          {JSON.stringify(obstacleOccupiedCells(testBoard.obstacles[0], testBoard.grid))}
         </Text>
         <Text testID="camera-test-pose" style={{ color: 'white', alignSelf: 'center' }}>
           {pose ? JSON.stringify(pose) : 'No camera gesture recorded'}

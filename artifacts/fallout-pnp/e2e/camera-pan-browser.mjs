@@ -219,6 +219,20 @@ function greenPixelsNear(image, point, radiusX = 10, radiusY = 6) {
   return count;
 }
 
+function brownPixelsNear(image, point, radiusX = 28, radiusY = 28) {
+  if (!point) return 0;
+  const centerX = Math.round(point.x), centerY = Math.round(point.y);
+  let count = 0;
+  for (let y = Math.max(0, centerY - radiusY); y <= Math.min(image.height - 1, centerY + radiusY); y += 1) {
+    for (let x = Math.max(0, centerX - radiusX); x <= Math.min(image.width - 1, centerX + radiusX); x += 1) {
+      const index = y * image.stride + x * image.channels;
+      const red = image.rows[index], green = image.rows[index + 1], blue = image.rows[index + 2];
+      if (red > 55 && red > green * 1.1 && green > blue * 1.1) count += 1;
+    }
+  }
+  return count;
+}
+
 async function assertStatusIndicatorsVisible(description, cameraPose) {
   const rect = await boardRect();
   const image = await captureScreenshot();
@@ -364,6 +378,21 @@ async function projectBoardCell(pose, cell) {
     x: rect.left + (ndcX + 1) * rect.width / 2,
     y: rect.top + (1 - ndcY) * rect.height / 2,
   };
+}
+
+async function assertObstacleVisible(description, cameraPose) {
+  const cells = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="camera-test-obstacle-cells"]')?.textContent`,
+  ));
+  assert.deepEqual(cells, [{ q: 7, r: 10 }, { q: 8, r: 10 }],
+    `${description}: the obstacle should retain its two authored occupied cells`);
+  const image = await captureScreenshot();
+  for (const cell of cells) {
+    const position = await projectBoardCell(cameraPose, cell);
+    const pixels = brownPixelsNear(image, position);
+    assert.ok(pixels > 0,
+      `${description}: the obstacle should remain visible at occupied cell ${cell.q},${cell.r} (${pixels} matching pixels)`);
+  }
 }
 
 async function dragTokenToCell(targetCell, description) {
@@ -564,6 +593,8 @@ try {
     `document.querySelector('[data-testid="camera-test-pose"]')?.textContent !== 'No camera gesture recorded'`,
     'the initial camera pose',
   );
+  // The pose callback can arrive just before the first complete status-bar render.
+  await delay(250);
   let previousDrawingBuffer = await assertRendererViewportSynced('initial isometric mount');
   let statusPose = await pose();
   await assertStatusIndicatorsVisible('the initial isometric view', statusPose);
@@ -874,6 +905,7 @@ try {
   assert.ok(portraitPosition.x >= orientationRect.left && portraitPosition.x <= orientationRect.left + orientationRect.width
     && portraitPosition.y >= orientationRect.top && portraitPosition.y <= orientationRect.top + orientationRect.height,
   'The combatant should remain visible inside the portrait board');
+  await assertObstacleVisible('phone portrait', portraitPose);
   await dragTokenToCell({ q: 10, r: 9 }, 'Portrait orientation grid placement');
 
   await cdp('Emulation.setDeviceMetricsOverride', {
@@ -900,6 +932,7 @@ try {
   assert.ok(tokenPosition.x >= orientationRect.left && tokenPosition.x <= orientationRect.left + orientationRect.width
     && tokenPosition.y >= orientationRect.top && tokenPosition.y <= orientationRect.top + orientationRect.height,
   'The combatant should remain visible inside the landscape board');
+  await assertObstacleVisible('phone landscape', orientationPose);
   let orientationStart = orientationPose;
   await drag(54, 36);
   orientationPose = await waitForPoseChange(orientationStart, 'panning after the landscape resize');
@@ -939,6 +972,7 @@ try {
   assert.ok(tokenPosition.x >= orientationRect.left && tokenPosition.x <= orientationRect.left + orientationRect.width
     && tokenPosition.y >= orientationRect.top && tokenPosition.y <= orientationRect.top + orientationRect.height,
   'The combatant should remain visible inside the portrait board after returning from landscape');
+  await assertObstacleVisible('portrait after landscape', orientationPose);
   orientationStart = orientationPose;
   await drag(40, -28);
   orientationPose = await waitForPoseChange(orientationStart, 'panning after returning to portrait');
@@ -956,7 +990,7 @@ try {
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
-  console.log('Browser camera tests passed: touch and mouse pan/zoom, angled combatant placement, placement lock, and mounted portrait-to-landscape resizing with grid alignment.');
+  console.log('Browser camera tests passed: touch and mouse pan/zoom, angled combatant placement, placement lock, and obstacle/token grid alignment across mounted portrait and landscape resizes.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {
