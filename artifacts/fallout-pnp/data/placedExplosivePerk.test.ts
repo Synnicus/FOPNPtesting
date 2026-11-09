@@ -6,11 +6,10 @@ import { URL } from 'node:url';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
-import type { Character } from '../context/types.ts';
-import { MINE_TRAP_PROFILES } from './areaEffects.ts';
+import type { Character, Weapon } from '../context/types.ts';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { computeWeaponPerkEffects, getWeaponPerkOwner } from './weaponPerkEffects.ts';
-import { BUILT_IN_WEAPONS } from './weapons.ts';
+import { BUILT_IN_WEAPONS, getWeaponAreaAttack } from './weapons.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
@@ -20,8 +19,39 @@ if (!mineCandidate || !mineProfileId) {
   throw new Error('The regression fixture requires the built-in T-13 mine profile.');
 }
 const mine = mineCandidate;
-const mineProfile = MINE_TRAP_PROFILES[mineProfileId];
-if (!mineProfile) throw new Error('The built-in T-13 mine must have a blast profile.');
+
+const customTrap: Weapon = {
+  id: 'custom-authored-explosive-trap',
+  name: 'Homemade Trap',
+  category: 'minesTraps',
+  damageType: 'normal',
+  damageDieCount: 0,
+  damageDie: 0,
+  damageBonus: 0,
+  skill: 'traps',
+  burstLimit: 1,
+  isDoubleShot: false,
+  magazineSize: 0,
+  weight: 0,
+  minStr: 1,
+  rangeNormal: 0,
+  knockdownChance: 0,
+  mods: [],
+  isCustom: true,
+  tags: [],
+  hasBlastRadius: true,
+  areaRangeUnit: 'hex',
+  customAreaEffects: [{
+    id: 'main',
+    label: 'Configured blast',
+    kind: 'explosion',
+    damageType: 'explosion',
+    damageDieCount: 0,
+    damageDie: 0,
+    damageBonus: 0,
+    radius: 5,
+  }],
+};
 
 function character(id: string, name: string, hasDemolitionExpert = false): Character {
   const premade = PREMADE_CHARACTERS.find(candidate => candidate.premadeId === 'maverick');
@@ -39,46 +69,49 @@ function character(id: string, name: string, hasDemolitionExpert = false): Chara
   };
 }
 
-function placedMine(setter: Character, id: string): Character {
+function placedDevice(setter: Character, id: string, weapon: Weapon, kind: 'mine' | 'trap'): Character {
   return {
     ...setter,
     id,
-    name: `${setter.name}'s T-13 mine`,
+    name: `${setter.name}'s ${weapon.name}`,
     type: 'npc',
     race: 'robot',
     perks: [],
-    equippedWeaponId: mine.id,
-    inventoryWeaponIds: [mine.id],
+    equippedWeaponId: weapon.id,
+    inventoryWeaponIds: [weapon.id],
     combatDevice: {
-      kind: 'mine',
-      weaponId: mine.id,
+      kind,
+      weaponId: weapon.id,
       ownerCharacterId: setter.id,
       status: 'armed',
     },
   };
 }
 
-function mineAttack(
+function deviceAttack(
   device: Character,
+  weapon: Weapon,
   campaignCharacters: Character[],
   getPerk: Parameters<typeof computeWeaponPerkEffects>[2],
 ) {
   const owner = getWeaponPerkOwner(device, campaignCharacters);
-  const effects = computeWeaponPerkEffects(owner, mine, getPerk);
+  const effects = computeWeaponPerkEffects(owner, weapon, getPerk);
+  const areaAttack = getWeaponAreaAttack(weapon);
+  assert.ok(areaAttack, `${weapon.name} must expose its configured area profile`);
   return {
     owner,
     attack: {
-      ...mineProfile,
+      ...areaAttack,
       rawDamage: 100,
       damageMultiplier: effects.setExplosiveDamageMultiplier,
       detonationTimingGuaranteed: effects.detonationTimingGuaranteed,
-      notes: [...(mineProfile.notes ?? []), ...effects.areaAttackNotes],
+      notes: [...(areaAttack.notes ?? []), ...effects.areaAttackNotes],
       sourceDeviceId: device.id,
     },
   };
 }
 
-test('placed mine combat resolves Demolition Expert from its setter through campaign state', async () => {
+test('placed mine and custom trap combat resolve Demolition Expert from their setter', async () => {
   const storageUrl = 'test:placed-explosive-storage';
   registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -158,12 +191,17 @@ test('placed mine combat resolves Demolition Expert from its setter through camp
     const expertSetter = character('mine-setter-expert', 'Expert Setter', true);
     const ordinarySetter = character('mine-setter-ordinary', 'Ordinary Setter');
     const laterExpert = character('mine-trigger-expert', 'Unrelated Expert', true);
-    const firstMine = placedMine(expertSetter, 'mine-set-by-expert');
-    const secondMine = placedMine(ordinarySetter, 'mine-set-by-ordinary');
+    const firstMine = placedDevice(expertSetter, 'mine-set-by-expert', mine, 'mine');
+    const secondMine = placedDevice(ordinarySetter, 'mine-set-by-ordinary', mine, 'mine');
+    const customExpertSetter = character('custom-trap-setter-expert', 'Custom Expert Setter', true);
+    const customOrdinarySetter = character('custom-trap-setter-ordinary', 'Custom Ordinary Setter');
+    const customExpertTrap = placedDevice(customExpertSetter, 'custom-trap-set-by-expert', customTrap, 'trap');
+    const customOrdinaryTrap = placedDevice(customOrdinarySetter, 'custom-trap-set-by-ordinary', customTrap, 'trap');
     const target = character('mine-blast-target', 'Blast Target');
 
     await act(async () => {
-      [expertSetter, ordinarySetter, laterExpert, firstMine, secondMine, target]
+      [expertSetter, ordinarySetter, laterExpert, firstMine, secondMine,
+        customExpertSetter, customOrdinarySetter, customExpertTrap, customOrdinaryTrap, target]
         .forEach(record => current().addCharacter(record));
     });
 
@@ -172,7 +210,7 @@ test('placed mine combat resolves Demolition Expert from its setter through camp
     assert.equal(savedFirstMine.combatDevice?.ownerCharacterId, expertSetter.id);
     assert.deepEqual(savedFirstMine.perks, [], 'the placed device must not carry a copied perk');
 
-    const expertSetBlast = mineAttack(savedFirstMine, savedCharacters, getPerkById);
+    const expertSetBlast = deviceAttack(savedFirstMine, mine, savedCharacters, getPerkById);
     assert.equal(expertSetBlast.owner?.id, expertSetter.id);
     assert.equal(expertSetBlast.attack.damageMultiplier, 1.5);
     assert.equal(expertSetBlast.attack.detonationTimingGuaranteed, true);
@@ -187,7 +225,7 @@ test('placed mine combat resolves Demolition Expert from its setter through camp
       .some(note => /set explosive detonates on time/i.test(note)));
     assert.equal(current().characters.find(record => record.id === firstMine.id)?.combatDevice?.status, 'triggered');
 
-    const ordinarySetBlast = mineAttack(secondMine, current().characters, getPerkById);
+    const ordinarySetBlast = deviceAttack(secondMine, mine, current().characters, getPerkById);
     assert.equal(ordinarySetBlast.owner?.id, ordinarySetter.id);
     assert.equal(ordinarySetBlast.attack.damageMultiplier, 1);
     assert.equal(ordinarySetBlast.attack.detonationTimingGuaranteed, false);
@@ -200,6 +238,40 @@ test('placed mine combat resolves Demolition Expert from its setter through camp
       .some(note => /set explosive detonates on time/i.test(note)));
     assert.equal(current().characters.find(record => record.id === secondMine.id)?.combatDevice?.status, 'triggered');
     assert.equal(laterExpert.perks[0]?.perkId, 'demolition_expert');
+
+    const savedCustomExpertTrap = current().characters.find(record => record.id === customExpertTrap.id)!;
+    const savedCustomOrdinaryTrap = current().characters.find(record => record.id === customOrdinaryTrap.id)!;
+    assert.equal(savedCustomExpertTrap.combatDevice?.ownerCharacterId, customExpertSetter.id);
+    assert.equal(savedCustomOrdinaryTrap.combatDevice?.ownerCharacterId, customOrdinarySetter.id);
+    assert.deepEqual(savedCustomExpertTrap.perks, [], 'the custom trap must not carry copied perks');
+
+    const customExpertBlast = deviceAttack(savedCustomExpertTrap, customTrap, current().characters, getPerkById);
+    assert.equal(customExpertBlast.owner?.id, customExpertSetter.id);
+    assert.equal(customExpertBlast.attack.profileId, 'custom-weapon:custom-authored-explosive-trap');
+    assert.equal(customExpertBlast.attack.damageMultiplier, 1.5);
+    assert.equal(customExpertBlast.attack.detonationTimingGuaranteed, true);
+    assert.match(customExpertBlast.attack.notes.join(' '), /damage ×1\.5; detonation timing guaranteed/i);
+    await act(async () => {
+      current().applyAreaAttack(customExpertBlast.attack, [target.id], savedCustomExpertTrap.id, customTrap.name);
+    });
+    receipt = current().areaAttackReceipt!;
+    assert.equal(receipt.results.find(result => result.targetId === target.id)?.damage, 150);
+    assert.ok(receipt.results.find(result => result.targetId === target.id)?.notes
+      .some(note => /set explosive detonates on time/i.test(note)));
+
+    const customOrdinaryBlast = deviceAttack(savedCustomOrdinaryTrap, customTrap, current().characters, getPerkById);
+    assert.equal(customOrdinaryBlast.owner?.id, customOrdinarySetter.id);
+    assert.equal(customOrdinaryBlast.attack.damageMultiplier, 1);
+    assert.equal(customOrdinaryBlast.attack.detonationTimingGuaranteed, false);
+    await act(async () => {
+      current().applyAreaAttack(customOrdinaryBlast.attack, [target.id], savedCustomOrdinaryTrap.id, customTrap.name);
+    });
+    receipt = current().areaAttackReceipt!;
+    assert.equal(receipt.results.find(result => result.targetId === target.id)?.damage, 100);
+    assert.ok(!receipt.results.find(result => result.targetId === target.id)?.notes
+      .some(note => /set explosive detonates on time/i.test(note)));
+    assert.equal(current().characters.find(record => record.id === customExpertTrap.id)?.combatDevice?.status, 'triggered');
+    assert.equal(current().characters.find(record => record.id === customOrdinaryTrap.id)?.combatDevice?.status, 'triggered');
   } finally {
     await act(async () => renderer?.unmount());
     delete globals.__placedExplosiveStorage;
@@ -222,4 +294,12 @@ test('character-laid devices retain their setter while GM-placed devices have no
   assert.match(trigger, /damageMultiplier:\s*areaPerkEffects\.setExplosiveDamageMultiplier/);
   assert.match(trigger, /detonationTimingGuaranteed:\s*true/);
   assert.match(trigger, /sourceDeviceId:\s*attacker\.id/);
+
+  const visualizerStart = combatSource.indexOf('const openVisualizerDeviceDetonation');
+  const visualizerEnd = combatSource.indexOf('const handleAreaAttackApply', visualizerStart);
+  const visualizerDetonation = combatSource.slice(visualizerStart, visualizerEnd);
+  assert.match(visualizerDetonation, /device\.combatDevice\?\.ownerCharacterId/);
+  assert.match(visualizerDetonation, /computeWeaponPerkEffects\(owner,\s*deviceWeapon,\s*getPerkById\)/);
+  assert.match(visualizerDetonation, /damageMultiplier:\s*perkEffects\.setExplosiveDamageMultiplier/);
+  assert.match(visualizerDetonation, /detonationTimingGuaranteed:\s*true/);
 });

@@ -55,15 +55,24 @@ export function computeWeaponPerkEffects(
   };
   if (!character || !weapon) return result;
 
+  const hasExplosiveCustomAreaEffect = weapon.customAreaEffects?.some(effect =>
+    ['explosion', 'fragmentation', 'concussion'].includes(effect.kind)
+      || effect.damageType === 'explosion',
+  ) ?? false;
   const isSetExplosive = weapon.category === 'minesTraps'
-    && weaponMatchesTags(weapon, ['explosive']);
+    && (weaponMatchesTags(weapon, ['explosive'])
+      || weapon.damageType === 'explosion'
+      || hasExplosiveCustomAreaEffect);
   const isStanding = (character.position ?? 'standing') === 'standing';
 
   for (const owned of character.perks ?? []) {
     if (owned.rank <= 0) continue;
     const perk = getPerk(owned.perkId);
     const effect = perk?.combatEffect;
-    if (!perk || !effect || (perk.weaponTags?.length && !weaponMatchesTags(weapon, perk.weaponTags))) continue;
+    const isSetExplosivePerk = isSetExplosive && !!effect?.setExplosiveDamageMultiplier;
+    if (!perk || !effect || (perk.weaponTags?.length
+      && !weaponMatchesTags(weapon, perk.weaponTags)
+      && !isSetExplosivePerk)) continue;
 
     if (effect.bracingTripodRange && isStanding && weapon.tripodRange !== undefined) {
       result.tripodRange = weapon.tripodRange;
