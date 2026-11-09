@@ -9,6 +9,7 @@ import ts from 'typescript';
 import type {
   Armor,
   BestiaryTemplate,
+  CampaignChemTag,
   CampaignRuleTag,
   Character,
   CustomPerkDefinition,
@@ -53,6 +54,7 @@ import {
   reverseCustomPerkOneTimeGrants,
   syncCustomPerkOneTimeGrants,
 } from './customRules.ts';
+import { getCampaignChemConditionTagId } from './chems.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -111,6 +113,11 @@ test('campaign save status follows the newest result when writes finish in rever
 
 test('AppProvider campaign storage lifecycle', async (t) => {
   const brahmin = MANUAL_BESTIARY.find(template => template.id === 'brahmin')!;
+  const campaignChemTag: CampaignChemTag = {
+    id: 'campaign-combat-chems',
+    label: 'Campaign Combat Chems',
+    chemIds: ['jet'],
+  };
   const legacyTemplate: BestiaryTemplate = {
     ...brahmin,
     id: 'legacy-custom-armored',
@@ -143,7 +150,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       defenderArmorTags: ['campaign-insulated'],
       defenderArmorTagLabels: { 'campaign-insulated': 'Campaign Insulated' },
       defenderStatuses: ['exposed'],
-      defenderChemTags: ['chem:jet'],
+      defenderChemTags: [getCampaignChemConditionTagId(campaignChemTag.id)],
     },
     programmatic: true,
     effects: [
@@ -226,6 +233,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     customPerks: [customPerk, legacyCustomPerk],
     customWeaponMods: [customWeaponMod],
     campaignRuleTags,
+    campaignChemTags: [campaignChemTag],
     campaignRaceTags,
     customWeapons: [],
     customArmor: [],
@@ -618,6 +626,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       const transferredCampaign = await mount();
       assert.deepEqual(transferredCampaign.customPerks, [customPerk, legacyCustomPerk],
         'reload retains the transferred target-specific perk definition');
+      assert.deepEqual(transferredCampaign.campaignChemTags, [campaignChemTag],
+        'reload retains the campaign chem-tag definition and its assigned chem IDs');
       const attacker = transferredCampaign.characters.find(character => character.id === legacyNpc.id)!;
       assert.ok(attacker.perks.some(perk => perk.perkId === customPerk.id),
         'reload retains the attacker’s custom perk');
@@ -662,10 +672,22 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         defender,
         defenderWeapon: targetWeapon,
         defenderArmor: targetArmor,
+        campaignChemTags: transferredCampaign.campaignChemTags,
       }).toHit;
 
       assert.equal(resolveAttackBonus(matchingDefender), 7,
-        'combat calculation applies the perk when race, equipment, state, and chem all match');
+        'combat calculation applies the perk when race, equipment, state, and campaign chem tag all match');
+      assert.equal(resolveAttackBonus({
+        ...matchingDefender,
+        effects: [{
+          id: 'active-psycho',
+          kind: 'chem',
+          chemId: 'psycho',
+          name: 'Psycho',
+          isActive: true,
+        }],
+      } as unknown as Character), 0,
+      'perk does not apply when the defender uses a chem outside the imported campaign tag');
       assert.equal(resolveAttackBonus({ ...matchingDefender, race: 'human' }), 0,
         'perk does not apply when the defender race does not match');
       assert.equal(resolveAttackBonus(matchingDefender, {
