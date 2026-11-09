@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createBoardMeleeAnimation,
+  createBoardRangedMotionAnimations,
   createBoardShotAnimations,
   createCinematicShotAnimations,
   CINEMATIC_ATTACKER_HOLD_MS,
+  MELEE_LUNGE_CELLS,
+  meleeAnimationDurationMs,
   projectileKindForWeapon,
+  rangedMotionAnimationDurationMs,
+  sampleMeleeAnimation,
+  sampleShotImpactShake,
   sampleShotAnimation,
+  sampleShotRecoil,
+  SHOT_RECOIL_DURATION_MS,
   shotAnimationDurationMs,
 } from './combatShotVisuals.ts';
 
@@ -78,4 +87,50 @@ test('miss projectiles remain visible through their overshoot fade while hit pro
   assert.equal(sampleShotAnimation(miss, 760).projectileVisible, true);
   assert.ok(sampleShotAnimation(miss, 760).opacity > 0);
   assert.equal(sampleShotAnimation(miss, 900).projectileVisible, false);
+});
+
+test('ranged attacks recoil at fire time and shake defenders only on a hit impact', () => {
+  const [hit, miss] = createBoardShotAnimations({
+    id: 'motion', attackerId: 'a', defenderId: 'd', from: { q: 0, r: 0 }, to: { q: 4, r: 0 },
+    weapon, hits: [true, false], startedAt: 1000,
+  });
+  assert.equal(sampleShotRecoil(hit, 1000), 0);
+  assert.ok(sampleShotRecoil(hit, 1030) > 0);
+  assert.equal(sampleShotRecoil(hit, 1000 + SHOT_RECOIL_DURATION_MS), 0);
+  assert.equal(sampleShotImpactShake(miss, 1000 + miss.delayMs + miss.travelMs + 60), 0);
+  assert.ok(sampleShotImpactShake(hit, 1000 + hit.delayMs + hit.travelMs + 60) > 0);
+  assert.equal(sampleShotImpactShake(hit, 1000 + hit.delayMs + hit.travelMs + 240), 0);
+});
+
+test('ranged motion follows projectile timing and supplies timing for non-projectile ranged weapons', () => {
+  const shots = createBoardShotAnimations({
+    id: 'ranged', attackerId: 'a', defenderId: 'd', from: { q: 0, r: 0 }, to: { q: 4, r: 0 },
+    weapon, hits: [true, false], startedAt: 1000,
+  });
+  const projectileMotion = createBoardRangedMotionAnimations({
+    id: 'ranged', attackerId: 'a', defenderId: 'd', hits: [true, false], startedAt: 1000, shots,
+  });
+  assert.equal(projectileMotion[0].travelMs, shots[0].travelMs);
+  assert.equal(projectileMotion[1].delayMs, shots[1].delayMs);
+  assert.equal(projectileMotion[1].hit, false);
+
+  const fallbackMotion = createBoardRangedMotionAnimations({
+    id: 'custom-ranged', attackerId: 'a', defenderId: 'd', hits: [true, false], startedAt: 2000,
+  });
+  assert.equal(fallbackMotion[0].travelMs, 180);
+  assert.equal(fallbackMotion[1].delayMs, 70);
+  assert.ok(rangedMotionAnimationDurationMs(fallbackMotion) > fallbackMotion[1].delayMs);
+});
+
+test('melee motions lunge to an apex, recover, then shake a hit defender briefly', () => {
+  const hit = createBoardMeleeAnimation({
+    id: 'melee-hit', attackerId: 'a', defenderId: 'd', hit: true, startedAt: 2000,
+  });
+  const miss = { ...hit, id: 'melee-miss', hit: false };
+  assert.equal(sampleMeleeAnimation(hit, 2000).lungeCells, 0);
+  assert.ok(sampleMeleeAnimation(hit, 2080).lungeCells > 0);
+  assert.equal(sampleMeleeAnimation(hit, 2160).lungeCells, MELEE_LUNGE_CELLS);
+  assert.ok(sampleMeleeAnimation(hit, 2200).defenderShakeCells !== 0);
+  assert.equal(sampleMeleeAnimation(miss, 2200).defenderShakeCells, 0);
+  assert.equal(sampleMeleeAnimation(hit, 2000 + meleeAnimationDurationMs()).active, false);
 });

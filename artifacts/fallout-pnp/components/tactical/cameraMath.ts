@@ -73,11 +73,19 @@ export function floorTextureLayout(
   floorHeight: number,
   backgroundScale: number,
   hasUploadedMap: boolean,
-): { repeatX: number; repeatY: number; offsetX: number; offsetY: number; repeats: boolean } {
+  textureWidth = floorWidth,
+  textureHeight = floorHeight,
+): { repeatX: number; repeatY: number; offsetX: number; offsetY: number; repeats: boolean; mirrored: boolean } {
   const scale = Math.max(0.1, backgroundScale);
   if (hasUploadedMap) {
-    const crop = scale > 1 ? 1 / scale : 1;
-    return { repeatX: crop, repeatY: crop, offsetX: 0, offsetY: 0, repeats: false };
+    return {
+      repeatX: floorWidth / (Math.max(0.1, textureWidth) * scale),
+      repeatY: floorHeight / (Math.max(0.1, textureHeight) * scale),
+      offsetX: 0,
+      offsetY: 0,
+      repeats: true,
+      mirrored: true,
+    };
   }
   const tileSize = 18 * scale;
   return {
@@ -86,6 +94,7 @@ export function floorTextureLayout(
     offsetX: 0.173,
     offsetY: 0.287,
     repeats: true,
+    mirrored: false,
   };
 }
 

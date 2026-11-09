@@ -271,6 +271,9 @@ export interface TacticalBoard {
   columns: number;
   rows: number;
   backgroundDataUri?: string;
+  /** Map bounds the terrain image originally covered, retained as the map expands. */
+  backgroundTextureColumns?: number;
+  backgroundTextureRows?: number;
   backgroundScale: number;
   tokens: BoardToken[];
   obstacles: BoardObstacle[];
@@ -495,6 +498,11 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.pilotTerrainId !== undefined && !PILOT_TERRAINS.some(terrain => terrain.id === b.pilotTerrainId))
     || (b.gridLineWidth !== undefined && !finite(b.gridLineWidth, MIN_TACTICAL_GRID_LINE_WIDTH, MAX_TACTICAL_GRID_LINE_WIDTH))
     || (b.gridLineColor !== undefined && (typeof b.gridLineColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(b.gridLineColor)))
+    || ((b.backgroundTextureColumns === undefined) !== (b.backgroundTextureRows === undefined))
+    || (b.backgroundTextureColumns !== undefined
+      && (!finite(b.backgroundTextureColumns, 10, 200) || !Number.isInteger(b.backgroundTextureColumns)))
+    || (b.backgroundTextureRows !== undefined
+      && (!finite(b.backgroundTextureRows, 10, 200) || !Number.isInteger(b.backgroundTextureRows)))
     || !finite(b.backgroundScale, 0.1, 10) || ![1, 2, 3].includes(b.movementTerrain)
     || (b.backgroundDataUri !== undefined && !isBoardImage(b.backgroundDataUri))
     || !Array.isArray(b.tokens) || b.tokens.length > 200

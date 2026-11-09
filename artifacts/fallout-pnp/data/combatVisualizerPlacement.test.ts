@@ -153,7 +153,7 @@ test('vehicle model-front alignment stays separate from its board-facing directi
   assert.doesNotMatch(preview.slice(markerStart, markerEnd), /transform:/);
   assert.match(board3D, /facingGroup\.rotation\.y = -facing \* Math\.PI \/ 180/);
   assert.match(board3D, /artworkTransform\.rotation\.y = -THREE\.MathUtils\.degToRad\(token\.artworkRotationY \?\? 0\)/);
-  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*combatMotionGroup,/);
   assert.doesNotMatch(board3D, /makePreviewFacingArrow\(\s*facingGroup/);
   assert.match(board2D, /const vehicleArtworkFacing = facing \+ \(t\.artworkRotationY \?\? 0\)/);
   assert.match(board2D, /<RecoverableSvgImage reloadKey=\{assetReloadKey\} href=\{uri\} x=\{-t\.width \* CELL \/ 2\} y=\{-t\.length \* CELL \/ 2\}/,
@@ -305,6 +305,16 @@ test('the map animation option animates only enabled 3D standee GIFs and keeps f
   assert.match(modelModal, /animateStandeeGifs: board\.animateStandeeGifs/);
 });
 
+test('uploaded map backgrounds mirror-repeat from their saved 2D and 3D bounds', () => {
+  assert.match(board2D, /backgroundTextureColumns \?\? board\.columns/);
+  assert.match(board2D, /<Pattern[\s\S]*?patternUnits="userSpaceOnUse"[\s\S]*?scale\(-1 1\)[\s\S]*?scale\(1 -1\)[\s\S]*?scale\(-1 -1\)/);
+  assert.match(board3D, /THREE\.MirroredRepeatWrapping/);
+  assert.match(board3D, /textureBounds\.width,[\s\S]*?textureBounds\.height/);
+  assert.match(mapSettingsPanel, /backgroundTextureColumns: board\.columns,[\s\S]*?backgroundTextureRows: board\.rows/);
+  assert.match(mapSettingsPanel, /backgroundDataUri: undefined,[\s\S]*?backgroundTextureColumns: board\.columns,[\s\S]*?backgroundTextureRows: board\.rows/);
+});
+
+
 test('Advanced token settings combine board artwork and 3D model editing without losing the fallback art', () => {
   const tokenPanel = readFileSync(new URL('../components/tactical/TokenPanel.tsx', import.meta.url), 'utf8');
   const artworkManager = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
@@ -391,7 +401,7 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(board3D, /function makeBaseFacingTriangle/);
   assert.match(board3D, /const facing = props\.facingPreview\?\.characterId === character\.id[\s\S]*?facingGroup\.rotation\.y = -facing/);
   assert.match(board3D, /facingGroup\.add\(base\)/);
-  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,[\s\S]*else if \(props\.previewOnlyFacingIndicator \|\| \(props\.showFacingIndicator && !isVehicle\)\) \{[\s\S]*makeBaseFacingTriangle\(/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*combatMotionGroup,[\s\S]*else if \(props\.previewOnlyFacingIndicator \|\| \(props\.showFacingIndicator && !isVehicle\)\) \{[\s\S]*makeBaseFacingTriangle\(/);
   assert.equal(board3D.includes('material.rotation = -token.facing * Math.PI / 180;'), false);
   assert.match(board2D, /props\.showFacingIndicator[\s\S]*rotate\(\$\{facing\}\)/);
   assert.match(board2D, /props\.showFacingIndicator && !veh/);
@@ -405,7 +415,7 @@ test('facing indicators appear in both board views while standee artwork stays u
   assert.match(facingIndicator, /\$\{-facingExtent \+ 2\}/);
   assert.equal(facingIndicator.includes('strokeLinecap'), false, 'the indicator should not have an arrow tail');
   assert.match(combat, /<Board3DCanvas[\s\S]*?showFacingIndicator[\s\S]*?<BoardCanvas[\s\S]*?showFacingIndicator/);
-  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*tokenGroup,[\s\S]*?\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
+  assert.match(board3D, /if \(props\.previewOnlyFacingIndicator && isVehicle\) \{\s*makePreviewFacingArrow\(\s*combatMotionGroup,[\s\S]*?\{ y: 1\.45, z: -\(Math\.max\(token\.width, token\.length\) \* 0\.45\) \}/);
   assert.match(modelManager, /previewOnlyFacingIndicator/);
   const baseTriangle = board3D.slice(
     board3D.indexOf('function makeBaseFacingTriangle'),

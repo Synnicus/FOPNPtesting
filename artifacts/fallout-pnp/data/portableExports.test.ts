@@ -542,6 +542,8 @@ test('invalid vehicle map icons are discarded without losing unrelated campaign 
   const vehicle = { ...BUILT_IN_VEHICLES[0], id: 'vehicle-with-bad-map-icon', isCustom: true };
   const board = createTacticalBoard();
   board.backgroundDataUri = 'data:image/png;base64,iVBORw0KGgo=';
+  board.backgroundTextureColumns = board.columns;
+  board.backgroundTextureRows = board.rows;
   board.tokens.push({
     characterId: vehicle.id,
     q: 1,
@@ -567,6 +569,8 @@ test('invalid vehicle map icons are discarded without losing unrelated campaign 
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].mapIconDataUri, undefined);
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].imageDataUri, 'data:image/png;base64,iVBORw0KGgo=');
   assert.equal(parsed.bundle.state.tacticalBoard?.backgroundDataUri, 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(parsed.bundle.state.tacticalBoard?.backgroundTextureColumns, board.columns);
+  assert.equal(parsed.bundle.state.tacticalBoard?.backgroundTextureRows, board.rows);
   assert.equal(parsed.bundle.assets.length, 1);
   assert.equal(parsed.bundle.assets[0].kind, 'vehicle-portrait');
 

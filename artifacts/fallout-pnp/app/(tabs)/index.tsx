@@ -25,7 +25,17 @@ import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { TacticalHeaderContainer, TacticalHeaderIconButton } from '@/components/tactical/ui';
 import { boardSightline, boardTokenFor, tokenDistance, burstConeContainsCell, burstCorridor, footprint, makeBoardToken, type BoardCell } from '@/data/tacticalBoard';
 import VehicleCrashResolutionModal from '@/components/tactical/VehicleCrashResolutionModal';
-import { createBoardShotAnimations, shotAnimationDurationMs, type BoardShotAnimation } from '@/data/combatShotVisuals';
+import {
+  createBoardMeleeAnimation,
+  createBoardRangedMotionAnimations,
+  createBoardShotAnimations,
+  meleeAnimationDurationMs,
+  rangedMotionAnimationDurationMs,
+  shotAnimationDurationMs,
+  type BoardMeleeAnimation,
+  type BoardRangedMotionAnimation,
+  type BoardShotAnimation,
+} from '@/data/combatShotVisuals';
 import { tr } from '@/components/tactical/i18n';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import {
@@ -1273,8 +1283,12 @@ export default function CombatScreen() {
   const [damageApplied, setDamageApplied] = useState(false);
   const [shotAnimations, setShotAnimations] = useState<BoardShotAnimation[]>([]);
   const shotAnimationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [meleeAnimations, setMeleeAnimations] = useState<BoardMeleeAnimation[]>([]);
+  const [rangedMotionAnimations, setRangedMotionAnimations] = useState<BoardRangedMotionAnimation[]>([]);
+  const meleeAnimationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (shotAnimationTimer.current) clearTimeout(shotAnimationTimer.current);
+    if (meleeAnimationTimer.current) clearTimeout(meleeAnimationTimer.current);
   }, []);
   const attackReceipt = useRef('');
   const attackApplied = useRef(false);
@@ -1827,27 +1841,65 @@ export default function CombatScreen() {
   const boardSource = attacker ? boardTokenFor(attacker.id, app.tacticalBoard, characters) : undefined;
   const boardTarget = defender ? boardTokenFor(defender.id, app.tacticalBoard, characters) : undefined;
   const playShotSequence = useCallback((hits: readonly boolean[]) => {
-    if (!weapon || !attackerId || !defenderId || !boardSource || !boardTarget) return;
+    if (!attackerId || !defenderId || !boardSource || !boardTarget) return;
     const startedAt = Date.now();
     const sequenceId = attackReceipt.current || `shot-${startedAt}`;
-    const next = createBoardShotAnimations({
-      id: sequenceId,
-      attackerId,
-      defenderId,
-      from: { q: boardSource.q, r: boardSource.r },
-      to: { q: boardTarget.q, r: boardTarget.r },
-      weapon,
-      hits,
-      startedAt,
-    });
-    if (!next.length) return;
-    setShotAnimations(next);
     if (shotAnimationTimer.current) clearTimeout(shotAnimationTimer.current);
-    shotAnimationTimer.current = setTimeout(() => {
-      setShotAnimations(current => current[0]?.id.startsWith(`${sequenceId}-`) ? [] : current);
+    if (meleeAnimationTimer.current) clearTimeout(meleeAnimationTimer.current);
+    const next = weapon
+      ? createBoardShotAnimations({
+          id: sequenceId,
+          attackerId,
+          defenderId,
+          from: { q: boardSource.q, r: boardSource.r },
+          to: { q: boardTarget.q, r: boardTarget.r },
+          weapon,
+          hits,
+          startedAt,
+        })
+      : [];
+    const melee = showBoard && isMeleeOrUnarmed
+      ? createBoardMeleeAnimation({
+          id: `${sequenceId}-melee`,
+          attackerId,
+          defenderId,
+          hit: hits.some(Boolean),
+          startedAt,
+        })
+      : null;
+    setMeleeAnimations(melee ? [melee] : []);
+    const rangedMotion = showBoard && weapon && isRangedWeapon(weapon)
+      ? createBoardRangedMotionAnimations({
+          id: sequenceId,
+          attackerId,
+          defenderId,
+          hits,
+          startedAt,
+          shots: next,
+        })
+      : [];
+    setRangedMotionAnimations(rangedMotion);
+    if (melee) {
+      meleeAnimationTimer.current = setTimeout(() => {
+        setMeleeAnimations(current => current[0]?.id === melee.id ? [] : current);
+        meleeAnimationTimer.current = null;
+      }, meleeAnimationDurationMs() + 40);
+    }
+    setShotAnimations(next);
+    const animationDuration = Math.max(
+      next.length ? shotAnimationDurationMs(next) : 0,
+      rangedMotionAnimationDurationMs(rangedMotion),
+    );
+    if (animationDuration > 0) {
+      shotAnimationTimer.current = setTimeout(() => {
+        setShotAnimations(current => current[0]?.id.startsWith(`${sequenceId}-`) ? [] : current);
+        setRangedMotionAnimations(current => current[0]?.id.startsWith(`${sequenceId}-`) ? [] : current);
+        shotAnimationTimer.current = null;
+      }, animationDuration + 40);
+    } else {
       shotAnimationTimer.current = null;
-    }, shotAnimationDurationMs(next) + 40);
-  }, [attackerId, defenderId, weapon, boardSource, boardTarget]);
+    }
+  }, [attackerId, defenderId, weapon, boardSource, boardTarget, showBoard, isMeleeOrUnarmed]);
   const boardDistance = showBoard && useBoardRange && boardSource && boardTarget
     ? tokenDistance(boardSource, boardTarget, app.tacticalBoard) : null;
   const boardLine = boardDistance !== null && boardSource && boardTarget
@@ -6805,6 +6857,17 @@ export default function CombatScreen() {
     setPendingLayDevice(null);
     setPendingLayPlacementCell(null);
     setPendingTrapBoardPlacement(null);
+    setShotAnimations([]);
+    setRangedMotionAnimations([]);
+    setMeleeAnimations([]);
+    if (shotAnimationTimer.current) {
+      clearTimeout(shotAnimationTimer.current);
+      shotAnimationTimer.current = null;
+    }
+    if (meleeAnimationTimer.current) {
+      clearTimeout(meleeAnimationTimer.current);
+      meleeAnimationTimer.current = null;
+    }
   };
   const hasBackLayer = showBoard
     || showRoundTracker
@@ -7074,6 +7137,8 @@ export default function CombatScreen() {
         />
       ) : null}
       shotAnimations={shotAnimations}
+      meleeAnimations={meleeAnimations}
+      rangedMotionAnimations={rangedMotionAnimations}
       damagePopup={damageCalculationPanel}
       damageReady={attackResolved && shotResults.some(shot => shot.hit) && !!weapon
         && !usesAreaAttackProfile && !isVehicleCannonAreaAttack

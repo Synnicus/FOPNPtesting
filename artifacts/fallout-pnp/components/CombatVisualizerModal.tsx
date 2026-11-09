@@ -56,7 +56,12 @@ import CharacterStatusPanel from './tactical/CharacterStatusPanel';
 import VehicleCrashResolutionModal from './tactical/VehicleCrashResolutionModal';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
-import type { BoardShotAnimation, BoardShotRenderFrame } from '@/data/combatShotVisuals';
+import type {
+  BoardMeleeAnimation,
+  BoardRangedMotionAnimation,
+  BoardShotAnimation,
+  BoardShotRenderFrame,
+} from '@/data/combatShotVisuals';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
@@ -71,6 +76,8 @@ export interface CombatVisualizerModalProps {
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
   combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
+  meleeAnimations?: readonly BoardMeleeAnimation[];
+  rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
   /** Optional deterministic clock for browser projectile regressions. */
   shotNow?: number;
   combatHudWeapons: CombatHudWeaponSlot[];
@@ -1873,6 +1880,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   : null
               }
               shotAnimations={p.shotAnimations}
+              meleeAnimations={p.meleeAnimations}
+              rangedMotionAnimations={p.rangedMotionAnimations}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
               cinematicCameraEnabled={!!board.cinematicCameraEnabled}
@@ -1897,6 +1906,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               targetingHighlights={targetingHighlights}
               facingPreview={facingPreview}
               shotAnimations={p.shotAnimations}
+              meleeAnimations={p.meleeAnimations}
+              rangedMotionAnimations={p.rangedMotionAnimations}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
               showFacingIndicator

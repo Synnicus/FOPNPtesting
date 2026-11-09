@@ -56,18 +56,23 @@ test('3D camera fit respects viewport aspect and can frame a battle instead of a
   assert.ok(fitCameraDistanceForArea(400, 800, 12, 12) < phoneFit / 5);
 });
 
-test('uploaded 3D map textures stay aligned, while default terrain repeats off the cell pattern', () => {
+test('uploaded map textures mirror beyond their saved bounds while default terrain repeats off the cell pattern', () => {
   assert.deepEqual(floorTextureLayout(40, 30, 1, true), {
-    repeatX: 1, repeatY: 1, offsetX: 0, offsetY: 0, repeats: false,
+    repeatX: 1, repeatY: 1, offsetX: 0, offsetY: 0, repeats: true, mirrored: true,
   });
   assert.deepEqual(floorTextureLayout(40, 30, 2, true), {
-    repeatX: 0.5, repeatY: 0.5, offsetX: 0, offsetY: 0, repeats: false,
+    repeatX: 0.5, repeatY: 0.5, offsetX: 0, offsetY: 0, repeats: true, mirrored: true,
   });
   assert.deepEqual(floorTextureLayout(40, 30, 0.5, true), {
-    repeatX: 1, repeatY: 1, offsetX: 0, offsetY: 0, repeats: false,
+    repeatX: 2, repeatY: 2, offsetX: 0, offsetY: 0, repeats: true, mirrored: true,
   });
+  const expanded = floorTextureLayout(60, 30, 1, true, 40, 30);
+  assert.equal(expanded.repeatX, 1.5);
+  assert.equal(expanded.repeatY, 1);
+  assert.equal(expanded.mirrored, true);
   const terrain = floorTextureLayout(108, 52, 1, false);
   assert.equal(terrain.repeats, true);
+  assert.equal(terrain.mirrored, false);
   assert.notEqual(terrain.offsetX, 0);
   assert.notEqual(terrain.offsetY, 0);
   assert.equal(terrain.repeatX, 6);

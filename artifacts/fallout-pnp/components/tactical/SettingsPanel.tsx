@@ -24,9 +24,23 @@ export default function SettingsPanel(props: {
   const { board } = props;
   const [msg, setMsg] = useState('');
   const set = (p: Partial<TacticalBoard>) => props.update(b => ({ ...b, ...p }));
+  const resize = (dimension: 'columns' | 'rows', value: number) => {
+    if (!Number.isInteger(value) || value < 10 || value > 200) return;
+    const textureBounds = board.backgroundTextureColumns === undefined || board.backgroundTextureRows === undefined
+      ? { backgroundTextureColumns: board.columns, backgroundTextureRows: board.rows }
+      : {};
+    set({ ...textureBounds, [dimension]: value });
+  };
   const upBg = async () => {
     const r = await pickBoardImage(board, board.backgroundDataUri?.length ?? 0, 0.8);
-    if (!r) return; if ('error' in r) setMsg(r.error); else { setMsg(''); set({ backgroundDataUri: r.uri }); }
+    if (!r) return; if ('error' in r) setMsg(r.error); else {
+      setMsg('');
+      set({
+        backgroundDataUri: r.uri,
+        backgroundTextureColumns: board.columns,
+        backgroundTextureRows: board.rows,
+      });
+    }
   };
   const lightingCondition = board.lightingCondition ?? DEFAULT_TACTICAL_LIGHTING_CONDITION;
   const moonPhase = board.moonPhase ?? DEFAULT_TACTICAL_MOON_PHASE;
@@ -40,8 +54,8 @@ export default function SettingsPanel(props: {
         </Row>
         <Row>
           <NumInput label="METERS PER CELL" value={board.metersPerCell} onChange={n => n >= 0.25 && n <= 100 && set({ metersPerCell: n })} width={90} />
-          <NumInput label="COLUMNS" value={board.columns} onChange={n => Number.isInteger(n) && n >= 10 && n <= 200 && set({ columns: n })} />
-          <NumInput label="ROWS" value={board.rows} onChange={n => Number.isInteger(n) && n >= 10 && n <= 200 && set({ rows: n })} />
+          <NumInput label="COLUMNS" value={board.columns} onChange={n => resize('columns', n)} />
+          <NumInput label="ROWS" value={board.rows} onChange={n => resize('rows', n)} />
         </Row>
         <Stepper
           label={tr('GRID LINE WIDTH')}
@@ -160,7 +174,11 @@ export default function SettingsPanel(props: {
       <Section title="TERRAIN IMAGE">
         <Row>
           <Btn icon="image" label="UPLOAD TERRAIN" onPress={() => void upBg()} />
-          {board.backgroundDataUri ? <Btn icon="rotate-ccw" label="USE DEFAULT DESERT" onPress={() => set({ backgroundDataUri: undefined })} /> : null}
+          {board.backgroundDataUri ? <Btn icon="rotate-ccw" label="USE DEFAULT DESERT" onPress={() => set({
+            backgroundDataUri: undefined,
+            backgroundTextureColumns: board.columns,
+            backgroundTextureRows: board.rows,
+          })} /> : null}
         </Row>
         <Stepper label="TERRAIN SCALE" value={board.backgroundScale} min={0.1} max={10} step={0.1} onChange={n => set({ backgroundScale: n })} />
         <Label>{tr('Image budget {0} / {1} MB', (boardImageAssetTotal(board) / 1e6).toFixed(1), (MAX_BOARD_TOTAL_ASSETS / 1e6).toFixed(0))}</Label>

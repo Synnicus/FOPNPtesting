@@ -233,6 +233,14 @@ test('default board is valid, hex-based, and uses manual one-meter hexes', () =>
   assert.equal(isTacticalBoard({ ...board, animateStandeeGifs: 'yes' }), false);
   assert.equal(isTacticalBoard({ ...board, cinematicCameraEnabled: 'on' }), false);
   assert.equal(isTacticalBoard({ ...board, tokens: [{ ...token, iconZoom: 4.1 }] }), false);
+  assert.equal(isTacticalBoard({
+    ...board, backgroundTextureColumns: 40, backgroundTextureRows: 30,
+  }), true, 'uploaded map texture bounds remain portable as map dimensions change');
+  assert.equal(isTacticalBoard({ ...board, backgroundTextureColumns: 40 }), false,
+    'texture bounds must include both dimensions');
+  assert.equal(isTacticalBoard({
+    ...board, backgroundTextureColumns: 40.5, backgroundTextureRows: 30,
+  }), false, 'texture bounds must be whole map cells');
 });
 test('2D and 3D share the same board bounds for square and staggered hex layouts', () => {
   assert.deepEqual(boardPlaneDimensions(80, 60, 'hex'), {

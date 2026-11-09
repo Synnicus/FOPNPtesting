@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, useId } from 'react';
 import { AccessibilityInfo, AppState, PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
-import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
+import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Pattern, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
 import { initialCameraFocus } from './cameraMath';
@@ -11,8 +11,10 @@ import type { CombatTargetingHighlight } from '@/data/combatTargeting';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { combatStatusBadgeDataUri, combatStatusBadgeStackOffset, combatStatusBadgeStackStartOffset, combatStatusBadgesFor } from '@/data/combatStatusBadges';
 import {
-  sampleShotAnimation, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
-  type BoardShotAnimation, type BoardShotRenderFrame,
+  rangedMotionAnimationDurationMs, sampleMeleeAnimation, sampleShotAnimation,
+  sampleShotImpactShake, sampleShotRecoil,
+  SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
+  type BoardMeleeAnimation, type BoardRangedMotionAnimation, type BoardShotAnimation, type BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
@@ -58,6 +60,8 @@ interface Props {
   impact?: BoardCell | null;
   blastZoneCells?: BoardCellHighlight[];
   shotAnimations?: readonly BoardShotAnimation[];
+  meleeAnimations?: readonly BoardMeleeAnimation[];
+  rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
   shotNow?: number;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   showFacingIndicator?: boolean;
@@ -419,16 +423,23 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     if (anim.size && raf.current === null) raf.current = requestAnimationFrame(step);
   }, [board.tokens, board.grid, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (reduceMotion || !props.shotAnimations?.length) return;
+    if (reduceMotion || (
+      !props.shotAnimations?.length
+      && !props.meleeAnimations?.length
+      && !props.rangedMotionAnimations?.length
+    )) return;
     let active = true;
     const frame = () => {
       if (!active) return;
       const now = Date.now();
-      const hasVisibleEffect = props.shotAnimations?.some(shot => {
+      const hasVisibleShot = props.shotAnimations?.some(shot => {
         const sample = sampleShotAnimation(shot, now);
         return sample.visible || sample.flashOpacity > 0;
       });
-      if (!hasVisibleEffect) {
+      const hasActiveMelee = props.meleeAnimations?.some(animation => sampleMeleeAnimation(animation, now).active);
+      const hasActiveRangedMotion = props.rangedMotionAnimations?.some(animation =>
+        now < animation.startedAt + rangedMotionAnimationDurationMs([animation]));
+      if (!hasVisibleShot && !hasActiveMelee && !hasActiveRangedMotion) {
         tick(value => value + 1);
         shotRaf.current = null;
         return;
@@ -442,7 +453,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       if (shotRaf.current !== null) cancelAnimationFrame(shotRaf.current);
       shotRaf.current = null;
     };
-  }, [props.shotAnimations, reduceMotion]);
+  }, [props.meleeAnimations, props.rangedMotionAnimations, props.shotAnimations, reduceMotion]);
   useEffect(() => {
     if (!props.onShotFrame) return;
     const frames = (props.shotAnimations ?? []).map(shot => {
@@ -509,6 +520,14 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const charOf = (id: string) => props.characters.find(ch => ch.id === id);
   const bg = board.backgroundDataUri ?? DEFAULT_TERRAIN;
   const bgS = board.backgroundScale;
+  const backgroundTextureBounds = boardPlaneDimensions(
+    board.backgroundTextureColumns ?? board.columns,
+    board.backgroundTextureRows ?? board.rows,
+    board.grid,
+    CELL,
+  );
+  const backgroundTileWidth = backgroundTextureBounds.width * bgS;
+  const backgroundTileHeight = backgroundTextureBounds.height * bgS;
 
   const renderToken = (t: BoardToken) => {
     const ch = charOf(t.characterId);
@@ -556,6 +575,51 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const act = props.activeId === t.characterId;
     const hue = c.secondary;
     const off = offsetFor(t.characterId, p);
+    let motionX = 0;
+    let motionY = 0;
+    if (!reduceMotion) {
+      for (const shot of props.rangedMotionAnimations ?? []) {
+        if (shot.attackerId === t.characterId) {
+          const attackerToken = board.tokens.find(token => token.characterId === shot.attackerId);
+          const defenderToken = board.tokens.find(token => token.characterId === shot.defenderId);
+          if (attackerToken && defenderToken) {
+            const start = cellPoint(attackerToken, board.grid, CELL);
+            const target = cellPoint(defenderToken, board.grid, CELL);
+            const distance = Math.hypot(target.x - start.x, target.y - start.y) || 1;
+            const recoil = sampleShotRecoil(shot, frameNow) * CELL;
+            motionX -= ((target.x - start.x) / distance) * recoil;
+            motionY -= ((target.y - start.y) / distance) * recoil;
+          }
+        }
+        if (shot.defenderId === t.characterId) {
+          const shake = sampleShotImpactShake(shot, frameNow) * CELL;
+          const facingRadians = facing * Math.PI / 180;
+          motionX += Math.cos(facingRadians) * shake;
+          motionY += Math.sin(facingRadians) * shake;
+        }
+      }
+      for (const animation of props.meleeAnimations ?? []) {
+        const sample = sampleMeleeAnimation(animation, frameNow);
+        if (!sample.active) continue;
+        const attackerToken = board.tokens.find(token => token.characterId === animation.attackerId);
+        const defenderToken = board.tokens.find(token => token.characterId === animation.defenderId);
+        if (!attackerToken || !defenderToken) continue;
+        const attackerPoint = cellPoint(attackerToken, board.grid, CELL);
+        const defenderPoint = cellPoint(defenderToken, board.grid, CELL);
+        const distance = Math.hypot(defenderPoint.x - attackerPoint.x, defenderPoint.y - attackerPoint.y) || 1;
+        if (animation.attackerId === t.characterId) {
+          const lunge = sample.lungeCells * CELL;
+          motionX += ((defenderPoint.x - attackerPoint.x) / distance) * lunge;
+          motionY += ((defenderPoint.y - attackerPoint.y) / distance) * lunge;
+        }
+        if (animation.defenderId === t.characterId) {
+          const shake = sample.defenderShakeCells * CELL;
+          const facingRadians = facing * Math.PI / 180;
+          motionX += Math.cos(facingRadians) * shake;
+          motionY += Math.sin(facingRadians) * shake;
+        }
+      }
+    }
     const hitFlashOpacity = (props.shotAnimations ?? []).reduce((max, shot) => shot.defenderId === t.characterId
       ? Math.max(max, sampleShotAnimation(shot, frameNow).flashOpacity) : max, 0);
     const crew = ch?.vehicle
@@ -563,7 +627,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       : [];
     return (
       <G key={t.characterId} testID={`tactical-board-token-${t.characterId}`}
-        opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1} transform={`translate(${off.x} ${off.y})`}>
+        opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1}
+        transform={`translate(${off.x + motionX} ${off.y + motionY})`}>
         {fp.map((f, i) => shape(f, sel ? c.primary : hue, role ?? (act ? c.primary : c.mutedForeground), `${t.characterId}-${i}`, veh ? 0.18 : 0.12))}
         {props.showFacingIndicator && !veh ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${facing})`}>
@@ -811,10 +876,70 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           <ClipPath id={backgroundClipId}>
             <Rect x={-CELL / 2} y={-CELL / 2} width={boardW} height={boardH} />
           </ClipPath>
+          <Pattern
+            id={`${backgroundClipId}-mirror`}
+            x={-CELL / 2}
+            y={-CELL / 2}
+            width={backgroundTileWidth * 2}
+            height={backgroundTileHeight * 2}
+            patternUnits="userSpaceOnUse"
+            patternContentUnits="userSpaceOnUse"
+          >
+              <RecoverableSvgImage
+                reloadKey={assetReloadKey}
+                href={bg}
+                x={0}
+                y={0}
+                width={backgroundTileWidth}
+                height={backgroundTileHeight}
+                preserveAspectRatio="none"
+              />
+              <G transform={`translate(${backgroundTileWidth * 2} 0) scale(-1 1)`}>
+                <RecoverableSvgImage
+                  reloadKey={assetReloadKey}
+                  href={bg}
+                  x={0}
+                  y={0}
+                  width={backgroundTileWidth}
+                  height={backgroundTileHeight}
+                  preserveAspectRatio="none"
+                />
+              </G>
+              <G transform={`translate(0 ${backgroundTileHeight * 2}) scale(1 -1)`}>
+                <RecoverableSvgImage
+                  reloadKey={assetReloadKey}
+                  href={bg}
+                  x={0}
+                  y={0}
+                  width={backgroundTileWidth}
+                  height={backgroundTileHeight}
+                  preserveAspectRatio="none"
+                />
+              </G>
+              <G transform={`translate(${backgroundTileWidth * 2} ${backgroundTileHeight * 2}) scale(-1 -1)`}>
+                <RecoverableSvgImage
+                  reloadKey={assetReloadKey}
+                  href={bg}
+                  x={0}
+                  y={0}
+                  width={backgroundTileWidth}
+                  height={backgroundTileHeight}
+                  preserveAspectRatio="none"
+                />
+              </G>
+          </Pattern>
         </Defs>
         <G testID="tactical-board-camera-transform" transform={`translate(${view.x} ${view.y}) scale(${view.z})`}>
-          {bg ? <RecoverableSvgImage reloadKey={assetReloadKey} href={bg} x={-CELL / 2} y={-CELL / 2} width={boardW * bgS} height={boardH * bgS}
-            preserveAspectRatio="none" clipPath={`url(#${backgroundClipId})`} /> : null}
+          {bg ? (
+            <Rect
+              x={-CELL / 2}
+              y={-CELL / 2}
+              width={boardW}
+              height={boardH}
+              fill={`url(#${backgroundClipId}-mirror)`}
+              clipPath={`url(#${backgroundClipId})`}
+            />
+          ) : null}
           <Path
             d={gridPath}
             stroke={board.gridLineColor ?? c.text}

@@ -61,9 +61,10 @@ import { tr } from './i18n';
 import { vehicleCrewBadgeOffset, vehicleCrewIds } from './crew';
 import { visualAimEdgePoints, visualAimHeight, type VisualAimPart } from '@/data/visualAim';
 import {
-  CINEMATIC_ATTACKER_HOLD_MS, createCinematicShotAnimations, sampleShotAnimation,
+  CINEMATIC_ATTACKER_HOLD_MS, createCinematicShotAnimations, sampleMeleeAnimation,
+  sampleShotAnimation, sampleShotImpactShake, sampleShotRecoil,
   shotAnimationDurationMs, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
-  type BoardShotAnimation, type BoardShotRenderFrame,
+  type BoardMeleeAnimation, type BoardRangedMotionAnimation, type BoardShotAnimation, type BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
 import {
   clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, initialCameraFocus, panCameraFocus, pinchCameraDistance, RESET_CAMERA_PHI,
@@ -94,6 +95,8 @@ interface Props {
   impact?: BoardCell | null;
   blastZoneCells?: BoardCellHighlight[];
   shotAnimations?: readonly BoardShotAnimation[];
+  meleeAnimations?: readonly BoardMeleeAnimation[];
+  rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
   shotNow?: number;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   cinematicCameraEnabled?: boolean;
@@ -260,6 +263,7 @@ interface Runtime {
     cameraFacing: boolean;
   }>;
   tokenGroups: Map<string, THREE.Group>;
+  combatMotionGroups: Map<string, THREE.Group>;
   tokenStatusGroups: Map<string, THREE.Group>;
   tokenPaths: Map<string, BoardToken['path']>;
   movementAnimations: Map<string, MovementAnimation>;
@@ -630,6 +634,55 @@ function updateTokenMovementAnimations(runtime: Runtime, now: number): void {
       statusGroup.position.z = point.y;
     }
     if (complete) runtime.movementAnimations.delete(characterId);
+  }
+}
+
+function updateCombatMotionAnimations(runtime: Runtime, props: Props, now: number): void {
+  for (const group of runtime.combatMotionGroups.values()) group.position.set(0, 0, 0);
+  const motionNow = props.shotNow ?? now;
+  const tokenFor = (characterId: string) => props.board.tokens.find(token => token.characterId === characterId);
+  const addOffset = (characterId: string, x: number, z: number) => {
+    const group = runtime.combatMotionGroups.get(characterId);
+    if (!group) return;
+    group.position.x += x;
+    group.position.z += z;
+  };
+  const lateralOffset = (characterId: string, amount: number) => {
+    const token = tokenFor(characterId);
+    if (!token) return;
+    const facing = (token.facing ?? 0) * Math.PI / 180;
+    addOffset(characterId, Math.cos(facing) * amount, Math.sin(facing) * amount);
+  };
+
+  for (const shot of props.rangedMotionAnimations ?? []) {
+    const attacker = tokenFor(shot.attackerId);
+    const defender = tokenFor(shot.defenderId);
+    if (!attacker || !defender) continue;
+    const from = cellPoint(attacker, props.board.grid, CELL);
+    const to = cellPoint(defender, props.board.grid, CELL);
+    const dx = to.x - from.x;
+    const dz = to.y - from.y;
+    const distance = Math.hypot(dx, dz) || 1;
+    const recoil = sampleShotRecoil(shot, motionNow);
+    if (recoil) addOffset(shot.attackerId, -(dx / distance) * recoil, -(dz / distance) * recoil);
+    const shake = sampleShotImpactShake(shot, motionNow);
+    if (shake) lateralOffset(shot.defenderId, shake);
+  }
+
+  for (const animation of props.meleeAnimations ?? []) {
+    const sample = sampleMeleeAnimation(animation, motionNow);
+    if (!sample.active) continue;
+    const attacker = tokenFor(animation.attackerId);
+    const defender = tokenFor(animation.defenderId);
+    if (!attacker || !defender) continue;
+    const from = cellPoint(attacker, props.board.grid, CELL);
+    const to = cellPoint(defender, props.board.grid, CELL);
+    const dx = to.x - from.x;
+    const dz = to.y - from.y;
+    const distance = Math.hypot(dx, dz) || 1;
+    const lunge = sample.lungeCells;
+    if (lunge) addOffset(animation.attackerId, (dx / distance) * lunge, (dz / distance) * lunge);
+    if (sample.defenderShakeCells) lateralOffset(animation.defenderId, sample.defenderShakeCells);
   }
 }
 
@@ -1799,6 +1852,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   const previousTokenPaths = new Map(runtime.tokenPaths);
   const previousMovementAnimations = new Map(runtime.movementAnimations);
   runtime.tokenGroups.clear();
+  runtime.combatMotionGroups.clear();
   runtime.tokenStatusGroups.clear();
   runtime.tokenPaths.clear();
   runtime.movementAnimations.clear();
@@ -1824,11 +1878,15 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.floor.geometry = new THREE.PlaneGeometry(width, height);
   runtime.floor.position.set(-0.5 + width / 2, -0.015, -0.5 + height / 2);
   const imageScale = Math.max(0.1, board.backgroundScale);
-  const imageWidth = board.backgroundDataUri && imageScale < 1 ? width * imageScale : width;
-  const imageHeight = board.backgroundDataUri && imageScale < 1 ? height * imageScale : height;
+  const textureBounds = boardPlaneDimensions(
+    board.backgroundTextureColumns ?? board.columns,
+    board.backgroundTextureRows ?? board.rows,
+    board.grid,
+    CELL,
+  );
   runtime.background.geometry.dispose();
-  runtime.background.geometry = new THREE.PlaneGeometry(imageWidth, imageHeight);
-  runtime.background.position.set(-0.5 + imageWidth / 2, -0.006, -0.5 + imageHeight / 2);
+  runtime.background.geometry = new THREE.PlaneGeometry(width, height);
+  runtime.background.position.set(-0.5 + width / 2, -0.006, -0.5 + height / 2);
   const floorMaterial = runtime.floor.material as THREE.MeshStandardMaterial;
   floorMaterial.color.set(color.background);
   floorMaterial.map?.dispose();
@@ -1841,12 +1899,23 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   backgroundMaterial.map = null;
   const backgroundUri = board.backgroundDataUri ?? DEFAULT_TERRAIN;
   addTexture(runtime, backgroundUri, generation, texture => {
-    // Keep the image clipped to the same board bounds as the grid. Scaled-up
-    // custom maps crop inside those bounds; scaled-down maps leave the board
-    // color visible rather than creating a texture-only region without cells.
-    const layout = floorTextureLayout(width, height, board.backgroundScale, !!board.backgroundDataUri);
-    texture.wrapS = layout.repeats ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-    texture.wrapT = layout.repeats ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    // Keep uploaded artwork at its original map scale as board bounds grow;
+    // mirrored wrapping extends only the additional texture area.
+    const layout = floorTextureLayout(
+      width,
+      height,
+      board.backgroundScale,
+      !!board.backgroundDataUri,
+      textureBounds.width,
+      textureBounds.height,
+    );
+    const wrap = layout.mirrored
+      ? THREE.MirroredRepeatWrapping
+      : layout.repeats
+        ? THREE.RepeatWrapping
+        : THREE.ClampToEdgeWrapping;
+    texture.wrapS = wrap;
+    texture.wrapT = wrap;
     texture.repeat.set(layout.repeatX, layout.repeatY);
     texture.offset.set(layout.offsetX, layout.offsetY);
     texture.needsUpdate = true;
@@ -2004,6 +2073,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     const defender = props.defenderId === character.id;
     const roleColor = attacker ? color.destructive : defender ? color.text : color.primary;
     const tokenGroup = new THREE.Group();
+    const combatMotionGroup = new THREE.Group();
+    tokenGroup.add(combatMotionGroup);
+    runtime.combatMotionGroups.set(character.id, combatMotionGroup);
     const visualElevation = isVehicle
       ? token.elevation ?? 0
       : tokenObstacleSupportElevation(token, board.obstacles, board.grid);
@@ -2057,7 +2129,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       ? props.facingPreview.facing
       : token.facing;
     facingGroup.rotation.y = -facing * Math.PI / 180;
-    tokenGroup.add(facingGroup);
+    combatMotionGroup.add(facingGroup);
     runtime.facingGroups.set(character.id, facingGroup);
     const figureGroup = new THREE.Group();
     const modelGroup = new THREE.Group();
@@ -2089,7 +2161,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     }
     if (props.previewOnlyFacingIndicator && isVehicle) {
       makePreviewFacingArrow(
-        tokenGroup,
+        combatMotionGroup,
         '#111111',
         { y: 1.45, z: -(Math.max(token.width, token.length) * 0.45) },
         1.2,
@@ -2104,7 +2176,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     }
     figureGroup.userData.boardHit = tokenBoardHit;
     modelGroup.userData.boardHit = tokenBoardHit;
-    tokenGroup.add(figureGroup);
+    combatMotionGroup.add(figureGroup);
     facingGroup.add(modelGroup);
     const reportVisualBaseContact = (
       kind: 'fallback' | 'portrait' | 'glb' | 'stl',
@@ -2929,6 +3001,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         facingGroups: new Map(),
         standeeDirectionGroups: new Map(),
         tokenGroups: new Map(),
+        combatMotionGroups: new Map(),
         tokenStatusGroups: new Map(),
         tokenPaths: new Map(),
         movementAnimations: new Map(),
@@ -3038,6 +3111,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         camera.lookAt(pose.x, cameraLookAtY, pose.z);
         camera.updateMatrixWorld();
         updateTokenMovementAnimations(runtime, now);
+        updateCombatMotionAnimations(runtime, propsRef.current, now);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         updateCameraFacingStandeeSides(runtime);
         updateAnimatedGifTextures(runtime, now);
@@ -3099,7 +3173,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations,
+  }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations, props.meleeAnimations,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
     props.editingObstacleFootprint, props.cinematicCameraEnabled, shotBatchKey,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,

@@ -24,6 +24,30 @@ export interface BoardShotAnimation {
   holdMs: number;
 }
 
+export interface BoardMeleeAnimation {
+  id: string;
+  attackerId: string;
+  defenderId: string;
+  hit: boolean;
+  startedAt: number;
+}
+
+export interface BoardRangedMotionAnimation {
+  id: string;
+  attackerId: string;
+  defenderId: string;
+  hit: boolean;
+  startedAt: number;
+  delayMs: number;
+  travelMs: number;
+}
+
+export interface MeleeAnimationSample {
+  active: boolean;
+  lungeCells: number;
+  defenderShakeCells: number;
+}
+
 export interface ShotAnimationSample {
   visible: boolean;
   projectileVisible: boolean;
@@ -59,6 +83,17 @@ export const SHOT_MISS_OVERSHOOT_CELLS = 0.75;
 export const CINEMATIC_ATTACKER_HOLD_MS = 2_000;
 export const CINEMATIC_BURST_SPACING_MS = 120;
 export const CINEMATIC_BURST_FIRST_SHOT_GAP_MS = 150;
+export const SHOT_RECOIL_CELLS = 0.17;
+export const SHOT_RECOIL_DURATION_MS = 210;
+export const SHOT_IMPACT_SHAKE_CELLS = 0.12;
+export const SHOT_IMPACT_SHAKE_DURATION_MS = 240;
+export const MELEE_LUNGE_CELLS = 0.34;
+export const MELEE_LUNGE_APEX_MS = 160;
+export const MELEE_LUNGE_RECOVERY_MS = 230;
+export const MELEE_DEFENDER_SHAKE_CELLS = 0.13;
+export const MELEE_DEFENDER_SHAKE_DURATION_MS = 250;
+export const FALLBACK_RANGED_TRAVEL_MS = 180;
+export const FALLBACK_RANGED_SHOT_SPACING_MS = 70;
 
 /** Retimes only the board visuals; attack rolls, damage, and AP remain unchanged. */
 export function createCinematicShotAnimations(
@@ -127,6 +162,108 @@ export function createBoardShotAnimations(input: {
     travelMs,
     holdMs: hit ? holdMs : 0,
   }));
+}
+
+export function createBoardMeleeAnimation(input: BoardMeleeAnimation): BoardMeleeAnimation {
+  return { ...input };
+}
+
+export function createBoardRangedMotionAnimations(input: {
+  id: string;
+  attackerId: string;
+  defenderId: string;
+  hits: readonly boolean[];
+  startedAt: number;
+  shots?: readonly Pick<BoardShotAnimation, 'hit' | 'startedAt' | 'delayMs' | 'travelMs'>[];
+}): BoardRangedMotionAnimation[] {
+  if (input.shots?.length) {
+    return input.shots.map((shot, index) => ({
+      id: `${input.id}-ranged-${index}`,
+      attackerId: input.attackerId,
+      defenderId: input.defenderId,
+      hit: shot.hit,
+      startedAt: shot.startedAt,
+      delayMs: shot.delayMs,
+      travelMs: shot.travelMs,
+    }));
+  }
+  return input.hits.map((hit, index) => ({
+    id: `${input.id}-ranged-${index}`,
+    attackerId: input.attackerId,
+    defenderId: input.defenderId,
+    hit,
+    startedAt: input.startedAt,
+    delayMs: index * FALLBACK_RANGED_SHOT_SPACING_MS,
+    travelMs: FALLBACK_RANGED_TRAVEL_MS,
+  }));
+}
+
+export function sampleShotRecoil(shot: Pick<BoardShotAnimation, 'startedAt' | 'delayMs'>, now: number): number {
+  const age = now - shot.startedAt - shot.delayMs;
+  if (age < 0 || age >= SHOT_RECOIL_DURATION_MS) return 0;
+  if (age <= 55) {
+    const rise = age / 55;
+    return SHOT_RECOIL_CELLS * (1 - Math.pow(1 - rise, 3));
+  }
+  const settle = (age - 55) / (SHOT_RECOIL_DURATION_MS - 55);
+  const spring = 1 - settle;
+  return SHOT_RECOIL_CELLS * spring * (0.82 + 0.18 * Math.cos(settle * Math.PI * 4));
+}
+
+export function sampleShotImpactShake(
+  shot: Pick<BoardShotAnimation, 'hit' | 'startedAt' | 'delayMs' | 'travelMs'>,
+  now: number,
+): number {
+  if (!shot.hit) return 0;
+  const age = now - shot.startedAt - shot.delayMs - shot.travelMs;
+  if (age < 0 || age >= SHOT_IMPACT_SHAKE_DURATION_MS) return 0;
+  const progress = age / SHOT_IMPACT_SHAKE_DURATION_MS;
+  const envelope = Math.sin(Math.PI * progress);
+  return SHOT_IMPACT_SHAKE_CELLS * envelope * Math.sin(progress * Math.PI * 10);
+}
+
+export function rangedMotionAnimationDurationMs(animations: readonly BoardRangedMotionAnimation[]): number {
+  return animations.reduce((duration, animation) => Math.max(
+    duration,
+    animation.delayMs + Math.max(
+      SHOT_RECOIL_DURATION_MS,
+      animation.travelMs + SHOT_IMPACT_SHAKE_DURATION_MS,
+    ),
+  ), 0);
+}
+
+export function meleeAnimationDurationMs(): number {
+  return Math.max(
+    MELEE_LUNGE_APEX_MS + MELEE_LUNGE_RECOVERY_MS,
+    MELEE_LUNGE_APEX_MS + MELEE_DEFENDER_SHAKE_DURATION_MS,
+  );
+}
+
+export function sampleMeleeAnimation(animation: BoardMeleeAnimation, now: number): MeleeAnimationSample {
+  const age = now - animation.startedAt;
+  const duration = meleeAnimationDurationMs();
+  let lungeCells = 0;
+  if (age >= 0 && age < MELEE_LUNGE_APEX_MS) {
+    const progress = age / MELEE_LUNGE_APEX_MS;
+    lungeCells = MELEE_LUNGE_CELLS * (1 - Math.pow(1 - progress, 3));
+  } else if (age >= MELEE_LUNGE_APEX_MS && age < MELEE_LUNGE_APEX_MS + MELEE_LUNGE_RECOVERY_MS) {
+    const progress = (age - MELEE_LUNGE_APEX_MS) / MELEE_LUNGE_RECOVERY_MS;
+    const eased = progress * progress * (3 - 2 * progress);
+    lungeCells = MELEE_LUNGE_CELLS * (1 - eased);
+  }
+  let defenderShakeCells = 0;
+  const shakeAge = age - MELEE_LUNGE_APEX_MS;
+  if (animation.hit && shakeAge >= 0 && shakeAge < MELEE_DEFENDER_SHAKE_DURATION_MS) {
+    const progress = shakeAge / MELEE_DEFENDER_SHAKE_DURATION_MS;
+    defenderShakeCells = MELEE_DEFENDER_SHAKE_CELLS
+      * Math.sin(Math.PI * progress)
+      * Math.sin(progress * Math.PI * 10);
+  }
+  return {
+    active: age < duration,
+    lungeCells,
+    defenderShakeCells,
+  };
 }
 
 export function shotAnimationDurationMs(shots: readonly BoardShotAnimation[]): number {
