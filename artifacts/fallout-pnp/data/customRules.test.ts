@@ -30,6 +30,7 @@ import {
   reverseCustomPerkOneTimeGrantsAboveRank,
   snapshotSelectedChemTagLabels,
   snapshotSelectedRuleTagLabels,
+  summarizeCustomCriticalEffects,
   syncCustomPerkOneTimeGrants,
   validateCustomPerk,
   validateCustomWeaponMod,
@@ -239,6 +240,84 @@ test('custom perk critical effects are rank-aware, conditional, and leave unrela
     ...effects,
     effects: [{ id: 'invalid-multiplier', kind: 'criticalDamageMultiplier', value: 0 }],
   }), false);
+});
+
+test('character-sheet critical summaries separate always-active bonuses from conditional perk effects', () => {
+  const definitions: CustomPerkDefinition[] = [
+    {
+      id: 'always-critical',
+      name: 'Critical Edge',
+      description: '',
+      category: 'combat',
+      minLevel: 1,
+      maxRanks: 3,
+      programmatic: true,
+      effects: [
+        { id: 'chance', kind: 'criticalChance', value: 3 },
+        { id: 'damage', kind: 'criticalDamageMultiplier', value: 1.5 },
+        { id: 'luck', kind: 'criticalOnLuckRoll', value: 1, perRank: false },
+      ],
+    },
+    {
+      id: 'situational-critical',
+      name: 'Ranged Burst Specialist',
+      description: '',
+      category: 'combat',
+      minLevel: 1,
+      maxRanks: 2,
+      programmatic: true,
+      conditions: {
+        weaponTags: ['ranged'],
+        weaponTagLabels: { ranged: 'Ranged' },
+        attackModes: ['burst'],
+      },
+      effects: [
+        { id: 'chance', kind: 'criticalChance', value: 5 },
+        { id: 'automatic', kind: 'automaticCritical', value: 1, perRank: false },
+      ],
+    },
+    {
+      id: 'low-health-critical',
+      name: 'Last Stand',
+      description: '',
+      category: 'combat',
+      minLevel: 1,
+      maxRanks: 1,
+      programmatic: true,
+      conditions: { hpBelowPercent: 50 },
+      effects: [{ id: 'chance', kind: 'criticalChance', value: 10 }],
+    },
+  ];
+  const owner = {
+    ...character,
+    currentHp: 75,
+    maxHp: 100,
+    perks: [
+      { perkId: 'always-critical', rank: 2 },
+      { perkId: 'situational-critical', rank: 2 },
+      { perkId: 'low-health-critical', rank: 1 },
+    ],
+  } as Character;
+
+  const summary = summarizeCustomCriticalEffects(owner, definitions);
+  assert.equal(summary.alwaysActiveChanceBonus, 6);
+  assert.equal(summary.effects.length, 6);
+
+  const burstChance = summary.effects.find(effect =>
+    effect.perkName === 'Ranged Burst Specialist' && effect.kind === 'criticalChance');
+  assert.equal(burstChance?.value, 10);
+  assert.equal(burstChance?.conditional, true);
+  assert.equal(burstChance?.activeForCharacter, true);
+  assert.deepEqual(burstChance?.conditions, ['with weapons tagged Ranged', 'during burst attacks']);
+
+  const lastStandChance = summary.effects.find(effect => effect.perkName === 'Last Stand');
+  assert.equal(lastStandChance?.activeForCharacter, false);
+  assert.deepEqual(lastStandChance?.conditions, ['below 50% HP']);
+
+  const damageEffect = summary.effects.find(effect => effect.kind === 'criticalDamageMultiplier');
+  assert.equal(damageEffect?.value, 1.5 ** 2);
+  assert.ok(summary.effects.some(effect => effect.kind === 'criticalOnLuckRoll'));
+  assert.ok(summary.effects.some(effect => effect.kind === 'automaticCritical'));
 });
 
 test('weapon classification emits tags used by conditional perk effects', () => {

@@ -69,6 +69,7 @@ import {
   normalizeRuleTag,
   reverseCustomPerkOneTimeGrants,
   reverseCustomPerkOneTimeGrantsAboveRank,
+  summarizeCustomCriticalEffects,
   syncCustomPerkOneTimeGrants,
 } from '@/data/customRules';
 import { breakTheRulesPendingAfterPurchase } from '@/data/breakTheRules';
@@ -608,6 +609,14 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     char, allArmor, race, tagRules.freeTagSkills, customTools, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
   ]);
+  const customCriticalSummary = useMemo(
+    () => summarizeCustomCriticalEffects(
+      char,
+      customPerks,
+      [armorSheet.bodyArmor, armorSheet.helmet].filter((armor): armor is Armor => !!armor),
+    ),
+    [char, customPerks, armorSheet.bodyArmor, armorSheet.helmet],
+  );
   const gasExposureResistances = resolveGasExposureResistances({
     gasResistance: (char.gasResistance ?? 0) + (armorSheet.carriedToolDefensiveBuffs.gasResistance ?? 0),
     gasResistanceInhaled: char.gasResistanceInhaled === undefined
@@ -1853,7 +1862,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   const pdb = computePerkDerivedBonuses(char.perks, char.level);
                   return [
                     ['Max HP', char.maxHp], ['Max AP', armorSheet.maxAP], ['AC', armorSheet.armorClass],
-                    ['Sequence', armorSheet.sequence], ['Crit%', armorSheet.criticalChance],
+                    ['Sequence', armorSheet.sequence], ['Base Crit%', armorSheet.criticalChance],
                     ['Heal/day', calculateHealingRate(sFx.endurance, char.traits, 0, pdb.healingRate)], ['Carry', `${armorSheet.carryWeight + pdb.carryWeight}lb`],
                     ['Melee dmg', armorSheet.meleeDamage
                       + 2 * (char.perks.find(p => p.perkId === 'bonus_hth_damage')?.rank ?? 0)
@@ -1871,6 +1880,33 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   </View>
                 ))}
               </View>
+              {customCriticalSummary.effects.length > 0 && (
+                <View testID="character-custom-critical-summary" style={{ backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, padding: 12, gap: 7 }}>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>CUSTOM CRITICAL EFFECTS</Text>
+                  <Text style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>
+                    Always-active custom chance: {customCriticalSummary.alwaysActiveChanceBonus > 0 ? '+' : ''}{customCriticalSummary.alwaysActiveChanceBonus}%
+                  </Text>
+                  {customCriticalSummary.effects.map(effect => {
+                    const value = Number(effect.value.toFixed(2));
+                    const effectText = effect.kind === 'criticalChance'
+                      ? `${value > 0 ? '+' : ''}${value}% critical chance`
+                      : effect.kind === 'criticalDamageMultiplier'
+                        ? `×${value} critical damage`
+                        : effect.kind === 'criticalOnLuckRoll'
+                          ? 'Luck rolls can trigger criticals'
+                          : 'Automatic criticals';
+                    const conditionText = effect.conditional
+                      ? `${effect.activeForCharacter ? 'Only ' : 'Inactive now; only '}${effect.conditions.join('; ')}`
+                      : 'Applies to all attacks';
+                    return (
+                      <View key={effect.id} testID={`character-custom-critical-effect-${effect.id}`} style={{ gap: 2 }}>
+                        <Text style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{effect.perkName}: {effectText}</Text>
+                        <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{conditionText}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
 
               {/* SPECIAL sliders */}
               {SPECIAL_KEYS.map(k => {

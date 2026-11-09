@@ -699,6 +699,150 @@ export interface CustomPerkTotals {
   specialBonuses: Partial<Record<string, number>>;
 }
 
+export type CustomCriticalEffectKind =
+  | 'criticalChance'
+  | 'criticalDamageMultiplier'
+  | 'criticalOnLuckRoll'
+  | 'automaticCritical';
+
+export interface CustomCriticalEffectSummary {
+  id: string;
+  perkName: string;
+  kind: CustomCriticalEffectKind;
+  value: number;
+  conditional: boolean;
+  activeForCharacter: boolean;
+  conditions: string[];
+}
+
+export interface CustomCriticalSummary {
+  alwaysActiveChanceBonus: number;
+  effects: CustomCriticalEffectSummary[];
+}
+
+function readableRuleConditionValue(value: string): string {
+  return value.replace(/[-_]+/g, ' ');
+}
+
+function customCriticalConditionLabels(condition: CustomRuleCondition | undefined): string[] {
+  if (!condition) return [];
+  const labels: string[] = [];
+  const tagLabels = (ids: string[], savedLabels?: Record<string, string>) =>
+    ids.map(id => savedLabels?.[id] ?? readableRuleConditionValue(id)).join(' or ');
+  const appendTags = (ids: string[] | undefined, savedLabels: Record<string, string> | undefined, label: string) => {
+    if (ids?.length) labels.push(`${label} ${tagLabels(ids, savedLabels)}`);
+  };
+  appendTags(condition.weaponTags, condition.weaponTagLabels, 'with weapons tagged');
+  appendTags(condition.armorTags, condition.armorTagLabels, 'while wearing armor tagged');
+  if (condition.attackModes?.length) {
+    labels.push(`during ${condition.attackModes.map(mode => mode === 'single' ? 'single-shot' : mode).join(' or ')} attacks`);
+  }
+  if (condition.hpBelowPercent !== undefined) labels.push(`below ${condition.hpBelowPercent}% HP`);
+  if (condition.statuses?.length) {
+    labels.push(`while affected by ${condition.statuses.map(readableRuleConditionValue).join(' or ')}`);
+  }
+  if (condition.attackerRaces?.length) {
+    labels.push(`as ${condition.attackerRaces.map(readableRuleConditionValue).join(' or ')}`);
+  }
+  if (condition.attackerRaceTags?.length) {
+    labels.push(`with race tags ${condition.attackerRaceTags.map(readableRuleConditionValue).join(' or ')}`);
+  }
+  if (condition.attackerTraits?.length) {
+    labels.push(`with ${condition.attackerTraits.map(readableRuleConditionValue).join(' or ')}`);
+  }
+  if (condition.defenderRaces?.length) {
+    labels.push(`against ${condition.defenderRaces.map(readableRuleConditionValue).join(' or ')}`);
+  }
+  if (condition.defenderRaceTags?.length) {
+    labels.push(`against targets with race tags ${condition.defenderRaceTags.map(readableRuleConditionValue).join(' or ')}`);
+  }
+  appendTags(condition.defenderWeaponTags, condition.defenderWeaponTagLabels, 'against targets wielding weapons tagged');
+  appendTags(condition.defenderArmorTags, condition.defenderArmorTagLabels, 'against targets wearing armor tagged');
+  if (condition.defenderStatuses?.length) {
+    labels.push(`against targets affected by ${condition.defenderStatuses.map(readableRuleConditionValue).join(' or ')}`);
+  }
+  appendTags(condition.defenderChemTags, condition.defenderChemTagLabels, 'against targets affected by chems tagged');
+  return labels;
+}
+
+/**
+ * Summarize owned custom critical effects for the character sheet. Character
+ * state conditions are checked against the current character; weapon, mode,
+ * and defender conditions remain explicitly conditional because a sheet has
+ * no single attack context.
+ */
+export function summarizeCustomCriticalEffects(
+  character: Character | null | undefined,
+  definitions: CustomPerkDefinition[],
+  wornArmor: Armor[] = [],
+): CustomCriticalSummary {
+  const result: CustomCriticalSummary = { alwaysActiveChanceBonus: 0, effects: [] };
+  if (!character) return result;
+
+  const definitionById = new Map(definitions.map(definition => [definition.id, definition]));
+  for (const owned of character.perks ?? []) {
+    const perk = definitionById.get(owned.perkId);
+    if (!perk?.programmatic) continue;
+
+    const condition = perk.conditions;
+    const {
+      weaponTags: _weaponTags,
+      attackModes: _attackModes,
+      defenderRaces: _defenderRaces,
+      defenderRaceTags: _defenderRaceTags,
+      defenderWeaponTags: _defenderWeaponTags,
+      defenderArmorTags: _defenderArmorTags,
+      defenderStatuses: _defenderStatuses,
+      defenderChemTags: _defenderChemTags,
+      ...characterConditions
+    } = condition ?? {};
+    const activeForCharacter = customRuleConditionMatches(
+      character, undefined, wornArmor, null, characterConditions,
+    );
+    const conditions = customCriticalConditionLabels(condition);
+    const conditional = conditions.length > 0;
+    const hasAttackContextCondition = !!(
+      condition?.weaponTags?.length
+      || condition?.attackModes?.length
+      || condition?.defenderRaces?.length
+      || condition?.defenderRaceTags?.length
+      || condition?.defenderWeaponTags?.length
+      || condition?.defenderArmorTags?.length
+      || condition?.defenderStatuses?.length
+      || condition?.defenderChemTags?.length
+    );
+
+    for (const effect of perk.effects) {
+      if (effect.application === 'oneTime'
+        || !(['criticalChance', 'criticalDamageMultiplier', 'criticalOnLuckRoll', 'automaticCritical'] as string[]).includes(effect.kind)) continue;
+      if (!activeForCharacter && !conditional) continue;
+
+      const multiplier = effect.perRank === false ? 1 : Math.max(1, owned.rank);
+      let value = effect.value * multiplier;
+      if (effect.kind === 'criticalDamageMultiplier') {
+        if (effect.value <= 0) continue;
+        value = effect.value ** multiplier;
+      }
+      if ((effect.kind === 'criticalOnLuckRoll' || effect.kind === 'automaticCritical') && effect.value <= 0) continue;
+
+      const summary: CustomCriticalEffectSummary = {
+        id: `${perk.id}-${effect.id}`,
+        perkName: perk.name,
+        kind: effect.kind as CustomCriticalEffectKind,
+        value,
+        conditional,
+        activeForCharacter,
+        conditions,
+      };
+      result.effects.push(summary);
+      if (effect.kind === 'criticalChance' && activeForCharacter && !hasAttackContextCondition && !conditional) {
+        result.alwaysActiveChanceBonus += value;
+      }
+    }
+  }
+  return result;
+}
+
 function applyCustomPerkGrant(character: Character, grant: CustomPerkGrant, direction: 1 | -1): Character {
   const amount = grant.amount * direction;
   // Keep these outside purchased skill values so they never affect refunds or tag locks.
