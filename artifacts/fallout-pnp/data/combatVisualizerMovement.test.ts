@@ -168,6 +168,16 @@ test('token facing uses a draggable dial with 16-point compass step controls', (
   assert.doesNotMatch(tokenPanel, /Stepper label=\{tr\('FACING'\)\}/);
 });
 
+test('facing dial keeps its layout fixed and touch coordinates stable while dragging', () => {
+  assert.match(facingDial, /return Number\(normalized\.toFixed\(precision\)\)/);
+  assert.match(facingDial, /alignItems: 'center', gap: 3, width: size/);
+  assert.match(facingDial, /numberOfLines=\{1\}[\s\S]*?width: size, textAlign: 'center'/);
+  assert.match(facingDial, /onShouldBlockNativeResponder: \(\) => true/);
+  assert.match(facingDial, /origin\.x \+ gestureState\.dx/);
+  assert.match(facingDial, /origin\.y \+ gestureState\.dy/);
+  assert.match(facingDial, /rotate: `\$\{facing - 45\}deg`/);
+});
+
 test('facing dial previews character and vehicle rotation while dragging, then saves on release', () => {
   assert.match(facingDial, /setFacing\(next\);\s*onPreviewRef\.current\(next\)/);
   assert.match(facingDial, /onPanResponderRelease:[\s\S]*?onChangeRef\.current\(facingRef\.current\);[\s\S]*?onPreviewRef\.current\(null\)/);

@@ -45,7 +45,7 @@
 - [Expo web font loading](fallout-pnp-expo-web-font-fallback.md) — a pending font hook can leave the browser preview blank even when Metro is healthy; don't gate web rendering on fonts.
 - [Custom consumable mechanics](fallout-pnp-custom-consumables.md) — effect notes stay descriptive and GM-adjudicated until the user defines automated rules.
 - [Fallout PnP addiction tracking](fallout-pnp-addiction-tracking.md) — choose a status stage first; attach causes later and keep each chem’s withdrawal stage independent.
-- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — use selected transparent 2D standee art with the same targeted body-region overlay as default standees.
+- [Tactical visualizer rules](fallout-pnp-tactical-visualizer.md) — targeted art uses the selected transparent standee; the direction dial stays fixed and its needle aligns with north.
 - [Vehicle crew seats](fallout-pnp-tactical-visualizer.md) — keep pilot/gunner roles plus passenger assignments based on printed capacity; ranges use their maximum.
 - [Custom tools](fallout-pnp-custom-tools.md) — carried skill buffs and finite/infinite automatic-success charges; built-in effects remain manual-specific.
 - [Custom perk conditions](fallout-pnp-custom-perk-conditions.md) — selection eligibility and combat triggers are distinct; derive defender status tags from canonical combat state.

@@ -8,7 +8,8 @@ import { tr } from './i18n';
 function normalizeFacing(value: number, precision = 0) {
   const factor = 10 ** precision;
   const rounded = Math.round(value * factor) / factor;
-  return ((rounded % 360) + 360) % 360;
+  const normalized = ((rounded % 360) + 360) % 360;
+  return Number(normalized.toFixed(precision));
 }
 
 export default function FacingDial({
@@ -35,6 +36,7 @@ export default function FacingDial({
   const [facing, setFacing] = useState(() => normalizeFacing(value, precision));
   const facingRef = useRef(facing);
   const draggingRef = useRef(false);
+  const gestureOriginRef = useRef<{ x: number; y: number } | null>(null);
   const onChangeRef = useRef(onChange);
   const onPreviewRef = useRef(onPreview);
   onChangeRef.current = onChange;
@@ -63,25 +65,35 @@ export default function FacingDial({
     onMoveShouldSetPanResponder: () => true,
     onStartShouldSetPanResponderCapture: () => true,
     onMoveShouldSetPanResponderCapture: () => true,
+    onShouldBlockNativeResponder: () => true,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: event => {
       draggingRef.current = true;
-      updateFromPoint(event.nativeEvent.locationX, event.nativeEvent.locationY);
+      const origin = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
+      gestureOriginRef.current = origin;
+      updateFromPoint(origin.x, origin.y);
     },
-    onPanResponderMove: event => updateFromPoint(event.nativeEvent.locationX, event.nativeEvent.locationY),
+    onPanResponderMove: (_event, gestureState) => {
+      const origin = gestureOriginRef.current;
+      if (!origin) return;
+      updateFromPoint(origin.x + gestureState.dx, origin.y + gestureState.dy);
+    },
     onPanResponderRelease: () => {
       draggingRef.current = false;
+      gestureOriginRef.current = null;
       onChangeRef.current(facingRef.current);
       onPreviewRef.current(null);
     },
     onPanResponderTerminate: () => {
       draggingRef.current = false;
+      gestureOriginRef.current = null;
       onChangeRef.current(facingRef.current);
       onPreviewRef.current(null);
     },
   })).current;
 
   useEffect(() => () => {
+    gestureOriginRef.current = null;
     if (draggingRef.current) onPreviewRef.current(null);
   }, []);
 
@@ -93,9 +105,12 @@ export default function FacingDial({
   };
 
   return (
-    <View style={{ alignItems: 'center', gap: 3 }}>
+    <View style={{ alignItems: 'center', gap: 3, width: size }}>
       {showReadout ? (
-        <Text style={{ color: c.primary, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 }}>
+        <Text
+          numberOfLines={1}
+          style={{ width: size, textAlign: 'center', color: c.primary, fontSize: 9, fontWeight: '800', letterSpacing: 0.8 }}
+        >
           {dialLabel} · {facing}°
         </Text>
       ) : null}
@@ -133,7 +148,7 @@ export default function FacingDial({
           name="navigation"
           size={24}
           color={c.primary}
-          style={{ transform: [{ rotate: `${facing}deg` }] }}
+          style={{ transform: [{ rotate: `${facing - 45}deg` }] }}
         />
       </View>
     </View>
