@@ -26,3 +26,9 @@ For Expo GL on web, observe container resizes and explicitly update the canvas C
 **Why:** Browser testing showed the container changing from 1280×836 to 400×736 while the canvas and drawing buffer remained at 1280×836; resizing the canvas and viewport restored full-canvas rendering.
 
 **How to apply:** Keep a canvas-container ResizeObserver and window-resize fallback, then verify the backing buffer and WebGL viewport match after orientation changes.
+
+For 3D fit-camera browser assertions, use the rendered map canvas dimensions rather than the full browser window; headers and HUD areas can make the actual map viewport shorter.
+
+**Why:** The fit distance is calculated from the tactical canvas aspect ratio, so using browser-window dimensions produces incorrect expected zoom values even when the battlefield is correctly framed.
+
+**How to apply:** Measure the map canvas after its layout settles and use its width and height for projection, fit-distance, and resize assertions.

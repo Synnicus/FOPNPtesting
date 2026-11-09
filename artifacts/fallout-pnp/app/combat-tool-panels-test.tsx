@@ -10,6 +10,8 @@ import { BUILT_IN_VEHICLES } from '@/data/vehicles';
 import { makeBoardToken } from '@/data/tacticalBoard';
 
 const TEST_VEHICLE_ID = 'browser-panel-vehicle';
+const FIT_EDGE_OBSTACLE_IMAGE =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEAQMAAACTPww9AAAAAXNSR0IB2cksfwAAAAZQTFRFAAAAkGo+BgefuQAAAAJ0Uk5TAP9bkSK1AAAADklEQVR4nGNgYEgAQgYAAwgAwZZ0khYAAAAASUVORK5CYII=';
 
 type CameraPose = { theta: number; phi: number; distance: number; x: number; z: number };
 
@@ -17,6 +19,13 @@ export default function CombatToolPanelsTestScreen() {
   const app = useApp();
   const seeded = useRef(false);
   const [cameraPose, setCameraPose] = useState<CameraPose | null>(null);
+  const searchParams = Platform.OS === 'web' && typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search)
+    : null;
+  const initialSelectedId = searchParams?.get('selectCharacter') === '1'
+    ? 'browser-panel-character-0'
+    : searchParams?.get('selectVehicle') === '1' ? TEST_VEHICLE_ID : null;
+  const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
   const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
   const [showAmmoPicker, setShowAmmoPicker] = useState(false);
@@ -50,11 +59,37 @@ export default function CombatToolPanelsTestScreen() {
       name: 'Browser Test Vehicle',
       vehicle: testVehicle,
     });
+    const fitEdgeObstacles = [
+      { q: 3, r: 2 },
+      { q: 76, r: 2 },
+      { q: 3, r: 57 },
+      { q: 76, r: 57 },
+    ];
     app.updateTacticalBoard(board => ({
       ...board,
-      tokens: [...board.tokens, makeBoardToken(TEST_VEHICLE_ID, { q: 2, r: 2 }, true)],
+      tokens: [
+        ...board.tokens.filter(token =>
+          token.characterId !== TEST_VEHICLE_ID && token.characterId !== 'browser-panel-character-0'),
+        makeBoardToken(TEST_VEHICLE_ID, { q: 2, r: 2 }, true),
+        ...(searchParams?.get('selectCharacter') === '1'
+          ? [makeBoardToken('browser-panel-character-0', { q: 3, r: 2 })]
+          : []),
+      ],
+      obstacles: [
+        ...board.obstacles.filter(obstacle => !obstacle.id.startsWith('browser-fit-edge-obstacle-')),
+        ...(fitEdgesEnabled ? fitEdgeObstacles.map(({ q, r }, index) => ({
+          id: `browser-fit-edge-obstacle-${index}`,
+          name: `Fit Edge ${index + 1}`,
+          imageDataUri: FIT_EDGE_OBSTACLE_IMAGE,
+          q,
+          r,
+          width: 1,
+          length: 1,
+          facing: 0,
+        })) : []),
+      ],
     }));
-  }, [app.loaded]);
+  }, [app.loaded, fitEdgesEnabled]);
 
   useEffect(() => {
     const startCombatForSelectionTest = () => {
@@ -91,6 +126,18 @@ export default function CombatToolPanelsTestScreen() {
       <Text testID="combat-tool-panels-camera-pose" style={{ display: 'none' }}>
         {cameraPose ? JSON.stringify(cameraPose) : 'Waiting for camera'}
       </Text>
+      <Text testID="combat-tool-panels-fit-board-state" style={{ display: 'none' }}>
+        {JSON.stringify({
+          grid: app.tacticalBoard.grid,
+          tokens: app.tacticalBoard.tokens.map(({ characterId, q, r, width, length }) => ({
+            characterId, q, r, width, length,
+          })),
+          obstacles: app.tacticalBoard.obstacles.map(({ q, r, width, length, facing, occupiedCells }) => ({
+            q, r, width, length, facing, occupiedCells,
+          })),
+          visibleCharacterIds: app.characters.filter(character => !character.inStorage).map(({ id }) => id),
+        })}
+      </Text>
       <Text testID="combat-tool-panels-attacker-id" style={{ display: 'none' }}>{testAttackerId}</Text>
       <Text testID="combat-tool-panels-defender-id" style={{ display: 'none' }}>{testDefenderId ?? ''}</Text>
       <Text testID="combat-tool-panels-active-id" style={{ display: 'none' }}>
@@ -105,6 +152,7 @@ export default function CombatToolPanelsTestScreen() {
       <CombatVisualizerModal
         visible
         onClose={() => {}}
+        initialSelectedId={initialSelectedId}
         attackerId={testAttackerId}
         defenderId={testDefenderId}
         onAttackerChange={setTestAttackerId}

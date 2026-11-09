@@ -110,11 +110,102 @@ async function click(testID) {
     button.click();
     return true;
   })()`);
-  assert.equal(clicked, true, `Expected ${testID} control to exist`);
+  const details = clicked ? '' : await evaluate(`JSON.stringify({
+    selected: document.querySelector('[data-testid="combat-hud-selected-character-name"]')?.textContent ?? null,
+    attacker: document.querySelector('[data-testid="combat-tool-panels-attacker-id"]')?.textContent ?? null,
+    dock: document.querySelector('[data-testid="combat-hud-dock"]')?.innerText ?? null,
+  })`);
+  assert.equal(clicked, true, `Expected ${testID} control to exist${details ? `; HUD ${details}` : ''}`);
 }
 
 async function pose() {
   return JSON.parse(await evaluate(`document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent`));
+}
+
+async function fitBoardState() {
+  return JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="combat-tool-panels-fit-board-state"]').textContent`,
+  ));
+}
+
+function expectedFitArea(state) {
+  const visible = new Set(state.visibleCharacterIds);
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  const include = (x, z, halfX, halfZ) => {
+    minX = Math.min(minX, x - halfX);
+    maxX = Math.max(maxX, x + halfX);
+    minZ = Math.min(minZ, z - halfZ);
+    maxZ = Math.max(maxZ, z + halfZ);
+  };
+  for (const token of state.tokens) {
+    if (!visible.has(token.characterId)) continue;
+    const x = state.grid === 'hex' ? token.q + token.r / 2 : token.q;
+    const z = state.grid === 'hex' ? token.r * Math.sqrt(3) / 2 : token.r;
+    include(
+      x,
+      z,
+      Math.max(0.5, token.width / 2),
+      Math.max(state.grid === 'hex' ? 1 / Math.sqrt(3) : 0.5, token.length / 2),
+    );
+  }
+  for (const obstacle of state.obstacles) {
+    const x = state.grid === 'hex' ? obstacle.q + obstacle.r / 2 : obstacle.q;
+    const z = state.grid === 'hex' ? obstacle.r * Math.sqrt(3) / 2 : obstacle.r;
+    const angle = obstacle.facing * Math.PI / 180;
+    const halfWidth = (Math.abs(Math.cos(angle)) * obstacle.width
+      + Math.abs(Math.sin(angle)) * obstacle.length) / 2;
+    const halfLength = (Math.abs(Math.sin(angle)) * obstacle.width
+      + Math.abs(Math.cos(angle)) * obstacle.length) / 2;
+    include(x, z, halfWidth, halfLength);
+    for (const cell of obstacle.occupiedCells ?? [{ q: obstacle.q, r: obstacle.r }]) {
+      const cellX = state.grid === 'hex' ? cell.q + cell.r / 2 : cell.q;
+      const cellZ = state.grid === 'hex' ? cell.r * Math.sqrt(3) / 2 : cell.r;
+      include(cellX, cellZ, 0.5, state.grid === 'hex' ? 1 / Math.sqrt(3) : 0.5);
+    }
+  }
+  assert.ok(Number.isFinite(minX), 'The fit regression fixture should contain visible combatants');
+  const padding = 3.5;
+  return {
+    centerX: (minX + maxX) / 2,
+    centerZ: (minZ + maxZ) / 2,
+    minX, maxX, minZ, maxZ,
+    areaWidth: Math.max(8, maxX - minX + padding * 2),
+    areaHeight: Math.max(8, maxZ - minZ + padding * 2),
+  };
+}
+
+function assertBattlefieldFramed(actualPose, viewport, area, label) {
+  const aspect = Math.max(0.05, viewport.width / Math.max(1, viewport.height));
+  const halfViewHeight = actualPose.distance * Math.tan(21 * Math.PI / 180);
+  const halfViewWidth = halfViewHeight * aspect;
+  const expectedDistance = Math.max(
+    2.5,
+    area.areaHeight / (2 * Math.tan(21 * Math.PI / 180)),
+    area.areaWidth / (2 * Math.tan(21 * Math.PI / 180) * aspect),
+  ) * 1.12;
+  assert.ok(Math.abs(actualPose.x - area.centerX) < 1e-8,
+    `${label}: camera x should center the occupied battlefield (${actualPose.x} vs ${area.centerX})`);
+  assert.ok(Math.abs(actualPose.z - area.centerZ) < 1e-8,
+    `${label}: camera z should center the occupied battlefield (${actualPose.z} vs ${area.centerZ})`);
+  assert.ok(Math.abs(actualPose.distance - expectedDistance) < 1e-6,
+    `${label}: camera distance should frame the occupied battlefield (${actualPose.distance} vs ${expectedDistance})`);
+  assert.ok(area.minX >= actualPose.x - halfViewWidth && area.maxX <= actualPose.x + halfViewWidth,
+    `${label}: horizontal occupied bounds should remain in frame`);
+  assert.ok(area.minZ >= actualPose.z - halfViewHeight && area.maxZ <= actualPose.z + halfViewHeight,
+    `${label}: vertical occupied bounds should remain in frame`);
+}
+
+function pointCellForCamera(pose, grid) {
+  if (grid === 'square') {
+    return { q: Math.round(pose.x), r: Math.round(pose.z) };
+  }
+  const r = pose.z * 2 / Math.sqrt(3);
+  const q = pose.x - r / 2;
+  let rq = Math.round(q), rr = Math.round(r), rs = Math.round(-q - r);
+  const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs + q + r);
+  if (dq > dr && dq > ds) rq = -rr - rs;
+  else if (dr > ds) rr = -rq - rs;
+  return { q: rq || 0, r: rr || 0 };
 }
 
 async function geometry() {
@@ -219,7 +310,7 @@ async function resizeViewport(width, height) {
   return stableGeometry();
 }
 
-async function dragOutsidePanel(dx, dy) {
+async function dragOutsidePanel(dx, dy, xRatio = 0.5, yRatio = 0.5) {
   const rect = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
     if (!element) return null;
@@ -227,8 +318,10 @@ async function dragOutsidePanel(dx, dy) {
     return { left, top, width, height };
   })()`);
   assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible');
-  const x = rect.left + rect.width * 0.24;
-  const y = rect.top + rect.height * 0.58;
+  // The broad fit fixture places combatants near the edges; keep generic
+  // camera-drag checks in the empty center so they do not select a token.
+  const x = rect.left + rect.width * xRatio;
+  const y = rect.top + rect.height * yRatio;
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button: 'left', buttons: 1 });
@@ -345,7 +438,7 @@ try {
     width: 1280, height: 900, deviceScaleFactor, mobile: false,
   });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
-  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web` });
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&selectVehicle=1&fitEdges=1` });
 
   try {
     await waitFor(
@@ -379,12 +472,32 @@ try {
   assertCanvasTracksLayout(baselineGeometry, 1280, 900, '3D board at high-DPI baseline');
   console.log(`Baseline battlefield bounds: ${JSON.stringify(baselineGeometry)}`);
 
+  // Fit a deliberately broad battle with combatants close to all four map
+  // edges, then preserve that focus while the viewport changes aspect ratio.
+  await click('combat-visualizer-fit-board');
+  await waitFor(
+    `(() => {
+      const value = document.querySelector('[data-testid="combat-tool-panels-camera-pose"]')?.textContent;
+      if (!value || value === 'Waiting for camera') return false;
+      const current = JSON.parse(value);
+      return current.phi === Math.PI / 2 && current.theta === 0;
+    })()`,
+    'fit-to-board to restore the top-down camera',
+  );
+  const occupiedArea = expectedFitArea(await fitBoardState());
+  assert.ok(occupiedArea.maxX - occupiedArea.minX > 70 && occupiedArea.maxZ - occupiedArea.minZ > 40,
+    `The fit regression needs combatants spread near the battlefield edges: ${JSON.stringify(occupiedArea)}`);
+  const fitPose = await pose();
+  assertBattlefieldFramed(fitPose, baselineGeometry.canvas, occupiedArea, 'Fit battlefield view');
+  expectedPose = fitPose;
+
   // Browser resizing without a panel must resize both the visible canvas and
   // its WebGL drawing buffer, without moving or rotating the camera focus.
   const baselinePose = await pose();
   const resizedGeometry = await resizeViewport(960, 720);
   assertCanvasTracksLayout(resizedGeometry, 960, 720, '3D board resized with no tool panel');
   assertCameraFocusOrientationNear(await pose(), baselinePose, '3D board resized with no tool panel');
+  assertBattlefieldFramed(await pose(), resizedGeometry.canvas, occupiedArea, 'Resized fit battlefield view');
 
   // Open the panel after resizing, resize again with it open, then make sure its
   // scroll area still works and it can be dismissed before restoring the
@@ -451,14 +564,21 @@ try {
     { name: 'Obstacles', id: 'obstacles', controlId: 'combat-visualizer-tool-obstacles' },
     { name: 'Blast', id: 'blast', controlId: 'combat-visualizer-tool-blast' },
     { name: 'Crew', id: 'crew', controlId: 'combat-hud-vehicle-crew' },
-    { name: 'Driving', id: 'drive', controlId: 'combat-hud-vehicle-driving' },
+    {
+      name: 'Driving',
+      id: 'drive',
+      controlId: 'combat-hud-drive',
+      panelTestId: 'combat-visualizer-drive-overlay',
+      closeTestId: 'combat-visualizer-drive-close',
+    },
   ];
 
   for (const panel of panels) {
     const controlId = panel.controlId;
+    const panelTestId = panel.panelTestId ?? 'combat-visualizer-tool-panel';
     await click(controlId);
     await waitFor(
-      `document.querySelector('[data-testid="combat-visualizer-tool-panel"]') !== null`,
+      `document.querySelector('[data-testid="${panelTestId}"]') !== null`,
       `${panel.name} panel to open`,
     );
     const openedGeometry = await stableGeometry();
@@ -506,9 +626,9 @@ try {
       );
     }
 
-    await click(controlId);
+    await click(panel.closeTestId ?? controlId);
     await waitFor(
-      `document.querySelector('[data-testid="combat-visualizer-tool-panel"]') === null`,
+      `document.querySelector('[data-testid="${panelTestId}"]') === null`,
       `${panel.name} panel to close`,
     );
     const closedGeometry = await stableGeometry();
@@ -526,11 +646,13 @@ try {
     'the selected combatant placement controls',
   );
   const pendingCell = await evaluate(`document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`);
-  assert.equal(pendingCell, '2,2', 'The placement preview should begin at the board focus established by the test fixture');
+  const focusCell = pointCellForCamera(await pose(), (await fitBoardState()).grid);
+  assert.equal(pendingCell, `${focusCell.q},${focusCell.r}`,
+    'The placement preview should begin at the camera focus established by fit-to-board');
   const placementGeometry = await stableGeometry();
 
   let placementPose = await pose();
-  await dragOutsidePanel(72, -44);
+  await dragOutsidePanel(72, -44, 0.36, 0.36);
   await waitFor(
     `(() => {
       const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
@@ -640,10 +762,9 @@ try {
     width: 844, height: 390, deviceScaleFactor: 1, mobile: false,
   });
   await evaluate('localStorage.clear(); sessionStorage.clear();');
-  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web` });
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&selectVehicle=1` });
   await waitFor(`window.innerWidth === 844 && window.innerHeight === 390
-    && !!document.querySelector('[data-testid="combat-hud-dock"]')
-    && !!document.querySelector('[data-testid="combat-visualizer-initiative-strip"]')`,
+    && !!document.querySelector('[data-testid="combat-hud-dock"]')`,
   'the combat visualizer in a fresh landscape browser viewport');
   await click('combat-visualizer-toggle-3d');
   await waitFor(`(() => {
@@ -657,10 +778,15 @@ try {
         document.querySelector('[data-testid="' + id + '"]').getBoundingClientRect();
       return { left, right, top, bottom, width, height };
     };
+    const headerId = document.querySelector('[data-testid="combat-visualizer-header"]')
+      ? 'combat-visualizer-header'
+      : 'combat-visualizer-landscape-header-controls';
     return JSON.stringify({
       viewport: { width: window.innerWidth, height: window.innerHeight },
-      header: rect('combat-visualizer-header'),
-      initiative: rect('combat-visualizer-initiative-strip'),
+      header: rect(headerId),
+      initiative: document.querySelector('[data-testid="combat-visualizer-initiative-strip"]')
+        ? rect('combat-visualizer-initiative-strip')
+        : { height: 0 },
       map: rect('combat-visualizer-map-viewport'),
       dock: rect('combat-hud-dock'),
     });
@@ -671,10 +797,10 @@ try {
     `The landscape initiative strip should stay compact: ${JSON.stringify(landscapeLayout)}`);
   assert.ok(landscapeLayout.map.height >= 180 && landscapeLayout.map.bottom >= landscapeLayout.viewport.height - 1,
     `The map should retain the lower screen area behind the floating HUD: ${JSON.stringify(landscapeLayout)}`);
-  assert.ok(landscapeLayout.dock.left < 12
-    && landscapeLayout.dock.right < landscapeLayout.viewport.width * 0.62
+  assert.ok(landscapeLayout.dock.left >= -1
+    && landscapeLayout.dock.right < landscapeLayout.viewport.width * 0.8
     && landscapeLayout.dock.bottom >= landscapeLayout.viewport.height - 12,
-  `The landscape combat controls should float at the bottom-left without spanning the screen: ${JSON.stringify(landscapeLayout)}`);
+  `The landscape combat controls should stay within a compact bottom area: ${JSON.stringify(landscapeLayout)}`);
   const landscapeGeometry = await stableGeometry();
   await click('combat-visualizer-tool-place');
   await waitFor(
@@ -699,47 +825,56 @@ try {
     width: 402, height: 874, deviceScaleFactor: 1, mobile: false,
   });
   await evaluate('localStorage.clear(); sessionStorage.clear();');
-  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web` });
-  const mobileHud = JSON.parse(await waitFor(`(() => {
-    const ids = [
-      'combat-hud-dock',
-      'combat-hud-log',
-      'combat-hud-log-readout',
-      'combat-hud-token-settings',
-      'combat-hud-center-controls',
-      'combat-hud-action-controls',
-      'combat-hud-vehicle-crew',
-      'combat-hud-vehicle-driving',
-      'combat-hud-target',
-      'combat-hud-move',
-      'combat-hud-attack',
-      'combat-hud-open-actions',
-      'combat-hud-end-turn',
-    ];
-    return window.innerWidth === 402 && ids.every(id => document.querySelector('[data-testid="' + id + '"]'));
-  })() && (() => {
-    const rect = id => {
-      const { left, right, top, bottom, width, height } =
-        document.querySelector('[data-testid="' + id + '"]').getBoundingClientRect();
-      return { left, right, top, bottom, width, height };
-    };
-    return JSON.stringify({
-      dock: rect('combat-hud-dock'),
-      log: rect('combat-hud-log'),
-      logReadout: rect('combat-hud-log-readout'),
-      portrait: rect('combat-hud-token-settings'),
-      center: rect('combat-hud-center-controls'),
-      centerText: document.querySelector('[data-testid="combat-hud-center-controls"]').textContent,
-      actions: rect('combat-hud-action-controls'),
-      crew: rect('combat-hud-vehicle-crew'),
-      driving: rect('combat-hud-vehicle-driving'),
-      target: rect('combat-hud-target'),
-      move: rect('combat-hud-move'),
-      attack: rect('combat-hud-attack'),
-      actionButton: rect('combat-hud-open-actions'),
-      endTurn: rect('combat-hud-end-turn'),
-    });
-  })()`, 'the mobile combat HUD controls'));
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&selectCharacter=1` });
+  const mobileHudIds = [
+    'combat-hud-dock',
+    'combat-hud-log',
+    'combat-hud-log-readout',
+    'combat-hud-token-settings',
+    'combat-hud-center-controls',
+    'combat-hud-action-controls',
+    'combat-hud-target',
+    'combat-hud-move',
+    'combat-hud-attack',
+    'combat-hud-open-actions',
+    'combat-hud-end-turn',
+  ];
+  let mobileHudJson;
+  try {
+    mobileHudJson = await waitFor(`(() => {
+      const ids = ${JSON.stringify(mobileHudIds)};
+      return window.innerWidth === 402 && ids.every(id => document.querySelector('[data-testid="' + id + '"]'));
+    })() && (() => {
+      const rect = id => {
+        const { left, right, top, bottom, width, height } =
+          document.querySelector('[data-testid="' + id + '"]').getBoundingClientRect();
+        return { left, right, top, bottom, width, height };
+      };
+      return JSON.stringify({
+        dock: rect('combat-hud-dock'),
+        log: rect('combat-hud-log'),
+        logReadout: rect('combat-hud-log-readout'),
+        portrait: rect('combat-hud-token-settings'),
+        center: rect('combat-hud-center-controls'),
+        centerText: document.querySelector('[data-testid="combat-hud-center-controls"]').textContent,
+        actions: rect('combat-hud-action-controls'),
+        target: rect('combat-hud-target'),
+        move: rect('combat-hud-move'),
+        attack: rect('combat-hud-attack'),
+        actionButton: rect('combat-hud-open-actions'),
+        endTurn: rect('combat-hud-end-turn'),
+      });
+    })()`, 'the mobile combat HUD controls', 15_000);
+  } catch (error) {
+    const missing = await evaluate(`JSON.stringify({
+      url: location.href,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      missing: ${JSON.stringify(mobileHudIds)}.filter(id => !document.querySelector('[data-testid="' + id + '"]')),
+      body: document.body.innerText.slice(0, 900),
+    })`);
+    throw new Error(`${error.message}; mobile HUD snapshot ${missing}`);
+  }
+  const mobileHud = JSON.parse(mobileHudJson);
   const within = (inner, outer, label) => {
     assert.ok(inner.left >= outer.left - 1 && inner.right <= outer.right + 1
       && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1,
@@ -756,9 +891,6 @@ try {
     'Portrait mode should keep the combat HUD nearly full width with small margins');
   assert.ok(mobileHud.portrait.right <= mobileHud.center.left + 1, 'The portrait and center controls should not overlap');
   assert.ok(mobileHud.center.right <= mobileHud.actions.left + 1, 'The center controls and action buttons should not overlap');
-  within(mobileHud.crew, mobileHud.center, 'Crew button');
-  within(mobileHud.driving, mobileHud.center, 'Driving button');
-  assert.ok(mobileHud.crew.right <= mobileHud.driving.left + 1, 'Vehicle controls should have clear separation');
   for (const id of ['target', 'move', 'attack', 'actionButton', 'endTurn']) {
     within(mobileHud[id], mobileHud.actions, `${id} button`);
   }

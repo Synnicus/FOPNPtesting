@@ -1965,7 +1965,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               onPress={() => openTab('obstacles')} />
             <Btn compact icon="plus" onPress={() => canvas.current?.zoomBy(1.25)} label="" />
             <Btn compact icon="minus" onPress={() => canvas.current?.zoomBy(0.8)} label="" />
-            <Btn compact icon="maximize" a11y={tr('Fit battlefield view')} onPress={() => canvas.current?.fit()} label="" />
+            <Btn compact icon="maximize" a11y={tr('Fit battlefield view')} testID="combat-visualizer-fit-board"
+              onPress={() => canvas.current?.fit()} label="" />
             <Touch
               testID="gm-placement-toggle"
               accessibilityRole="button"
