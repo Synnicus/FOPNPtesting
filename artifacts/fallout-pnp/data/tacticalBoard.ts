@@ -181,6 +181,51 @@ export function mergeBoardTokenPatch(token: BoardToken, patch: Partial<BoardToke
   return merged;
 }
 
+export type BuildingWallSide = 'north' | 'east' | 'south' | 'west';
+export type BuildingRoofStyle = 'none' | 'flat' | 'gable';
+export interface BuildingWallTexture {
+  textureDataUri?: string;
+  repeatX: number;
+  repeatY: number;
+  /** When false, keep one stretched image instead of repeating it across the face. */
+  repeatAtEnds: boolean;
+}
+export interface BuildingRoofTransform {
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+  rotationX: number;
+  rotationY: number;
+  rotationZ: number;
+  scale: number;
+}
+export interface BuildingDefinition {
+  walls: Record<BuildingWallSide, BuildingWallTexture>;
+  roofStyle: BuildingRoofStyle;
+  roofTextureDataUri?: string;
+  roofRepeatX: number;
+  roofRepeatY: number;
+  roofModelDataUri?: string;
+  roofModelFormat?: 'glb' | 'stl';
+  roofModelName?: string;
+  roofTransform?: BuildingRoofTransform;
+  /** Explicit doorway geometry. Texture transparency remains visual only. */
+  doorwaySide?: BuildingWallSide;
+  doorwayWidth?: number;
+  doorwayHeight?: number;
+  doorwayOffset?: number;
+}
+
+export function createBuildingDefinition(): BuildingDefinition {
+  const wall = (): BuildingWallTexture => ({ repeatX: 1, repeatY: 1, repeatAtEnds: false });
+  return {
+    walls: { north: wall(), east: wall(), south: wall(), west: wall() },
+    roofStyle: 'none',
+    roofRepeatX: 1,
+    roofRepeatY: 1,
+  };
+}
+
 export interface BoardObstacle extends BoardCell {
   id: string;
   name: string;
@@ -188,7 +233,7 @@ export interface BoardObstacle extends BoardCell {
   libraryItemId?: string;
   imageDataUri?: string;
   /** Flat obstacles sit on the ground; vertical obstacles occupy a boundary between cells. */
-  displayMode?: 'flat' | 'vertical';
+  displayMode?: 'flat' | 'vertical' | 'building';
   /** Thickness between the two mirrored vertical artwork faces, in meters. */
   thickness?: number;
   /** Neighbor direction for a vertical obstacle: 0–5 on hex grids, 0–3 on square grids. */
@@ -219,7 +264,7 @@ export interface ObstacleLibraryItem {
   width: number;
   length: number;
   /** Default ground-plane or boundary-wall rendering mode. */
-  displayMode?: 'flat' | 'vertical';
+  displayMode?: 'flat' | 'vertical' | 'building';
   /** Default distance between the two faces of a vertical obstacle, in meters. */
   defaultThickness?: number;
   /** Defaults copied to each new map placement made from this library item. */
@@ -233,11 +278,16 @@ export interface ObstacleLibraryItem {
   providesCover?: boolean;
   difficultTerrain?: boolean;
   modelDataUri?: string;
-  modelFormat?: 'stl';
+  modelFormat?: 'glb' | 'stl';
   modelName?: string;
+  building?: BuildingDefinition;
 }
-export function obstacleLibraryItemAssetBytes(item: Pick<ObstacleLibraryItem, 'imageDataUri' | 'modelPreviewDataUri'>): number {
-  return (item.imageDataUri?.length ?? 0) + (item.modelPreviewDataUri?.length ?? 0);
+export function obstacleLibraryItemAssetBytes(item: Pick<ObstacleLibraryItem, 'imageDataUri' | 'modelPreviewDataUri' | 'building'>): number {
+  const buildingBytes = item.building
+    ? Object.values(item.building.walls).reduce((total, wall) => total + (wall.textureDataUri?.length ?? 0), 0)
+      + (item.building.roofTextureDataUri?.length ?? 0)
+    : 0;
+  return (item.imageDataUri?.length ?? 0) + (item.modelPreviewDataUri?.length ?? 0) + buildingBytes;
 }
 export function effectiveObstacleSupportHeight(
   visualHeight: number,
@@ -288,6 +338,8 @@ export interface TacticalBoard {
   animateStandeeGifs?: boolean;
   /** Enables the 3D-only attack camera sequence; ignored by 2D rendering. */
   cinematicCameraEnabled?: boolean;
+  /** Allows the combat visualizer to hide roof surfaces while keeping their walls. */
+  roofsHidden?: boolean;
 }
 export interface TacticalMap {
   id: string;
@@ -404,6 +456,7 @@ export const createTacticalBoard = (): TacticalBoard => ({
   removeBases: false,
   animateStandeeGifs: false,
   cinematicCameraEnabled: false,
+  roofsHidden: false,
 });
 /** Shared 2D/3D board bounds, including the hex row spacing used by cellPoint. */
 export function boardPlaneDimensions(
@@ -493,6 +546,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     || (b.removeBases !== undefined && typeof b.removeBases !== 'boolean')
     || (b.animateStandeeGifs !== undefined && typeof b.animateStandeeGifs !== 'boolean')
     || (b.cinematicCameraEnabled !== undefined && typeof b.cinematicCameraEnabled !== 'boolean')
+    || (b.roofsHidden !== undefined && typeof b.roofsHidden !== 'boolean')
     || (b.lightingCondition !== undefined && !isTacticalLightingCondition(b.lightingCondition))
     || (b.moonPhase !== undefined && !isTacticalMoonPhase(b.moonPhase))
     || (b.pilotTerrainId !== undefined && !PILOT_TERRAINS.some(terrain => terrain.id === b.pilotTerrainId))
@@ -571,7 +625,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
     && (o.providesCover === undefined || typeof o.providesCover === 'boolean')
      && (o.difficultTerrain === undefined || typeof o.difficultTerrain === 'boolean')
-    && (o.displayMode === undefined || o.displayMode === 'flat' || o.displayMode === 'vertical')
+     && (o.displayMode === undefined || o.displayMode === 'flat' || o.displayMode === 'vertical' || o.displayMode === 'building')
     && (o.thickness === undefined || finite(
       o.thickness, MIN_OBSTACLE_THICKNESS_METERS, MAX_OBSTACLE_THICKNESS_METERS,
     ))
@@ -586,6 +640,44 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
     n + (t.imageDataUri?.length ?? 0) + ('mapIconDataUri' in t ? t.mapIconDataUri?.length ?? 0 : 0), 0)
     <= MAX_BOARD_TOTAL_ASSETS;
 }
+
+const BUILDING_WALL_SIDES: readonly BuildingWallSide[] = ['north', 'east', 'south', 'west'];
+export function isBuildingDefinition(value: unknown): value is BuildingDefinition {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const building = value as BuildingDefinition;
+  const validRepeat = (count: unknown) => typeof count === 'number'
+    && Number.isInteger(count) && count >= 1 && count <= 32;
+  const validTransform = building.roofTransform === undefined || (!!building.roofTransform
+    && finite(building.roofTransform.offsetX, -10, 10)
+    && finite(building.roofTransform.offsetY, -10, 10)
+    && finite(building.roofTransform.offsetZ, -10, 10)
+    && finite(building.roofTransform.rotationX, -3600, 3600)
+    && finite(building.roofTransform.rotationY, -3600, 3600)
+    && finite(building.roofTransform.rotationZ, -3600, 3600)
+    && finite(building.roofTransform.scale, 0.1, 10));
+  return !!building.walls && typeof building.walls === 'object'
+    && BUILDING_WALL_SIDES.every(side => {
+      const wall = building.walls[side];
+      return !!wall && (wall.textureDataUri === undefined || isObstacleImage(wall.textureDataUri))
+        && validRepeat(wall.repeatX) && validRepeat(wall.repeatY)
+        && typeof wall.repeatAtEnds === 'boolean';
+    })
+    && ['none', 'flat', 'gable'].includes(building.roofStyle)
+    && (building.roofTextureDataUri === undefined || isObstacleImage(building.roofTextureDataUri))
+    && validRepeat(building.roofRepeatX) && validRepeat(building.roofRepeatY)
+    && (building.roofModelDataUri === undefined
+      ? building.roofModelFormat === undefined && building.roofModelName === undefined
+      : (building.roofModelFormat === 'glb' || building.roofModelFormat === 'stl')
+        && isBoardModel(building.roofModelDataUri, building.roofModelFormat))
+    && (building.roofModelName === undefined
+      || (typeof building.roofModelName === 'string' && building.roofModelName.length <= 60))
+    && validTransform
+    && (building.doorwaySide === undefined || BUILDING_WALL_SIDES.includes(building.doorwaySide))
+    && (building.doorwayWidth === undefined || finite(building.doorwayWidth, 0.2, 20))
+    && (building.doorwayHeight === undefined || finite(building.doorwayHeight, 0.2, 20))
+    && (building.doorwayOffset === undefined || finite(building.doorwayOffset, 0, 20));
+}
+
 export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const library = value as ObstacleLibrary;
@@ -603,11 +695,12 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
       || (item.imageDataUri !== undefined && !isObstacleImage(item.imageDataUri))
       || (item.modelPreviewDataUri !== undefined && !isObstacleImage(item.modelPreviewDataUri))
       || (item.modelPreviewDataUri !== undefined && item.modelDataUri === undefined)
-      || (item.imageDataUri === undefined && item.modelDataUri === undefined)
+       || (item.imageDataUri === undefined && item.modelDataUri === undefined && item.building === undefined)
       || !finite(item.width, 1, 20) || !Number.isInteger(item.width)
       || !finite(item.length, 1, 20) || !Number.isInteger(item.length)) return false;
     return (item.defaultHeight === undefined || finite(item.defaultHeight, 0, 100))
-    && (item.displayMode === undefined || item.displayMode === 'flat' || item.displayMode === 'vertical')
+     && (item.displayMode === undefined || item.displayMode === 'flat'
+       || item.displayMode === 'vertical' || item.displayMode === 'building')
     && (item.defaultThickness === undefined || finite(
       item.defaultThickness, MIN_OBSTACLE_THICKNESS_METERS, MAX_OBSTACLE_THICKNESS_METERS,
     ))
@@ -622,9 +715,12 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
     && (item.occupiedCells === undefined || (Array.isArray(item.occupiedCells) && item.occupiedCells.length > 0
       && item.occupiedCells.length <= 100 && item.occupiedCells.every(cellValid)
       && new Set(item.occupiedCells.map(cell => `${cell.q}:${cell.r}`)).size === item.occupiedCells.length))
-    && (item.modelDataUri === undefined
-      ? item.modelFormat === undefined && item.modelName === undefined
-      : item.modelFormat === 'stl' && isBoardModel(item.modelDataUri, item.modelFormat))
+     && (item.building === undefined || isBuildingDefinition(item.building))
+     && (item.displayMode !== 'building' || item.building !== undefined)
+     && (item.modelDataUri === undefined
+       ? item.modelFormat === undefined && item.modelName === undefined
+       : (item.modelFormat === 'glb' || item.modelFormat === 'stl')
+         && isBoardModel(item.modelDataUri, item.modelFormat))
      && (item.modelName === undefined || typeof item.modelName === 'string' && item.modelName.length <= 60);
   })) return false;
   return new Set(library.items.map(item => item.id)).size === library.items.length

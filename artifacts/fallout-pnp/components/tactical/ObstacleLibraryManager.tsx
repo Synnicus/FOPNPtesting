@@ -5,7 +5,7 @@ import { Asset } from 'expo-asset';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import {
-  createTacticalBoard, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS,
+  createBuildingDefinition, createTacticalBoard, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS,
   DEFAULT_OBSTACLE_THICKNESS_METERS,
   MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_ITEMS, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   isObstacleImage, obstacleLibraryItemAssetBytes,
@@ -17,12 +17,14 @@ import { pickBoardImage, readBoardAssetBase64 } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
 import ObstacleLibraryItemEditor from './ObstacleLibraryItemEditor';
 import ObstacleLibraryModelEditor from './ObstacleLibraryModelEditor';
+import BuildingLibraryItemEditor from './BuildingLibraryItemEditor';
 
 export const DEFAULT_OBSTACLE_PRESETS = [
   { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
   { id: 'preset-rock-formation', name: 'Rock formation', image: require('../../assets/images/obstacle-rock-formation.png'), width: 3, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
   { id: 'preset-junk-pile', name: 'Junk pile', image: require('../../assets/images/obstacle-junk-pile.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
   { id: 'preset-junk-fence', name: 'Junk fence', image: require('../../assets/images/obstacle-junk-fence.png'), width: 4, length: 1, displayMode: 'vertical', defaultThickness: DEFAULT_OBSTACLE_THICKNESS_METERS, blocksMovement: true, blocksSight: true, providesCover: true, difficultTerrain: true },
+  { id: 'preset-shotgun-shack', name: 'Shotgun shack', image: require('../../assets/images/shotgun-shack-wood.png'), roofImage: require('../../assets/images/shotgun-shack-tin.jpg'), width: 4, length: 3, displayMode: 'building', defaultHeight: 2.75, blocksMovement: false, blocksSight: false, providesCover: true, difficultTerrain: false },
 ] as const;
 
 export type ObstaclePreset = typeof DEFAULT_OBSTACLE_PRESETS[number];
@@ -45,17 +47,44 @@ export function withPremadeObstacleDefaults(item: ObstacleLibraryItem): Obstacle
 }
 
 export async function materializeObstaclePreset(preset: ObstaclePreset): Promise<ObstacleLibraryItem> {
-  const asset = Asset.fromModule(preset.image);
-  await asset.downloadAsync();
-  const base64 = await readBoardAssetBase64(asset.localUri ?? asset.uri);
+  const loadImage = async (source: number, mime: 'png' | 'jpeg') => {
+    const asset = Asset.fromModule(source);
+    await asset.downloadAsync();
+    const base64 = await readBoardAssetBase64(asset.localUri ?? asset.uri);
+    return `data:image/${mime};base64,${base64}`;
+  };
+  const imageDataUri = await loadImage(preset.image, 'png');
+  const building = 'roofImage' in preset
+    ? (() => {
+      const base = createBuildingDefinition();
+      return base;
+    })()
+    : undefined;
+  const roofTextureDataUri = 'roofImage' in preset ? await loadImage(preset.roofImage, 'jpeg') : undefined;
+  const buildingDefinition = building
+    ? {
+      ...building,
+      walls: Object.fromEntries(Object.keys(building.walls).map(side => [side, {
+        textureDataUri: imageDataUri, repeatX: 2, repeatY: 1, repeatAtEnds: true,
+      }])) as typeof building.walls,
+      roofStyle: 'gable' as const,
+      roofTextureDataUri,
+      roofRepeatX: 2,
+      roofRepeatY: 1,
+      doorwaySide: 'south' as const,
+      doorwayWidth: 0.95,
+      doorwayHeight: 2.1,
+      doorwayOffset: 1.525,
+    }
+    : undefined;
   return {
     id: preset.id,
     name: preset.name,
-    imageDataUri: `data:image/png;base64,${base64}`,
+    imageDataUri,
     width: preset.width,
     length: preset.length,
-    defaultHeight: DEFAULT_OBSTACLE_HEIGHT_METERS,
-    defaultExtrusionHeight: DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+    defaultHeight: 'defaultHeight' in preset ? preset.defaultHeight : DEFAULT_OBSTACLE_HEIGHT_METERS,
+    defaultExtrusionHeight: 'defaultHeight' in preset ? preset.defaultHeight : DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
     displayMode: ('displayMode' in preset ? preset.displayMode : 'flat'),
     defaultThickness: ('defaultThickness' in preset ? preset.defaultThickness : DEFAULT_OBSTACLE_THICKNESS_METERS),
     customSupportHeight: false,
@@ -63,6 +92,7 @@ export async function materializeObstaclePreset(preset: ObstaclePreset): Promise
     blocksSight: preset.blocksSight,
     providesCover: preset.providesCover,
     difficultTerrain: preset.difficultTerrain,
+    ...(buildingDefinition ? { building: buildingDefinition } : {}),
   };
 }
 
@@ -79,6 +109,7 @@ export function ObstacleLibraryManager(props: {
   const [message, setMessage] = useState('');
   const [editingItem, setEditingItem] = useState<ObstacleLibraryItem | null>(null);
   const [editingModelItem, setEditingModelItem] = useState<ObstacleLibraryItem | null>(null);
+  const [editingBuildingItem, setEditingBuildingItem] = useState<ObstacleLibraryItem | null>(null);
   const [newObstaclePrompt, setNewObstaclePrompt] = useState(false);
   const hidden = new Set(props.library.removedPresetIds);
   const hiddenCustom = new Set(props.library.removedItemIds ?? []);
@@ -123,6 +154,16 @@ export function ObstacleLibraryManager(props: {
     difficultTerrain: false,
   });
 
+  const newBuildingDefaults = (): ObstacleLibraryItem => ({
+    ...newObstacleDefaults('New building'),
+    width: 4,
+    length: 3,
+    displayMode: 'building',
+    defaultHeight: 2.75,
+    defaultExtrusionHeight: 2.75,
+    building: createBuildingDefinition(),
+  });
+
   const uploadImage = async (item?: ObstacleLibraryItem, preset?: ObstaclePreset) => {
     try {
       if (!item && !preset && props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
@@ -147,7 +188,7 @@ export function ObstacleLibraryManager(props: {
 
   const createObstacleFromModel = async () => {
     try {
-      const result = await pickBoardModel(['stl']);
+      const result = await pickBoardModel(['glb', 'stl']);
       if (!result) return;
       if ('error' in result) { setMessage(result.error); return; }
       if (props.library.items.length >= MAX_OBSTACLE_LIBRARY_ITEMS) {
@@ -157,7 +198,7 @@ export function ObstacleLibraryManager(props: {
       const draftItem: ObstacleLibraryItem = {
         ...newObstacleDefaults(result.model.name),
         modelDataUri: result.model.uri,
-        modelFormat: 'stl',
+        modelFormat: result.model.format,
         modelName: result.model.name,
       };
       setEditingModelItem(draftItem);
@@ -186,7 +227,8 @@ export function ObstacleLibraryManager(props: {
         setMessage('Could not load this obstacle preview.');
         return;
       }
-      setEditingItem(resolved);
+      if (resolved.displayMode === 'building') setEditingBuildingItem(resolved);
+      else setEditingItem(resolved);
       setMessage('');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not load this obstacle preview.');
@@ -214,8 +256,16 @@ export function ObstacleLibraryManager(props: {
     return error;
   };
 
+  const saveBuilding = (updatedItem: ObstacleLibraryItem) => {
+    const error = saveLibraryItem(updatedItem);
+    if (!error) setEditingBuildingItem(null);
+    return error;
+  };
+
   const closeLibrary = () => {
     setEditingItem(null);
+    setEditingBuildingItem(null);
+    setEditingModelItem(null);
     props.onClose();
   };
 
@@ -294,10 +344,16 @@ export function ObstacleLibraryManager(props: {
   ) => (
     <View style={{ gap: 6 }}>
       <Row>
-        <Btn compact icon={item?.imageDataUri || preset ? 'image' : 'upload'}
-          label={item?.imageDataUri || preset ? 'EDIT IMAGE' : 'ADD IMAGE'}
-          testID={`obstacle-image-${item?.id ?? preset?.id}`}
-          onPress={() => void uploadImage(item, preset)} />
+        {item?.displayMode === 'building' || (preset && 'displayMode' in preset && preset.displayMode === 'building') ? (
+          <Btn compact icon="edit-3" label="BUILDING DESIGN"
+            testID={`obstacle-building-${item?.id ?? preset?.id}`}
+            onPress={() => void openDefaults(item, preset)} />
+        ) : (
+          <Btn compact icon={item?.imageDataUri || preset ? 'image' : 'upload'}
+            label={item?.imageDataUri || preset ? 'EDIT IMAGE' : 'ADD IMAGE'}
+            testID={`obstacle-image-${item?.id ?? preset?.id}`}
+            onPress={() => void uploadImage(item, preset)} />
+        )}
         <Btn compact icon="box"
           label={item?.modelDataUri ? 'EDIT 3D OBJECT' : 'ADD 3D OBJECT'}
           testID={`obstacle-model-${item?.id ?? preset?.id}`}
@@ -317,19 +373,21 @@ export function ObstacleLibraryManager(props: {
 
   return (
     <>
-    <Modal visible={props.visible && !editingItem && !editingModelItem && !newObstaclePrompt}
+      <Modal visible={props.visible && !editingItem && !editingModelItem && !editingBuildingItem && !newObstaclePrompt}
       transparent animationType="fade" onRequestClose={closeLibrary}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.72)' }}>
         <View style={{ width: '100%', maxWidth: 520, maxHeight: '88%', borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.card, overflow: 'hidden' }}>
           <View style={{ paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text style={{ flex: 1, color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 }}>OBSTACLE LIBRARY</Text>
+            <Text style={{ flex: 1, color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 }}>BUILDINGS / PROPS / OBSTACLES</Text>
             <Btn compact icon="x" label="CLOSE" onPress={closeLibrary} />
           </View>
           <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
-            <Note>Obstacle artwork and STL models are shared across this campaign’s maps. Hiding a used item keeps it available to existing placements.</Note>
+            <Note>Buildings, textures, and 3D models are shared across this campaign’s maps. Hiding a used item keeps it available to existing placements.</Note>
             <Row>
               <Btn icon="plus" label="NEW OBSTACLE" testID="obstacle-library-new"
                 onPress={() => { setMessage(''); setNewObstaclePrompt(true); }} />
+              <Btn icon="home" label="NEW BUILDING" testID="building-library-new"
+                onPress={() => { setEditingBuildingItem(newBuildingDefaults()); setMessage(''); }} />
               {props.library.removedPresetIds.length ? (
                 <Btn compact icon="rotate-ccw" label="RESTORE PREMADE" onPress={() => {
                   props.updateLibrary(current => ({ ...current, removedPresetIds: [] }));
@@ -348,8 +406,8 @@ export function ObstacleLibraryManager(props: {
             {props.library.items.filter(item => !presetIds.has(item.id)).map(item => (
               <View key={item.id} style={{ gap: 6, padding: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 9 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-                  {item.imageDataUri || item.modelPreviewDataUri ? (
-                    <Image source={{ uri: item.imageDataUri ?? item.modelPreviewDataUri }} resizeMode="contain"
+                  {item.imageDataUri || item.building?.walls.south.textureDataUri || item.modelPreviewDataUri ? (
+                    <Image source={{ uri: item.imageDataUri ?? item.building?.walls.south.textureDataUri ?? item.modelPreviewDataUri }} resizeMode="contain"
                       style={{ width: 56, height: 42, borderRadius: 5, backgroundColor: colors.background }} />
                   ) : (
                     <View style={{ width: 56, height: 42, borderRadius: 5, backgroundColor: colors.background,
@@ -403,6 +461,17 @@ export function ObstacleLibraryManager(props: {
         metersPerCell={props.metersPerCell}
         onClose={() => setEditingItem(null)}
         onSave={saveDefaults}
+        onOpenBuildingEditor={draft => {
+          setEditingItem(null);
+          setEditingBuildingItem(draft);
+        }}
+      />
+    ) : null}
+    {editingBuildingItem ? (
+      <BuildingLibraryItemEditor
+        item={editingBuildingItem}
+        onClose={() => setEditingBuildingItem(null)}
+        onSave={saveBuilding}
       />
     ) : null}
     {editingModelItem ? (
@@ -429,7 +498,7 @@ export function ObstacleLibraryManager(props: {
           <Note>Start with an image or an STL 3D object. You can add the other asset later.</Note>
           <Btn icon="image" label="UPLOAD IMAGE" testID="obstacle-new-image"
             onPress={() => { setNewObstaclePrompt(false); void uploadImage(); }} />
-          <Btn icon="box" label="UPLOAD 3D FILE (STL)" testID="obstacle-new-model"
+          <Btn icon="box" label="UPLOAD 3D FILE (GLB / STL)" testID="obstacle-new-model"
             onPress={() => { setNewObstaclePrompt(false); void createObstacleFromModel(); }} />
           <Btn label="CANCEL" onPress={() => setNewObstaclePrompt(false)} />
         </View>

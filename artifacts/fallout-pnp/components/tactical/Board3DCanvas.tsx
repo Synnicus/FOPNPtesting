@@ -49,7 +49,8 @@ import {
   MAX_OBSTACLE_THICKNESS_METERS, MIN_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   MIN_OBSTACLE_THICKNESS_METERS, boardPlaneDimensions, cellPoint, footprint, obstacleLibraryItemFor,
   obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell, resolveBoardPickCell, tokenObstacleSupportElevation,
-  type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type ObstacleLibrary, type TacticalBoard,
+  type BoardBurstCone, type BoardCell, type BoardObstacle, type BoardToken, type BuildingDefinition,
+  type BuildingWallSide, type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardCellHighlight, BoardHit, BoardRing } from './BoardCanvas';
@@ -1310,10 +1311,22 @@ function getModelTemplate(
   return cachedPromise;
 }
 
-function pruneModelCache(runtime: Runtime, board: TacticalBoard) {
-  const neededKeys = new Set(board.tokens
+function pruneModelCache(runtime: Runtime, board: TacticalBoard, obstacleLibrary: ObstacleLibrary) {
+  const neededKeys = new Set([
+    ...board.tokens
     .filter(token => token.modelDataUri && token.modelFormat)
-    .map(token => modelCacheKey(token.modelFormat!, token.modelDataUri!)));
+    .map(token => modelCacheKey(token.modelFormat!, token.modelDataUri!)),
+    ...board.obstacles.flatMap(obstacle => {
+      const item = obstacleLibraryItemFor(obstacle, obstacleLibrary);
+      const models: string[] = [];
+      if (item?.modelDataUri && item.modelFormat) models.push(modelCacheKey(item.modelFormat, item.modelDataUri));
+      const roof = item?.building;
+      if (roof?.roofModelDataUri && roof.roofModelFormat) {
+        models.push(modelCacheKey(roof.roofModelFormat, roof.roofModelDataUri));
+      }
+      return models;
+    }),
+  ]);
   for (const [key, templatePromise] of runtime.modelCache) {
     if (neededKeys.has(key)) continue;
     runtime.modelCache.delete(key);
@@ -1714,6 +1727,251 @@ function installObstacleStl(
   }
 }
 
+function buildingFaceMaterial(
+  runtime: Runtime,
+  textureUri: string | undefined,
+  generation: number,
+  tint: string,
+  repeatX: number,
+  repeatY: number,
+  repeatAtEnds: boolean,
+) {
+  const material = new THREE.MeshStandardMaterial({
+    color: textureUri ? 0xffffff : tint,
+    roughness: 0.9,
+    transparent: !!textureUri,
+    alphaTest: textureUri ? 0.02 : 0,
+    side: THREE.DoubleSide,
+  });
+  if (textureUri) {
+    addTexture(runtime, textureUri, generation, texture => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = repeatAtEnds ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      texture.wrapT = repeatY > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      texture.repeat.set(repeatAtEnds ? repeatX : 1, repeatY);
+      texture.needsUpdate = true;
+      material.map = texture;
+      material.needsUpdate = true;
+    });
+  }
+  return material;
+}
+
+function addBuildingPanel(
+  parent: THREE.Group,
+  runtime: Runtime,
+  textureUri: string | undefined,
+  generation: number,
+  tint: string,
+  x: number,
+  y: number,
+  z: number,
+  width: number,
+  height: number,
+  rotationY: number,
+  repeatX: number,
+  repeatY: number,
+  repeatAtEnds = true,
+) {
+  if (width <= 0.005 || height <= 0.005) return;
+  const surface = new THREE.Group();
+  surface.position.set(x, y + height / 2, z);
+  surface.rotation.y = rotationY;
+  const front = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    buildingFaceMaterial(runtime, textureUri, generation, tint, repeatX, repeatY, repeatAtEnds),
+  );
+  front.position.z = 0.012;
+  front.castShadow = true;
+  front.receiveShadow = true;
+  const back = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    buildingFaceMaterial(runtime, textureUri, generation, tint, repeatX, repeatY, repeatAtEnds),
+  );
+  back.position.z = -0.012;
+  back.rotation.y = Math.PI;
+  back.scale.x = -1;
+  back.castShadow = true;
+  back.receiveShadow = true;
+  surface.add(front, back);
+  parent.add(surface);
+}
+
+function addBuildingWalls(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  obstacle: BoardObstacle,
+  building: BuildingDefinition,
+  generation: number,
+  tint: string,
+) {
+  const width = obstacle.width * CELL;
+  const depth = obstacle.length * CELL;
+  const height = (obstacle.height ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS)
+    / board.metersPerCell * CELL;
+  const thickness = Math.max(0.025, DEFAULT_OBSTACLE_THICKNESS_METERS / board.metersPerCell * CELL * 0.5);
+  const sides: { side: BuildingWallSide; run: number; x: number; z: number; rotation: number }[] = [
+    { side: 'north', run: width, x: 0, z: -depth / 2, rotation: 0 },
+    { side: 'south', run: width, x: 0, z: depth / 2, rotation: Math.PI },
+    { side: 'east', run: depth, x: width / 2, z: 0, rotation: Math.PI / 2 },
+    { side: 'west', run: depth, x: -width / 2, z: 0, rotation: -Math.PI / 2 },
+  ];
+  for (const { side, run, x, z, rotation } of sides) {
+    const wall = building.walls[side];
+    const textureUri = wall.textureDataUri;
+    const doorSide = building.doorwaySide === side;
+    const doorWidth = doorSide
+      ? Math.min(run, (building.doorwayWidth ?? 1) / board.metersPerCell * CELL)
+      : 0;
+    const doorHeight = doorSide
+      ? Math.min(height, (building.doorwayHeight ?? 2) / board.metersPerCell * CELL)
+      : 0;
+    const defaultDoorStart = Math.max(0, (run - doorWidth) / 2);
+    const configuredDoorStart = doorSide && building.doorwayOffset !== undefined
+      ? building.doorwayOffset / board.metersPerCell * CELL
+      : defaultDoorStart;
+    const doorStart = Math.max(0, Math.min(run - doorWidth, configuredDoorStart));
+    const sections = doorSide && doorWidth > 0.005
+      ? [
+        { start: 0, end: doorStart, bottom: 0, top: height },
+        { start: doorStart + doorWidth, end: run, bottom: 0, top: height },
+        { start: doorStart, end: doorStart + doorWidth, bottom: doorHeight, top: height },
+      ]
+      : [{ start: 0, end: run, bottom: 0, top: height }];
+    for (const section of sections) {
+      const sectionWidth = section.end - section.start;
+      const sectionHeight = section.top - section.bottom;
+      if (side === 'north' || side === 'south') {
+        addBuildingPanel(
+          parent, runtime, textureUri, generation, tint,
+          x - run / 2 + section.start + sectionWidth / 2,
+          section.bottom,
+          z + (side === 'north' ? -thickness : thickness),
+          sectionWidth, sectionHeight, rotation,
+          wall.repeatAtEnds ? wall.repeatX * sectionWidth / run : 1,
+          wall.repeatY * sectionHeight / height,
+          wall.repeatAtEnds,
+        );
+      } else {
+        addBuildingPanel(
+          parent, runtime, textureUri, generation, tint,
+          x + (side === 'west' ? -thickness : thickness),
+          section.bottom,
+          z - run / 2 + section.start + sectionWidth / 2,
+          sectionWidth, sectionHeight, rotation,
+          wall.repeatAtEnds ? wall.repeatX * sectionWidth / run : 1,
+          wall.repeatY * sectionHeight / height,
+          wall.repeatAtEnds,
+        );
+      }
+    }
+  }
+}
+
+function addBuildingRoof(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  obstacle: BoardObstacle,
+  building: BuildingDefinition,
+  generation: number,
+  tint: string,
+) {
+  if (building.roofStyle === 'none') return;
+  const width = obstacle.width * CELL;
+  const depth = obstacle.length * CELL;
+  const wallHeight = (obstacle.height ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS)
+    / board.metersPerCell * CELL;
+  if (building.roofModelDataUri && building.roofModelFormat) {
+    addBuildingModel(
+      parent, runtime, board, building.roofModelDataUri, building.roofModelFormat,
+      generation, tint, width, Math.max(0.25, wallHeight * 0.55), depth,
+      building.roofTransform, wallHeight,
+      () => addBuildingRoof(parent, runtime, board, obstacle, {
+        ...building, roofModelDataUri: undefined, roofModelFormat: undefined, roofModelName: undefined,
+      }, generation, tint),
+    );
+    return;
+  }
+  if (building.roofStyle === 'flat') {
+    const roof = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), buildingFaceMaterial(
+      runtime, building.roofTextureDataUri, generation, tint,
+      building.roofRepeatX, building.roofRepeatY, true,
+    ));
+    roof.rotation.x = -Math.PI / 2;
+    roof.position.y = wallHeight + 0.025;
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    parent.add(roof);
+    return;
+  }
+  const rise = Math.min(depth * 0.24, CELL * 0.55);
+  const slopeLength = Math.hypot(depth / 2, rise);
+  const angle = Math.atan2(rise, depth / 2);
+  for (const sign of [-1, 1]) {
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(width, slopeLength), buildingFaceMaterial(
+      runtime, building.roofTextureDataUri, generation, tint,
+      building.roofRepeatX, building.roofRepeatY, true,
+    ));
+    panel.rotation.x = sign > 0 ? -angle : angle;
+    panel.position.set(0, wallHeight + rise / 2, sign * depth / 4);
+    panel.castShadow = true;
+    panel.receiveShadow = true;
+    parent.add(panel);
+  }
+}
+
+function addBuildingModel(
+  parent: THREE.Group,
+  runtime: Runtime,
+  board: TacticalBoard,
+  uri: string,
+  format: 'glb' | 'stl',
+  generation: number,
+  tint: string,
+  targetWidth: number,
+  targetHeight: number,
+  targetDepth: number,
+  transform?: BuildingDefinition['roofTransform'],
+  baseY = 0,
+  onError?: () => void,
+) {
+  const failed = () => onError?.();
+  void getModelTemplate(runtime, uri, format).then(template => {
+    if (!runtime.running || runtime.generation !== generation) return;
+    const model = cloneModelTemplate(template, format, { modelColor: tint } as BoardToken, new THREE.Color(tint));
+    const size = template.bounds.getSize(new THREE.Vector3());
+    const center = template.bounds.getCenter(new THREE.Vector3());
+    const fitScale = Math.min(targetWidth / size.x, targetHeight / size.y, targetDepth / size.z);
+    if (!Number.isFinite(fitScale) || fitScale <= 0) {
+      disposeObject(model);
+      failed();
+      return;
+    }
+    const appliedScale = fitScale * (transform?.scale ?? 1);
+    model.scale.setScalar(appliedScale);
+    model.position.set(-center.x * appliedScale, -template.bounds.min.y * appliedScale, -center.z * appliedScale);
+    const wrapper = new THREE.Group();
+    wrapper.position.set(
+      (transform?.offsetX ?? 0) / board.metersPerCell * CELL,
+      baseY + (transform?.offsetY ?? 0) / board.metersPerCell * CELL,
+      (transform?.offsetZ ?? 0) / board.metersPerCell * CELL,
+    );
+    wrapper.rotation.set(
+      THREE.MathUtils.degToRad(transform?.rotationX ?? 0),
+      THREE.MathUtils.degToRad(transform?.rotationY ?? 0),
+      THREE.MathUtils.degToRad(transform?.rotationZ ?? 0),
+    );
+    wrapper.add(model);
+    if (!runtime.running || runtime.generation !== generation) {
+      disposeObject(wrapper);
+      return;
+    }
+    parent.add(wrapper);
+  }).catch(failed);
+}
+
 function orientShotCylinder(mesh: THREE.Mesh, start: THREE.Vector3, end: THREE.Vector3) {
   const direction = end.clone().sub(start);
   const length = direction.length();
@@ -1856,7 +2114,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.tokenStatusGroups.clear();
   runtime.tokenPaths.clear();
   runtime.movementAnimations.clear();
-  pruneModelCache(runtime, props.board);
+  pruneModelCache(runtime, props.board, props.obstacleLibrary);
   for (const child of runtime.content.children) disposeObject(child);
   runtime.content.clear();
   runtime.textureSampleTargets.clear();
@@ -2751,12 +3009,43 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     );
     obstacleGroup.rotation.y = wallEdge ? -wallEdge.angleRadians : -obstacle.facing * Math.PI / 180;
     obstacleGroup.userData.boardHit = { kind: 'obstacle', id: obstacle.id } satisfies BoardHit;
-    const hasModel = !vertical && !!libraryItem?.modelDataUri && libraryItem.modelFormat === 'stl'
-      && installObstacleStl(
-        obstacleGroup, runtime, board, obstacle, libraryItem.modelDataUri, generation, color.muted,
-      );
-    if (!hasModel) {
-      addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted);
+    const building = obstacle.displayMode === 'building' ? libraryItem?.building : undefined;
+    if (building) {
+      const wallHeight = (obstacle.height ?? libraryItem?.defaultHeight ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS)
+        / board.metersPerCell * CELL;
+      if (libraryItem?.modelDataUri && libraryItem.modelFormat) {
+        addBuildingModel(
+          obstacleGroup, runtime, board, libraryItem.modelDataUri, libraryItem.modelFormat,
+          generation, color.muted, obstacle.width * CELL, wallHeight, obstacle.length * CELL,
+          undefined, 0,
+          () => addBuildingWalls(obstacleGroup, runtime, board, obstacle, building, generation, color.muted),
+        );
+      } else {
+        addBuildingWalls(obstacleGroup, runtime, board, obstacle, building, generation, color.muted);
+      }
+      if (!board.roofsHidden && building.roofStyle !== 'none') {
+        addBuildingRoof(obstacleGroup, runtime, board, obstacle, building, generation, color.muted);
+      }
+    } else {
+      let hasModel = false;
+      if (!vertical && libraryItem?.modelDataUri && libraryItem.modelFormat === 'stl') {
+        hasModel = installObstacleStl(
+          obstacleGroup, runtime, board, obstacle, libraryItem.modelDataUri, generation, color.muted,
+        );
+      } else if (!vertical && libraryItem?.modelDataUri && libraryItem.modelFormat === 'glb') {
+        const height = (obstacle.extrusionHeight ?? libraryItem.defaultExtrusionHeight
+          ?? DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS) / board.metersPerCell * CELL;
+        addBuildingModel(
+          obstacleGroup, runtime, board, libraryItem.modelDataUri, libraryItem.modelFormat,
+          generation, color.muted, obstacle.width * CELL, height, obstacle.length * CELL,
+          undefined, 0,
+          () => addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted),
+        );
+        hasModel = true;
+      }
+      if (!hasModel) {
+        addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted);
+      }
     }
     addObstacleHitArea(runtime.content, obstacleOccupiedCells(obstacle, board.grid), board.grid, obstacle.id);
     runtime.content.add(obstacleGroup); runtime.interactive.push(obstacleGroup);

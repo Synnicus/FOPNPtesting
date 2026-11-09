@@ -50,20 +50,20 @@ export default function ObstaclePanel(props: {
 
   return (
     <>
-      {props.menuVisible ? <Section title="OBSTACLES">
-        <Note>Choose an obstacle below, then tap the map to place it. For vertical walls, tap near the edge they should follow.</Note>
-        <Btn icon="book-open" label="OBSTACLE LIBRARY" testID="obstacle-library-open" onPress={() => setLibraryOpen(true)} />
+      {props.menuVisible ? <Section title="BUILDINGS / PROPS / OBSTACLES">
+        <Note>Choose a building, prop, or obstacle, then tap the map to place it. For vertical walls, tap near the edge they should follow.</Note>
+        <Btn icon="book-open" label="BUILDING & OBSTACLE LIBRARY" testID="obstacle-library-open" onPress={() => setLibraryOpen(true)} />
 
         <Label>AVAILABLE OBSTACLES</Label>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {availablePresets.map(preset => (
-            <Btn key={preset.id} compact icon="image" label={preset.name}
+            <Btn key={preset.id} compact icon={'displayMode' in preset && preset.displayMode === 'building' ? 'home' : 'image'} label={preset.name}
               active={props.pendingPlacement?.id === preset.id}
               testID={`obstacle-place-${preset.id}`}
               onPress={() => void choosePreset(preset)} />
           ))}
           {availableItems.map(item => (
-            <Btn key={item.id} compact icon={item.imageDataUri ? 'image' : 'box'} label={item.name}
+            <Btn key={item.id} compact icon={item.displayMode === 'building' ? 'home' : item.imageDataUri ? 'image' : 'box'} label={item.name}
               active={props.pendingPlacement?.id === item.id}
               testID={`obstacle-place-${item.id}`}
               onPress={() => { props.onBeginPlacement(item); setMessage(''); }} />
@@ -71,12 +71,12 @@ export default function ObstaclePanel(props: {
         </View>
         {props.pendingPlacement ? (
           <View style={{ gap: 6 }}>
-            <Note>Tap open hexes to place {props.pendingPlacement.name}. Placement stays active until canceled; drag the map to pan.</Note>
+            <Note>Tap the map to place {props.pendingPlacement.name}. Placement stays active until canceled; drag the map to pan.</Note>
             <Btn compact icon="x" label="CANCEL PLACEMENT" onPress={props.onCancelPlacement} />
           </View>
         ) : null}
         {!availablePresets.length && !props.library.items.length
-          ? <Note>No obstacle assets are available. Open the library to restore premade items or create an obstacle from an image or STL.</Note>
+          ? <Note>No map objects are available. Open the library to restore premade items or create a building, obstacle, image prop, or 3D model.</Note>
           : null}
 
         {message ? <Note tone="error">{message}</Note> : null}

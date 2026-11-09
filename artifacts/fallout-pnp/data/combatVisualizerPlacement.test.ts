@@ -8,6 +8,9 @@ const board2D = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', i
 const board3D = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
 const boardArtworkManager = readFileSync(new URL('../components/tactical/BoardArtworkManagerModal.tsx', import.meta.url), 'utf8');
 const mapSettingsPanel = readFileSync(new URL('../components/tactical/SettingsPanel.tsx', import.meta.url), 'utf8');
+const obstaclePanel = readFileSync(new URL('../components/tactical/ObstaclePanel.tsx', import.meta.url), 'utf8');
+const obstacleLibrary = readFileSync(new URL('../components/tactical/ObstacleLibraryManager.tsx', import.meta.url), 'utf8');
+const buildingEditor = readFileSync(new URL('../components/tactical/BuildingLibraryItemEditor.tsx', import.meta.url), 'utf8');
 
 test('staged placement checks blocking obstacles before moving the combatant to a selected grid cell', () => {
   const onTapStart = combat.indexOf('const onTap =');
@@ -312,6 +315,25 @@ test('uploaded map backgrounds mirror-repeat from their saved 2D and 3D bounds',
   assert.match(board3D, /textureBounds\.width,[\s\S]*?textureBounds\.height/);
   assert.match(mapSettingsPanel, /backgroundTextureColumns: board\.columns,[\s\S]*?backgroundTextureRows: board\.rows/);
   assert.match(mapSettingsPanel, /backgroundDataUri: undefined,[\s\S]*?backgroundTextureColumns: board\.columns,[\s\S]*?backgroundTextureRows: board\.rows/);
+});
+
+test('building editor, shotgun-shack preset, 2D/3D roofs, and roof toggle are connected', () => {
+  assert.match(obstaclePanel, /BUILDINGS \/ PROPS \/ OBSTACLES/);
+  assert.match(obstaclePanel, /BUILDING & OBSTACLE LIBRARY/);
+  assert.match(obstacleLibrary, /preset-shotgun-shack/);
+  assert.match(obstacleLibrary, /shotgun-shack-wood\.png/);
+  assert.match(obstacleLibrary, /shotgun-shack-tin\.jpg/);
+  assert.match(obstacleLibrary, /roofStyle: 'gable'/);
+  assert.match(buildingEditor, /building-workshop-3d-preview/);
+  assert.match(buildingEditor, /building-wall-texture-/);
+  assert.match(buildingEditor, /building-roof-flat/);
+  assert.match(buildingEditor, /building-roof-gable/);
+  assert.match(buildingEditor, /building-roof-none/);
+  assert.match(buildingEditor, /pickBoardModel\(\['glb', 'stl'\]\)/);
+  assert.match(board2D, /o\.displayMode === 'building'[\s\S]*?board\.roofsHidden/);
+  assert.match(board3D, /addBuildingWalls[\s\S]*?addBuildingRoof[\s\S]*?!board\.roofsHidden/);
+  assert.match(combat, /hasRoofedBuildings/);
+  assert.match(combat, /combat-visualizer-roof-toggle/);
 });
 
 

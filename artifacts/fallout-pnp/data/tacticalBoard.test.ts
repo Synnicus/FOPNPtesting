@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import UPNG from 'upng-js';
 import {
-  boardPlaneDimensions, boardPlacementBlocker, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, burstCorridor, cellDistance, cellPoint, createTacticalBoard,
+  boardPlaneDimensions, boardPlacementBlocker, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, burstCorridor, cellDistance, cellPoint, createTacticalBoard, createBuildingDefinition,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
   applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
   effectiveObstacleSupportHeight,
@@ -949,7 +949,14 @@ test('obstacle library accepts larger artwork and optional STL models within its
   assert.equal(isObstacleImage(largeImage), true);
   assert.equal(isObstacleLibrary(library), true);
   assert.equal(MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS, 48_000_000);
-  assert.equal(isObstacleLibrary({ ...library, items: [{ ...library.items[0], modelFormat: 'glb' }] }), false);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{
+      ...library.items[0],
+      modelDataUri: 'data:model/gltf-binary;base64,AAAA',
+      modelFormat: 'glb',
+    }],
+  }), true);
   const modelOnly = {
     items: [{
       id: 'model-only', name: 'Model Only', width: 2, length: 2,
@@ -968,6 +975,54 @@ test('obstacle library accepts larger artwork and optional STL models within its
     ...modelOnly,
     items: [{ ...modelOnly.items[0], modelPreviewDataUri: undefined }],
   }), true);
+});
+test('building library entries validate four wall textures, roofs, doorway geometry, and model transforms', () => {
+  const building = createBuildingDefinition();
+  building.walls.north = { textureDataUri: png, repeatX: 3, repeatY: 2, repeatAtEnds: true };
+  building.walls.east = { textureDataUri: png, repeatX: 1, repeatY: 1, repeatAtEnds: false };
+  building.walls.south = { textureDataUri: png, repeatX: 2, repeatY: 1, repeatAtEnds: true };
+  building.walls.west = { textureDataUri: png, repeatX: 1, repeatY: 1, repeatAtEnds: false };
+  building.roofStyle = 'gable';
+  building.roofTextureDataUri = png;
+  building.roofRepeatX = 2;
+  building.roofRepeatY = 1;
+  building.roofModelDataUri = 'data:model/stl;base64,AAAA';
+  building.roofModelFormat = 'stl';
+  building.roofModelName = 'Tin roof';
+  building.roofTransform = {
+    offsetX: 0.1, offsetY: 0.2, offsetZ: -0.1,
+    rotationX: 0, rotationY: 15, rotationZ: 0, scale: 1.1,
+  };
+  building.doorwaySide = 'south';
+  building.doorwayWidth = 0.95;
+  building.doorwayHeight = 2.1;
+  building.doorwayOffset = 1.525;
+  const item = {
+    id: 'shotgun-shack',
+    name: 'Shotgun shack',
+    width: 4,
+    length: 3,
+    displayMode: 'building' as const,
+    building,
+  };
+  const library = { items: [item], removedPresetIds: [] };
+  assert.equal(isObstacleLibrary(library), true);
+  assert.equal(obstacleLibraryItemAssetBytes(item), 5 * png.length);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...item, building: { ...building, walls: { ...building.walls, north: { ...building.walls.north, repeatX: 33 } } } }],
+  }), false);
+  assert.equal(isObstacleLibrary({ ...library, items: [{ ...item, building: undefined }] }), false);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{
+      ...item,
+      building: { ...building, roofModelFormat: 'glb' as const },
+    }],
+  }), false);
+  const board = createTacticalBoard();
+  assert.equal(isTacticalBoard({ ...board, roofsHidden: true }), true);
+  assert.equal(isTacticalBoard({ ...board, roofsHidden: 'yes' }), false);
 });
 test('map obstacles can reference one reusable campaign library image and STL', () => {
   const library = {

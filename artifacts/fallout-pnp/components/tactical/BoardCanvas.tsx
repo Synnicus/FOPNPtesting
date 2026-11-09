@@ -20,8 +20,9 @@ import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
 import {
   DEFAULT_TACTICAL_GRID_LINE_WIDTH, boardPlaneDimensions, cellPoint, footprint, obstacleArtworkBounds,
-  obstacleImageDataUri, obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell,
-  type BoardBurstCone, type BoardCell, type BoardPath, type BoardToken, type ObstacleLibrary, type TacticalBoard,
+  obstacleImageDataUri, obstacleLibraryItemFor, obstacleOccupiedCells, obstacleWallEdgeSegment, pointCell,
+  type BoardBurstCone, type BoardCell, type BoardPath, type BoardToken, type BuildingWallSide,
+  type ObstacleLibrary, type TacticalBoard,
 } from '@/data/tacticalBoard';
 import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
 
@@ -969,6 +970,69 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                     strokeLinecap="round" fill="none" />
                   <Path d={path} stroke={wallColor} strokeWidth={thickness}
                     strokeLinecap="round" fill="none" />
+                </G>
+              );
+            }
+            if (o.displayMode === 'building') {
+              const p = cellPoint(o, board.grid, CELL);
+              const item = obstacleLibraryItemFor(o, props.obstacleLibrary);
+              const building = item?.building;
+              const width = o.width * CELL;
+              const depth = o.length * CELL;
+              const wallThickness = Math.max(3, CELL * 0.12);
+              const bounds = { left: -width / 2, top: -depth / 2 };
+              const roofUri = building?.roofTextureDataUri ?? item?.imageDataUri;
+              const selected = props.selectedObstacleId === o.id;
+              const wallPiece = (side: BuildingWallSide, x: number, y: number, w: number, h: number, key: string) => {
+                const uri = building?.walls[side].textureDataUri ?? item?.imageDataUri;
+                return uri
+                  ? <SvgImage key={key} href={uri} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice" />
+                  : <Rect key={key} x={x} y={y} width={w} height={h} fill={c.primary} />;
+              };
+              const doorSide = building?.doorwaySide;
+              const doorWidth = doorSide
+                ? Math.min(doorSide === 'north' || doorSide === 'south' ? width : depth,
+                  (building?.doorwayWidth ?? 1) / board.metersPerCell * CELL)
+                : 0;
+              const doorStart = doorSide && building?.doorwayOffset !== undefined
+                ? Math.max(0, Math.min(
+                  (doorSide === 'north' || doorSide === 'south' ? width : depth) - doorWidth,
+                  building.doorwayOffset / board.metersPerCell * CELL,
+                ))
+                : ((doorSide === 'north' || doorSide === 'south' ? width : depth) - doorWidth) / 2;
+              const horizontalWalls = (side: BuildingWallSide, y: number) => {
+                if (doorSide !== side || doorWidth <= 0) {
+                  return [wallPiece(side, bounds.left, y, width, wallThickness, `${side}-wall`)];
+                }
+                return [
+                  wallPiece(side, bounds.left, y, doorStart, wallThickness, `${side}-left`),
+                  wallPiece(side, bounds.left + doorStart + doorWidth, y,
+                    width - doorStart - doorWidth, wallThickness, `${side}-right`),
+                ];
+              };
+              const verticalWalls = (side: BuildingWallSide, x: number) => {
+                if (doorSide !== side || doorWidth <= 0) {
+                  return [wallPiece(side, x, bounds.top, wallThickness, depth, `${side}-wall`)];
+                }
+                return [
+                  wallPiece(side, x, bounds.top, wallThickness, doorStart, `${side}-north`),
+                  wallPiece(side, x, bounds.top + doorStart + doorWidth, wallThickness,
+                    depth - doorStart - doorWidth, `${side}-south`),
+                ];
+              };
+              return (
+                <G key={o.id} transform={`translate(${p.x} ${p.y}) rotate(${o.facing})`} testID={`obstacle-building-${o.id}`}>
+                  {!board.roofsHidden && building?.roofStyle && building.roofStyle !== 'none' && roofUri ? (
+                    <SvgImage href={roofUri} x={bounds.left} y={bounds.top} width={width} height={depth}
+                      preserveAspectRatio="xMidYMid slice" />
+                  ) : null}
+                  {horizontalWalls('north', bounds.top)}
+                  {horizontalWalls('south', bounds.top + depth - wallThickness)}
+                  {verticalWalls('west', bounds.left)}
+                  {verticalWalls('east', bounds.left + width - wallThickness)}
+                  <Path d={`M${bounds.left} ${bounds.top}h${width}v${depth}h${-width}z`}
+                    stroke={selected ? c.primary : c.border} strokeWidth={selected ? 2 : 1}
+                    fill="none" />
                 </G>
               );
             }

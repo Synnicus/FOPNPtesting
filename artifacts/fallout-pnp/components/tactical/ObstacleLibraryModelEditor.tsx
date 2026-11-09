@@ -33,6 +33,7 @@ export default function ObstacleLibraryModelEditor({
   const colors = useColors();
   const { height } = useWindowDimensions();
   const [modelDataUri, setModelDataUri] = useState(item.modelDataUri);
+  const [modelFormat, setModelFormat] = useState<'glb' | 'stl'>(item.modelFormat ?? 'stl');
   const [modelName, setModelName] = useState(item.modelName);
   const [previewImageDataUri, setPreviewImageDataUri] = useState(item.modelPreviewDataUri);
   const [message, setMessage] = useState('');
@@ -43,10 +44,10 @@ export default function ObstacleLibraryModelEditor({
   const previewItem = useMemo<ObstacleLibraryItem>(() => ({
     ...item,
     modelDataUri,
-    modelFormat: modelDataUri ? 'stl' : undefined,
+    modelFormat: modelDataUri ? modelFormat : undefined,
     modelName: modelDataUri ? modelName : undefined,
     modelPreviewDataUri: modelDataUri ? previewImageDataUri : undefined,
-  }), [item, modelDataUri, modelName, previewImageDataUri]);
+  }), [item, modelDataUri, modelFormat, modelName, previewImageDataUri]);
   const obstacle = useMemo<BoardObstacle>(() => ({
     id: 'obstacle-model-preview',
     name: item.name,
@@ -78,13 +79,14 @@ export default function ObstacleLibraryModelEditor({
   const waitingForThumbnail = !item.imageDataUri && !!modelDataUri && !previewImageDataUri && !previewError;
 
   const chooseModel = async () => {
-    const result = await pickBoardModel(['stl']);
+    const result = await pickBoardModel(['glb', 'stl']);
     if (!result) return;
     if ('error' in result) {
       setMessage(result.error);
       return;
     }
     setModelDataUri(result.model.uri);
+    setModelFormat(result.model.format);
     setModelName(result.model.name);
     setPreviewImageDataUri(undefined);
     setPreviewError('');
@@ -99,7 +101,7 @@ export default function ObstacleLibraryModelEditor({
     const error = onSave({
       ...item,
       modelDataUri,
-      modelFormat: modelDataUri ? 'stl' : undefined,
+      modelFormat: modelDataUri ? modelFormat : undefined,
       modelName: modelDataUri ? modelName : undefined,
       modelPreviewDataUri: modelDataUri ? previewImageDataUri : undefined,
     });
@@ -205,7 +207,7 @@ export default function ObstacleLibraryModelEditor({
               ) : null}
               {previewError ? <Note tone="warn">{previewError}</Note> : null}
               <Row>
-                <Btn icon="upload" label={modelDataUri ? 'REPLACE 3D OBJECT' : 'ADD 3D OBJECT'}
+                <Btn icon="upload" label={modelDataUri ? 'REPLACE 3D MODEL' : 'ADD GLB / STL MODEL'}
                   testID="obstacle-model-upload" onPress={() => void chooseModel()} />
                 {modelDataUri ? (
                   <Btn icon="trash-2" danger label="REMOVE 3D OBJECT"

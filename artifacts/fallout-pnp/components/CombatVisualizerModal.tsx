@@ -29,7 +29,7 @@ import {
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_THICKNESS_METERS,
   DEFAULT_OBSTACLE_HEIGHT_METERS, facingToward, footprint, makeBoardToken, migratePremadeObstacleHeights,
   mergeBoardTokenPatch, mergeCharacterBoardAppearance, movementObstacleOnPath,
-  nearestObstacleWallEdge, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking,
+  nearestObstacleWallEdge, obstacleLibraryItemFor, obstacleLocalOffsetAtCell, obstacleOccupiedCells, previewWalking,
   reachableWalkingCells, tokenDistance, walkingPathCells,
   type BoardCell, type BoardToken, type ObstacleLibraryItem, type TacticalBoard,
 } from '@/data/tacticalBoard';
@@ -469,6 +469,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     ...app.tacticalMaps.flatMap(map => map.board.obstacles
       .map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id)),
   ]);
+  const hasRoofedBuildings = board.obstacles.some(obstacle => {
+    if (obstacle.displayMode !== 'building') return false;
+    const roofStyle = obstacleLibraryItemFor(obstacle, app.obstacleLibrary)?.building?.roofStyle;
+    return roofStyle !== undefined && roofStyle !== 'none';
+  });
   const initiativeOrderActive = app.combatActive && app.initiativeEntries.length > 0;
   const helperVehicle = hudCharacter ? chars.find(character => character.vehicle && (
     character.vehicleCrew?.pilotCharacterId === hudCharacter.id
@@ -1988,6 +1993,19 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             >
               <MaterialCommunityIcons name="hand-back-left" size={17} color={gm ? c.primaryForeground : c.primary} />
             </Touch>
+            {hasRoofedBuildings ? (
+              <Btn compact
+                icon={board.roofsHidden ? 'eye' : 'eye-off'}
+                active={board.roofsHidden}
+                a11y={tr(board.roofsHidden ? 'Show building roofs' : 'Hide building roofs')}
+                label=""
+                testID="combat-visualizer-roof-toggle"
+                onPress={() => app.updateTacticalBoard(current => ({
+                  ...current,
+                  roofsHidden: !current.roofsHidden,
+                }))}
+              />
+            ) : null}
           </View>
           {threeD ? (
             <View style={{ position: 'absolute', left: 8, top: 8, flexDirection: mobileLandscape ? 'row' : 'column', gap: 6, zIndex: 20, elevation: 10 }}>

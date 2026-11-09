@@ -8,6 +8,7 @@ import {
 } from '@/components/LocalizedText';
 import {
   createTacticalBoard,
+  createBuildingDefinition,
   DEFAULT_OBSTACLE_THICKNESS_METERS,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
   effectiveObstacleSupportHeight,
@@ -58,17 +59,19 @@ export default function ObstacleLibraryItemEditor({
   metersPerCell,
   onClose,
   onSave,
+  onOpenBuildingEditor,
 }: {
   item: ObstacleLibraryItem;
   grid: BoardGrid;
   metersPerCell: number;
   onClose: () => void;
   onSave: (item: ObstacleLibraryItem) => string | undefined;
+  onOpenBuildingEditor?: (item: ObstacleLibraryItem) => void;
 }) {
   const colors = useColors();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [name, setName] = useState(item.name);
-  const [displayMode, setDisplayMode] = useState<'flat' | 'vertical'>(item.displayMode ?? 'flat');
+  const [displayMode, setDisplayMode] = useState<'flat' | 'vertical'>(item.displayMode === 'vertical' ? 'vertical' : 'flat');
   const [width, setWidth] = useState(item.width);
   const [length, setLength] = useState(item.length);
   const [thickness, setThickness] = useState(item.defaultThickness ?? DEFAULT_OBSTACLE_THICKNESS_METERS);
@@ -194,6 +197,18 @@ export default function ObstacleLibraryItemEditor({
       return;
     }
     onClose();
+  };
+  const openBuildingEditor = () => {
+    onOpenBuildingEditor?.({
+      ...item,
+      name: name.trim().slice(0, 60) || item.name,
+      width,
+      length,
+      displayMode: 'building',
+      defaultHeight: supportHeightForPreview,
+      defaultExtrusionHeight: visualHeight,
+      building: item.building ?? createBuildingDefinition(),
+    });
   };
 
   return (
@@ -428,6 +443,9 @@ export default function ObstacleLibraryItemEditor({
                     active={displayMode === 'vertical'} testID="obstacle-display-mode-vertical"
                     disabled={!item.imageDataUri}
                     onPress={() => setDisplayMode('vertical')} />
+                  <Btn compact icon="home" label="BUILDING"
+                    testID="obstacle-display-mode-building"
+                    onPress={openBuildingEditor} />
                 </Row>
                 <Note>
                   {displayMode === 'vertical'
