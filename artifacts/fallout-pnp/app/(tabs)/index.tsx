@@ -61,7 +61,7 @@ import { computeTraitEffects } from '@/data/traits';
 import { applyTightNutsDamageResistance, isCriticalFailureRoll } from '@/data/traitRules';
 import { calcMeleeDamageBonus, calcSequence } from '@/data/derived';
 import { applyProtection } from '@/data/armor';
-import { computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, type DamageProtectionBreakdown } from '@/data/attackResolution';
+import { applyCustomCriticalDamageMultiplier, computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackCritical, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, type DamageProtectionBreakdown } from '@/data/attackResolution';
 import { computeWeaponPerkEffects, getWeaponPerkOwner } from '@/data/weaponPerkEffects';
 import { getCharacterRaceDefinition, getCharacterRaceTagIds } from '@/data/races';
 import { defaultRaceStandee3D } from '@/data/raceStandees';
@@ -2090,7 +2090,12 @@ export default function CombatScreen() {
     // burst shots use the crit-chance threshold directly for display.
     const isCrit = i === 0
       ? (hit && primaryIsCrit)
-      : (hit && (customAttackPerkEffects.automaticCritical || (roll !== null && roll <= totalCritChance)));
+      : resolveAttackCritical({
+        hit,
+        attackRoll: roll,
+        criticalChance: totalCritChance,
+        automaticCritical: customAttackPerkEffects.automaticCritical,
+      });
     const critFailResult = (manualCritFailConfirmed && i === 0)
       || (!physicalHitConfirmed && !hit && isCritFail);
     const margin = (roll !== null && hit) ? cth - roll : 0;
@@ -2508,11 +2513,15 @@ export default function CombatScreen() {
     let awaitingDivineFavor = false;
     let criticalFailure = false;
     if (hitSuccess) {
-      let isCrit = customAttackPerkEffects.automaticCritical || roll <= totalCritChance;
-      if (!isCrit && (luckPerkApplies || customAttackPerkEffects.criticalOnLuckRoll)) {
-        const luckRoll = rollD10();
-        if (luckRoll <= attackerLuck) isCrit = true;
-      }
+      const isCrit = resolveAttackCritical({
+        hit: true,
+        attackRoll: roll,
+        criticalChance: totalCritChance,
+        automaticCritical: customAttackPerkEffects.automaticCritical,
+        luckRollApplies: luckPerkApplies || customAttackPerkEffects.criticalOnLuckRoll,
+        luck: attackerLuck,
+        rollLuck: rollD10,
+      });
       if (isCrit) {
         setPrimaryIsCrit(true);
         if (isAimed && targetedBodyPart) {
@@ -2589,9 +2598,15 @@ export default function CombatScreen() {
     setCritTableEntry(null);
     setCritEffectNotes([]);
     if (roll <= shotChances[0]) {
-      let isCrit = customAttackPerkEffects.automaticCritical || roll <= totalCritChance;
-      if (!isCrit && (luckPerkApplies || customAttackPerkEffects.criticalOnLuckRoll)
-        && rollD10() <= attackerLuck) isCrit = true;
+      const isCrit = resolveAttackCritical({
+        hit: true,
+        attackRoll: roll,
+        criticalChance: totalCritChance,
+        automaticCritical: customAttackPerkEffects.automaticCritical,
+        luckRollApplies: luckPerkApplies || customAttackPerkEffects.criticalOnLuckRoll,
+        luck: attackerLuck,
+        rollLuck: rollD10,
+      });
       if (isCrit) {
         setPrimaryIsCrit(true);
         if (isAimed && targetedBodyPart) setAimedCritTargetKey(TARGETED_OPTIONS[effTargetedIdx].aimLocation);
@@ -2624,8 +2639,14 @@ export default function CombatScreen() {
     playShotSequence(doubleShotActive ? [true, true] : [true]);
     setShotDamages(null);
     setDamageApplied(false);
-    const isCustomCritical = customAttackPerkEffects.automaticCritical
-      || (customAttackPerkEffects.criticalOnLuckRoll && rollD10() <= attackerLuck);
+    const isCustomCritical = resolveAttackCritical({
+      hit: true,
+      criticalChance: 0,
+      automaticCritical: customAttackPerkEffects.automaticCritical,
+      luckRollApplies: customAttackPerkEffects.criticalOnLuckRoll,
+      luck: attackerLuck,
+      rollLuck: rollD10,
+    });
     setPrimaryIsCrit(isCustomCritical);
     setAimedCritTargetKey(isCustomCritical && isAimed ? TARGETED_OPTIONS[effTargetedIdx].aimLocation : null);
     setAimedCritApplied(false);
@@ -2774,7 +2795,11 @@ export default function CombatScreen() {
           notes.push(`Heavy Handed: critical damage ×${traitEffects.critDamageMultiplier}`);
         }
         if (customAttackPerkEffects.criticalDamageMultiplier !== 1) {
-          critMult *= customAttackPerkEffects.criticalDamageMultiplier;
+          critMult = applyCustomCriticalDamageMultiplier(
+            critMult,
+            true,
+            customAttackPerkEffects.criticalDamageMultiplier,
+          );
           notes.push(`Custom perk critical damage ×${customAttackPerkEffects.criticalDamageMultiplier}`);
         }
       }

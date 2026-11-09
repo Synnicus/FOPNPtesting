@@ -3,6 +3,34 @@ import type { AmmoDamageComponent } from './ammo.ts';
 
 export type AmmoDieRoller = (sides: number) => number;
 
+export interface AttackCriticalInput {
+  hit: boolean;
+  attackRoll?: number | null;
+  criticalChance: number;
+  automaticCritical?: boolean;
+  luckRollApplies?: boolean;
+  luck?: number;
+  rollLuck?: () => number;
+}
+
+/** Resolve the shared hit, critical-chance, and optional Luck-roll checks. */
+export function resolveAttackCritical(input: AttackCriticalInput): boolean {
+  if (!input.hit) return false;
+  if (input.automaticCritical
+    || (input.attackRoll != null && input.attackRoll <= input.criticalChance)) return true;
+  if (!input.luckRollApplies || !input.rollLuck || !Number.isFinite(input.luck)) return false;
+  return input.rollLuck() <= input.luck!;
+}
+
+/** Apply a custom perk's critical-only multiplier after the table multiplier. */
+export function applyCustomCriticalDamageMultiplier(
+  multiplier: number,
+  isCritical: boolean,
+  customMultiplier: number,
+): number {
+  return isCritical ? multiplier * customMultiplier : multiplier;
+}
+
 export interface AmmoComponentProtection {
   damageThreshold: number;
   damageResistance: number;

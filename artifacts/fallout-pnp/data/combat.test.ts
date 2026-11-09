@@ -3,14 +3,22 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import type { Character, CustomPerkDefinition, Weapon } from '../context/types.ts';
-import { computeCustomPerkEffects } from './customRules.ts';
-import { resolveAmmoDamageComponents, resolveDamagePipeline, resolveDamageProtection } from './attackResolution.ts';
+import { computeAttackCustomPerkEffects, computeCustomPerkEffects } from './customRules.ts';
+import {
+  applyCustomCriticalDamageMultiplier,
+  resolveAmmoDamageComponents,
+  resolveAttackCritical,
+  resolveDamagePipeline,
+  resolveDamageProtection,
+} from './attackResolution.ts';
+import { CRITICAL_HIT_TABLE } from './criticals.ts';
 
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
 const weapon = {
   id: 'combat-test-rifle',
   name: 'Combat Test Rifle',
+  category: 'smallGuns',
   skill: 'smallGuns',
 } as unknown as Weapon;
 
@@ -139,7 +147,7 @@ test('combat breakdown and resolved outcomes consume custom perk totals once', (
     combatScreen.indexOf('const helmetHeadCritReduction', combatScreen.indexOf('const rawCritChance =')),
   );
   assert.equal((criticalChanceCalculation.match(/customAttackPerkEffects\.criticalChanceBonus/g) ?? []).length, 1);
-  assert.equal((combatScreen.match(/critMult \*= customAttackPerkEffects\.criticalDamageMultiplier/g) ?? []).length, 1);
+  assert.equal((combatScreen.match(/applyCustomCriticalDamageMultiplier\([\s\S]*?customAttackPerkEffects\.criticalDamageMultiplier/g) ?? []).length, 1);
 
   const damageCalculation = combatScreen.slice(
     combatScreen.indexOf('const bonusDamageComponents = ['),
@@ -149,4 +157,140 @@ test('combat breakdown and resolved outcomes consume custom perk totals once', (
   assert.match(combatScreen, /const physicalDmg = weaponPhysicalDmg \+ \(componentResolution\?\.totalHpDamage \?\? 0\)/);
   assert.match(combatScreen, /const finalDmg = physicalDmg/);
   assert.match(combatScreen, /Perk bonus/);
+});
+
+test('web combat applies custom critical chance, Luck rolls, guaranteed crits, and critical-only damage', () => {
+  const criticalPerk: CustomPerkDefinition = {
+    id: 'ranged-critical-specialist',
+    name: 'Ranged Critical Specialist',
+    description: 'Improves critical hits with ranged single attacks.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['ranged'], attackModes: ['single'] },
+    effects: [
+      { id: 'chance', kind: 'criticalChance', value: 5 },
+      { id: 'luck', kind: 'criticalOnLuckRoll', value: 1, perRank: false },
+      { id: 'guaranteed', kind: 'automaticCritical', value: 1, perRank: false },
+      { id: 'damage', kind: 'criticalDamageMultiplier', value: 1.5 },
+    ],
+  };
+  const attacker = {
+    id: 'critical-test-attacker',
+    perks: [{ perkId: criticalPerk.id, rank: 1 }],
+    special: { luck: 5 },
+  } as unknown as Character;
+  const active = computeAttackCustomPerkEffects(attacker, [criticalPerk], {
+    selectedWeapon: weapon,
+    allArmor: [],
+    mode: 'single',
+  });
+  const unrelatedMode = computeAttackCustomPerkEffects(attacker, [criticalPerk], {
+    selectedWeapon: weapon,
+    allArmor: [],
+    mode: 'burst',
+  });
+  const unrelatedWeapon = computeAttackCustomPerkEffects(attacker, [criticalPerk], {
+    selectedWeapon: { ...weapon, category: 'meleeWeapons', skill: 'meleeWeapons' } as unknown as Weapon,
+    allArmor: [],
+    mode: 'single',
+  });
+
+  assert.equal(active.criticalChanceBonus, 5);
+  assert.equal(active.criticalOnLuckRoll, true);
+  assert.equal(active.automaticCritical, true);
+  assert.equal(active.criticalDamageMultiplier, 1.5);
+  for (const effects of [unrelatedMode, unrelatedWeapon]) {
+    assert.equal(effects.criticalChanceBonus, 0);
+    assert.equal(effects.criticalOnLuckRoll, false);
+    assert.equal(effects.automaticCritical, false);
+    assert.equal(effects.criticalDamageMultiplier, 1);
+  }
+
+  assert.equal(resolveAttackCritical({
+    hit: true, attackRoll: 8, criticalChance: 5 + active.criticalChanceBonus,
+  }), true, 'the custom chance turns a roll above base Luck into a critical');
+  assert.equal(resolveAttackCritical({
+    hit: true, attackRoll: 8, criticalChance: 5 + unrelatedWeapon.criticalChanceBonus,
+  }), false, 'the weapon condition keeps the unrelated attack at its base chance');
+
+  let luckChecks = 0;
+  assert.equal(resolveAttackCritical({
+    hit: true,
+    attackRoll: 80,
+    criticalChance: 5,
+    luckRollApplies: active.criticalOnLuckRoll,
+    luck: 5,
+    rollLuck: () => { luckChecks += 1; return 4; },
+  }), true, 'a successful custom Luck roll upgrades a hit to a critical');
+  assert.equal(luckChecks, 1);
+  assert.equal(resolveAttackCritical({
+    hit: true,
+    attackRoll: 80,
+    criticalChance: 5,
+    luckRollApplies: unrelatedMode.criticalOnLuckRoll,
+    luck: 5,
+    rollLuck: () => { luckChecks += 1; return 4; },
+  }), false, 'a nonmatching attack cannot use the custom Luck trigger');
+  assert.equal(luckChecks, 1, 'a disabled condition does not consume a Luck roll');
+
+  assert.equal(resolveAttackCritical({
+    hit: true,
+    attackRoll: 99,
+    criticalChance: 5,
+    automaticCritical: active.automaticCritical,
+  }), true, 'the guaranteed-critical effect bypasses the chance roll');
+  assert.equal(resolveAttackCritical({
+    hit: false,
+    attackRoll: 1,
+    criticalChance: 100,
+    automaticCritical: true,
+  }), false, 'custom critical effects never convert a miss');
+
+  const tableEntry = CRITICAL_HIT_TABLE.find(entry => entry.roll === 4);
+  assert.ok(tableEntry?.damageMultiplier);
+  const criticalMultiplier = applyCustomCriticalDamageMultiplier(
+    tableEntry.damageMultiplier,
+    true,
+    active.criticalDamageMultiplier,
+  );
+  const ordinaryMultiplier = applyCustomCriticalDamageMultiplier(
+    tableEntry.damageMultiplier,
+    false,
+    active.criticalDamageMultiplier,
+  );
+  assert.equal(criticalMultiplier, 3, 'the table ×2 and custom ×1.5 multipliers combine');
+  assert.equal(ordinaryMultiplier, 2, 'critical-only damage does not affect a non-critical attack');
+
+  const criticalDamage = resolveDamagePipeline({
+    initialDiceDamage: 10,
+    flatDamageBonus: 0,
+    criticalMultiplier,
+    damageThreshold: 1,
+    damageResistance: 0,
+  }).finalDamage;
+  const ordinaryDamage = resolveDamagePipeline({
+    initialDiceDamage: 10,
+    flatDamageBonus: 0,
+    criticalMultiplier: 1,
+    damageThreshold: 1,
+    damageResistance: 0,
+  }).finalDamage;
+  assert.equal(criticalDamage, 29);
+  assert.equal(ordinaryDamage, 9);
+
+  const criticalResolution = combatScreen.slice(
+    combatScreen.indexOf('const rollDice = useCallback'),
+    combatScreen.indexOf('const resolveDivineFavorChoice'),
+  );
+  assert.match(criticalResolution, /resolveAttackCritical\(\{[\s\S]*?criticalChance: totalCritChance,[\s\S]*?automaticCritical: customAttackPerkEffects\.automaticCritical,[\s\S]*?luckRollApplies: luckPerkApplies \|\| customAttackPerkEffects\.criticalOnLuckRoll/);
+  assert.match(combatScreen, /const rawCritChance =[\s\S]*?customAttackPerkEffects\.criticalChanceBonus/);
+  assert.match(combatScreen, /shot\.isCrit \? 'CRITICAL HIT'/);
+  assert.match(combatScreen, /testID="combat-visualizer-critical-hit-table"/);
+  assert.match(combatScreen, /Crit table \[\$\{critTableEntry\.roll\}\]: \$\{critTableEntry\.title\}/);
+  assert.match(combatScreen, /applyCustomCriticalDamageMultiplier\(\s*critMult,\s*true,\s*customAttackPerkEffects\.criticalDamageMultiplier/s);
+  assert.match(combatScreen, /testID="combat-visualizer-damage-panel"/);
+  assert.match(combatScreen, /Shot \{i \+ 1\}[\s\S]*?dmg\.critMultiplier[\s\S]*?= \{dmg\.finalDmg\}/);
+  assert.match(combatScreen, /TOTAL DAMAGE[\s\S]*?totalDamage/);
 });
