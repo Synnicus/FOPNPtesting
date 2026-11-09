@@ -410,7 +410,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setGmTokenMoveId(null);
     setNotice('');
   };
-  const activeTurnEntry = app.initiativeEntries.find(e => e.isActive);
+  const activeTurnEntry = app.initiativeEntries.find(e => e.id === app.activeEntryId)
+    ?? app.initiativeEntries.find(e => e.isActive);
   const activeId = activeTurnEntry?.characterId ?? null;
   const activeWreckageCharacter = activeId
     ? chars.find(character => character.id === activeId && !!character.wreckageEscape)

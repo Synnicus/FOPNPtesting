@@ -3188,7 +3188,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setActiveEntry = useCallback((id: string) => {
-    setState(s => ({ ...s, activeEntryId: id }));
+    setState(s => s.initiativeEntries.some(entry => entry.id === id)
+      ? {
+        ...s,
+        activeEntryId: id,
+        initiativeEntries: s.initiativeEntries.map(entry => ({ ...entry, isActive: entry.id === id })),
+      }
+      : s);
   }, []);
 
   const nextTurn = useCallback(() => {

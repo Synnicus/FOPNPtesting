@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const modalSource = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
 const dockSource = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
+const contextSource = readFileSync(resolve(testDirectory, '../context/AppContext.tsx'), 'utf8');
 const board2DSource = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
 const board3DSource = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
 const tapHandler = modalSource.slice(
@@ -92,6 +93,7 @@ test('the lower HUD opens actions and movement for the selected character', () =
 
 test('wreckage escape keeps the active character endable and disables the rest of the HUD', () => {
   assert.match(modalSource, /const activeWreckageCharacter = activeId\s*\?\s*chars\.find\(character => character\.id === activeId && !!character\.wreckageEscape\)/);
+  assert.match(modalSource, /const activeTurnEntry = app\.initiativeEntries\.find\(e => e\.id === app\.activeEntryId\)\s*\?\?\s*app\.initiativeEntries\.find\(e => e\.isActive\)/);
   assert.match(modalSource, /canEndTurn=\{app\.initiativeEntries\.length > 0 && hudCharacter\?\.id === activeId\}/);
   assert.match(modalSource, /testID="combat-visualizer-wreckage-escape-prompt"/);
   assert.match(modalSource, /marginBottom: showTargetPrompt \? targetPromptHeight \+ 14 : 8/);
@@ -102,6 +104,13 @@ test('wreckage escape keeps the active character endable and disables the rest o
   assert.match(dockSource, /disabled=\{!canMove \|\| isWreckageEscaping\}/);
   assert.match(dockSource, /disabled=\{!canAttack \|\| isWreckageEscaping\}/);
   assert.match(dockSource, /disabled=\{!attacker \|\| isVehicle \|\| !!attacker\.combatDevice \|\| isWreckageEscaping\}/);
+});
+
+test('changing the active initiative entry keeps the stored active marker in sync', () => {
+  const setterStart = contextSource.indexOf('const setActiveEntry =');
+  const setterEnd = contextSource.indexOf('const nextTurn =', setterStart);
+  const setter = contextSource.slice(setterStart, setterEnd);
+  assert.match(setter, /activeEntryId: id,[\s\S]*?initiativeEntries: s\.initiativeEntries\.map\(entry => \(\{ \.\.\.entry, isActive: entry\.id === id \}\)\)/);
 });
 
 test('the visualizer does not require tracked initiative for immediate character actions', () => {

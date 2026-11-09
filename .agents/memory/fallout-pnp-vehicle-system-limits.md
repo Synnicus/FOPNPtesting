@@ -11,7 +11,7 @@ During an active character's wreckage-escape turn, keep that initiative characte
 
 **Why:** A focus mismatch can make End Turn unavailable even though the character must spend their turn escaping. Enabling End Turn globally would risk advancing the wrong character's initiative.
 
-**How to apply:** Keep initiative as the source of truth for who can end a turn, but prioritize the active escaping character for the HUD and preserve the escape countdown outside the control row.
+**How to apply:** Use `activeEntryId` as the initiative source of truth for HUD and turn progression; keep `isActive` synchronized when changing entries, prioritize the active escaping character in the HUD, and preserve the countdown above the control row.
 
 Keep captured tactical-board speed separate from any speed later entered by the GM when board speed was unknown. A missing captured speed is not zero and must not be replaced with the GM's resolution input.
 
