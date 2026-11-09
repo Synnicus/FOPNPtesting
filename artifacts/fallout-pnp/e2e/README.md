@@ -114,6 +114,16 @@ pnpm --filter @workspace/fallout-pnp run test:native:manual-catalog
 
 The flow adds a uniquely named character to the current campaign without clearing existing data. It opens the Mines & Traps Equipment category and a named Deathclaw Bestiary search from the Campaign manual reference, then returns to Campaign after each route and confirms the character remains present. Use a disposable campaign/device if you do not want to retain the test character. This check must run on a native device or simulator; source-level tests and browser previews are not equivalent.
 
+# Native equipment and perk tag search regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:tag-search
+```
+
+The flow searches weapon tags in the custom weapon-mod editor and armor tags in the custom perk editor. In both menus it selects multiple tags, changes and clears the query, and checks the original selections remain selected. It also searches for a nonexistent tag and verifies the custom-tag action opens its input and submit control. A uniquely named temporary character is created for the perk editor and deleted at the end; no campaign data is cleared. Run this on a native device or simulator because browser previews do not exercise native text input or taps.
+
 # Native campaign options persistence regression
 
 Run against an installed, launchable Android or iOS build using:

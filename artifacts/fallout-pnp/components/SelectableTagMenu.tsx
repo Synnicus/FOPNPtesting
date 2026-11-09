@@ -167,6 +167,7 @@ export function SelectableTagMenu({
               <View style={{ flex: 1 }}>
                 <TextInput
                   value={customTagLabel}
+                  testID={`${testID}-custom-input`}
                   onChangeText={setCustomTagLabel}
                   placeholder="TAG NAME"
                   placeholderTextColor={colors.mutedForeground}
@@ -178,6 +179,7 @@ export function SelectableTagMenu({
                 />
               </View>
               <TouchableOpacity
+                testID={`${testID}-custom-submit`}
                 accessibilityRole="button"
                 onPress={addCustomTag}
                 style={{ paddingHorizontal: 9, paddingVertical: 9, borderRadius: 6, backgroundColor: colors.primary }}
@@ -185,6 +187,7 @@ export function SelectableTagMenu({
                 <Text style={{ color: colors.primaryForeground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>ADD TAG</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                testID={`${testID}-custom-cancel`}
                 accessibilityRole="button"
                 onPress={() => { setShowCustomTagInput(false); setCustomTagLabel(''); }}
                 style={{ paddingHorizontal: 9, paddingVertical: 9, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}

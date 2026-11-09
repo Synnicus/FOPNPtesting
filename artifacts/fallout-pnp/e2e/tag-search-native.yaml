@@ -1,0 +1,158 @@
+# Run against an installed, launchable Android or iOS build. This creates and
+# deletes one uniquely named character; it does not clear campaign data.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Equipment"
+- tapOn: "CUSTOM WEAPON"
+- tapOn: "MODS"
+- scrollUntilVisible:
+    element: "+ CUSTOM MOD"
+    direction: DOWN
+- tapOn: "+ CUSTOM MOD"
+- scrollUntilVisible:
+    element:
+      id: custom-mod-weapon-tag-menu-toggle
+    direction: DOWN
+- tapOn:
+    id: custom-mod-weapon-tag-menu-toggle
+- tapOn:
+    id: custom-mod-weapon-tag-menu-search
+- inputText: "Small Guns"
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-small-guns
+    selected: false
+- tapOn:
+    id: custom-mod-weapon-tag-menu-option-small-guns
+
+# Changing the query must not clear the first selection.
+- tapOn:
+    id: custom-mod-weapon-tag-menu-search
+- eraseText: 40
+- inputText: "Pistol"
+- tapOn:
+    id: custom-mod-weapon-tag-menu-option-pistol
+- tapOn:
+    id: custom-mod-weapon-tag-menu-clear-search
+- hideKeyboard
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-small-guns
+    selected: true
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-pistol
+    selected: true
+
+# The custom-tag path must still open when filtering returns no matches.
+- tapOn:
+    id: custom-mod-weapon-tag-menu-search
+- inputText: "No matching tag"
+- hideKeyboard
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-empty
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-add-custom
+- tapOn:
+    id: custom-mod-weapon-tag-menu-add-custom
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-custom-input
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-custom-submit
+- tapOn:
+    id: custom-mod-weapon-tag-menu-custom-cancel
+- tapOn:
+    id: custom-mod-weapon-tag-menu-clear-search
+- hideKeyboard
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-small-guns
+    selected: true
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-pistol
+    selected: true
+- scrollUntilVisible:
+    element: "HIDE CUSTOM MODS"
+    direction: UP
+- tapOn: "HIDE CUSTOM MODS"
+- tapOn:
+    id: custom-weapon-modal-close
+
+# Repeat the native text-input and multi-select check in the custom perk editor,
+# using armor tags to cover the other supported equipment-tag type.
+- tapOn: "Characters"
+- tapOn: "NEW CHARACTER"
+- tapOn:
+    id: character-name-input
+- inputText: ${TEST_NAME}
+- hideKeyboard
+- tapOn:
+    id: character-save
+- assertVisible: ${TEST_NAME}
+- tapOn: ${TEST_NAME}
+- tapOn: "Perks"
+- scrollUntilVisible:
+    element:
+      id: character-open-custom-perk-manager
+    direction: DOWN
+- tapOn:
+    id: character-open-custom-perk-manager
+- scrollUntilVisible:
+    element:
+      id: custom-perk-armor-tag-menu
+    direction: DOWN
+- tapOn:
+    id: custom-perk-armor-tag-menu
+- tapOn:
+    id: custom-perk-armor-tag-menu-search
+- inputText: "Body Armor"
+- tapOn:
+    id: custom-perk-armor-tag-menu-option-body-armor
+- tapOn:
+    id: custom-perk-armor-tag-menu-search
+- eraseText: 40
+- inputText: "Combat Armor"
+- tapOn:
+    id: custom-perk-armor-tag-menu-option-combat-armor
+- tapOn:
+    id: custom-perk-armor-tag-menu-clear-search
+- hideKeyboard
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-body-armor
+    selected: true
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-combat-armor
+    selected: true
+- tapOn:
+    id: custom-perk-armor-tag-menu-search
+- inputText: "No matching tag"
+- hideKeyboard
+- assertVisible:
+    id: custom-perk-armor-tag-menu-empty
+- assertVisible:
+    id: custom-perk-armor-tag-menu-add-custom
+- tapOn:
+    id: custom-perk-armor-tag-menu-add-custom
+- assertVisible:
+    id: custom-perk-armor-tag-menu-custom-input
+- assertVisible:
+    id: custom-perk-armor-tag-menu-custom-submit
+- tapOn:
+    id: custom-perk-armor-tag-menu-custom-cancel
+- tapOn:
+    id: custom-perk-armor-tag-menu-clear-search
+- hideKeyboard
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-body-armor
+    selected: true
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-combat-armor
+    selected: true
+- tapOn:
+    id: custom-perk-manager-close
+- tapOn:
+    id: character-editor-close
+- scrollUntilVisible:
+    element: "Delete ${TEST_NAME}"
+    direction: DOWN
+- tapOn: "Delete ${TEST_NAME}"
+- tapOn:
+    id: character-delete-confirmation-confirm
+- assertNotVisible: ${TEST_NAME}

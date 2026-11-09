@@ -887,7 +887,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                 ? category === 'minesTraps' ? 'EDIT CUSTOM TRAP' : 'EDIT CUSTOM WEAPON'
                 : isCreatingTrap ? 'CREATE CUSTOM TRAP' : 'CREATE CUSTOM WEAPON'}
             </Text>
-            <TouchableOpacity onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
+            <TouchableOpacity testID="custom-weapon-modal-close" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
           </View>
 
           {/* Copy from preset */}
