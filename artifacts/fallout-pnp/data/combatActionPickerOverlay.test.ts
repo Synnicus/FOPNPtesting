@@ -7,6 +7,7 @@ const source = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url),
 const appContextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
 const visualizerSource = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
 const combatHudSource = readFileSync(new URL('../components/tactical/CombatHudDock.tsx', import.meta.url), 'utf8');
+const mainMenuSource = readFileSync(new URL('../app/index.tsx', import.meta.url), 'utf8');
 
 test('combat picker modals are hoisted outside the visualizer modal and rendered above it', () => {
   const panelStart = source.indexOf('const combatPanel = (');
@@ -41,13 +42,21 @@ test('combat action popups mount on demand and are cleared when the visualizer c
   assert.match(modalGroup, /\{pendingLayDevice \? \([\s\S]*?<MineTrapPlacementModal\s+visible/);
 
   const visualizer = source.indexOf('{showBoard && <CombatVisualizerModal');
-  const closeStart = source.indexOf('onClose={() => {', visualizer);
+  const closeStart = source.indexOf('onClose={closeCombatVisualizer}', visualizer);
   const closeEnd = source.indexOf('attackerId=', closeStart);
-  const closeHandler = source.slice(closeStart, closeEnd);
-  assert.match(closeHandler, /setShowChemPicker\(false\)/);
-  assert.match(closeHandler, /setShowWeaponPicker\(false\)/);
-  assert.match(closeHandler, /closeAmmoPicker\(\)/);
-  assert.match(closeHandler, /setPendingLayDevice\(null\)/);
+  assert.ok(closeStart >= 0 && closeEnd > closeStart);
+  assert.match(source, /const closeCombatVisualizer = \(\) => \{[\s\S]*?setShowChemPicker\(false\);[\s\S]*?setShowWeaponPicker\(false\);[\s\S]*?closeAmmoPicker\(\);[\s\S]*?setPendingLayDevice\(null\);[\s\S]*?\};/);
+  assert.match(source, /onRegisterBackHandler=\{registerVisualizerBackHandler\}/);
+});
+
+test('browser Back dismisses the top combat layer before leaving the combat route', () => {
+  assert.match(source, /usePreventRemove\(hasBackLayer, dismissTopmostBackLayer\)/);
+  assert.match(source, /const hasBackLayer = showBoard[\s\S]*?vehicleCrashEvent !== null;/);
+  assert.match(source, /if \(showBoard\) \{\s*if \(visualizerBackHandlerRef\.current\?\.\(\)\) return;[\s\S]*?closeCombatVisualizer\(\);/);
+  assert.match(visualizerSource, /onRegisterBackHandler\?\.\(handler\)/);
+  assert.match(visualizerSource, /closeTopmostVisualizerLayerRef\.current = closeTopmostVisualizerLayer/);
+  assert.match(visualizerSource, /if \(showCombatLog\) \{\s*setShowCombatLog\(false\);[\s\S]*?if \(calc\)/);
+  assert.match(mainMenuSource, /usePreventRemove\(hasMenuOverlay,[\s\S]*?if \(showLanguages\) setShowLanguages\(false\);[\s\S]*?setShowNewCampaign\(false\)/);
 });
 
 test('chem and equipment pickers remain openable at zero AP without spending AP on open', () => {

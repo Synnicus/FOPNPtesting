@@ -63,6 +63,7 @@ const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
 const EMPTY_BLAST_ZONE_CELLS: BoardCellHighlight[] = [];
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
+  onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
   attackerId: string | null; defenderId: string | null;
   chanceToHit?: number | null;
   aimedBodyPart?: AimedTargetKey | null;
@@ -1287,6 +1288,89 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     { t: 'blast', icon: 'target', label: 'TRAPS / AOE DAMAGE' },
   ];
 
+  const closeTopmostVisualizerLayerRef = useRef<() => boolean>(() => false);
+  const closeTopmostVisualizerLayer = () => {
+    if (showCombatLog) {
+      setShowCombatLog(false);
+      return true;
+    }
+    if (calc) {
+      setCalc(false);
+      return true;
+    }
+    if (targetedAttackMenuOpen) {
+      setTargetedAttackMenuOpen(false);
+      return true;
+    }
+    if (popup) {
+      setPopup(null);
+      return true;
+    }
+    if (initiativePopupOpen) {
+      setInitiativePopupOpen(false);
+      p.onCloseInitiativeTracker();
+      return true;
+    }
+    if (drivePanelOpen) {
+      setDrivePanelOpen(false);
+      return true;
+    }
+    if (mapEditor) {
+      setMapEditor(null);
+      return true;
+    }
+    if (mapMenuOpen) {
+      setMapMenuOpen(false);
+      return true;
+    }
+    if (p.pendingTrapPlacement) {
+      p.onCancelTrapPlacement?.();
+      return true;
+    }
+    if (pendingPlacement) {
+      cancelPlacement();
+      return true;
+    }
+    if (pendingObstaclePlacement) {
+      setPendingObstaclePlacement(null);
+      return true;
+    }
+    if (gmTokenMoveId) {
+      setGmTokenMoveId(null);
+      setNotice('');
+      return true;
+    }
+    if (movementMode) {
+      cancelMovement();
+      return true;
+    }
+    if (targetingStep) {
+      clearTargetSelection();
+      setNotice('');
+      return true;
+    }
+    if (helpCrewOpen) {
+      setHelpCrewOpen(false);
+      return true;
+    }
+    if (tab) {
+      closeStatusPanel();
+      return true;
+    }
+    if (obstacleId || facingPreview) {
+      setObstacleId(null);
+      setFacingPreview(null);
+      return true;
+    }
+    return false;
+  };
+  closeTopmostVisualizerLayerRef.current = closeTopmostVisualizerLayer;
+  useEffect(() => {
+    const handler = () => closeTopmostVisualizerLayerRef.current();
+    p.onRegisterBackHandler?.(handler);
+    return () => p.onRegisterBackHandler?.(null);
+  }, [p.onRegisterBackHandler]);
+
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
   const displayedDistance = targetDistanceDismissed && !selectedId ? null : dist;
   const wreckageEscapePrompt = !movementMode && !gmTokenMoveId
@@ -1474,7 +1558,14 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   );
 
   return (
-    <Modal visible={p.visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={closeBoard}>
+    <Modal
+      visible={p.visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={() => {
+        if (!closeTopmostVisualizerLayer()) closeBoard();
+      }}
+    >
       <View style={{ flex: 1, backgroundColor: c.background, paddingTop: topPad, paddingLeft: sideL, paddingRight: sideR }}>
         <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
           {targetingStep ?? ''}

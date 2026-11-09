@@ -617,7 +617,8 @@ test('visualizer calculator icon closes the board and returns to the existing ca
   const mapMenuStart = visualizer.indexOf("{mapMenuOpen ?");
   const mapMenuEnd = visualizer.indexOf('testID="combat-visualizer-return-to-calculator"', mapMenuStart);
   assert.doesNotMatch(visualizer.slice(mapMenuStart, mapMenuEnd), /icon="calculator"/);
-  assert.match(mainScreen, /onClose=\{\(\) => \{\s*setShowBoard\(false\);\s*setUseBoardRange\(false\);[\s\S]*setPendingLayDevice\(null\);[\s\S]*\}\}/);
+  assert.match(mainScreen, /const closeCombatVisualizer = \(\) => \{\s*setShowBoard\(false\);\s*setUseBoardRange\(false\);[\s\S]*setPendingLayDevice\(null\);[\s\S]*\};/);
+  assert.match(mainScreen, /onClose=\{closeCombatVisualizer\}/);
 });
 
 test('obstacle defaults expose per-item rules and premade presets copy active sight, cover, and terrain rules', () => {

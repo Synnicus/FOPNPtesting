@@ -3,6 +3,7 @@ import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-na
 import { Feather } from '@expo/vector-icons';
 import { useAudioPlayer } from 'expo-audio';
 import { router, useFocusEffect } from 'expo-router';
+import { usePreventRemove } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlagIcon } from '@/components/FlagIcon';
 import Animated, {
@@ -181,6 +182,14 @@ export default function MainMenuScreen() {
   const [showAbout, setShowAbout] = useState(false);
   const [showLanguages, setShowLanguages] = useState(false);
   const [showNewCampaign, setShowNewCampaign] = useState(false);
+  const hasMenuOverlay = showLanguages || showAbout || showLibrary || showOptions || showNewCampaign;
+  usePreventRemove(hasMenuOverlay, () => {
+    if (showLanguages) setShowLanguages(false);
+    else if (showAbout) setShowAbout(false);
+    else if (showLibrary) setShowLibrary(false);
+    else if (showOptions) setShowOptions(false);
+    else if (showNewCampaign) setShowNewCampaign(false);
+  });
   const [newCampaignName, setNewCampaignName] = useState('My Campaign');
   const [newCampaignNameError, setNewCampaignNameError] = useState(false);
   const [isContinuePending, setIsContinuePending] = useState(false);

@@ -4,6 +4,7 @@ import {
 import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity, localizedConfirm } from '@/components/LocalizedText';
 import { getActiveLocale, translateText } from '@/data/localization';
 import { useFocusEffect } from 'expo-router';
+import { usePreventRemove } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useAudioPlayer } from 'expo-audio';
@@ -1249,6 +1250,10 @@ export default function CombatScreen() {
   // Modifiers
   const [manualRangeMod, setRangeMod] = useState(0);
   const [showBoard, setShowBoard] = useState(false);
+  const visualizerBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const registerVisualizerBackHandler = useCallback((handler: (() => boolean) | null) => {
+    visualizerBackHandlerRef.current = handler;
+  }, []);
   const [useBoardRange, setUseBoardRange] = useState(false);
   const boardAttackBlockRef = useRef<string | null>(null);
   const [burstFollowup, setBurstFollowup] = useState<{
@@ -6784,27 +6789,157 @@ export default function CombatScreen() {
     onDismiss: dismissPendingVehicleTreadCrash,
     updateResolution: updatePendingVehicleTreadCrash,
   };
+  const closeCombatVisualizer = () => {
+    setShowBoard(false);
+    setUseBoardRange(false);
+    setShowVehicleSystemPicker(false);
+    setShowCombatSkill(false);
+    setCompletionHealActionId(null);
+    setShowChemPicker(false);
+    setShowInventoryItemPicker(false);
+    setShowWeaponPicker(false);
+    setPendingHandChoice(null);
+    setShowReloadPicker(false);
+    closeAmmoPicker();
+    setShowLayDevicePicker(false);
+    setPendingLayDevice(null);
+    setPendingLayPlacementCell(null);
+    setPendingTrapBoardPlacement(null);
+  };
+  const hasBackLayer = showBoard
+    || showRoundTracker
+    || showInitSetup
+    || showAreaAttack
+    || showVehicleSystemPicker
+    || showPilotTerrainPicker
+    || showLightPicker
+    || showCritModal
+    || showCritFailModal
+    || showGlowingAuraModal
+    || divineFavorRoll !== null
+    || showAttackerPicker
+    || showDefenderPicker
+    || showAddCombatantPicker
+    || showApActions
+    || showLayDevicePicker
+    || showChemPicker
+    || showInventoryItemPicker
+    || showAmmoPicker
+    || showWeaponPicker
+    || showSpecialUnarmedPicker
+    || showCombatSkill
+    || showReloadPicker
+    || pendingHandChoice !== null
+    || vehicleCrashEvent !== null;
+  const dismissTopmostBackLayer = () => {
+    if (showLayDevicePicker) {
+      setShowLayDevicePicker(false);
+      return;
+    }
+    if (showAmmoPicker) {
+      closeAmmoPicker();
+      return;
+    }
+    if (showReloadPicker) {
+      setShowReloadPicker(false);
+      return;
+    }
+    if (pendingHandChoice) {
+      setPendingHandChoice(null);
+      return;
+    }
+    if (showWeaponPicker) {
+      setShowWeaponPicker(false);
+      return;
+    }
+    if (showSpecialUnarmedPicker) {
+      setShowSpecialUnarmedPicker(false);
+      return;
+    }
+    if (showInventoryItemPicker) {
+      setShowInventoryItemPicker(false);
+      return;
+    }
+    if (showChemPicker) {
+      setShowChemPicker(false);
+      return;
+    }
+    if (showPilotTerrainPicker) {
+      setShowPilotTerrainPicker(false);
+      return;
+    }
+    if (showCritFailModal) {
+      setShowCritFailModal(false);
+      return;
+    }
+    if (showCritModal) {
+      setShowCritModal(false);
+      return;
+    }
+    if (divineFavorRoll !== null) {
+      setDivineFavorRoll(null);
+      return;
+    }
+    if (showGlowingAuraModal) {
+      setShowGlowingAuraModal(false);
+      return;
+    }
+    if (showLightPicker) {
+      setShowLightPicker(false);
+      return;
+    }
+    if (showAddCombatantPicker) {
+      setShowAddCombatantPicker(false);
+      return;
+    }
+    if (showAreaAttack) {
+      setShowAreaAttack(false);
+      return;
+    }
+    if (showCombatSkill) {
+      setShowCombatSkill(false);
+      setCompletionHealActionId(null);
+      return;
+    }
+    if (showDefenderPicker) {
+      setShowDefenderPicker(false);
+      return;
+    }
+    if (showAttackerPicker) {
+      setShowAttackerPicker(false);
+      return;
+    }
+    if (showVehicleSystemPicker) {
+      setShowVehicleSystemPicker(false);
+      return;
+    }
+    if (showRoundTracker) {
+      setShowRoundTracker(false);
+      return;
+    }
+    if (showInitSetup) {
+      setShowInitSetup(false);
+      return;
+    }
+    if (showApActions) {
+      setShowApActions(false);
+      return;
+    }
+    if (showBoard) {
+      if (visualizerBackHandlerRef.current?.()) return;
+      if (vehicleCrashEvent) return;
+      closeCombatVisualizer();
+      return;
+    }
+    if (vehicleCrashEvent) return;
+  };
+  usePreventRemove(hasBackLayer, dismissTopmostBackLayer);
   return <>
     {!showBoard && combatPanel}
     {showBoard && <CombatVisualizerModal
       visible={showBoard}
-      onClose={() => {
-        setShowBoard(false);
-        setUseBoardRange(false);
-        setShowVehicleSystemPicker(false);
-        setShowCombatSkill(false);
-        setCompletionHealActionId(null);
-        setShowChemPicker(false);
-        setShowInventoryItemPicker(false);
-        setShowWeaponPicker(false);
-        setPendingHandChoice(null);
-        setShowReloadPicker(false);
-        closeAmmoPicker();
-        setShowLayDevicePicker(false);
-        setPendingLayDevice(null);
-        setPendingLayPlacementCell(null);
-        setPendingTrapBoardPlacement(null);
-      }}
+      onClose={closeCombatVisualizer}
+      onRegisterBackHandler={registerVisualizerBackHandler}
       attackerId={attackerId}
       defenderId={defenderId}
       chanceToHit={attackActor && defender && weapon ? shotChances[0] : null}
