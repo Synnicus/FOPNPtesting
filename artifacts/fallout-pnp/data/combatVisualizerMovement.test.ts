@@ -118,6 +118,18 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
   assert.match(board3d, /previousPath\?\.check === 'success'/);
 });
 
+test('failed Pilot crash resolution renders inside the combat visualizer instead of a competing modal', () => {
+  const crashModal = readFileSync(resolve(testDirectory, '../components/tactical/VehicleCrashResolutionModal.tsx'), 'utf8');
+  assert.match(crashModal, /inline\?: boolean/);
+  assert.match(crashModal, /testID="combat-visualizer-vehicle-crash-overlay"/);
+  assert.match(crashModal, /if \(props\.inline\) \{\s*if \(!event\) return null/);
+  assert.match(visualizer, /vehicleCrashPopup\?: React\.ReactNode/);
+  assert.match(visualizer, /p\.areaAttackPopup\}\s*\{p\.vehicleCrashPopup\}/);
+  assert.match(mainScreen, /vehicleCrashPopup=\{vehicleCrashEvent/);
+  assert.match(mainScreen, /<VehicleCrashResolutionModal inline \{\.\.\.vehicleCrashResolutionProps\} \/>/);
+  assert.match(mainScreen, /\{!showBoard \? <VehicleCrashResolutionModal \{\.\.\.vehicleCrashResolutionProps\} \/> : null\}/);
+});
+
 test('capsized sea vehicles render overturned in 3D and carry a clear 2D marker', () => {
   assert.match(board3d, /if \(isVehicle && character\.vehicle\?\.capsized\)[\s\S]*?modelGroup\.rotation\.set/);
   assert.match(board2d, /const capsized = veh && ch\?\.vehicle\?\.capsized === true/);

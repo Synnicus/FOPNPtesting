@@ -53,6 +53,7 @@ import CombatHudDock, { CombatHudLogButton, type CombatHudWeaponSlot } from './t
 import { assignVehicleSeatExclusive, findVehicleCrewAssignment, vehicleCrewIds } from './tactical/crew';
 import VehicleStatusPanel from './tactical/VehicleStatusPanel';
 import CharacterStatusPanel from './tactical/CharacterStatusPanel';
+import VehicleCrashResolutionModal from './tactical/VehicleCrashResolutionModal';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import type { BoardShotAnimation, BoardShotRenderFrame } from '@/data/combatShotVisuals';
@@ -89,6 +90,7 @@ export interface CombatVisualizerModalProps {
   actionsPopup: React.ReactNode;
   attackPopup: React.ReactNode;
   areaAttackPopup?: React.ReactNode;
+  vehicleCrashPopup?: React.ReactNode;
   criticalPopup?: React.ReactNode;
   damagePopup?: React.ReactNode;
   damageReady?: boolean;
@@ -2949,6 +2951,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           </View>
         ) : null}
         {p.areaAttackPopup}
+        {p.vehicleCrashPopup}
       </View>
       <AppTourGuideLayer layer="combat-visualizer-modal" />
     </Modal>

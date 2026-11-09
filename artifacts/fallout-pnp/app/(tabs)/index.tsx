@@ -6738,6 +6738,24 @@ export default function CombatScreen() {
       : isAimed && !vehicleTargeting
         ? 'A'
         : 'S';
+  const vehicleCrashEvent = pendingVehicleTreadCrashes.find(event => !event.dismissed) ?? null;
+  const vehicleCrashResolutionProps = {
+    event: vehicleCrashEvent,
+    characters,
+    weapons: allWeapons,
+    armor: allArmor,
+    supplyNames: Object.fromEntries(
+      [...allAmmo, ...customTools, ...customConsumables].map(item => [item.id, item.name]),
+    ),
+    applyDamage,
+    updateCharacter,
+    addInjury,
+    setKnockedOut,
+    updateTacticalBoard: app.updateTacticalBoard,
+    onComplete: completePendingVehicleCrash,
+    onDismiss: dismissPendingVehicleTreadCrash,
+    updateResolution: updatePendingVehicleTreadCrash,
+  };
   return <>
     {!showBoard && combatPanel}
     {showBoard && <CombatVisualizerModal
@@ -6771,6 +6789,9 @@ export default function CombatScreen() {
       onOpenInitiativeTracker={openInitiativeTracker}
       onCloseInitiativeTracker={closeInitiativeTracker}
       combatHudWeapons={combatHudWeapons}
+      vehicleCrashPopup={vehicleCrashEvent
+        ? <VehicleCrashResolutionModal inline {...vehicleCrashResolutionProps} />
+        : null}
       selectedAttackWeaponId={weapon?.id ?? null}
       targetingRangeProfile={{
         effectiveWeaponRange: effectiveRange,
@@ -6971,23 +6992,7 @@ export default function CombatScreen() {
       }}
     />}
     {combatModals}
-    <VehicleCrashResolutionModal
-      event={pendingVehicleTreadCrashes.find(event => !event.dismissed) ?? null}
-      characters={characters}
-      weapons={allWeapons}
-      armor={allArmor}
-      supplyNames={Object.fromEntries(
-        [...allAmmo, ...customTools, ...customConsumables].map(item => [item.id, item.name]),
-      )}
-      applyDamage={applyDamage}
-      updateCharacter={updateCharacter}
-      addInjury={addInjury}
-      setKnockedOut={setKnockedOut}
-      updateTacticalBoard={app.updateTacticalBoard}
-      onComplete={completePendingVehicleCrash}
-      onDismiss={dismissPendingVehicleTreadCrash}
-      updateResolution={updatePendingVehicleTreadCrash}
-    />
+    {!showBoard ? <VehicleCrashResolutionModal {...vehicleCrashResolutionProps} /> : null}
   </>;
 }
 

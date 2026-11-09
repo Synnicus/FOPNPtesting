@@ -27,6 +27,7 @@ type SinkingGearCandidate = {
 };
 
 type Props = {
+  inline?: boolean;
   event: VehicleTreadCrashEvent | null;
   characters: Character[];
   weapons: Weapon[];
@@ -360,8 +361,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
     && occupants.every(occupant => !crashRolls[occupant.id]?.brokenLimb || !!limbLocations[occupant.id]);
   const headWoundRounds = (occupant: Character) => Math.max(0, 15 - occupant.special.endurance);
 
-  return (
-    <Modal visible={!!event} transparent animationType="slide" onRequestClose={dismiss}>
+  const crashContent = (
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.78)' }}>
         <View style={{
           maxHeight: '92%',
@@ -598,6 +598,21 @@ export default function VehicleCrashResolutionModal(props: Props) {
           </ScrollView>
         </View>
       </View>
+  );
+  if (props.inline) {
+    if (!event) return null;
+    return (
+      <View
+        testID="combat-visualizer-vehicle-crash-overlay"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 120, elevation: 80 }}
+      >
+        {crashContent}
+      </View>
+    );
+  }
+  return (
+    <Modal visible={!!event} transparent animationType="slide" onRequestClose={dismiss}>
+      {crashContent}
     </Modal>
   );
 }
