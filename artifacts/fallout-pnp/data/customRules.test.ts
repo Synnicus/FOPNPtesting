@@ -205,6 +205,76 @@ test('HP-threshold perk templates retain their trigger and only activate below t
   }), false);
 });
 
+test('combat defensive perk HP thresholds follow the defender without changing attacker bonuses', () => {
+  const attackerPerk: CustomPerkDefinition = {
+    id: 'steady-aim',
+    name: 'Steady Aim',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    effects: [{ id: 'steady-aim-hit', kind: 'toHit', value: 3 }],
+  };
+  const defenderPerk: CustomPerkDefinition = {
+    id: 'last-stand-defense',
+    name: 'Last Stand Defense',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { hpBelowPercent: 50 },
+    effects: [
+      { id: 'last-stand-ac', kind: 'armorClass', value: 5 },
+      { id: 'last-stand-dr', kind: 'damageResistance', damageType: 'normal', value: 15 },
+    ],
+  };
+  const definitions = [attackerPerk, defenderPerk];
+  const attacker = {
+    ...character,
+    id: 'combat-attacker',
+    currentHp: 80,
+    maxHp: 100,
+    perks: [{ perkId: attackerPerk.id, rank: 1 }],
+  } as unknown as Character;
+  const defender = {
+    ...character,
+    id: 'combat-defender',
+    perks: [{ perkId: defenderPerk.id, rank: 1 }],
+  } as unknown as Character;
+  const targetAtHp = (currentHp: number) => ({
+    ...defender,
+    currentHp,
+    maxHp: 100,
+  });
+
+  const attackBonus = (target: Character) => computeAttackCustomPerkEffects(
+    attacker,
+    definitions,
+    { selectedWeapon: weapon, allArmor: [], mode: 'single', defender: target },
+  ).toHit;
+  const defensiveEffects = (target: Character) => computeCustomPerkEffects(
+    target,
+    definitions,
+    { weapon, armor: [], mode: 'single', defender: target },
+  );
+
+  for (const currentHp of [51, 50]) {
+    const target = targetAtHp(currentHp);
+    const effects = defensiveEffects(target);
+    assert.equal(effects.armorClass, 0, `${currentHp} HP should not grant defensive AC`);
+    assert.equal(effects.damageResistance.normal, undefined, `${currentHp} HP should not grant resistance`);
+    assert.equal(attackBonus(target), 3, `${currentHp} HP should not change the attacker's bonus`);
+  }
+
+  const woundedTarget = targetAtHp(49);
+  const woundedEffects = defensiveEffects(woundedTarget);
+  assert.equal(woundedEffects.armorClass, 5);
+  assert.equal(woundedEffects.damageResistance.normal, 15);
+  assert.equal(attackBonus(woundedTarget), 3, 'the defender’s defensive perk must not alter the attacker’s bonus');
+});
+
 test('custom perk critical effects are rank-aware, conditional, and leave unrelated attacks unchanged', () => {
   const effects: CustomPerkDefinition = {
     id: 'custom-perk',
