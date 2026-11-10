@@ -365,7 +365,7 @@ test('targeting and range prompts float above the lower combat controls', () => 
   const prompt = visualizer.slice(promptStart, dockStart);
   assert.match(prompt, /bottom: '100%'/);
   assert.match(prompt, /left: 0,[\s\S]*right: 0,[\s\S]*alignSelf: 'stretch'/);
-  assert.match(visualizer, /const displayedDistance = targetDistanceDismissed && !selectedId \? null : dist/);
+  assert.match(visualizer, /const displayedDistance = !targetDistanceDismissed && selectedId === p\.attackerId \? dist : null/);
   assert.match(visualizer, /\{showTargetPrompt \?/);
   assert.match(prompt, /Tap a token to set the target\./);
   assert.match(prompt, /testID="combat-visualizer-targeting-name"/);

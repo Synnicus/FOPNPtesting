@@ -1385,7 +1385,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   }, [p.onRegisterBackHandler]);
 
   const dist = aTok && dTok ? tokenDistance(aTok, dTok, board) : null;
-  const displayedDistance = targetDistanceDismissed && !selectedId ? null : dist;
+  const displayedDistance = !targetDistanceDismissed && selectedId === p.attackerId ? dist : null;
   const wreckageEscapePrompt = !movementMode && !gmTokenMoveId
     ? hudCharacter?.wreckageEscape
     : undefined;
