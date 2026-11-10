@@ -81,6 +81,10 @@ export interface CombatVisualizerModalProps {
   /** Optional deterministic clock for browser projectile regressions. */
   shotNow?: number;
   combatHudWeapons: CombatHudWeaponSlot[];
+  getCombatHudControlsForCharacter?: (characterId: string) => {
+    weaponSlots: CombatHudWeaponSlot[];
+    selectedWeaponId: string | null;
+  };
   selectedAttackWeaponId: string | null;
   targetingRangeProfile?: TargetingRangeProfile;
   targetingBlastProfileId?: string | null;
@@ -90,10 +94,9 @@ export interface CombatVisualizerModalProps {
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
   targetedAttackOptions: readonly AimedTargetOption[];
   onTargetedAttackSelect: (key: string) => void;
-  onAttackWeaponSelect: (weaponId: string) => void;
-  onToggleWeapon: () => void;
-  onReloadSelectedWeapon: () => void;
-  onOpenAmmoPicker: () => void;
+  onAttackWeaponSelect: (weaponId: string, characterId?: string) => void;
+  onToggleWeapon: (characterId?: string) => void;
+  onReloadSelectedWeapon: (weaponId?: string, characterId?: string) => void;
   onFireModeSelect: (mode: CombatHudWeaponSlot['modes'][number]['key']) => void;
   actionsPopup: React.ReactNode;
   attackPopup: React.ReactNode;
@@ -429,6 +432,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const hudCharacter = activeWreckageCharacter
     ?? (selectedId ? chars.find(x => x.id === selectedId) : null)
     ?? calculatorAttacker;
+  const hudCombatControls = hudCharacter && hudCharacter.id !== p.attackerId
+    ? p.getCombatHudControlsForCharacter?.(hudCharacter.id)
+    : undefined;
   const hudVehicleCharacter = hudCharacter?.vehicle
     ? hudCharacter
     : chars.find(character => character.vehicleCrew?.pilotCharacterId === hudCharacter?.id);
@@ -2478,8 +2484,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               active={hudCharacter?.id === activeId}
               currentAP={hudCurrentAP}
               maxAP={hudMaxAP}
-              weaponSlots={hudCharacter?.id === p.attackerId ? p.combatHudWeapons : []}
-              selectedWeaponId={hudCharacter?.id === p.attackerId ? p.selectedAttackWeaponId : null}
+              weaponSlots={hudCharacter?.id === p.attackerId ? p.combatHudWeapons : hudCombatControls?.weaponSlots ?? []}
+              selectedWeaponId={hudCharacter?.id === p.attackerId ? p.selectedAttackWeaponId : hudCombatControls?.selectedWeaponId ?? null}
               selectedFireMode={p.selectedFireMode}
               logEntries={app.combatLogEntries.length
                 ? app.combatLogEntries.slice(-4).map(entry => entry.text)
@@ -2493,10 +2499,9 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               bottomInset={floatingHud
                 ? 4
                 : Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
-              onSelectWeapon={p.onAttackWeaponSelect}
-              onToggleWeapon={p.onToggleWeapon}
-              onReloadSelectedWeapon={p.onReloadSelectedWeapon}
-              onOpenAmmoPicker={p.onOpenAmmoPicker}
+              onSelectWeapon={weaponId => p.onAttackWeaponSelect(weaponId, hudCharacter?.id)}
+              onToggleWeapon={() => p.onToggleWeapon(hudCharacter?.id)}
+              onReloadSelectedWeapon={weaponId => p.onReloadSelectedWeapon(weaponId, hudCharacter?.id)}
               onSelectFireMode={p.onFireModeSelect}
               onOpenTargetedAttack={() => setTargetedAttackMenuOpen(true)}
               onCloseTargetedAttack={() => setTargetedAttackMenuOpen(false)}

@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { calculateCombatHudSizing } from '../components/tactical/combatHudSizing.ts';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const modal = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
+const screen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
 
 test('selected mobile HUD splits the compact combat-log readout from the portrait and status controls', () => {
   const unselectedLog = dock.indexOf('showLogButton && !hasSelectedCharacter');
@@ -57,26 +59,65 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(modal, /buttonWidth=\{mobileLandscape \? floatingHudLogSize : undefined\}/);
 });
 
-test('horizontal weapon controls fit the center column and center fire modes beneath them', () => {
+test('weapon, reload, and fire-mode controls use the measured center width', () => {
   assert.match(modal, /Math\.max\(0, landscapeContentWidth - 16\)/);
   assert.match(modal, /Math\.min\([\s\S]*?mobileLandscape \? landscapeDockWidth : 440,[\s\S]*?Math\.max\(0, landscapeContentWidth - 16\)/);
   assert.match(dock, /Math\.min\(136, Math\.max\(72, Math\.round\(viewportWidth \* 0\.21\)\)\)/);
   assert.match(dock, /\{!horizontalLayout \? <View style=\{\{ gap: 3 \}\}>/);
   assert.match(dock, /justifyContent: horizontalLayout \? 'flex-start' : 'center'/);
   assert.equal((dock.match(/justifyContent: horizontalLayout \? 'center' : 'flex-start'/g) ?? []).length, 2);
-  assert.match(dock, /testID="combat-hud-weapon-ammo-controls"/);
-  assert.match(dock, /horizontalCenterWidth = horizontalLayout[\s\S]*?horizontalCharacterPanelWidth[\s\S]*?actionWidth/);
-  assert.match(dock, /horizontalWeaponAmmoWidth = Math\.min\([\s\S]*?horizontalCenterWidth - 6[\s\S]*?horizontalCenterWidth \* 0\.27/);
-  assert.match(dock, /width: horizontalWeaponAmmoWidth/);
-  assert.match(dock, /maxWidth: horizontalWeaponAmmoWidth/);
+  assert.match(dock, /testID="combat-hud-reload-controls"/);
+  assert.match(dock, /setMeasuredCenterControlsWidth\(current => Math\.abs\(current - width\) < 1 \? current : width\)/);
+  assert.match(dock, /availableWidth: centerControlsWidth/);
+  assert.match(dock, /stackSelectedControls/);
+  assert.match(dock, /testID="combat-hud-fire-modes"[\s\S]*?flexWrap: 'wrap'/);
+  assert.match(dock, /width: controlSizing\.modeButtonWidth/);
+  assert.match(dock, /maxWidth: controlSizing\.modeButtonWidth/);
   assert.match(dock, /minHeight: horizontalLayout \? \(compact \? 30 : 34\)/);
-  assert.match(dock, /horizontalWeaponControlWidth = Math\.min\([\s\S]*?horizontalCenterWidth - horizontalWeaponAmmoWidth - 6/);
-  assert.match(dock, /width: horizontalLayout \? horizontalWeaponControlWidth : undefined/);
+  assert.match(dock, /width: weaponButtonWidth/);
   assert.match(dock, /overflow: 'hidden'/);
   assert.match(dock, /paddingVertical: horizontalLayout \? \(compact \? 5 : 6\) : 18/);
   assert.match(dock, /paddingVertical: horizontalLayout \? \(compact \? 3 : 4\) : 7\.5/);
   assert.match(dock, /horizontalLayout \? \(compact \? 68 : 72\) : undefined/);
   assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?testID="combat-hud-action-controls"/);
+});
+
+test('weapon and mode buttons stay within their measured width across all HUD variants', () => {
+  const widths = [0, 24, 48, 72, 84, 110, 160, 240, 360];
+  const weaponCounts = [0, 1, 2, 3, 4, 8];
+  const modeCounts = [0, 1, 2, 3];
+  for (const availableWidth of widths) {
+    for (const weaponCount of weaponCounts) {
+      for (const modeCount of modeCounts) {
+        for (const hasReload of [false, true]) {
+          for (const compact of [false, true]) {
+            for (const horizontalLayout of [false, true]) {
+              const sizing = calculateCombatHudSizing({
+                availableWidth,
+                weaponCount,
+                modeCount,
+                hasReload,
+                compact,
+                horizontalLayout,
+              });
+              assert.ok(sizing.weaponButtonWidth <= availableWidth);
+              assert.ok(sizing.selectedWeaponButtonWidth <= availableWidth);
+              assert.ok(sizing.reloadButtonWidth <= availableWidth);
+              assert.ok(sizing.modeButtonWidth <= availableWidth);
+              if (sizing.stackSelectedControls) {
+                assert.equal(sizing.selectedWeaponButtonWidth, availableWidth);
+                assert.equal(sizing.reloadButtonWidth, availableWidth);
+              } else {
+                const selectedRowWidth = sizing.selectedWeaponButtonWidth
+                  + (hasReload && weaponCount > 0 ? sizing.reloadButtonWidth + sizing.weaponGap : 0);
+                assert.ok(selectedRowWidth <= availableWidth + 0.01);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 });
 
 test('vehicle HUD stacks only crew, drive, and end-turn beside vertical performance stats', () => {
@@ -90,4 +131,38 @@ test('vehicle HUD stacks only crew, drive, and end-turn beside vertical performa
   assert.match(dock, /vehicleStatRows = \[[\s\S]*?CURRENT SPEED[\s\S]*?TOP SPEED[\s\S]*?ACCELERATION[\s\S]*?BRAKING[\s\S]*?TURN RADIUS/);
   assert.match(modal, /vehicleStats=\{hudVehicleStats\}/);
   assert.match(dock, /\{!isVehicle && !isCombatDevice \? \([\s\S]*?testID="combat-hud-action-controls"/);
+});
+
+test('selected characters get capped weapon controls before choosing a defender', () => {
+  assert.match(modal, /const hudCombatControls = hudCharacter && hudCharacter\.id !== p\.attackerId[\s\S]*?getCombatHudControlsForCharacter/);
+  assert.match(modal, /weaponSlots=\{hudCharacter\?\.id === p\.attackerId \? p\.combatHudWeapons : hudCombatControls\?\.weaponSlots/);
+  assert.match(modal, /onSelectWeapon=\{weaponId => p\.onAttackWeaponSelect\(weaponId, hudCharacter\?\.id\)\}/);
+
+  assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?onLayout=\{event =>[\s\S]*?setMeasuredCenterControlsWidth/);
+  assert.match(dock, /width: weaponButtonWidth/);
+  const manyWeapons = calculateCombatHudSizing({
+    availableWidth: 320,
+    weaponCount: 8,
+    modeCount: 3,
+    hasReload: true,
+    compact: true,
+    horizontalLayout: true,
+  });
+  assert.ok(manyWeapons.weaponButtonWidth <= 72);
+  assert.match(dock, /const selectedWeaponSlot = weaponSlots\.find\(slot => slot\.id === selectedWeaponId\)/);
+  assert.match(dock, /canToggleThisHeldWeapon[\s\S]*?!slot\.isMounted/);
+  assert.match(dock, /onPress=\{\(\) => onReloadSelectedWeapon\(slot\.id\)\}/);
+  assert.doesNotMatch(dock, /combat-hud-change-ammo|CHANGE AMMO|AMMO ·/);
+  assert.ok(dock.includes("{'\\n'}{slot.name}"), 'Weapon names start on a new line in the HUD button');
+
+  const previewSelectStart = screen.indexOf('const selectCombatHudWeapon = useCallback');
+  const previewSelectEnd = screen.indexOf('\n  }, [attacker?.id, selectAttackWeapon, resetAttackState]);', previewSelectStart);
+  const previewSelect = screen.slice(previewSelectStart, previewSelectEnd);
+  assert.ok(previewSelectStart >= 0 && previewSelectEnd > previewSelectStart);
+  assert.match(previewSelect, /setPreviewAttackWeaponIds/);
+  assert.doesNotMatch(previewSelect, /setAttackerId/);
+  assert.match(screen, /onAttackerChange=\{id => \{[\s\S]*?setAttackWeaponId\(previewAttackWeaponIds\[id\] \?\? null\)/);
+  assert.match(screen, /const getCombatHudControlsForCharacter = \(characterId: string\)/);
+  assert.match(screen, /assignedIds\.has\(mount\.id\)/);
+  assert.match(screen, /weaponAmmoOwnerForCharacter\(hudActor, w\)/);
 });

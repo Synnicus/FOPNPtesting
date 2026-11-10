@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, TouchableOpacity, View } from 'react-native';
+import { Platform, TouchableOpacity, View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
@@ -28,7 +28,6 @@ export default function CombatToolPanelsTestScreen() {
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
   const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
-  const [showAmmoPicker, setShowAmmoPicker] = useState(false);
   const combatHudWeapons: CombatHudWeaponSlot[] = testAttackerId === TEST_VEHICLE_ID ? [] : [{
     id: 'browser-test-ammo-weapon',
     hand: 'Both hands',
@@ -38,7 +37,6 @@ export default function CombatToolPanelsTestScreen() {
     magazineSize: 10,
     reloadApCost: 2,
     canReload: true,
-    canChangeAmmo: true,
   }];
   const selectedCombatantAp = app.initiativeEntries.find(entry => entry.characterId === testAttackerId)?.currentAP;
 
@@ -168,7 +166,6 @@ export default function CombatToolPanelsTestScreen() {
         onAttackWeaponSelect={() => {}}
         onToggleWeapon={() => {}}
         onReloadSelectedWeapon={() => {}}
-        onOpenAmmoPicker={() => setShowAmmoPicker(true)}
         onFireModeSelect={() => {}}
         actionsPopup={null}
         attackPopup={null}
@@ -206,17 +203,6 @@ export default function CombatToolPanelsTestScreen() {
         onCloseInitiativeTracker={() => {}}
         onCameraPoseChange={setCameraPose}
       />
-      <Modal visible={showAmmoPicker} transparent animationType="none" onRequestClose={() => setShowAmmoPicker(false)}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000a' }}>
-          <View testID="combat-tool-panels-ammo-picker" style={{ minWidth: 240, padding: 20, gap: 12, backgroundColor: '#10180f', borderWidth: 2, borderColor: '#9aca5a', borderRadius: 10 }}>
-            <Text style={{ color: '#9aca5a', fontWeight: '900' }}>CHANGE AMMO</Text>
-            <Text style={{ color: '#ffffff' }}>Free — no AP spent</Text>
-            <TouchableOpacity testID="combat-tool-panels-ammo-picker-cancel" onPress={() => setShowAmmoPicker(false)}>
-              <Text style={{ color: '#9aca5a', fontWeight: '900' }}>CANCEL</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }

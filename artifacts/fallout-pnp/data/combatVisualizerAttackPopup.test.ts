@@ -55,8 +55,14 @@ test('attack confirmation atomically spends AP and ammo before any attack roll',
   assert.match(confirmation, /spendAttackResources\(/);
   assert.match(confirmation, /attackAmmoCostAtConfirmation/);
   assert.match(mainScreen, /CONFIRM ATTACK - SPEND \{effectiveAPCost\} AP/);
-  assert.match(mainScreen, /Confirm attack and spend \$\{effectiveAPCost\} AP/);
+  assert.match(mainScreen, /Confirm targeting and spend \$\{effectiveAPCost\} AP/);
   assert.match(mainScreen, /disabled=\{!canRoll \|\| !!attackBlocked \|\| !attackRollReady\}/);
+  const confirmationStart = mainScreen.indexOf('testID="combat-confirm-attack-spend"');
+  const confirmationEnd = mainScreen.indexOf('</TouchableOpacity>', confirmationStart);
+  const confirmationButton = mainScreen.slice(confirmationStart, confirmationEnd);
+  assert.match(confirmationButton, /CONFIRM TARGETING - SPEND \{effectiveAPCost\} AP/);
+  assert.ok(confirmationButton.includes("{'\\n'}<Text"), 'The weapon name appears on the line below the AP cost');
+  assert.doesNotMatch(confirmationButton, /AP\s*\{['"] — ['"]\}/);
 
   const attackHandlers = [
     ['const rollDice = useCallback', 'const resolveDivineFavorChoice'],

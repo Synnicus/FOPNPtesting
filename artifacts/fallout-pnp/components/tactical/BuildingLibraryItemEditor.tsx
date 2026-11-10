@@ -21,6 +21,8 @@ import { Btn, Note, Row, Section, Stepper } from './ui';
 import { pickBoardImage } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
 import Board3DCanvas from './Board3DCanvas';
+import { ColorControl } from './ModelColorPicker';
+import { sampleBuildingCornerBeamColor } from '@/data/buildingGeometry';
 
 const SIDES: BuildingWallSide[] = ['north', 'east', 'south', 'west'];
 const SIDE_LABELS: Record<BuildingWallSide, string> = {
@@ -29,7 +31,7 @@ const SIDE_LABELS: Record<BuildingWallSide, string> = {
   south: 'SOUTH',
   west: 'WEST',
 };
-const ROOFS: BuildingRoofStyle[] = ['none', 'flat', 'gable'];
+const ROOFS: BuildingRoofStyle[] = ['none', 'flat', 'gable', 'pyramid'];
 const DEFAULT_WALL: BuildingWallTexture = { repeatX: 1, repeatY: 1, repeatAtEnds: false };
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const validDimension = (value: number) => Number.isInteger(value) && value >= 1 && value <= 20;
@@ -53,6 +55,8 @@ function initialBuilding(item: ObstacleLibraryItem): BuildingDefinition {
   return {
     walls,
     roofStyle: existing?.roofStyle ?? 'none',
+    cornerBeams: existing?.cornerBeams ?? true,
+    cornerBeamColor: existing?.cornerBeamColor,
     roofTextureDataUri: existing?.roofTextureDataUri,
     roofRepeatX: clamp(Math.round(existing?.roofRepeatX ?? 1), 1, 32),
     roofRepeatY: clamp(Math.round(existing?.roofRepeatY ?? 1), 1, 32),
@@ -106,6 +110,14 @@ export default function BuildingLibraryItemEditor({
     height: wallHeight,
     extrusionHeight: wallHeight,
   }), [item.name, width, length, wallHeight]);
+  const sampledBeamColor = useMemo(
+    () => sampleBuildingCornerBeamColor(building),
+    [building.walls],
+  );
+  const buildingPreview = useMemo<BuildingDefinition>(() => ({
+    ...building,
+    cornerBeamColor: building.cornerBeamColor ?? sampledBeamColor ?? colors.primary,
+  }), [building, sampledBeamColor, colors.primary]);
   const previewItem = useMemo<ObstacleLibraryItem>(() => ({
     ...item,
     id: 'building-workshop-preview',
@@ -113,8 +125,8 @@ export default function BuildingLibraryItemEditor({
     length,
     defaultHeight: wallHeight,
     displayMode: 'building',
-    building,
-  }), [item, width, length, wallHeight, building]);
+    building: buildingPreview,
+  }), [item, width, length, wallHeight, buildingPreview]);
   const previewBoard = useMemo<TacticalBoard>(() => ({
     ...createTacticalBoard(),
     columns: 13,
@@ -269,6 +281,8 @@ export default function BuildingLibraryItemEditor({
           west: { ...building.walls.west },
         },
         roofStyle: building.roofStyle,
+        cornerBeams: building.cornerBeams,
+        cornerBeamColor: building.cornerBeamColor,
         roofTextureDataUri: building.roofTextureDataUri,
         roofRepeatX: building.roofRepeatX,
         roofRepeatY: building.roofRepeatY,
@@ -489,7 +503,11 @@ export default function BuildingLibraryItemEditor({
                     key={style}
                     compact
                     icon={building.roofStyle === style ? 'check-circle' : 'circle'}
-                    label={style === 'none' ? 'NO ROOF' : style.toUpperCase()}
+                    label={style === 'none'
+                      ? 'NO ROOF'
+                      : style === 'gable'
+                        ? 'GABLED'
+                        : style.toUpperCase()}
                     active={building.roofStyle === style}
                     testID={`building-roof-${style}`}
                     onPress={() => setRoof({ roofStyle: style })}
@@ -582,6 +600,38 @@ export default function BuildingLibraryItemEditor({
                     ) : null}
                   </View>
               </>
+            </Section>
+
+            <Section title="CORNER BEAMS">
+              <Note>Vertical beams cover the four wall seams. Their default color uses the most common visible wall-texture color.</Note>
+              <Btn
+                compact
+                icon={building.cornerBeams === false ? 'circle' : 'check-circle'}
+                label="CORNER BEAMS"
+                active={building.cornerBeams !== false}
+                testID="building-corner-beams-toggle"
+                onPress={() => setRoof({ cornerBeams: building.cornerBeams === false })}
+              />
+              <ColorControl
+                title="BEAM COLOR"
+                value={building.cornerBeamColor ?? sampledBeamColor ?? colors.primary}
+                testID="building-corner-beam-color"
+                onChange={cornerBeamColor => setRoof({ cornerBeamColor })}
+              />
+              {building.cornerBeamColor ? (
+                <Btn
+                  compact
+                  icon="rotate-ccw"
+                  label={sampledBeamColor ? 'USE SAMPLED COLOR' : 'USE DEFAULT COLOR'}
+                  testID="building-corner-beam-use-sampled"
+                  onPress={() => setRoof({ cornerBeamColor: undefined })}
+                />
+              ) : null}
+              <Note>
+                {sampledBeamColor
+                  ? `Current wall-texture sample: ${sampledBeamColor}`
+                  : 'No supported wall texture is available to sample yet; the current theme color is used.'}
+              </Note>
             </Section>
 
             <Section title="DOORWAY">

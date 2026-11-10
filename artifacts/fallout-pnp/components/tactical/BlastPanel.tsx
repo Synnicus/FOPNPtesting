@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import type { Character, Weapon } from '@/context/types';
@@ -109,11 +109,11 @@ export default function BlastPanel(props: {
         {selectedTrap ? <Btn compact icon="x" label="CANCEL PLACEMENT" onPress={props.onCancelTrapPlacement} /> : null}
       </Section>
       <Section title="AOE DAMAGE">
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {props.profiles.map(p => (
             <Btn key={p.id} compact label={p.name} active={p.id === props.profileId} onPress={() => props.onProfile(p.id)} />
           ))}
-        </ScrollView>
+        </View>
         {!props.profiles.length ? <Note>No configured area-damage profiles are available.</Note> : null}
         {profile && !zones.length ? <Note tone="warn">This profile has no configured zone distances. Set them in the calculator before using the board.</Note> : null}
         {profile ? <Note>{props.impact ? 'Impact placed. Tap the board to move it.' : 'Tap the board to place the impact center, then assign combatants to zones.'}</Note> : null}

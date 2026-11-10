@@ -147,7 +147,6 @@ export default function CombatShotTracersTestScreen() {
         selectedAttackWeaponId={null}
         targetedAttackOptions={[]}
         onTargetedAttackSelect={() => {}}
-        onOpenAmmoPicker={() => {}}
         selectedFireMode={shotAnimations.length > 1 ? 'B' : 'S'}
         onAttackWeaponSelect={() => {}}
         onToggleWeapon={() => {}}

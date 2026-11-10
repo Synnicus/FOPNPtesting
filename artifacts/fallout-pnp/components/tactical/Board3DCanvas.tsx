@@ -32,6 +32,12 @@ import {
 } from '@/data/combatStatusBadges';
 import { firstFrameArtworkUri } from '@/data/firstFrameArtwork';
 import {
+  buildingWallSegmentPlacement,
+  gabledRoofPanelPlacements,
+  pyramidRoofTriangles,
+  sampleBuildingCornerBeamColor,
+} from '@/data/buildingGeometry';
+import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
   decodeVehicleArtworkDataUri,
@@ -1842,13 +1848,14 @@ function addBuildingWalls(
     for (const section of sections) {
       const sectionWidth = section.end - section.start;
       const sectionHeight = section.top - section.bottom;
+      const segment = buildingWallSegmentPlacement(run, section.start, section.end, thickness);
       if (side === 'north' || side === 'south') {
         addBuildingPanel(
           parent, runtime, textureUri, generation, tint,
-          x - run / 2 + section.start + sectionWidth / 2,
+          segment.centerOffset,
           section.bottom,
           z + (side === 'north' ? -thickness : thickness),
-          sectionWidth, sectionHeight, rotation,
+          segment.length, sectionHeight, rotation,
           wall.repeatAtEnds ? wall.repeatX * sectionWidth / run : 1,
           wall.repeatY * sectionHeight / height,
           wall.repeatAtEnds,
@@ -1858,12 +1865,33 @@ function addBuildingWalls(
           parent, runtime, textureUri, generation, tint,
           x + (side === 'west' ? -thickness : thickness),
           section.bottom,
-          z - run / 2 + section.start + sectionWidth / 2,
-          sectionWidth, sectionHeight, rotation,
+          segment.centerOffset,
+          segment.length, sectionHeight, rotation,
           wall.repeatAtEnds ? wall.repeatX * sectionWidth / run : 1,
           wall.repeatY * sectionHeight / height,
           wall.repeatAtEnds,
         );
+      }
+    }
+  }
+  if (building.cornerBeams !== false) {
+    const beamWidth = Math.max(0.045, thickness * 1.25);
+    const beamMaterial = new THREE.MeshStandardMaterial({
+      color: building.cornerBeamColor ?? sampleBuildingCornerBeamColor(building) ?? tint,
+      roughness: 0.84,
+      metalness: 0.02,
+    });
+    for (const xSign of [-1, 1]) {
+      for (const zSign of [-1, 1]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(beamWidth, height, beamWidth), beamMaterial);
+        beam.position.set(
+          xSign * (width / 2 + thickness),
+          height / 2,
+          zSign * (depth / 2 + thickness),
+        );
+        beam.castShadow = true;
+        beam.receiveShadow = true;
+        parent.add(beam);
       }
     }
   }
@@ -1906,19 +1934,44 @@ function addBuildingRoof(
     parent.add(roof);
     return;
   }
-  const rise = Math.min(depth * 0.24, CELL * 0.55);
-  const slopeLength = Math.hypot(depth / 2, rise);
-  const angle = Math.atan2(rise, depth / 2);
-  for (const sign of [-1, 1]) {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(width, slopeLength), buildingFaceMaterial(
+  if (building.roofStyle === 'gable') {
+    for (const placement of gabledRoofPanelPlacements(width, depth, wallHeight)) {
+      const panel = new THREE.Mesh(
+        new THREE.PlaneGeometry(placement.panelWidth, placement.slopeLength),
+        buildingFaceMaterial(
+          runtime, building.roofTextureDataUri, generation, tint,
+          building.roofRepeatX, building.roofRepeatY, true,
+        ),
+      );
+      panel.rotation.x = placement.rotationX;
+      panel.position.set(0, placement.centerY, placement.centerZ);
+      panel.castShadow = true;
+      panel.receiveShadow = true;
+      parent.add(panel);
+    }
+    return;
+  }
+  if (building.roofStyle === 'pyramid') {
+    const geometry = new THREE.BufferGeometry();
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    for (const triangle of pyramidRoofTriangles(width, depth, wallHeight)) {
+      for (const [index, vertex] of triangle.entries()) {
+        positions.push(...vertex);
+        const uv = [[0, 0], [1, 0], [0.5, 1]][index];
+        uvs.push(uv[0], uv[1]);
+      }
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.computeVertexNormals();
+    const roof = new THREE.Mesh(geometry, buildingFaceMaterial(
       runtime, building.roofTextureDataUri, generation, tint,
       building.roofRepeatX, building.roofRepeatY, true,
     ));
-    panel.rotation.x = sign > 0 ? -angle : angle;
-    panel.position.set(0, wallHeight + rise / 2, sign * depth / 4);
-    panel.castShadow = true;
-    panel.receiveShadow = true;
-    parent.add(panel);
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    parent.add(roof);
   }
 }
 

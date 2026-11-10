@@ -1030,6 +1030,8 @@ test('building library entries validate four wall textures, roofs, doorway geome
   building.walls.south = { textureDataUri: png, repeatX: 2, repeatY: 1, repeatAtEnds: true };
   building.walls.west = { textureDataUri: png, repeatX: 1, repeatY: 1, repeatAtEnds: false };
   building.roofStyle = 'gable';
+  building.cornerBeams = true;
+  building.cornerBeamColor = '#855b3c';
   building.roofTextureDataUri = png;
   building.roofRepeatX = 2;
   building.roofRepeatY = 1;
@@ -1054,6 +1056,22 @@ test('building library entries validate four wall textures, roofs, doorway geome
   };
   const library = { items: [item], removedPresetIds: [] };
   assert.equal(isObstacleLibrary(library), true);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...item, building: { ...building, roofStyle: 'pyramid' } }],
+  }), true);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...item, building: { ...building, roofStyle: 'hip' as never } }],
+  }), false);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...item, building: { ...building, cornerBeamColor: 'brown' } }],
+  }), false);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...item, building: { ...building, cornerBeams: 'yes' as never } }],
+  }), false);
   assert.equal(obstacleLibraryItemAssetBytes(item), 5 * png.length);
   assert.equal(isObstacleLibrary({
     ...library,

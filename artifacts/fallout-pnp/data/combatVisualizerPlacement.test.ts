@@ -87,11 +87,12 @@ test('spawn panel lists only unplaced vehicles and localizes the Place Vehicles 
   assert.match(spawn, /availableVehicleCharacters\.map\(vehicle/);
   assert.match(spawn, /props\.onPlaceVehicle\(vehicle\)/);
   assert.doesNotMatch(spawn, /people\.map|ADD EXISTING TO BOARD/);
+  assert.doesNotMatch(spawn, /Drag empty map space to pan/);
 
   const localizedKeys = [
     'PLACE VEHICLES',
     'PLACE VEHICLE',
-    'Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.',
+    'Choose a vehicle, tap a hex to set its starting position, then confirm or cancel.',
     'No existing vehicles are available to place.',
     'Character in Vehicle',
     '{0} is currently assigned as {1} in {2}. If you continue, confirming placement will remove them from that vehicle. Continue?',
@@ -327,7 +328,13 @@ test('building editor, shotgun-shack preset, 2D/3D roofs, and roof toggle are co
   assert.match(buildingEditor, /building-workshop-3d-preview/);
   assert.match(buildingEditor, /building-wall-texture-/);
   assert.match(buildingEditor, /testID=\{`building-roof-\$\{style\}`\}/);
-  assert.match(buildingEditor, /const ROOFS: BuildingRoofStyle\[\] = \['none', 'flat', 'gable'\]/);
+  assert.match(buildingEditor, /const ROOFS: BuildingRoofStyle\[\] = \['none', 'flat', 'gable', 'pyramid'\]/);
+  assert.match(buildingEditor, /testID="building-corner-beams-toggle"/);
+  assert.match(buildingEditor, /<ColorControl[\s\S]*?testID="building-corner-beam-color"/);
+  assert.match(board3D, /gabledRoofPanelPlacements/);
+  assert.match(board3D, /pyramidRoofTriangles/);
+  assert.match(board3D, /buildingWallSegmentPlacement/);
+  assert.match(board3D, /building\.cornerBeams !== false/);
   assert.match(buildingEditor, /pickBoardModel\(\['glb', 'stl'\]\)/);
   assert.match(board2D, /o\.displayMode === 'building'[\s\S]*?board\.roofsHidden/);
   assert.match(board3D, /addBuildingWalls[\s\S]*?addBuildingRoof[\s\S]*?!board\.roofsHidden/);

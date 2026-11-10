@@ -99,7 +99,7 @@ test('wreckage escape keeps the active character endable and disables the rest o
   assert.match(modalSource, /marginBottom: showTargetPrompt \? targetPromptHeight \+ 14 : 8/);
   assert.doesNotMatch(dockSource, /combat-hud-wreckage-escape/);
   assert.match(dockSource, /disabled=\{!canReload\}/);
-  assert.match(dockSource, /disabled=\{!canChangeAmmo\}/);
+  assert.doesNotMatch(dockSource, /combat-hud-change-ammo|canChangeAmmo/);
   assert.match(dockSource, /disabled=\{isWreckageEscaping\}/);
   assert.match(dockSource, /disabled=\{!canMove \|\| isWreckageEscaping\}/);
   assert.match(dockSource, /disabled=\{!canAttack \|\| isWreckageEscaping\}/);

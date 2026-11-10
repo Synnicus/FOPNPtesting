@@ -168,3 +168,14 @@ test('AOE resolver opens with a configured profile even without an impact or aut
   assert.match(source, /setAreaAttackPreset\(\{ kind: profile\.effects\[0\]\.kind, rawDamage: 0, profileId, targetZones: assignments/);
   assert.match(source, /setShowAreaAttack\(true\)/);
 });
+
+test('AOE profile choices wrap onto more rows instead of requiring horizontal scrolling', () => {
+  const blastPanel = readFileSync(new URL('../components/tactical/BlastPanel.tsx', import.meta.url), 'utf8');
+  const sectionStart = blastPanel.indexOf('<Section title="AOE DAMAGE">');
+  const sectionEnd = blastPanel.indexOf('</Section>', sectionStart);
+  const aoeSection = blastPanel.slice(sectionStart, sectionEnd);
+
+  assert.ok(sectionStart >= 0 && sectionEnd > sectionStart);
+  assert.match(aoeSection, /<View style=\{\{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 \}\}>[\s\S]*?props\.profiles\.map/);
+  assert.doesNotMatch(aoeSection, /ScrollView|horizontal/);
+});

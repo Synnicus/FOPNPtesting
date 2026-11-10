@@ -5,6 +5,7 @@ import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import { useColors } from '@/hooks/useColors';
 import CombatantPortrait from './CombatantPortrait';
+import { calculateCombatHudSizing } from './combatHudSizing';
 import { tr } from './i18n';
 
 export interface CombatHudModeCost {
@@ -17,12 +18,12 @@ export interface CombatHudWeaponSlot {
   id: string;
   hand: string;
   name: string;
+  isMounted?: boolean;
   modes: CombatHudModeCost[];
   currentAmmo?: number;
   magazineSize?: number;
   reloadApCost?: number;
   canReload?: boolean;
-  canChangeAmmo?: boolean;
 }
 
 export interface CombatHudVehicleStats {
@@ -53,8 +54,7 @@ interface CombatHudDockProps {
   bottomInset: number;
   onSelectWeapon: (id: string) => void;
   onToggleWeapon: () => void;
-  onReloadSelectedWeapon: () => void;
-  onOpenAmmoPicker: () => void;
+  onReloadSelectedWeapon: (weaponId?: string) => void;
   onSelectFireMode: (mode: CombatHudModeCost['key']) => void;
   onOpenTargetedAttack: () => void;
   onCloseTargetedAttack: () => void;
@@ -225,7 +225,7 @@ export default function CombatHudDock({
   attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
   selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape,
   horizontalLayout, horizontalLayoutWidth, bottomInset, onSelectWeapon, onToggleWeapon,
-  onReloadSelectedWeapon, onOpenAmmoPicker, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
+  onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
   onToggleMove, onAttack, onOpenActions, onEndTurn, endTurnLabel = 'END TURN', canEndTurn,
   canOpenTokenControls, onOpenTokenControls, crewPanelOpen, vehicleStatusPanelOpen,
@@ -262,6 +262,7 @@ export default function CombatHudDock({
         : Math.min(96, Math.max(72, Math.round(viewportWidth * 0.12)));
   const portraitHeight = landscape ? 46 : compact ? 50 : 64;
   const [portraitSlotHeight, setPortraitSlotHeight] = React.useState(portraitHeight);
+  const [measuredCenterControlsWidth, setMeasuredCenterControlsWidth] = React.useState(0);
   const portraitDisplayHeight = Math.max(
     portraitHeight,
     Math.min(portraitSlotHeight, Math.round(portraitWidth * 1.25)),
@@ -280,26 +281,28 @@ export default function CombatHudDock({
   const horizontalDockPadding = landscape ? 6 : compact ? 7 : 12;
   const horizontalCenterWidth = horizontalLayout
     ? Math.max(0, horizontalLayoutWidth - horizontalCharacterPanelWidth - actionWidth - horizontalDockGap * 2 - horizontalDockPadding * 2)
-    : 0;
-  const horizontalWeaponAmmoWidth = Math.min(
-    compact ? 44 : 52,
-    Math.max(0, horizontalCenterWidth - 6),
-    Math.round(horizontalCenterWidth * 0.27),
-  );
-  const horizontalWeaponControlWidth = Math.min(
-    compact ? 104 : 124,
-    Math.max(0, horizontalCenterWidth - horizontalWeaponAmmoWidth - 6),
-  );
+    : Math.max(0, viewportWidth - horizontalCharacterPanelWidth - actionWidth - horizontalDockGap * 2 - horizontalDockPadding * 2);
+  const centerControlsWidth = measuredCenterControlsWidth > 0
+    ? measuredCenterControlsWidth
+    : horizontalCenterWidth;
   const ap = Math.max(0, currentAP);
   const apLimit = Math.max(1, maxAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
   const apPercent = Math.min(100, Math.round((shownAP / apLimit) * 100));
-  const selectedWeaponSlot = isCalculatorAttacker ? weaponSlots.find(slot => slot.id === selectedWeaponId) : undefined;
+  const selectedWeaponSlot = weaponSlots.find(slot => slot.id === selectedWeaponId);
+  const controlSizing = calculateCombatHudSizing({
+    availableWidth: centerControlsWidth,
+    weaponCount: weaponSlots.length,
+    modeCount: selectedWeaponSlot?.modes.length ?? 0,
+    hasReload: (selectedWeaponSlot?.magazineSize ?? 0) > 0,
+    compact,
+    horizontalLayout,
+  });
   const orderedWeaponSlots = selectedWeaponSlot
     ? [selectedWeaponSlot, ...weaponSlots.filter(slot => slot !== selectedWeaponSlot)]
     : weaponSlots;
-  const canSwitchHeldWeapon = isCalculatorAttacker && !attacker?.vehicle && !isWreckageEscaping
-    && weaponSlots.some(slot => slot.id !== selectedWeaponId);
+  const canSwitchHeldWeapon = hasSelectedCharacter && !attacker?.vehicle && !isWreckageEscaping
+    && weaponSlots.some(slot => slot.id !== selectedWeaponId && !slot.isMounted);
 
   return (
     <View
@@ -683,9 +686,15 @@ export default function CombatHudDock({
       {!isVehicle && !isCombatDevice ? (
       <View
         testID="combat-hud-center-controls"
+        onLayout={event => {
+          const width = event.nativeEvent.layout.width;
+          setMeasuredCenterControlsWidth(current => Math.abs(current - width) < 1 ? current : width);
+        }}
         style={{
           flex: 1,
+          flexBasis: horizontalLayout ? 0 : undefined,
           minWidth: 0,
+          overflow: horizontalLayout ? 'hidden' : undefined,
           justifyContent: horizontalLayout ? 'flex-start' : 'center',
           alignItems: 'stretch',
           gap: 6,
@@ -723,7 +732,7 @@ export default function CombatHudDock({
           showsHorizontalScrollIndicator={false}
           style={{ width: '100%', maxWidth: '100%', flexShrink: 1, overflow: 'hidden' }}
           contentContainerStyle={{
-            gap: 6,
+            gap: controlSizing.weaponGap,
             alignItems: 'stretch',
             flexGrow: horizontalLayout ? 1 : undefined,
             justifyContent: horizontalLayout ? 'center' : 'flex-start',
@@ -731,8 +740,10 @@ export default function CombatHudDock({
         >
           {weaponSlots.length ? orderedWeaponSlots.map(slot => {
             const selected = slot.id === selectedWeaponId;
+            const canToggleThisHeldWeapon = slot === selectedWeaponSlot
+              && canSwitchHeldWeapon
+              && !slot.isMounted;
             const canReload = slot.canReload && !isWreckageEscaping;
-            const canChangeAmmo = slot.canChangeAmmo && !isWreckageEscaping;
             const costSummary = slot.modes.map(mode => `${mode.key}${mode.ap}`).join(' ');
             const accessibleModes = slot.modes.map(mode => `${tr(mode.name)} ${mode.ap} AP`).join(', ');
             const reloadButton = slot === selectedWeaponSlot && (slot.magazineSize ?? 0) > 0 ? (
@@ -748,18 +759,14 @@ export default function CombatHudDock({
                 )}
                 accessibilityState={{ disabled: !canReload }}
                 disabled={!canReload}
-                onPress={onReloadSelectedWeapon}
+                onPress={() => onReloadSelectedWeapon(slot.id)}
                 style={{
-                  width: horizontalLayout ? '100%' : undefined,
-                  minWidth: horizontalLayout ? 0 : compact ? 58 : 88,
-                  maxWidth: horizontalLayout ? '100%' : compact ? 82 : 112,
+                  width: horizontalLayout ? '100%' : controlSizing.reloadButtonWidth,
+                  minWidth: 0,
+                  maxWidth: horizontalLayout ? '100%' : controlSizing.reloadButtonWidth,
                   minHeight: horizontalLayout ? (compact ? 30 : 34) : compact ? 38 : 42,
                   paddingHorizontal: 0,
                   paddingVertical: horizontalLayout ? (compact ? 3 : 4) : 7.5,
-                  marginTop: horizontalLayout ? 0 : 1,
-                  marginBottom: horizontalLayout ? 0 : 1,
-                  marginLeft: horizontalLayout ? 0 : -3,
-                  marginRight: horizontalLayout ? 0 : -3,
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -791,69 +798,23 @@ export default function CombatHudDock({
                 </Text>
               </TouchableOpacity>
             ) : null;
-            const changeAmmoButton = slot === selectedWeaponSlot && slot.canChangeAmmo ? (
-              <TouchableOpacity
-                testID="combat-hud-change-ammo"
-                accessibilityRole="button"
-                accessibilityLabel={tr('Change ammo for selected weapon')}
-                accessibilityHint={tr('Changing ammo costs {0} AP; canceling costs no AP.', slot.reloadApCost ?? 0)}
-                accessibilityState={{ disabled: !canChangeAmmo }}
-                disabled={!canChangeAmmo}
-                onPress={onOpenAmmoPicker}
-                style={{
-                  width: horizontalLayout ? '100%' : undefined,
-                  minWidth: horizontalLayout ? 0 : compact ? 58 : 88,
-                  maxWidth: horizontalLayout ? '100%' : compact ? 82 : 112,
-                  minHeight: horizontalLayout ? (compact ? 30 : 34) : compact ? 38 : 42,
-                  paddingHorizontal: 0,
-                  paddingVertical: horizontalLayout ? (compact ? 3 : 4) : 7.5,
-                  marginTop: horizontalLayout ? 0 : 1,
-                  marginBottom: horizontalLayout ? 0 : 1,
-                  marginLeft: horizontalLayout ? 0 : -3,
-                  marginRight: horizontalLayout ? 0 : -3,
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 2,
-                  borderWidth: 1,
-                  borderColor: canChangeAmmo ? colors.primary : colors.border,
-                  borderRadius: 4,
-                  backgroundColor: canChangeAmmo ? colors.secondary : colors.background,
-                  opacity: canChangeAmmo ? 1 : 0.45,
-                }}
-              >
-                <Feather name="layers" size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12} color={canChangeAmmo ? colors.primary : colors.mutedForeground} />
-                {horizontalLayout ? (
-                    <Text numberOfLines={1} style={{ color: canChangeAmmo ? colors.primary : colors.mutedForeground, fontSize: compact ? 6 : 7, fontWeight: '900' }}>
-                    {tr('AMMO · {0} AP', slot.reloadApCost ?? 0)}
-                  </Text>
-                ) : (
-                  <>
-                    <Text numberOfLines={1} style={{ color: canChangeAmmo ? colors.primary : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
-                      {tr('CHANGE AMMO')}
-                    </Text>
-                    <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
-                      {tr('{0} AP', slot.reloadApCost ?? 0)}
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            ) : null;
-            return (
-              <React.Fragment key={`${slot.hand}-${slot.id}`}>
+            const weaponButtonWidth = slot === selectedWeaponSlot
+              ? controlSizing.selectedWeaponButtonWidth
+              : controlSizing.weaponButtonWidth;
+            const weaponButton = (
               <TouchableOpacity
                 testID={`combat-hud-weapon-${slot.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={selected && canSwitchHeldWeapon
+                accessibilityLabel={selected && canToggleThisHeldWeapon
                   ? tr('Switch to the other held weapon')
                   : tr('Select weapon {0}', `${slot.hand}, ${slot.name}. ${accessibleModes}`)}
                 accessibilityState={{ selected, disabled: isWreckageEscaping }}
                 disabled={isWreckageEscaping}
-                onPress={() => selected && canSwitchHeldWeapon ? onToggleWeapon() : onSelectWeapon(slot.id)}
+                onPress={() => selected && canToggleThisHeldWeapon ? onToggleWeapon() : onSelectWeapon(slot.id)}
                 style={{
-                  width: horizontalLayout ? horizontalWeaponControlWidth : undefined,
-                  minWidth: horizontalLayout ? horizontalWeaponControlWidth : compact ? 60 : 94,
-                  maxWidth: horizontalLayout ? horizontalWeaponControlWidth : compact ? 110 : 168,
+                  width: weaponButtonWidth,
+                  minWidth: 0,
+                  maxWidth: weaponButtonWidth,
                   marginTop: 0,
                   marginBottom: 0,
                   paddingHorizontal: horizontalLayout ? 7 : 5,
@@ -872,42 +833,68 @@ export default function CombatHudDock({
                     <Text numberOfLines={1} style={{ flex: 1, color: isWreckageEscaping ? colors.mutedForeground : selected ? colors.primary : colors.mutedForeground, fontSize: 7, fontWeight: '800', letterSpacing: 0.5 }}>
                     {slot.hand.toUpperCase()}
                   </Text>
-                  {selected && canSwitchHeldWeapon ? (
+                  {selected && canToggleThisHeldWeapon ? (
                     <Feather name="repeat" size={compact ? 8 : 10} color={colors.primary} />
                   ) : null}
                 </View>
-                <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.foreground, fontSize: compact ? 8 : 10, fontWeight: '800' }}>
-                  {slot.name}
+                <Text numberOfLines={2} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.foreground, fontSize: compact ? 8 : 10, fontWeight: '800' }}>
+                  {'\n'}{slot.name}
                 </Text>
                 <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: 7, fontVariant: ['tabular-nums'] }}>
                   {costSummary || '—'}
                 </Text>
               </TouchableOpacity>
-              {horizontalLayout && slot === selectedWeaponSlot && (reloadButton || changeAmmoButton) ? (
+            );
+            const reloadControls = horizontalLayout && slot === selectedWeaponSlot && reloadButton ? (
+              <View
+                testID="combat-hud-reload-controls"
+                style={{
+                  width: controlSizing.reloadButtonWidth,
+                  maxWidth: controlSizing.reloadButtonWidth,
+                  marginRight: 0,
+                  paddingLeft: 0,
+                  paddingRight: 0,
+                  flexShrink: 0,
+                  alignSelf: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                }}
+              >
+                {reloadButton}
+              </View>
+            ) : null;
+            if (slot === selectedWeaponSlot && reloadButton && controlSizing.stackSelectedControls) {
+              return (
                 <View
-                  testID="combat-hud-weapon-ammo-controls"
+                  key={`${slot.hand}-${slot.id}`}
                   style={{
-                    width: horizontalWeaponAmmoWidth,
-                    maxWidth: horizontalWeaponAmmoWidth,
-                    marginRight: 0,
-                    paddingLeft: 0,
-                    paddingRight: 0,
+                    width: controlSizing.availableWidth,
+                    maxWidth: controlSizing.availableWidth,
                     flexShrink: 0,
-                    alignSelf: 'center',
-                    justifyContent: 'center',
-                    overflow: 'hidden',
                     gap: 3,
+                    justifyContent: 'center',
                   }}
                 >
-                  {reloadButton}
-                  {changeAmmoButton}
+                  {weaponButton}
+                  <View
+                    testID="combat-hud-reload-controls"
+                    style={{
+                      width: controlSizing.reloadButtonWidth,
+                      maxWidth: controlSizing.reloadButtonWidth,
+                      flexShrink: 0,
+                      alignSelf: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {reloadButton}
+                  </View>
                 </View>
-              ) : !horizontalLayout ? (
-                <>
-                  {reloadButton}
-                  {changeAmmoButton}
-                </>
-              ) : null}
+              );
+            }
+            return (
+              <React.Fragment key={`${slot.hand}-${slot.id}`}>
+                {weaponButton}
+                {horizontalLayout ? reloadControls : slot === selectedWeaponSlot ? reloadButton : null}
               </React.Fragment>
             );
           }) : !attacker?.vehicle ? (
@@ -921,14 +908,16 @@ export default function CombatHudDock({
         {(() => {
           const selected = weaponSlots.find(slot => slot.id === selectedWeaponId);
           return selected?.modes.length ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={{ width: '100%', maxWidth: '100%', flexShrink: 1, overflow: 'hidden' }}
-                contentContainerStyle={{
-                  gap: 5,
+              <View
+                testID="combat-hud-fire-modes"
+                style={{
+                  width: '100%',
+                  maxWidth: '100%',
+                  flexShrink: 1,
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: controlSizing.modeGap,
                   alignItems: 'center',
-                  flexGrow: horizontalLayout ? 1 : undefined,
                   justifyContent: horizontalLayout ? 'center' : 'flex-start',
                 }}
               >
@@ -948,7 +937,9 @@ export default function CombatHudDock({
                       else onCloseTargetedAttack();
                     }}
                     style={{
-                      minWidth: horizontalLayout ? (compact ? 56 : 72) : compact ? 47 : 68,
+                      width: controlSizing.modeButtonWidth,
+                      minWidth: 0,
+                      maxWidth: controlSizing.modeButtonWidth,
                       paddingHorizontal: 1,
                       paddingVertical: 4,
                       borderWidth: 1,
@@ -968,7 +959,7 @@ export default function CombatHudDock({
                   </TouchableOpacity>
                 );
               })}
-            </ScrollView>
+              </View>
           ) : null;
         })()}
       </View>

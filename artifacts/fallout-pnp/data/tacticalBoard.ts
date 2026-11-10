@@ -195,7 +195,7 @@ export function mergeBoardTokenPatch(token: BoardToken, patch: Partial<BoardToke
 }
 
 export type BuildingWallSide = 'north' | 'east' | 'south' | 'west';
-export type BuildingRoofStyle = 'none' | 'flat' | 'gable';
+export type BuildingRoofStyle = 'none' | 'flat' | 'gable' | 'pyramid';
 export interface BuildingWallTexture {
   textureDataUri?: string;
   repeatX: number;
@@ -215,6 +215,10 @@ export interface BuildingRoofTransform {
 export interface BuildingDefinition {
   walls: Record<BuildingWallSide, BuildingWallTexture>;
   roofStyle: BuildingRoofStyle;
+  /** Vertical corner beams cover wall seams. Missing values default to enabled. */
+  cornerBeams?: boolean;
+  /** Optional custom color; when omitted, sample the dominant wall-texture color. */
+  cornerBeamColor?: string;
   roofTextureDataUri?: string;
   roofRepeatX: number;
   roofRepeatY: number;
@@ -234,6 +238,7 @@ export function createBuildingDefinition(): BuildingDefinition {
   return {
     walls: { north: wall(), east: wall(), south: wall(), west: wall() },
     roofStyle: 'none',
+    cornerBeams: true,
     roofRepeatX: 1,
     roofRepeatY: 1,
   };
@@ -684,7 +689,10 @@ export function isBuildingDefinition(value: unknown): value is BuildingDefinitio
         && validRepeat(wall.repeatX) && validRepeat(wall.repeatY)
         && typeof wall.repeatAtEnds === 'boolean';
     })
-    && ['none', 'flat', 'gable'].includes(building.roofStyle)
+    && ['none', 'flat', 'gable', 'pyramid'].includes(building.roofStyle)
+    && (building.cornerBeams === undefined || typeof building.cornerBeams === 'boolean')
+    && (building.cornerBeamColor === undefined
+      || (typeof building.cornerBeamColor === 'string' && /^#[0-9a-f]{6}$/i.test(building.cornerBeamColor)))
     && (building.roofTextureDataUri === undefined || isObstacleImage(building.roofTextureDataUri))
     && validRepeat(building.roofRepeatX) && validRepeat(building.roofRepeatY)
     && (building.roofModelDataUri === undefined

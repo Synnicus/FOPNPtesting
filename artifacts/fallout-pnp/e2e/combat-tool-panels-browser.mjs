@@ -999,59 +999,32 @@ try {
     'After target selection the HUD should return to the attacking combatant',
   );
 
-  const ammoApBeforeCancel = await evaluate(
-    `document.querySelector('[data-testid="combat-tool-panels-ammo-ap"]')?.textContent`,
-  );
   const ammoButtons = await evaluate(`(() => {
     const weapon = document.querySelector('[data-testid="combat-hud-weapon-browser-test-ammo-weapon"]');
-    const controls = document.querySelector('[data-testid="combat-hud-weapon-ammo-controls"]');
+    const controls = document.querySelector('[data-testid="combat-hud-reload-controls"]');
     const reload = document.querySelector('[data-testid="combat-hud-reload"]');
     const changeAmmo = document.querySelector('[data-testid="combat-hud-change-ammo"]');
     const actions = document.querySelector('[data-testid="combat-hud-action-controls"]');
-    if (!weapon || !controls || !reload || !changeAmmo || !actions) return null;
+    if (!weapon || !controls || !reload || !actions) return null;
     return {
       weapon: weapon.getBoundingClientRect().toJSON(),
       controls: controls.getBoundingClientRect().toJSON(),
       reload: reload.getBoundingClientRect().toJSON(),
-      changeAmmo: changeAmmo.getBoundingClientRect().toJSON(),
+      changeAmmoPresent: !!changeAmmo,
       actions: actions.getBoundingClientRect().toJSON(),
     };
   })()`);
-  assert.ok(ammoButtons, 'The selected weapon should expose Reload and Change Ammo');
+  assert.ok(ammoButtons, 'The selected weapon should expose Reload controls');
+  assert.equal(ammoButtons.changeAmmoPresent, false, 'The duplicate HUD Change Ammo button should be absent');
   assert.ok(
-    ammoButtons.controls.left >= ammoButtons.weapon.right - 1,
-    `Reload and Change Ammo should stack to the right of the selected weapon: ${JSON.stringify(ammoButtons)}`,
-  );
-  assert.ok(
-    Math.abs(ammoButtons.reload.left - ammoButtons.changeAmmo.left) < 2
-      && ammoButtons.reload.bottom <= ammoButtons.changeAmmo.top + 1,
-    `Reload and Change Ammo should be vertically stacked: ${JSON.stringify(ammoButtons)}`,
+    ammoButtons.controls.left >= ammoButtons.weapon.right - 1
+      && ammoButtons.reload.left >= ammoButtons.controls.left - 1
+      && ammoButtons.reload.right <= ammoButtons.controls.right + 1,
+    `Reload should fit beside the selected weapon: ${JSON.stringify(ammoButtons)}`,
   );
   assert.ok(
     ammoButtons.controls.right <= ammoButtons.actions.left + 1,
-    `The ammo controls should fit before the right-side action panel: ${JSON.stringify(ammoButtons)}`,
-  );
-  await click('combat-hud-change-ammo');
-  const ammoPopup = await waitFor(`(() => {
-    const popup = document.querySelector('[data-testid="combat-tool-panels-ammo-picker"]');
-    if (!popup) return false;
-    const rect = popup.getBoundingClientRect();
-    const topmost = document.elementFromPoint(
-      rect.left + rect.width / 2,
-      rect.top + rect.height / 2,
-    );
-    return rect.width > 0 && rect.height > 0 && popup.contains(topmost);
-  })()`, 'the ammo picker to appear above the combat visualizer');
-  assert.equal(ammoPopup, true, 'The ammo picker should receive clicks above the visualizer');
-  await click('combat-tool-panels-ammo-picker-cancel');
-  await waitFor(
-    `!document.querySelector('[data-testid="combat-tool-panels-ammo-picker"]')`,
-    'the ammo picker to close after cancellation',
-  );
-  assert.equal(
-    await evaluate(`document.querySelector('[data-testid="combat-tool-panels-ammo-ap"]')?.textContent`),
-    ammoApBeforeCancel,
-    'Canceling the ammo picker must not spend AP',
+    `The Reload controls should fit before the right-side action panel: ${JSON.stringify(ammoButtons)}`,
   );
 
   // Check the other main tabs at the same short landscape browser size. This

@@ -164,7 +164,7 @@ export default function SpawnPanel(props: {
       ) : (
         <>
           <Section title={tr('PLACE VEHICLES')}>
-            <Note>{tr('Choose a vehicle, tap a hex to set its starting position, then confirm or cancel. Drag empty map space to pan.')}</Note>
+            <Note>{tr('Choose a vehicle, tap a hex to set its starting position, then confirm or cancel.')}</Note>
             {availableVehicleCharacters.length ? (
               <Row>
                 {availableVehicleCharacters.map(vehicle => (
