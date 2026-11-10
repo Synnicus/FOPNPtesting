@@ -16,7 +16,6 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
-import AimedTargetDiagram from '@/components/AimedTargetDiagram';
 import { findVehicleCrewAssignment } from '@/components/tactical/crew';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
@@ -5574,35 +5573,137 @@ export default function CombatScreen() {
           )}
         </View>
 
-        {/* ─── Burst / Double-Shot Mode ─── */}
-        {canConfigureAttack && !usesAreaAttackProfile && weapon && !specialUnarmedAttack && (canBurst || weapon.isDoubleShot) && (
-          <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
-            <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>FIRE MODE</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+        {/* ─── Attack Type and Target Selection ─── */}
+        {canConfigureAttack && !usesAreaAttackProfile && weapon && !specialUnarmedAttack
+          && (canSingle || canTarget || canBurst || weapon.isDoubleShot) && (
+          <View testID="combat-calculator-shot-types" style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
+            <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>SHOT TYPE</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {canSingle && (
-                <TouchableOpacity style={{ flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: !isBurst && !doubleShotActive ? colors.primary : colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => { setIsBurst(false); setDoubleShotActive(false); }}>
-                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: !isBurst && !doubleShotActive ? colors.primaryForeground : colors.mutedForeground }}>SINGLE</Text>
-                  <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: !isBurst && !doubleShotActive ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{wSingle} AP</Text>
+                <TouchableOpacity
+                  testID="combat-calculator-shot-single"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !isBurst && !doubleShotActive && (!isAimed || vehicleTargeting) }}
+                  style={{ minWidth: '45%', flexGrow: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: !isBurst && !doubleShotActive && (!isAimed || vehicleTargeting) ? colors.primary : colors.secondary, borderWidth: 1, borderColor: colors.border }}
+                  onPress={() => { setIsBurst(false); setDoubleShotActive(false); setTargetedIdx(0); resetAttackState(); }}
+                >
+                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: !isBurst && !doubleShotActive && (!isAimed || vehicleTargeting) ? colors.primaryForeground : colors.mutedForeground }}>SINGLE</Text>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: !isBurst && !doubleShotActive && (!isAimed || vehicleTargeting) ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{wSingle} AP</Text>
+                </TouchableOpacity>
+              )}
+              {canTarget && !vehicleTargeting && (
+                <TouchableOpacity
+                  testID="combat-calculator-shot-aimed"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isAimed }}
+                  style={{ minWidth: '45%', flexGrow: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: isAimed ? colors.primary : colors.secondary, borderWidth: 1, borderColor: colors.border }}
+                  onPress={() => { setIsBurst(false); setDoubleShotActive(false); setTargetedIdx(current => Math.max(1, current)); resetAttackState(); }}
+                >
+                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: isAimed ? colors.primaryForeground : colors.mutedForeground }}>AIMED</Text>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: isAimed ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{wTargeted} AP</Text>
                 </TouchableOpacity>
               )}
               {canBurst && (
-                <TouchableOpacity style={{ flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: isBurst ? colors.primary : colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => { setIsBurst(true); setDoubleShotActive(false); }}>
+                <TouchableOpacity
+                  testID="combat-calculator-shot-burst"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isBurst }}
+                  style={{ minWidth: '45%', flexGrow: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: isBurst ? colors.primary : colors.secondary, borderWidth: 1, borderColor: colors.border }}
+                  onPress={() => { setIsBurst(true); setDoubleShotActive(false); setTargetedIdx(0); setBurstMode('streamlined'); resetAttackState(); }}
+                >
                   <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: isBurst ? colors.primaryForeground : colors.mutedForeground }}>BURST</Text>
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: isBurst ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{wBurst} AP</Text>
                 </TouchableOpacity>
               )}
               {weapon.isDoubleShot && (
-                <TouchableOpacity style={{ flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: doubleShotActive ? colors.primary : colors.secondary, borderWidth: 1, borderColor: colors.border }} onPress={() => { setDoubleShotActive(true); setIsBurst(false); }}>
+                <TouchableOpacity
+                  testID="combat-calculator-shot-double"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: doubleShotActive }}
+                  style={{ minWidth: '45%', flexGrow: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: doubleShotActive ? colors.primary : colors.secondary, borderWidth: 1, borderColor: colors.border }}
+                  onPress={() => { setDoubleShotActive(true); setIsBurst(false); setTargetedIdx(0); resetAttackState(); }}
+                >
                   <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: doubleShotActive ? colors.primaryForeground : colors.mutedForeground }}>DOUBLE</Text>
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: doubleShotActive ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{AP_COSTS.ATTACK_DOUBLE_SHOT} AP</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            {/* Burst sub-options */}
+            {isAimed && canTarget && !vehicleTargeting && (
+              <View testID="combat-calculator-aimed-options" style={{ gap: 7, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>AIMED TARGET · {defender?.name ?? tr('TARGET')}</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {TARGETED_OPTIONS.slice(1).map((option, index) => {
+                    const selected = option.key === targetedOption.key;
+                    const penalty = isRanged ? option.ranged : option.melee;
+                    const critBonus = option.bodyPart ? TARGETED_CRIT_BONUS[option.bodyPart] : 0;
+                    const equipmentName = option.aimLocation === 'leftArm'
+                      ? defenderLeftHandWeaponName
+                      : option.aimLocation === 'rightArm' ? defenderRightHandWeaponName : undefined;
+                    return (
+                      <TouchableOpacity
+                        key={option.key}
+                        testID={`combat-calculator-aimed-target-${option.key}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          const targetIndex = index + 1;
+                          if (targetIndex !== targetedIdx) {
+                            setTargetedIdx(targetIndex);
+                            resetAttackState();
+                          }
+                        }}
+                        style={{ minWidth: '48%', flexGrow: 1, paddingHorizontal: 9, paddingVertical: 8, borderRadius: 6, backgroundColor: selected ? colors.primary : colors.card, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}
+                      >
+                        <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: selected ? colors.primaryForeground : colors.foreground }}>{tr(option.label)}</Text>
+                        <Text style={{ fontSize: 9, fontFamily: 'Inter_600SemiBold', color: selected ? colors.primaryForeground + 'dd' : colors.mutedForeground }}>
+                          {penalty === 0 ? tr('NO PENALTY') : `−${penalty}% ${tr('HIT')}`}
+                          {critBonus > 0 ? ` · +${critBonus}% ${tr('CRIT')}` : ''}
+                        </Text>
+                        {(option.aimLocation === 'leftArm' || option.aimLocation === 'rightArm') && (
+                          <Text numberOfLines={1} style={{ fontSize: 9, color: selected ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>
+                            {equipmentName ? tr('Holds {0}', equipmentName) : tr('Empty hand')}
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+
+            {vehicleTargeting && weaponCanTarget && defender?.vehicle && (
+              <View testID="combat-calculator-vehicle-target-options" style={{ gap: 7, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1 }}>{tr('VEHICLE SYSTEM TARGET')}</Text>
+                <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
+                  {tr('Every attack at a vehicle must target a named system. There is no body-part penalty; moving vehicles still impose −10%.')}
+                  {empAttack ? ` ${tr('EMP only affects electronic systems.')}` : ''}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {(defenderVehiclePerformance?.systems ?? defender.vehicle.systems)
+                    .filter(system => !empAttack || isVehicleSystemElectronic(system))
+                    .map(system => {
+                      const selected = selectedVehicleSystem?.id === system.id;
+                      return (
+                        <TouchableOpacity
+                          key={system.id}
+                          testID={`vehicle-target-system-${system.id}`}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
+                          onPress={() => setSelectedVehicleSystemSelection({ defenderId: defender.id, systemId: system.id })}
+                          style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: selected ? colors.primary : colors.card, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}
+                        >
+                          <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: selected ? colors.primaryForeground : colors.foreground }}>{system.name}</Text>
+                          <Text style={{ fontSize: 9, color: selected ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{system.currentHp}/{system.maxHp} HP</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                </View>
+              </View>
+            )}
+
             {isBurst && (
               <>
-                {/* Burst mode selector */}
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {(['streamlined', 'complex'] as const).map(mode => (
                     <TouchableOpacity key={mode} style={{ flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: colors.radius, backgroundColor: burstMode === mode ? colors.secondary : 'transparent', borderWidth: 1, borderColor: burstMode === mode ? colors.primary : colors.border }} onPress={() => setBurstMode(mode)}>
@@ -5611,16 +5712,13 @@ export default function CombatScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
-
-                {/* Shot count */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Text style={{ fontSize: 14, fontFamily: 'Inter_500Medium', color: colors.foreground }}>Shots:</Text>
-                  <TouchableOpacity style={{ width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setBurstShots(n => Math.max(3, n - 1))}><Feather name="minus" size={16} color={colors.foreground} /></TouchableOpacity>
-                  <Text style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, minWidth: 30, textAlign: 'center' }}>{burstShots}</Text>
-                  <TouchableOpacity style={{ width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setBurstShots(n => Math.min(weapon.burstLimit, n + 1))}><Feather name="plus" size={16} color={colors.foreground} /></TouchableOpacity>
+                  <Text style={{ fontSize: 14, fontFamily: 'Inter_500Medium', color: colors.foreground }}>{tr('Shots:')}</Text>
+                  <TouchableOpacity accessibilityLabel={tr('Decrease burst shots')} style={{ width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setBurstShots(n => Math.max(3, n - 1))}><Feather name="minus" size={16} color={colors.foreground} /></TouchableOpacity>
+                  <Text testID="combat-calculator-burst-shot-count" style={{ fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.primary, minWidth: 30, textAlign: 'center' }}>{burstShots}</Text>
+                  <TouchableOpacity accessibilityLabel={tr('Increase burst shots')} disabled={burstShots >= weapon.burstLimit} style={{ width: 34, height: 34, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: burstShots >= weapon.burstLimit ? 0.45 : 1 }} onPress={() => setBurstShots(n => Math.min(weapon.burstLimit, n + 1))}><Feather name="plus" size={16} color={colors.foreground} /></TouchableOpacity>
                   <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>(max {weapon.burstLimit})</Text>
                 </View>
-
                 {burstMode === 'streamlined' && (
                   <View style={{ backgroundColor: colors.secondary, borderRadius: 6, padding: 8, gap: 4 }}>
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.5 }}>STREAMLINED: roll {burstShots}×d10</Text>
@@ -5848,74 +5946,6 @@ export default function CombatScreen() {
                       })}
                     </View>
                   </View>
-                )}
-                {weaponCanTarget && (canTarget || defender?.vehicle) && (
-                <View>
-                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: 1, marginBottom: 6 }}>{defender?.vehicle ? 'VEHICLE SYSTEM TARGET' : 'TARGETED SHOT'}</Text>
-                  {defender?.vehicle ? (
-                    <>
-                      <Text style={{ fontSize: 10, color: colors.mutedForeground, marginBottom: 6 }}>
-                        Every attack at a vehicle must target a named system. There is no body-part penalty; moving vehicles still impose −10%.
-                        {empAttack ? ' EMP only affects electronic systems.' : ''}
-                      </Text>
-                      <Text style={{ fontSize: 9, color: colors.mutedForeground, marginBottom: 6 }}>
-                        Anti-tank weapons commonly target Structure or Engine; mines commonly target Drive or tires/treads.
-                      </Text>
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                        {(defenderVehiclePerformance?.systems ?? defender.vehicle.systems)
-                          .filter(system => !empAttack || isVehicleSystemElectronic(system))
-                          .map(system => {
-                          const selected = selectedVehicleSystem?.id === system.id;
-                          return (
-                            <TouchableOpacity
-                              key={system.id}
-                              testID={`vehicle-target-system-${system.id}`}
-                              accessibilityRole="radio"
-                              accessibilityState={{ selected }}
-                              onPress={() => setSelectedVehicleSystemSelection({ defenderId: defender.id, systemId: system.id })}
-                              style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: selected ? colors.primary : colors.secondary, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}
-                            >
-                              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: selected ? colors.primaryForeground : colors.foreground }}>{system.name}</Text>
-                              <Text style={{ fontSize: 9, color: selected ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{system.currentHp}/{system.maxHp} HP</Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </>
-                  ) : (
-                    <AimedTargetDiagram
-                      archetype={defender ? aimedTargetArchetype(defender) : 'humanoid'}
-                      artwork={defender && !defender.vehicle
-                        ? defaultRaceStandee3D(defender.race, getCharacterRaceTagIds(defender))
-                        : undefined}
-                      title={defender?.name ?? tr('TARGET')}
-                      options={TARGETED_OPTIONS.slice(1).map(option => ({
-                        key: option.key,
-                        label: option.label,
-                        region: option.region,
-                        hitPenalty: isRanged ? option.ranged : option.melee,
-                        critBonus: option.bodyPart ? TARGETED_CRIT_BONUS[option.bodyPart] : 0,
-                        selected: option.key === targetedOption.key,
-                        ...(option.aimLocation === 'leftArm'
-                          ? { equipmentLabel: defenderLeftHandWeaponName
-                            ? tr('Holds {0}', defenderLeftHandWeaponName)
-                            : tr('Empty hand') }
-                          : option.aimLocation === 'rightArm'
-                            ? { equipmentLabel: defenderRightHandWeaponName
-                              ? tr('Holds {0}', defenderRightHandWeaponName)
-                              : tr('Empty hand') }
-                            : {}),
-                      }))}
-                      onSelect={key => {
-                        const index = TARGETED_OPTIONS.findIndex(option => option.key === key);
-                        if (index > 0 && index !== targetedIdx) {
-                          setTargetedIdx(index);
-                          resetAttackState();
-                        }
-                      }}
-                    />
-                  )}
-                </View>
                 )}
               </View>
             )}

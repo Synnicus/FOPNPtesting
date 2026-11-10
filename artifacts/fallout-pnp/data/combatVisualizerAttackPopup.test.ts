@@ -130,15 +130,18 @@ test('targeted fire mode opens a body-part picker above the combat log, not in t
   assert.match(targetPopup, /VEHICLE SYSTEM TARGET/);
 });
 
-test('calculator and visualizer use selectable diagrams with explicit occupied or empty hands', () => {
-  const diagramStart = mainScreen.indexOf('<AimedTargetDiagram');
-  const diagramEnd = mainScreen.indexOf('</AimedTargetDiagram>', diagramStart);
-  const calculatorPicker = mainScreen.slice(diagramStart, diagramEnd);
-  assert.ok(calculatorPicker.includes('aimedTargetArchetype(defender)'));
+test('calculator uses compact aimed options while the visualizer retains its selectable diagram', () => {
+  const calculatorPickerStart = mainScreen.indexOf('testID="combat-calculator-aimed-options"');
+  const calculatorPickerEnd = mainScreen.indexOf('testID="combat-calculator-vehicle-target-options"', calculatorPickerStart);
+  const calculatorPicker = mainScreen.slice(calculatorPickerStart, calculatorPickerEnd);
+  assert.ok(calculatorPickerStart >= 0);
   assert.ok(calculatorPicker.includes('TARGETED_OPTIONS.slice(1)'));
   assert.ok(calculatorPicker.includes('resetAttackState()'));
+  assert.match(calculatorPicker, /testID=\{`combat-calculator-aimed-target-\$\{option\.key\}`\}/);
   assert.match(calculatorPicker, /tr\('Holds \{0\}'/);
   assert.match(calculatorPicker, /tr\('Empty hand'\)/);
+  assert.doesNotMatch(mainScreen, /<AimedTargetDiagram/);
+  assert.match(visualizer, /<AimedTargetDiagram/);
 
   const visualizerOptions = mainScreen.slice(
     mainScreen.indexOf('targetedAttackOptions={weaponCanTarget'),
@@ -149,4 +152,19 @@ test('calculator and visualizer use selectable diagrams with explicit occupied o
   assert.match(visualizerOptions, /tr\('Empty hand'\)/);
   assert.match(aimedTargetDiagram, /aimedTargetRegionPoint\(archetype, option\.region\)/);
   assert.match(aimedTargetDiagram, /accessibilityLabel=.*option\.equipmentLabel/);
+});
+
+test('calculator shot modes sit above hit chance and retain burst count and resolution choices', () => {
+  const modeStart = mainScreen.indexOf('testID="combat-calculator-shot-types"');
+  const hitChanceStart = mainScreen.indexOf('CHANCE TO HIT', modeStart);
+  const modeControls = mainScreen.slice(modeStart, hitChanceStart);
+  assert.ok(modeStart >= 0 && hitChanceStart > modeStart);
+  assert.match(modeControls, /testID="combat-calculator-shot-single"/);
+  assert.match(modeControls, /testID="combat-calculator-shot-aimed"/);
+  assert.match(modeControls, /testID="combat-calculator-shot-burst"/);
+  assert.match(modeControls, /testID="combat-calculator-burst-shot-count"/);
+  assert.match(modeControls, /STREAMLINED/);
+  assert.match(modeControls, /COMPLEX/);
+  assert.match(modeControls, /setBurstShots\(n => Math\.max\(3, n - 1\)\)/);
+  assert.match(modeControls, /setBurstShots\(n => Math\.min\(weapon\.burstLimit, n \+ 1\)\)/);
 });
