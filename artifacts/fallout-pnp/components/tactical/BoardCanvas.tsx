@@ -65,6 +65,7 @@ interface Props {
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
   shotNow?: number;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
+  onVehicleMovementActive?: (active: boolean) => void;
   showFacingIndicator?: boolean;
   facingPreview?: { characterId: string; facing: number } | null;
   rings?: BoardRing[];
@@ -166,6 +167,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const [drag, setDrag] = useState<{ kind: 'token'; id: string; cell: BoardCell } | null>(null);
   const viewRef = useRef(view); viewRef.current = view;
   const propsRef = useRef(props); propsRef.current = props;
+  const vehicleMovementActiveRef = useRef(false);
+  const syncVehicleMovementActive = (active: boolean) => {
+    if (vehicleMovementActiveRef.current === active) return;
+    vehicleMovementActiveRef.current = active;
+    propsRef.current.onVehicleMovementActive?.(active);
+  };
   const sizeRef = useRef(size); sizeRef.current = size;
   const focusTransitionRaf = useRef<number | null>(null);
   const cancelFocusTransition = () => {
@@ -414,15 +421,23 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       lastPath.delete(id);
       anim.delete(id);
     }
+    const syncMovingVehicle = () => {
+      const characters = propsRef.current.characters;
+      syncVehicleMovementActive([...anim.keys()].some(id =>
+        characters.some(character => character.id === id && !!character.vehicle)));
+    };
+    syncMovingVehicle();
     const step = () => {
       raf.current = null;
       const n = Date.now();
       for (const [id, a] of [...anim]) if (sampleMovementAnimation(a, n).complete) anim.delete(id);
+      syncMovingVehicle();
       tick(v => v + 1);
       if (anim.size) raf.current = requestAnimationFrame(step);
     };
     if (anim.size && raf.current === null) raf.current = requestAnimationFrame(step);
   }, [board.tokens, board.grid, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => syncVehicleMovementActive(false), []);
   useEffect(() => {
     if (reduceMotion || (
       !props.shotAnimations?.length

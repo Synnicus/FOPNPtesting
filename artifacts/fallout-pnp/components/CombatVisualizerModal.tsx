@@ -191,6 +191,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const endTurnSelectionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
+  const [cinematicCameraActive, setCinematicCameraActive] = useState(false);
+  const [vehicleMovementActive, setVehicleMovementActive] = useState(false);
   const [helpCrewOpen, setHelpCrewOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(p.initialSelectedId ?? null);
   const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
@@ -1897,6 +1899,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
               cinematicCameraEnabled={!!board.cinematicCameraEnabled}
+              onCinematicCameraActive={setCinematicCameraActive}
+              onVehicleMovementActive={setVehicleMovementActive}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
               pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
@@ -1922,6 +1926,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               rangedMotionAnimations={p.rangedMotionAnimations}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
+              onVehicleMovementActive={setVehicleMovementActive}
               showFacingIndicator
               activeId={activeId} movementRangeCells={movementRangeCells}
               pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
@@ -2211,7 +2216,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           floatingHud
             ? (!!selectedId || !!targetingStep || displayedDistance !== null || !!gmActionToken || !!gmTokenMoveId || !!pendingPlacement || movementMode)
             : true
-        ) ? (
+        ) && !(cinematicCameraActive || vehicleMovementActive) ? (
           <View
             pointerEvents="box-none"
             style={floatingHud ? {

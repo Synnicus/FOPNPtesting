@@ -108,6 +108,8 @@ interface Props {
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   cinematicCameraEnabled?: boolean;
   cinematicCameraActive?: boolean;
+  onCinematicCameraActive?: (active: boolean) => void;
+  onVehicleMovementActive?: (active: boolean) => void;
   /** Show each board token's facing direction. */
   showFacingIndicator?: boolean;
   /** Transient dial rotation; updates the existing token group without rebuilding the scene. */
@@ -3194,6 +3196,18 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const poseRef = useRef<CameraPose>({ theta: 0.65, phi: 0.78, distance: 18, x: 5, z: 5 });
   const cameraLookAtYRef = useRef(0);
   const cinematicSequenceRef = useRef<CinematicCameraSequence | null>(null);
+  const cinematicActiveRef = useRef(false);
+  const vehicleMovementActiveRef = useRef(false);
+  const syncCinematicActive = (active: boolean) => {
+    if (cinematicActiveRef.current === active) return;
+    cinematicActiveRef.current = active;
+    propsRef.current.onCinematicCameraActive?.(active);
+  };
+  const syncVehicleMovementActive = (active: boolean) => {
+    if (vehicleMovementActiveRef.current === active) return;
+    vehicleMovementActiveRef.current = active;
+    propsRef.current.onVehicleMovementActive?.(active);
+  };
   const turnFocusTransitionRef = useRef<TurnFocusTransition | null>(null);
   const queuedTurnFocusRef = useRef<{ x: number; z: number } | null>(null);
   const shotBatchKey = (props.shotAnimations ?? []).map(shot => shot.id).join('|');
@@ -3412,6 +3426,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
             pose.distance = sequence.distance;
             cameraLookAtY = sequence.to.y;
             cinematicSequenceRef.current = null;
+            syncCinematicActive(false);
             propsRef.current.onCameraPoseChange?.({ ...pose });
             buildRef.current(runtime);
             const queuedFocus = queuedTurnFocusRef.current;
@@ -3453,6 +3468,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         camera.lookAt(pose.x, cameraLookAtY, pose.z);
         camera.updateMatrixWorld();
         updateTokenMovementAnimations(runtime, now);
+        const movingVehicle = [...runtime.movementAnimations.keys()].some(id =>
+          propsRef.current.characters.some(character => character.id === id && !!character.vehicle));
+        syncVehicleMovementActive(movingVehicle);
         updateCombatMotionAnimations(runtime, propsRef.current, now);
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         updateCameraFacingStandeeSides(runtime);
@@ -3510,8 +3528,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     lastShotBatchKeyRef.current = shotBatchKey;
     if (!props.cinematicCameraEnabled) {
       cinematicSequenceRef.current = null;
+      syncCinematicActive(false);
     } else if (shotBatchKey && shotBatchKey !== previousShotBatchKey) {
-            cinematicSequenceRef.current = createCinematicCameraSequence(props, poseRef.current, cameraLookAtYRef.current);
+      cinematicSequenceRef.current = createCinematicCameraSequence(props, poseRef.current, cameraLookAtYRef.current);
+      syncCinematicActive(!!cinematicSequenceRef.current);
     }
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
@@ -3520,6 +3540,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     props.editingObstacleFootprint, props.cinematicCameraEnabled, shotBatchKey,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
+
+  useEffect(() => () => {
+    syncCinematicActive(false);
+    syncVehicleMovementActive(false);
+  }, []);
 
   useEffect(() => {
     const runtime = runtimeRef.current;

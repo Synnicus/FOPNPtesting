@@ -165,6 +165,17 @@ test('movement interpolation follows queued vehicle route points and reaches the
   });
 });
 
+test('combat HUD hides during projectile camera and vehicle route animations, then restores', () => {
+  assert.match(visualizer, /onCinematicCameraActive=\{setCinematicCameraActive\}/);
+  assert.equal((visualizer.match(/onVehicleMovementActive=\{setVehicleMovementActive\}/g) ?? []).length, 2);
+  assert.match(visualizer, /!\(cinematicCameraActive \|\| vehicleMovementActive\)/);
+  assert.match(board3d, /syncCinematicActive\(!!cinematicSequenceRef\.current\)/);
+  assert.match(board3d, /syncCinematicActive\(false\)/);
+  assert.match(board3d, /\[\.\.\.runtime\.movementAnimations\.keys\(\)\]\.some\(id =>\s*propsRef\.current\.characters\.some\(character => character\.id === id && !!character\.vehicle\)\)/);
+  assert.match(board2d, /\[\.\.\.anim\.keys\(\)\]\.some\(id =>\s*characters\.some\(character => character\.id === id && !!character\.vehicle\)\)/);
+  assert.match(board2d, /syncVehicleMovementActive\(false\)/);
+});
+
 test('token facing uses a draggable dial with 16-point compass step controls', () => {
   assert.match(tokenPanel, /testID="token-facing-dial"/);
   assert.match(tokenPanel, /precision=\{1\}/);
