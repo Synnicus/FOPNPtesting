@@ -42,6 +42,26 @@ const appTourSourceFiles = [
 const appTourRenderedSource = appTourSourceFiles
   .map(path => readFileSync(new URL(path, import.meta.url), 'utf8'))
   .join('\n');
+const localizedAppTourUpdates = [
+  'START HERE: CAMPAIGN & TABS',
+  'Continue returns to the active campaign and opens its Combat tab.',
+  'New Campaign starts a blank campaign. Confirming it replaces the currently loaded campaign.',
+  'Enter a campaign name, or keep My Campaign. Then confirm to start the new campaign.',
+  'Confirm only when you are ready to replace the current campaign. After it opens, the tour will guide you through every tab.',
+  'Load Campaign opens your saved campaign library. Choose a saved campaign there to load it.',
+  'Choose a saved campaign to load it. If the library is empty, return and start a new campaign.',
+  'Options contains app settings and optional gameplay rules.',
+  'About This App has credits and a way to start this tutorial. Use the flag to change the interface language.',
+  'The flag selector changes the interface language. Campaign data and device settings stay separate.',
+  'Choose Continue, Load Campaign, or New Campaign. After a campaign opens, the tour will guide you through every tab.',
+  'Combat is where you choose attackers, defenders, weapon modes, and resolve attacks. The initiative tracker manages turns and action points.',
+  'The Characters tab holds player characters, NPCs, and vehicles. Open a character to edit its stats, inventory, conditions, and reputation.',
+  'The Bestiary is the catalog for built-in and custom NPCs. Search, inspect an entry, then spawn it into the campaign.',
+  'Equipment organizes weapons, armor, ammunition, consumables, traps, tools, and vehicles, including campaign-made assets.',
+  'Campaign contains saving and export tools, campaign assets, configurable loot and encounter tables, maps, rules, and options.',
+  'BEFORE THIS COMBAT TOUR',
+  'This section is complete. Continue to the next tutorial or return to all tutorials.',
+];
 const uiSupplemental = JSON.parse(
   readFileSync(new URL('ui-supplemental.json', localeDirectory), 'utf8'),
 ) as Record<string, Record<string, string>>;
@@ -615,6 +635,23 @@ test('About and guided-tour copy is translated and wired for every supported loc
         assert.equal(runtimeValue, translated.replace('{0}', '2').replace('{1}', '5'));
       }
     });
+  }
+});
+
+test('Campaign & Tabs and section-transition copy is translated with matching placeholders', () => {
+  for (const source of localizedAppTourUpdates) {
+    const keyIndex = appTourTranslationData.keys.indexOf(source);
+    assert.notEqual(keyIndex, -1, `app-tour translation data includes “${source}”`);
+    assert.ok(appTourRenderedSource.includes(source), `app-tour source contains “${source}”`);
+
+    for (const locale of localeIds) {
+      const translated = appTourTranslationData[locale][keyIndex];
+      assert.ok(translated?.trim(), `${locale} translates “${source}”`);
+      assert.notEqual(translated, source, `${locale} does not fall back to English for “${source}”`);
+      const sourcePlaceholders = source.match(/\{\d+\}/g) ?? [];
+      const translatedPlaceholders = translated.match(/\{\d+\}/g) ?? [];
+      assert.deepEqual(translatedPlaceholders, sourcePlaceholders, `${locale} preserves placeholders for “${source}”`);
+    }
   }
 });
 
