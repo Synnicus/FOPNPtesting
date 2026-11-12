@@ -1420,8 +1420,20 @@ test('campaign JSON round-trips board skins, terrain, obstacles, queued paths an
     modelColor: '#b84237',
     baseColor: '#397a44',
   };
-  const tacticalBoard = { ...board, backgroundDataUri: png, tokens: [{ ...vt, path: planDriving(vt, vehicle, input, board) }, modelToken],
-    obstacles: [{ id: 'obstacle', name: 'Rock', q: 2, r: 3, width: 2, length: 2, facing: 45, imageDataUri: png, elevation: 0.5, height: 1.75 }] };
+  const verticalWall = {
+    id: 'vertical-wall', name: 'Junk wall', q: 0, r: 0, width: 1, length: 1, facing: 0,
+    imageDataUri: png, displayMode: 'vertical' as const, wallEdge: 0, thickness: 0.3,
+    blocksMovement: true, blocksSight: true,
+  };
+  const flatObstacle = {
+    id: 'flat-obstacle', name: 'Rock', q: 2, r: 3, width: 2, length: 2, facing: 45,
+    imageDataUri: png, displayMode: 'flat' as const, elevation: 0.5, height: 1.75,
+  };
+  const tacticalBoard = {
+    ...board, grid: 'hex' as const, backgroundDataUri: png,
+    tokens: [{ ...vt, path: planDriving(vt, vehicle, input, board) }, modelToken],
+    obstacles: [flatObstacle, verticalWall],
+  };
   const state = { campaignName: 'Tactical regression', tacticalBoard, characters: [driver, vc], customWeapons: [], customArmor: [], customAmmo: [],
     customBestiaryTemplates: [], initiativeEntries: [], currentRound: 1, combatActive: false, activeEntryId: null };
   const bundle = createCampaignBundle(state, []);
@@ -1431,6 +1443,49 @@ test('campaign JSON round-trips board skins, terrain, obstacles, queued paths an
   const restored = await restoreCampaignPortraits(parsed.bundle, async () => { throw new Error('No external assets expected'); });
   assert.deepEqual(restored.state.tacticalBoard, tacticalBoard);
   assert.equal(restored.state.characters[1].vehicleCrew?.pilotCharacterId, driver.id);
+
+  const importedWall = restored.state.tacticalBoard!.obstacles.find(obstacle => obstacle.id === verticalWall.id)!;
+  assert.equal(importedWall.displayMode, 'vertical');
+  assert.equal(importedWall.wallEdge, verticalWall.wallEdge);
+  assert.equal(importedWall.thickness, verticalWall.thickness);
+  assert.deepEqual(
+    restored.state.tacticalBoard!.obstacles.find(obstacle => obstacle.id === flatObstacle.id),
+    flatObstacle,
+    'flat obstacle settings remain unchanged through campaign transfer',
+  );
+  const wallSource = makeBoardToken('wall-source', { q: 0, r: 0 });
+  const wallTarget = makeBoardToken('wall-target', { q: 1, r: 0 });
+  const importedWallBoard = { ...restored.state.tacticalBoard!, tokens: [wallSource, wallTarget] };
+  assert.equal(boardPlacementBlocker(wallSource, importedWallBoard), undefined,
+    'the anchor cell remains occupiable after import');
+  assert.equal(boardPlacementBlocker(wallTarget, importedWallBoard), undefined,
+    'the selected-edge neighbor remains occupiable after import');
+  assert.equal(
+    movementObstacleOnPath(wallSource, [{ q: 1, r: 0 }], importedWallBoard)?.id,
+    verticalWall.id,
+    'the imported wall blocks movement across its selected boundary',
+  );
+  assert.equal(boardSightline(wallSource, wallTarget, importedWallBoard).clear, false,
+    'the imported wall blocks sight across its selected boundary');
+
+  const legacyCampaign = {
+    ...state,
+    tacticalBoard: {
+      ...tacticalBoard,
+      obstacles: [{
+        id: 'legacy-flat', name: 'Legacy rock', q: 2, r: 3, width: 1, length: 1, facing: 0,
+        imageDataUri: png,
+      }],
+    },
+  };
+  const legacyParsed = parseCampaignFile(JSON.stringify(legacyCampaign));
+  assert.ok(legacyParsed.ok && legacyParsed.source === 'legacy',
+    'older raw campaigns with flat obstacles and no wall settings remain loadable');
+  if (legacyParsed.ok) {
+    assert.equal(legacyParsed.state.tacticalBoard?.obstacles[0].displayMode, undefined,
+      'an older obstacle without a display mode retains the legacy flat default');
+  }
+
   const invalid = structuredClone(bundle);
   invalid.state.tacticalBoard!.tokens[0].imageDataUri = 'file:///another-device.png';
   assert.equal(parseCampaignFile(JSON.stringify(invalid)).ok, false);
