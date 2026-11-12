@@ -759,12 +759,10 @@ function reconcileInitiativeCharacters(parsed: AppState): AppState {
     initiativeEntries = [...initiativeEntries, ...migratedVehicleEntries];
   }
   initiativeEntries = syncVehicleInitiativeEntries(initiativeEntries, characters);
-  const shouldSelectFirstMigratedEntry = migratedVehicleEntries.length > 0
-    && (!parsed.activeEntryId || !initiativeEntries.some(entry => entry.id === parsed.activeEntryId));
-  const activeEntryId = shouldSelectFirstMigratedEntry
-    ? initiativeEntries[0]?.id ?? null
-    : parsed.activeEntryId;
-  if (shouldSelectFirstMigratedEntry) {
+  const activeEntryId = initiativeEntries.some(entry => entry.id === parsed.activeEntryId)
+    ? parsed.activeEntryId
+    : initiativeEntries[0]?.id ?? null;
+  if (activeEntryId !== parsed.activeEntryId) {
     initiativeEntries = initiativeEntries.map(entry => ({ ...entry, isActive: entry.id === activeEntryId }));
   }
   return {
@@ -1874,8 +1872,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const characterWithNpcAmmo = s.automaticInventoryTrackingEnabled
         ? provisionNpcAmmo(normalized, [...BUILT_IN_WEAPONS, ...s.customWeapons], [...AMMO_TYPES, ...s.customAmmo])
         : normalized;
+      const previousCharacter = s.characters.find(c => c.id === migratedCharacter.id);
       const updatedCharacters = s.characters.map(c => c.id === migratedCharacter.id ? characterWithNpcAmmo : c);
-      const updatedInitiativeEntries = syncVehicleInitiativeEntries(
+      let updatedInitiativeEntries = syncVehicleInitiativeEntries(
         s.initiativeEntries.map(entry =>
           entry.characterId === migratedCharacter.id
             ? migratedCharacter.vehicle
@@ -1892,10 +1891,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
         updatedCharacters,
       );
+      if (
+        s.combatActive
+        && previousCharacter?.inStorage
+        && !characterWithNpcAmmo.inStorage
+        && characterWithNpcAmmo.vehicle
+        && !updatedInitiativeEntries.some(entry => entry.turnKind === 'vehicle' && entry.characterId === characterWithNpcAmmo.id)
+      ) {
+        const driverEntry = characterWithNpcAmmo.vehicleCrew?.pilotCharacterId
+          ? updatedInitiativeEntries.find(entry =>
+              entry.characterId === characterWithNpcAmmo.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
+          : undefined;
+        updatedInitiativeEntries = syncVehicleInitiativeEntries([
+          ...updatedInitiativeEntries,
+          createVehicleInitiativeEntry(characterWithNpcAmmo, driverEntry),
+        ], updatedCharacters);
+      }
+      const activeEntryId = updatedInitiativeEntries.some(entry => entry.id === s.activeEntryId)
+        ? s.activeEntryId
+        : updatedInitiativeEntries[0]?.id ?? null;
       return {
         ...s,
         characters: updatedCharacters,
-        initiativeEntries: updatedInitiativeEntries,
+        initiativeEntries: activeEntryId === s.activeEntryId
+          ? updatedInitiativeEntries
+          : updatedInitiativeEntries.map(entry => ({ ...entry, isActive: entry.id === activeEntryId })),
+        activeEntryId,
       };
     });
   }, []);

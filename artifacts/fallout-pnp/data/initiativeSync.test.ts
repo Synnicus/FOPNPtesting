@@ -198,6 +198,38 @@ test('loaded combat entries are synchronized and sorted from saved driver assign
   assert.equal(loadedEntries[2].hasAssignedDriver, false);
 });
 
+test('stored vehicles leave turn order and redeploy at their current driver initiative', () => {
+  const activeCharacter = driverEntry('active-character', 19, 7);
+  const pilot = driverEntry('pilot', 12, 4);
+  const otherCharacter = driverEntry('other-character', 8, 2);
+  const deployedVehicle = vehicleCharacter('truck', 'pilot');
+  const activeVehicleEntry = createVehicleInitiativeEntry(deployedVehicle, pilot);
+  const entries = [activeCharacter, otherCharacter, pilot, activeVehicleEntry];
+
+  const storedEntries = syncVehicleInitiativeEntries(
+    entries,
+    [{ ...deployedVehicle, inStorage: true }],
+  );
+  assert.deepEqual(storedEntries, [activeCharacter, pilot, otherCharacter],
+    'storing a vehicle leaves every character turn and its active state intact');
+
+  const currentPilot = { ...pilot, initiative: 24, sequence: 9 };
+  const redeployed = { ...deployedVehicle, inStorage: false };
+  const restoredEntries = syncVehicleInitiativeEntries([
+    ...storedEntries.map(entry => entry.id === pilot.id ? currentPilot : entry),
+    createVehicleInitiativeEntry(redeployed, currentPilot),
+  ], [redeployed]);
+  const restoredVehicleEntry = restoredEntries.find(entry => entry.turnKind === 'vehicle');
+  assert.equal(restoredVehicleEntry?.driverInitiative, 24);
+  assert.equal(restoredVehicleEntry?.sequence, 9);
+  assert.deepEqual(restoredEntries.map(entry => entry.id), [
+    pilot.id,
+    activeCharacter.id,
+    otherCharacter.id,
+    activeVehicleEntry.id,
+  ]);
+});
+
 test('initiative setup includes vehicles and each vehicle turn resolves on its own turn', () => {
   const appSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const contextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
@@ -209,7 +241,8 @@ test('initiative setup includes vehicles and each vehicle turn resolves on its o
   assert.match(contextSource, /resolveDrivingVehicleTurn\(/);
   assert.match(contextSource, /End each vehicle turn in driver-initiative order/);
   assert.match(contextSource, /initiativeEntries = syncVehicleInitiativeEntries\(initiativeEntries, characters\)/);
-  assert.match(contextSource, /const updatedInitiativeEntries = syncVehicleInitiativeEntries\(/);
+  assert.match(contextSource, /let updatedInitiativeEntries = syncVehicleInitiativeEntries\(/);
+  assert.match(contextSource, /const activeEntryId = updatedInitiativeEntries\.some\(entry => entry\.id === s\.activeEntryId\)\s*\?\s*s\.activeEntryId/);
   assert.match(contextSource, /initiativeEntries: syncVehicleInitiativeEntries\(/);
   assert.match(visualizerSource, /app\.initiativeEntries\.map\(e =>/,
     'the initiative display renders the synchronized order without sorting it independently');

@@ -63,7 +63,10 @@ export function syncVehicleInitiativeEntries(
       : []),
   );
   const characterById = new Map(characters.map(character => [character.id, character]));
-  return sortInitiativeEntries(entries.map(entry => {
+  return sortInitiativeEntries(entries.filter(entry => {
+    if (entry.turnKind !== 'vehicle' || !entry.characterId) return true;
+    return !characterById.get(entry.characterId)?.inStorage;
+  }).map(entry => {
     if (entry.turnKind !== 'vehicle' || !entry.characterId) return entry;
     const vehicle = characterById.get(entry.characterId);
     if (!vehicle) return { ...entry, currentAP: 0, maxAP: 0, tempAC: 0 };
