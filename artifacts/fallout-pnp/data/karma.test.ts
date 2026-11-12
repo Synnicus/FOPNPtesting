@@ -86,6 +86,15 @@ test('legacy characters normalize to neutral Karma and new totals can be derived
   }), { karma: 250, karmaLog: history });
 });
 
+test('a character with an empty Karma history keeps its neutral standing and level title', () => {
+  const karma = normalizeKarmaFields({ karma: 0, karmaLog: [] });
+
+  assert.equal(karma.karma, 0);
+  assert.deepEqual(karma.karmaLog, []);
+  assert.equal(karmaGroupFor(karma.karma), 'Neutral');
+  assert.equal(karmaTitleFor(2, karma.karma), 'Wasteland Renegade');
+});
+
 test('deleting a Karma entry recalculates the total from the remaining log without mutating it', () => {
   const history = [
     { id: 'good', change: 300, reason: 'Helped a settlement', createdAt: 1 },

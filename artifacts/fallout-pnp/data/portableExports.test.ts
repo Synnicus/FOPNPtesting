@@ -74,11 +74,18 @@ import {
 import { loadCampaignSnapshot, saveCampaignSnapshot } from './campaignPersistence.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import { bytesToBase64 } from '../components/tactical/modelFormat.ts';
+import {
+  karmaGroupFor,
+  karmaTitleFor,
+  normalizeKarmaFields,
+  removeKarmaLogEntry,
+} from './karma.ts';
 
 const portraitOwnerId = (asset: PortablePortraitAsset) =>
   asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const campaignScreen = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
+const appContextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
 
 function sourceBetween(source: string, start: string, end: string): string {
   const startIndex = source.indexOf(start);
@@ -2377,6 +2384,49 @@ test('Karma totals and chronological logs survive individual and campaign portab
     assert.equal(parsedCampaign.bundle.state.characters[0].karma, 250);
     assert.deepEqual(parsedCampaign.bundle.state.characters[0].karmaLog, karmaLog);
   }
+});
+
+test('an empty Karma history stays neutral through portable character export and import', async () => {
+  const removedFinalEntry = removeKarmaLogEntry([{
+    id: 'final-karma-entry',
+    change: 25,
+    reason: 'Helped a traveler',
+    createdAt: 1000,
+  }], 'final-karma-entry');
+  assert.ok(removedFinalEntry, 'removing the final Karma entry produces a neutral character state');
+  const neutralCharacter: Character = { ...character, level: 2, ...removedFinalEntry };
+  const exported = createCharacterBundle(neutralCharacter, [customWeapon], [customArmor]);
+
+  assert.equal(exported.character.karma, 0, 'portable conversion exports the zero Karma total');
+  assert.deepEqual(exported.character.karmaLog, [], 'portable conversion exports the empty history');
+
+  let importedCharacter: Character | undefined;
+  const result = await withParsedIndividualFile(JSON.stringify(exported), parsed => {
+    assert.equal(parsed.kind, 'character');
+    if (parsed.kind !== 'character') return;
+    importedCharacter = {
+      ...parsed.bundle.character,
+      ...normalizeKarmaFields(parsed.bundle.character),
+    };
+  });
+
+  assert.equal(result.ok, true, 'the portable character import accepts the empty Karma history');
+  assert.ok(importedCharacter, 'the import callback receives the character');
+  assert.equal(importedCharacter.karma, 0);
+  assert.deepEqual(importedCharacter.karmaLog, []);
+  assert.equal(karmaGroupFor(importedCharacter.karma), 'Neutral');
+  assert.equal(karmaTitleFor(importedCharacter.level, importedCharacter.karma), 'Wasteland Renegade');
+
+  const importFlow = sourceBetween(
+    campaignScreen,
+    'const importIndividualJson = async',
+    'const importJsonFile = async',
+  );
+  assert.match(campaignScreen, /withParsedIndividualFile\(trimmed/);
+  assert.match(importFlow, /if \(characterExists\) updateCharacter\(importedCharacter\);\s*else addCharacter\(importedCharacter\);/);
+  assert.match(appContextSource, /function normalizeCharacterAmmoStates\([\s\S]*?\.\.\.normalizeKarmaFields\(character\)/);
+  assert.match(appContextSource, /const addCharacter = useCallback\([\s\S]*?normalizeCharacterAmmoStates\(migratedCharacter/);
+  assert.match(appContextSource, /const updateCharacter = useCallback\([\s\S]{0,5000}?normalizeCharacterAmmoStates\(/);
 });
 
 test('portable imports accept legacy characters but reject invalid or inconsistent Karma data', () => {
