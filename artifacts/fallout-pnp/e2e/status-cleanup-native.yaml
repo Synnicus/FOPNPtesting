@@ -1,5 +1,6 @@
 # Run against an installed Android or iOS build; campaign imports replace the
-# active campaign. The test saves both fixture campaigns before switching.
+# active campaign. The test saves both fixture campaigns before switching and
+# overwrites the target library entry after cleanup.
 appId: ${APP_ID}
 ---
 - launchApp
@@ -44,6 +45,28 @@ appId: ${APP_ID}
 - tapOn:
     id: campaign-import-json-submit
 - assertVisible: "Campaign loaded successfully."
+
+# Save the uncleaned target campaign with identifying notes before cleanup.
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: ${TEST_NAME}
+- tapOn:
+    id: new-campaign-description
+- inputText: ${TEST_DESCRIPTION}
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+- assertVisible: "${TEST_NAME}"
+- assertVisible: "${TEST_DESCRIPTION}"
+- tapOn:
+    id: close-campaign-library
+
 - tapOn: "Characters"
 - scrollUntilVisible:
     element: "Minor Withdrawal"
@@ -78,19 +101,20 @@ appId: ${APP_ID}
 - assertNotVisible: "Campaign cleanup temporary effect"
 - assertNotVisible: "Minor Withdrawal"
 
-# Save the cleaned campaign, then switch away to the separate saved campaign.
+# Overwrite the existing target library entry with its cleaned campaign state.
 - tapOn: "Campaign"
 - tapOn:
     id: campaign-save-button
-- tapOn:
-    id: save-current-campaign
-- tapOn:
-    id: new-campaign-name
-- inputText: ${TEST_NAME}
-- hideKeyboard
-- tapOn:
-    id: confirm-save-campaign
+- scrollUntilVisible:
+    element: "Save / Overwrite ${TEST_NAME}"
+    direction: DOWN
+- tapOn: "Save / Overwrite ${TEST_NAME}"
+- assertVisible: "Overwrite saved campaign?"
+- assertVisible: "Its name and description will be kept."
+- tapOn: "Save"
 - assertVisible: "Campaign saved."
+- assertVisible: "${TEST_NAME}"
+- assertVisible: "${TEST_DESCRIPTION}"
 - tapOn:
     id: close-campaign-library
 - tapOn:
