@@ -3,18 +3,10 @@ import { Image, type ImageSourcePropType, LayoutChangeEvent, StyleSheet, View } 
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { LocalizedText, LocalizedTouchableOpacity } from '@/components/LocalizedText';
+import type { AimedTargetArchetype } from '@/context/types';
 import { aimedTargetRegionPoint } from '@/data/aimedTargeting';
 
-export type AimedTargetArchetype =
-  | 'humanoid'
-  | 'dog'
-  | 'robot'
-  | 'deathclaw'
-  | 'radscorpion'
-  | 'brahmin'
-  | 'car'
-  | 'militaryCar'
-  | 'tank';
+export type { AimedTargetArchetype } from '@/context/types';
 
 export type AimedTargetOption = {
   key: string;

@@ -181,7 +181,15 @@ test('custom race profiles validate their ranges and protection parameters', () 
   assert.equal(validateCustomRace(synthProfile), true);
   assert.equal(validateCustomRace({
     ...synthProfile,
+    aimedTargetArchetype: 'robot',
+  }), true);
+  assert.equal(validateCustomRace({
+    ...synthProfile,
     specialMin: { ...special, strength: 8 },
+  }), false);
+  assert.equal(validateCustomRace({
+    ...synthProfile,
+    aimedTargetArchetype: 'dragon',
   }), false);
   assert.equal(validateCustomRace({
     ...synthProfile,

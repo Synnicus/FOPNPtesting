@@ -445,6 +445,7 @@ test('custom race profiles and racial tags survive individual and campaign porta
     playable: true,
     perksPerLevels: 3,
     naturalACBonus: 1,
+    aimedTargetArchetype: 'robot',
   };
   const tag: CampaignRaceTag = { id: 'race-cybernetic', label: 'Cybernetic' };
   const customRaceCharacter: Character = {
@@ -460,6 +461,7 @@ test('custom race profiles and racial tags survive individual and campaign porta
   assert.equal(individualParsed.ok, true);
   if (individualParsed.ok && individualParsed.kind === 'character') {
     assert.equal(individualParsed.bundle.character.customRaceProfile?.id, profile.id);
+    assert.equal(individualParsed.bundle.character.customRaceProfile?.aimedTargetArchetype, 'robot');
     assert.deepEqual(individualParsed.bundle.campaignRaceTags, [tag]);
     assert.deepEqual(individualParsed.bundle.character.raceTags, [tag.id]);
   }
@@ -474,6 +476,7 @@ test('custom race profiles and racial tags survive individual and campaign porta
   assert.equal(campaignParsed.ok, true);
   if (campaignParsed.ok && campaignParsed.source === 'portable') {
     assert.deepEqual(campaignParsed.bundle.state.customRaces, [profile]);
+    assert.equal(campaignParsed.bundle.state.characters[0].customRaceProfile?.aimedTargetArchetype, 'robot');
     assert.deepEqual(campaignParsed.bundle.state.campaignRaceTags, [tag]);
     assert.deepEqual(campaignParsed.bundle.state.characters[0].raceTags, [tag.id]);
   }

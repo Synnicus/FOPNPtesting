@@ -1,16 +1,22 @@
-import type { Character, Injury, VehicleSystem } from '../context/types.ts';
+import type { AimedTargetArchetype, Character, Injury, VehicleSystem } from '../context/types.ts';
 import type { BodyPart } from './criticals.ts';
 
-export type AimedTargetArchetype =
-  | 'humanoid'
-  | 'dog'
-  | 'robot'
-  | 'deathclaw'
-  | 'radscorpion'
-  | 'brahmin'
-  | 'car'
-  | 'militaryCar'
-  | 'tank';
+export type { AimedTargetArchetype } from '../context/types.ts';
+
+export const AIMED_TARGET_ARCHETYPE_OPTIONS: readonly {
+  value: AimedTargetArchetype;
+  label: string;
+}[] = [
+  { value: 'humanoid', label: 'Humanoid' },
+  { value: 'dog', label: 'Dog / Wolf' },
+  { value: 'robot', label: 'Robot' },
+  { value: 'deathclaw', label: 'Deathclaw' },
+  { value: 'radscorpion', label: 'Radscorpion' },
+  { value: 'brahmin', label: 'Brahmin' },
+  { value: 'car', label: 'Car' },
+  { value: 'militaryCar', label: 'Military Car' },
+  { value: 'tank', label: 'Tank' },
+];
 
 export type AimedTargetKey = BodyPart | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
 
@@ -165,7 +171,7 @@ export function aimedTargetRegionPoint(
 }
 
 export function aimedTargetArchetype(
-  target: Pick<Character, 'race' | 'raceTags' | 'vehicle'>,
+  target: Pick<Character, 'race' | 'raceTags' | 'vehicle' | 'customRaceId' | 'customRaceProfile'>,
 ): AimedTargetArchetype {
   if (target.vehicle) {
     const vehicle = target.vehicle;
@@ -175,6 +181,12 @@ export function aimedTargetArchetype(
       return 'militaryCar';
     }
     return 'car';
+  }
+
+  if (target.race === 'customRace' && target.customRaceProfile
+    && (!target.customRaceId || target.customRaceProfile.id === target.customRaceId)
+    && target.customRaceProfile.aimedTargetArchetype) {
+    return target.customRaceProfile.aimedTargetArchetype;
   }
 
   const tags = (target.raceTags ?? []).map(tag => tag.toLowerCase());

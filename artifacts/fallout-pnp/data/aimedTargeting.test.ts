@@ -72,6 +72,31 @@ test('racial tags select the correct creature diagram, with humanoid as the safe
   }
 });
 
+test('a custom race profile diagram overrides inferred racial tags', () => {
+  const customProfile = {
+    id: 'custom-canid',
+    name: 'Clockwork Hound',
+    aimedTargetArchetype: 'robot',
+  };
+  assert.equal(aimedTargetArchetype(character({
+    race: 'customRace',
+    raceTags: ['race-wolf'],
+    customRaceId: customProfile.id,
+    customRaceProfile: customProfile as Character['customRaceProfile'],
+  })), 'robot');
+
+  assert.equal(aimedTargetArchetype(character({
+    race: 'customRace',
+    raceTags: ['race-wolf'],
+    customRaceId: 'different-profile',
+    customRaceProfile: customProfile as Character['customRaceProfile'],
+  })), 'dog', 'a mismatched character snapshot does not override tag inference');
+  assert.equal(aimedTargetArchetype(character({
+    race: 'customRace',
+    raceTags: ['race-wolf'],
+  })), 'dog', 'legacy custom races still use their inferred tag diagram');
+});
+
 test('vehicle categories select car, military car, and tank diagrams', () => {
   const profile = (vehicleId: string): VehicleProfile => ({
     ...BUILT_IN_VEHICLES.find(item => item.id === vehicleId)!,

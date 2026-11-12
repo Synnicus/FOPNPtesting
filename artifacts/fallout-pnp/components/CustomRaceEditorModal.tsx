@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-n
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import type { CustomRaceDefinition, SPECIALStats, Weapon } from '@/context/types';
 import { getRaceById, validateCustomRace } from '@/data/races';
+import { AIMED_TARGET_ARCHETYPE_OPTIONS } from '@/data/aimedTargeting';
 import { useColors } from '@/hooks/useColors';
 
 const SPECIAL_KEYS: (keyof SPECIALStats)[] = [
@@ -46,6 +47,7 @@ function makeDraft(initial?: CustomRaceDefinition | null): CustomRaceDefinition 
     benefits: [],
     penalties: [],
     playable: true,
+    aimedTargetArchetype: 'humanoid',
   };
 }
 
@@ -138,6 +140,7 @@ export function CustomRaceEditorModal({
       benefits: draft.benefits.map(value => value.trim()).filter(Boolean),
       penalties: draft.penalties.map(value => value.trim()).filter(Boolean),
       playable: true,
+      aimedTargetArchetype: draft.aimedTargetArchetype ?? 'humanoid',
       ...(Object.values(protection).some(value => value !== 0) ? { naturalProtection: protection } : { naturalProtection: undefined }),
     };
     if (!validateCustomRace(cleaned)) {
@@ -219,6 +222,35 @@ export function CustomRaceEditorModal({
               <NumberField label="MELEE BONUS" value={draft.bonusMeleeDamage ?? 0} onChangeText={value => updateNumber('bonusMeleeDamage', value)} />
             </View>
             <Text style={{ color: colors.mutedForeground, fontSize: 9, marginBottom: 4 }}>Use 0 for no bonus. Perk cadence is one perk every N levels.</Text>
+
+            <Text style={sectionTitle}>AIMED-SHOT DIAGRAM</Text>
+            <Text style={{ color: colors.mutedForeground, fontSize: 9, marginBottom: 7 }}>
+              Choose the body shape shown when this race is targeted in combat.
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {AIMED_TARGET_ARCHETYPE_OPTIONS.map(option => {
+                const selected = (draft.aimedTargetArchetype ?? 'humanoid') === option.value;
+                return (
+                  <TouchableOpacity
+                    key={option.value}
+                    testID={`custom-race-aimed-archetype-${option.value}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    onPress={() => setDraft(current => ({ ...current, aimedTargetArchetype: option.value }))}
+                    style={{
+                      paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1,
+                      borderColor: selected ? colors.primary : colors.border,
+                      backgroundColor: selected ? `${colors.primary}22` : 'transparent',
+                      borderRadius: colors.radius,
+                    }}
+                  >
+                    <Text style={{ color: selected ? colors.primary : colors.foreground, fontSize: 10 }}>
+                      {option.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
             <Text style={sectionTitle}>NATURAL DT / DR BY DAMAGE TYPE</Text>
             {DAMAGE_FIELDS.map(([, label, dtKey, drKey]) => (

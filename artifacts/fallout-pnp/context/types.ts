@@ -1,5 +1,17 @@
 // ─── Primitive Types ────────────────────────────────────────────────────────────
 export type DamageType = 'normal' | 'laser' | 'fire' | 'plasma' | 'explosion';
+export const AIMED_TARGET_ARCHETYPES = [
+  'humanoid',
+  'dog',
+  'robot',
+  'deathclaw',
+  'radscorpion',
+  'brahmin',
+  'car',
+  'militaryCar',
+  'tank',
+] as const;
+export type AimedTargetArchetype = typeof AIMED_TARGET_ARCHETYPES[number];
 export type AreaAttackKind =
   | 'explosion' | 'fragmentation' | 'concussion'
   | 'flamethrower' | 'gasInhaled' | 'gasContact'
@@ -168,6 +180,8 @@ export interface RaceProfile {
   bonusHPPerLevel?: number;
   bonusMeleeDamage?: number;
   naturalProtection?: NaturalProtection;
+  /** Optional target diagram; omitted legacy profiles use their inferred race type. */
+  aimedTargetArchetype?: AimedTargetArchetype;
 }
 
 /** Player-created profile; stored once in the campaign and snapshotted on characters. */

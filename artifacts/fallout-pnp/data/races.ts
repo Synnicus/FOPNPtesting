@@ -1,4 +1,5 @@
 import type {
+  AimedTargetArchetype,
   CampaignRaceTag,
   Character,
   CustomRaceDefinition,
@@ -7,6 +8,7 @@ import type {
   RaceType,
   SPECIALStats,
 } from '../context/types.ts';
+import { AIMED_TARGET_ARCHETYPES } from '../context/types.ts';
 
 export interface RaceDefinition extends RaceProfile {}
 
@@ -380,6 +382,8 @@ export function validateCustomRace(value: unknown): value is CustomRaceDefinitio
     || !Array.isArray(race.naturalWeaponIds) || !race.naturalWeaponIds.every(item => typeof item === 'string')
     || !Array.isArray(race.benefits) || !race.benefits.every(item => typeof item === 'string')
     || !Array.isArray(race.penalties) || !race.penalties.every(item => typeof item === 'string')
+    || (race.aimedTargetArchetype !== undefined
+      && !AIMED_TARGET_ARCHETYPES.includes(race.aimedTargetArchetype as AimedTargetArchetype))
     || !['naturalDR', 'naturalGasDR', 'naturalElecDR', 'naturalACBonus']
       .every(key => typeof race[key] === 'number' && Number.isFinite(race[key]))
     || (race.perksPerLevels !== undefined && (!Number.isInteger(race.perksPerLevels) || (race.perksPerLevels as number) < 1 || (race.perksPerLevels as number) > 99))
