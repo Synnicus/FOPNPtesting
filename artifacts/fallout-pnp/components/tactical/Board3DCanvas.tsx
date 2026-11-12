@@ -465,7 +465,7 @@ function addTexture(
     };
     void (async () => {
       try {
-          if (animateGif && typeof uri === 'string') {
+          if ((animateGif || staticFirstFrame) && typeof uri === 'string') {
             const animation = decodeAnimatedGifDataUri(uri);
             if (animation) {
               const state = createAnimatedGifState(animation);
@@ -474,12 +474,14 @@ function addTexture(
                 height: animation.height,
                 pixels: state.pixels,
               });
-              runtime.animatedGifTextures.add({
-                animation,
-                state,
-                texture,
-                nextFrameAt: Date.now() + animation.frames[0].delayMs,
-              });
+              if (animateGif) {
+                runtime.animatedGifTextures.add({
+                  animation,
+                  state,
+                  texture,
+                  nextFrameAt: Date.now() + animation.frames[0].delayMs,
+                });
+              }
               onLoaded(texture);
               return;
             }

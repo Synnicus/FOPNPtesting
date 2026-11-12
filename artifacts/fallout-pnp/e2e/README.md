@@ -216,6 +216,16 @@ pnpm --filter @workspace/fallout-pnp run test:scene-performance-browser
 
 The flow loads six distinct 5,000-triangle miniatures on one 3D map, then changes selection and moves a token. It checks that selection updates do not rebuild the scene, movement reuses unchanged model instances, and the browser does not freeze for a second. This is a web-only performance check.
 
+# Browser animated-standee texture regression
+
+Run from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:animated-standee-browser
+```
+
+The development-only `animated-standee-test` route renders a two-frame GIF standee in Chromium WebGL. Pixel checks verify that both GIF frames reach the rendered texture, disabling animation keeps the first frame, and rebuilding the scene after changing the map or replacing artwork continues to show the correct animation without stale texture colors. This is a web-only check.
+
 # Browser vehicle-wrap artwork regression
 
 Run the browser regression from the repository root using:
