@@ -263,6 +263,8 @@ test('campaign tag managers share one campaign-page entry and retain stable tag 
   assert.match(modPanelSource, /CAMPAIGN EQUIPMENT TAG MANAGER/);
   assert.match(modPanelSource, /campaignRuleTags\.map\(tag =>\s*tag\.id === editingRuleTagId \? \{ \.\.\.tag, label \}/);
   assert.match(modPanelSource, /testID=\{`campaign-rule-tag-retire-\$\{tag\.id\}`\}/);
+  assert.match(modPanelSource, /testID=\{`campaign-rule-tag-usage-\$\{tag\.id\}`\}/);
+  assert.match(modPanelSource, /Weapons \$\{usage\.weapons\} · Armor \$\{usage\.armor\} · Mods \$\{usage\.weaponMods\} · Perk conditions \$\{usage\.perkConditions\}/);
   assert.match(modPanelSource, /tag\.retired \? 'RESTORE' : 'RETIRE'/);
   assert.match(tagMenuSource, /tag\.retired \? ' · RETIRED' : ''/);
 });

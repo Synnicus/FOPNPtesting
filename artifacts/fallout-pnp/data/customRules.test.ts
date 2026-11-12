@@ -15,6 +15,7 @@ import {
   computeAttackCustomPerkEffects,
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
+  countCampaignRuleTagUsage,
   convertBuiltInPerkCombatEffects,
   customRuleConditionMatches,
   customPerkAsPerk,
@@ -492,6 +493,59 @@ test('campaign tag labels resolve through stable IDs after renaming or retiremen
     ]),
     'Renamed Pulse Weapon · RETIRED',
   );
+});
+
+test('campaign equipment tag usage counts campaign item references by category', () => {
+  const tags = [
+    { id: 'pulse', label: 'Pulse', appliesTo: 'weapon' as const },
+    { id: 'ceramic', label: 'Ceramic', appliesTo: 'armor' as const },
+    { id: 'unused', label: 'Unused', appliesTo: 'both' as const },
+  ];
+  const weapons = [
+    { ...weapon, id: 'custom-pulse-1', tags: ['pulse', 'pulse'] },
+    { ...weapon, id: 'custom-pulse-2', tags: ['pulse'] },
+    { ...weapon, id: 'unrelated', tags: ['unknown'] },
+  ];
+  const armor = [{ ...BUILT_IN_ARMOR[0], id: 'custom-armor', tags: ['ceramic'] }];
+  const weaponMods = [{
+    id: 'mod-pulse',
+    name: 'Pulse Mod',
+    description: '',
+    programmatic: false,
+    appliesToTags: ['pulse'],
+    effects: [],
+  }];
+  const perks: CustomPerkDefinition[] = [{
+    id: 'perk-pulse',
+    name: 'Pulse Perk',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: false,
+    effects: [],
+    conditions: { weaponTags: ['pulse'], defenderWeaponTags: ['pulse'], armorTags: ['ceramic'] },
+  }];
+  const counts = countCampaignRuleTagUsage(
+    tags,
+    weapons,
+    armor,
+    weaponMods,
+    perks,
+  );
+
+  assert.deepEqual(counts, {
+    pulse: { weapons: 2, armor: 0, weaponMods: 1, perkConditions: 2 },
+    ceramic: { weapons: 0, armor: 1, weaponMods: 0, perkConditions: 1 },
+    unused: { weapons: 0, armor: 0, weaponMods: 0, perkConditions: 0 },
+  });
+  assert.deepEqual(tags.map(tag => tag.id), ['pulse', 'ceramic', 'unused']);
+  assert.deepEqual(weapons.map(item => item.tags), [['pulse', 'pulse'], ['pulse'], ['unknown']]);
+  assert.deepEqual(armor[0].tags, ['ceramic']);
+  assert.deepEqual(weaponMods[0].appliesToTags, ['pulse']);
+  assert.deepEqual(perks[0].conditions, {
+    weaponTags: ['pulse'], defenderWeaponTags: ['pulse'], armorTags: ['ceramic'],
+  });
 });
 
 test('campaign weapon and armor tags connect custom gear to matching custom perk effects', () => {

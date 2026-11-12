@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   compactCampaignSnapshotState,
@@ -18,13 +18,13 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
-import { computeCustomWeaponModEffects } from '@/data/customRules';
+import { computeCustomWeaponModEffects, countCampaignRuleTagUsage } from '@/data/customRules';
 import { isCampaignStatusDefinition, normalizeCharacterAddictions, resolveHpChange } from '@/data/conditions';
 import { spendLoadedAmmo } from '@/data/ammo';
 import {
@@ -1074,6 +1074,7 @@ function normalizePersistedState(parsed: AppState): AppState {
 }
 
 interface AppContextValue extends AppState {
+  campaignRuleTagUsage: Record<string, CampaignRuleTagUsageCounts>;
   dismissPendingVehicleTreadCrash: (eventId: string) => void;
   reopenPendingVehicleTreadCrash: (eventId: string) => void;
   dismissPendingVehicleCollision: (eventId: string) => void;
@@ -4437,10 +4438,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const allArmor = [...BUILT_IN_ARMOR, ...state.customArmor];
   const allAmmo = [...AMMO_TYPES, ...state.customAmmo];
   const allVehicles = [...BUILT_IN_VEHICLES, ...state.customVehicles];
+  const campaignRuleTagUsage = useMemo(() => countCampaignRuleTagUsage(
+    state.campaignRuleTags,
+    state.customWeapons,
+    state.customArmor,
+    state.customWeaponMods,
+    state.customPerks,
+  ), [
+    state.campaignRuleTags,
+    state.customWeapons,
+    state.customArmor,
+    state.customWeaponMods,
+    state.customPerks,
+  ]);
 
   return (
     <AppContext.Provider value={{
       ...state,
+      campaignRuleTagUsage,
       dismissPendingVehicleTreadCrash,
       reopenPendingVehicleTreadCrash,
       dismissPendingVehicleCollision,

@@ -114,6 +114,13 @@ export interface CampaignRuleTag {
   retired?: boolean;
 }
 
+export interface CampaignRuleTagUsageCounts {
+  weapons: number;
+  armor: number;
+  weaponMods: number;
+  perkConditions: number;
+}
+
 /** A campaign-owned tag that describes a custom racial identity. */
 export interface CampaignRaceTag {
   id: string;

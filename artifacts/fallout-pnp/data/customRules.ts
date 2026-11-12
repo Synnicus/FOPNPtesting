@@ -2,6 +2,7 @@ import type {
   Armor,
   CampaignChemTag,
   CampaignRuleTag,
+  CampaignRuleTagUsageCounts,
   CampaignStatusDefinition,
   Character,
   CustomConsumable,
@@ -22,6 +23,54 @@ import { rebaseSkillValue } from './skillAdvancement.ts';
 import { getCharacterRaceTagIds } from './races.ts';
 import { CONDITION_DEFINITIONS } from './conditions.ts';
 import { getChemProfileChoices, CHEMS, getCampaignChemConditionTagId } from './chems.ts';
+
+/** Counts saved campaign content that references each campaign-defined equipment tag. */
+export function countCampaignRuleTagUsage(
+  tags: CampaignRuleTag[],
+  weapons: Weapon[],
+  armor: Armor[],
+  weaponMods: CustomWeaponMod[],
+  perks: CustomPerkDefinition[],
+): Record<string, CampaignRuleTagUsageCounts> {
+  const counts = Object.fromEntries(tags.map(tag => [tag.id, {
+    weapons: 0,
+    armor: 0,
+    weaponMods: 0,
+    perkConditions: 0,
+  }])) as Record<string, CampaignRuleTagUsageCounts>;
+
+  const countItems = (
+    items: Array<{ tags?: string[] }>,
+    category: 'weapons' | 'armor',
+  ) => {
+    for (const item of items) {
+      for (const tagId of new Set(item.tags ?? [])) {
+        if (counts[tagId]) counts[tagId][category] += 1;
+      }
+    }
+  };
+  countItems(weapons, 'weapons');
+  countItems(armor, 'armor');
+
+  for (const mod of weaponMods) {
+    for (const tagId of new Set(mod.appliesToTags ?? [])) {
+      if (counts[tagId]) counts[tagId].weaponMods += 1;
+    }
+  }
+  for (const perk of perks) {
+    const conditions = perk.conditions;
+    const referencedTagIds = [
+      ...(conditions?.weaponTags ?? []),
+      ...(conditions?.armorTags ?? []),
+      ...(conditions?.defenderWeaponTags ?? []),
+      ...(conditions?.defenderArmorTags ?? []),
+    ];
+    for (const tagId of referencedTagIds) {
+      if (counts[tagId]) counts[tagId].perkConditions += 1;
+    }
+  }
+  return counts;
+}
 
 const BUILT_IN_PERK_EFFECT_LABELS: Partial<Record<keyof NonNullable<BuiltInPerk['combatEffect']>, string>> = {
   toHitBonus: 'to-hit bonus',

@@ -466,7 +466,7 @@ export default function CustomRulesPanel({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const {
-    customWeaponMods, customPerks, campaignRuleTags, saveCustomRules,
+    customWeaponMods, customPerks, campaignRuleTags, campaignRuleTagUsage, saveCustomRules,
     customConsumables,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
     updateCharacter,
@@ -594,6 +594,9 @@ export default function CustomRulesPanel({
   ).map(tag => ({ ...tag, appliesTo: 'both' as const }));
   const displayRuleTag = (tagId: string, labels: Readonly<Record<string, string>> = {}) =>
     getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags, labels);
+  const getRuleTagUsage = (tagId: string) => campaignRuleTagUsage[tagId] ?? {
+    weapons: 0, armor: 0, weaponMods: 0, perkConditions: 0,
+  };
 
   const toggleModWeaponTag = (tagId: string) => {
     setModAppliesToTags(current => current.includes(tagId)
@@ -1419,56 +1422,65 @@ export default function CustomRulesPanel({
               No campaign-defined equipment tags yet. Add one from a weapon, armor, mod, or perk editor.
             </Text>
           )}
-          {campaignRuleTags.map(tag => (
-            <View key={tag.id} testID={`campaign-rule-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
-              {editingRuleTagId === tag.id ? (
-                <>
-                  <Field label="TAG LABEL" value={ruleTagLabel} onChangeText={setRuleTagLabel} placeholder="Tag name" />
-                  {!!ruleTagError && (
-                    <Text testID="campaign-rule-tag-error" style={{ color: colors.destructive, fontSize: 10, marginBottom: 8 }}>
-                      {ruleTagError}
-                    </Text>
-                  )}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                    <PanelButton label="SAVE LABEL" onPress={saveRuleTagLabel} />
-                    <PanelButton label="CANCEL" onPress={() => { setEditingRuleTagId(null); setRuleTagLabel(''); setRuleTagError(''); }} />
-                  </View>
-                </>
-              ) : (
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: tag.retired ? colors.mutedForeground : colors.primary, fontFamily: 'Inter_700Bold' }}>
-                      {tag.label}{tag.retired ? ' · RETIRED' : ''}
-                    </Text>
-                    <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
-                      {tag.appliesTo === 'both' ? 'Weapon and armor' : tag.appliesTo === 'weapon' ? 'Weapon' : 'Armor'} · ID {tag.id}
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={`Rename ${tag.label}`}
-                    testID={`campaign-rule-tag-rename-${tag.id}`}
+          {campaignRuleTags.map(tag => {
+            const usage = getRuleTagUsage(tag.id);
+            return (
+              <View key={tag.id} testID={`campaign-rule-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
+                {editingRuleTagId === tag.id ? (
+                  <>
+                    <Field label="TAG LABEL" value={ruleTagLabel} onChangeText={setRuleTagLabel} placeholder="Tag name" />
+                    {!!ruleTagError && (
+                      <Text testID="campaign-rule-tag-error" style={{ color: colors.destructive, fontSize: 10, marginBottom: 8 }}>
+                        {ruleTagError}
+                      </Text>
+                    )}
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                      <PanelButton label="SAVE LABEL" onPress={saveRuleTagLabel} />
+                      <PanelButton label="CANCEL" onPress={() => { setEditingRuleTagId(null); setRuleTagLabel(''); setRuleTagError(''); }} />
+                    </View>
+                  </>
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: tag.retired ? colors.mutedForeground : colors.primary, fontFamily: 'Inter_700Bold' }}>
+                        {tag.label}{tag.retired ? ' · RETIRED' : ''}
+                      </Text>
+                      <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
+                        {tag.appliesTo === 'both' ? 'Weapon and armor' : tag.appliesTo === 'weapon' ? 'Weapon' : 'Armor'} · ID {tag.id}
+                      </Text>
+                      <Text
+                        testID={`campaign-rule-tag-usage-${tag.id}`}
+                        style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}
+                      >
+                        {`Weapons ${usage.weapons} · Armor ${usage.armor} · Mods ${usage.weaponMods} · Perk conditions ${usage.perkConditions}`}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Rename ${tag.label}`}
+                      testID={`campaign-rule-tag-rename-${tag.id}`}
                       onPress={() => { setEditingRuleTagId(tag.id); setRuleTagLabel(tag.label); setRuleTagError(''); }}
-                  >
-                    <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>RENAME</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={`${tag.retired ? 'Restore' : 'Retire'} ${tag.label}`}
-                    testID={`campaign-rule-tag-retire-${tag.id}`}
-                    onPress={() => changeRules({
-                      campaignRuleTags: campaignRuleTags.map(item =>
-                        item.id === tag.id ? { ...item, retired: !tag.retired } : item),
-                    })}
-                  >
-                    <Text style={{ color: tag.retired ? colors.primary : colors.destructive, paddingHorizontal: 5 }}>
-                      {tag.retired ? 'RESTORE' : 'RETIRE'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-          ))}
+                    >
+                      <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>RENAME</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`${tag.retired ? 'Restore' : 'Retire'} ${tag.label}`}
+                      testID={`campaign-rule-tag-retire-${tag.id}`}
+                      onPress={() => changeRules({
+                        campaignRuleTags: campaignRuleTags.map(item =>
+                          item.id === tag.id ? { ...item, retired: !tag.retired } : item),
+                      })}
+                    >
+                      <Text style={{ color: tag.retired ? colors.primary : colors.destructive, paddingHorizontal: 5 }}>
+                        {tag.retired ? 'RESTORE' : 'RETIRE'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            );
+          })}
         </ScrollView>
       )}
     </View>
