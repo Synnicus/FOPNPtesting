@@ -302,12 +302,10 @@ export default function CampaignScreen() {
     saveCampaignTools,
     saveCustomCombatWeaponSoundProfiles,
     saveCampaignRaceTags,
-    addCustomAmmo,
     allVehicles,
     allWeapons,
     allArmor,
-    addCharacter,
-    updateCharacter,
+    importIndividualCharacterBundle,
     addCustomWeapon,
     updateCustomWeapon,
     addCustomArmor,
@@ -702,35 +700,14 @@ export default function CampaignScreen() {
         if (failed > 0) importSession.cleanup();
       }
 
-      for (const weapon of bundle.customWeapons) {
-        const exists = customWeapons.some(existing => existing.id === weapon.id);
-        if (exists && choice === 'replace') updateCustomWeapon(weapon);
-        else if (!exists) addCustomWeapon(weapon);
-      }
-      for (const armor of bundle.customArmor) {
-        const exists = customArmor.some(existing => existing.id === armor.id);
-        if (exists && choice === 'replace') updateCustomArmor(armor);
-        else if (!exists) addCustomArmor(armor);
-      }
       const existingAmmoIds = new Set(customAmmo.map(ammo => ammo.id));
       let ammoAdded = 0;
       for (const ammo of bundle.customAmmo ?? []) {
         if (existingAmmoIds.has(ammo.id)) continue;
-        addCustomAmmo(ammo);
         existingAmmoIds.add(ammo.id);
         ammoAdded += 1;
       }
-      if (willImportCharacter && bundle.campaignRaceTags?.length) {
-        const mergedTags = new Map(campaignRaceTags.map(tag => [tag.id, tag]));
-        for (const tag of bundle.campaignRaceTags) {
-          if (choice === 'replace' || !mergedTags.has(tag.id)) mergedTags.set(tag.id, tag);
-        }
-        saveCampaignRaceTags([...mergedTags.values()]);
-      }
-      if (willImportCharacter) {
-        if (characterExists) updateCharacter(importedCharacter);
-        else addCharacter(importedCharacter);
-      }
+      importIndividualCharacterBundle({ ...bundle, character: importedCharacter }, choice, willImportCharacter);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       const characterNote = willImportCharacter
         ? `${bundle.character.name} was imported.`

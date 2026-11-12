@@ -10,6 +10,11 @@ import {
 const campaignTabSource = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
 const campaignLibrarySource = readFileSync(new URL('../components/CampaignLibraryModal.tsx', import.meta.url), 'utf8');
 const localizedTextSource = readFileSync(new URL('../components/LocalizedText.tsx', import.meta.url), 'utf8');
+const appContextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
+const characterImportTransactionSource = readFileSync(
+  new URL('./characterImportTransaction.ts', import.meta.url),
+  'utf8',
+);
 
 function sourceBetween(source: string, start: string, end: string): string {
   const startIndex = source.indexOf(start);
@@ -130,20 +135,25 @@ test('individual vehicle import applies the tested conflict resolution before mu
     'the UI adds only linked weapons approved by the resolver');
 });
 
-test('individual character import adds missing custom ammo before normalizing the character', () => {
+test('individual character import stages custom ammo before normalizing the character', () => {
   const individualCharacterImport = sourceBetween(
     campaignTabSource,
     'const { bundle, ignoredAssets } = parsed;',
-    'const importJsonFile = async',
+    'const characterNote =',
   );
-  const ammoMerge = individualCharacterImport.indexOf('for (const ammo of bundle.customAmmo ?? [])');
-  const characterCommit = individualCharacterImport.indexOf('if (characterExists) updateCharacter(importedCharacter)');
 
-  assert.notEqual(ammoMerge, -1, 'the character import processes custom ammo dependencies');
-  assert.ok(ammoMerge < characterCommit, 'custom ammo definitions are added before character normalization');
+  assert.match(individualCharacterImport, /for \(const ammo of bundle\.customAmmo \?\? \[\]\)/,
+    'the import summary counts custom ammo that is not already present');
+  assert.match(individualCharacterImport, /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/,
+    'all character dependencies are passed to the atomic context update');
   assert.match(
-    individualCharacterImport,
-    /if \(existingAmmoIds\.has\(ammo\.id\)\) continue;\s+addCustomAmmo\(ammo\);/,
-    'matching campaign ammo definitions are kept instead of overwritten',
+    characterImportTransactionSource,
+    /for \(const ammo of bundle\.customAmmo \?\? \[\]\)[\s\S]*?return importCharacter\s*\?\s*prepareCharacter\(candidate/,
+    'custom ammo is staged before character preparation can fail',
+  );
+  assert.match(
+    appContextSource,
+    /const allAmmo = \[\.\.\.AMMO_TYPES, \.\.\.candidate\.customAmmo\]/,
+    'character normalization uses the staged campaign ammo definitions',
   );
 });

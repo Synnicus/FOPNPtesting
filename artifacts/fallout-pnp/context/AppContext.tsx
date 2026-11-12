@@ -56,6 +56,8 @@ import {
   shouldMigrateSpawnedNpcArmorClass,
 } from '@/data/bestiary';
 import { isBestiaryTemplateRecord } from '@/data/portableExports';
+import type { PortableCharacterBundle } from '@/data/portableExports';
+import { applyPortableCharacterBundle } from '@/data/characterImportTransaction';
 import { AP_COSTS } from '@/data/apCosts';
 import {
   advanceCombatSkillTurn,
@@ -1134,6 +1136,11 @@ interface AppContextValue extends AppState {
 
   addCharacter: (char: Character) => void;
   updateCharacter: (char: Character) => void;
+  importIndividualCharacterBundle: (
+    bundle: PortableCharacterBundle,
+    choice: 'replace' | 'keep',
+    importCharacter: boolean,
+  ) => void;
   deleteCharacter: (id: string) => void;
   cloneCharacter: (id: string) => void;
   moveCharacter: (characterId: string, targetCharacterId: string) => void;
@@ -1932,6 +1939,139 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
   }, []);
+
+  const importIndividualCharacterBundle = useCallback((
+    bundle: PortableCharacterBundle,
+    choice: 'replace' | 'keep',
+    importCharacter: boolean,
+  ) => {
+    setState(current => applyPortableCharacterBundle(
+      current,
+      bundle,
+      choice,
+      importCharacter,
+      (candidate, importedCharacter, replaceExisting) => {
+        const migratedCharacter = migrateLegacyTraitPerks(importedCharacter);
+        const existingCharacter = candidate.characters.find(character => character.id === migratedCharacter.id);
+        if (!existingCharacter) {
+          const allWeapons = [...BUILT_IN_WEAPONS, ...candidate.customWeapons];
+          const allAmmo = [...AMMO_TYPES, ...candidate.customAmmo];
+          const normalized = normalizeCharacterAmmoStates(
+            migratedCharacter, allWeapons, allAmmo, candidate.customWeaponMods,
+          );
+          const addedCharacter = candidate.automaticInventoryTrackingEnabled
+            ? provisionNpcAmmo(normalized, allWeapons, allAmmo)
+            : normalized;
+          const driverEntry = addedCharacter.vehicleCrew?.pilotCharacterId
+            ? candidate.initiativeEntries.find(entry =>
+                entry.characterId === addedCharacter.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
+            : undefined;
+          const initiativeEntries = candidate.combatActive && addedCharacter.vehicle
+            ? syncVehicleInitiativeEntries([
+                ...candidate.initiativeEntries,
+                createVehicleInitiativeEntry(addedCharacter, driverEntry),
+              ], [...candidate.characters, addedCharacter])
+            : candidate.initiativeEntries;
+          return {
+            ...markConditionSemanticsV2(candidate),
+            characters: [...candidate.characters, addedCharacter],
+            initiativeEntries,
+          };
+        }
+        if (!replaceExisting) return candidate;
+
+        const allArmor = [...BUILT_IN_ARMOR, ...candidate.customArmor];
+        const sheet = resolveCharacterArmorSheet(
+          migratedCharacter,
+          allArmor,
+          false,
+          candidate.hardcoreRadiationRules,
+          candidate.mutantGhoulRadiationRules,
+          candidate.ghoulRadiationHealingOption,
+        );
+        const vehicleStructure = migratedCharacter.vehicle?.systems.find(system => system.kind === 'structure')
+          ?? migratedCharacter.vehicle?.systems[0];
+        const normalized = normalizeCharacterAmmoStates(
+          {
+            ...migratedCharacter,
+            ...(migratedCharacter.vehicle && vehicleStructure ? {
+              maxHp: vehicleStructure.maxHp,
+              currentHp: vehicleStructure.currentHp,
+              armorClass: migratedCharacter.vehicle.armorClass,
+              manualDerivedStats: {
+                ...migratedCharacter.manualDerivedStats,
+                armorClass: migratedCharacter.vehicle.armorClass,
+                maxAP: 0,
+                sequence: 0,
+              },
+            } : {}),
+            currentAP: migratedCharacter.vehicle ? 0 : Math.min(migratedCharacter.currentAP, sheet.maxAP),
+          },
+          [...BUILT_IN_WEAPONS, ...candidate.customWeapons],
+          [...AMMO_TYPES, ...candidate.customAmmo],
+        );
+        const characterWithNpcAmmo = candidate.automaticInventoryTrackingEnabled
+          ? provisionNpcAmmo(normalized, [...BUILT_IN_WEAPONS, ...candidate.customWeapons], [
+              ...AMMO_TYPES,
+              ...candidate.customAmmo,
+            ])
+          : normalized;
+        const characterAfterRaceChange = applyGhoulRaceChange(
+          characterWithNpcAmmo,
+          existingCharacter.race,
+          characterWithNpcAmmo.race,
+        );
+        const updatedCharacters = candidate.characters.map(character =>
+          character.id === migratedCharacter.id ? characterAfterRaceChange : character);
+        let updatedInitiativeEntries = syncVehicleInitiativeEntries(
+          candidate.initiativeEntries.map(entry =>
+            entry.characterId === migratedCharacter.id
+              ? migratedCharacter.vehicle
+                ? {
+                    ...syncInitiativeEntrySheet(entry, sheet),
+                    currentHp: normalized.currentHp,
+                    maxHp: normalized.maxHp,
+                    armorClass: migratedCharacter.vehicle.armorClass,
+                    maxAP: 0,
+                    currentAP: 0,
+                  }
+                : syncInitiativeEntrySheet(entry, sheet)
+              : entry,
+          ),
+          updatedCharacters,
+        );
+        if (
+          candidate.combatActive
+          && existingCharacter.inStorage
+          && !characterAfterRaceChange.inStorage
+          && characterAfterRaceChange.vehicle
+          && !updatedInitiativeEntries.some(entry =>
+            entry.turnKind === 'vehicle' && entry.characterId === characterAfterRaceChange.id)
+        ) {
+          const driverEntry = characterAfterRaceChange.vehicleCrew?.pilotCharacterId
+            ? updatedInitiativeEntries.find(entry =>
+                entry.characterId === characterAfterRaceChange.vehicleCrew?.pilotCharacterId
+                && entry.turnKind !== 'vehicle')
+            : undefined;
+          updatedInitiativeEntries = syncVehicleInitiativeEntries([
+            ...updatedInitiativeEntries,
+            createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry),
+          ], updatedCharacters);
+        }
+        const activeEntryId = updatedInitiativeEntries.some(entry => entry.id === candidate.activeEntryId)
+          ? candidate.activeEntryId
+          : updatedInitiativeEntries[0]?.id ?? null;
+        return {
+          ...candidate,
+          characters: updatedCharacters,
+          initiativeEntries: activeEntryId === candidate.activeEntryId
+            ? updatedInitiativeEntries
+            : updatedInitiativeEntries.map(entry => ({ ...entry, isActive: entry.id === activeEntryId })),
+          activeEntryId,
+        };
+      },
+    ));
+  }, [setState]);
 
   const deleteCharacter = useCallback((id: string) => {
     setState(s => {
@@ -4561,7 +4701,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       campaignSaveRetrying,
       retryCampaignSave,
       allWeapons, allArmor, allAmmo, allVehicles,
-        addCharacter, updateCharacter, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry, clearCombatLogEntries,
+        addCharacter, updateCharacter, importIndividualCharacterBundle, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry, clearCombatLogEntries,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
         setVehicleCrashExitMode,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,

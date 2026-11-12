@@ -71,6 +71,7 @@ import {
   type PortablePortraitAsset,
   vehiclePortraitAsset,
 } from './portableExports.ts';
+import { applyPortableCharacterBundle } from './characterImportTransaction.ts';
 import {
   MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES,
   MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES,
@@ -1195,6 +1196,57 @@ test('an unreadable portrait does not block the rest of a campaign import', asyn
   assert.equal(restored.restored, 0);
   assert.equal(restored.failed, 1);
   assert.equal(restored.state.characters.length, 2);
+});
+
+test('failed character preparation leaves the active campaign and saved snapshot unchanged', () => {
+  const importedTag: CampaignRaceTag = { id: 'new-race-tag', label: 'New Race Tag' };
+  const importedCharacter = {
+    ...character,
+    name: 'Imported Courier',
+    raceTags: [importedTag.id],
+  };
+  const importedWeapon = { ...customWeapon, name: 'Imported Courier Rifle' };
+  const importedArmor = { ...customArmor, name: 'Imported Courier Coat' };
+  const bundle = createCharacterBundle(
+    importedCharacter,
+    [importedWeapon],
+    [importedArmor],
+    undefined,
+    [importedTag],
+  );
+  const before = {
+    campaignName: 'Current campaign',
+    characters: [character],
+    customWeapons: [customWeapon],
+    customArmor: [customArmor],
+    customAmmo: [] as AmmoType[],
+    campaignRaceTags: [] as CampaignRaceTag[],
+  };
+  let activeCampaign = before;
+  let savedCampaign = JSON.stringify(before);
+
+  assert.throws(() => {
+    const nextCampaign = applyPortableCharacterBundle(
+      activeCampaign,
+      bundle,
+      'replace',
+      true,
+      candidate => {
+        assert.equal(candidate.customWeapons[0].name, importedWeapon.name);
+        assert.equal(candidate.customArmor[0].name, importedArmor.name);
+        assert.deepEqual(candidate.campaignRaceTags, [importedTag]);
+        throw new Error('Injected failure while preparing the imported character.');
+      },
+    );
+    activeCampaign = nextCampaign;
+    savedCampaign = JSON.stringify(nextCampaign);
+  }, /Injected failure/);
+
+  assert.equal(activeCampaign, before, 'the failed transaction is never committed as active state');
+  assert.deepEqual(activeCampaign.characters, [character], 'the active character remains unchanged');
+  assert.deepEqual(activeCampaign.customWeapons, [customWeapon], 'linked weapons remain unchanged');
+  assert.deepEqual(activeCampaign.customArmor, [customArmor], 'linked armor remains unchanged');
+  assert.equal(JSON.stringify(activeCampaign), savedCampaign, 'the saved campaign snapshot remains unchanged');
 });
 
 test('legacy campaign JSON remains accepted', () => {
@@ -2489,8 +2541,11 @@ test('an empty Karma history stays neutral through portable character export and
     'const importIndividualJson = async',
     'const importJsonFile = async',
   );
+  const characterImportFlow = sourceBetween(importFlow, 'const willImportCharacter =', 'const characterNote =');
   assert.match(campaignScreen, /withParsedIndividualFile\(trimmed/);
-  assert.match(importFlow, /if \(characterExists\) updateCharacter\(importedCharacter\);\s*else addCharacter\(importedCharacter\);/);
+  assert.match(characterImportFlow, /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/);
+  assert.doesNotMatch(characterImportFlow, /updateCustomWeapon|addCustomWeapon|updateCustomArmor|addCustomArmor/);
+  assert.match(appContextSource, /setState\(current => applyPortableCharacterBundle\(/);
   assert.match(appContextSource, /function normalizeCharacterAmmoStates\([\s\S]*?\.\.\.normalizeKarmaFields\(character\)/);
   assert.match(appContextSource, /const addCharacter = useCallback\([\s\S]*?normalizeCharacterAmmoStates\(migratedCharacter/);
   assert.match(appContextSource, /const updateCharacter = useCallback\([\s\S]{0,5000}?normalizeCharacterAmmoStates\(/);
@@ -2916,16 +2971,9 @@ test('imported character gear tags survive keep or replace choices and campaign 
     'const importIndividualJson = async',
     'const importJsonFile = async',
   );
-  assert.match(
-    importFlow,
-    /if \(exists && choice === 'replace'\) updateCustomWeapon\(weapon\);\s*else if \(!exists\) addCustomWeapon\(weapon\);/,
-    'weapon conflict choices pass the full imported record through or leave it unchanged',
-  );
-  assert.match(
-    importFlow,
-    /if \(exists && choice === 'replace'\) updateCustomArmor\(armor\);\s*else if \(!exists\) addCustomArmor\(armor\);/,
-    'armor conflict choices pass the full imported record through or leave it unchanged',
-  );
+  const characterImportFlow = sourceBetween(importFlow, 'const willImportCharacter =', 'const characterNote =');
+  assert.match(characterImportFlow, /importIndividualCharacterBundle\(/,
+    'character and linked equipment use one campaign transaction');
 
   const taggedWeapon: Weapon = { ...customWeapon, tags: ['incoming-weapon', 'two-handed'] };
   const taggedArmor: Armor = { ...customArmor, tags: ['incoming-armor', 'reinforced'] };
@@ -2941,27 +2989,22 @@ test('imported character gear tags survive keep or replace choices and campaign 
   const existingWeapon: Weapon = { ...customWeapon, tags: ['existing-weapon'] };
   const existingArmor: Armor = { ...customArmor, tags: ['existing-armor'] };
   const existingCharacter = { ...character, name: 'Current Courier' };
-  const mergeEquipment = <T extends { id: string }>(
-    existing: T[],
-    imported: T[],
-    choice: 'keep' | 'replace',
-  ): T[] => {
-    const merged = [...existing];
-    for (const item of imported) {
-      const index = merged.findIndex(candidate => candidate.id === item.id);
-      if (index < 0) merged.push(item);
-      else if (choice === 'replace') merged[index] = item;
-    }
-    return merged;
-  };
-
   for (const choice of ['keep', 'replace'] as const) {
-    const campaignState: CampaignStateSnapshot = {
+    const campaignState: CampaignStateSnapshot & {
+      customAmmo: AmmoType[];
+      campaignRaceTags: CampaignRaceTag[];
+    } = applyPortableCharacterBundle({
       ...state,
-      characters: [choice === 'replace' ? parsed.bundle.character : existingCharacter],
-      customWeapons: mergeEquipment([existingWeapon], parsed.bundle.customWeapons, choice),
-      customArmor: mergeEquipment([existingArmor], parsed.bundle.customArmor, choice),
-    };
+      characters: [existingCharacter],
+      customWeapons: [existingWeapon],
+      customArmor: [existingArmor],
+      customAmmo: [] as AmmoType[],
+      campaignRaceTags: [] as CampaignRaceTag[],
+    }, parsed.bundle, choice, true, (candidate, importedCharacter, replaceExisting) => ({
+      ...candidate,
+      characters: candidate.characters.map(currentCharacter =>
+        currentCharacter.id === importedCharacter.id && replaceExisting ? importedCharacter : currentCharacter),
+    }));
     const snapshots = new Map<string, string>();
     const storage = {
       setItem: async (key: string, value: string) => { snapshots.set(key, value); },
