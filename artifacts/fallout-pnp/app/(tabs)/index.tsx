@@ -5787,10 +5787,20 @@ export default function CombatScreen() {
                   onPress={() => { setDoubleShotActive(true); setIsBurst(false); setTargetedIdx(0); resetAttackState(); }}
                 >
                   <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: doubleShotActive ? colors.primaryForeground : colors.mutedForeground }}>DOUBLE</Text>
-                  <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: doubleShotActive ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>{AP_COSTS.ATTACK_DOUBLE_SHOT} AP</Text>
+                  <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: doubleShotActive ? colors.primaryForeground + 'cc' : colors.mutedForeground }}>2 loaded rounds · {AP_COSTS.ATTACK_DOUBLE_SHOT} AP</Text>
                 </TouchableOpacity>
               )}
             </View>
+
+            {weapon.isDoubleShot && currentAmmo < 2 && (
+              <Text
+                testID="combat-calculator-double-shot-ammo-warning"
+                accessibilityLiveRegion="polite"
+                style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.destructive }}
+              >
+                Double-shot needs 2 loaded rounds; only {currentAmmo} loaded.
+              </Text>
+            )}
 
             {isAimed && canTarget && !vehicleTargeting && (
               <View testID="combat-calculator-aimed-options" style={{ gap: 7, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
