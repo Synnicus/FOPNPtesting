@@ -10,3 +10,9 @@ Defender race, gear, condition, position, unconsciousness, active chem, and ongo
 **Why:** Duplicated state can become stale when combat changes a character's position or effects, while eligibility and combat triggers answer different rules questions.
 
 **How to apply:** When extending custom perk conditions, use the shared condition matcher and pass the current attack target plus its resolved gear into the combat calculation.
+
+On web, the defender chem condition menu can remain expanded while switching between creating and editing perks in the same manager. Browser tests should inspect/wait for the option state before toggling the menu.
+
+**Why:** Repeatedly clicking a toggle after the form changes may close an already-open menu and make a valid saved condition appear missing.
+
+**How to apply:** In browser tests that edit a perk after opening its condition picker, verify the target option directly before clicking it; only toggle the picker when its current state is known.

@@ -1066,7 +1066,7 @@ export default function CustomRulesPanel({
               </Text>
             </View>
           )}
-          <Field label="PERK NAME" value={perkName} onChangeText={setPerkName} placeholder="Marksman" />
+          <Field label="PERK NAME" value={perkName} onChangeText={setPerkName} placeholder="Marksman" testID="custom-perk-name" />
           <Field label="DESCRIPTION" value={perkDescription} onChangeText={setPerkDescription} placeholder="Describe the perk and its rules." multiline />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {PERK_CATEGORIES.map(category => <Choice key={category} label={category.toUpperCase()} selected={perkCategory === category} onPress={() => setPerkCategory(category)} />)}
@@ -1253,14 +1253,25 @@ export default function CustomRulesPanel({
               : [...current, tagId])}
           />
           {perkProgrammatic && <EffectEditor available={PERK_EFFECTS} effects={perkEffects} setEffects={setPerkEffects} scaleByRank />}
-          <PanelButton label={editingPerkId ? 'SAVE PERK' : 'CREATE PERK'} onPress={savePerk} />
+          <PanelButton
+            label={editingPerkId ? 'SAVE PERK' : 'CREATE PERK'}
+            onPress={savePerk}
+            testID={editingPerkId ? 'custom-perk-save' : 'custom-perk-create'}
+          />
           {editingPerkId && <PanelButton label="CANCEL EDIT" onPress={resetPerk} />}
           <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>SAVED CUSTOM PERKS</Text>
           {customPerks.map(perk => (
             <View key={perk.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>{perk.name} · {perk.category}</Text>
-                <TouchableOpacity onPress={() => editPerk(perk)}><Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text></TouchableOpacity>
+                <TouchableOpacity
+                  testID={`custom-perk-edit-${perk.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit custom perk ${perk.name}`}
+                  onPress={() => editPerk(perk)}
+                >
+                  <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
+                </TouchableOpacity>
                 <TouchableOpacity
                   testID={`custom-perk-delete-${perk.id}`}
                   accessibilityRole="button"

@@ -299,6 +299,85 @@ try {
     const state = serialized && JSON.parse(serialized);
     return state?.campaignChemTags?.find(tag => tag.label === ${JSON.stringify(campaignTagName)} && tag.chemIds.includes(${JSON.stringify(savedChem)}));
   })()`, 'the campaign chem tag assignment to be saved', 10_000);
+  const chemConditionTagId = `campaign-chem-${taggedCampaign.id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const savedPerkName = 'Browser Retired Chem Perk';
+  await clickTestId('campaign-tag-manager-perks-tab');
+  await fillInput('[data-testid="custom-perk-name"]', savedPerkName);
+  await clickTestId('custom-perk-defender-chem-menu');
+  await waitFor(
+    `!!document.querySelector('[data-testid="custom-perk-defender-chem-menu-option-${chemConditionTagId}"]')`,
+    'the active campaign chem tag to be available as a new perk condition',
+  );
+  await clickTestId(`custom-perk-defender-chem-menu-option-${chemConditionTagId}`);
+  await clickTestId('custom-perk-create');
+  const savedPerk = await waitFor(`(async () => {
+    const state = await ${campaignStateExpression()};
+    return state?.customPerks?.find(perk => perk.name === ${JSON.stringify(savedPerkName)}
+      && perk.conditions?.defenderChemTags?.includes(${JSON.stringify(chemConditionTagId)}));
+  })()`, 'the perk with its campaign chem condition to be saved');
+
+  await clickTestId('campaign-tag-manager-chem-tab');
+  await clickTestId(`campaign-chem-tag-retire-${taggedCampaign.id}`);
+  await waitFor(`(async () => {
+    const state = await ${campaignStateExpression()};
+    return state?.campaignChemTags?.find(tag => tag.id === ${JSON.stringify(taggedCampaign.id)})?.retired === true;
+  })()`, 'the campaign chem tag to be retired');
+
+  await clickTestId('campaign-tag-manager-perks-tab');
+  await fillInput('[data-testid="custom-perk-name"]', 'Browser New Perk');
+  await clickTestId('custom-perk-defender-chem-menu');
+  await waitFor(
+    `!!document.querySelector('[data-testid="custom-perk-defender-chem-menu-option-chem"]')`,
+    'the new perk chem condition menu to open',
+  );
+  assert.equal(
+    await evaluate(`!!document.querySelector('[data-testid="custom-perk-defender-chem-menu-option-${chemConditionTagId}"]')`),
+    false,
+    'A retired campaign chem tag must not be offered to a new perk.',
+  );
+
+  await clickTestId(`custom-perk-edit-${savedPerk.id}`);
+  await waitFor(
+    `document.querySelector('[data-testid="custom-perk-name"]')?.value === ${JSON.stringify(savedPerkName)}`,
+    'the saved perk to open in the editor',
+  );
+  await waitFor(
+    `!!document.querySelector('[data-testid="custom-perk-defender-chem-menu-option-${chemConditionTagId}"]')`,
+    'the existing perk chem condition to remain available while editing',
+  );
+  const retiredConditionLabel = await waitFor(
+    `document.querySelector('[data-testid="custom-perk-defender-chem-menu-option-${chemConditionTagId}"]')?.textContent`,
+    'the existing perk to show its saved retired chem condition',
+  );
+  assert.ok(
+    retiredConditionLabel.includes(campaignTagName),
+    `The existing perk should display the retired condition label, received "${retiredConditionLabel}".`,
+  );
+  await clickTestId(`custom-perk-defender-chem-menu-option-${chemConditionTagId}`);
+  await waitFor(
+    `!document.querySelector('[data-testid="custom-perk-defender-chem-menu-option-${chemConditionTagId}"]')`,
+    'the retired chem condition to be removed from the existing perk',
+  );
+  await clickTestId('custom-perk-save');
+  const perkWithoutRetiredCondition = await waitFor(`(async () => {
+    const state = await ${campaignStateExpression()};
+    return state?.customPerks?.find(perk => perk.id === ${JSON.stringify(savedPerk.id)}
+      && !perk.conditions?.defenderChemTags?.includes(${JSON.stringify(chemConditionTagId)}));
+  })()`, 'the edited perk without its retired chem condition to be saved');
+  assert.ok(perkWithoutRetiredCondition, 'The existing perk should save after removing its retired chem condition.');
+
+  await clickTestId('campaign-tag-manager-chem-tab');
+  await clickTestId(`campaign-chem-tag-retire-${taggedCampaign.id}`);
+  await waitFor(`(async () => {
+    const state = await ${campaignStateExpression()};
+    return state?.campaignChemTags?.find(tag => tag.id === ${JSON.stringify(taggedCampaign.id)})?.retired !== true;
+  })()`, 'the campaign chem tag to be restored');
+  await clickTestId('campaign-tag-manager-perks-tab');
+  await clickTestId('custom-perk-defender-chem-menu');
+  await waitFor(
+    `!!document.querySelector('[data-testid="custom-perk-defender-chem-menu-option-${chemConditionTagId}"]')`,
+    'the restored campaign chem tag to be available for new perk conditions again',
+  );
   await clickTestId('campaign-tag-manager-close');
 
   await clickByLabel('Characters');
@@ -389,7 +468,7 @@ try {
   assert.deepEqual(cleanedTag.chemIds, [], 'removing the missing profile should leave its campaign tag identity intact.');
   assert.equal(cleanedTag.chemLabels?.[savedChem], undefined,
     'removing the missing profile should also discard its fallback label.');
-  console.log(`Browser custom chem-tag regression passed: ${chemName} remained readable after deletion and its stale profile reference could be removed.`);
+  console.log(`Browser custom chem-tag regression passed: ${chemName} remained readable after deletion, stale references were removable, and retired perk conditions stayed editable.`);
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

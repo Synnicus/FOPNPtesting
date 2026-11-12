@@ -279,6 +279,9 @@ test('campaign chem tags can be retired and saved perk conditions stay labeled a
   assert.match(modPanelSource, /Existing perk conditions still match this tag/);
   assert.match(modPanelSource, /perk\.conditions\?\.defenderChemTagLabels\?\.\[tagId\]/);
   assert.match(modPanelSource, /setPerkDefenderChemTagLabels\(\{ \.\.\.\(perk\.conditions\?\.defenderChemTagLabels \?\? \{\}\) \}\)/);
+  assert.match(modPanelSource, /testID="custom-perk-name"/);
+  assert.match(modPanelSource, /testID=\{editingPerkId \? 'custom-perk-save' : 'custom-perk-create'\}/);
+  assert.match(modPanelSource, /testID=\{`custom-perk-edit-\$\{perk\.id\}`\}/);
 });
 
 test('campaign chem tag editor labels and removes missing custom profiles', () => {
