@@ -118,6 +118,36 @@ async function click(testID) {
   assert.equal(clicked, true, `Expected ${testID} control to exist${details ? `; HUD ${details}` : ''}`);
 }
 
+async function tapVisibleControl(testID, label) {
+  const point = await evaluate(`(() => {
+    const target = document.querySelector('[data-testid="${testID}"]');
+    if (!target) return null;
+    const rect = target.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    const layer = document.querySelector('[data-testid="combat-visualizer-area-attack-popup-layer"]');
+    return {
+      x, y, width: rect.width, height: rect.height,
+      hitTarget: hit === target || target.contains(hit),
+      hitTestId: hit?.getAttribute('data-testid') ?? hit?.parentElement?.getAttribute('data-testid') ?? null,
+      layerZIndex: layer ? getComputedStyle(layer).zIndex : null,
+      layerContainsTarget: !!layer?.contains(target),
+    };
+  })()`);
+  assert.ok(point && point.width > 0 && point.height > 0
+    && point.hitTarget && point.layerContainsTarget && Number(point.layerZIndex) > 0,
+  `${label} should receive a real pointer hit above the combat map: ${JSON.stringify(point)}`);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1,
+  });
+  await delay(200);
+}
+
 async function pose() {
   return JSON.parse(await evaluate(`document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent`));
 }
@@ -1141,36 +1171,98 @@ try {
   }], 'Confirming placement should save exactly one device token at its adjusted final cell');
   console.log(`GM trap preview moved from ${initialTrapCell} through 2D cell ${movedTrapCell2D} to 3D cell ${movedTrapCell3D}; one device token was saved at the final cell.`);
 
-  // A weapon attack can preselect Structure even though the blast picker only
-  // accepts additional vehicle systems. Selecting Engine must enable Apply,
-  // then damage Structure and Engine exactly once.
+  // Open the real visualizer overlay at a phone-sized viewport. The modal must
+  // be scrollable, and physical pointer hits must land on the sheet instead of
+  // the map beneath it. Run cancellation and application separately.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 844, height: 390, deviceScaleFactor: 1, mobile: false,
+  });
   await evaluate('localStorage.clear(); sessionStorage.clear();');
-  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&vehicleBlast=1` });
+  await cdp('Page.navigate', {
+    url: `${baseUrl}/combat-tool-panels-test?platform=web&vehicleBlast=1&vehicleBlastRun=cancel`,
+  });
   await waitFor(
-    `!!document.querySelector('[data-testid="vehicle-blast-browser-state"]')
-      && !!document.querySelector('[data-testid="aoe-apply"]')
-      && !!document.querySelector('[data-testid^="aoe-vehicle-system-browser-blast-vehicle-"]')`,
-    'the vehicle blast fixture with Structure preselected',
+    `window.innerWidth === 844 && window.innerHeight === 390
+      && !!document.querySelector('[data-testid="vehicle-blast-browser-state"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-map-viewport"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-area-attack-popup-layer"]')
+      && !!document.querySelector('[data-testid="aoe-cancel"]')`,
+    'the phone-sized visualizer with its vehicle blast sheet above the map',
+  );
+  const cancelFixture = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="vehicle-blast-browser-state"]').textContent`,
+  ));
+  assert.ok(cancelFixture.preselectedSystemId.includes('structure'),
+    `The attack setup should carry Structure into the blast picker: ${JSON.stringify(cancelFixture)}`);
+  const cancelScroll = await evaluate(`(() => {
+    const scroll = document.querySelector('[data-testid="aoe-damage-scroll"]');
+    if (!scroll) return null;
+    scroll.scrollTop = scroll.scrollHeight;
+    scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+    return {
+      clientHeight: scroll.clientHeight,
+      scrollHeight: scroll.scrollHeight,
+      scrollTop: scroll.scrollTop,
+      cancel: (() => {
+        const rect = document.querySelector('[data-testid="aoe-cancel"]').getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: rect.height };
+      })(),
+    };
+  })()`);
+  assert.ok(cancelScroll && cancelScroll.scrollHeight > cancelScroll.clientHeight
+    && cancelScroll.scrollTop > 0 && cancelScroll.cancel.height > 0
+    && cancelScroll.cancel.top >= -1 && cancelScroll.cancel.bottom <= 392,
+  `The AoE sheet should scroll to its final controls on a phone-sized viewport: ${JSON.stringify(cancelScroll)}`);
+  const cancelEngineId = `aoe-vehicle-system-${cancelFixture.vehicleId}-${cancelFixture.engineSystemId}`;
+  const cancelEngineBorderBefore = await evaluate(
+    `document.querySelector('[data-testid="${cancelEngineId}"]')?.style.borderColor ?? null`,
+  );
+  await tapVisibleControl(cancelEngineId, 'Engine system choice');
+  const cancelEngineSelected = await evaluate(`(() => {
+    const engine = document.querySelector('[data-testid="${cancelEngineId}"]');
+    return engine?.getAttribute('aria-checked') === 'true'
+      || engine?.getAttribute('aria-selected') === 'true'
+      || engine?.style.borderColor !== ${JSON.stringify(cancelEngineBorderBefore)};
+  })()`);
+  assert.equal(cancelEngineSelected, true, 'The vehicle-system choice should be clickable above the map');
+  await tapVisibleControl('aoe-cancel', 'Cancel control');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-visualizer-area-attack-popup-layer"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`,
+    'Cancel to close the AoE sheet while leaving the map open',
+  );
+
+  await evaluate('localStorage.clear(); sessionStorage.clear();');
+  await cdp('Page.navigate', {
+    url: `${baseUrl}/combat-tool-panels-test?platform=web&vehicleBlast=1&vehicleBlastRun=apply`,
+  });
+  await waitFor(
+    `window.innerWidth === 844 && window.innerHeight === 390
+      && !!document.querySelector('[data-testid="vehicle-blast-browser-state"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-area-attack-popup-layer"]')
+      && !!document.querySelector('[data-testid="aoe-apply"]')`,
+    'the vehicle blast sheet to reopen for Apply coverage',
   );
   const initialVehicleBlast = JSON.parse(await evaluate(
     `document.querySelector('[data-testid="vehicle-blast-browser-state"]').textContent`,
   ));
-  assert.equal(initialVehicleBlast.preselectedSystemId.includes('structure'), true,
-    `The attack setup should carry Structure into the blast picker: ${JSON.stringify(initialVehicleBlast)}`);
-  const applyStateBeforeSelection = JSON.parse(await evaluate(`(() => {
-    const button = document.querySelector('[data-testid="aoe-apply"]');
-    return JSON.stringify({
-      disabled: button?.disabled,
-      ariaDisabled: button?.getAttribute('aria-disabled'),
-      role: button?.getAttribute('role'),
-      html: button?.outerHTML,
-    });
-  })()`));
-  console.log(`Vehicle blast Apply state before subsystem selection: ${JSON.stringify(applyStateBeforeSelection)}`);
-  assert.ok(applyStateBeforeSelection.disabled === true || applyStateBeforeSelection.ariaDisabled === 'true',
-    `Structure alone must not satisfy the additional-system requirement: ${JSON.stringify(applyStateBeforeSelection)}`);
+  const applyScroll = await evaluate(`(() => {
+    const scroll = document.querySelector('[data-testid="aoe-damage-scroll"]');
+    if (!scroll) return null;
+    scroll.scrollTop = scroll.scrollHeight;
+    scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+    return { scrollHeight: scroll.scrollHeight, clientHeight: scroll.clientHeight, scrollTop: scroll.scrollTop };
+  })()`);
+  assert.ok(applyScroll && applyScroll.scrollHeight > applyScroll.clientHeight && applyScroll.scrollTop > 0,
+    `The vehicle-system and Apply choices should remain reachable by scrolling: ${JSON.stringify(applyScroll)}`);
   const engineOptionId = `aoe-vehicle-system-${initialVehicleBlast.vehicleId}-${initialVehicleBlast.engineSystemId}`;
-  await click(engineOptionId);
+  const applyStateBeforeSelection = await evaluate(`(() => {
+    const button = document.querySelector('[data-testid="aoe-apply"]');
+    return button?.disabled === true || button?.getAttribute('aria-disabled') === 'true';
+  })()`);
+  assert.equal(applyStateBeforeSelection, true,
+    'Apply should remain disabled until an additional vehicle system is selected');
+  await tapVisibleControl(engineOptionId, 'Engine system choice for Apply');
   try {
     await waitFor(
       `(() => {
@@ -1178,24 +1270,25 @@ try {
         return apply && apply.disabled !== true && apply.getAttribute('aria-disabled') !== 'true';
       })()`,
       'Engine selection to enable Apply',
+      5_000,
     );
   } catch (error) {
-    const afterEngineClick = await evaluate(`(() => {
+    const selectionState = await evaluate(`(() => {
       const apply = document.querySelector('[data-testid="aoe-apply"]');
       const engine = document.querySelector('[data-testid="${engineOptionId}"]');
       return JSON.stringify({
         applyDisabled: apply?.disabled,
         applyAriaDisabled: apply?.getAttribute('aria-disabled'),
-        applyHtml: apply?.outerHTML,
-        engineRole: engine?.getAttribute('role'),
-        engineSelected: engine?.getAttribute('aria-selected'),
+        applyText: apply?.innerText,
         engineChecked: engine?.getAttribute('aria-checked'),
+        engineSelected: engine?.getAttribute('aria-selected'),
+        engineBorder: engine?.style.borderColor,
         engineHtml: engine?.outerHTML,
       });
     })()`);
-    throw new Error(`${error.message}; after Engine selection ${afterEngineClick}`);
+    throw new Error(`${error.message}; selection state ${selectionState}`);
   }
-  await click('aoe-apply');
+  await tapVisibleControl('aoe-apply', 'Apply control');
   await waitFor(
     `(() => {
       const state = JSON.parse(document.querySelector('[data-testid="vehicle-blast-browser-state"]').textContent);
@@ -1218,7 +1311,13 @@ try {
   assert.equal(appliedVehicleBlast.currentVehicleHp, appliedVehicleBlast.currentStructureHp,
     'Vehicle HP should follow Structure without applying the blast twice');
   assert.equal(appliedVehicleBlast.applyCount, 1, 'The blast should submit exactly once');
-  console.log(`Vehicle blast applied once to Structure and Engine (${appliedVehicleBlast.damage} damage); Drive stayed unchanged.`);
+  await tapVisibleControl('aoe-summary-done', 'Done control');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-visualizer-area-attack-popup-layer"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`,
+    'Done to close the AoE result while leaving the map open',
+  );
+  console.log(`AoE sheet stayed scrollable and interactive above the mobile combat map; Apply damaged Structure and Engine once (${appliedVehicleBlast.damage} damage), while Cancel and Done also worked.`);
 
   // Start a fresh short landscape page so the responsive hook sees the
   // landscape viewport on initial mount, as it does when a phone is rotated.

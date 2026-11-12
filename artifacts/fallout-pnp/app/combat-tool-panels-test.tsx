@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, TouchableOpacity, View } from 'react-native';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
@@ -48,6 +48,8 @@ export default function CombatToolPanelsTestScreen() {
   const popupLayerFixture = searchParams?.get('popupLayer') === '1';
   const trapPlacementFixture = searchParams?.get('trapPlacement') === '1';
   const vehicleBlastFixture = searchParams?.get('vehicleBlast') === '1';
+  const vehicleBlastTestId = `${VEHICLE_BLAST_TEST_ID}-${searchParams?.get('vehicleBlastRun') ?? 'default'}`;
+  const [showVehicleBlastSheet, setShowVehicleBlastSheet] = useState(vehicleBlastFixture);
   const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
   const [vehicleBlastFixtureVehicle, setVehicleBlastFixtureVehicle] = useState<Character | null>(null);
@@ -80,16 +82,19 @@ export default function CombatToolPanelsTestScreen() {
   const vehicleBlastStructure = vehicleBlastFixtureVehicle?.vehicle?.systems.find(system => system.kind === 'structure');
   const vehicleBlastEngine = vehicleBlastFixtureVehicle?.vehicle?.systems.find(system => system.kind === 'engine');
   const vehicleBlastDrive = vehicleBlastFixtureVehicle?.vehicle?.systems.find(system => system.kind === 'drive');
-  const vehicleBlastAttack: AreaAttack | undefined = vehicleBlastFixtureVehicle && vehicleBlastStructure
-    ? {
-        kind: 'explosion',
-        rawDamage: 20,
-        damageType: 'explosion',
-        profileId: VEHICLE_BLAST_PROFILE_ID,
-        vehicleSystemTargets: { [vehicleBlastFixtureVehicle.id]: vehicleBlastStructure.id },
-        directHitTargetId: vehicleBlastFixtureVehicle.id,
-      }
-    : undefined;
+  const vehicleBlastAttack: AreaAttack | undefined = useMemo(
+    () => vehicleBlastFixtureVehicle && vehicleBlastStructure
+      ? {
+          kind: 'explosion',
+          rawDamage: 20,
+          damageType: 'explosion',
+          profileId: VEHICLE_BLAST_PROFILE_ID,
+          vehicleSystemTargets: { [vehicleBlastFixtureVehicle.id]: vehicleBlastStructure.id },
+          directHitTargetId: vehicleBlastFixtureVehicle.id,
+        }
+      : undefined,
+    [vehicleBlastFixtureVehicle, vehicleBlastStructure],
+  );
 
   useEffect(() => {
     if (!app.loaded || seeded.current) return;
@@ -126,8 +131,15 @@ export default function CombatToolPanelsTestScreen() {
     if (vehicleBlastFixture) {
       const humvee = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
       if (!humvee) throw new Error('The vehicle blast browser fixture requires the Humvee vehicle.');
-      const vehicle = spawnVehicleCharacter(humvee, VEHICLE_BLAST_TEST_ID);
+      const vehicle = spawnVehicleCharacter(humvee, vehicleBlastTestId);
       app.addCharacter(vehicle);
+      app.updateTacticalBoard(board => ({
+        ...board,
+        tokens: [
+          ...board.tokens.filter(token => token.characterId !== vehicle.id),
+          makeBoardToken(vehicle.id, { q: 2, r: 2 }, true),
+        ],
+      }));
       setVehicleBlastFixtureVehicle(vehicle);
       return;
     }
@@ -175,7 +187,7 @@ export default function CombatToolPanelsTestScreen() {
         })) : []),
       ],
     }));
-  }, [app.loaded, fitEdgesEnabled, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture]);
+  }, [app.loaded, fitEdgesEnabled, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture, vehicleBlastTestId]);
 
   const resolveTrapCheck = (succeeded: boolean) => {
     const pending = pendingTrapCheck;
@@ -307,47 +319,28 @@ export default function CombatToolPanelsTestScreen() {
           })}
         </Text>
       ) : null}
-      {vehicleBlastFixture ? (
-        vehicleBlastTarget && vehicleBlastAttack && vehicleBlastStructure && vehicleBlastEngine && vehicleBlastDrive ? (
-          <View style={{ flex: 1 }}>
-            <Text testID="vehicle-blast-browser-state" style={{ display: 'none' }}>
-              {JSON.stringify({
-                vehicleId: vehicleBlastTarget.id,
-                preselectedSystemId: vehicleBlastStructure.id,
-                engineSystemId: vehicleBlastEngine.id,
-                initialStructureHp: vehicleBlastFixtureVehicle?.currentHp,
-                initialEngineHp: vehicleBlastEngine.currentHp,
-                initialDriveHp: vehicleBlastDrive.currentHp,
-                currentStructureHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastStructure.id)?.currentHp,
-                currentEngineHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastEngine.id)?.currentHp,
-                currentDriveHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastDrive.id)?.currentHp,
-                currentVehicleHp: vehicleBlastTarget.currentHp,
-                applyCount: vehicleBlastApplyCount,
-                damage: app.areaAttackReceipt?.results.find(result => result.targetId === vehicleBlastTarget.id)?.damage ?? null,
-              })}
-            </Text>
-            <AreaAttackModal
-              visible
-              combatants={[vehicleBlastTarget]}
-              initialAttack={vehicleBlastAttack}
-              initialDefenderId={vehicleBlastTarget.id}
-              profiles={[VEHICLE_BLAST_PROFILE]}
-              rangeOverrides={{}}
-              onSaveRange={() => {}}
-              onClose={() => {}}
-              onApply={(attack, targetIds) => {
-                setVehicleBlastApplyCount(count => count + 1);
-                return app.applyAreaAttack(attack, targetIds);
-              }}
-              receipt={app.areaAttackReceipt}
-            />
-          </View>
-        ) : null
-      ) : (
-        <CombatVisualizerModal
+      {vehicleBlastFixture && vehicleBlastTarget && vehicleBlastStructure && vehicleBlastEngine && vehicleBlastDrive ? (
+        <Text testID="vehicle-blast-browser-state" style={{ display: 'none' }}>
+          {JSON.stringify({
+            vehicleId: vehicleBlastTarget.id,
+            preselectedSystemId: vehicleBlastStructure.id,
+            engineSystemId: vehicleBlastEngine.id,
+            initialStructureHp: vehicleBlastFixtureVehicle?.currentHp,
+            initialEngineHp: vehicleBlastEngine.currentHp,
+            initialDriveHp: vehicleBlastDrive.currentHp,
+            currentStructureHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastStructure.id)?.currentHp,
+            currentEngineHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastEngine.id)?.currentHp,
+            currentDriveHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastDrive.id)?.currentHp,
+            currentVehicleHp: vehicleBlastTarget.currentHp,
+            applyCount: vehicleBlastApplyCount,
+            damage: app.areaAttackReceipt?.results.find(result => result.targetId === vehicleBlastTarget.id)?.damage ?? null,
+          })}
+        </Text>
+      ) : null}
+      <CombatVisualizerModal
           visible
           onClose={() => {}}
-          initialSelectedId={initialSelectedId}
+          initialSelectedId={vehicleBlastFixture ? vehicleBlastTestId : initialSelectedId}
           attackerId={testAttackerId}
           defenderId={testDefenderId}
           onAttackerChange={setTestAttackerId}
@@ -366,6 +359,27 @@ export default function CombatToolPanelsTestScreen() {
           onFireModeSelect={() => {}}
           actionsPopup={null}
           attackPopup={null}
+          areaAttackPopup={vehicleBlastFixture
+            && showVehicleBlastSheet
+            && vehicleBlastTarget
+            && vehicleBlastAttack ? (
+              <AreaAttackModal
+                visible
+                inline
+                combatants={[vehicleBlastTarget]}
+                initialAttack={vehicleBlastAttack}
+                initialDefenderId={vehicleBlastTarget.id}
+                profiles={[VEHICLE_BLAST_PROFILE]}
+                rangeOverrides={{}}
+                onSaveRange={() => {}}
+                onClose={() => setShowVehicleBlastSheet(false)}
+                onApply={(attack, targetIds) => {
+                  setVehicleBlastApplyCount(count => count + 1);
+                  return app.applyAreaAttack(attack, targetIds);
+                }}
+                receipt={app.areaAttackReceipt}
+              />
+            ) : null}
           onAreaAttack={() => {}}
           areaProfiles={[]}
           pendingTrapPlacement={trapPlacementFixture ? pendingTrapPlacement : null}
@@ -407,7 +421,6 @@ export default function CombatToolPanelsTestScreen() {
           onCloseInitiativeTracker={() => {}}
           onCameraPoseChange={setCameraPose}
         />
-      )}
       {trapPlacementFixture && pendingTrapCheck ? (
         <View
           testID="combat-gm-trap-check-dialog"

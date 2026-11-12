@@ -8009,7 +8009,7 @@ export function AreaAttackModal({ visible, inline = false, combatants, onClose, 
             <TouchableOpacity testID="aoe-close" onPress={close}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
           </View>
           {summary ? (
-            <ScrollView contentContainerStyle={{ padding: 14, gap: 8 }}>
+            <ScrollView testID="aoe-damage-scroll" contentContainerStyle={{ padding: 14, gap: 8 }}>
               {summary.map(result => (
                 <View key={result.targetId} style={{ padding: 12, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}>
                   <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{result.targetName}</Text>
@@ -8021,7 +8021,7 @@ export function AreaAttackModal({ visible, inline = false, combatants, onClose, 
               </TouchableOpacity>
             </ScrollView>
           ) : (
-            <ScrollView contentContainerStyle={{ padding: 14, gap: 12 }}>
+            <ScrollView testID="aoe-damage-scroll" contentContainerStyle={{ padding: 14, gap: 12 }}>
               {!initialAttack && (
                 <>
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>SELECT A CONFIGURED BLAST PROFILE</Text>
@@ -8273,7 +8273,7 @@ export function AreaAttackModal({ visible, inline = false, combatants, onClose, 
               }} style={{ paddingVertical: 13, alignItems: 'center', borderRadius: colors.radius, backgroundColor: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? colors.destructive : colors.secondary, opacity: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? 1 : 0.5 }}>
                 <Text style={{ fontFamily: 'Inter_700Bold', color: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? '#fff' : colors.mutedForeground }}>{applying ? 'APPLYING…' : vehicleSystemTargetMissing ? 'CHOOSE VEHICLE SYSTEMS' : `APPLY TO ${applyTargetIds.length} TARGET${applyTargetIds.length === 1 ? '' : 'S'}`}</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={close} style={{ paddingVertical: 11, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
+              <TouchableOpacity testID="aoe-cancel" onPress={close} style={{ paddingVertical: 11, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
                 <Text style={{ fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>CANCEL — APPLY NOTHING</Text>
               </TouchableOpacity>
             </ScrollView>
@@ -8284,7 +8284,17 @@ export function AreaAttackModal({ visible, inline = false, combatants, onClose, 
   return inline ? (
     <View
       testID="combat-visualizer-area-attack-popup-layer"
-      style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 120, elevation: 80 }}
+      // The visualizer's root view is inset below the status area; compensate
+      // for that inset so the overlay still fills the actual screen bounds.
+      style={{
+        position: 'absolute',
+        top: -insets.top,
+        left: 0,
+        right: 0,
+        bottom: insets.top,
+        zIndex: 120,
+        elevation: 80,
+      }}
     >
       {panel}
     </View>
