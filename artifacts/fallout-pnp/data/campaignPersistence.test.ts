@@ -87,6 +87,37 @@ test('campaign snapshot save reports successful storage writes', async () => {
   assert.deepEqual(writes, ['campaign:{"campaignName":"Test"}']);
 });
 
+test('custom gear tag labels survive campaign snapshot save and reload', async () => {
+  const campaign = {
+    characters: [],
+    tacticalBoard: boardWithToken(),
+    tacticalMaps: [{ id: 'arena', board: boardWithToken() }],
+    customWeapons: [{
+      id: 'tagged-weapon',
+      tags: ['missing-weapon-tag'],
+      tagLabels: { 'missing-weapon-tag': 'Pulse Weapon' },
+    }],
+    customArmor: [{
+      id: 'tagged-armor',
+      tags: ['missing-armor-tag'],
+      tagLabels: { 'missing-armor-tag': 'Ceramic Armor' },
+    }],
+  };
+  const compact = compactCampaignSnapshotState(campaign);
+  let saved: string | null = null;
+  const storage = {
+    setItem: async (_key: string, value: string) => { saved = value; },
+    getItem: async (_key: string) => saved,
+  };
+
+  assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(compact)), true);
+  const reloaded = await loadCampaignSnapshot(storage, 'campaign');
+  assert.ok(reloaded);
+  const restored = JSON.parse(reloaded);
+  assert.deepEqual(restored.customWeapons[0].tagLabels, campaign.customWeapons[0].tagLabels);
+  assert.deepEqual(restored.customArmor[0].tagLabels, campaign.customArmor[0].tagLabels);
+});
+
 test('campaign snapshot loading falls back to platform storage when IndexedDB is unavailable', async () => {
   const storedValue = '{"campaignName":"Existing campaign"}';
   const storage = {

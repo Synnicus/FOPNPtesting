@@ -402,6 +402,8 @@ export interface Weapon {
   isCustom: boolean;
   /** Curated and campaign-defined classification tags; independent of skill category. */
   tags?: string[];
+  /** Last-known labels for selected campaign tags, retained after definitions are removed. */
+  tagLabels?: Record<string, string>;
   /** Hands required to wield (1 or 2). Undefined = infer (see data/weapons.ts helper). */
   hands?: 1 | 2;
   /** Compatible ammo type ids (data/ammo.ts). Undefined/empty = weapon doesn't use ammo types. */
@@ -450,6 +452,8 @@ export interface Armor {
   isCustom: boolean;
   /** Classification tags used by conditional custom perks. */
   tags?: string[];
+  /** Last-known labels for selected campaign tags, retained after definitions are removed. */
+  tagLabels?: Record<string, string>;
   /** Worn modifiers; absent on legacy/custom armor means no effect. */
   effects?: ArmorEffects;
   /** The suit includes its own helmet; a separately selected helmet is ignored. */

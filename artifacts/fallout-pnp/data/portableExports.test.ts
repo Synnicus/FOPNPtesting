@@ -2122,6 +2122,46 @@ test('standalone equipment exports identify their item type', () => {
   assert.equal(bundle.item.id, customWeapon.id);
 });
 
+test('custom gear tag labels survive campaign, character, and standalone equipment transfers', () => {
+  const taggedWeapon: Weapon = {
+    ...customWeapon,
+    tags: ['missing-weapon-tag'],
+    tagLabels: { 'missing-weapon-tag': 'Pulse Weapon' },
+  };
+  const taggedArmor: Armor = {
+    ...customArmor,
+    tags: ['missing-armor-tag'],
+    tagLabels: { 'missing-armor-tag': 'Ceramic Armor' },
+  };
+  const campaign = parseCampaignFile(JSON.stringify(createCampaignBundle({
+    ...state,
+    customWeapons: [taggedWeapon],
+    customArmor: [taggedArmor],
+  }, [])));
+  assert.equal(campaign.ok, true);
+  if (campaign.ok && campaign.source === 'portable') {
+    assert.deepEqual(campaign.bundle.state.customWeapons[0].tagLabels, taggedWeapon.tagLabels);
+    assert.deepEqual(campaign.bundle.state.customArmor[0].tagLabels, taggedArmor.tagLabels);
+  }
+
+  const characterTransfer = parseIndividualFile(JSON.stringify(
+    createCharacterBundle(character, [taggedWeapon], [taggedArmor]),
+  ));
+  assert.equal(characterTransfer.ok, true);
+  if (characterTransfer.ok && characterTransfer.kind === 'character') {
+    assert.deepEqual(characterTransfer.bundle.customWeapons[0].tagLabels, taggedWeapon.tagLabels);
+    assert.deepEqual(characterTransfer.bundle.customArmor[0].tagLabels, taggedArmor.tagLabels);
+  }
+
+  const equipmentTransfer = parseIndividualFile(JSON.stringify(
+    createEquipmentBundle('armor', taggedArmor),
+  ));
+  assert.equal(equipmentTransfer.ok, true);
+  if (equipmentTransfer.ok && equipmentTransfer.kind === 'equipment') {
+    assert.deepEqual(equipmentTransfer.bundle.item.tagLabels, taggedArmor.tagLabels);
+  }
+});
+
 test('individual character files validate dependencies and restore only their matching portrait', async () => {
   const asset = portraitAsset(character.id, 'image/jpeg', 'AQID');
   assert.ok(asset);

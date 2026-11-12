@@ -622,6 +622,11 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string');
 }
 
+function isTagLabelRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every(label =>
+    typeof label === 'string' && !!label.trim());
+}
+
 function isSkillPenalty(value: unknown): boolean {
   return isRecord(value)
     && Object.entries(value).every(([skill, penalty]) =>
@@ -866,6 +871,7 @@ function isWeaponRecord(value: unknown): value is Weapon {
       && typeof value.attackModes.burst === 'boolean')
     && isStringArray(value.mods)
     && (value.tags === undefined || isStringArray(value.tags))
+    && (value.tagLabels === undefined || isTagLabelRecord(value.tagLabels))
     && (value.compatibleAmmo === undefined || isStringArray(value.compatibleAmmo))
     && (value.hasBlastRadius === undefined || typeof value.hasBlastRadius === 'boolean');
 }
@@ -883,7 +889,8 @@ function isArmorRecord(value: unknown): value is Armor {
     && (value.slot === 'body' || value.slot === 'helmet')
     && numericFields.every(field => isFiniteNumber(value[field]))
     && typeof value.isCustom === 'boolean'
-    && (value.tags === undefined || isStringArray(value.tags));
+    && (value.tags === undefined || isStringArray(value.tags))
+    && (value.tagLabels === undefined || isTagLabelRecord(value.tagLabels));
 }
 
 export function isBestiaryTemplateRecord(value: unknown): value is BestiaryTemplate {

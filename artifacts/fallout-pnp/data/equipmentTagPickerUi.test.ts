@@ -176,9 +176,12 @@ test('custom weapon mods select registered and campaign weapon tags from a butto
 test('custom gear editors let campaign weapon and armor tags be assigned to gear', () => {
   assert.match(equipmentSource, /onAddCustomTag={addCustomWeaponTag}/);
   assert.match(equipmentSource, /testID="custom-armor-tag-menu"/);
-  assert.match(equipmentSource, /getSelectableArmorTags\(campaignRuleTags, selectedArmorTagIds\)/);
+  assert.match(equipmentSource, /getSelectableArmorTags\(\s*campaignRuleTags, selectedArmorTagIds, editArmor\?\.tagLabels/);
   assert.match(equipmentSource, /onAddCustomTag={addCustomArmorTag}/);
   assert.match(equipmentSource, /tags: parseRuleTagList\(tagText\)/);
+  assert.match(equipmentSource, /tagLabels: snapshotSelectedRuleTagLabels\(/);
+  assert.match(equipmentSource, /getCampaignRuleTagDisplayLabel\(tagId, campaignRuleTags, weapon\.tagLabels\)/);
+  assert.match(equipmentSource, /getCampaignRuleTagDisplayLabel\(tagId, campaignRuleTags, armor\.tagLabels\)/);
 });
 
 test('selectable tag menus expose tag buttons and custom tag creation inside the expanded menu', () => {

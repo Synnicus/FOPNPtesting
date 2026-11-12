@@ -37,6 +37,7 @@ import {
   inferWeaponTags,
   normalizeRuleTag,
   parseRuleTagList,
+  snapshotSelectedRuleTagLabels,
   computeCustomWeaponModEffects,
 } from '@/data/customRules';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
@@ -775,7 +776,9 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
     tags: parseRuleTagList(tagText),
   } as Weapon;
   const customModEffects = computeCustomWeaponModEffects(selectedMods, customWeaponMods, previewWeapon);
-  const visibleWeaponTags = getSelectableWeaponTags(campaignRuleTags, parseRuleTagList(tagText));
+  const visibleWeaponTags = getSelectableWeaponTags(
+    campaignRuleTags, parseRuleTagList(tagText), editWeapon?.tagLabels,
+  );
 
   const toggleWeaponTag = (tagId: string) => {
     setTagText(current => {
@@ -861,7 +864,12 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
         : { single: canSingle, targeted: canTarget, burst: canBurst && burstLimit >= 3 },
       hands,
       compatibleAmmo: !isTrapForm && ammoCompatibleCategory && compatibleAmmo.length > 0 ? compatibleAmmo : undefined,
-      mods: isTrapForm ? [] : selectedMods, isCustom: true, tags: parseRuleTagList(tagText),
+      mods: isTrapForm ? [] : selectedMods,
+      isCustom: true,
+      tags: parseRuleTagList(tagText),
+      tagLabels: snapshotSelectedRuleTagLabels(
+        parseRuleTagList(tagText), editWeapon?.tagLabels ?? {}, campaignRuleTags,
+      ),
     });
     onClose();
   };
@@ -1317,7 +1325,9 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
 
   const isEditing = !!editArmor;
   const selectedArmorTagIds = parseRuleTagList(tagText);
-  const visibleArmorTags = getSelectableArmorTags(campaignRuleTags, selectedArmorTagIds);
+  const visibleArmorTags = getSelectableArmorTags(
+    campaignRuleTags, selectedArmorTagIds, editArmor?.tagLabels,
+  );
 
   const toggleArmorTag = (tagId: string) => {
     setTagText(current => {
@@ -1410,7 +1420,11 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
       id: isEditing ? editArmor!.id : genId(), name: name.trim(), slot,
       dtNormal, dtLaser, dtFire, dtPlasma, dtExplosion,
       drNormal, drLaser, drFire, drPlasma, drExplosion,
-      acBonus, weight: 0, isCustom: true, tags: parseRuleTagList(tagText),
+      acBonus, weight: 0, isCustom: true,
+      tags: parseRuleTagList(tagText),
+      tagLabels: snapshotSelectedRuleTagLabels(
+        parseRuleTagList(tagText), editArmor?.tagLabels ?? {}, campaignRuleTags,
+      ),
       effects: {
         special: nonZeroSpecial,
         skills: nonZeroSkills,
@@ -2358,7 +2372,7 @@ function WeaponRow({ weapon, onDelete, onEdit, onCopy }: { weapon: Weapon; onDel
         )}
         {!!weapon.tags?.length && (
           <Text style={{ fontSize: 9, color: colors.mutedForeground, marginTop: 3 }}>
-            Tags: {weapon.tags.map(tagId => getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags)).join(', ')}
+            Tags: {weapon.tags.map(tagId => getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags, weapon.tagLabels)).join(', ')}
           </Text>
         )}
       </View>
@@ -2430,7 +2444,7 @@ function ArmorRow({ armor, onDelete, onEdit, onCopy }: { armor: Armor; onDelete?
       </View>
       {!!armor.tags?.length && (
         <Text style={{ fontSize: 9, color: colors.mutedForeground, marginTop: 3 }}>
-          Tags: {armor.tags.map(tagId => getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags)).join(', ')}
+          Tags: {armor.tags.map(tagId => getCampaignRuleTagDisplayLabel(tagId, campaignRuleTags, armor.tagLabels)).join(', ')}
         </Text>
       )}
       {effectSummary.length > 0 && (
