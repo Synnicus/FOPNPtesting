@@ -166,6 +166,7 @@ interface Props {
     blue: number;
     matchesExpectedTexture: boolean;
   }) => void;
+  onCrewBadgeTextureLoaded?: (characterId: string) => void;
   onTap: (cell: BoardCell, hit: BoardHit | null, point?: { x: number; y: number }) => void;
   onDrop: (characterId: string, cell: BoardCell) => void;
   onHover?: (cell: BoardCell | null, hit: BoardHit | null) => void;
@@ -2921,6 +2922,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
               depthWrite: false,
             }),
           );
+        props.onCrewBadgeTextureLoaded?.(crewMember.id);
           badge.position.set(badgeX, badgeY, 0.025);
           badge.renderOrder = 10004;
           badge.userData.boardHit = { kind: 'crew', id: crewMember.id } satisfies BoardHit;

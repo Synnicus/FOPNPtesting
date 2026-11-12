@@ -68,6 +68,50 @@ async function waitFor(expression, description, timeoutMs = 90_000) {
   throw new Error(`Timed out waiting for ${description}\n${serverOutput}`);
 }
 
+function crewBadgePoint(pose, viewport, index) {
+  const horizontal = pose.distance * Math.cos(pose.phi);
+  const cameraPosition = {
+    x: pose.x + horizontal * Math.sin(pose.theta),
+    y: pose.distance * Math.sin(pose.phi),
+    z: pose.z + horizontal * Math.cos(pose.theta),
+  };
+  const normalize = vector => {
+    const length = Math.hypot(vector.x, vector.y, vector.z);
+    return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+  };
+  const forward = normalize({
+    x: pose.x - cameraPosition.x,
+    y: -cameraPosition.y,
+    z: pose.z - cameraPosition.z,
+  });
+  const right = normalize({ x: -forward.z, y: 0, z: forward.x });
+  const up = {
+    x: right.y * forward.z - right.z * forward.y,
+    y: right.z * forward.x - right.x * forward.z,
+    z: right.x * forward.y - right.y * forward.x,
+  };
+  const badgeX = (index - 1) * 0.24;
+  const world = {
+    x: 6.5 + right.x * badgeX - up.x * 0.16 - forward.x * 0.025,
+    y: 1.27 + right.y * badgeX - up.y * 0.16 - forward.y * 0.025,
+    z: 4.5 + right.z * badgeX - up.z * 0.16 - forward.z * 0.025,
+  };
+  const offset = {
+    x: world.x - cameraPosition.x,
+    y: world.y - cameraPosition.y,
+    z: world.z - cameraPosition.z,
+  };
+  const depth = offset.x * forward.x + offset.y * forward.y + offset.z * forward.z;
+  const tangent = Math.tan(21 * Math.PI / 180);
+  const ndcX = (offset.x * right.x + offset.y * right.y + offset.z * right.z)
+    / (depth * tangent * (viewport.width / viewport.height));
+  const ndcY = (offset.x * up.x + offset.y * up.y + offset.z * up.z) / (depth * tangent);
+  return {
+    x: viewport.left + (ndcX + 1) * viewport.width / 2,
+    y: viewport.top + (1 - ndcY) * viewport.height / 2,
+  };
+}
+
 async function stopProcess(process) {
   if (!process || process.exitCode !== null || process.signalCode !== null) return;
   process.kill('SIGTERM');
@@ -103,7 +147,8 @@ try {
   }
 
   chrome = spawn(chromium, [
-    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
+    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl',
+    '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader',
     '--remote-allow-origins=*', '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: 'ignore' });
@@ -132,97 +177,50 @@ try {
   const stateJson = await waitFor(
     `(() => {
       const state = document.querySelector('[data-testid="vehicle-crew-badges-test-state"]')?.textContent;
-      const badge = document.querySelector('[data-testid="vehicle-crew-badge-outline-browser-full-crew-pilot"]');
-      return state && badge ? state : null;
+      const canvas = document.querySelector('canvas');
+      if (!state || !canvas?.width || !canvas?.height) return null;
+      const parsed = JSON.parse(state);
+      return parsed.cameraPose && parsed.loadedPortraitIds?.length === 3 ? state : null;
     })()`,
-    'the fully occupied 2D vehicle board',
+    'the 3D board and all three loaded crew portrait textures',
   );
   const state = JSON.parse(stateJson);
-  assert.equal(state.passengerCount, 70, 'Fixture should use the largest built-in passenger capacity');
-  assert.equal(state.occupantIds.length, state.passengerCount + 2, 'Pilot and gunner should supplement full passenger capacity');
-  await waitFor(`(() => {
-    const viewport = document.querySelector('[data-testid="tactical-2d-board-input"]')?.getBoundingClientRect();
-    const circles = [...document.querySelectorAll('[data-testid^="vehicle-crew-badge-outline-"]')];
-    return viewport?.width > 0 && viewport?.height > 0 && circles.length === ${state.occupantIds.length}
-      && circles.every(circle => {
-        const rect = circle.getBoundingClientRect();
-        return rect.width > 0 && rect.left >= viewport.left && rect.right <= viewport.right
-          && rect.top >= viewport.top && rect.bottom <= viewport.bottom;
-      });
-  })()`, 'all crew badges to finish layout inside the 2D board');
-
-  const geometry = await evaluate(`(() => {
-    const state = JSON.parse(document.querySelector('[data-testid="vehicle-crew-badges-test-state"]').textContent);
-    const viewport = document.querySelector('[data-testid="tactical-2d-board-input"]').getBoundingClientRect();
-    const ids = state.occupantIds;
-    const badges = ids.map(id => {
-      const circle = document.querySelector('[data-testid="vehicle-crew-badge-outline-' + id + '"]');
-      const portrait = document.querySelector('[data-testid="vehicle-crew-badge-portrait-' + id + '"]');
-      if (!circle || !portrait) return null;
-      const rect = circle.getBoundingClientRect();
-      return {
-        id,
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2,
-        width: rect.width,
-        height: rect.height,
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-        clipPath: portrait.getAttribute('clip-path') || portrait.getAttribute('clipPath'),
-        visible: rect.width > 0 && rect.height > 0 && rect.left >= viewport.left
-          && rect.right <= viewport.right && rect.top >= viewport.top && rect.bottom <= viewport.bottom,
-      };
-    });
-    const health = document.querySelector('[data-testid="tactical-board-token-health-browser-full-crew-vehicle"]')
-      ?.getBoundingClientRect();
-    const label = document.querySelector('[data-testid="tactical-board-token-label-browser-full-crew-vehicle"]')
-      ?.getBoundingClientRect();
-    return { badges, health: health && { bottom: health.bottom }, label: label && {
-      left: label.left, right: label.right, top: label.top, bottom: label.bottom,
-    }, viewport: { left: viewport.left, right: viewport.right } };
+  assert.deepEqual(state.loadedPortraitIds.sort(), [...state.occupantIds].sort(),
+    'The pilot, gunner, and passenger portraits should finish loading in the 3D scene');
+  assert.deepEqual(state.occupantIds, [state.pilotId, state.gunnerId, state.passengerId],
+    'The test fixture should include one pilot, one gunner, and one passenger');
+  await delay(250); // Let the first complete WebGL render draw the loaded badge textures.
+  const viewport = await evaluate(`(() => {
+    const bounds = document.querySelector('[data-testid="tactical-3d-board-input"]')?.getBoundingClientRect();
+    return bounds ? { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height } : null;
   })()`);
-  assert.equal(geometry.badges.length, state.occupantIds.length);
-  assert.ok(geometry.badges.every(Boolean), 'Every crew portrait and border should render');
-  assert.ok(geometry.badges.every(badge => badge.visible),
-    `Every crew portrait should be fully visible inside the board: ${JSON.stringify({
-      outside: geometry.badges.filter(badge => !badge.visible).map(({ id, left, right, top, bottom }) => ({
-        id, left, right, top, bottom,
-      })),
-      viewport: geometry.viewport,
-    })}`);
-  assert.ok(geometry.badges.every(badge => badge.clipPath),
-    'Every portrait image should be clipped into its circular badge');
-  const first = geometry.badges[0];
-  assert.ok(geometry.badges.every(badge =>
-    Math.abs(badge.width - first.width) < 0.1 && Math.abs(badge.height - first.height) < 0.1
-      && Math.abs(badge.width - badge.height) < 0.1),
-  'Portrait badges should stay circular and consistently sized');
-  assert.ok(geometry.badges.every((badge, index) => index === 0
-    || badge.x - geometry.badges[index - 1].x >= (badge.width + geometry.badges[index - 1].width) / 2),
-  'Adjacent portraits should not overlap');
-  assert.ok(geometry.badges.every(badge => Math.abs(badge.y - first.y) < 0.1),
-    'Portraits should share one centered row');
-  assert.ok(geometry.health && geometry.label
-    && first.top >= geometry.health.bottom
-    && geometry.badges.every(badge => badge.bottom < geometry.label.top),
-  'Portraits should sit below the health bar and above the vehicle label');
-  assert.ok(first.left > geometry.viewport.left && geometry.badges.at(-1).right < geometry.viewport.right,
-    'The full portrait row should stay clear of nearby board controls and viewport edges');
+  assert.ok(viewport && viewport.width > 0 && viewport.height > 0, 'The 3D input surface should be visible');
+  const expected = [
+    { id: state.pilotId, role: 'pilot' },
+    { id: state.gunnerId, role: 'gunner' },
+    { id: state.passengerId, role: 'passenger' },
+  ];
 
-  for (const badge of geometry.badges) {
+  for (const [index, crew] of expected.entries()) {
+    const point = crewBadgePoint(state.cameraPose, viewport, index);
+    assert.ok(point.x > viewport.left && point.x < viewport.left + viewport.width
+      && point.y > viewport.top && point.y < viewport.top + viewport.height,
+    `The ${crew.role} portrait should be inside the 3D input surface`);
     await cdp('Input.dispatchMouseEvent', {
-      type: 'mousePressed', x: badge.x, y: badge.y, button: 'left', clickCount: 1,
+      type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1,
     });
     await cdp('Input.dispatchMouseEvent', {
-      type: 'mouseReleased', x: badge.x, y: badge.y, button: 'left', clickCount: 1,
+      type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1,
     });
     const selected = await waitFor(
-      `JSON.parse(document.querySelector('[data-testid="vehicle-crew-badges-test-state"]').textContent).selectedId === ${JSON.stringify(badge.id)}`,
-      `portrait ${badge.id} to select independently`,
+      `(() => {
+        const state = JSON.parse(document.querySelector('[data-testid="vehicle-crew-badges-test-state"]').textContent);
+        return state.selectedId === ${JSON.stringify(crew.id)}
+          && state.lastHit === ${JSON.stringify(`crew:${crew.id}`)};
+      })()`,
+      `${crew.role} portrait to select its character instead of the vehicle`,
     ).catch(async error => {
-      console.error(`Failed tap ${badge.id}; fixture state: ${await evaluate(
+      console.error(`Failed ${crew.role} portrait tap at ${JSON.stringify(point)}; fixture state: ${await evaluate(
         `document.querySelector('[data-testid="vehicle-crew-badges-test-state"]').textContent`,
       )}`);
       throw error;
@@ -230,7 +228,7 @@ try {
     assert.equal(selected, true);
   }
 
-  console.log(`Vehicle crew badges browser test passed: ${geometry.badges.length} independently selectable portraits.`);
+  console.log('Vehicle crew badges browser test passed: loaded pilot, gunner, and passenger portraits selected their matching characters in 3D.');
 } finally {
   if (socket && socket.readyState === WebSocket.OPEN) socket.close();
   await stopProcess(chrome);

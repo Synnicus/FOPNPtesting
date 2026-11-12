@@ -216,7 +216,7 @@ pnpm --filter @workspace/fallout-pnp run test:vehicle-artwork-browser
 
 The development-only `vehicle-artwork-test` route renders three transparent vehicle skins in the live 3D board. Pixel checks verify the sampled-color backing in enclosed transparent windows, aligned top-down artwork and extrusion walls, narrow roof details and pinstripes, and disconnected vehicle details. It uses generated images and does not alter campaign data; this is a web-only check.
 
-# Browser full-capacity vehicle crew badge regression
+# Browser 3D vehicle crew badge selection regression
 
 Run the browser regression from the repository root using:
 
@@ -224,7 +224,7 @@ Run the browser regression from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:vehicle-crew-badges-browser
 ```
 
-The development-only `vehicle-crew-badges-test` route renders a 2D vehicle with its pilot, gunner, and all 70 passenger seats occupied. Chromium checks that every circular portrait is visible in a centered row below the health bar and above the vehicle label, then clicks each portrait and verifies that it selects the matching crew member.
+The development-only `vehicle-crew-badges-test` route renders a 3D vehicle with an assigned pilot, gunner, and passenger. Chromium waits for all three portrait textures to load, clicks the camera-facing badges in the WebGL scene, and verifies each hit selects its matching crew member rather than the vehicle.
 
 # Browser hit/miss projectile regression
 
