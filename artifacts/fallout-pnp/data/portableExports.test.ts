@@ -1701,11 +1701,15 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
   }
 });
 
-test('portable campaign imports keep custom weapon mods active for custom and inferred weapon tags', () => {
+test('portable campaign imports require custom weapon tags for their programmatic mods', () => {
   const taggedWeapon: Weapon = {
     ...customWeapon,
     tags: ['vault-tech'],
     mods: ['vault-tech-mod', 'small-guns-mod'],
+  };
+  const untaggedWeapon: Weapon = {
+    ...unrelatedWeapon,
+    mods: ['vault-tech-mod'],
   };
   const campaignRuleTags: CampaignRuleTag[] = [
     { id: 'vault-tech', label: 'Vault Tech', appliesTo: 'weapon' },
@@ -1716,7 +1720,10 @@ test('portable campaign imports keep custom weapon mods active for custom and in
     description: 'A campaign-specific weapon upgrade.',
     programmatic: true,
     appliesToTags: ['vault-tech'],
-    effects: [{ id: 'custom-hit', kind: 'toHit', value: 4 }],
+    effects: [
+      { id: 'custom-hit', kind: 'toHit', value: 4 },
+      { id: 'custom-damage', kind: 'damage', value: 2 },
+    ],
   };
   const inferredTagMod: CustomWeaponMod = {
     id: 'small-guns-mod',
@@ -1728,7 +1735,7 @@ test('portable campaign imports keep custom weapon mods active for custom and in
   };
   const bundle = createCampaignBundle({
     ...state,
-    customWeapons: [taggedWeapon],
+    customWeapons: [taggedWeapon, untaggedWeapon],
     customWeaponMods: [customTagMod, inferredTagMod],
     campaignRuleTags,
   }, []);
@@ -1737,16 +1744,29 @@ test('portable campaign imports keep custom weapon mods active for custom and in
   assert.equal(parsed.ok, true);
   if (!parsed.ok || parsed.source !== 'portable') return;
 
-  const importedWeapon = parsed.bundle.state.customWeapons[0];
+  const importedWeapon = parsed.bundle.state.customWeapons.find(weapon => weapon.id === taggedWeapon.id);
+  const importedUntaggedWeapon = parsed.bundle.state.customWeapons.find(weapon => weapon.id === untaggedWeapon.id);
   const importedMods = parsed.bundle.state.customWeaponMods ?? [];
+  assert.ok(importedWeapon);
+  assert.ok(importedUntaggedWeapon);
   assert.deepEqual(importedWeapon.tags, ['vault-tech']);
   assert.deepEqual(importedWeapon.mods, ['vault-tech-mod', 'small-guns-mod']);
+  assert.deepEqual(importedUntaggedWeapon.mods, ['vault-tech-mod']);
   assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
-  assert.equal(importedWeapon.tags?.includes('small-guns'), false, 'small-guns is inferred from the weapon category');
+  assert.equal(importedUntaggedWeapon.tags?.includes('vault-tech') ?? false, false);
 
   assert.equal(computeCustomWeaponModEffects(
-    importedWeapon.mods, importedMods, importedWeapon,
+    importedWeapon.mods, [customTagMod], importedWeapon,
   ).toHit, 4, 'the imported custom tag still enables its mod effect');
+  assert.equal(computeCustomWeaponModEffects(
+    importedWeapon.mods, [customTagMod], importedWeapon,
+  ).damageComponents[0]?.dmgBonus, 2, 'the imported custom tag still enables its damage effect');
+  const untaggedTotals = computeCustomWeaponModEffects(
+    importedUntaggedWeapon.mods, [customTagMod], importedUntaggedWeapon,
+  );
+  assert.equal(untaggedTotals.toHit, 0, 'the imported weapon without the custom tag receives no to-hit bonus');
+  assert.deepEqual(untaggedTotals.damageComponents, [],
+    'the imported weapon without the custom tag receives no damage component');
   assert.equal(computeCustomWeaponModEffects(
     importedWeapon.mods, importedMods, importedWeapon,
   ).range, 3, 'the inferred built-in weapon tag still enables its mod effect');
