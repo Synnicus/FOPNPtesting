@@ -8,6 +8,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
+import { makeBoardToken, planDriving } from './tacticalBoard.ts';
+import { BUILT_IN_WEAPONS } from './weapons.ts';
 
 const stubModules: Record<string, string> = {
   'test:vehicle-crash-localized': `
@@ -53,12 +55,13 @@ test('web crash resolution applies crew and frame damage once and records escape
       setItem(key: string, value: string): Promise<void>;
     };
   };
+  const savedCampaigns = new Map<string, string>();
   const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   globals.__vehicleCrashTestReact = React;
   globals.__vehicleCrashTestStorage = {
-    async getItem() { return null; },
-    async setItem() {},
+    async getItem(key) { return savedCampaigns.get(key) ?? null; },
+    async setItem(key, value) { savedCampaigns.set(key, value); },
   };
 
   const hooks = registerHooks({
@@ -123,12 +126,12 @@ test('web crash resolution applies crew and frame damage once and records escape
     function CrashHarness() {
       app = useApp();
       const event = app.pendingVehicleTreadCrashes[0] ?? null;
-      if (!event?.resolution?.crashRolls) return null;
+      if (!event || (event.category !== 'boat' && !event.resolution?.crashRolls)) return null;
       return React.createElement(VehicleCrashResolutionModal, {
         exitMode: 'automatic',
         event,
         characters: app.characters,
-        weapons: [],
+        weapons: BUILT_IN_WEAPONS,
         armor: [],
         supplyNames: {},
         applyDamage: app.applyDamage,
@@ -235,6 +238,84 @@ test('web crash resolution applies crew and frame damage once and records escape
     assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === crash.id), false,
       'successful application completes and removes the pending crash');
     assert.equal(updatedPilot.injuries.length, 1, 'repeat presses do not duplicate injuries');
+
+    const canoe = spawnVehicleCharacter(BUILT_IN_VEHICLES.find(item => item.id === 'canoe')!, 'capsize-vehicle');
+    const firearm = BUILT_IN_WEAPONS.find(weapon => weapon.category === 'smallGuns')!;
+    const sailor = {
+      ...createCharacterFromPremade(premade, 'capsize-sailor'),
+      name: 'Capsize Sailor',
+      inventoryWeaponIds: [firearm.id],
+      inventoryWeaponCounts: { [firearm.id]: 1 },
+    };
+    const crewedCanoe = {
+      ...canoe,
+      vehicleCrew: { pilotCharacterId: sailor.id },
+    };
+    await act(async () => {
+      current().addCharacter(sailor);
+      current().addCharacter(crewedCanoe);
+      current().queueVehiclePilotCrash(crewedCanoe.id, 10);
+    });
+    const boatCrash = current().pendingVehicleTreadCrashes.find(event => event.vehicleCharacterId === canoe.id);
+    assert.ok(boatCrash, 'a sea-vehicle crash opens the capsize resolution');
+    const sunkFirearm = renderer!.root.findByProps({
+      testID: `capsize-gear-${sailor.id}:firearm:${firearm.id}`,
+    });
+    assert.equal(sunkFirearm.props.accessibilityState.checked, true,
+      'the unsecured firearm is selected as sunk by default');
+    await act(async () => {
+      (renderer!.root.findByProps({ testID: 'tread-crash-capsize' }).props.onPress as () => void)();
+    });
+    const capsizedCanoe = current().characters.find(character => character.id === canoe.id)!;
+    const swimmingSailor = current().characters.find(character => character.id === sailor.id)!;
+    assert.equal(capsizedCanoe.vehicle?.capsized, true);
+    assert.equal(swimmingSailor.isSwimming, true);
+    assert.equal(swimmingSailor.inventoryWeaponIds?.includes(firearm.id), false,
+      'the selected firearm is removed from the sailor immediately');
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const saved = savedCampaigns.get('@fallout_pnp_v4');
+      if (saved && JSON.parse(saved).characters.some((character: { id: string; vehicle?: { capsized?: boolean } }) =>
+        character.id === canoe.id && character.vehicle?.capsized === true)) break;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    const persisted = savedCampaigns.get('@fallout_pnp_v4');
+    assert.ok(persisted, 'the capsize result is autosaved');
+    const persistedState = JSON.parse(persisted);
+    const persistedCanoe = persistedState.characters.find((character: { id: string }) => character.id === canoe.id);
+    const persistedSailor = persistedState.characters.find((character: { id: string }) => character.id === sailor.id);
+    assert.equal(persistedCanoe.vehicle.capsized, true);
+    assert.equal(persistedSailor.isSwimming, true);
+    assert.equal(persistedSailor.inventoryWeaponIds?.includes(firearm.id), false);
+
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    app = undefined;
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(CrashHarness)));
+    });
+    const reloadedCanoe = current().characters.find(character => character.id === canoe.id)!;
+    const reloadedSailor = current().characters.find(character => character.id === sailor.id)!;
+    assert.equal(reloadedCanoe.vehicle?.capsized, true,
+      'the saved canoe remains overturned after campaign reload');
+    assert.equal(reloadedCanoe.vehicle?.inMotion, false);
+    assert.equal(reloadedSailor.isSwimming, true,
+      'the crew member remains marked as swimming after campaign reload');
+    assert.equal(reloadedSailor.inventoryWeaponIds?.includes(firearm.id), false,
+      'sunken gear does not return to the crew member after campaign reload');
+    assert.equal(reloadedSailor.inventoryWeaponCounts?.[firearm.id], undefined);
+    const canoeToken = makeBoardToken(canoe.id, { q: 0, r: 0 }, true);
+    assert.throws(() => planDriving(canoeToken, reloadedCanoe.vehicle!, {
+      speedKph: 0,
+      maneuver: 'straight',
+      pilotSkill: 50,
+      terrainModifier: 0,
+      weatherModifier: 0,
+      night: false,
+      driverAttacked: false,
+      round: 1,
+    }, current().tacticalBoard), /capsized vessel cannot maneuver/,
+    'the reloaded capsized canoe remains unusable for driving');
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     hooks.deregister();
