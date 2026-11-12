@@ -71,6 +71,7 @@ import { bytesToBase64 } from '../components/tactical/modelFormat.ts';
 
 const portraitOwnerId = (asset: PortablePortraitAsset) =>
   asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
+const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
 const character: Character = {
   id: 'character-1',
@@ -1770,6 +1771,26 @@ test('portable campaign imports require custom weapon tags for their programmati
   assert.equal(computeCustomWeaponModEffects(
     importedWeapon.mods, importedMods, importedWeapon,
   ).range, 3, 'the inferred built-in weapon tag still enables its mod effect');
+
+  const importedModEffects = computeCustomWeaponModEffects(
+    importedWeapon.mods, importedMods, importedWeapon,
+  );
+  const baseChanceToHit = 45;
+  const attackRoll = 48;
+  const importedChanceToHit = Math.max(1, Math.min(99, baseChanceToHit + importedModEffects.toHit));
+  assert.equal(importedChanceToHit, 49, 'the selected imported mod adds its to-hit bonus to the attack');
+  assert.equal(attackRoll <= importedChanceToHit, true,
+    'the imported mod changes a borderline attack from a miss to a hit');
+  assert.equal(attackRoll <= baseChanceToHit, false,
+    'the same attack misses without the imported mod');
+
+  const hitChanceCalculation = combatScreen.slice(
+    combatScreen.indexOf('const computeCtH ='),
+    combatScreen.indexOf('// Double shot:', combatScreen.indexOf('const computeCtH =')),
+  );
+  assert.match(combatScreen, /toHit: modEffects\.toHit \+ customModEffects\.toHit/);
+  assert.match(hitChanceCalculation, /\+ modBonuses\.toHit/);
+  assert.match(combatScreen, /<FormulaLine label="Weapon modifications" value=\{`\$\{modBonuses\.toHit >= 0 \? '\+' : ''\}\$\{modBonuses\.toHit\}%`\}/);
 });
 
 test('malformed equipment tags are discarded without rejecting the rest of an imported campaign', () => {
