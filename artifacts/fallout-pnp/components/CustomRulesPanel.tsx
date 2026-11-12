@@ -476,7 +476,7 @@ export default function CustomRulesPanel({
     updateCharacter,
     campaignStatuses, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
   } = useApp();
-  const [campaignTagManagerTab, setCampaignTagManagerTab] = useState<'tags' | 'chems'>('tags');
+  const [campaignTagManagerTab, setCampaignTagManagerTab] = useState<'tags' | 'chems' | 'perks'>('tags');
   const tab = section === 'campaign-tags' ? campaignTagManagerTab : section;
   const [editingModId, setEditingModId] = useState<string | null>(null);
   const [modName, setModName] = useState('');
@@ -1412,47 +1412,85 @@ export default function CustomRulesPanel({
               No chem tags yet. Add a tag and select the chem profiles it should match.
             </Text>
           )}
-          {campaignChemTags.map(tag => (
-            <View key={tag.id} testID={`campaign-chem-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>
-                    {tag.label}{tag.retired ? ' · RETIRED' : ''}
-                  </Text>
-                  <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
-                    {tag.chemIds.map(chemId => {
-                      const profile = chemProfileChoices.find(chem => chem.id === chemId);
-                      return profile?.name ?? `Missing profile: ${tag.chemLabels?.[chemId] ?? chemId}`;
-                    }).join(', ')}
-                  </Text>
+          {campaignChemTags.map(tag => {
+            const referencingPerks = tag.retired
+              ? customPerks.filter(perk => perk.conditions?.defenderChemTags?.includes(tag.id))
+              : [];
+            return (
+              <View key={tag.id} testID={`campaign-chem-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>
+                      {tag.label}{tag.retired ? ' · RETIRED' : ''}
+                    </Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
+                      {tag.chemIds.map(chemId => {
+                        const profile = chemProfileChoices.find(chem => chem.id === chemId);
+                        return profile?.name ?? `Missing profile: ${tag.chemLabels?.[chemId] ?? chemId}`;
+                      }).join(', ')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${tag.label}`}
+                    testID={`campaign-chem-tag-edit-${tag.id}`}
+                    onPress={() => editChemTag(tag)}
+                  >
+                    <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tag.retired ? 'Restore' : 'Retire'} ${tag.label}`}
+                    testID={`campaign-chem-tag-retire-${tag.id}`}
+                    onPress={() => saveCampaignChemTags(campaignChemTags.map(item =>
+                      item.id === tag.id ? { ...item, retired: !item.retired } : item))}
+                  >
+                    <Text style={{ color: tag.retired ? colors.primary : colors.destructive, paddingHorizontal: 5 }}>
+                      {tag.retired ? 'RESTORE' : 'RETIRE'}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={`Edit ${tag.label}`}
-                  testID={`campaign-chem-tag-edit-${tag.id}`}
-                  onPress={() => editChemTag(tag)}
-                >
-                  <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={`${tag.retired ? 'Restore' : 'Retire'} ${tag.label}`}
-                  testID={`campaign-chem-tag-retire-${tag.id}`}
-                  onPress={() => saveCampaignChemTags(campaignChemTags.map(item =>
-                    item.id === tag.id ? { ...item, retired: !item.retired } : item))}
-                >
-                  <Text style={{ color: tag.retired ? colors.primary : colors.destructive, paddingHorizontal: 5 }}>
-                    {tag.retired ? 'RESTORE' : 'RETIRE'}
-                  </Text>
-                </TouchableOpacity>
+                {tag.retired && (
+                  <View style={{ marginTop: 4 }}>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9, lineHeight: 14 }}>
+                      Existing perk conditions still match this tag. Edit those perks to remove the condition, or restore this tag for new selections.
+                    </Text>
+                    {referencingPerks.length ? (
+                      <View style={{ marginTop: 6 }}>
+                        <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 9, marginBottom: 3 }}>
+                          REFERENCED BY {referencingPerks.length} SAVED PERK{referencingPerks.length === 1 ? '' : 'S'}
+                        </Text>
+                        {referencingPerks.map(perk => (
+                          <TouchableOpacity
+                            key={perk.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit ${perk.name}, which references retired chem tag ${tag.label}`}
+                            testID={`campaign-chem-tag-perk-reference-${tag.id}-${perk.id}`}
+                            onPress={() => {
+                              setCampaignTagManagerTab('perks');
+                              editPerk(perk);
+                            }}
+                            style={{ alignSelf: 'flex-start', paddingVertical: 4 }}
+                          >
+                            <Text style={{ color: colors.primary, fontSize: 10, textDecorationLine: 'underline' }}>
+                              {perk.name} · EDIT
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    ) : (
+                      <Text
+                        testID={`campaign-chem-tag-perk-reference-empty-${tag.id}`}
+                        style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 5 }}
+                      >
+                        No saved perks reference this tag.
+                      </Text>
+                    )}
+                  </View>
+                )}
               </View>
-              {tag.retired && (
-                <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 4 }}>
-                  Existing perk conditions still match this tag. Edit those perks to remove the condition, or restore this tag for new selections.
-                </Text>
-              )}
-            </View>
-          ))}
+            );
+          })}
         </ScrollView>
       )}
 
@@ -1574,6 +1612,7 @@ export default function CustomRulesPanel({
                 {([
                   { id: 'tags', label: 'EQUIPMENT TAGS', testID: 'campaign-tag-manager-equipment-tab' },
                   { id: 'chems', label: 'CHEM TAGS', testID: 'campaign-tag-manager-chem-tab' },
+                  { id: 'perks', label: 'CUSTOM PERKS', testID: 'campaign-tag-manager-perks-tab' },
                 ] as const).map(item => {
                   const selected = tab === item.id;
                   return (
