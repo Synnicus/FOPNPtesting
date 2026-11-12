@@ -32,7 +32,7 @@ test('normal weapon attacks pass imported EMP ammo and the selected vehicle syst
   assert.match(combatSource, /const loadedAmmo: AmmoType \| null = resolveEquippedAmmoType\(weapon, ammoTypeId, allAmmo\) \?\? null;/);
   assert.match(combatSource, /const empAttack = !!weapon\?\.emp \|\| !!loadedAmmo\?\.emp;/);
   assert.match(combatSource, /const explosiveVehicleAttack = !!weapon && \([\s\S]*?loadedAmmo\?\.components\?\.some\(component => component\.type === 'explosion'\)/);
-  assert.match(combatSource, /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?selectedVehicleDamageSystem\?\.id, attacker\?\.id, empAttack, explosiveVehicleAttack\)/);
+  assert.match(combatSource, /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?selectedVehicleDamageSystem\?\.id, attacker\?\.id, empAttack, explosiveVehicleAttack, firePackHit\)/);
 });
 
 test('combat area selection passes its zone and multiple vehicle systems to AppContext', () => {
@@ -852,6 +852,70 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     });
     assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === restoredCrash.id), false,
       'completed event does not return after another reload');
+
+    const fireTarget = {
+      ...createCharacterFromPremade(
+        PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+        'fire-pack-regression-target',
+      ),
+      name: 'Fire Pack Regression Target',
+      currentHp: 100,
+      maxHp: 100,
+      areaEffects: [],
+    };
+    await act(async () => current().addCharacter(fireTarget));
+    await act(async () => current().startCombat([{
+      id: `entry-${fireTarget.id}`,
+      characterId: fireTarget.id,
+      name: fireTarget.name,
+      initiative: 10,
+      sequence: fireTarget.sequence,
+      currentAP: fireTarget.currentAP,
+      maxAP: fireTarget.maxAP,
+      currentHp: fireTarget.currentHp,
+      maxHp: fireTarget.maxHp,
+      armorClass: fireTarget.armorClass,
+      tempAC: 0,
+      position: fireTarget.position,
+      hasActed: false,
+      isActive: true,
+    }]));
+    await act(async () => current().applyCombatDamage(
+      'fire-pack-regression-hit',
+      fireTarget.id,
+      24,
+      1,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      false,
+      true,
+    ));
+    let burning = current().characters.find(character => character.id === fireTarget.id)!;
+    assert.equal(burning.currentHp, 76, 'the 3d8 Fire Pack damage is applied once as the initial hit');
+    assert.deepEqual(
+      burning.areaEffects?.map(effect => [
+        effect.kind, effect.damageDieCount, effect.damageDie, effect.damageBonus,
+      ]),
+      [['fire', 1, 6, 0]],
+      'the separate ongoing effect is 1d6, not another 3d8 fuel roll',
+    );
+
+    await act(async () => current().nextTurn());
+    burning = current().characters.find(character => character.id === fireTarget.id)!;
+    const afterFirstFireTick = burning.currentHp;
+    assert.ok(afterFirstFireTick >= 70 && afterFirstFireTick <= 75,
+      'ending the character turn applies exactly one 1d6 fire tick');
+    assert.equal(burning.areaEffects?.length, 1, 'fire persists until the character spends a full round extinguishing it');
+
+    const burningEffect = burning.areaEffects![0]!;
+    await act(async () => current().markAreaEffectForRemoval(fireTarget.id, burningEffect.id));
+    await act(async () => current().nextTurn());
+    const extinguished = current().characters.find(character => character.id === fireTarget.id)!;
+    assert.ok(extinguished.currentHp >= afterFirstFireTick - 6 && extinguished.currentHp <= afterFirstFireTick - 1,
+      'the extinguishing turn still takes its final 1d6 fire tick');
+    assert.deepEqual(extinguished.areaEffects, [], 'fire is removed after the extinguishing turn tick');
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     hooks.deregister();

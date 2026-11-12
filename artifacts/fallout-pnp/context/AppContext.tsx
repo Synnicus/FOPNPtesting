@@ -1132,7 +1132,7 @@ interface AppContextValue extends AppState {
   moveCharacter: (characterId: string, targetCharacterId: string) => void;
 
   applyDamage: (characterId: string, damage: number) => void;
-  applyCombatDamage: (requestId: string, characterId: string, damage: number, damagingHits: number, location?: string, vehicleSystemId?: string, attackerCharacterId?: string, empAttack?: boolean, explosiveAttack?: boolean) => void;
+  applyCombatDamage: (requestId: string, characterId: string, damage: number, damagingHits: number, location?: string, vehicleSystemId?: string, attackerCharacterId?: string, empAttack?: boolean, explosiveAttack?: boolean, firePackHit?: boolean) => void;
   healCharacter: (characterId: string, amount: number) => void;
   adjustRadiation: (characterId: string, delta: number) => void;
   hardcoreRadiationRules: boolean;
@@ -2033,15 +2033,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     attackerCharacterId?: string,
     empAttack = false,
     explosiveAttack = false,
+    firePackHit = false,
   ) => {
     const before = latestState.current;
+    const fireEffect = firePackHit ? {
+      id: genId(),
+      kind: 'fire' as const,
+      name: 'On Fire',
+      persistent: true,
+      damageDieCount: 1,
+      damageDie: 6,
+      damageBonus: 0,
+      damageType: 'fire' as const,
+    } : undefined;
     setState(s => {
       if (s.damageReceiptIds?.includes(requestId)) return s;
       const target = s.characters.find(character => character.id === characterId);
       if (!target) return s;
       if (!target.vehicle) {
-        const damagedState = applyEquipmentDamage(s, [...BUILT_IN_ARMOR, ...s.customArmor],
+        const equipmentDamageState = applyEquipmentDamage(s, [...BUILT_IN_ARMOR, ...s.customArmor],
           requestId, characterId, damage, damagingHits, location);
+        const damagedState = fireEffect
+          ? {
+              ...equipmentDamageState,
+              characters: equipmentDamageState.characters.map(character => character.id === characterId
+                ? { ...character, areaEffects: [...(character.areaEffects ?? []), fireEffect] }
+                : character),
+            }
+          : equipmentDamageState;
         const damagedTarget = damagedState.characters.find(character => character.id === characterId);
         const attacker = attackerCharacterId
           ? damagedState.characters.find(character => character.id === attackerCharacterId)

@@ -74,11 +74,15 @@ test('electricity uses the supplied current effective Endurance', () => {
 
 test('fire and acid always create persistent manual 1d6 ongoing effects', () => {
   const fire = resolveAreaTarget(
-    { kind: 'flamethrower', rawDamage: 20, ongoingRounds: 0, gmAdjudicatedLanding: true },
+    { kind: 'flamethrower', rawDamage: 24, ongoingRounds: 0, gmAdjudicatedLanding: true },
     target,
   );
   const acid = resolveAreaTarget({ kind: 'acid', rawDamage: 20, ongoingRounds: 0 }, target);
-  assert.deepEqual([fire.ongoing?.kind, fire.ongoing?.damageDie, fire.ongoing?.persistent], ['fire', 6, true]);
+  assert.equal(fire.damage, 15, 'the initial 24-point fuel hit is resolved once against DT/DR');
+  assert.deepEqual([
+    fire.ongoing?.kind, fire.ongoing?.damageDieCount, fire.ongoing?.damageDie,
+    fire.ongoing?.damageBonus, fire.ongoing?.persistent,
+  ], ['fire', 1, 6, 0, true], 'the later fire tick is a separate 1d6, never the fuel pack’s 3d8');
   assert.deepEqual([acid.ongoing?.kind, acid.ongoing?.damageDie, acid.ongoing?.persistent], ['acid', 6, true]);
   assert.match(fire.notes.join(' '), /chosen by GM/);
 });

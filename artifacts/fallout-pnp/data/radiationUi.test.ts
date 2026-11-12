@@ -39,7 +39,7 @@ test('normal and streamlined combat add resolved radiation without applying resi
     combatSource.indexOf('const handleApplyDamage = useCallback'),
     combatSource.indexOf('// Apply a critical-hit table entry'),
   );
-  assert.match(normalApply, /if \(totalDamage > 0\) applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,/);
+  assert.match(normalApply, /if \(totalDamage > 0 \|\| firePackHit\) applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,/);
   assert.match(normalApply, /if \(totalRadiationExposure > 0 && !defender\.vehicle\) adjustRadiation\(defender\.id, totalRadiationExposure\)/);
   assert.doesNotMatch(normalApply, /resolveRadiationAddition|radiationResistance/);
 

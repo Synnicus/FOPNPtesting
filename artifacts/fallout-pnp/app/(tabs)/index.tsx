@@ -4060,12 +4060,17 @@ export default function CombatScreen() {
   }, [app.addCombatLogEntry, attacker?.id, defender, aimedCritPart, aimedCritTarget, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut]);
 
   const handleApplyDamage = useCallback(() => {
-    if (!defender || attackApplied.current || (totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison)) return;
+    const firePackHit = !!defender
+      && !defender.vehicle
+      && weapon?.id === 'flamer'
+      && loadedAmmo?.id === 'flamer_fire_pack'
+      && shotResults.some(shot => shot.hit);
+    if (!defender || attackApplied.current || (totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison && !firePackHit)) return;
     attackApplied.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    if (totalDamage > 0) applyCombatDamage(attackReceipt.current, defender.id, totalDamage,
+    if (totalDamage > 0 || firePackHit) applyCombatDamage(attackReceipt.current, defender.id, totalDamage,
       shotDamages?.filter(d => d && d.physicalDmg > 0).length ?? 0, targetedBodyPart ?? undefined,
-      selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack);
+      selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, firePackHit);
     if (hasDirectCombatDamage(totalDamage)) playCombatImpact();
     if (totalRadiationExposure > 0 && !defender.vehicle) adjustRadiation(defender.id, totalRadiationExposure);
     if (hasAppliedPoison && !defender.vehicle) applyPoisonExposure(appliedPoisonResults);
@@ -4091,7 +4096,7 @@ export default function CombatScreen() {
       );
     }
     setDamageApplied(true);
-  }, [app.addCombatLogEntry, critTableEntry, critEffectNotes, defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, appliedPoisonStreamResults, applyCombatDamage, shotDamages, shotResults, targetedBodyPart, selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, applyPoisonStreamExposure, primaryIsCrit, isBurst, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact, recordAttackOutcome]);
+  }, [app.addCombatLogEntry, critTableEntry, critEffectNotes, defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, appliedPoisonStreamResults, applyCombatDamage, shotDamages, shotResults, targetedBodyPart, selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, applyPoisonStreamExposure, primaryIsCrit, isBurst, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact, recordAttackOutcome, weapon?.id, loadedAmmo?.id]);
 
   // Apply a critical-hit table entry to the defender (shared by the 1d10 roll
   // and the manual "player rolled in real life" selection).

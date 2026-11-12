@@ -290,6 +290,26 @@ test('flamethrower damage comes only from the selected fuel pack', () => {
   });
 });
 
+test('a successful Fire Pack hit adds its separate manual fire effect without repeating fuel damage', () => {
+  const firePack = AMMO_TYPES.find(candidate => candidate.id === 'flamer_fire_pack');
+  assert.ok(firePack);
+  assert.deepEqual(
+    [firePack.dmgDieCount, firePack.dmgDie, firePack.dmgBonus],
+    [3, 8, 0],
+    'the initial hit is the Fire Pack’s printed 3d8 only',
+  );
+  assert.match(
+    combatSource,
+    /const firePackHit = !!defender[\s\S]*?weapon\?\.id === 'flamer'[\s\S]*?loadedAmmo\?\.id === 'flamer_fire_pack'[\s\S]*?shotResults\.some\(shot => shot\.hit\)/,
+    'only a successful hit with the Flamer Fire Pack creates the ongoing fire effect',
+  );
+  assert.match(
+    combatSource,
+    /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?empAttack, explosiveVehicleAttack, firePackHit\)/,
+    'the ongoing effect is attached to the already-rolled hit damage rather than another fuel roll',
+  );
+});
+
 test('poison fuel checks every eligible creature in the selected flamethrower stream', () => {
   const weapon = weaponById('flamer');
   const poisonPack = AMMO_TYPES.find(candidate => candidate.id === 'flamer_poison_gas_pack');
@@ -347,7 +367,7 @@ test('poison fuel checks every eligible creature in the selected flamethrower st
   assert.match(combatSource, /poisonStreamTargetIds\(boardSource,\s*boardTarget,\s*app\.tacticalBoard,\s*app\.tacticalBoard\.tokens\)/);
   assert.match(combatDamage, /resolvePoisonStream\(loadedAmmo\.poison,\s*poisonStreamTargetCharacters/);
   assert.match(combatDamage, /poisonStreamResults/);
-  assert.match(combatSource, /if \(totalDamage > 0\) applyCombatDamage\(/);
+  assert.match(combatSource, /if \(totalDamage > 0 \|\| firePackHit\) applyCombatDamage\(/);
   assert.match(combatPoisonApply, /addEffect\(result\.targetId,\s*makePoisonedEffect\(result\.poison,\s*weapon\.name\)\)/);
 });
 
