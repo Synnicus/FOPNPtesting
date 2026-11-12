@@ -134,6 +134,8 @@ export interface CampaignChemTag {
   id: string;
   label: string;
   chemIds: string[];
+  /** Last-known profile names, retained when a custom chem profile is removed. */
+  chemLabels?: Record<string, string>;
   retired?: boolean;
 }
 

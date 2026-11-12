@@ -2037,7 +2037,8 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     {
       id: 'combat-stimulants',
       label: 'Combat Stimulants',
-      chemIds: ['jet', 'psycho', 'campaign-battle-serum'],
+      chemIds: ['jet', 'psycho', 'campaign-battle-serum', 'deleted-custom-chem'],
+      chemLabels: { 'deleted-custom-chem': 'Old Battle Serum' },
       retired: true,
     },
   ];
@@ -2066,6 +2067,11 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
     assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
     assert.deepEqual(parsed.bundle.state.campaignRaceTags, campaignRaceTags);
     assert.deepEqual(parsed.bundle.state.campaignChemTags, campaignChemTags);
+    assert.equal(
+      parsed.bundle.state.campaignChemTags?.[0].chemLabels?.['deleted-custom-chem'],
+      'Old Battle Serum',
+      'a missing custom chem keeps its readable fallback name through campaign transfer',
+    );
     assert.deepEqual(parsed.bundle.state.customConsumables, [customChem]);
     assert.deepEqual(parsed.bundle.state.customWeaponMods, [customWeaponMod]);
     assert.deepEqual(parsed.bundle.state.customPerks, [customPerk, legacyPerk]);

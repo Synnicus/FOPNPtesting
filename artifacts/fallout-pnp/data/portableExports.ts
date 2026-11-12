@@ -1123,6 +1123,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
       && typeof tag.id === 'string' && !!tag.id.trim()
       && typeof tag.label === 'string' && !!tag.label.trim()
       && isStringArray(tag.chemIds)
+      && (tag.chemLabels === undefined || isTagLabelRecord(tag.chemLabels))
       && (tag.retired === undefined || typeof tag.retired === 'boolean'))
     || !((value.campaignStatuses ?? []) as unknown[]).every(isCampaignStatusDefinition)
     || !value.initiativeEntries.every(isInitiativeRecord)) return false;

@@ -10,6 +10,7 @@ import ts from 'typescript';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const modPanelSource = readFileSync(resolve(testDirectory, '../components/CustomRulesPanel.tsx'), 'utf8');
+const typesSource = readFileSync(resolve(testDirectory, '../context/types.ts'), 'utf8');
 const equipmentSource = readFileSync(resolve(testDirectory, '../app/(tabs)/equipment.tsx'), 'utf8');
 const campaignSource = readFileSync(resolve(testDirectory, '../app/(tabs)/campaign.tsx'), 'utf8');
 const tagMenuSource = readFileSync(resolve(testDirectory, '../components/SelectableTagMenu.tsx'), 'utf8');
@@ -278,6 +279,15 @@ test('campaign chem tags can be retired and saved perk conditions stay labeled a
   assert.match(modPanelSource, /Existing perk conditions still match this tag/);
   assert.match(modPanelSource, /perk\.conditions\?\.defenderChemTagLabels\?\.\[tagId\]/);
   assert.match(modPanelSource, /setPerkDefenderChemTagLabels\(\{ \.\.\.\(perk\.conditions\?\.defenderChemTagLabels \?\? \{\}\) \}\)/);
+});
+
+test('campaign chem tag editor labels and removes missing custom profiles', () => {
+  assert.match(typesSource, /chemLabels\?: Record<string, string>/);
+  assert.match(modPanelSource, /Missing profile:/);
+  assert.match(modPanelSource, /chemTagChemLabels\[chemId\] \?\? chemId/);
+  assert.match(modPanelSource, /testID=\{`campaign-chem-tag-missing-remove-\$\{chemId\}`\}/);
+  assert.match(modPanelSource, /chemTagChemIds\.filter\(chemId => chemProfileChoices\.some/);
+  assert.match(modPanelSource, /const label = currentName \?\? chemTagChemLabels\[chemId\]/);
 });
 
 test('weapon and armor catalog filters include a final custom-only option', () => {

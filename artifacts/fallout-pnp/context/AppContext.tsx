@@ -540,6 +540,11 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string');
 }
 
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every(item =>
+    typeof item === 'string' && !!item.trim());
+}
+
 function hasRecordCollection(value: unknown): value is Record<string, unknown>[] {
   return Array.isArray(value) && value.every(isRecord);
 }
@@ -694,6 +699,7 @@ function hasValidCampaignImport(value: unknown): value is AppState {
         && typeof tag.id === 'string' && !!tag.id.trim()
         && typeof tag.label === 'string' && !!tag.label.trim()
         && isStringArray(tag.chemIds)
+        && (tag.chemLabels === undefined || isStringRecord(tag.chemLabels))
         && (tag.retired === undefined || typeof tag.retired === 'boolean'))
       || new Set(value.campaignChemTags.map(tag => isRecord(tag) ? tag.id : null)).size !== value.campaignChemTags.length)) return false;
   if (value.builtInBestiaryOverrides !== undefined
@@ -1044,6 +1050,7 @@ function normalizePersistedState(parsed: AppState): AppState {
       typeof tag?.id === 'string' && !!tag.id.trim()
       && typeof tag.label === 'string' && !!tag.label.trim()
       && isStringArray(tag.chemIds)
+      && (tag.chemLabels === undefined || isStringRecord(tag.chemLabels))
       && (tag.retired === undefined || typeof tag.retired === 'boolean')),
     campaignRuleTags: (normalized.campaignRuleTags ?? []).filter(tag =>
       typeof tag?.id === 'string' && typeof tag.label === 'string'
@@ -4250,6 +4257,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!tag || typeof tag.id !== 'string' || !tag.id.trim()
         || typeof tag.label !== 'string' || !tag.label.trim()
         || !Array.isArray(tag.chemIds) || !tag.chemIds.every(chemId => typeof chemId === 'string')
+        || (tag.chemLabels !== undefined && !isStringRecord(tag.chemLabels))
         || (tag.retired !== undefined && typeof tag.retired !== 'boolean')
         || seen.has(tag.id)) return false;
       seen.add(tag.id);
@@ -4258,6 +4266,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: tag.id.trim().slice(0, 120),
       label: tag.label.trim().slice(0, 80),
       chemIds: [...new Set(tag.chemIds.filter(Boolean))],
+      ...(tag.chemLabels ? {
+        chemLabels: Object.fromEntries(Object.entries(tag.chemLabels)
+          .filter(([chemId, label]) => tag.chemIds.includes(chemId) && !!label.trim())
+          .map(([chemId, label]) => [chemId, label.trim().slice(0, 80)])),
+      } : {}),
       ...(tag.retired ? { retired: true } : {}),
     })).filter(tag => !!tag.id && !!tag.label);
     setState(s => ({ ...s, campaignChemTags: validTags }));

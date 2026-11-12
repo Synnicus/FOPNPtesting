@@ -158,8 +158,8 @@ async function fillInput(selector, value) {
   assert.equal(filled, true, `Expected input ${selector} to exist`);
 }
 
-async function readCampaignState() {
-  return evaluate(`(async () => {
+function campaignStateExpression() {
+  return `(async () => {
     const database = await new Promise((resolve, reject) => {
       const request = indexedDB.open('fallout-pnp-campaigns', 1);
       request.onsuccess = () => resolve(request.result);
@@ -176,7 +176,11 @@ async function readCampaignState() {
     } finally {
       database.close();
     }
-  })()`);
+  })()`;
+}
+
+async function readCampaignState() {
+  return evaluate(campaignStateExpression());
 }
 
 async function stopProcess(child) {
@@ -353,9 +357,39 @@ try {
   const finalState = await readCampaignState();
   const finalCharacter = finalState.characters.find(character => character.id === characterId);
   assert.ok(taggedCampaign, 'The campaign manager should assign the custom chem to its campaign tag.');
+  assert.equal(taggedCampaign.chemLabels?.[savedChem], chemName,
+    'The campaign tag should retain the custom chem name as a fallback label.');
   assert.ok(finalCharacter.effects.some(effect => effect.chemId === savedChem && effect.isActive === false),
     'The character editor should save the custom chem effect as inactive after the toggle.');
-  console.log(`Browser custom chem-tag regression passed: ${chemName} was created as a chem, assigned to ${campaignTagName}, added to ${characterName} as active, then toggled inactive and saved.`);
+
+  await clickByLabel('Equipment');
+  await clickTestId('equipment-tab-consumables');
+  await evaluate('window.confirm = () => true');
+  await clickByLabel(`Delete ${chemName}`);
+  await waitFor(`(async () => {
+    const state = await ${campaignStateExpression()};
+    return !state?.customConsumables?.some(item => item.id === ${JSON.stringify(savedChem)});
+  })()`, 'the custom chem profile to be deleted');
+  await clickByLabel('Campaign');
+  await clickTestId('campaign-manage-tags-open');
+  await clickTestId('campaign-tag-manager-chem-tab');
+  await waitFor(`document.body.innerText.includes(${JSON.stringify(`Missing profile: ${chemName}`)})`,
+    'the tag list to show the missing profile by its saved name');
+  await clickTestId(`campaign-chem-tag-edit-${taggedCampaign.id}`);
+  await waitFor(`document.body.innerText.includes(${JSON.stringify(`Missing profile: ${chemName}`)})`,
+    'the tag editor to identify its missing profile');
+  await clickTestId(`campaign-chem-tag-missing-remove-${savedChem}`);
+  await waitFor(`!document.querySelector('[data-testid="campaign-chem-tag-missing-${savedChem}"]')`,
+    'the stale profile reference to be removed from the editor');
+  await clickTestId('campaign-chem-tag-save');
+  const cleanedTag = await waitFor(`(async () => {
+    const state = await ${campaignStateExpression()};
+    return state?.campaignChemTags?.find(tag => tag.id === ${JSON.stringify(taggedCampaign.id)});
+  })()`, 'the edited campaign tag to be saved');
+  assert.deepEqual(cleanedTag.chemIds, [], 'removing the missing profile should leave its campaign tag identity intact.');
+  assert.equal(cleanedTag.chemLabels?.[savedChem], undefined,
+    'removing the missing profile should also discard its fallback label.');
+  console.log(`Browser custom chem-tag regression passed: ${chemName} remained readable after deletion and its stale profile reference could be removed.`);
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

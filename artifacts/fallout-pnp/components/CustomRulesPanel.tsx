@@ -521,6 +521,7 @@ export default function CustomRulesPanel({
   const [editingChemTagId, setEditingChemTagId] = useState<string | null>(null);
   const [chemTagName, setChemTagName] = useState('');
   const [chemTagChemIds, setChemTagChemIds] = useState<string[]>([]);
+  const [chemTagChemLabels, setChemTagChemLabels] = useState<Record<string, string>>({});
   const [chemTagError, setChemTagError] = useState('');
   const [editingRuleTagId, setEditingRuleTagId] = useState<string | null>(null);
   const [ruleTagLabel, setRuleTagLabel] = useState('');
@@ -911,12 +912,14 @@ export default function CustomRulesPanel({
     setEditingChemTagId(null);
     setChemTagName('');
     setChemTagChemIds([]);
+    setChemTagChemLabels({});
     setChemTagError('');
   };
   const editChemTag = (tag: CampaignChemTag) => {
     setEditingChemTagId(tag.id);
     setChemTagName(tag.label);
     setChemTagChemIds([...tag.chemIds]);
+    setChemTagChemLabels({ ...(tag.chemLabels ?? {}) });
     setChemTagError('');
   };
   const saveChemTag = () => {
@@ -925,7 +928,7 @@ export default function CustomRulesPanel({
       setChemTagError('Enter a tag name.');
       return;
     }
-    if (!chemTagChemIds.length) {
+    if (!chemTagChemIds.length && !editingChemTagId) {
       setChemTagError('Select at least one chem profile.');
       return;
     }
@@ -939,6 +942,11 @@ export default function CustomRulesPanel({
       id: editingChemTagId ?? id('campaign-chem-tag'),
       label,
       chemIds: [...new Set(chemTagChemIds)],
+      chemLabels: Object.fromEntries([...new Set(chemTagChemIds)].flatMap(chemId => {
+        const currentName = chemProfileChoices.find(chem => chem.id === chemId)?.name;
+        const label = currentName ?? chemTagChemLabels[chemId];
+        return label ? [[chemId, label]] : [];
+      })),
       ...(campaignChemTags.find(tag => tag.id === editingChemTagId)?.retired ? { retired: true } : {}),
     };
     saveCampaignChemTags(editingChemTagId
@@ -1355,11 +1363,36 @@ export default function CustomRulesPanel({
             buttonLabel="SELECT CHEM PROFILES"
             testID="campaign-chem-tag-profiles"
             options={chemProfileChoices.map(chem => ({ id: chem.id, label: chem.name }))}
-            selectedIds={chemTagChemIds}
+            selectedIds={chemTagChemIds.filter(chemId => chemProfileChoices.some(chem => chem.id === chemId))}
             onToggle={chemId => setChemTagChemIds(current => current.includes(chemId)
               ? current.filter(id => id !== chemId)
               : [...current, chemId])}
           />
+          {chemTagChemIds.filter(chemId => !chemProfileChoices.some(chem => chem.id === chemId)).map(chemId => (
+            <View
+              key={chemId}
+              testID={`campaign-chem-tag-missing-${chemId}`}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}
+            >
+              <Text style={{ color: colors.mutedForeground, fontSize: 10, flex: 1 }}>
+                Missing profile: {chemTagChemLabels[chemId] ?? chemId}
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Remove missing profile ${chemTagChemLabels[chemId] ?? chemId}`}
+                testID={`campaign-chem-tag-missing-remove-${chemId}`}
+                onPress={() => {
+                  setChemTagChemIds(current => current.filter(id => id !== chemId));
+                  setChemTagChemLabels(current => {
+                    const { [chemId]: _removed, ...remaining } = current;
+                    return remaining;
+                  });
+                }}
+              >
+                <Text style={{ color: colors.destructive, paddingHorizontal: 8 }}>REMOVE</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
           {!!chemTagError && (
             <Text testID="campaign-chem-tag-error" style={{ color: colors.destructive, fontSize: 10, marginBottom: 8 }}>
               {chemTagError}
@@ -1387,7 +1420,10 @@ export default function CustomRulesPanel({
                     {tag.label}{tag.retired ? ' · RETIRED' : ''}
                   </Text>
                   <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
-                    {tag.chemIds.map(chemId => chemProfileChoices.find(chem => chem.id === chemId)?.name ?? chemId).join(', ')}
+                    {tag.chemIds.map(chemId => {
+                      const profile = chemProfileChoices.find(chem => chem.id === chemId);
+                      return profile?.name ?? `Missing profile: ${tag.chemLabels?.[chemId] ?? chemId}`;
+                    }).join(', ')}
                   </Text>
                 </View>
                 <TouchableOpacity
