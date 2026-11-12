@@ -9,6 +9,7 @@ import ts from 'typescript';
 import {
   areaVehicleSystemSelectionMissing,
   areaDamageProfileToAttack,
+  assignDirectHitToNearestZone,
   buildAreaDamageZones,
   createCustomAmmoAreaDamageProfiles,
   createCustomWeaponAreaDamageProfiles,
@@ -39,7 +40,7 @@ test('combat area selection passes its zone and multiple vehicle systems to AppC
     combatSource.indexOf('function CombatSkillModal'),
   );
 
-  assert.match(modal, /onPress=\{\(\) => setTargetZones\(previous => \(\{ \.\.\.previous, \[c\.id\]: zone\.id \}\)\)\}/);
+  assert.match(modal, /return \{ \.\.\.previous, \[c\.id\]: zone\.id \};/);
   assert.match(modal, /current\.includes\(system\.id\)\s*\?\s*current\.filter\(id => id !== system\.id\)\s*:\s*\[\.\.\.current, system\.id\]/);
   assert.match(modal, /targetZones,/);
   assert.match(modal, /vehicleSystemTargets,/);
@@ -53,6 +54,67 @@ test('combat area selection passes its zone and multiple vehicle systems to AppC
   const summaryView = modal.slice(summaryStart, summaryEnd);
   assert.match(modal, /summary \? 'Applied once\. Closing this summary will not apply it again\.'/);
   assert.doesNotMatch(summaryView, /aoe-apply|onApply\(/, 'the summary only reports results and cannot submit another blast');
+});
+
+test('direct-hit area target stays assigned to the nearest blast zone', () => {
+  const zones = [
+    { id: 'center', label: 'Center', minDistance: 0, maxDistance: 0, rangeUnit: 'hex' as const, effects: [] },
+    {
+      id: 'near',
+      label: 'Near',
+      minDistance: 1,
+      maxDistance: 1,
+      rangeUnit: 'hex' as const,
+      effects: [{
+        id: 'blast',
+        kind: 'explosion' as const,
+        damageDieCount: 0,
+        damageDie: 0,
+        damageBonus: 0,
+        damageType: 'explosion' as const,
+        rawDamage: 0,
+      }],
+    },
+    {
+      id: 'outer',
+      label: 'Outer',
+      minDistance: 2,
+      maxDistance: 3,
+      rangeUnit: 'hex' as const,
+      effects: [{
+        id: 'blast',
+        kind: 'explosion' as const,
+        damageDieCount: 0,
+        damageDie: 0,
+        damageBonus: 0,
+        damageType: 'explosion' as const,
+        rawDamage: 0,
+      }],
+    },
+  ];
+  const assigned = assignDirectHitToNearestZone(
+    { direct: 'outer', bystander: 'outer' },
+    'direct',
+    zones,
+  );
+  assert.deepEqual(assigned, { direct: 'near', bystander: 'outer' });
+  assert.deepEqual(
+    assignDirectHitToNearestZone(assigned, 'direct', []),
+    { bystander: 'outer' },
+    'without any valid zone, the direct-hit target cannot remain assigned outside the blast',
+  );
+
+  const modal = combatSource.slice(
+    combatSource.indexOf('function AreaAttackModal'),
+    combatSource.indexOf('function CombatSkillModal'),
+  );
+  assert.match(modal, /assignDirectHitToNearestZone\(initialTargetZones,\s*initialAttack\.directHitTargetId,\s*initialZones\)/);
+  assert.match(modal, /const resolvedTargetZones = assignDirectHitToNearestZone\(/);
+  assert.match(modal, /const profileTargetIds = Object\.entries\(resolvedTargetZones\)/);
+  assert.match(modal, /targetZones: resolvedTargetZones/);
+  assert.match(modal, /disabled=\{initialAttack\?\.directHitTargetId === c\.id && zone\.id !== nearestBlastZoneId\}/);
+  assert.match(modal, /if \(initialAttack\?\.directHitTargetId === c\.id && zone\.id !== nearestBlastZoneId\) return previous;/);
+  assert.match(modal, /disabled=\{initialAttack\?\.directHitTargetId === c\.id\}/, 'direct-hit targets cannot be moved outside the blast');
 });
 
 test('area blast system validation ignores stale systems but requires a valid added system', () => {

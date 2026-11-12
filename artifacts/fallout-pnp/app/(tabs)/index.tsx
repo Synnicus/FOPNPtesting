@@ -163,6 +163,7 @@ import {
   createCustomAmmoAreaDamageProfiles,
   createCustomWeaponAreaDamageProfiles,
   buildAreaDamageZones,
+  assignDirectHitToNearestZone,
   formatAreaResolution,
   missingAreaProfileRanges,
   areaVehicleSystemSelectionMissing,
@@ -7628,10 +7629,13 @@ function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply
       const firstEffectId = initialProfile?.effects[0]?.id ?? 'main';
       setProfileComponent(firstEffectId);
       setProfileDamageByEffect({ [firstEffectId]: initialAttack.rawDamage });
-      const firstZone = initialProfile
-        ? buildAreaDamageZones(initialProfile, rangeOverrides, {}).at(0)?.id
-        : undefined;
-      setTargetZones(initialAttack.targetZones ?? (initialDefenderId && firstZone ? { [initialDefenderId]: firstZone } : {}));
+      const initialZoneProfile = initialAreaProfile ?? initialProfile;
+      const initialZones = initialZoneProfile
+        ? buildAreaDamageZones(initialZoneProfile, rangeOverrides, { [initialZoneProfile.effects[0]?.id ?? 'main']: initialAttack.rawDamage })
+        : [];
+      const firstZone = initialZones[0]?.id;
+      const initialTargetZones = initialAttack.targetZones ?? (initialDefenderId && firstZone ? { [initialDefenderId]: firstZone } : {});
+      setTargetZones(assignDirectHitToNearestZone(initialTargetZones, initialAttack.directHitTargetId, initialZones));
       setProfileRangeInputs(initialProfile
         ? Object.fromEntries(initialProfile.effects.map(effect => {
             const effectId = effect.id ?? 'main';
@@ -7720,7 +7724,21 @@ function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply
         initialAttack?.damageMultiplier ?? 1,
       )
     : [];
-  const profileTargetIds = Object.entries(targetZones)
+  const nearestBlastZoneId = areaZones.find(zone => zone.effects.length > 0)?.id;
+  useEffect(() => {
+    if (!visible || !initialAttack?.directHitTargetId) return;
+    setTargetZones(previous => assignDirectHitToNearestZone(
+      previous,
+      initialAttack.directHitTargetId,
+      areaZones,
+    ));
+  }, [visible, initialAttack?.directHitTargetId, nearestBlastZoneId]);
+  const resolvedTargetZones = assignDirectHitToNearestZone(
+    targetZones,
+    initialAttack?.directHitTargetId,
+    areaZones,
+  );
+  const profileTargetIds = Object.entries(resolvedTargetZones)
     .filter(([, zoneId]) => areaZones.some(zone => zone.id === zoneId))
     .map(([characterId]) => characterId);
   const applyTargetIds = areaProfile ? profileTargetIds : targets;
@@ -7735,7 +7753,7 @@ function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply
         damageType: selectedComponent.damageType === 'radiation' ? 'explosion' : selectedComponent.damageType,
         profileId: areaProfile.id,
         zones: areaZones,
-        targetZones,
+        targetZones: resolvedTargetZones,
         ...(initialAttack?.directHitTargetId ? { directHitTargetId: initialAttack.directHitTargetId } : {}),
         ...(initialAttack?.sourceDeviceId ? { sourceDeviceId: initialAttack.sourceDeviceId } : {}),
         ...(initialAttack?.detonationTimingGuaranteed ? { detonationTimingGuaranteed: true } : {}),
@@ -8054,7 +8072,7 @@ function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply
               {combatants
                 .filter(c => !areaProfile?.nonBiologicalOnly || c.race === 'robot' || !!c.vehicle)
                 .map(c => {
-                const assignedZone = areaProfile ? areaZones.find(zone => zone.id === targetZones[c.id]) : undefined;
+                const assignedZone = areaProfile ? areaZones.find(zone => zone.id === resolvedTargetZones[c.id]) : undefined;
                 const selected = areaProfile ? !!assignedZone : targets.includes(c.id);
                 if (areaProfile) {
                   const zoneTestId = (zoneId: string) => zoneId.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -8082,8 +8100,12 @@ function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply
                           <TouchableOpacity
                             key={zone.id}
                             testID={`aoe-zone-${c.id}-${zoneTestId(zone.id)}`}
-                            onPress={() => setTargetZones(previous => ({ ...previous, [c.id]: zone.id }))}
-                            style={{ paddingHorizontal: 7, paddingVertical: 5, borderRadius: 5, borderWidth: 1, borderColor: assignedZone?.id === zone.id ? colors.primary : colors.border, backgroundColor: assignedZone?.id === zone.id ? colors.primary + '22' : 'transparent' }}
+                            disabled={initialAttack?.directHitTargetId === c.id && zone.id !== nearestBlastZoneId}
+                            onPress={() => setTargetZones(previous => {
+                              if (initialAttack?.directHitTargetId === c.id && zone.id !== nearestBlastZoneId) return previous;
+                              return { ...previous, [c.id]: zone.id };
+                            })}
+                            style={{ paddingHorizontal: 7, paddingVertical: 5, borderRadius: 5, borderWidth: 1, borderColor: assignedZone?.id === zone.id ? colors.primary : colors.border, backgroundColor: assignedZone?.id === zone.id ? colors.primary + '22' : 'transparent', opacity: initialAttack?.directHitTargetId === c.id && zone.id !== nearestBlastZoneId ? 0.4 : 1 }}
                           >
                             <Text style={{ fontSize: 9, color: assignedZone?.id === zone.id ? colors.primary : colors.mutedForeground }}>{zone.label}</Text>
                           </TouchableOpacity>

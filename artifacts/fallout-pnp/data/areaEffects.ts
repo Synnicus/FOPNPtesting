@@ -74,6 +74,20 @@ export interface AreaDamageZone {
 
 export type AreaProfileRangeOverrides = Record<string, Record<string, number>>;
 
+/** Keep a direct-hit target at the impact point: the nearest available blast zone. */
+export function assignDirectHitToNearestZone(
+  targetZones: Record<string, string>,
+  directHitTargetId: string | undefined,
+  zones: readonly AreaDamageZone[],
+): Record<string, string> {
+  if (!directHitTargetId) return targetZones;
+  const nearestZone = zones.find(zone => zone.effects.length > 0);
+  const next = { ...targetZones };
+  if (nearestZone) next[directHitTargetId] = nearestZone.id;
+  else delete next[directHitTargetId];
+  return next;
+}
+
 export interface AreaTarget {
   id: string;
   name: string;
