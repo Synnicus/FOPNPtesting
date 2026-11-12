@@ -512,7 +512,7 @@ async function tapUncoveredCell(candidates, label) {
   throw new Error(`${label}: no visible test hex was available outside the floating panels; tested ${JSON.stringify(candidates)}`);
 }
 
-async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
+async function placeCharacterOnRaisedObstacleFromDifferentAngles(label, verifyGroundAcrossViewModes = false) {
   const obstacleId = 'browser-gesture-existing-obstacle';
   const characterId = 'browser-obstacle-placement-character';
   const obstacle = (await boardState()).obstacles.find(item => item.id === obstacleId);
@@ -578,6 +578,37 @@ async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
     await waitForStableBoardGeometry(`${label} ${angleLabel}`);
   };
 
+  const assertPickedHexSurvivesViewToggle = async (expectedCell, description) => {
+    let token = (await boardState()).tokens.find(item => item.characterId === characterId);
+    assert.deepEqual(
+      { q: token?.q, r: token?.r },
+      expectedCell,
+      `${label}: ${description} should resolve to the expected hex in 3D`,
+    );
+    await click('combat-visualizer-toggle-3d');
+    await waitFor(`!!document.querySelector('[data-testid="tactical-2d-board-input"]')`,
+      `${label}: 2D board to render after ${description}`);
+    token = (await boardState()).tokens.find(item => item.characterId === characterId);
+    assert.deepEqual(
+      { q: token?.q, r: token?.r },
+      expectedCell,
+      `${label}: ${description} should retain its expected hex in 2D`,
+    );
+    await click('combat-visualizer-toggle-3d');
+    await waitFor(
+      `!!document.querySelector('[data-testid="tactical-3d-board-input"]')`
+        + ` && document.querySelector('[data-testid="obstacle-gestures-camera-pose"]')?.textContent !== 'Waiting for camera'`,
+      `${label}: 3D board to return after ${description}`,
+    );
+    await waitForStableBoardGeometry(`${label}: ${description} view-mode round trip`);
+    token = (await boardState()).tokens.find(item => item.characterId === characterId);
+    assert.deepEqual(
+      { q: token?.q, r: token?.r },
+      expectedCell,
+      `${label}: ${description} should retain its expected hex after returning to 3D`,
+    );
+  };
+
   await assertSameHexIn2DAnd3D('initial camera');
 
   const groundCells = [
@@ -612,6 +643,9 @@ async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
         + ` && token.q === ${tappedCell.q} && token.r === ${tappedCell.r})`,
       `${label}: ${description} to resolve to the tapped floor hex`,
     );
+    if (verifyGroundAcrossViewModes) {
+      await assertPickedHexSurvivesViewToggle(tappedCell, description);
+    }
     return tappedCell;
   };
   const moveCharacterOntoObstacle = async (angleIndex, localX, localZ) => {
@@ -671,6 +705,54 @@ async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
   );
   await waitForStableBoardGeometry(`${label}: default 3D camera`);
   console.log(`${label}: raised-obstacle character placement, two orbit angles, 2D/3D alignment, and ground picking passed`);
+}
+
+async function runHighDpiPicking() {
+  const width = 1280;
+  const height = 900;
+  const deviceScaleFactor = 2;
+  const label = 'High-DPI desktop';
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor, mobile: false,
+  });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  await cdp('Page.navigate', { url: `${baseUrl}/obstacle-gestures-test?platform=web` });
+  await waitFor(
+    `!!document.querySelector('[data-testid="obstacle-gestures-board-state"]')`
+      + ` && !!document.querySelector('[data-testid="combat-visualizer-toggle-3d"]')`,
+    `${label}: obstacle test board to load`,
+  );
+  assert.equal(await evaluate('window.devicePixelRatio'), deviceScaleFactor,
+    `${label}: browser should emulate a 2× device scale factor`);
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(
+    `(() => {
+      const input = document.querySelector('[data-testid="tactical-3d-board-input"]');
+      const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
+      const value = document.querySelector('[data-testid="obstacle-gestures-camera-pose"]')?.textContent;
+      return input && canvas && canvas.width > 0 && canvas.height > 0 && value && value !== 'Waiting for camera';
+    })()`,
+    `${label}: 3D board to initialize`,
+  );
+  await waitForStableBoardGeometry(label);
+  const canvasSize = await evaluate(`(() => {
+    const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
+    const bounds = canvas?.getBoundingClientRect();
+    return canvas && bounds
+      ? { width: canvas.width, height: canvas.height, cssWidth: bounds.width, cssHeight: bounds.height }
+      : null;
+  })()`);
+  assert.ok(canvasSize, `${label}: the rendered WebGL canvas should be measurable`);
+  for (const dimension of ['width', 'height']) {
+    const cssDimension = `css${dimension[0].toUpperCase()}${dimension.slice(1)}`;
+    const expectedPixels = Math.floor(canvasSize[cssDimension] * deviceScaleFactor);
+    assert.ok(
+      Math.abs(canvasSize[dimension] - expectedPixels) <= 1,
+      `${label}: canvas ${dimension} ${canvasSize[dimension]} should match its 2× CSS size ${expectedPixels}`,
+    );
+  }
+  await placeCharacterOnRaisedObstacleFromDifferentAngles(label, true);
+  console.log(`${label}: raised-obstacle and ordinary-ground picks retained their expected hex across 3D/2D`);
 }
 
 async function tapUncoveredMapPoint() {
@@ -1384,6 +1466,7 @@ try {
     ? viewports.filter(([, , label]) => process.env.OBSTACLE_GESTURES_TEST_VIEWPORTS.split(',').includes(label))
     : viewports;
   for (const [width, height, label] of selectedViewports) await runViewport(width, height, label);
+  await runHighDpiPicking();
   console.log('Responsive obstacle gesture checks passed.');
 } catch (error) {
   failWithServerOutput(error);
