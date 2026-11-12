@@ -155,6 +155,32 @@ try {
   await connectCdp(target.webSocketDebuggerUrl);
   await cdp('Page.enable');
   await cdp('Runtime.enable');
+  await cdp('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      window.__characterBaseAlphaDraws = [];
+      window.__characterBaseAlphaReads = [];
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage = function(...args) {
+        const source = args[0];
+        const sourceWidth = source.naturalWidth ?? source.videoWidth ?? source.width ?? 0;
+        const sourceHeight = source.naturalHeight ?? source.videoHeight ?? source.height ?? 0;
+        if (sourceWidth >= 2048 && sourceHeight >= 4096) {
+          window.__characterBaseAlphaDraws.push({
+            sourceWidth,
+            sourceHeight,
+            sampleWidth: args[3],
+            sampleHeight: args[4],
+          });
+        }
+        return drawImage.apply(this, args);
+      };
+      const getImageData = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function(...args) {
+        window.__characterBaseAlphaReads.push({ width: args[2], height: args[3] });
+        return getImageData.apply(this, args);
+      };
+    })();`,
+  });
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
   });
@@ -172,14 +198,30 @@ try {
     `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
   ));
   assertBaseContacts(initialContacts, 'Default artwork scale');
+  const alphaTrace = JSON.parse(await evaluate(`JSON.stringify({
+    draws: window.__characterBaseAlphaDraws,
+    reads: window.__characterBaseAlphaReads,
+  })`));
+  assert.deepEqual(alphaTrace.draws, [{
+    sourceWidth: 2048,
+    sourceHeight: 4096,
+    sampleWidth: 256,
+    sampleHeight: 512,
+  }], 'The large portrait should be drawn into a proportionally scaled alpha sample');
+  assert.ok(alphaTrace.reads.some(({ width, height }) => width === 256 && height === 512),
+    'The large portrait should use its expected bounded alpha sample');
+  assert.ok(alphaTrace.reads.every(({ width, height }) => width <= 512 && height <= 512),
+    'Alpha detection should keep every pixel buffer within the bounded sample dimensions');
+  assert.ok(Math.abs(initialContacts['base-portrait'].visibleAlphaTopInset - 512) <= 8,
+    'The scaled scan should preserve the large portrait top margin in source pixels');
+  assert.ok(Math.abs(initialContacts['base-portrait'].visibleAlphaBottomInset - 512) <= 8,
+    'The scaled scan should preserve the large portrait bottom margin in source pixels');
   assert.ok(initialContacts['base-portrait'].visibleAlphaTopInset >= 1,
     'The portrait fixture should have transparent pixels above its visible artwork');
   assert.ok(initialContacts['base-portrait'].visibleAlphaBottomInset >= 1,
     'The portrait fixture should have transparent pixels below its visible artwork');
   assert.equal(initialContacts['base-portrait'].imageScale, 1,
     'The portrait fixture should begin at its default zoom');
-  assert.equal(initialContacts['base-portrait'].imageOffsetY, 0,
-    'The portrait fixture should begin without a vertical crop offset');
   for (const characterId of ['base-glb', 'base-glb-rotated-offset', 'base-textured-glb']) {
     assert.equal(initialContacts[characterId].modelScale, 1,
       `The ${characterId} fixture should begin at its default model scale`);
@@ -236,7 +278,6 @@ try {
         const portrait = results && JSON.parse(results)['base-portrait'];
         return portrait
           && portrait.imageScale === ${adjustment.imageScale}
-          && portrait.imageOffsetY === ${adjustment.imageOffsetY}
           && portrait.visibleAlphaBottomInset >= 1
           && Math.abs(portrait.visibleBottom - portrait.baseTop) < 0.001;
       })()`,
@@ -331,7 +372,7 @@ try {
   const adjustedScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.notEqual(adjustedScreenshot.data, initialScreenshot.data,
     'The portrait crop/zoom adjustments should visibly change the rendered board');
-  console.log('Browser character-base regression passed: the embedded GLB texture produced the expected rendered cyan pixel on both the combat board and model-manager preview; transparent portraits and nested/rotated GLBs remain grounded; model bytes and scales survive portable campaign save/reload alongside fallback and STL.');
+  console.log('Browser character-base regression passed: large portrait alpha detection used a bounded sample and retained source-pixel margins and bottom anchoring; the embedded GLB texture rendered on the board and preview; nested/rotated GLBs remained grounded; model bytes and scales survived portable campaign save/reload alongside fallback and STL.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

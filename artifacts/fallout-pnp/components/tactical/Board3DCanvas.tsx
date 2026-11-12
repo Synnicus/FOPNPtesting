@@ -568,20 +568,26 @@ function visibleAlphaVerticalInsets(texture: THREE.Texture): { top: number; bott
   if (!width || !height || typeof document === 'undefined') return undefined;
 
   try {
+    const maxScanDimension = 512;
+    const scanScale = Math.min(1, maxScanDimension / Math.max(width, height));
+    const scanWidth = Math.max(1, Math.round(width * scanScale));
+    const scanHeight = Math.max(1, Math.round(height * scanScale));
     const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = scanWidth;
+    canvas.height = scanHeight;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return undefined;
-    context.drawImage(image as CanvasImageSource, 0, 0, width, height);
-    const pixels = context.getImageData(0, 0, width, height).data;
+    context.drawImage(image as CanvasImageSource, 0, 0, scanWidth, scanHeight);
+    const pixels = context.getImageData(0, 0, scanWidth, scanHeight).data;
+    canvas.width = 0;
+    canvas.height = 0;
     let top = 0;
     let bottom = 0;
     let foundVisiblePixel = false;
-    for (let y = 0; y < height; y += 1) {
+    for (let y = 0; y < scanHeight; y += 1) {
       let rowHasVisiblePixel = false;
-      for (let x = 0; x < width; x += 1) {
-        if (pixels[(y * width + x) * 4 + 3] > 5) {
+      for (let x = 0; x < scanWidth; x += 1) {
+        if (pixels[(y * scanWidth + x) * 4 + 3] > 5) {
           rowHasVisiblePixel = true;
           foundVisiblePixel = true;
           break;
@@ -591,10 +597,10 @@ function visibleAlphaVerticalInsets(texture: THREE.Texture): { top: number; bott
       else if (!rowHasVisiblePixel) break;
     }
     let foundVisibleBottom = false;
-    for (let y = height - 1; y >= 0; y -= 1) {
+    for (let y = scanHeight - 1; y >= 0; y -= 1) {
       let rowHasVisiblePixel = false;
-      for (let x = 0; x < width; x += 1) {
-        if (pixels[(y * width + x) * 4 + 3] > 5) {
+      for (let x = 0; x < scanWidth; x += 1) {
+        if (pixels[(y * scanWidth + x) * 4 + 3] > 5) {
           rowHasVisiblePixel = true;
           foundVisibleBottom = true;
           break;
@@ -603,7 +609,12 @@ function visibleAlphaVerticalInsets(texture: THREE.Texture): { top: number; bott
       if (!foundVisibleBottom) bottom += 1;
       else if (!rowHasVisiblePixel) break;
     }
-    if (foundVisiblePixel && foundVisibleBottom) return { top, bottom };
+    if (foundVisiblePixel && foundVisibleBottom) {
+      return {
+        top: Math.round(top * height / scanHeight),
+        bottom: Math.round(bottom * height / scanHeight),
+      };
+    }
   } catch {
     // Cross-origin images may not expose their alpha channel; leave their plane unchanged.
   }
@@ -2505,6 +2516,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       visualGroup.traverse(object => {
         const sprite = object as THREE.Sprite;
         if (sprite.isSprite) {
+          // Enlarged outline layers are visual effects, not the artwork's contact bounds.
+          if (sprite.userData.standeeOutline) return;
           const center = sprite.getWorldPosition(new THREE.Vector3());
           const scale = sprite.getWorldScale(new THREE.Vector3());
           const visibleBottomOffset = sprite.userData.visibleBottomOffset as number | undefined;
@@ -2944,6 +2957,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           );
         outerOutline.scale.copy(image.scale).multiplyScalar(1.06);
         outerOutline.position.copy(image.position);
+        outerOutline.userData.standeeOutline = true;
         outerOutline.renderOrder = 1;
         standeeArtGroup.add(outerOutline);
         const innerTint = themeOutline.clone().lerp(new THREE.Color(0xffffff), 0.3);
@@ -2957,6 +2971,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           );
         innerOutline.scale.copy(image.scale).multiplyScalar(1.03);
         innerOutline.position.copy(image.position);
+        innerOutline.userData.standeeOutline = true;
         innerOutline.renderOrder = 2;
         standeeArtGroup.add(innerOutline);
         image.renderOrder = 3;

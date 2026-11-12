@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Platform, Text, TouchableOpacity, View } from 'react-native';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import { createTacticalBoard, makeBoardToken, type BoardToken } from '@/data/tacticalBoard';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { createCampaignBundle, parseCampaignFile } from '@/data/portableExports';
 import ModelManagerModal from '@/components/tactical/ModelManagerModal';
 
-const portrait = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAICAYAAADeM14FAAAAGUlEQVR4nGP4H6DBgIwZsAn8R8ZkCuC3BQDLID7R9s0wxAAAAABJRU5ErkJggg==';
+const smallPortrait = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAICAYAAADeM14FAAAAGUlEQVR4nGP4H6DBgIwZsAn8R8ZkCuC3BQDLID7R9s0wxAAAAABJRU5ErkJggg==';
+const largePortrait = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="4096" viewBox="0 0 2048 4096"><rect x="256" y="512" width="1536" height="3072" fill="#d2aa82"/></svg>',
+)}`;
+const portrait = Platform.OS === 'web' ? largePortrait : smallPortrait;
 const portraitAdjustments = [
   { id: 'negative-small', imageScale: 0.75, imageOffsetY: -0.4 },
   { id: 'positive-small', imageScale: 0.75, imageOffsetY: 0.4 },
