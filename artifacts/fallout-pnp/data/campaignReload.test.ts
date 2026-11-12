@@ -4336,15 +4336,39 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         board.obstacles.push({
           id: 'downtown-cover',
           name: 'Concrete cover',
+          libraryItemId: 'campaign-concrete-cover',
           q: 8,
           r: 7,
-          width: 1,
-          length: 1,
+          width: 3,
+          length: 2,
           facing: 0,
-          imageDataUri: 'data:image/png;base64,iVBORw0KGgo=',
+          occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }],
+          height: 1.35,
+          extrusionHeight: 0.85,
           blocksMovement: true,
+          blocksSight: true,
           providesCover: true,
+          difficultTerrain: true,
         });
+        const obstacleLibraryItem = {
+          id: 'campaign-concrete-cover',
+          name: 'Concrete cover',
+          imageDataUri: 'data:image/png;base64,iVBORw0KGgo=',
+          width: 3,
+          length: 2,
+          defaultHeight: 1.35,
+          defaultExtrusionHeight: 0.85,
+          customSupportHeight: true,
+          occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }],
+          blocksMovement: true,
+          blocksSight: true,
+          providesCover: true,
+          difficultTerrain: true,
+        };
+        await change(() => current().updateObstacleLibrary(library => ({
+          ...library,
+          items: [obstacleLibraryItem],
+        })));
         await change(() => current().updateTacticalBoard(() => board));
         await change(() => current().updateCharacter({
           ...current().characters.find(character => character.id === persistentVehicle.id)!,
@@ -4368,12 +4392,29 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await change(() => current().deleteTacticalMap(copyId));
         assert.equal(current().activeTacticalMapId, downtownId, 'deleting the active duplicate returns to its source map');
 
-        const exported = current().exportCampaign();
-        const exportedState = JSON.parse(exported);
+        const exportedState = JSON.parse(current().exportCampaign());
         assert.equal(exportedState.tacticalMaps.length, 2);
         assert.equal(exportedState.activeTacticalMapId, downtownId);
+        const portable = createCampaignBundle(exportedState, []);
+        const parsedPortable = parseCampaignFile(JSON.stringify(portable));
+        assert.ok(parsedPortable.ok && parsedPortable.source === 'portable',
+          'campaign export keeps obstacle defaults in a valid portable bundle');
+        if (!parsedPortable.ok || parsedPortable.source !== 'portable') {
+          throw new Error('Expected a portable campaign with obstacle defaults');
+        }
+        const exportedObstacle = parsedPortable.bundle.state.tacticalMaps
+          ?.find(map => map.id === downtownId)?.board.obstacles[0];
+        assert.equal(exportedObstacle?.width, 3, 'portable export keeps obstacle width');
+        assert.equal(exportedObstacle?.length, 2, 'portable export keeps obstacle length');
+        assert.deepEqual(exportedObstacle?.occupiedCells, obstacleLibraryItem.occupiedCells,
+          'portable export keeps the placed obstacle footprint');
+        assert.deepEqual(parsedPortable.bundle.state.obstacleLibrary?.items[0], obstacleLibraryItem,
+          'portable export keeps the custom support setting and library defaults');
         await act(async () => {
-          assert.deepEqual(await current().importCampaign(exported), { ok: true });
+          assert.deepEqual(
+            await current().importCampaign(JSON.stringify(parsedPortable.bundle.state)),
+            { ok: true },
+          );
         });
         await act(async () => renderer!.unmount());
         renderer = undefined;
@@ -4382,7 +4423,32 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await mount();
         assert.equal(current().tacticalMaps.length, 2);
         assert.equal(current().activeTacticalMapId, downtownId);
-        assert.equal(current().tacticalMaps.find(map => map.id === downtownId)?.board.obstacles[0].name, 'Concrete cover');
+        const restoredMap = current().tacticalMaps.find(map => map.id === downtownId)!;
+        const restoredObstacle = restoredMap.board.obstacles[0];
+        const restoredLibraryItem = current().obstacleLibrary.items.find(
+          item => item.id === 'campaign-concrete-cover',
+        );
+        assert.equal(restoredObstacle.name, 'Concrete cover');
+        assert.equal(restoredObstacle.width, 3, 'reloaded obstacle keeps its dimensions for the editor');
+        assert.equal(restoredObstacle.length, 2, 'reloaded obstacle keeps its dimensions for the editor');
+        assert.equal(restoredObstacle.height, 1.35, 'reloaded obstacle keeps its support height');
+        assert.equal(restoredObstacle.extrusionHeight, 0.85, 'reloaded obstacle keeps its visual height');
+        assert.deepEqual(restoredObstacle.occupiedCells, obstacleLibraryItem.occupiedCells,
+          'reloaded obstacle keeps affected cells');
+        assert.equal(restoredLibraryItem?.defaultHeight, 1.35,
+          'reloaded obstacle editor retains the custom support height');
+        assert.equal(restoredLibraryItem?.defaultExtrusionHeight, 0.85,
+          'reloaded obstacle editor retains the visual height');
+        assert.equal(restoredLibraryItem?.customSupportHeight, true,
+          'reloaded obstacle editor retains custom support-height mode');
+        assert.deepEqual(restoredLibraryItem?.occupiedCells, obstacleLibraryItem.occupiedCells,
+          'reloaded obstacle editor retains its default affected cells');
+        assert.deepEqual(
+          [restoredObstacle.blocksMovement, restoredObstacle.blocksSight,
+            restoredObstacle.providesCover, restoredObstacle.difficultTerrain],
+          [true, true, true, true],
+          'reloaded obstacle retains its tactical effects',
+        );
         assert.equal(current().characters.find(character => character.id === persistentVehicle.id)?.vehicleCrew?.pilotCharacterId, printedNpc.id);
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
