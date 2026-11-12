@@ -139,7 +139,7 @@ export function getCombatWeaponSoundProfile(
       label: custom.label,
       description: 'Campaign sound',
       intervalMs: 350,
-      tailMs: 1000,
+      tailMs: custom.durationMs ?? 1000,
   } : undefined;
 }
 

@@ -10,7 +10,7 @@ import { LocalizedAlert as Alert, LocalizedText as Text, LocalizedTextInput as T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useAudioPlayer } from 'expo-audio';
+import { createAudioPlayer, useAudioPlayer } from 'expo-audio';
 import Svg, { G, Path } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
@@ -84,7 +84,56 @@ function audioBytesToBase64(bytes: Uint8Array): string {
   return result;
 }
 
-async function chooseCombatWeaponAudio(): Promise<string | null> {
+function measureBrowserAudioDuration(file: globalThis.File): Promise<number> {
+  const objectUrl = globalThis.URL.createObjectURL(file);
+  const audio = new globalThis.Audio();
+  audio.preload = 'metadata';
+  return new Promise((resolve, reject) => {
+    const finish = (durationMs?: number) => {
+      clearTimeout(timeout);
+      audio.onloadedmetadata = null;
+      audio.onerror = null;
+      audio.removeAttribute('src');
+      audio.load();
+      globalThis.URL.revokeObjectURL(objectUrl);
+      if (durationMs && Number.isSafeInteger(durationMs) && durationMs > 0) resolve(durationMs);
+      else reject(new Error('Audio duration is unavailable'));
+    };
+    const timeout = setTimeout(() => finish(), 15000);
+    audio.onloadedmetadata = () => finish(Math.ceil(audio.duration * 1000));
+    audio.onerror = () => finish();
+    audio.src = objectUrl;
+    audio.load();
+  });
+}
+
+function measureNativeAudioDuration(uri: string): Promise<number> {
+  const player = createAudioPlayer(uri, { updateInterval: 100 });
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    let subscription: { remove: () => void } | undefined;
+    const finish = (durationSeconds?: number) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      subscription?.remove();
+      player.remove();
+      const durationMs = durationSeconds === undefined ? 0 : Math.ceil(durationSeconds * 1000);
+      if (Number.isSafeInteger(durationMs) && durationMs > 0) resolve(durationMs);
+      else reject(new Error('Audio duration is unavailable'));
+    };
+    const checkStatus = (status: { isLoaded: boolean; duration: number }) => {
+      if (status.isLoaded && Number.isFinite(status.duration) && status.duration > 0) {
+        finish(status.duration);
+      }
+    };
+    const timeout = setTimeout(() => finish(), 15000);
+    subscription = player.addListener('playbackStatusUpdate', checkStatus);
+    checkStatus(player.currentStatus);
+  });
+}
+
+async function chooseCombatWeaponAudio(): Promise<{ audioDataUri: string; durationMs: number } | null> {
   const result = await DocumentPicker.getDocumentAsync({
     type: 'audio/*',
     copyToCacheDirectory: true,
@@ -103,14 +152,19 @@ async function chooseCombatWeaponAudio(): Promise<string | null> {
     Alert.alert('Unsupported audio file', 'Choose an MP3, WAV, OGG, AAC, M4A, or WebM sound clip.');
     return null;
   }
+  const browserFile = Platform.OS === 'web'
+    ? (asset as typeof asset & { file?: globalThis.File }).file
+    : undefined;
+  if (Platform.OS === 'web' && !browserFile) {
+    Alert.alert('Could not read audio', 'Try selecting the audio file again.');
+    return null;
+  }
+  const durationMs = Platform.OS === 'web'
+    ? await measureBrowserAudioDuration(browserFile!)
+    : await measureNativeAudioDuration(asset.uri);
   let bytes: Uint8Array;
   if (Platform.OS === 'web') {
-    const browserFile = (asset as typeof asset & { file?: globalThis.File }).file;
-    if (!browserFile) {
-      Alert.alert('Could not read audio', 'Try selecting the audio file again.');
-      return null;
-    }
-    bytes = new Uint8Array(await browserFile.arrayBuffer());
+    bytes = new Uint8Array(await browserFile!.arrayBuffer());
   } else {
     bytes = new Uint8Array(await new ExpoFile(asset.uri).bytes());
   }
@@ -122,7 +176,7 @@ async function chooseCombatWeaponAudio(): Promise<string | null> {
     Alert.alert('Audio file is empty', 'Choose an audio clip that contains sound.');
     return null;
   }
-  return `data:${mimeType};base64,${audioBytesToBase64(bytes)}`;
+  return { audioDataUri: `data:${mimeType};base64,${audioBytesToBase64(bytes)}`, durationMs };
 }
 
 const SKILL_LABELS: Record<string, string> = {
@@ -394,6 +448,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [profileLabel, setProfileLabel] = useState('');
   const [profileAudioDataUri, setProfileAudioDataUri] = useState('');
+  const [profileAudioDurationMs, setProfileAudioDurationMs] = useState<number | undefined>();
   const stopPreview = useCallback(() => {
     previewPlayer.pause();
   }, [previewPlayer]);
@@ -418,7 +473,11 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
       const nextProfiles = updateCustomCombatWeaponSoundProfile(
         customCombatWeaponSoundProfiles,
         editingProfileId,
-        { label: profileLabel.trim().slice(0, 80), audioDataUri: profileAudioDataUri },
+        {
+          label: profileLabel.trim().slice(0, 80),
+          audioDataUri: profileAudioDataUri,
+          durationMs: profileAudioDurationMs,
+        },
       );
       if (!nextProfiles) {
         Alert.alert(
@@ -432,12 +491,14 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
       setEditingProfileId(null);
       setProfileLabel('');
       setProfileAudioDataUri('');
+      setProfileAudioDurationMs(undefined);
       return;
     }
     const profile: CustomCombatWeaponSoundProfile = {
       id: `weapon_sound_${genId()}`,
       label: profileLabel.trim().slice(0, 80),
       audioDataUri: profileAudioDataUri,
+      durationMs: profileAudioDurationMs,
     };
     const nextProfiles = [...customCombatWeaponSoundProfiles, profile];
     if (!isCustomCombatWeaponSoundProfileCollection(nextProfiles)) {
@@ -452,6 +513,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
     setCreatingProfile(false);
     setProfileLabel('');
     setProfileAudioDataUri('');
+    setProfileAudioDurationMs(undefined);
   };
 
   const handleClose = useCallback(() => {
@@ -510,7 +572,9 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
               />
               <View style={{ gap: 8, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.background }}>
                 <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
-                  {profileAudioDataUri ? 'Audio clip ready' : 'No audio file selected'}
+                  {profileAudioDataUri
+                    ? `Audio clip ready${profileAudioDurationMs ? ` · ${profileAudioDurationMs} ms` : ''}`
+                    : 'No audio file selected'}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TouchableOpacity
@@ -518,8 +582,11 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
                     testID="choose-custom-weapon-sound-audio"
                     onPress={async () => {
                       try {
-                        const uri = await chooseCombatWeaponAudio();
-                        if (uri) setProfileAudioDataUri(uri);
+                        const audio = await chooseCombatWeaponAudio();
+                        if (audio) {
+                          setProfileAudioDataUri(audio.audioDataUri);
+                          setProfileAudioDurationMs(audio.durationMs);
+                        }
                       } catch {
                         Alert.alert('Could not read audio', 'Choose a supported audio file and try again.');
                       }
@@ -590,6 +657,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
                       setEditingProfileId(profile.id);
                       setProfileLabel(profile.label);
                       setProfileAudioDataUri(profile.audioDataUri);
+                      setProfileAudioDurationMs(profile.durationMs);
                       setCreatingProfile(true);
                     }}
                     style={{ padding: 7 }}
@@ -624,6 +692,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
                 }
                 setProfileLabel('');
                 setProfileAudioDataUri('');
+                setProfileAudioDurationMs(undefined);
                 setEditingProfileId(null);
                 setCreatingProfile(true);
               }}

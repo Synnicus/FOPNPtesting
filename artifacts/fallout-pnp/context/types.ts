@@ -58,6 +58,8 @@ export interface CustomCombatWeaponSoundProfile {
   id: string;
   label: string;
   audioDataUri: string;
+  /** Measured playable duration, in milliseconds. Optional for older campaigns. */
+  durationMs?: number;
 }
 export interface WeaponAttackModes {
   single: boolean;

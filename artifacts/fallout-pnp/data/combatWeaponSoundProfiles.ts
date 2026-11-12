@@ -23,6 +23,9 @@ export function isCustomCombatWeaponSoundProfile(value: unknown): value is Custo
   if (typeof profile.id !== 'string' || !profile.id.trim() || profile.id.length > 128
     || COMBAT_WEAPON_SOUND_PROFILES.some(builtIn => builtIn.id === profile.id)
     || typeof profile.label !== 'string' || !profile.label.trim() || profile.label.length > 80
+    || (profile.durationMs !== undefined
+      && (!Number.isSafeInteger(profile.durationMs) || (profile.durationMs as number) <= 0
+        || (profile.durationMs as number) > 24 * 60 * 60 * 1000))
     || typeof profile.audioDataUri !== 'string') return false;
   const bytes = decodedCombatWeaponSoundBytes(profile.audioDataUri);
   return bytes !== null && bytes > 0 && bytes <= MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES;
@@ -46,7 +49,7 @@ export function isCustomCombatWeaponSoundProfileCollection(
 export function updateCustomCombatWeaponSoundProfile(
   profiles: readonly CustomCombatWeaponSoundProfile[],
   profileId: string,
-  changes: Pick<CustomCombatWeaponSoundProfile, 'label' | 'audioDataUri'>,
+  changes: Pick<CustomCombatWeaponSoundProfile, 'label' | 'audioDataUri' | 'durationMs'>,
 ): CustomCombatWeaponSoundProfile[] | null {
   if (!profiles.some(profile => profile.id === profileId)) return null;
   const updated = profiles.map(profile => profile.id === profileId

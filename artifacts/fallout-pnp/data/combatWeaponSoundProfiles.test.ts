@@ -18,6 +18,10 @@ const customProfile: CustomCombatWeaponSoundProfile = {
 
 test('campaign weapon sound profiles accept bounded audio data and reject remote or malformed media', () => {
   assert.equal(isCustomCombatWeaponSoundProfileCollection([customProfile]), true);
+  assert.equal(isCustomCombatWeaponSoundProfileCollection([{ ...customProfile, durationMs: 450 }]), true);
+  assert.equal(isCustomCombatWeaponSoundProfileCollection([{ ...customProfile, durationMs: 2400 }]), true);
+  assert.equal(isCustomCombatWeaponSoundProfileCollection([{ ...customProfile, durationMs: 0 }]), false);
+  assert.equal(isCustomCombatWeaponSoundProfileCollection([{ ...customProfile, durationMs: 1.5 }]), false);
   assert.equal(isCustomCombatWeaponSoundProfileCollection([customProfile, customProfile]), false);
   assert.equal(isCustomCombatWeaponSoundProfileCollection([{ ...customProfile, id: 'lightPistol' }]), false);
   assert.equal(isCustomCombatWeaponSoundProfileCollection([{
@@ -57,6 +61,7 @@ test('editing a campaign weapon sound preserves its ID and rejects invalid profi
   const updatedProfile = {
     label: 'Renamed pulse carbine',
     audioDataUri: 'data:audio/wav;base64,BAUG',
+    durationMs: 2400,
   };
   const updated = updateCustomCombatWeaponSoundProfile([customProfile], customProfile.id, updatedProfile);
   assert.deepEqual(updated, [{ ...customProfile, ...updatedProfile }]);

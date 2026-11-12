@@ -400,11 +400,40 @@ test('burst timing preserves short and long clip tails without an unclear overla
   }
 });
 
+test('custom weapon clips use their measured duration for burst spacing and player reservation', () => {
+  const customProfiles = [
+    { id: 'custom-short', label: 'Short clip', audioDataUri: 'data:audio/mpeg;base64,AQID', durationMs: 420 },
+    { id: 'custom-long', label: 'Long clip', audioDataUri: 'data:audio/mpeg;base64,AQID', durationMs: 2400 },
+  ];
+
+  for (const custom of customProfiles) {
+    const profile = getCombatWeaponSoundProfile(custom.id, [custom]);
+    assert.ok(profile, `Expected custom sound profile ${custom.id}`);
+    assert.equal(profile.tailMs, custom.durationMs);
+
+    const intervalMs = getCombatWeaponSoundPlaybackIntervalMs(profile, 6);
+    assert.equal(intervalMs, Math.max(profile.intervalMs, Math.ceil(custom.durationMs / 3)));
+    assert.ok(
+      intervalMs * COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS >= custom.durationMs,
+      `${custom.id} spacing must keep a player reserved through the measured clip`,
+    );
+    assert.deepEqual(
+      getAvailableCombatAttackSoundPlayer(
+        [custom.durationMs, custom.durationMs, custom.durationMs],
+        custom.durationMs - 1,
+      ),
+      { playerIndex: null, delayMs: 1 },
+      `${custom.id} players stay reserved until the measured tail completes`,
+    );
+  }
+});
+
 test('every weapon sound profile has measured tail timing and burst playback uses it', () => {
   for (const profile of COMBAT_WEAPON_SOUND_PROFILES) {
     assert.ok(COMBAT_WEAPON_SOUND_TAIL_MS[profile.id] > 0, `${profile.id} needs measured tail timing`);
   }
   assert.match(combatScreen, /getCombatWeaponSoundPlaybackIntervalMs\(profile,\s*safeShotCount\)/);
+  assert.match(combatScreen, /COMBAT_WEAPON_SOUND_TAIL_MS\[profile\.id as keyof typeof COMBAT_WEAPON_SOUND_TAIL_MS\]\s*\?\?\s*profile\.tailMs\s*\?\?\s*1000/);
   assert.match(combatSoundPlayback, /getAvailableCombatAttackSoundPlayer\(effectiveBusyUntil,\s*nowMs\)/);
   assert.match(combatSoundPlayback, /playerBusyUntil\[playerChoice\.playerIndex\]\s*=\s*scheduler\.now\(\)\s*\+\s*sequence\.tailDurationMs/);
   assert.match(combatSoundPlayback, /playerChoice\.playerIndex === null[\s\S]*?schedule\(\(\) => playShot\(shotIndex\), playerChoice\.delayMs\)/);
