@@ -101,6 +101,7 @@ const runtimeTranslateText = localizationRuntime.exports.translateText as (
   value: string,
   locale: string,
 ) => string;
+const runtimeAppLanguages = localizationRuntime.exports.APP_LANGUAGES as Array<{ locale: string }>;
 const statusCleanupTranslationSource = localizationSource.slice(
   localizationSource.indexOf('const statusCleanupLabels:'),
   localizationSource.indexOf('function translateStatusCleanupLabel'),
@@ -552,6 +553,17 @@ test('language setting copy is available for every locale without translating us
     assert.ok(languageSettings[locale]?.['Names and notes you enter stay in the language you wrote them.']);
     assert.ok(languageSettings[locale]?.['rank']);
     assert.ok(languageSettings[locale]?.['perk points']);
+  }
+});
+
+test('healed injury marker is translated in every supported non-English locale', () => {
+  const nonEnglishLocales = runtimeAppLanguages.filter(({ locale }) => locale !== 'en');
+  assert.ok(nonEnglishLocales.length > 0, 'the app has supported non-English locales');
+
+  for (const { locale } of nonEnglishLocales) {
+    const translated = runtimeTranslateText('Healed', locale);
+    assert.ok(translated.trim(), `${locale} has a non-empty healed-injury label`);
+    assert.notEqual(translated, 'Healed', `${locale} does not fall back to the English healed-injury label`);
   }
 });
 
