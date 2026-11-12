@@ -940,6 +940,7 @@ function addObstacleHitArea(
   }));
   hitArea.position.y = 0.075;
   hitArea.userData.boardHit = { kind: 'obstacle', id: obstacleId } satisfies BoardHit;
+  hitArea.userData.boardHitRole = 'obstacle-footprint';
   parent.add(hitArea);
 }
 
@@ -3146,12 +3147,16 @@ function pickAt(
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2((x / Math.max(1, runtime.size.width)) * 2 - 1, -(y / Math.max(1, runtime.size.height)) * 2 + 1), runtime.camera);
   const hits = raycaster.intersectObjects(runtime.interactive, true);
-  const resolvedHits: Array<{ hit: BoardHit; point: THREE.Vector3 }> = [];
+  const resolvedHits: Array<{ hit: BoardHit; point: THREE.Vector3; footprint: boolean }> = [];
   for (const intersection of hits) {
     let current: THREE.Object3D | null = intersection.object;
     while (current && !current.userData.boardHit) current = current.parent;
     if (current?.userData.boardHit) {
-      resolvedHits.push({ hit: current.userData.boardHit as BoardHit, point: intersection.point });
+      resolvedHits.push({
+        hit: current.userData.boardHit as BoardHit,
+        point: intersection.point,
+        footprint: current.userData.boardHitRole === 'obstacle-footprint',
+      });
     }
   }
   const floorHit = raycaster.intersectObject(runtime.floor, false)[0];
@@ -3166,7 +3171,8 @@ function pickAt(
     || obstacleOccupiedCells(obstacleHit, board.grid)
       .some(cell => cell.q === groundCell.q && cell.r === groundCell.r)
   );
-  const pickedHit = nearestHit?.hit.kind === 'obstacle' && !obstacleHitCoversGroundCell
+  const raisedObstacleArtworkHit = nearestHit?.hit.kind === 'obstacle' && !nearestHit.footprint;
+  const pickedHit = nearestHit?.hit.kind === 'obstacle' && !obstacleHitCoversGroundCell && !raisedObstacleArtworkHit
     ? null
     : nearestHit;
   const hit = pickedHit?.hit ?? null;
@@ -3182,6 +3188,7 @@ function pickAt(
       { x: surfacePoint.x, y: surfacePoint.z },
       { x: groundPoint.x, y: groundPoint.z },
       CELL,
+      raisedObstacleArtworkHit,
     ),
     hit: resolvedHit,
     point: { x: groundPoint.x, y: groundPoint.z },

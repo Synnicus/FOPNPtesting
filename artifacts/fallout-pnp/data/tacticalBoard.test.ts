@@ -551,6 +551,32 @@ test('raised obstacle art does not capture clicks on neighboring open ground cel
     cellPoint(obstacle, 'hex', 1),
     cellPoint(openNeighbor, 'hex', 1),
   ), openNeighbor, 'a raised visual hit must not snap a free ground cell onto the obstacle');
+  assert.deepEqual(resolveBoardPickCell(
+    boardWithObstacle,
+    { kind: 'obstacle', id: obstacle.id },
+    cellPoint(target, 'hex', 1),
+    cellPoint(openNeighbor, 'hex', 1),
+    1,
+    true,
+  ), target, 'a direct hit on raised artwork should resolve to its occupied hex');
+  const singleAnchorArtwork = {
+    id: 'rotated-wide-artwork',
+    name: 'Rotated wide artwork',
+    q: 4,
+    r: 3,
+    width: 2,
+    length: 1,
+    facing: 30,
+  };
+  assert.deepEqual(resolveBoardPickCell(
+    { ...board, obstacles: [singleAnchorArtwork] },
+    { kind: 'obstacle', id: singleAnchorArtwork.id },
+    cellPoint({ q: 5, r: 3 }, 'hex', 1),
+    cellPoint({ q: 5, r: 4 }, 'hex', 1),
+    1,
+    true,
+  ), { q: singleAnchorArtwork.q, r: singleAnchorArtwork.r },
+  'a visible overhang from rotated artwork should snap back to its single anchor hex');
   const visualOnly = { ...obstacle, q: 8, r: 8, width: 4, length: 3, occupiedCells: undefined };
   const visualOnlyOpenCell = { q: 9, r: 8 };
   assert.deepEqual(resolveBoardPickCell(

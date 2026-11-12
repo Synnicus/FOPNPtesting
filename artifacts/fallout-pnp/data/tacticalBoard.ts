@@ -1102,6 +1102,7 @@ export function resolveBoardPickCell(
   surfacePoint: { x: number; y: number },
   groundPoint: { x: number; y: number },
   size = 1,
+  snapObstacleArtworkToFootprint = false,
 ): BoardCell {
   if (hit?.kind === 'token') {
     const token = board.tokens.find(candidate => candidate.characterId === hit.id);
@@ -1113,10 +1114,9 @@ export function resolveBoardPickCell(
       const groundCell = pointCell(groundPoint.x, groundPoint.y, board.grid, size);
       const occupiesGroundCell = obstacleOccupiedCells(obstacle, board.grid)
         .some(cell => sameCell(cell, groundCell));
-      // Raised artwork can visually overhang neighboring hexes. Treat clicks
-      // on those open ground cells as ground picks instead of snapping them
-      // back onto the obstacle's occupied footprint.
-      if (!occupiesGroundCell) return groundCell;
+      // An invisible footprint hit over open ground passes through. A direct
+      // artwork hit may opt into snapping to the obstacle's occupied footprint.
+      if (!occupiesGroundCell && !snapObstacleArtworkToFootprint) return groundCell;
       return nearestObstacleOccupiedCell(obstacle, surfacePoint, board.grid, size);
     }
   }

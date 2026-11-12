@@ -9,7 +9,7 @@ const TEST_CHARACTER_ID = 'browser-obstacle-placement-character';
 const obstacleItem: ObstacleLibraryItem = {
   id: 'browser-gesture-obstacle',
   name: 'Browser Gesture Obstacle',
-  imageDataUri: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEAQMAAACTPww9AAAAAXNSR0IB2cksfwAAAAZQTFRFAAAAkGo+BgefuQAAAAJ0Uk5TAP9bkSK1AAAADklEQVR4nGNgYEgAQgYAAwgAwZZ0khYAAAAASUVORK5CYII=',
+  imageDataUri: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAHUlEQVR4nGM4E6HMQE0MY/ynEh41cNRASgykGgYAaceO+KU431wAAAAASUVORK5CYII=',
   width: 1,
   length: 1,
 };
@@ -50,9 +50,9 @@ export default function ObstacleGesturesTestScreen() {
           libraryItemId: obstacleItem.id,
           q: 40,
           r: 20,
-          width: 1,
+          width: 2,
           length: 1,
-          facing: 0,
+          facing: 30,
           height: 2,
           extrusionHeight: 2,
           elevation: 0,
