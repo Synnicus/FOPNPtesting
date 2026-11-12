@@ -2210,7 +2210,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
-    await t.test('System sounds follow the selected saved campaign', async () => {
+    await t.test('System sounds stay disabled after reopening a campaign', async () => {
       storage.clear();
       campaign = undefined;
       try {
@@ -2252,6 +2252,25 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         playback.play();
         assert.equal(calls.seekTo, 0, 'a silent campaign skips audio work');
         assert.equal(calls.play, 0);
+
+        await act(async () => {
+          currentCampaign().setSystemSoundsEnabled(false);
+          assert.equal(await currentCampaign().retryCampaignSave(), true,
+            'the disabled System sounds preference is saved');
+        });
+        assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).systemSoundsEnabled, false,
+          'the saved campaign snapshot contains the disabled preference');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reopened = await mount();
+        assert.equal(reopened.systemSoundsEnabled, false,
+          'the remounted provider restores System sounds as disabled');
+        now += 100;
+        playback.play();
+        assert.equal(calls.seekTo, 0, 'a click request after reopening skips audio work');
+        assert.equal(calls.play, 0, 'a click request after reopening remains silent');
 
         await selectCampaign(audibleCampaign);
         now += 100;
