@@ -278,6 +278,84 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.equal(updated.vehicle?.systems.find(system => system.id === drive.id)?.currentHp, drive.currentHp);
     assert.equal(updated.currentHp, structure.currentHp - blastDamage, 'combatant HP follows Structure without applying the blast twice');
 
+    const secondBlastZone = {
+      ...blastZone,
+      id: 'far-zone',
+      label: 'Far zone',
+      effects: [{ ...blastZone.effects[0], rawDamage: 60 }],
+    };
+    const secondBlastVehicle = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+      'multi-vehicle-blast-target',
+    );
+    const secondBlastStructure = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'structure')!;
+    const secondBlastEngine = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'engine')!;
+    const secondBlastTread = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'tread')!;
+    const secondBlastControls = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'controls')!;
+    await act(async () => current().addCharacter(secondBlastVehicle));
+    const multiVehicleTargets = [vehicle.id, secondBlastVehicle.id];
+    const multiVehicleBefore = Object.fromEntries(multiVehicleTargets.map(targetId => {
+      const target = current().characters.find(character => character.id === targetId)!;
+      return [targetId, target.vehicle!];
+    }));
+    await act(async () => {
+      current().applyAreaAttack({
+        ...assignedBlast,
+        zones: [blastZone, secondBlastZone],
+        targetZones: {
+          [vehicle.id]: blastZone.id,
+          [secondBlastVehicle.id]: secondBlastZone.id,
+        },
+        vehicleSystemTargets: {
+          [vehicle.id]: [engine.id, tire.id],
+          [secondBlastVehicle.id]: [secondBlastEngine.id, secondBlastTread.id],
+        },
+        directHitTargetId: vehicle.id,
+      }, multiVehicleTargets);
+    });
+    const multiVehicleReceipt = current().areaAttackReceipt!;
+    assert.deepEqual(
+      multiVehicleReceipt.results.map(result => result.targetId).sort(),
+      [...multiVehicleTargets].sort(),
+      'one blast request produces exactly one result for each assigned vehicle',
+    );
+    const multiVehicleDamage = new Map(
+      multiVehicleReceipt.results.map(result => [result.targetId, result.damage]),
+    );
+    assert.ok(multiVehicleDamage.get(vehicle.id)! > 0);
+    assert.ok(multiVehicleDamage.get(secondBlastVehicle.id)! > 0);
+    assert.equal(multiVehicleReceipt.results.find(result => result.targetId === vehicle.id)?.zoneId, blastZone.id);
+    assert.equal(multiVehicleReceipt.results.find(result => result.targetId === vehicle.id)?.directHit, true);
+    assert.equal(multiVehicleReceipt.results.find(result => result.targetId === secondBlastVehicle.id)?.zoneId, secondBlastZone.id);
+    assert.equal(multiVehicleReceipt.results.find(result => result.targetId === secondBlastVehicle.id)?.directHit, undefined);
+    for (const [targetId, selectedSystems, untouchedSystems] of [
+      [vehicle.id, [structure, engine, tire], [drive]],
+      [secondBlastVehicle.id, [secondBlastStructure, secondBlastEngine, secondBlastTread], [secondBlastControls]],
+    ] as const) {
+      const after = current().characters.find(character => character.id === targetId)!;
+      const before = multiVehicleBefore[targetId]!;
+      const damage = multiVehicleDamage.get(targetId)!;
+      for (const system of selectedSystems) {
+        assert.equal(
+          after.vehicle!.systems.find(candidate => candidate.id === system.id)?.currentHp,
+          Math.max(0, before.systems.find(candidate => candidate.id === system.id)!.currentHp - damage),
+          `${after.name}'s ${system.name} loses only its own zone damage once`,
+        );
+      }
+      for (const system of untouchedSystems) {
+        assert.equal(
+          after.vehicle!.systems.find(candidate => candidate.id === system.id)?.currentHp,
+          before.systems.find(candidate => candidate.id === system.id)!.currentHp,
+          `${after.name}'s unselected ${system.name} is not damaged`,
+        );
+      }
+      assert.equal(
+        after.currentHp,
+        after.vehicle!.systems.find(system => system.kind === 'structure')!.currentHp,
+        `${after.name}'s combatant HP follows Structure without duplicate damage`,
+      );
+    }
+
     const structureSelectedVehicle = spawnVehicleCharacter(humvee, 'structure-selected-blast-target');
     const structureSelected = structureSelectedVehicle.vehicle!.systems.find(system => system.kind === 'structure')!;
     const structureSelectedEngine = structureSelectedVehicle.vehicle!.systems.find(system => system.kind === 'engine')!;
@@ -384,7 +462,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       'combatant HP follows Structure without applying the cannon damage twice',
     );
 
-    const beforeEmp = updated.vehicle!;
+    const beforeEmp = current().characters.find(character => character.id === vehicle.id)!.vehicle!;
     const empAttack: AreaAttack = {
       ...assignedBlast,
       emp: true,
