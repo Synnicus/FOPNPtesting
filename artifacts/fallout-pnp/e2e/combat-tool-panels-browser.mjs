@@ -979,7 +979,7 @@ try {
   await click('combat-visualizer-map-menu');
 
   await cdp('Emulation.setDeviceMetricsOverride', {
-    width: 402, height: 874, deviceScaleFactor: 1, mobile: false,
+    width: 390, height: 844, deviceScaleFactor: 1, mobile: false,
   });
   await evaluate('localStorage.clear(); sessionStorage.clear();');
   await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&selectCharacter=1` });
@@ -1000,7 +1000,10 @@ try {
   try {
     mobileHudJson = await waitFor(`(() => {
       const ids = ${JSON.stringify(mobileHudIds)};
-      return window.innerWidth === 402 && ids.every(id => document.querySelector('[data-testid="' + id + '"]'));
+      const dock = document.querySelector('[data-testid="combat-hud-dock"]')?.getBoundingClientRect();
+      return window.innerWidth === 390 && window.innerHeight === 844
+        && ids.every(id => document.querySelector('[data-testid="' + id + '"]'))
+        && dock && dock.bottom >= window.innerHeight - 20 && dock.bottom <= window.innerHeight + 1;
     })() && (() => {
       const rect = id => {
         const { left, right, top, bottom, width, height } =
@@ -1020,6 +1023,24 @@ try {
         attack: rect('combat-hud-attack'),
         actionButton: rect('combat-hud-open-actions'),
         endTurn: rect('combat-hud-end-turn'),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        viewportElement: {
+          documentClientHeight: document.documentElement.clientHeight,
+          documentScrollHeight: document.documentElement.scrollHeight,
+          bodyClientHeight: document.body.clientHeight,
+          bodyScrollHeight: document.body.scrollHeight,
+          scrollY: window.scrollY,
+          visualViewportHeight: window.visualViewport?.height ?? null,
+          floatingHud: document.querySelector('[data-testid="combat-visualizer-floating-hud"]')?.getBoundingClientRect().toJSON() ?? null,
+          modalAncestors: (() => {
+            const result = [];
+            for (let node = document.querySelector('[data-testid="combat-hud-dock"]')?.parentElement; node && result.length < 7; node = node.parentElement) {
+              const box = node.getBoundingClientRect();
+              result.push({ tag: node.tagName, testID: node.getAttribute('data-testid'), top: box.top, bottom: box.bottom, height: box.height, position: getComputedStyle(node).position });
+            }
+            return result;
+          })(),
+        },
       });
     })()`, 'the mobile combat HUD controls', 15_000);
   } catch (error) {
@@ -1044,8 +1065,11 @@ try {
     'The scrollable log readout should use nearly all of the log panel height');
   assert.doesNotMatch(mobileHud.centerText, /AP REMAINING|AP AFTER MOVE|HP\s+\d+\/\d+/,
     'The selected mobile HUD should omit the AP bar and HP/AP readouts');
-  assert.ok(mobileHud.dock.left <= 10 && mobileHud.dock.width >= 380,
-    'Portrait mode should keep the combat HUD nearly full width with small margins');
+  assert.ok(mobileHud.dock.left <= 10
+    && mobileHud.dock.width >= mobileHud.viewport.width - 24
+    && mobileHud.dock.bottom >= mobileHud.viewport.height - 12
+    && mobileHud.dock.bottom <= mobileHud.viewport.height + 1,
+  `Portrait mode should keep the combat HUD full-width and anchored to the lower screen: ${JSON.stringify(mobileHud)}`);
   assert.ok(mobileHud.portrait.right <= mobileHud.center.left + 1, 'The portrait and center controls should not overlap');
   assert.ok(mobileHud.center.right <= mobileHud.actions.left + 1, 'The center controls and action buttons should not overlap');
   for (const id of ['target', 'move', 'attack', 'actionButton', 'endTurn']) {
@@ -1186,48 +1210,105 @@ try {
 
   // Check the other main tabs at the same short landscape browser size. This
   // catches route-level overflow and confirms the compact tab bar stays visible.
-  await cdp('Emulation.setDeviceMetricsOverride', {
-    width: 844, height: 390, deviceScaleFactor: 1, mobile: false,
-  });
-  await evaluate('localStorage.clear(); sessionStorage.clear();');
+  // A 1.25 device scale at a proportionally smaller CSS viewport models browser
+  // zoom while keeping the same physical screen size.
   const landscapeTabs = [
-    { name: 'Combat', path: '/(tabs)', testID: 'landscape-screen-combat-calculator', heading: 'COMBAT CALCULATOR' },
-    { name: 'Characters', path: '/characters', testID: 'landscape-screen-characters', heading: 'CHARACTERS' },
-    { name: 'Bestiary', path: '/bestiary', testID: 'landscape-screen-bestiary', heading: 'BESTIARY' },
-    { name: 'Equipment', path: '/equipment', testID: 'landscape-screen-equipment', heading: 'EQUIPMENT' },
-    { name: 'Campaign', path: '/campaign', testID: 'landscape-screen-campaign', heading: 'CAMPAIGN' },
+    { name: 'Combat', path: '/(tabs)', testID: 'landscape-screen-combat-calculator', heading: 'COMBAT CALCULATOR', actionID: 'open-combat-visualizer' },
+    { name: 'Characters', path: '/characters', testID: 'landscape-screen-characters', heading: 'CHARACTERS', actionID: 'open-character-editor' },
+    { name: 'Bestiary', path: '/bestiary', testID: 'landscape-screen-bestiary', heading: 'BESTIARY', actionID: 'open-custom-npc' },
+    { name: 'Equipment', path: '/equipment', testID: 'landscape-screen-equipment', heading: 'EQUIPMENT', actionID: 'open-custom-weapon' },
+    { name: 'Campaign', path: '/campaign', testID: 'landscape-screen-campaign', heading: 'CAMPAIGN', actionID: 'campaign-options-button' },
   ];
-  for (const tab of landscapeTabs) {
-    await cdp('Page.navigate', { url: `${baseUrl}${tab.path}?platform=web` });
+  const landscapeProfiles = [
+    { physicalWidth: 667, physicalHeight: 390, zoom: 1 },
+    { physicalWidth: 844, physicalHeight: 390, zoom: 1 },
+    { physicalWidth: 667, physicalHeight: 390, zoom: 1.25 },
+    { physicalWidth: 844, physicalHeight: 390, zoom: 1.25 },
+  ];
+  for (const profile of landscapeProfiles) {
+    const width = Math.round(profile.physicalWidth / profile.zoom);
+    const height = Math.round(profile.physicalHeight / profile.zoom);
+    await cdp('Emulation.setDeviceMetricsOverride', {
+      width, height, deviceScaleFactor: profile.zoom, mobile: false,
+    });
     await waitFor(
-      `window.innerWidth === 844 && window.innerHeight === 390
-        && !!document.querySelector('[data-testid="${tab.testID}"]')`,
-      `${tab.name} tab to render in landscape`,
+      `window.innerWidth === ${width} && window.innerHeight === ${height}`,
+      `the ${profile.physicalWidth}px landscape viewport at ${profile.zoom}x zoom`,
     );
-    const tabLayout = JSON.parse(await evaluate(`(() => {
-      const root = document.querySelector('[data-testid="${tab.testID}"]');
-      const { left, right, top, bottom, width, height } = root.getBoundingClientRect();
-      const tabList = document.querySelector('[role="tablist"]');
-      const nav = tabList?.getBoundingClientRect();
-      return JSON.stringify({
-        root: { left, right, top, bottom, width, height, scrollWidth: root.scrollWidth, clientWidth: root.clientWidth },
-        documentWidth: document.documentElement.scrollWidth,
-        navHeight: nav?.height ?? null,
-        bodyText: document.body.innerText.slice(0, 800),
-      });
-    })()`));
-    assert.ok(tabLayout.root.width > 0 && tabLayout.root.right <= 845 && tabLayout.root.left >= -1,
-      `${tab.name} root should fit the landscape viewport: ${JSON.stringify(tabLayout)}`);
-    assert.ok(tabLayout.root.scrollWidth <= tabLayout.root.clientWidth + 2,
-      `${tab.name} should not overflow horizontally: ${JSON.stringify(tabLayout)}`);
-    assert.ok(tabLayout.documentWidth <= 846,
-      `${tab.name} should not create document-level horizontal scrolling: ${JSON.stringify(tabLayout)}`);
-    assert.ok(tabLayout.bodyText.includes(tab.heading),
-      `${tab.name} heading should render in landscape: ${JSON.stringify(tabLayout.bodyText)}`);
-    if (tabLayout.navHeight !== null) {
-      assert.ok(tabLayout.navHeight <= 60, `${tab.name} landscape tab bar should stay compact`);
+    for (const tab of landscapeTabs) {
+      await evaluate('localStorage.clear(); sessionStorage.clear();');
+      await cdp('Page.navigate', { url: `${baseUrl}${tab.path}?platform=web` });
+      await waitFor(
+        `window.innerWidth === ${width} && window.innerHeight === ${height}
+          && !!document.querySelector('[data-testid="${tab.testID}"]')
+          && !!document.querySelector('[data-testid="${tab.actionID}"]')`,
+        `${tab.name} tab and primary action to render at ${profile.physicalWidth}px, ${profile.zoom}x`,
+      );
+      const tabLayout = JSON.parse(await evaluate(`(() => {
+        const rect = element => {
+          const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+          return { left, right, top, bottom, width, height };
+        };
+        const root = document.querySelector('[data-testid="${tab.testID}"]');
+        const action = document.querySelector('[data-testid="${tab.actionID}"]');
+        const tabs = [...document.querySelectorAll('[role="tab"]')];
+        const tabList = tabs[0]?.closest('[role="tablist"]');
+        const nav = tabList ? rect(tabList) : null;
+        const tabBounds = tabs.map(rect);
+        const actionRect = rect(action);
+        const clippingAncestors = [];
+        for (let node = action.parentElement; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {
+            clippingAncestors.push({ ...rect(node), overflowX: style.overflowX });
+          }
+        }
+        const { left, right, top, bottom, width: rootWidth, height, } = rect(root);
+        return JSON.stringify({
+          viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio },
+          root: { left, right, top, bottom, width: rootWidth, height, scrollWidth: root.scrollWidth, clientWidth: root.clientWidth },
+          documentWidth: document.documentElement.scrollWidth,
+          nav,
+          tabBounds,
+          action: actionRect,
+          clippingAncestors,
+          bodyText: document.body.innerText.slice(0, 800),
+        });
+      })()`));
+      assert.ok(tabLayout.root.width > 0 && tabLayout.root.right <= width + 1 && tabLayout.root.left >= -1,
+        `${tab.name} root should fit the ${profile.physicalWidth}px landscape viewport at ${profile.zoom}x: ${JSON.stringify(tabLayout)}`);
+      assert.ok(tabLayout.root.scrollWidth <= tabLayout.root.clientWidth + 2,
+        `${tab.name} should not overflow horizontally at ${profile.physicalWidth}px, ${profile.zoom}x: ${JSON.stringify(tabLayout)}`);
+      assert.ok(tabLayout.documentWidth <= width + 2,
+        `${tab.name} should not create document-level horizontal scrolling at ${profile.physicalWidth}px, ${profile.zoom}x: ${JSON.stringify(tabLayout)}`);
+      assert.ok(Math.abs(tabLayout.viewport.dpr - profile.zoom) < 0.01,
+        `${tab.name} should use the expected ${profile.zoom}x browser zoom scale: ${JSON.stringify(tabLayout.viewport)}`);
+      assert.ok(tabLayout.bodyText.includes(tab.heading),
+        `${tab.name} heading should render in landscape: ${JSON.stringify(tabLayout.bodyText)}`);
+      assert.ok(tabLayout.action.width > 0 && tabLayout.action.height > 0
+        && tabLayout.action.left >= -1 && tabLayout.action.right <= width + 1
+        && tabLayout.action.top >= -1 && tabLayout.action.bottom <= height + 1,
+      `${tab.name} primary action should remain visible: ${JSON.stringify(tabLayout)}`);
+      for (const ancestor of tabLayout.clippingAncestors) {
+        assert.ok(tabLayout.action.left >= ancestor.left - 1
+          && tabLayout.action.right <= ancestor.right + 1
+          && tabLayout.action.top >= ancestor.top - 1
+          && tabLayout.action.bottom <= ancestor.bottom + 1,
+        `${tab.name} primary action should not be clipped by its panel: ${JSON.stringify(tabLayout)}`);
+      }
+      assert.equal(tabLayout.tabBounds.length, 5,
+        `Expected all five navigation tabs at ${profile.physicalWidth}px, ${profile.zoom}x: ${JSON.stringify(tabLayout)}`);
+      for (const bounds of tabLayout.tabBounds) {
+        assert.ok(bounds.width > 0 && bounds.height > 0
+          && bounds.left >= -1 && bounds.right <= width + 1
+          && bounds.top >= -1 && bounds.bottom <= height + 1,
+        `Navigation labels should remain visible at ${profile.physicalWidth}px, ${profile.zoom}x: ${JSON.stringify(tabLayout)}`);
+      }
+      if (tabLayout.nav) {
+        assert.ok(tabLayout.nav.height <= 60, `${tab.name} landscape tab bar should stay compact`);
+      }
+      console.log(`${tab.name} layout passed (${profile.physicalWidth}px screen, ${profile.zoom}x zoom; ${width}x${height} CSS px).`);
     }
-    console.log(`${tab.name} landscape bounds: ${JSON.stringify(tabLayout)}`);
   }
 
   const setFormLandscapeHeight = async height => {
