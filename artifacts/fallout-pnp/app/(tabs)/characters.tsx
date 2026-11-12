@@ -88,7 +88,7 @@ import {
   normalizeCharacterInventory,
 } from '@/data/inventory';
 import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs, getCarriedToolSkillBonuses } from '@/data/tools';
-import { clampSkillChance } from '@/data/skillChecks';
+import { calculateSkillCheckTarget } from '@/data/skillChecks';
 import { computeModEffects } from '@/data/mods';
 import {
   applySkillPointOperation,
@@ -3815,8 +3815,7 @@ export default function CharactersScreen() {
   const [premadeRepairWeaponId, setPremadeRepairWeaponId] = useState<string | null>(null);
   const [vehicleRepairCharacter, setVehicleRepairCharacter] = useState<Character | null>(null);
   const [skillCheckSession, setSkillCheckSession] = useState<{
-    characterName: string;
-    profiles: CharacterSkillCheckProfile[];
+    characterId: string;
   } | null>(null);
   const buildSkillCheckProfiles = (character: Character): CharacterSkillCheckProfile[] => {
     const race = getCharacterRaceDefinition(character) ?? RACES[0];
@@ -3886,10 +3885,19 @@ export default function CharactersScreen() {
         carriedToolBonus,
         carriedToolDetails,
         customPerkBonus,
-        target: clampSkillChance((sheet.effectiveSkills[skill] ?? 0) + injuryPenalty + carriedToolBonus + customPerkBonus),
+        target: calculateSkillCheckTarget(
+          sheet.effectiveSkills[skill] ?? 0,
+          injuryPenalty,
+          carriedToolBonus,
+          customPerkBonus,
+        ),
       };
     });
   };
+  const skillCheckCharacter = skillCheckSession
+    ? characters.find(character => character.id === skillCheckSession.characterId)
+    : undefined;
+  const skillCheckProfiles = skillCheckCharacter ? buildSkillCheckProfiles(skillCheckCharacter) : [];
   const repairMechanics = useMemo(() => characters
     .filter(character => !character.inStorage && !character.vehicle && !character.combatDevice)
     .map(character => {
@@ -4197,7 +4205,7 @@ export default function CharactersScreen() {
         character={item}
         allWeapons={allWeapons}
         allArmor={allArmor}
-        onSkillRoll={() => setSkillCheckSession({ characterName: item.name, profiles: buildSkillCheckProfiles(item) })}
+        onSkillRoll={() => setSkillCheckSession({ characterId: item.id })}
         repairablePremadeWeaponIds={getLegacyPremadeRepairCandidateWeaponIds(item, PREMADE_WEAPON_IDS)}
         onRepairPremadeGear={() => {
           setPremadeRepairCharacter(item);
@@ -4489,8 +4497,8 @@ export default function CharactersScreen() {
       />
       <CharacterSkillCheckModal
         visible={skillCheckSession !== null}
-        characterName={skillCheckSession?.characterName ?? ''}
-        profiles={skillCheckSession?.profiles ?? []}
+        characterName={skillCheckCharacter?.name ?? ''}
+        profiles={skillCheckProfiles}
         onClose={() => setSkillCheckSession(null)}
       />
     </View>

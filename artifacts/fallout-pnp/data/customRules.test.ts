@@ -48,6 +48,7 @@ import {
   resolveDamagePipeline,
   resolveDamageProtection,
 } from './attackResolution.ts';
+import { calculateSkillCheckTarget, resolveSkillCheck } from './skillChecks.ts';
 
 const weapon = {
   id: 'rifle',
@@ -1353,6 +1354,70 @@ test('status-based custom perk bonuses update consistently in character-sheet an
     sheetBonus: 0,
     combatSkillBonus: 0,
     combatToHit: 0,
+  });
+});
+
+test('status-based skill-check targets refresh from the current status and match their breakdown', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'skill-check-status-perk',
+    name: 'Steady Nerves',
+    description: 'Gain a skill bonus while poisoned or hidden.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { statuses: ['poisoned', 'hidden'] },
+    effects: [{ id: 'small-guns-bonus', kind: 'skillBonus', skill: 'smallGuns', value: 10 }],
+  };
+  const owner = {
+    ...character,
+    conditions: [],
+    skills: { ...DEFAULT_SKILLS, smallGuns: 35 },
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const profileFor = (current: Character) => {
+    const customPerkBonus = computeCustomPerkEffects(current, [perk]).skillBonuses.smallGuns ?? 0;
+    const injuryPenalty = -5;
+    const carriedToolBonus = 4;
+    const target = calculateSkillCheckTarget(
+      current.skills.smallGuns,
+      injuryPenalty,
+      carriedToolBonus,
+      customPerkBonus,
+    );
+    return {
+      customPerkBonus,
+      injuryPenalty,
+      carriedToolBonus,
+      target,
+      resolvedTarget: resolveSkillCheck(44, target).target,
+    };
+  };
+
+  assert.deepEqual(profileFor(owner), {
+    customPerkBonus: 0,
+    injuryPenalty: -5,
+    carriedToolBonus: 4,
+    target: 34,
+    resolvedTarget: 34,
+  });
+  const poisoned = { ...owner, conditions: ['poisoned'] } as Character;
+  assert.deepEqual(profileFor(poisoned), {
+    customPerkBonus: 10,
+    injuryPenalty: -5,
+    carriedToolBonus: 4,
+    target: 44,
+    resolvedTarget: 44,
+  });
+  const poisonedAndHidden = { ...poisoned, conditions: ['poisoned', 'hidden'] } as Character;
+  assert.equal(profileFor(poisonedAndHidden).customPerkBonus, 10);
+  assert.equal(profileFor({ ...poisonedAndHidden, conditions: ['hidden'] } as Character).target, 44);
+  assert.deepEqual(profileFor({ ...poisonedAndHidden, conditions: [] } as Character), {
+    customPerkBonus: 0,
+    injuryPenalty: -5,
+    carriedToolBonus: 4,
+    target: 34,
+    resolvedTarget: 34,
   });
 });
 
