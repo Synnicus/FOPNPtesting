@@ -44,13 +44,16 @@ export default function CombatToolPanelsTestScreen() {
   const initialSelectedId = searchParams?.get('selectCharacter') === '1'
     ? 'browser-panel-character-0'
     : searchParams?.get('selectVehicle') === '1' ? TEST_VEHICLE_ID : null;
+  const landscapeHudFixture = searchParams?.get('hudFit') === '1';
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
   const popupLayerFixture = searchParams?.get('popupLayer') === '1';
   const trapPlacementFixture = searchParams?.get('trapPlacement') === '1';
   const vehicleBlastFixture = searchParams?.get('vehicleBlast') === '1';
   const vehicleBlastTestId = `${VEHICLE_BLAST_TEST_ID}-${searchParams?.get('vehicleBlastRun') ?? 'default'}`;
   const [showVehicleBlastSheet, setShowVehicleBlastSheet] = useState(vehicleBlastFixture);
-  const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
+  const [testAttackerId, setTestAttackerId] = useState(
+    landscapeHudFixture ? 'browser-panel-character-0' : TEST_VEHICLE_ID,
+  );
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
   const [vehicleBlastFixtureVehicle, setVehicleBlastFixtureVehicle] = useState<Character | null>(null);
   const [vehicleBlastApplyCount, setVehicleBlastApplyCount] = useState(0);
@@ -69,7 +72,13 @@ export default function CombatToolPanelsTestScreen() {
     id: 'browser-test-ammo-weapon',
     hand: 'Both hands',
     name: 'Browser Test Weapon',
-    modes: [{ key: 'S', name: 'Single', ap: 5 }],
+    modes: landscapeHudFixture
+      ? [
+          { key: 'S', name: 'Single', ap: 5 },
+          { key: 'A', name: 'Targeted', ap: 6 },
+          { key: 'B', name: 'Burst', ap: 8 },
+        ]
+      : [{ key: 'S', name: 'Single', ap: 5 }],
     currentAmmo: 4,
     magazineSize: 10,
     reloadApCost: 2,

@@ -16,6 +16,7 @@
     "test:animated-standee-browser": "node e2e/animated-standee-browser.mjs",
     "test:native:textured-model": "maestro test -e APP_ID=com.pnpcalculator.app e2e/textured-model-native.yaml",
     "test:combat-panels-browser": "node e2e/combat-tool-panels-browser.mjs",
+    "test:combat-hud-landscape-browser": "node e2e/combat-hud-landscape-browser.mjs",
     "test:combat-popup-layer-browser": "node e2e/combat-popup-layer-browser.mjs",
     "test:status-panels-browser": "node e2e/status-panels-browser.mjs",
     "test:shot-tracers-browser": "node e2e/shot-tracers-browser.mjs",
