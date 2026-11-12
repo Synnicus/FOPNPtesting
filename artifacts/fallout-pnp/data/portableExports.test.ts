@@ -2830,6 +2830,68 @@ test('portable campaigns preserve deployed vehicle mounts, duplicate quantities,
   assert.equal(resolvedCrew.gunner, null, 'stored gunner reference remains harmless after import');
 });
 
+test('campaign imports reject duplicate mount IDs before replacing campaign state', async () => {
+  const vehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+    id: 'duplicate-mount-test-vehicle',
+    name: 'Duplicate Mount Test Vehicle',
+    isCustom: true,
+    weaponSlots: [
+      { id: 'shared-mount', name: 'Main gun', weaponId: 'rheinmetall_120mm_gun', quantity: 1 },
+      { id: 'coax-mount', name: 'Coax', weaponId: 'm2hb', quantity: 2 },
+    ],
+    mountedWeapons: ['Main gun', 'Coax ×2'],
+  };
+  const deployed = spawnVehicleCharacter(vehicle, 'duplicate-mount-test-deployed');
+  const validBundle = createCampaignBundle({
+    ...state,
+    characters: [deployed],
+    customVehicles: [vehicle],
+  }, []);
+  assert.equal(parseCampaignFile(JSON.stringify(validBundle)).ok, true,
+    'campaigns with uniquely identified mounts remain importable');
+
+  const duplicateSlots = [
+    ...vehicle.weaponSlots!.map(slot => ({ ...slot })),
+    { id: 'shared-mount', name: 'Duplicate mount', weaponId: 'm2hb', quantity: 1 },
+  ];
+  const malformedCampaigns = [
+    {
+      label: 'custom vehicle catalog',
+      bundle: {
+        ...validBundle,
+        state: {
+          ...validBundle.state,
+          customVehicles: [{ ...vehicle, weaponSlots: duplicateSlots }],
+        },
+      },
+    },
+    {
+      label: 'deployed vehicle',
+      bundle: {
+        ...validBundle,
+        state: {
+          ...validBundle.state,
+          characters: [{
+            ...deployed,
+            vehicle: { ...vehicle, weaponSlots: duplicateSlots },
+          }],
+        },
+      },
+    },
+  ];
+
+  for (const { label, bundle } of malformedCampaigns) {
+    let commitCalled = false;
+    const result = await withParsedCampaignFile(JSON.stringify(bundle), () => {
+      commitCalled = true;
+    });
+
+    assert.equal(result.ok, false, `${label} with duplicate mount IDs is rejected`);
+    assert.equal(commitCalled, false, `${label} is rejected before campaign state replacement`);
+  }
+});
+
 test('custom vehicle profiles export as importable individual files with portraits', async () => {
   const source: VehicleProfile = {
     ...BUILT_IN_VEHICLES[0],
