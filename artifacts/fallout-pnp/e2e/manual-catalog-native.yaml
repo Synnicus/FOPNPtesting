@@ -139,7 +139,17 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "Combat Armor"
 
-# The All creatures shortcut must show entries beyond the default Beast category.
+# Choose a non-default category before opening the All creatures shortcut.
+- tapOn: "Bestiary"
+- tapOn:
+    id: bestiary-category-robot
+- assertVisible:
+    id: bestiary-category-robot
+    selected: true
+- assertVisible: "Protectron"
+- assertNotVisible: "Giant Rat"
+
+# The All creatures shortcut must show entries beyond the selected Robot category.
 - tapOn: "Campaign"
 - scrollUntilVisible:
     element:
@@ -158,15 +168,18 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "Protectron"
 
-# Leaving and reopening Bestiary must restore its default Beast category.
+# Leaving and reopening Bestiary must restore the previously selected Robot category.
 - tapOn: "Campaign"
 - tapOn: "Bestiary"
 - assertVisible: "BESTIARY"
+- assertVisible:
+    id: bestiary-category-robot
+    selected: true
 - scrollUntilVisible:
-    element: "Giant Rat"
+    element: "Protectron"
     direction: DOWN
-- assertVisible: "Giant Rat"
-- assertNotVisible: "Protectron"
+- assertVisible: "Protectron"
+- assertNotVisible: "Giant Rat"
 
 # Catalog navigation must not lose the active campaign character.
 - tapOn: "Campaign"

@@ -1174,6 +1174,8 @@ export default function BestiaryScreen() {
               return (
                 <TouchableOpacity
                   key={cat.id}
+                  testID={`bestiary-category-${cat.id}`}
+                  accessibilityState={{ selected: isSelected }}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: colors.radius, backgroundColor: isSelected ? colors.primary : colors.secondary, borderWidth: 1, borderColor: isSelected ? colors.primary : colors.border }}
                   onPress={() => { setActiveCategory(cat.id); setShowAllCategories(false); }}
                 >
