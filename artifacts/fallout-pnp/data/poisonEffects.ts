@@ -1,6 +1,27 @@
 import type { ActiveEffect, Weapon } from '../context/types.ts';
 import type { AmmoType } from './ammo.ts';
 import { computeModEffects, POISON_HOURLY_DAMAGE, type PoisonSpec, type PoisonType } from './mods.ts';
+import { cellDistance, footprint, sightlineCells, type BoardToken, type TacticalBoard } from './tacticalBoard.ts';
+
+export const FLAMER_POISON_STREAM_RANGE_CELLS = 4;
+
+/** Return combatants whose occupied cells intersect the selected four-cell stream. */
+export function poisonStreamTargetIds(
+  source: BoardToken,
+  aim: BoardToken,
+  board: TacticalBoard,
+  tokens: readonly BoardToken[],
+): string[] {
+  const streamCells = sightlineCells(source, aim, board).filter(cell => {
+    const distance = cellDistance(source, cell, board.grid);
+    return distance > 0 && distance <= FLAMER_POISON_STREAM_RANGE_CELLS;
+  });
+  return tokens
+    .filter(token => token.characterId !== source.characterId
+      && footprint(token, board.grid).some(cell =>
+        streamCells.some(streamCell => streamCell.q === cell.q && streamCell.r === cell.r)))
+    .map(token => token.characterId);
+}
 
 export interface PoisonResistanceResult {
   poison: PoisonSpec;
@@ -9,6 +30,15 @@ export interface PoisonResistanceResult {
   applied: boolean;
   /** Manual hourly damage rate; poison damage is not dealt immediately on hit. */
   hourlyDamage: number;
+}
+
+export interface PoisonStreamTarget {
+  id: string;
+  poisonResistance: number;
+}
+
+export interface PoisonStreamExposureResult extends PoisonResistanceResult {
+  targetId: string;
 }
 
 /** Roll at or below resistance means the target resists this poison exposure. */
@@ -27,6 +57,21 @@ export function resolvePoisonResistance(
     applied,
     hourlyDamage: applied ? POISON_HOURLY_DAMAGE[poison.type] : 0,
   };
+}
+
+/** Resolve one independent poison check for every non-protected target in a stream. */
+export function resolvePoisonStream(
+  poison: PoisonSpec,
+  targets: readonly PoisonStreamTarget[],
+  rollPercent: () => number = () => Math.floor(Math.random() * 100) + 1,
+): PoisonStreamExposureResult[] {
+  return targets.flatMap(target => {
+    if (target.poisonResistance >= 100) return [];
+    return [{
+      targetId: target.id,
+      ...resolvePoisonResistance(poison, target.poisonResistance, rollPercent()),
+    }];
+  });
 }
 
 export function poisonHourlyDamage(type: PoisonType): number {

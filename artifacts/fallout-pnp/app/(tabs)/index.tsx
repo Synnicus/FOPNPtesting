@@ -66,7 +66,7 @@ import { computeAttackCustomPerkEffects, computeCustomPerkEffects, computeCustom
 import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods, getAttackAmmoCost, rollWeaponAmmoDamage, resolveEquippedAmmoType, scaleAmmoDamageComponents, AmmoType } from '@/data/ammo';
 import { getInventoryItemQuantity } from '@/data/inventory';
 import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs } from '@/data/tools';
-import { makePoisonedEffect, poisonExposuresForAttack, resolvePoisonResistance, type PoisonResistanceResult } from '@/data/poisonEffects';
+import { makePoisonedEffect, poisonExposuresForAttack, poisonStreamTargetIds, resolvePoisonResistance, resolvePoisonStream, type PoisonResistanceResult, type PoisonStreamExposureResult, type PoisonStreamTarget } from '@/data/poisonEffects';
 import { ALCOHOL_CONSUMABLES, CHEMS, getChem } from '@/data/chems';
 import { CHEM_AP_COST, makeChemEffect, computeEffectModifiers, effectiveSpecial, computePerkStatBonuses } from '@/data/effects';
 import { computeTraitEffects } from '@/data/traits';
@@ -319,6 +319,7 @@ interface ShotDamage {
   manualBaseDamage: number | null;
   physicalDmg: number;
   poisonResults: PoisonResistanceResult[];
+  poisonStreamResults: PoisonStreamExposureResult[];
   protection: DamageProtectionBreakdown;
   componentBreakdown: string[];
   radiationExposure: number;
@@ -1412,6 +1413,7 @@ export default function CombatScreen() {
     total: number;
     protection: DamageProtectionBreakdown;
     poisonResults: PoisonResistanceResult[];
+    poisonStreamResults?: PoisonStreamExposureResult[];
     componentBreakdown: string[];
     radiationExposure: number;
   } | null>(null);
@@ -2019,14 +2021,78 @@ export default function CombatScreen() {
     || !!loadedAmmo?.components?.some(component => component.type === 'explosion')
     || !!loadedAmmo?.areaEffects?.some(effect => effect.damageType === 'explosion')
   );
+  const poisonStreamAmmo = weapon?.id === 'flamer'
+    && loadedAmmo?.id === 'flamer_poison_gas_pack'
+    && !!loadedAmmo.poison;
   const attackPoisons = defender?.vehicle ? [] : (() => {
     const exposures = poisonExposuresForAttack(weapon, loadedAmmo);
     return [
       ...exposures,
       ...weaponPerkEffects.poisonExposures.filter(poison =>
         !exposures.some(existing => existing.type === poison.type)),
-    ];
+    ].filter(poison => !(poisonStreamAmmo && poison.type === loadedAmmo?.poison?.type));
   })();
+  const poisonStreamTargetCharacters = useMemo(() => {
+    if (!poisonStreamAmmo || !attacker) return [];
+    const targetIds = boardSource && boardTarget
+      ? new Set(poisonStreamTargetIds(boardSource, boardTarget, app.tacticalBoard, app.tacticalBoard.tokens))
+      : null;
+    const candidates = targetIds
+      ? characters.filter(character => {
+          if (character.inStorage || character.currentHp <= 0 || character.combatDevice || character.vehicle) return false;
+          return targetIds.has(character.id);
+        })
+      : defender && !defender.vehicle && !defender.combatDevice && defender.currentHp > 0
+        ? [defender]
+        : [];
+    return candidates.map(target => {
+      const sheet = resolveCombatSheet(
+        target, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
+      );
+      const targetWeaponIds = [
+        target.equippedWeaponId,
+        target.leftHandWeaponId,
+        target.rightHandWeaponId,
+      ].filter((id): id is string => !!id);
+      const targetWeapons = Array.from(new Set(targetWeaponIds))
+        .map(id => allWeapons.find(candidate => candidate.id === id))
+        .filter((candidate): candidate is Weapon => !!candidate);
+      const targetWeapon = targetWeapons[0] ?? null;
+      const targetArmor = allArmor.filter(armor =>
+        armor.id === target.equippedBodyArmorId || armor.id === target.equippedHelmetId);
+      const targetPerks = computeCustomPerkEffects(target, customPerks, {
+        weapon: targetWeapon,
+        armor: targetArmor,
+        mode: actionRuleMode,
+        defender: target,
+        defenderWeapon: targetWeapon,
+        defenderWeapons: targetWeapons,
+        defenderArmor: targetArmor,
+        campaignChemTags,
+      });
+      return {
+        id: target.id,
+        poisonResistance: (sheet.poisonResistance ?? 0) + targetPerks.poisonResistance,
+      } satisfies PoisonStreamTarget;
+    });
+  }, [
+    poisonStreamAmmo,
+    attacker?.id,
+    boardSource,
+    boardTarget,
+    app.tacticalBoard,
+    characters,
+    defender,
+    allArmor,
+    hardcoreRadiationRules,
+    mutantGhoulRadiationRules,
+    ghoulRadiationHealingOption,
+    customTools,
+    allWeapons,
+    customPerks,
+    actionRuleMode,
+    campaignChemTags,
+  ]);
   // Only the weapon's compatible ammo may be loaded.
   const compatibleAmmo: AmmoType[] = weapon?.compatibleAmmo
     ? weapon.compatibleAmmo.map(id => getAmmoById(id, allAmmo)).filter((a): a is AmmoType => !!a)
@@ -2883,6 +2949,10 @@ export default function CombatScreen() {
       ? Math.max(0, (attackerSheet?.meleeDamage ?? 0) + raceMeleeBonus + hthPerkBonus + traitMeleeBonus)
       : 0;
 
+    const streamHitIndex = poisonStreamAmmo ? shotResults.findIndex(shot => shot.hit) : -1;
+    const poisonStreamResults = streamHitIndex >= 0 && loadedAmmo?.poison
+      ? resolvePoisonStream(loadedAmmo.poison, poisonStreamTargetCharacters)
+      : [];
     const damages = shotResults.map((shot, i) => {
       if (!shot.hit) return null;
       const notes: string[] = [];
@@ -3024,6 +3094,7 @@ export default function CombatScreen() {
       return {
         shotIndex: i, baseRolls, baseDmg: rawBaseDmg, combinedDT: dt, combinedDR: dr,
         finalDmg, physicalDmg, poisonResults,
+        poisonStreamResults: i === streamHitIndex ? poisonStreamResults : [],
         critMultiplier: critMult, meleeDmgBonus, afterDT, bypassArmor,
         critNotes: notes, manualBaseDamage: overrideVal, protection,
         componentBreakdown, radiationExposure: componentResolution?.totalRadiation ?? 0,
@@ -3031,7 +3102,9 @@ export default function CombatScreen() {
     });
     const calculatedHpDamage = damages.reduce((sum, damage) => sum + (damage?.finalDmg ?? 0), 0);
     const calculatedRadiation = damages.reduce((sum, damage) => sum + (damage?.radiationExposure ?? 0), 0);
-    const calculatedPoison = damages.some(damage => damage?.poisonResults.some(result => result.applied));
+    const calculatedPoison = damages.some(damage =>
+      damage?.poisonResults.some(result => result.applied)
+      || damage?.poisonStreamResults.some(result => result.applied));
     if (shotResults.some(shot => shot.hit)
       && calculatedHpDamage === 0
       && calculatedRadiation === 0
@@ -3051,14 +3124,16 @@ export default function CombatScreen() {
       }
     }
     setShotDamages(damages); setDamageApplied(false);
-  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, aimedCritTarget, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, isBurst, primaryIsCrit, recordAttackOutcome]);
+  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, aimedCritTarget, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, poisonStreamAmmo, poisonStreamTargetCharacters, isBurst, primaryIsCrit, recordAttackOutcome]);
 
   const totalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.finalDmg ?? 0), 0) : 0;
   const totalPhysicalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.physicalDmg ?? 0), 0) : 0;
   const totalRadiationExposure = shotDamages ? shotDamages.reduce((s, d) => s + (d?.radiationExposure ?? 0), 0) : 0;
   const appliedPoisonResults = shotDamages?.flatMap(damage =>
     damage?.poisonResults.filter(result => result.applied) ?? []) ?? [];
-  const hasAppliedPoison = appliedPoisonResults.length > 0;
+  const poisonStreamResults = shotDamages?.flatMap(damage => damage?.poisonStreamResults ?? []) ?? [];
+  const appliedPoisonStreamResults = poisonStreamResults.filter(result => result.applied);
+  const hasAppliedPoison = appliedPoisonResults.length > 0 || appliedPoisonStreamResults.length > 0;
 
   const applyPoisonExposure = useCallback((results: PoisonResistanceResult[]) => {
     if (!defender || !weapon) return;
@@ -3066,6 +3141,12 @@ export default function CombatScreen() {
       if (result.applied) addEffect(defender.id, makePoisonedEffect(result.poison, weapon.name));
     }
   }, [defender, weapon, addEffect]);
+  const applyPoisonStreamExposure = useCallback((results: PoisonStreamExposureResult[]) => {
+    if (!weapon) return;
+    for (const result of results) {
+      if (result.applied) addEffect(result.targetId, makePoisonedEffect(result.poison, weapon.name));
+    }
+  }, [weapon, addEffect]);
 
   const handleSpendAP = useCallback(() => {
     if (!attackActor) return;
@@ -3988,6 +4069,7 @@ export default function CombatScreen() {
     if (hasDirectCombatDamage(totalDamage)) playCombatImpact();
     if (totalRadiationExposure > 0 && !defender.vehicle) adjustRadiation(defender.id, totalRadiationExposure);
     if (hasAppliedPoison && !defender.vehicle) applyPoisonExposure(appliedPoisonResults);
+    if (appliedPoisonStreamResults.length > 0) applyPoisonStreamExposure(appliedPoisonStreamResults);
     const burstSummary = isBurst && shotResults.length > 1
       ? `${shotResults.filter(shot => shot.hit).length}/${shotResults.length} burst shots hit`
       : primaryIsCrit ? 'critically hits' : 'hits';
@@ -4009,7 +4091,7 @@ export default function CombatScreen() {
       );
     }
     setDamageApplied(true);
-  }, [app.addCombatLogEntry, critTableEntry, critEffectNotes, defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, applyCombatDamage, shotDamages, shotResults, targetedBodyPart, selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, primaryIsCrit, isBurst, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact, recordAttackOutcome]);
+  }, [app.addCombatLogEntry, critTableEntry, critEffectNotes, defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, appliedPoisonStreamResults, applyCombatDamage, shotDamages, shotResults, targetedBodyPart, selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, applyPoisonStreamExposure, primaryIsCrit, isBurst, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact, recordAttackOutcome]);
 
   // Apply a critical-hit table entry to the defender (shared by the 1d10 roll
   // and the manual "player rolled in real life" selection).
@@ -4625,6 +4707,11 @@ export default function CombatScreen() {
                   Poison Type {result.poison.type}: rolled {result.roll} vs {result.resistance}% — {result.applied ? `NOT RESISTED${result.hourlyDamage > 0 ? ` · ${result.hourlyDamage} HP/hour is recorded in the poison status` : ' · status applied'}` : 'RESISTED'}
                 </Text>
               ))}
+              {dmg.poisonStreamResults.map(result => (
+                <Text key={`${result.targetId}-${result.poison.type}`} style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: result.applied ? colors.destructive : '#4a8c3f' }}>
+                  Poison Type {result.poison.type} → {characters.find(character => character.id === result.targetId)?.name ?? 'Creature'}: rolled {result.roll} vs {result.resistance}% — {result.applied ? 'NOT RESISTED · status applied; no direct HP damage' : 'RESISTED'}
+                </Text>
+              ))}
               <Text style={{ fontSize: 15, fontFamily: 'Inter_700Bold', color: dmg.finalDmg > 0 ? colors.destructive : colors.mutedForeground }}>= {dmg.finalDmg} damage</Text>
             </View>
           ))}
@@ -4650,12 +4737,12 @@ export default function CombatScreen() {
           {!damageApplied ? (
             <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 14, gap: 8, backgroundColor: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? colors.secondary : colors.destructive, opacity: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? 0.5 : 1 }} onPress={handleApplyDamage} disabled={totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison}>
               <Feather name="activity" size={16} color="#fff" />
-              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: '#fff' }}>APPLY {totalDamage} DMG{totalRadiationExposure > 0 ? ` + ${totalRadiationExposure} RAD` : ''}{hasAppliedPoison ? ' + POISON' : ''} → {defender?.name?.toUpperCase()}</Text>
+              <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: '#fff' }}>APPLY {totalDamage} DMG{totalRadiationExposure > 0 ? ` + ${totalRadiationExposure} RAD` : ''}{hasAppliedPoison ? poisonStreamResults.length ? ' + POISON TO STREAM' : ' + POISON' : ''} → {defender?.name?.toUpperCase()}</Text>
             </TouchableOpacity>
           ) : (
             <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: colors.radius, borderWidth: 1, backgroundColor: '#4a8c3f22', borderColor: '#4a8c3f' }}>
               <Feather name="check-circle" size={16} color="#4a8c3f" />
-              <Text style={{ color: '#4a8c3f', fontFamily: 'Inter_600SemiBold', marginLeft: 8 }}>{totalDamage > 0 ? 'Damage' : 'Hit'}{totalRadiationExposure > 0 ? ' and radiation' : ''}{hasAppliedPoison ? ' and poison' : ''} applied to {defender?.name}</Text>
+              <Text style={{ color: '#4a8c3f', fontFamily: 'Inter_600SemiBold', marginLeft: 8 }}>{totalDamage > 0 ? 'Damage' : 'Hit'}{totalRadiationExposure > 0 ? ' and radiation' : ''}{hasAppliedPoison ? poisonStreamResults.length ? ' and poison across the stream' : ' and poison' : ''}{poisonStreamResults.length ? '' : ` applied to ${defender?.name}`}</Text>
             </View>
           )}
           <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, borderWidth: 1, borderRadius: colors.radius, borderColor: colors.border }} onPress={calculateDamage}>

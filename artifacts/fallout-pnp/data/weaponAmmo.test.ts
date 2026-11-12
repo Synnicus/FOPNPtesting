@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { URL } from 'node:url';
 import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
 import { getInventoryItemQuantity } from './inventory.ts';
+import { createTacticalBoard, makeBoardToken } from './tacticalBoard.ts';
+import { poisonStreamTargetIds, resolvePoisonStream } from './poisonEffects.ts';
+
+const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
 const weaponById = (id: string) => {
   const weapon = BUILT_IN_WEAPONS.find(candidate => candidate.id === id);
@@ -282,6 +288,67 @@ test('flamethrower damage comes only from the selected fuel pack', () => {
     poisonType: 'F',
     poisonEffect: 'Type F — victim goes into shock ~1 hour after contact, coma 1d10 days; roll EN each day untreated or die.',
   });
+});
+
+test('poison fuel checks every eligible creature in the selected flamethrower stream', () => {
+  const weapon = weaponById('flamer');
+  const poisonPack = AMMO_TYPES.find(candidate => candidate.id === 'flamer_poison_gas_pack');
+  assert.ok(poisonPack?.poison);
+
+  const board = createTacticalBoard();
+  board.grid = 'square';
+  const source = makeBoardToken('flamer-attacker', { q: 5, r: 5 });
+  const aim = makeBoardToken('selected-stream-aim', { q: 5, r: 15 });
+  const lineTargets = [
+    makeBoardToken('unprotected-a', { q: 5, r: 6 }),
+    makeBoardToken('resistant-b', { q: 5, r: 8 }),
+    makeBoardToken('unprotected-c', { q: 5, r: 9 }),
+    makeBoardToken('past-four-cells', { q: 5, r: 10 }),
+    makeBoardToken('beside-stream', { q: 6, r: 7 }),
+  ];
+  assert.deepEqual(
+    poisonStreamTargetIds(source, aim, board, lineTargets),
+    ['unprotected-a', 'resistant-b', 'unprotected-c'],
+    'the selected line includes every occupied target in four cells, but excludes targets past or beside the stream',
+  );
+
+  const rolls: number[] = [];
+  const exposures = resolvePoisonStream(poisonPack.poison, [
+    { id: 'unprotected-a', poisonResistance: 0 },
+    { id: 'resistant-b', poisonResistance: 50 },
+    { id: 'unprotected-c', poisonResistance: 0 },
+    { id: 'poison-protected', poisonResistance: 100 },
+  ], () => {
+    const roll = [1, 50, 51][rolls.length]!;
+    rolls.push(roll);
+    return roll;
+  });
+
+  assert.equal(weapon.id, 'flamer');
+  assert.equal(rollWeaponAmmoDamage(weapon, poisonPack, () => {
+    assert.fail('poison stream should not roll direct HP damage dice');
+  }).totalDamage, 0);
+  assert.deepEqual(rolls, [1, 50, 51], 'each eligible creature gets an independent roll and poison-protected targets are skipped');
+  assert.deepEqual(exposures.map(exposure => [exposure.targetId, exposure.roll, exposure.applied]), [
+    ['unprotected-a', 1, true],
+    ['resistant-b', 50, false],
+    ['unprotected-c', 51, true],
+  ]);
+  assert.ok(exposures.every(exposure => exposure.hourlyDamage === 0), 'Type F status adds no immediate HP damage');
+
+  const combatDamage = combatSource.slice(
+    combatSource.indexOf('const calculateDamage = useCallback'),
+    combatSource.indexOf('const totalDamage =', combatSource.indexOf('const calculateDamage = useCallback')),
+  );
+  const combatPoisonApply = combatSource.slice(
+    combatSource.indexOf('const applyPoisonStreamExposure = useCallback'),
+    combatSource.indexOf('const handleSpendAP =', combatSource.indexOf('const applyPoisonStreamExposure = useCallback')),
+  );
+  assert.match(combatSource, /poisonStreamTargetIds\(boardSource,\s*boardTarget,\s*app\.tacticalBoard,\s*app\.tacticalBoard\.tokens\)/);
+  assert.match(combatDamage, /resolvePoisonStream\(loadedAmmo\.poison,\s*poisonStreamTargetCharacters/);
+  assert.match(combatDamage, /poisonStreamResults/);
+  assert.match(combatSource, /if \(totalDamage > 0\) applyCombatDamage\(/);
+  assert.match(combatPoisonApply, /addEffect\(result\.targetId,\s*makePoisonedEffect\(result\.poison,\s*weapon\.name\)\)/);
 });
 
 test('double-shot profiles multiply weapon and legacy ammunition dice without changing a single shot', () => {
