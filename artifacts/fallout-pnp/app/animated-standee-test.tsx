@@ -17,22 +17,29 @@ function gifDataUri(colors: readonly [readonly [number, number, number], readonl
 
 const GIF_ARTWORKS = [
   gifDataUri([[255, 0, 0], [0, 255, 0]]),
-  gifDataUri([[0, 0, 255], [255, 255, 0]]),
+  gifDataUri([[0, 0, 255], [0, 255, 0]]),
+  gifDataUri([[255, 0, 255], [0, 255, 255]]),
 ] as const;
-const CHARACTER_ID = 'animated-standee-browser-fixture';
-const premade = PREMADE_CHARACTERS[0];
-if (!premade) throw new Error('Animated standee browser fixture requires a premade character.');
-const character = createCharacterFromPremade(premade, CHARACTER_ID);
+const CHARACTER_IDS = Array.from({ length: 6 }, (_, index) => `animated-standee-browser-fixture-${index}`);
+const characters = CHARACTER_IDS.map((id, index) => {
+  const premade = PREMADE_CHARACTERS[index % PREMADE_CHARACTERS.length];
+  if (!premade) throw new Error('Animated standee browser fixture requires a premade character.');
+  return createCharacterFromPremade(premade, id);
+});
+const POSITIONS: BoardCell[] = [
+  { q: 3, r: 3 }, { q: 4, r: 3 }, { q: 5, r: 3 },
+  { q: 3, r: 4 }, { q: 4, r: 4 }, { q: 5, r: 4 },
+];
 const initialBoard: TacticalBoard = {
   ...createTacticalBoard(),
   columns: 9,
   rows: 9,
   grid: 'square',
   animateStandeeGifs: true,
-  tokens: [{
-    ...makeBoardToken(CHARACTER_ID, { q: 4, r: 4 }),
-    imageDataUri: GIF_ARTWORKS[0],
-  }],
+  tokens: CHARACTER_IDS.map((characterId, index) => ({
+    ...makeBoardToken(characterId, POSITIONS[index]!),
+    imageDataUri: GIF_ARTWORKS[index % GIF_ARTWORKS.length],
+  })),
 };
 
 function TestButton({ testID, label, onPress }: {
@@ -94,14 +101,20 @@ export default function AnimatedStandeeTestScreen() {
             setArtworkIndex(nextIndex);
             setBoard(current => ({
               ...current,
-              tokens: current.tokens.map(token => token.characterId === CHARACTER_ID
-                ? { ...token, imageDataUri: GIF_ARTWORKS[nextIndex] }
-                : token),
+            tokens: current.tokens.map((token, index) => ({
+              ...token,
+              imageDataUri: GIF_ARTWORKS[(index + nextIndex) % GIF_ARTWORKS.length],
+            })),
             }));
           }}
         />
         <Text testID="animated-standee-state" style={{ display: 'none' }}>
-          {JSON.stringify({ enabled: board.animateStandeeGifs, columns: board.columns, artworkIndex })}
+          {JSON.stringify({
+            enabled: board.animateStandeeGifs,
+            columns: board.columns,
+            artworkIndex,
+            standees: board.tokens.length,
+          })}
         </Text>
         <Text testID="animated-standee-camera-pose" style={{ display: 'none' }}>
           {JSON.stringify(cameraPose)}
@@ -109,7 +122,7 @@ export default function AnimatedStandeeTestScreen() {
       </View>
       <Board3DCanvas
         board={board}
-        characters={[character]}
+        characters={characters}
         obstacleLibrary={{ items: [], removedPresetIds: [] }}
         selectedId={null}
         attackerId={null}

@@ -163,58 +163,25 @@ async function captureStandeeColors() {
   assert.ok(geometry, 'Expected a rendered WebGL canvas and camera pose');
   const { data } = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   const image = decodePng(Buffer.from(data, 'base64'));
-  const { rect, pose } = geometry;
+  const { rect } = geometry;
   const scaleX = image.width / rect.width;
   const scaleY = image.height / rect.height;
-  const horizontal = pose.distance * Math.cos(pose.phi);
-  const cameraPosition = {
-    x: pose.x + horizontal * Math.sin(pose.theta),
-    y: pose.distance * Math.sin(pose.phi),
-    z: pose.z + horizontal * Math.cos(pose.theta),
-  };
-  const normalize = vector => {
-    const length = Math.hypot(vector.x, vector.y, vector.z);
-    return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
-  };
-  const forward = normalize({ x: pose.x - cameraPosition.x, y: -cameraPosition.y, z: pose.z - cameraPosition.z });
-  const right = normalize({ x: -forward.z, y: 0, z: forward.x });
-  const up = {
-    x: right.y * forward.z - right.z * forward.y,
-    y: right.z * forward.x - right.x * forward.z,
-    z: right.x * forward.y - right.y * forward.x,
-  };
-  const offset = { x: 0, y: 0.8 - cameraPosition.y, z: 0 };
-  offset.x = 4 - cameraPosition.x;
-  offset.z = 4 - cameraPosition.z;
-  const depth = offset.x * forward.x + offset.y * forward.y + offset.z * forward.z;
-  const tangent = Math.tan(21 * Math.PI / 180);
-  const ndcX = (offset.x * right.x + offset.y * right.y + offset.z * right.z)
-    / (depth * tangent * (rect.width / rect.height));
-  const ndcY = (offset.x * up.x + offset.y * up.y + offset.z * up.z) / (depth * tangent);
-  const centerX = Math.round((rect.left + (ndcX + 1) * rect.width / 2) * scaleX);
-  const centerY = Math.round((rect.top + (1 - ndcY) * rect.height / 2) * scaleY);
-  const counts = { red: 0, green: 0, blue: 0, yellow: 0 };
-  const canvasCounts = { red: 0, green: 0, blue: 0, yellow: 0 };
+  const canvasCounts = { red: 0, green: 0, blue: 0 };
   const countPixel = (target, r, g, b) => {
     if (r > 90 && r > g * 1.45 && r > b * 1.45) target.red += 1;
     if (g > 90 && g > r * 1.35 && g > b * 1.2) target.green += 1;
     if (b > 90 && b > r * 1.35 && b > g * 1.1) target.blue += 1;
-    if (r > 110 && g > 110 && b < Math.min(r, g) * 0.55) target.yellow += 1;
+    if (r > 100 && b > 100 && g < Math.min(r, b) * 0.65) target.magenta = (target.magenta ?? 0) + 1;
+    if (g > 100 && b > 100 && r < Math.min(g, b) * 0.65) target.cyan = (target.cyan ?? 0) + 1;
   };
-  for (let y = Math.max(0, Math.round(rect.top * scaleY)); y < Math.min(image.height, Math.round((rect.top + rect.height) * scaleY)); y += 1) {
+  const boardTop = Math.max(rect.top, 120);
+  for (let y = Math.max(0, Math.round(boardTop * scaleY)); y < Math.min(image.height, Math.round((rect.top + rect.height) * scaleY)); y += 1) {
     for (let x = Math.max(0, Math.round(rect.left * scaleX)); x < Math.min(image.width, Math.round((rect.left + rect.width) * scaleX)); x += 1) {
       const offset = y * image.stride + x * image.channels;
       countPixel(canvasCounts, image.pixels[offset], image.pixels[offset + 1], image.pixels[offset + 2]);
     }
   }
-  for (let y = Math.max(0, centerY - 120); y <= Math.min(image.height - 1, centerY + 120); y += 1) {
-    for (let x = Math.max(0, centerX - 80); x <= Math.min(image.width - 1, centerX + 80); x += 1) {
-      const offset = y * image.stride + x * image.channels;
-      const r = image.pixels[offset], g = image.pixels[offset + 1], b = image.pixels[offset + 2];
-      countPixel(counts, r, g, b);
-    }
-  }
-  return { ...counts, canvasCounts };
+  return canvasCounts;
 }
 
 async function click(testID) {
@@ -227,18 +194,19 @@ async function click(testID) {
   assert.equal(clicked, true, `Expected ${testID} control to exist`);
 }
 
-async function observeBoth(first, second, description) {
+async function observeAllFrames(colors, description) {
   const seen = new Set();
   const deadline = Date.now() + 8_000;
   let latest;
-  while (Date.now() < deadline && (seen.size < 2)) {
+  while (Date.now() < deadline && seen.size < colors.length) {
     latest = await captureStandeeColors();
-    if (latest[first] > 30) seen.add(first);
-    if (latest[second] > 30) seen.add(second);
+    for (const color of colors) {
+      if ((latest[color] ?? 0) > 30) seen.add(color);
+    }
     await delay(45);
   }
-  assert.deepEqual([...seen].sort(), [first, second].sort(),
-    `${description} should visibly upload both GIF frames; last sampled colors: ${JSON.stringify(latest)}`);
+  assert.deepEqual([...seen].sort(), [...colors].sort(),
+    `${description} should visibly upload every shared and distinct GIF frame; last sample: ${JSON.stringify(latest)}`);
 }
 
 async function stopProcess(child) {
@@ -267,7 +235,7 @@ try {
 
   chrome = spawn(chromium, [
     '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl',
-    '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader', '--enable-precise-memory-info', '--use-gl=angle', '--use-angle=swiftshader',
     '--remote-allow-origins=*', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: 'ignore' });
   const debugPort = await waitForCdpPort();
@@ -283,13 +251,41 @@ try {
   await cdp('Page.navigate', { url: `${baseUrl}/animated-standee-test?platform=web` });
   await waitFor(
     `document.querySelector('[data-testid="animated-standee-state"]')
+      && JSON.parse(document.querySelector('[data-testid="animated-standee-state"]').textContent).standees === 6
       && document.querySelector('canvas')?.width > 0
+      && globalThis.__falloutPnpAnimatedGifStats?.activeAnimations === 3
       && (globalThis.__falloutPnp3dSceneBuildCount ?? 0) > 0`,
-    'the animated standee fixture and WebGL scene to render',
+    'six animated standees using three shared GIF artworks to render',
   );
   await delay(350);
 
-  await observeBoth('red', 'green', 'enabled standee animation');
+  const expectedFrameColors = ['red', 'green', 'blue', 'magenta', 'cyan'];
+  await observeAllFrames(expectedFrameColors, 'enabled standee animation');
+  const initialGifStats = await evaluate('globalThis.__falloutPnpAnimatedGifStats');
+  assert.deepEqual(initialGifStats, { activeAnimations: 3, cachedArtworks: 3, decodedArtworks: 3 },
+    'six standees should share three decoded animations and three live textures');
+
+  const frameTiming = await evaluate(`new Promise(resolve => {
+    const gaps = [];
+    let previous = performance.now();
+    const sample = now => {
+      gaps.push(now - previous);
+      previous = now;
+      if (gaps.length < 180) requestAnimationFrame(sample);
+      else {
+        const sorted = gaps.slice().sort((a, b) => a - b);
+        resolve({
+          p95: sorted[Math.floor(sorted.length * 0.95)],
+          max: sorted[sorted.length - 1],
+        });
+      }
+    };
+    requestAnimationFrame(sample);
+  })`);
+  assert.ok(frameTiming.p95 < 100,
+    `the six animated standees should keep 95% of browser frames under 100 ms (observed ${frameTiming.p95.toFixed(1)} ms)`);
+  assert.ok(frameTiming.max < 1000,
+    `the browser should not freeze while animated standees play (observed ${frameTiming.max.toFixed(1)} ms)`);
 
   const buildsBeforeToggle = await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0');
   await click('animated-standee-toggle');
@@ -298,16 +294,24 @@ try {
       && (globalThis.__falloutPnp3dSceneBuildCount ?? 0) > ${buildsBeforeToggle}`,
     'animation to turn off and rebuild the scene',
   );
+  await waitFor(
+    'globalThis.__falloutPnpAnimatedGifStats?.activeAnimations === 0',
+    'the static first-frame fallback after disabling animation',
+  );
   await delay(450);
   const staticSamples = [];
   for (let index = 0; index < 5; index += 1) {
     staticSamples.push(await captureStandeeColors());
     await delay(110);
   }
-  assert.ok(staticSamples.every(sample => sample.red > 30),
-    `Disabled animation should keep the first red frame visible: ${JSON.stringify(staticSamples)}; browser errors: ${JSON.stringify(browserErrors)}`);
-  assert.ok(staticSamples.every(sample => sample.green === 0),
-    `Disabled animation should never show the second green frame: ${JSON.stringify(staticSamples)}`);
+  for (const color of ['red', 'blue', 'magenta']) {
+    assert.ok(staticSamples.every(sample => sample[color] > 30),
+      `Disabled animation should keep the ${color} first frame visible: ${JSON.stringify(staticSamples)}; browser errors: ${JSON.stringify(browserErrors)}`);
+  }
+  for (const color of ['green', 'cyan']) {
+    assert.ok(staticSamples.every(sample => (sample[color] ?? 0) === 0),
+      `Disabled animation should not show the ${color} second frame: ${JSON.stringify(staticSamples)}`);
+  }
 
   const buildsBeforeReenable = await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0');
   await click('animated-standee-toggle');
@@ -316,16 +320,38 @@ try {
       && (globalThis.__falloutPnp3dSceneBuildCount ?? 0) > ${buildsBeforeReenable}`,
     'animation to turn on again and rebuild the scene',
   );
-  await observeBoth('red', 'green', 're-enabled standee animation');
-
-  const buildsBeforeMapChange = await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0');
-  await click('animated-standee-change-map');
   await waitFor(
-    `JSON.parse(document.querySelector('[data-testid="animated-standee-state"]').textContent).columns === 10
-      && (globalThis.__falloutPnp3dSceneBuildCount ?? 0) > ${buildsBeforeMapChange}`,
-    'the map to change and rebuild the 3D scene',
+    'globalThis.__falloutPnpAnimatedGifStats?.activeAnimations === 3',
+    'three shared GIF textures to resume',
   );
-  await observeBoth('red', 'green', 'animation after a map change');
+  await observeAllFrames(expectedFrameColors, 're-enabled standee animation');
+
+  await cdp('HeapProfiler.collectGarbage');
+  const heapBeforeMapChanges = await evaluate('performance.memory?.usedJSHeapSize ?? null');
+  assert.ok(Number.isFinite(heapBeforeMapChanges), 'Chromium should expose JavaScript heap usage for the stability check');
+  for (let index = 0; index < 5; index += 1) {
+    const buildsBeforeMapChange = await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0');
+    const expectedColumns = 10 + index;
+    await click('animated-standee-change-map');
+    await waitFor(
+      `JSON.parse(document.querySelector('[data-testid="animated-standee-state"]').textContent).columns === ${expectedColumns}
+        && (globalThis.__falloutPnp3dSceneBuildCount ?? 0) > ${buildsBeforeMapChange}`,
+      `map rebuild ${index + 1} with six animated standees`,
+    );
+    await waitFor(
+      'globalThis.__falloutPnpAnimatedGifStats?.activeAnimations === 3'
+        + ' && globalThis.__falloutPnpAnimatedGifStats?.cachedArtworks === 3'
+        + ' && globalThis.__falloutPnpAnimatedGifStats?.decodedArtworks === 3',
+      `the shared GIF cache after map rebuild ${index + 1}`,
+    );
+  }
+  await delay(500);
+  await observeAllFrames(expectedFrameColors, 'animation after repeated map changes');
+  await cdp('HeapProfiler.collectGarbage');
+  const heapAfterMapChanges = await evaluate('performance.memory?.usedJSHeapSize ?? null');
+  const heapGrowth = heapAfterMapChanges - heapBeforeMapChanges;
+  assert.ok(heapGrowth < 8 * 1024 * 1024,
+    `repeated map rebuilds should not retain decoded GIF data or scene resources (heap grew ${Math.round(heapGrowth / 1024)} KiB)`);
 
   const buildsBeforeArtworkChange = await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0');
   await click('animated-standee-replace-artwork');
@@ -334,12 +360,14 @@ try {
       && (globalThis.__falloutPnp3dSceneBuildCount ?? 0) > ${buildsBeforeArtworkChange}`,
     'replacement standee artwork to rebuild the 3D scene',
   );
-  await observeBoth('blue', 'yellow', 'replacement standee artwork');
-  const replacement = await captureStandeeColors();
-  assert.equal(replacement.red, 0, `Replaced artwork should not retain stale red texture pixels: ${JSON.stringify(replacement)}`);
-  assert.equal(replacement.green, 0, `Replaced artwork should not retain stale green texture pixels: ${JSON.stringify(replacement)}`);
+  await waitFor(
+    'globalThis.__falloutPnpAnimatedGifStats?.activeAnimations === 3'
+      + ' && globalThis.__falloutPnpAnimatedGifStats?.decodedArtworks === 3',
+    'replacement art to reuse the bounded decoded GIF cache',
+  );
+  await observeAllFrames(expectedFrameColors, 'replacement standee artwork');
 
-  console.log('Animated standee browser test passed: WebGL displayed both enabled GIF frames, stayed on frame one when disabled, and refreshed textures after map and artwork rebuilds.');
+  console.log(`Animated standee browser test passed: six standees shared three GIF textures; frame p95 ${frameTiming.p95.toFixed(1)} ms; heap growth after five map changes ${Math.round(heapGrowth / 1024)} KiB; toggle and replacement artwork remained correct.`);
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

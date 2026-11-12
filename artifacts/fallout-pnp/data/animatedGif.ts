@@ -30,6 +30,7 @@ const MAX_GIF_SIDE = 2048;
 const MAX_GIF_PIXELS = 4_194_304;
 const MAX_GIF_FRAMES = 200;
 const MAX_DECOMPRESSED_PATCH_PIXELS = 16_000_000;
+export const MAX_CACHED_ANIMATED_GIFS = 8;
 
 function decodeBase64(value: string): Uint8Array {
   const output = new Uint8Array(Math.floor(value.length * 3 / 4) - (value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0));
@@ -95,6 +96,29 @@ export function decodeAnimatedGifDataUri(uri: string): AnimatedGifData | null {
   } catch {
     return null;
   }
+}
+
+/** Decodes each artwork once per runtime and keeps a bounded least-recently-used cache. */
+export function cachedAnimatedGifDataUri(
+  uri: string,
+  cache: Map<string, AnimatedGifData>,
+): AnimatedGifData | null {
+  const cached = cache.get(uri);
+  if (cached) {
+    cache.delete(uri);
+    cache.set(uri, cached);
+    return cached;
+  }
+
+  const decoded = decodeAnimatedGifDataUri(uri);
+  if (!decoded) return null;
+  cache.set(uri, decoded);
+  while (cache.size > MAX_CACHED_ANIMATED_GIFS) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  return decoded;
 }
 
 function fillRect(

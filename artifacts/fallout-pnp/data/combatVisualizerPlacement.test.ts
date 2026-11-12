@@ -302,7 +302,9 @@ test('the map animation option animates only enabled 3D standee GIFs and keeps f
   assert.match(mapSettingsPanel, /testID="combat-map-animate-standee-gifs-toggle"/);
   assert.match(mapSettingsPanel, /set\(\{ animateStandeeGifs: !board\.animateStandeeGifs \}\)/);
   assert.match(board3D, /addTexture\(runtime, characterImage[\s\S]*?true, board\.animateStandeeGifs === true\)/);
-  assert.match(board3D, /decodeAnimatedGifDataUri\(uri\)/);
+  assert.match(board3D, /cachedAnimatedGifDataUri\(uri, runtime\.animatedGifDataCache\)/);
+  assert.match(board3D, /runtime\.animatedGifTextures\.get\(uri\)/);
+  assert.match(board3D, /runtime\.animatedGifTextures\.set\(uri,/);
   assert.match(board3D, /updateAnimatedGifTextures\(runtime, now\)/);
   assert.match(board3D, /firstFrameArtworkUri\(uri\)/);
   assert.match(artworkModal, /animateStandeeGifs: board\.animateStandeeGifs/);

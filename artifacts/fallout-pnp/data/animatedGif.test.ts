@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   advanceAnimatedGifFrame,
+  cachedAnimatedGifDataUri,
   createAnimatedGifState,
   decodeAnimatedGifDataUri,
+  MAX_CACHED_ANIMATED_GIFS,
 } from './animatedGif.ts';
 
 const twoFrameGif = `data:image/gif;base64,${Buffer.from([
@@ -36,6 +38,24 @@ test('animated GIF decoder rejects non-GIF and unsafe dimensions', () => {
     71, 73, 70, 56, 57, 97, 1, 8, 1, 0, 0, 0, 0, 0x3b,
   ]).toString('base64')}`;
   assert.equal(decodeAnimatedGifDataUri(oversized), null);
+});
+
+test('animated GIF cache reuses artwork and evicts least-recently-used entries at its bound', () => {
+  const cache = new Map();
+  const shared = cachedAnimatedGifDataUri(twoFrameGif, cache);
+  assert.ok(shared);
+  assert.equal(cachedAnimatedGifDataUri(twoFrameGif, cache), shared);
+
+  const artwork = Array.from({ length: MAX_CACHED_ANIMATED_GIFS }, (_, index) => {
+    const bytes = Buffer.from(twoFrameGif.split(',')[1], 'base64');
+    bytes[13] = index;
+    return `data:image/gif;base64,${bytes.toString('base64')}`;
+  });
+  for (const uri of artwork) assert.ok(cachedAnimatedGifDataUri(uri, cache));
+  assert.equal(cache.size, MAX_CACHED_ANIMATED_GIFS);
+  assert.equal(cache.has(twoFrameGif), false, 'the original, least-recently-used artwork should be evicted');
+  assert.equal(cachedAnimatedGifDataUri(artwork.at(-1)!, cache), cache.get(artwork.at(-1)!));
+  assert.equal(cache.size, MAX_CACHED_ANIMATED_GIFS);
 });
 
 test('GIF disposal clears a transparent frame region before drawing the next patch', () => {

@@ -38,6 +38,7 @@
 - [Expo workflow restarts](expo-workflow-restarts.md) — check for an existing Metro process before restarting; duplicate Expo sessions can prompt to move off the injected port.
 - [Browser multitouch tests](fallout-pnp-browser-multitouch.md) — make CDP touch tests move from contact to a distinct baseline while keeping the gesture midpoint fixed.
 - [Browser 3D camera captures](fallout-pnp-browser-camera-rendering.md) — a camera pose callback can precede the first complete render; settle the frame before screenshot pixel checks.
+- [Browser map color captures](fallout-pnp-browser-map-color-captures.md) — full-canvas pixel counts can match terrain imagery; sample standee regions or use hues absent from the map.
 - [Obstacle gesture browser tests](fallout-pnp-obstacle-gesture-browser.md) — target floor cells at ground level and search outside all floating panels, especially in landscape.
 - [Browser token taps](fallout-pnp-browser-token-taps.md) — target the centered SVG token art, not a facing arrow or label, for reliable 2D map selection.
 - [Persisted browser test fixtures](fallout-pnp-persisted-browser-fixtures.md) — on reload, restore test actors separately from saved board fixtures so setup never overwrites the state under test.

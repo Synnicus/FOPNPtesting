@@ -7,8 +7,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import {
   advanceAnimatedGifFrame,
+  cachedAnimatedGifDataUri,
   createAnimatedGifState,
-  decodeAnimatedGifDataUri,
   type AnimatedGifData,
   type AnimatedGifState,
 } from '@/data/animatedGif';
@@ -293,7 +293,9 @@ interface Runtime {
   tokenPaths: Map<string, BoardToken['path']>;
   movementAnimations: Map<string, MovementAnimation>;
   standeeDirectionPreview: Props['standeeDirectionPreview'];
-  animatedGifTextures: Set<AnimatedGifTexturePlayer>;
+  animatedGifTextures: Map<string, AnimatedGifTexturePlayer>;
+  animatedGifDataCache: Map<string, AnimatedGifData>;
+  animatedGifDecodeCount: number;
   textureSampleTargets: Map<string, THREE.Vector3>;
   modelCache: Map<string, Promise<ModelTemplate>>;
   modelInstances: Map<string, {
@@ -466,8 +468,18 @@ function addTexture(
     void (async () => {
       try {
           if ((animateGif || staticFirstFrame) && typeof uri === 'string') {
-            const animation = decodeAnimatedGifDataUri(uri);
+            const wasCached = runtime.animatedGifDataCache.has(uri);
+            const animation = cachedAnimatedGifDataUri(uri, runtime.animatedGifDataCache);
             if (animation) {
+              if (!wasCached) runtime.animatedGifDecodeCount += 1;
+              recordAnimatedGifStats(runtime);
+              if (animateGif) {
+                const existing = runtime.animatedGifTextures.get(uri);
+                if (existing) {
+                  onLoaded(existing.texture);
+                  return;
+                }
+              }
               const state = createAnimatedGifState(animation);
               const texture = createArtworkTexture({
                 width: animation.width,
@@ -475,12 +487,13 @@ function addTexture(
                 pixels: state.pixels,
               });
               if (animateGif) {
-                runtime.animatedGifTextures.add({
+                runtime.animatedGifTextures.set(uri, {
                   animation,
                   state,
                   texture,
                   nextFrameAt: Date.now() + animation.frames[0].delayMs,
                 });
+                recordAnimatedGifStats(runtime);
               }
               onLoaded(texture);
               return;
@@ -739,7 +752,7 @@ function updateCombatMotionAnimations(runtime: Runtime, props: Props, now: numbe
 }
 
 function updateAnimatedGifTextures(runtime: Runtime, now: number): void {
-  for (const player of runtime.animatedGifTextures) {
+  for (const player of runtime.animatedGifTextures.values()) {
     if (now < player.nextFrameAt) continue;
     if (now - player.nextFrameAt > 1000) player.nextFrameAt = now;
     let advancedFrames = 0;
@@ -763,6 +776,23 @@ function updateAnimatedGifTextures(runtime: Runtime, now: number): void {
     }
     player.texture.needsUpdate = true;
   }
+}
+
+function recordAnimatedGifStats(runtime: Runtime): void {
+  const runtimeGlobals = globalThis as typeof globalThis & {
+    __DEV__?: boolean;
+    __falloutPnpAnimatedGifStats?: {
+      activeAnimations: number;
+      cachedArtworks: number;
+      decodedArtworks: number;
+    };
+  };
+  if (Platform.OS !== 'web' || !runtimeGlobals.__DEV__) return;
+  runtimeGlobals.__falloutPnpAnimatedGifStats = {
+    activeAnimations: runtime.animatedGifTextures.size,
+    cachedArtworks: runtime.animatedGifDataCache.size,
+    decodedArtworks: runtime.animatedGifDecodeCount,
+  };
 }
 
 const standeeWorldPosition = new THREE.Vector3();
@@ -3579,7 +3609,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         tokenPaths: new Map(),
         movementAnimations: new Map(),
         standeeDirectionPreview: propsRef.current.standeeDirectionPreview ?? null,
-        animatedGifTextures: new Set(),
+        animatedGifTextures: new Map(),
+        animatedGifDataCache: new Map(),
+        animatedGifDecodeCount: 0,
         textureSampleTargets: new Map(),
         modelCache: new Map(),
         modelInstances: new Map(),
@@ -3859,6 +3891,10 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     runtime.modelInstances.clear();
     for (const child of runtime.content.children) disposeObject(child);
     disposeCachedModels(runtime);
+    runtime.animatedGifTextures.clear();
+    runtime.animatedGifDataCache.clear();
+    runtime.animatedGifDecodeCount = 0;
+    recordAnimatedGifStats(runtime);
     runtime.floor.geometry.dispose();
     runtime.background.geometry.dispose();
     (runtime.floor.material as THREE.Material).dispose();

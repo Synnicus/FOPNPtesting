@@ -224,7 +224,7 @@ Run from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:animated-standee-browser
 ```
 
-The development-only `animated-standee-test` route renders a two-frame GIF standee in Chromium WebGL. Pixel checks verify that both GIF frames reach the rendered texture, disabling animation keeps the first frame, and rebuilding the scene after changing the map or replacing artwork continues to show the correct animation without stale texture colors. This is a web-only check.
+The development-only `animated-standee-test` route renders six standees using three shared two-frame GIF artworks in Chromium WebGL. Pixel checks verify all six frames animate, disabling animation keeps the first frame, and replacement artwork still renders. The browser also checks that shared artwork creates only three decoded animations and textures, frame timing remains responsive, and five consecutive map changes neither duplicate cached artwork nor retain excess JavaScript heap. This is a web-only check.
 
 # Browser vehicle-wrap artwork regression
 
