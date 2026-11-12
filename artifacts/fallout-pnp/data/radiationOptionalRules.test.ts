@@ -6,6 +6,7 @@ import { BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { resolveAreaTarget } from './areaEffects.ts';
 import {
+  applyGhoulRadiationRuleChange,
   applyRadiationGain,
   ghoulRadiationHealingDivisor,
   isRadiationResistanceLocked,
@@ -131,6 +132,88 @@ test('ghoul healing uses only newly accumulated radiation, carries remainders, a
   assert.equal(resistanceApplied, 14);
   assert.equal(applyRadiationGain({ accumulatedRadiation: 0, currentHp: 4 }, resistanceApplied, 10, 1).currentHp, 10);
   assert.equal(applyRadiationGain({ accumulatedRadiation: 0, currentHp: 4 }, 20, 10, null).currentHp, 4);
+});
+
+test('changing Ghoul radiation settings clears partial progress without changing HP or radiation', () => {
+  const ruleToggleChanges = [
+    {
+      label: 'disable',
+      previous: { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 2 as const },
+      next: { mutantGhoulRadiationRules: false, ghoulRadiationHealingOption: 2 as const },
+      remainder: 7,
+    },
+    {
+      label: 're-enable',
+      previous: { mutantGhoulRadiationRules: false, ghoulRadiationHealingOption: 2 as const },
+      next: { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 2 as const },
+      remainder: 2,
+    },
+  ];
+  for (const change of ruleToggleChanges) {
+    const result = applyGhoulRadiationRuleChange(
+      { accumulatedRadiation: 42, currentHp: 4, ghoulRadiationHealingRemainder: change.remainder },
+      'ghoul',
+      change.previous,
+      change.next,
+    );
+    assert.equal(result.accumulatedRadiation, 42, `${change.label}: radiation is unchanged`);
+    assert.equal(result.currentHp, 4, `${change.label}: no HP is awarded`);
+    assert.equal(result.ghoulRadiationHealingRemainder, undefined, `${change.label}: partial progress is cleared`);
+  }
+
+  const remainderByOption = { 1: 0, 2: 7, 3: 2, 4: 0 } as const;
+  for (const previousOption of [1, 2, 3, 4] as const) {
+    for (const nextOption of [1, 2, 3, 4] as const) {
+      if (previousOption === nextOption) continue;
+      const result = applyGhoulRadiationRuleChange(
+        {
+          accumulatedRadiation: 42,
+          currentHp: 4,
+          ghoulRadiationHealingRemainder: remainderByOption[previousOption],
+        },
+        'ghoul',
+        { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: previousOption },
+        { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: nextOption },
+      );
+      assert.equal(result.accumulatedRadiation, 42, `option ${previousOption} → ${nextOption}: radiation is unchanged`);
+      assert.equal(result.currentHp, 4, `option ${previousOption} → ${nextOption}: no HP is awarded`);
+      assert.equal(
+        result.ghoulRadiationHealingRemainder,
+        undefined,
+        `option ${previousOption} → ${nextOption}: partial progress is cleared`,
+      );
+    }
+  }
+
+  const switchedToOption3 = applyGhoulRadiationRuleChange(
+    { accumulatedRadiation: 42, currentHp: 4, ghoulRadiationHealingRemainder: 7 },
+    'ghoul',
+    { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 2 },
+    { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 3 },
+  );
+  assert.deepEqual(
+    applyRadiationGain(switchedToOption3, 1, 10, 3),
+    { accumulatedRadiation: 43, currentHp: 4, ghoulRadiationHealingRemainder: 1 },
+    'a new option starts with fresh progress and cannot convert the old remainder into healing',
+  );
+
+  const sameSettings = { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 2 as const };
+  const unchanged = { accumulatedRadiation: 42, currentHp: 4, ghoulRadiationHealingRemainder: 7 };
+  assert.equal(
+    applyGhoulRadiationRuleChange(unchanged, 'ghoul', sameSettings, sameSettings),
+    unchanged,
+    'reselecting unchanged settings does not discard progress',
+  );
+  assert.equal(
+    applyGhoulRadiationRuleChange(
+      unchanged,
+      'halfMutant',
+      sameSettings,
+      { ...sameSettings, ghoulRadiationHealingOption: 3 },
+    ),
+    unchanged,
+    'changing Ghoul-specific settings does not alter another race',
+  );
 });
 
 test('Ghoul healing options 2–4 keep HP capped while radiation and healing progress continue', () => {

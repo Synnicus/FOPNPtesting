@@ -963,7 +963,7 @@ export default function CampaignOptionsModal({
 
                 <PreferenceSwitchRow
                   label="Mutant/Ghoul Radiation Immunity/Healing"
-                  description="Optional lore-friendly rule: Super Mutants, Ghouls, and Deathclaws do not suffer radiation sickness. Choose how radiation affects Ghoul healing below."
+                  description="Optional lore-friendly rule: Super Mutants, Ghouls, and Deathclaws do not suffer radiation sickness. Choose how radiation affects Ghoul healing below. Changing this rule or its healing option clears partial Ghoul healing progress without changing HP or radiation."
                   value={mutantGhoulRadiationRules}
                   onValueChange={setMutantGhoulRadiationRules}
                   testID="mutant-ghoul-radiation-toggle"

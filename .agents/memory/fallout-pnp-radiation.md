@@ -15,4 +15,4 @@ The optional Mutant/Ghoul Radiation Immunity/Healing campaign rule is default-of
 
 **Why:** The user requested these settings as a lore-friendly optional deviation from the core rules. Applying Ghoul healing after resistance and only to newly accepted meter points preserves armor protection and avoids retroactive healing or double-counting post-resistance combat results.
 
-**How to apply:** Route all radiation gains through the shared accumulation/healing helper. Count only the amount accepted below the 1000-rad cap, carry partial healing thresholds across separate gains, and suppress Hardcore sickness penalties for immune races.
+**How to apply:** Route all radiation gains through the shared accumulation/healing helper. Count only the amount accepted below the 1000-rad cap, carry partial healing thresholds across separate gains, and suppress Hardcore sickness penalties for immune races. Clear a Ghoul's partial healing progress when its campaign rule is toggled or its healing option changes; do not change HP or accumulated radiation, and preserve progress when the selected settings are unchanged.

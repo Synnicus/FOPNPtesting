@@ -105,6 +105,7 @@ import {
   PORTRAIT_IMPORT_DIRECTORY_PREFIX,
 } from '@/data/portraitStorageCleanup';
 import {
+  applyGhoulRadiationRuleChange,
   applyRadiationGain,
   ghoulRadiationHealingDivisor,
   isValidGhoulRadiationHealingRemainder,
@@ -4351,8 +4352,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setMutantGhoulRadiationRules = useCallback((enabled: boolean) => {
     setState(s => {
       const allArmor = [...BUILT_IN_ARMOR, ...s.customArmor];
+      const previousRules = {
+        mutantGhoulRadiationRules: s.mutantGhoulRadiationRules,
+        ghoulRadiationHealingOption: s.ghoulRadiationHealingOption,
+      };
+      const nextRules = { ...previousRules, mutantGhoulRadiationRules: enabled };
       const characters = s.characters.map(character => {
-        const updated = { ...character, ghoulRadiationHealingRemainder: undefined };
+        const updated = applyGhoulRadiationRuleChange(
+          character, character.race, previousRules, nextRules,
+        );
         const maxAP = charMaxAP(
           updated, allArmor, s.hardcoreRadiationRules, enabled, s.ghoulRadiationHealingOption,
         );
@@ -4377,10 +4385,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setGhoulRadiationHealingOption = useCallback((option: GhoulRadiationHealingOption) => {
     setState(s => {
       const allArmor = [...BUILT_IN_ARMOR, ...s.customArmor];
-      const characters = s.characters.map(character => ({
-        ...character,
-        ghoulRadiationHealingRemainder: undefined,
-      }));
+      const previousRules = {
+        mutantGhoulRadiationRules: s.mutantGhoulRadiationRules,
+        ghoulRadiationHealingOption: s.ghoulRadiationHealingOption,
+      };
+      const nextRules = { ...previousRules, ghoulRadiationHealingOption: option };
+      const characters = s.characters.map(character => applyGhoulRadiationRuleChange(
+        character, character.race, previousRules, nextRules,
+      ));
       return {
         ...s,
         ghoulRadiationHealingOption: option,

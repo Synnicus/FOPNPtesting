@@ -15,6 +15,21 @@ export interface MutantGhoulRadiationRuleState {
   ghoulRadiationHealingOption: GhoulRadiationHealingOption;
 }
 
+/** A Ghoul's partial healing progress belongs to the active campaign settings.
+ * Clear it when those settings change so an old threshold cannot award HP under
+ * the new rules; leave HP and accumulated radiation untouched. */
+export function applyGhoulRadiationRuleChange<T extends RadiationGainState>(
+  current: T,
+  race: string,
+  previousRules: MutantGhoulRadiationRuleState,
+  nextRules: MutantGhoulRadiationRuleState,
+): T {
+  const settingsChanged = previousRules.mutantGhoulRadiationRules !== nextRules.mutantGhoulRadiationRules
+    || previousRules.ghoulRadiationHealingOption !== nextRules.ghoulRadiationHealingOption;
+  if (race !== 'ghoul' || !settingsChanged) return current;
+  return { ...current, ghoulRadiationHealingRemainder: undefined };
+}
+
 export interface RadiationGainState {
   accumulatedRadiation?: number;
   currentHp: number;
