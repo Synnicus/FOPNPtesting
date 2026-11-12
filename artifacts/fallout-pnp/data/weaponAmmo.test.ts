@@ -116,6 +116,50 @@ test('streamlined combat rolls only each launcher and selected projectile profil
   }
 });
 
+test('AP and EMP rockets use only the selected payload damage in both combat paths', () => {
+  const weapon = weaponById('law_80_rocket_launcher');
+  const cases = [
+    ['rocket_ap', 6, 6, 66],
+    ['rocket_emp', 3, 20, 90],
+  ] as const;
+
+  for (const [ammoId, diceCount, die, expectedDamage] of cases) {
+    const ammo = AMMO_TYPES.find(candidate => candidate.id === ammoId);
+    assert.ok(ammo, `missing selected rocket ammo ${ammoId}`);
+
+    const standardRollSides: number[] = [];
+    const standardRoll = rollWeaponAmmoDamage(weapon, ammo, sides => {
+      standardRollSides.push(sides);
+      return sides;
+    });
+    assert.deepEqual(standardRoll.profile, {
+      weaponDiceCount: 0,
+      weaponDie: 0,
+      weaponBonus: 30,
+      ammoDiceCount: diceCount,
+      ammoDie: die,
+      ammoBonus: 0,
+    }, `${ammo.name} keeps its selected dice and the LAW-80 flat bonus`);
+    assert.deepEqual(standardRollSides, Array(diceCount).fill(die), `${ammo.name} does not reuse explosive-rocket dice`);
+    const standardDamage = resolveDamagePipeline({
+      initialDiceDamage: standardRoll.diceDamage,
+      flatDamageBonus: standardRoll.profile.weaponBonus + standardRoll.profile.ammoBonus,
+      criticalMultiplier: 1,
+      damageThreshold: 0,
+      damageResistance: 0,
+    });
+    assert.equal(standardDamage.baseDamage, expectedDamage, `${ammo.name} detailed damage includes the LAW-80 +30 once`);
+
+    const streamlinedRollSides: number[] = [];
+    const streamlinedRoll = rollWeaponAmmoDamage(weapon, ammo, sides => {
+      streamlinedRollSides.push(sides);
+      return sides;
+    });
+    assert.deepEqual(streamlinedRollSides, Array(diceCount).fill(die), `${ammo.name} streamlined damage rolls the selected ammo only`);
+    assert.equal(streamlinedRoll.totalDamage, expectedDamage, `${ammo.name} streamlined damage includes the LAW-80 +30 once`);
+  }
+});
+
 test('flamethrower damage comes only from the selected fuel pack', () => {
   const weapon = weaponById('flamer');
   assert.deepEqual(
