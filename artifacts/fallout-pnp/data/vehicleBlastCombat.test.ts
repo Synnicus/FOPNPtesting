@@ -13,6 +13,7 @@ import {
   buildAreaDamageZones,
   createCustomAmmoAreaDamageProfiles,
   createCustomWeaponAreaDamageProfiles,
+  VEHICLE_CANNON_AREA_PROFILES,
   type AreaAttack,
 } from './areaEffects.ts';
 import { submitAreaAttackOnce } from './areaAttackSubmission.ts';
@@ -276,6 +277,73 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.equal(updated.vehicle?.systems.find(system => system.id === tire.id)?.currentHp, tire.currentHp - blastDamage);
     assert.equal(updated.vehicle?.systems.find(system => system.id === drive.id)?.currentHp, drive.currentHp);
     assert.equal(updated.currentHp, structure.currentHp - blastDamage, 'combatant HP follows Structure without applying the blast twice');
+
+    const cannonProfile = VEHICLE_CANNON_AREA_PROFILES.find(
+      profile => profile.id === 'vehicle-cannon:rheinmetall_120mm_gun',
+    );
+    assert.ok(cannonProfile, 'the M1A1-mounted 120mm cannon has a built-in area profile');
+    const cannonZones = buildAreaDamageZones(cannonProfile, {}, { blast: 70, concussion: 6 });
+    const cannonImpactZone = cannonZones.find(zone => zone.minDistance === 0);
+    assert.ok(cannonImpactZone);
+    assert.deepEqual(
+      cannonImpactZone.effects.map(effect => effect.id),
+      ['blast', 'concussion'],
+      'the impact zone contains both the cannon blast and concussion effects',
+    );
+    const cannonTarget = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+      'cannon-blast-target',
+    );
+    const cannonEngine = cannonTarget.vehicle!.systems.find(system => system.kind === 'engine')!;
+    const cannonTread = cannonTarget.vehicle!.systems.find(system => system.kind === 'tread')!;
+    const cannonControls = cannonTarget.vehicle!.systems.find(system => system.kind === 'controls')!;
+    const cannonAttack: AreaAttack = {
+      ...areaDamageProfileToAttack(cannonProfile),
+      zones: cannonZones,
+      targetZones: assignDirectHitToNearestZone({}, cannonTarget.id, cannonZones),
+      vehicleSystemTargets: { [cannonTarget.id]: [cannonEngine.id, cannonTread.id] },
+      directHitTargetId: cannonTarget.id,
+    };
+    await act(async () => current().addCharacter(cannonTarget));
+    const cannonBefore = current().characters.find(character => character.id === cannonTarget.id)!.vehicle!;
+    await act(async () => {
+      current().applyAreaAttack(cannonAttack, [cannonTarget.id]);
+    });
+    const cannonAfterCharacter = current().characters.find(character => character.id === cannonTarget.id)!;
+    const cannonAfter = cannonAfterCharacter.vehicle!;
+    const cannonReceipt = current().areaAttackReceipt!.results.find(
+      result => result.targetId === cannonTarget.id,
+    )!;
+    const cannonDamage = cannonReceipt.damage;
+    assert.ok(cannonDamage > 0, 'the combined cannon effects resolve positive damage');
+    assert.equal(cannonReceipt.zoneId, cannonImpactZone.id, 'the direct hit remains in the nearest impact zone');
+    assert.equal(cannonReceipt.directHit, true, 'the receipt retains the direct-hit impact-point marker');
+    assert.deepEqual(
+      cannonReceipt.componentBreakdown?.map(component => component.split(':')[0]),
+      ['Blast', 'Concussion'],
+      'the receipt reports both resolved cannon effects',
+    );
+    for (const system of [
+      cannonBefore.systems.find(candidate => candidate.kind === 'structure')!,
+      cannonEngine,
+      cannonTread,
+    ]) {
+      assert.equal(
+        cannonAfter.systems.find(candidate => candidate.id === system.id)?.currentHp,
+        Math.max(0, system.currentHp - cannonDamage),
+        `${system.name} loses the aggregate cannon damage exactly once`,
+      );
+    }
+    assert.equal(
+      cannonAfter.systems.find(system => system.id === cannonControls.id)?.currentHp,
+      cannonControls.currentHp,
+      'the unselected Controls system remains unchanged',
+    );
+    assert.equal(
+      cannonAfterCharacter.currentHp,
+      Math.max(0, cannonBefore.systems.find(system => system.kind === 'structure')!.currentHp - cannonDamage),
+      'combatant HP follows Structure without applying the cannon damage twice',
+    );
 
     const beforeEmp = updated.vehicle!;
     const empAttack: AreaAttack = {
