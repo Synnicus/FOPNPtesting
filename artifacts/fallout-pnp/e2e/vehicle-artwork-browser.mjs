@@ -200,6 +200,21 @@ function countNear(image, point, predicate, radius = 7) {
   return count;
 }
 
+function colorBounds(image, center, predicate, radiusX = 80, radiusY = 100) {
+  let minX = image.width, minY = image.height, maxX = -1, maxY = -1;
+  for (let y = Math.max(0, Math.round(center.y) - radiusY); y <= Math.min(image.height - 1, Math.round(center.y) + radiusY); y++) {
+    for (let x = Math.max(0, Math.round(center.x) - radiusX); x <= Math.min(image.width - 1, Math.round(center.x) + radiusX); x++) {
+      const index = y * image.stride + x * image.channels;
+      if (!predicate(image.rows[index], image.rows[index + 1], image.rows[index + 2])) continue;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  return maxX < 0 ? null : { width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
 async function stopProcess(process) {
   if (!process || process.exitCode !== null) return;
   process.kill('SIGTERM');
@@ -267,7 +282,7 @@ try {
   });
   await delay(500); // Allow async art decoding and a complete WebGL frame.
 
-  const cameraPose = JSON.parse(await evaluate(
+  let cameraPose = JSON.parse(await evaluate(
     `document.querySelector('[data-testid="vehicle-artwork-camera-pose"]').textContent`,
   ));
   const cases = JSON.parse(await evaluate(
@@ -340,7 +355,87 @@ try {
     assert.ok(sidePixels > 0,
       `The ${side.color} extrusion side should render below its aligned top silhouette (${sidePixels} matching pixels)`);
   }
-  console.log('Browser vehicle-wrap check passed: all three transparent skins kept their top details, filled enclosed cutouts with sampled color, and rendered aligned extrusion sides.');
+  const flatPoint = projectPoint(cameraPose, rect, { x: 10, y: 0.45, z: 6 });
+  const flatGreen = (red, green, blue) => green > 105 && green > red * 1.25 && green > blue * 1.12;
+  assert.ok(countNear(image, flatPoint, flatGreen, 8) > 0,
+    'The flat obstacle extrusion should retain its visible green artwork');
+  const wallCenter = { x: 6, y: 0.5, z: 5.5 };
+  const wallRed = (red, green, blue) => red > 115 && red > green * 1.45 && red > blue * 1.3;
+  const wallCyan = (red, green, blue) => green > 135 && blue > 130 && green > red * 1.18 && blue > red * 1.18;
+  const wallOutside = (camera, currentImage, sideLabel) => {
+    const redPoints = [0.24, 0.76].map(u => projectPoint(camera, rect, {
+      x: wallCenter.x + u - 0.5, y: wallCenter.y, z: wallCenter.z,
+    }));
+    const wallPixels = redPoints.reduce((total, point) => total + countNear(currentImage, point, wallRed, 8), 0);
+    assert.ok(wallPixels > 0, `The red cutout wall artwork should render from the ${sideLabel} (${wallPixels} pixels)`);
+    const holePoint = projectPoint(camera, rect, wallCenter);
+    assert.ok(countNear(currentImage, holePoint, wallRed, 5) < 20,
+      `The transparent wall cutout should remain open from the ${sideLabel}`);
+    const outsidePoint = projectPoint(camera, rect, {
+      x: wallCenter.x - 0.85, y: wallCenter.y, z: wallCenter.z,
+    });
+    assert.ok(countNear(currentImage, outsidePoint, wallRed, 4) < 20,
+      `The transparent border outside the wall silhouette should remain open from the ${sideLabel}`);
+    assert.ok(colorBounds(currentImage, holePoint, wallCyan, 75, 75),
+      `The cyan artwork detail should be visible from the ${sideLabel}`);
+  };
+  wallOutside(cameraPose, image, 'front');
+
+  async function dragCamera(dx) {
+    const input = await evaluate(`(() => {
+      const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
+      if (!element) return null;
+      const bounds = element.getBoundingClientRect();
+      return { x: bounds.left + bounds.width * 0.5, y: bounds.top + bounds.height * 0.5 };
+    })()`);
+    assert.ok(input, 'The 3D board input should be available for camera orbiting');
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: input.x, y: input.y });
+    await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: input.x, y: input.y, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: input.x + dx, y: input.y, button: 'left', buttons: 1,
+    });
+    await cdp('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x: input.x + dx, y: input.y, button: 'left', buttons: 0, clickCount: 1,
+    });
+    await delay(350);
+    cameraPose = JSON.parse(await evaluate(
+      `document.querySelector('[data-testid="vehicle-artwork-camera-pose"]').textContent`,
+    ));
+    return cameraPose;
+  }
+  async function setWallThickness(testId, value) {
+    const clicked = await evaluate(`(() => {
+      const button = document.querySelector('[data-testid="${testId}"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    assert.equal(clicked, true, `Expected the ${value} wall thickness control`);
+    await waitFor(
+      `JSON.parse(document.querySelector('[data-testid="vehicle-artwork-wall-state"]').textContent).thickness === ${value}`,
+      `the wall thickness to update to ${value}`,
+    );
+    await delay(400);
+  }
+
+  cameraPose = await dragCamera(392); // Orbit to the opposite side of the vertical wall.
+  assert.ok(Math.cos(cameraPose.theta) < -0.7, `The camera should face the wall's back side (${cameraPose.theta})`);
+  wallOutside(cameraPose, await screenshot(), 'back');
+
+  cameraPose = await dragCamera(-507); // Turn edge-on to compare the visible wall depth.
+  assert.ok(Math.abs(Math.sin(cameraPose.theta)) > 0.95, `The camera should be edge-on to the wall (${cameraPose.theta})`);
+  const sideCenter = projectPoint(cameraPose, rect, wallCenter);
+  await setWallThickness('vehicle-artwork-wall-thin', 0.1);
+  const thinBounds = colorBounds(await screenshot(), sideCenter, wallRed);
+  assert.ok(thinBounds, 'The thin wall should have a visible colored side profile');
+  await setWallThickness('vehicle-artwork-wall-thick', 0.4);
+  const thickBounds = colorBounds(await screenshot(), sideCenter, wallRed);
+  assert.ok(thickBounds, 'The thick wall should have a visible colored side profile');
+  assert.ok(thickBounds.width > thinBounds.width * 1.7,
+    `Increasing wall thickness should visibly widen its edge-on profile (${thinBounds.width}px to ${thickBounds.width}px)`);
+  assert.ok(Math.abs(thickBounds.height - thinBounds.height) <= Math.max(8, thinBounds.height * 0.25),
+    `Changing thickness should not materially change wall height (${thinBounds.height}px to ${thickBounds.height}px)`);
+  console.log('Browser artwork check passed: vehicle extrusions and flat obstacles remained visible; transparent vertical-wall cutouts and art rendered from both sides; wall thickness widened its edge-on profile without changing height.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
