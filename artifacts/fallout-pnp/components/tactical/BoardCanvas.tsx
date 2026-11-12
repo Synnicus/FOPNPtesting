@@ -737,7 +737,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         ) : null}
         {hitFlashOpacity > 0 ? (
           veh
-            ? <Rect x={p.x - tokenR} y={p.y - tokenR} width={tokenR * 2} height={tokenR * 2} rx={3}
+            ? <Rect testID={`tactical-hit-flash-${t.characterId}`}
+              x={p.x - tokenR} y={p.y - tokenR} width={tokenR * 2} height={tokenR * 2} rx={3}
               fill="#ff3038" fillOpacity={hitFlashOpacity * 0.42} stroke="#ff3038" strokeOpacity={hitFlashOpacity} strokeWidth={2} />
             : <Circle testID={`tactical-hit-flash-${t.characterId}`}
               cx={p.x} cy={p.y} r={r} fill="#ff3038" fillOpacity={hitFlashOpacity * 0.42}

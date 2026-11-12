@@ -133,12 +133,10 @@ async function dragBoard(dx, dy) {
   });
 }
 
-async function runCase(kind, hits, boardMode, index) {
-  const id = `shot-${boardMode}-${kind}-${index}`;
+async function runCase(kind, hits, boardMode, index, targetVehicle = false) {
+  const targetType = targetVehicle ? 'vehicle' : 'character';
+  const id = `shot-${boardMode}-${kind}-${targetType}-${index}`;
   const shotNow = await evaluate('Date.now()');
-  const defenderId = await evaluate(
-    `document.querySelector('[data-testid="combat-shot-test-defender-id"]').textContent`,
-  );
   await click('combat-hud-attack');
   await waitFor(
     `!!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
@@ -150,12 +148,20 @@ async function runCase(kind, hits, boardMode, index) {
       kind: ${JSON.stringify(kind)},
       hits: ${JSON.stringify(hits)},
       boardMode: ${JSON.stringify(boardMode)},
+      targetVehicle: ${targetVehicle},
       now: ${shotNow},
     },
   }))`);
   await waitFor(
     `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes(${JSON.stringify(id)})`,
     `${kind} ${boardMode} test attack to update the popup`,
+  );
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-defender-is-vehicle"]')?.textContent === ${JSON.stringify(String(targetVehicle))}`,
+    `${targetType} defender to be selected`,
+  );
+  const defenderId = await evaluate(
+    `document.querySelector('[data-testid="combat-shot-test-defender-id"]').textContent`,
   );
 
   for (let shot = 0; shot < hits.length; shot += 1) {
@@ -208,6 +214,9 @@ async function runCase(kind, hits, boardMode, index) {
           && frame.targetScreen.x >= 0 && frame.targetScreen.x <= canvasSize.width
           && frame.targetScreen.y >= 0 && frame.targetScreen.y <= canvasSize.height,
         `3D ${kind} hit flash should project onto the visible board`);
+        assert.ok(frame.flashScreen
+          && Math.hypot(frame.flashScreen.x - frame.targetScreen.x, frame.flashScreen.y - frame.targetScreen.y) < 1,
+        `3D ${targetType} ${kind} hit flash should be centered on its defender`);
       }
     } else {
       const along = (frame.position.x - frame.target.x) * (frame.end.x - frame.target.x)
@@ -234,9 +243,17 @@ async function runCase(kind, hits, boardMode, index) {
       assert.equal(found, true, `2D ${kind} shot ${shot} should have an SVG tracer or beam`);
     }
     if (hits.some(Boolean)) {
-      const opacity = await evaluate(
-        `document.querySelector('[data-testid="tactical-hit-flash-${defenderId}"]')?.getAttribute('fill-opacity')`,
-      );
+      const flashDetails = await evaluate(`(() => {
+        const flash = document.querySelector('[data-testid="tactical-hit-flash-${defenderId}"]');
+        return flash ? { tag: flash.tagName.toLowerCase(), fill: flash.getAttribute('fill'),
+          opacity: flash.getAttribute('fill-opacity') } : null;
+      })()`);
+      assert.ok(flashDetails, `2D ${targetType} ${kind} hit should render a defender flash`);
+      if (targetVehicle) {
+        assert.equal(flashDetails.tag, 'rect', '2D vehicle hits should use the vehicle-shaped flash');
+      }
+      assert.equal(flashDetails.fill, '#ff3038', `2D ${targetType} ${kind} hit flash should be red`);
+      const opacity = flashDetails.opacity;
       assert.ok(Number(opacity) > 0, `2D ${kind} hit should show a red flash on the defender`);
     }
   }
@@ -254,25 +271,32 @@ async function runCase(kind, hits, boardMode, index) {
     await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
       detail: { now: ${shotNow + 300} },
     }))`);
+    const cleanupExpression = boardMode === '3D'
+      ? `(${JSON.stringify(expectedFrames)}).every((id, index) =>
+          ${JSON.stringify(hits)}[index]
+            || !(window.__combatShotFrames ?? []).some(frame => frame.id === id))`
+      : `(${JSON.stringify(expectedFrames)}).every((id, index) =>
+          ${JSON.stringify(hits)}[index]
+            || (window.__combatShotFrames ?? []).some(frame =>
+              frame.id === id && !frame.projectileVisible && !frame.beamVisible && frame.opacity === 0))`;
     await waitFor(
-      `(${JSON.stringify(expectedFrames)}).every((id, index) =>
-        ${JSON.stringify(hits)}[index]
-          || (window.__combatShotFrames ?? []).some(frame =>
-            frame.id === id && !frame.projectileVisible && !frame.beamVisible && frame.opacity === 0),
-      )`,
+      cleanupExpression,
       `${boardMode} misses to finish their fade`,
     );
     frames = await evaluate('window.__combatShotFrames');
     for (let shot = 0; shot < hits.length; shot += 1) {
       if (hits[shot]) continue;
-      const frame = frames.find(item => item.id === expectedFrames[shot]);
-      assert.ok(frame && !frame.projectileVisible && !frame.beamVisible && frame.opacity === 0,
-        `${boardMode} ${kind} miss should disappear after passing the defender`);
       if (boardMode === '2D') {
+        const frame = frames.find(item => item.id === expectedFrames[shot]);
+        assert.ok(frame && !frame.projectileVisible && !frame.beamVisible && frame.opacity === 0,
+          `${boardMode} ${kind} miss should disappear after passing the defender`);
         const lingering = await evaluate(
           `!!document.querySelector('[data-testid="tactical-shot-${expectedFrames[shot]}"]')`,
         );
         assert.equal(lingering, false, `2D ${kind} miss should be removed after its fade`);
+      } else {
+        assert.equal(frames.some(item => item.id === expectedFrames[shot]), false,
+          `3D ${targetType} ${kind} miss effect should be removed after its fade`);
       }
     }
   }
@@ -400,11 +424,8 @@ async function runCameraMovementCase() {
     detail: { now: ${shotNow + 190 * 0.6 + 300} },
   }))`);
   await waitFor(
-    `(() => {
-      const miss = (window.__combatShotFrames ?? []).find(frame => frame.id === '${id}-1');
-      return miss && !miss.projectileVisible && !miss.beamVisible && miss.opacity === 0;
-    })()`,
-    'the moved-camera miss tracer to finish fading',
+    `!(window.__combatShotFrames ?? []).some(frame => frame.id === '${id}-1')`,
+    'the moved-camera miss tracer to fade and leave the scene',
   );
   console.log('3D: ballistic hit and miss stayed accurate through camera orbit and pan.');
 }
@@ -464,7 +485,10 @@ try {
       && !!document.querySelector('[data-testid="combat-shot-test-defender-id"]')
       && (() => {
         const id = document.querySelector('[data-testid="combat-shot-test-attacker-id"]')?.textContent;
-        return !!id && !!document.querySelector('[data-testid="tactical-board-token-' + id + '"]');
+        const vehicleId = document.querySelector('[data-testid="combat-shot-test-vehicle-id"]')?.textContent;
+        return !!id && !!vehicleId
+          && !!document.querySelector('[data-testid="tactical-board-token-' + id + '"]')
+          && !!document.querySelector('[data-testid="tactical-board-token-' + vehicleId + '"]');
       })()`,
     'the test combatants and board tokens to load',
     90_000,
@@ -498,6 +522,9 @@ try {
       await runCase(kind, [true], mode, 1);
       await runCase(kind, [false], mode, 2);
       await runCase(kind, [true, false, true], mode, 3);
+    }
+    for (const kind of kinds) {
+      await runCase(kind, [true, false], mode, 1, true);
     }
     if (mode === '2D') {
       await evaluate(`window.dispatchEvent(new Event('combat-shot-tracers-test-clear'))`);
@@ -553,13 +580,9 @@ try {
     detail: { now: ${reducedNow + 250} },
   }))`);
   await waitFor(
-    `(() => {
-      const frames = ['${reducedId}-0', '${reducedId}-1'].map(id =>
-        (window.__combatShotFrames ?? []).find(frame => frame.id === id),
-      );
-      return frames[0]?.flashOpacity === 0 && frames[1]?.missFeedbackOpacity === 0;
-    })()`,
-    'reduced-motion hit and miss feedback to clear briefly',
+    `!['${reducedId}-0', '${reducedId}-1'].some(id =>
+      (window.__combatShotFrames ?? []).some(frame => frame.id === id))`,
+    'reduced-motion hit and miss feedback to fade and leave the scene',
   );
   console.log('Browser hit/miss checks passed in both board views and reduced-motion 3D.');
 } finally {

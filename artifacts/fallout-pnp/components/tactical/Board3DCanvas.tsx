@@ -364,6 +364,7 @@ interface ShotEffectRuntime {
   beamCore: THREE.Mesh | null;
   flash: THREE.Mesh | null;
   missFeedback: THREE.Mesh | null;
+  expiresAt: number;
 }
 
 interface ModelTemplate {
@@ -2214,6 +2215,9 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
     const shot: ShotEffectRuntime = {
       animation, start, target, end,
       projectile: null, tracer: null, beam: null, beamCore: null, flash: null, missFeedback: null,
+      expiresAt: animation.startedAt + animation.delayMs + (props.reduceMotion
+        ? animation.hit ? 200 : 130
+        : shotAnimationDurationMs([animation]) - animation.delayMs),
     };
     if (props.reduceMotion) {
       if (!animation.hit) {
@@ -2254,7 +2258,8 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
 
 function updateShotAnimations(runtime: Runtime, now: number, reportFrames = false) {
   const frames: BoardShotRenderFrame[] = [];
-  for (const shot of runtime.shotEffects) {
+  for (let index = 0; index < runtime.shotEffects.length;) {
+    const shot = runtime.shotEffects[index];
     const reducedAge = now - shot.animation.startedAt - shot.animation.delayMs;
     const missFeedbackOpacity = shot.missFeedback && reducedAge >= 0 && reducedAge < 130
       ? 1 - reducedAge / 130
@@ -2351,6 +2356,19 @@ function updateShotAnimations(runtime: Runtime, now: number, reportFrames = fals
           },
         } : {}),
       });
+    }
+    if (now >= shot.expiresAt
+      && !sample.visible && sample.flashOpacity <= 0 && missFeedbackOpacity <= 0) {
+      for (const effect of [shot.projectile, shot.tracer, shot.beam, shot.beamCore, shot.flash, shot.missFeedback]) {
+        if (!effect) continue;
+        effect.removeFromParent();
+        effect.geometry.dispose();
+        const materials = Array.isArray(effect.material) ? effect.material : [effect.material];
+        for (const effectMaterial of materials) effectMaterial.dispose();
+      }
+      runtime.shotEffects.splice(index, 1);
+    } else {
+      index += 1;
     }
   }
   return frames;

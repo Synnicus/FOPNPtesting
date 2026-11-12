@@ -266,7 +266,7 @@ With the Fallout PnP Expo workflow running, run:
 COMBAT_SHOT_TRACERS_TEST_BASE_URL=https://$REPLIT_EXPO_DEV_DOMAIN pnpm --filter @workspace/fallout-pnp run test:shot-tracers-browser
 ```
 
-The browser flow opens the dedicated `combat-shot-tracers-test` route, selects its seeded attacker, and exercises the combat visualizer attack popup and both tactical-board renderers. It checks ballistic, laser, and plasma hits and misses, a three-shot hit/miss burst, defender flashes, miss overshoots, and tracer cleanup in 2D and 3D. The 3D path requires Chromium WebGL; the 2D path also asserts the rendered SVG tracer and defender flash.
+The browser flow opens the dedicated `combat-shot-tracers-test` route, selects its seeded attacker, and exercises the combat visualizer attack popup and both tactical-board renderers. It checks ballistic, laser, and plasma hits and misses against character and vehicle defenders, vehicle-shaped red flashes, miss overshoots, and faded-effect cleanup in 2D and 3D. The 3D path requires Chromium WebGL; the 2D path also asserts the rendered SVG tracer and defender flash.
 
 # Browser weapon-burst audio tail regression
 

@@ -4,6 +4,7 @@ import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import { useApp } from '@/context/AppContext';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { createTacticalBoard, makeBoardToken } from '@/data/tacticalBoard';
+import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 import {
   createBoardShotAnimations,
   type BoardShotRenderFrame,
@@ -29,6 +30,8 @@ export default function CombatShotTracersTestScreen() {
   const runId = useRef(`browser-shot-${Date.now()}`).current;
   const attackerId = `${runId}-attacker`;
   const defenderId = `${runId}-defender`;
+  const vehicleId = `${runId}-vehicle`;
+  const [activeDefenderId, setActiveDefenderId] = useState(defenderId);
   const [attackCase, setAttackCase] = useState<AttackCase | null>(null);
   const [shotAnimations, setShotAnimations] = useState<ReturnType<typeof createBoardShotAnimations>>([]);
   const [shotNow, setShotNow] = useState(Date.now());
@@ -62,6 +65,12 @@ export default function CombatShotTracersTestScreen() {
       ...createCharacterFromPremade(premade, defenderId),
       name: 'Browser Tracer Defender',
     });
+    const vehicleProfile = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+    if (!vehicleProfile) throw new Error('The tracer browser test requires a built-in vehicle.');
+    app.addCharacter({
+      ...spawnVehicleCharacter(vehicleProfile, vehicleId),
+      name: 'Browser Tracer Vehicle',
+    });
     app.updateTacticalBoard(() => ({
       ...createTacticalBoard(),
       columns: 10,
@@ -69,6 +78,7 @@ export default function CombatShotTracersTestScreen() {
       tokens: [
         makeBoardToken(attackerId, { q: 1, r: 3 }),
         makeBoardToken(defenderId, { q: 5, r: 3 }),
+        makeBoardToken(vehicleId, { q: 5, r: 6 }, true),
       ],
     }));
   }, [app.loaded]);
@@ -81,6 +91,7 @@ export default function CombatShotTracersTestScreen() {
         hits: boolean[];
         id: string;
         boardMode: '2D' | '3D';
+        targetVehicle?: boolean;
         now: number;
         reducedMotion?: boolean;
         inFlight?: boolean;
@@ -91,6 +102,9 @@ export default function CombatShotTracersTestScreen() {
         throw new Error('The tracer browser test received an invalid attack case.');
       }
       const startedAt = detail.now;
+      const targetId = detail.targetVehicle ? vehicleId : defenderId;
+      const targetCell = detail.targetVehicle ? { q: 5, r: 6 } : { q: 5, r: 3 };
+      setActiveDefenderId(targetId);
       setShotNow(detail.now);
       const weapon = {
         category: 'smallGuns' as const,
@@ -100,9 +114,9 @@ export default function CombatShotTracersTestScreen() {
       const animations = createBoardShotAnimations({
         id: detail.id,
         attackerId,
-        defenderId,
+        defenderId: targetId,
         from: { q: 1, r: 3 },
-        to: { q: 5, r: 3 },
+        to: targetCell,
         weapon,
         hits: detail.hits,
         startedAt,
@@ -135,14 +149,18 @@ export default function CombatShotTracersTestScreen() {
       window.removeEventListener('combat-shot-tracers-test-clear', handleClear);
       window.removeEventListener('combat-shot-tracers-test-advance', handleAdvance);
     };
-  }, [attackerId, defenderId]);
+  }, [attackerId, defenderId, vehicleId]);
 
   if (!__DEV__ || Platform.OS !== 'web') return null;
 
   return (
     <View style={{ flex: 1 }}>
       <Text testID="combat-shot-test-attacker-id" style={{ display: 'none' }}>{attackerId}</Text>
-      <Text testID="combat-shot-test-defender-id" style={{ display: 'none' }}>{defenderId}</Text>
+      <Text testID="combat-shot-test-defender-id" style={{ display: 'none' }}>{activeDefenderId}</Text>
+      <Text testID="combat-shot-test-vehicle-id" style={{ display: 'none' }}>{vehicleId}</Text>
+      <Text testID="combat-shot-test-defender-is-vehicle" style={{ display: 'none' }}>
+        {activeDefenderId === vehicleId ? 'true' : 'false'}
+      </Text>
       <Text testID="combat-shot-test-case" style={{ display: 'none' }}>
         {attackCase ? JSON.stringify(attackCase) : ''}
       </Text>
@@ -150,7 +168,7 @@ export default function CombatShotTracersTestScreen() {
         visible
         onClose={() => {}}
         attackerId={attackerId}
-        defenderId={defenderId}
+        defenderId={activeDefenderId}
         initialSelectedId={attackerId}
         onAttackerChange={() => {}}
         onDefenderChange={() => {}}
