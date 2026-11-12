@@ -3043,6 +3043,80 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('editing armor AP effects clamps current AP without refilling it when the limit rises', async () => {
+      storage.clear();
+      campaign = undefined;
+      const armorWithAPBonus: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'armor-ap-limit-test',
+        name: 'AP Limit Test Armor',
+        effects: { special: { agility: 4 }, skills: {} },
+        isCustom: true,
+      };
+      const characterWithArmor: Character = {
+        ...legacyNpc,
+        id: 'armor-ap-limit-character',
+        equippedBodyArmorId: armorWithAPBonus.id,
+      };
+      const initialMaxAP = sheet(characterWithArmor, [armorWithAPBonus]).maxAP;
+      characterWithArmor.currentAP = initialMaxAP;
+      const initialSheet = sheet(characterWithArmor, [armorWithAPBonus]);
+      const initiativeEntry: InitiativeEntry = {
+        id: 'armor-ap-limit-entry',
+        characterId: characterWithArmor.id,
+        name: characterWithArmor.name,
+        initiative: initialSheet.sequence + 10,
+        sequence: initialSheet.sequence,
+        currentAP: initialMaxAP,
+        maxAP: initialMaxAP,
+        currentHp: characterWithArmor.currentHp,
+        maxHp: characterWithArmor.maxHp,
+        armorClass: initialSheet.armorClass,
+        tempAC: 0,
+        position: characterWithArmor.position,
+        hasActed: false,
+        isActive: true,
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(JSON.stringify({
+            ...fixture,
+            characters: [characterWithArmor],
+            customArmor: [armorWithAPBonus],
+            initiativeEntries: [initiativeEntry],
+          })), { ok: true }, 'campaign with an armor-derived AP bonus imports');
+        });
+
+        const character = () => currentCampaign().characters.find(item => item.id === characterWithArmor.id)!;
+        const entry = () => currentCampaign().initiativeEntries.find(item => item.id === initiativeEntry.id)!;
+        assert.equal(character().currentAP, initialMaxAP, 'character starts at the higher AP maximum');
+        assert.equal(entry().currentAP, initialMaxAP, 'initiative entry starts at the higher AP maximum');
+
+        const armorWithoutAPBonus: Armor = {
+          ...armorWithAPBonus,
+          effects: { special: {}, skills: {} },
+        };
+        const reducedMaxAP = sheet(character(), [armorWithoutAPBonus]).maxAP;
+        assert.ok(reducedMaxAP < initialMaxAP, 'removing the armor Agility bonus lowers maximum AP');
+        await act(async () => currentCampaign().updateCustomArmor(armorWithoutAPBonus));
+        assert.equal(character().currentAP, reducedMaxAP, 'character AP is clamped immediately to the lower maximum');
+        assert.equal(entry().maxAP, reducedMaxAP, 'initiative maximum AP follows the edited armor');
+        assert.equal(entry().currentAP, reducedMaxAP, 'initiative current AP is clamped with the character');
+
+        await act(async () => currentCampaign().updateCustomArmor(armorWithAPBonus));
+        assert.equal(sheet(character(), [armorWithAPBonus]).maxAP, initialMaxAP, 'restoring armor raises the maximum AP');
+        assert.equal(character().currentAP, reducedMaxAP, 'raising the maximum does not grant AP automatically');
+        assert.equal(entry().maxAP, initialMaxAP, 'initiative maximum AP follows the restored armor');
+        assert.equal(entry().currentAP, reducedMaxAP, 'initiative current AP is not refilled');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('editing worn custom armor immediately resolves linked NPC effects without changing saved base stats', async () => {
       storage.clear();
       campaign = undefined;
