@@ -2315,6 +2315,9 @@ function updateShotAnimations(runtime: Runtime, now: number, reportFrames = fals
     if (reportFrames) {
       const positionNdc = current.clone().project(runtime.camera);
       const targetNdc = shot.target.clone().project(runtime.camera);
+      const flashNdc = shot.flash
+        ? shot.flash.getWorldPosition(new THREE.Vector3()).project(runtime.camera)
+        : null;
       frames.push({
         id: shot.animation.id,
         kind: shot.animation.kind,
@@ -2341,6 +2344,12 @@ function updateShotAnimations(runtime: Runtime, now: number, reportFrames = fals
           x: (targetNdc.x + 1) * runtime.size.width / 2,
           y: (1 - targetNdc.y) * runtime.size.height / 2,
         },
+        ...(flashNdc ? {
+          flashScreen: {
+            x: (flashNdc.x + 1) * runtime.size.width / 2,
+            y: (1 - flashNdc.y) * runtime.size.height / 2,
+          },
+        } : {}),
       });
     }
   }

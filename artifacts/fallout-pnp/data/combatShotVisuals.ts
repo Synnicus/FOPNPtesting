@@ -75,6 +75,7 @@ export interface BoardShotRenderFrame {
   reducedMotion?: boolean;
   positionScreen?: { x: number; y: number };
   targetScreen?: { x: number; y: number };
+  flashScreen?: { x: number; y: number };
 }
 
 const RANGED_GUN_CATEGORIES = new Set<Weapon['category']>(['smallGuns', 'bigGuns', 'energyWeapons']);

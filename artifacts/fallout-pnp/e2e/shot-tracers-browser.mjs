@@ -111,6 +111,28 @@ async function closePopup() {
   );
 }
 
+async function dragBoard(dx, dy) {
+  const rect = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    if (!element) return null;
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  })()`);
+  assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible');
+  const x = rect.left + rect.width * 0.16;
+  const y = rect.top + rect.height * 0.82;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: x + dx, y: y + dy, button: 'left', buttons: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: x + dx, y: y + dy, button: 'left', buttons: 0, clickCount: 1,
+  });
+}
+
 async function runCase(kind, hits, boardMode, index) {
   const id = `shot-${boardMode}-${kind}-${index}`;
   const shotNow = await evaluate('Date.now()');
@@ -258,6 +280,135 @@ async function runCase(kind, hits, boardMode, index) {
   console.log(`${boardMode}: ${kind} ${hits.map(hit => hit ? 'hit' : 'miss').join('/')} passed`);
 }
 
+async function runCameraMovementCase() {
+  const id = 'shot-camera-motion-3d';
+  const shotNow = await evaluate('Date.now()');
+  await click('combat-hud-attack');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
+    'the attack popup to open for the moving-camera shots',
+  );
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-scenario', {
+    detail: {
+      id: ${JSON.stringify(id)},
+      kind: 'ballistic',
+      hits: [true, false],
+      boardMode: '3D',
+      now: ${shotNow},
+      inFlight: true,
+    },
+  }))`);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes(${JSON.stringify(id)})`,
+    'the moving-camera attack to load',
+  );
+  await waitFor(
+    `(() => {
+      const frames = ['${id}-0', '${id}-1'].map(id =>
+        (window.__combatShotFrames ?? []).find(frame => frame.id === id),
+      );
+      return frames.every(frame => frame?.progress > 0 && frame.progress < 1
+        && (frame.projectileVisible || frame.beamVisible))
+        ? JSON.stringify(frames)
+        : null;
+    })()`,
+    'both shots to be in flight before moving the camera',
+  );
+  await closePopup();
+
+  const beforeMove = JSON.parse(await evaluate(`JSON.stringify(
+    (window.__combatShotFrames ?? []).filter(frame => frame.id.startsWith('${id}-')),
+  )`));
+  const beforeTarget = beforeMove[0].targetScreen;
+  assert.ok(beforeTarget, 'The active shot should have a projected defender position');
+
+  await click('combat-visualizer-camera-orbit');
+  await dragBoard(75, 28);
+  const orbitPose = await waitFor(
+    `(() => {
+      const pose = window.__combatShotCameraPose;
+      return pose && Math.abs(pose.theta - 0.65) > 0.2 ? JSON.stringify(pose) : null;
+    })()`,
+    'the 3D camera to orbit while both shots are in flight',
+  ).then(JSON.parse);
+  assert.ok(
+    await evaluate(`['${id}-0', '${id}-1'].every(id => {
+      const frame = (window.__combatShotFrames ?? []).find(item => item.id === id);
+      return frame && frame.progress > 0 && frame.progress < 1;
+    })`),
+    'Both shots should remain in flight after the orbit',
+  );
+
+  await click('combat-visualizer-camera-pan');
+  await dragBoard(-58, 34);
+  await waitFor(
+    `(() => {
+      const pose = window.__combatShotCameraPose;
+      return pose && (Math.abs(pose.x - ${orbitPose.x}) > 0.0001
+        || Math.abs(pose.z - ${orbitPose.z}) > 0.0001) ? JSON.stringify(pose) : null;
+    })()`,
+    'the 3D camera to pan while both shots are in flight',
+  );
+  const movedFramesJson = await waitFor(
+    `(() => {
+      const frames = ['${id}-0', '${id}-1'].map(id =>
+        (window.__combatShotFrames ?? []).find(frame => frame.id === id),
+      );
+      return frames.every(frame => frame?.targetScreen
+        && Math.hypot(frame.targetScreen.x - ${beforeTarget.x}, frame.targetScreen.y - ${beforeTarget.y}) > 5)
+        ? JSON.stringify(frames)
+        : null;
+    })()`,
+    'the shot projection to follow the moved camera',
+  );
+  const movedFrames = JSON.parse(movedFramesJson);
+  assert.ok(movedFrames.every(frame => frame.progress > 0 && frame.progress < 1),
+    'Both shots should still be in flight after the orbit and pan');
+
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+    detail: { now: ${shotNow + 190 * 0.6} },
+  }))`);
+  const completedFramesJson = await waitFor(
+    `(() => {
+      const frames = ['${id}-0', '${id}-1'].map(id =>
+        (window.__combatShotFrames ?? []).find(frame => frame.id === id),
+      );
+      return frames[0]?.flashOpacity > 0 && frames[1]?.progress >= 1
+        && (frames[1]?.projectileVisible || frames[1]?.beamVisible)
+        ? JSON.stringify(frames)
+        : null;
+    })()`,
+    'the hit flash and miss overshoot to render after camera movement',
+  );
+  const completedFrames = JSON.parse(completedFramesJson);
+  const hit = completedFrames[0];
+  const miss = completedFrames[1];
+  assert.equal(hit.flashVisible, true, 'The moved-camera hit should retain its defender flash');
+  assert.ok(hit.flashMeshOpacity > 0, 'The moved-camera hit flash should remain visible');
+  assert.ok(hit.flashScreen && hit.targetScreen
+    && Math.hypot(hit.flashScreen.x - hit.targetScreen.x, hit.flashScreen.y - hit.targetScreen.y) < 1,
+  `The hit flash should stay centered on the defender after camera movement: ${JSON.stringify(hit)}`);
+  assert.deepEqual(hit.position, hit.target, 'The hit should stop at its defender after camera movement');
+  const missAlong = (miss.position.x - miss.target.x) * (miss.end.x - miss.target.x)
+    + (miss.position.y - miss.target.y) * (miss.end.y - miss.target.y)
+    + (miss.position.z - miss.target.z) * (miss.end.z - miss.target.z);
+  assert.ok(missAlong > 0, 'The moved-camera miss should continue behind its defender');
+  assert.ok(miss.projectileVisible || miss.beamVisible,
+    'The moved-camera miss should remain visible during its overshoot');
+
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+    detail: { now: ${shotNow + 190 * 0.6 + 300} },
+  }))`);
+  await waitFor(
+    `(() => {
+      const miss = (window.__combatShotFrames ?? []).find(frame => frame.id === '${id}-1');
+      return miss && !miss.projectileVisible && !miss.beamVisible && miss.opacity === 0;
+    })()`,
+    'the moved-camera miss tracer to finish fading',
+  );
+  console.log('3D: ballistic hit and miss stayed accurate through camera orbit and pan.');
+}
+
 async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise(resolve => {
@@ -357,6 +508,7 @@ try {
       );
     }
   }
+  await runCameraMovementCase();
   await cdp('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
   });

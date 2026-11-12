@@ -20,6 +20,7 @@ type AttackCase = {
 
 type TestWindow = Window & {
   __combatShotFrames?: readonly BoardShotRenderFrame[];
+  __combatShotCameraPose?: { theta: number; phi: number; distance: number; x: number; z: number };
 };
 
 export default function CombatShotTracersTestScreen() {
@@ -34,6 +35,17 @@ export default function CombatShotTracersTestScreen() {
   const onShotFrame = useCallback((frames: readonly BoardShotRenderFrame[]) => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       (window as TestWindow).__combatShotFrames = frames;
+    }
+  }, []);
+  const onCameraPoseChange = useCallback((pose: {
+    theta: number;
+    phi: number;
+    distance: number;
+    x: number;
+    z: number;
+  }) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      (window as TestWindow).__combatShotCameraPose = { ...pose };
     }
   }, []);
 
@@ -71,6 +83,7 @@ export default function CombatShotTracersTestScreen() {
         boardMode: '2D' | '3D';
         now: number;
         reducedMotion?: boolean;
+        inFlight?: boolean;
       }>).detail;
       if (!detail || !['ballistic', 'laser', 'plasma'].includes(detail.kind)
         || !Array.isArray(detail.hits) || detail.hits.length === 0 || !detail.id
@@ -99,6 +112,8 @@ export default function CombatShotTracersTestScreen() {
         // overshoot endpoint so both outcomes can be asserted deterministically.
         startedAt: detail.reducedMotion
           ? detail.now - shot.delayMs
+          : detail.inFlight
+            ? detail.now - shot.delayMs - shot.travelMs * 0.4
           : detail.now - (shot.hit ? shot.travelMs + 50 : shot.travelMs + 10) - shot.delayMs,
       }));
       setShotAnimations(animations);
@@ -145,6 +160,7 @@ export default function CombatShotTracersTestScreen() {
         shotAnimations={shotAnimations}
         shotNow={shotNow}
         onShotFrame={onShotFrame}
+        onCameraPoseChange={onCameraPoseChange}
         combatHudWeapons={[]}
         selectedAttackWeaponId={null}
         targetedAttackOptions={[]}
