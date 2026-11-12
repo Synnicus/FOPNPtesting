@@ -3850,7 +3850,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           weaponAmmoStates: discardLoadedAmmoForDeletedType(character.weaponAmmoStates, id),
           inventoryItems: removeAmmoReserveStack(character.inventoryItems, id),
         }, allWeapons, allAmmo, s.customWeaponMods));
-      return { ...s, customAmmo, customWeapons, characters };
+      const ammoWeightProfiles = { ...s.ammoWeightProfiles };
+      delete ammoWeightProfiles[id];
+      const areaProfileRangeOverrides = { ...s.areaProfileRangeOverrides };
+      delete areaProfileRangeOverrides[`custom-ammo:${id}`];
+      return {
+        ...s,
+        customAmmo,
+        customWeapons,
+        characters,
+        ammoWeightProfiles,
+        areaProfileRangeOverrides,
+      };
     });
   }, []);
 

@@ -1737,11 +1737,26 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         characterWithAmmo('custom-ammo-incompatible', '10mm_ap'),
         characterWithAmmo('custom-ammo-definition-missing', 'removed-custom-round'),
       ];
+      const otherCustomAmmo: AmmoType = {
+        ...customEmpAmmo,
+        id: 'campaign-other-ammo',
+        name: 'Campaign Other Round',
+      };
       const portableBundle = createCampaignBundle({
         ...fixture,
         characters: importedCharacters,
         customWeapons: [ammoBow],
-        customAmmo: [customEmpAmmo],
+        customAmmo: [customEmpAmmo, otherCustomAmmo],
+        ammoWeightProfiles: {
+          [customEmpAmmo.id]: { mode: 'box', weightPerBox: 2, roundsPerBox: 8 },
+          [otherCustomAmmo.id]: { mode: 'round', weightPerRound: 0.5 },
+          '5mm': { mode: 'round', weightPerRound: 0.25 },
+        },
+        areaProfileRangeOverrides: {
+          ...fixture.areaProfileRangeOverrides,
+          [`custom-ammo:${customEmpAmmo.id}`]: { blast: 25, concussion: 8 },
+          [`custom-ammo:${otherCustomAmmo.id}`]: { blast: 17 },
+        },
         currentRound: 1,
         combatActive: false,
         activeEntryId: null,
@@ -1785,7 +1800,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           characters: Character[];
           customAmmo: AmmoType[];
         };
-        assert.deepEqual(exported.customAmmo, [customEmpAmmo], 'custom round definition is saved with the campaign');
+        assert.deepEqual(exported.customAmmo, [customEmpAmmo, otherCustomAmmo],
+          'both custom round definitions are saved with the campaign');
         assertImportedSelections(exported.characters, 'saved export');
 
         await act(async () => renderer!.unmount());
@@ -1798,12 +1814,40 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const referencedAmmoCampaignState = () => ({
           customAmmo: currentCampaign().customAmmo,
           customWeapons: currentCampaign().customWeapons,
+          ammoWeightProfiles: currentCampaign().ammoWeightProfiles,
+          areaProfileRangeOverrides: currentCampaign().areaProfileRangeOverrides,
           characters: currentCampaign().characters.map(character => ({
             id: character.id,
             weaponAmmoStates: character.weaponAmmoStates,
             inventoryItems: character.inventoryItems,
           })),
         });
+        const assertDeletedAmmoSettingsStayRemoved = (
+          ammoWeightProfiles: Record<string, unknown>,
+          areaProfileRangeOverrides: Record<string, Record<string, number>>,
+          stage: string,
+        ) => {
+          assert.equal(ammoWeightProfiles[customEmpAmmo.id], undefined,
+            `${stage}: deleted custom ammo has no weight profile`);
+          assert.deepEqual(ammoWeightProfiles[otherCustomAmmo.id], { mode: 'round', weightPerRound: 0.5 },
+            `${stage}: another custom ammo weight profile remains unchanged`);
+          assert.deepEqual(ammoWeightProfiles['5mm'], { mode: 'round', weightPerRound: 0.25 },
+            `${stage}: built-in ammo weight profile remains unchanged`);
+          assert.equal(areaProfileRangeOverrides[`custom-ammo:${customEmpAmmo.id}`], undefined,
+            `${stage}: deleted custom ammo has no blast-range overrides`);
+          assert.deepEqual(areaProfileRangeOverrides[`custom-ammo:${otherCustomAmmo.id}`], { blast: 17 },
+            `${stage}: another custom ammo blast-range override remains unchanged`);
+          assert.deepEqual(areaProfileRangeOverrides['ammo:rocket_explosive'], { main: 38 },
+            `${stage}: built-in ammo blast-range override remains unchanged`);
+        };
+        assert.deepEqual(currentCampaign().ammoWeightProfiles[customEmpAmmo.id], {
+          mode: 'box', weightPerBox: 2, roundsPerBox: 8,
+        }, 'custom ammo weight profile imports before deletion');
+        assert.deepEqual(
+          currentCampaign().areaProfileRangeOverrides[`custom-ammo:${customEmpAmmo.id}`],
+          { blast: 25, concussion: 8 },
+          'custom ammo blast-range overrides import before deletion',
+        );
         const beforeCancel = referencedAmmoCampaignState();
         let nativeButtons: AmmoDeletionAlertButton[] = [];
         const requestDelete = (platform: 'web' | 'native') => requestCustomAmmoDeletionConfirmation({
@@ -1840,6 +1884,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           assert.equal(character.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion discards the reserve rounds`);
         }
+        assertDeletedAmmoSettingsStayRemoved(
+          currentCampaign().ammoWeightProfiles,
+          currentCampaign().areaProfileRangeOverrides,
+          'campaign after deletion',
+        );
 
         const assertDeletedReservesStayRemoved = (
           characters: readonly Character[],
@@ -1873,6 +1922,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         };
 
         const savedState = JSON.parse(currentCampaign().exportCampaign()) as CampaignStateSnapshot;
+        assertDeletedAmmoSettingsStayRemoved(
+          savedState.ammoWeightProfiles ?? {},
+          savedState.areaProfileRangeOverrides ?? {},
+          'saved campaign',
+        );
         assertDeletedReservesStayRemoved(savedState.characters, savedState.customAmmo ?? [], 'saved campaign');
 
         const portableBundle = createCampaignBundle(savedState, []);
@@ -1887,6 +1941,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           portableImport.bundle.state.customAmmo ?? [],
           'portable export',
         );
+        assertDeletedAmmoSettingsStayRemoved(
+          portableImport.bundle.state.ammoWeightProfiles ?? {},
+          portableImport.bundle.state.areaProfileRangeOverrides ?? {},
+          'portable export',
+        );
         await act(async () => {
           assert.deepEqual(
             await currentCampaign().importCampaign(JSON.stringify(portableImport.bundle.state)),
@@ -1899,6 +1958,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           currentCampaign().customAmmo,
           'portable import',
         );
+        assertDeletedAmmoSettingsStayRemoved(
+          currentCampaign().ammoWeightProfiles,
+          currentCampaign().areaProfileRangeOverrides,
+          'portable import',
+        );
 
         await act(async () => renderer!.unmount());
         renderer = undefined;
@@ -1907,6 +1971,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assertDeletedReservesStayRemoved(
           restoredAfterDeletion.characters,
           restoredAfterDeletion.customAmmo,
+          'storage reload after portable import',
+        );
+        assertDeletedAmmoSettingsStayRemoved(
+          restoredAfterDeletion.ammoWeightProfiles,
+          restoredAfterDeletion.areaProfileRangeOverrides,
           'storage reload after portable import',
         );
       } finally {
