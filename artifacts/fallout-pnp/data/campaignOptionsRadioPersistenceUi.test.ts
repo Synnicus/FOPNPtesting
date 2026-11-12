@@ -12,15 +12,27 @@ const nativeFlowSource = readFileSync(
 const fixturePath = new URL('../e2e/create-legacy-campaign-fixture.mjs', import.meta.url).pathname;
 const portableFixturePath = new URL('../e2e/create-portable-options-fixture.mjs', import.meta.url).pathname;
 
-test('native campaign-options restart flow restores a chosen station and radio volume', () => {
+test('native campaign-options cold restart restores custom station, playlist order, labels, and volume', () => {
   const beforeRestart = nativeFlowSource.split('- stopApp')[0];
   const afterRestart = nativeFlowSource.split('- stopApp')[1] ?? '';
 
   assert.match(beforeRestart, /radio-station-play-restart-check-radio/);
   assert.match(beforeRestart, /point: "75%,50%"[\s\S]*assertVisible: "Radio volume: 75%"/);
+  assert.match(beforeRestart, /radio-station-edit-restart-check-radio[\s\S]*radio-song-up-1/);
+  assert.match(beforeRestart, /radio-song-title-0[\s\S]*eraseText: 40[\s\S]*inputText: "Restarted Playlist Song"/);
+  assert.match(beforeRestart, /radio-song-artist-0[\s\S]*eraseText: 40[\s\S]*inputText: "Native Restart Artist"/);
+  assert.match(beforeRestart, /radio-station-save/);
   assert.match(afterRestart, /- launchApp[\s\S]*assertVisible: "Radio volume: 75%"/);
   assert.match(afterRestart, /radio-station-name-restart-check-radio/);
   assert.match(afterRestart, /radio-station-status-restart-check-radio[\s\S]*assertVisible: "Currently playing"/);
+
+  const coldRestart = nativeFlowSource
+    .split('# A full stop and relaunch must restore')[1]
+    ?.split('# Re-importing the older campaign')[0] ?? '';
+  assert.match(coldRestart, /- stopApp[\s\S]*- launchApp/);
+  assert.match(coldRestart, /radio-song-title-0[\s\S]*text: "Restarted Playlist Song"/);
+  assert.match(coldRestart, /radio-song-artist-0[\s\S]*text: "Native Restart Artist"/);
+  assert.match(coldRestart, /radio-song-title-1[\s\S]*text: "Ain't Misbehavin'"/);
 });
 
 test('legacy campaign-options fixture includes a selectable non-default radio station', () => {
@@ -37,7 +49,7 @@ test('legacy campaign-options fixture includes a selectable non-default radio st
   assert.equal(fixture.radioStations.length, 2);
   assert.ok(fixture.radioStations.every(isRadioStationRecord));
   assert.ok(fixture.radioStations.some(station =>
-    isRadioStationRecord(station) && station.id === 'restart-check-radio' && station.songs.length > 0,
+    isRadioStationRecord(station) && station.id === 'restart-check-radio' && station.songs.length >= 2,
   ));
 });
 

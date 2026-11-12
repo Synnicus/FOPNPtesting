@@ -78,6 +78,45 @@ appId: ${APP_ID}
     id: radio-volume
     point: "75%,50%"
 - assertVisible: "Radio volume: 75%"
+
+# Edit a campaign-owned playlist before the cold restart: move the second song
+# to the first position, then change that track's title and artist.
+- tapOn:
+    id: radio-station-change
+- tapOn:
+    id: radio-station-edit-restart-check-radio
+- scrollUntilVisible:
+    element:
+      id: radio-song-up-1
+    direction: DOWN
+- tapOn:
+    id: radio-song-up-1
+- scrollUntilVisible:
+    element:
+      id: radio-song-title-0
+    direction: DOWN
+- tapOn:
+    id: radio-song-title-0
+- eraseText: 40
+- inputText: "Restarted Playlist Song"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: radio-song-artist-0
+    direction: DOWN
+- tapOn:
+    id: radio-song-artist-0
+- eraseText: 40
+- inputText: "Native Restart Artist"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: radio-station-save
+    direction: DOWN
+- tapOn:
+    id: radio-station-save
+- tapOn:
+    id: radio-stations-close
 - tapOn: "Close campaign options"
 - waitForAnimationToEnd
 
@@ -109,6 +148,8 @@ appId: ${APP_ID}
 - assertVisible:
     id: radio-station-status-restart-check-radio
 - assertVisible: "Currently playing"
+- tapOn:
+    id: radio-stations-close
 - tapOn:
     id: radio-stations-close
 - tapOn: "Close campaign options"
@@ -156,6 +197,25 @@ appId: ${APP_ID}
 - assertVisible:
     id: radio-station-status-restart-check-radio
 - assertVisible: "Currently playing"
+- tapOn:
+    id: radio-station-edit-restart-check-radio
+- scrollUntilVisible:
+    element:
+      id: radio-song-title-0
+    direction: DOWN
+- assertVisible:
+    id: radio-song-title-0
+    text: "Restarted Playlist Song"
+- assertVisible:
+    id: radio-song-artist-0
+    text: "Native Restart Artist"
+- scrollUntilVisible:
+    element:
+      id: radio-song-title-1
+    direction: DOWN
+- assertVisible:
+    id: radio-song-title-1
+    text: "Ain't Misbehavin'"
 - tapOn:
     id: radio-stations-close
 - tapOn: "Close campaign options"
