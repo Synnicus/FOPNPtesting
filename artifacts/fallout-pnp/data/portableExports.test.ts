@@ -2208,6 +2208,88 @@ test('standalone character and equipment imports preserve valid weapon and armor
   }
 });
 
+test('standalone equipment imports keep tags active for matching custom perk conditions', () => {
+  const importFlow = sourceBetween(
+    campaignScreen,
+    'const importIndividualJson = async',
+    'const importJsonFile = async',
+  );
+  assert.match(
+    importFlow,
+    /if \(equipmentType === 'weapon'\) \{\s+const weapon = item as Weapon;\s+if \(existing\) updateCustomWeapon\(weapon\);\s+else addCustomWeapon\(weapon\);/,
+    'the standalone weapon import handler stores the complete parsed record',
+  );
+  assert.match(
+    importFlow,
+    /\} else \{\s+const armor = item as Armor;\s+if \(existing\) updateCustomArmor\(armor\);\s+else addCustomArmor\(armor\);/,
+    'the standalone armor import handler stores the complete parsed record',
+  );
+
+  const taggedWeapon: Weapon = {
+    ...customWeapon,
+    tags: ['standalone-perk-weapon'],
+  };
+  const taggedArmor: Armor = {
+    ...customArmor,
+    tags: ['standalone-perk-armor'],
+  };
+  const parsedWeapon = parseIndividualFile(JSON.stringify(createEquipmentBundle('weapon', taggedWeapon)));
+  const parsedArmor = parseIndividualFile(JSON.stringify(createEquipmentBundle('armor', taggedArmor)));
+  assert.equal(parsedWeapon.ok, true);
+  assert.equal(parsedArmor.ok, true);
+  if (!parsedWeapon.ok || parsedWeapon.kind !== 'equipment'
+    || !parsedArmor.ok || parsedArmor.kind !== 'equipment') return;
+
+  const importedWeapon = parsedWeapon.bundle.item as Weapon;
+  const importedArmor = parsedArmor.bundle.item as Armor;
+  const weaponPerk: CustomPerkDefinition = {
+    id: 'standalone-imported-weapon-tag-perk',
+    name: 'Imported Weapon Tag Perk',
+    description: 'A bonus for matching imported weapon tags.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['standalone-perk-weapon'] },
+    effects: [{ id: 'imported-weapon-tag-bonus', kind: 'toHit', value: 3 }],
+  };
+  const armorPerk: CustomPerkDefinition = {
+    id: 'standalone-imported-armor-tag-perk',
+    name: 'Imported Armor Tag Perk',
+    description: 'A bonus while wearing matching imported armor.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { armorTags: ['standalone-perk-armor'] },
+    effects: [{ id: 'imported-armor-tag-bonus', kind: 'toHit', value: 5 }],
+  };
+  const owner: Character = {
+    ...character,
+    perks: [
+      { perkId: weaponPerk.id, rank: 1 },
+      { perkId: armorPerk.id, rank: 1 },
+    ],
+  };
+  const evaluateImportedEquipment = (weapon: Weapon, armor: Armor) =>
+    computeCustomPerkEffects(owner, [weaponPerk, armorPerk], {
+      weapon,
+      armor: [armor],
+      mode: 'single',
+    }).toHit;
+
+  assert.equal(evaluateImportedEquipment(importedWeapon, importedArmor), 8,
+    'both standalone imports activate their corresponding tag conditions');
+  assert.equal(evaluateImportedEquipment(
+    { ...importedWeapon, tags: ['unrelated-weapon-tag'] },
+    importedArmor,
+  ), 5, 'an unrelated weapon tag does not activate the weapon condition');
+  assert.equal(evaluateImportedEquipment(
+    importedWeapon,
+    { ...importedArmor, tags: ['unrelated-armor-tag'] },
+  ), 3, 'an unrelated armor tag does not activate the armor condition');
+});
+
 test('imported character gear tags survive keep or replace choices and campaign reload', async () => {
   const importFlow = sourceBetween(
     campaignScreen,
