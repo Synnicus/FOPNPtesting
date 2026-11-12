@@ -21,6 +21,7 @@ import { Btn, Note, Row, Stepper } from './ui';
 export default function ObstacleEditorPopup(props: {
   visible: boolean;
   narrow: boolean;
+  landscape: boolean;
   topOffset: number;
   rightOffset: number;
   bottomOffset: number;
@@ -79,7 +80,7 @@ export default function ObstacleEditorPopup(props: {
         pointerEvents="auto"
         testID="obstacle-editor-popup"
         style={{
-          width: props.narrow ? '100%' : 360,
+          width: props.narrow ? '100%' : props.landscape ? 340 : 360,
           maxWidth: '100%',
           maxHeight: '100%',
           borderWidth: 1,
@@ -90,7 +91,15 @@ export default function ObstacleEditorPopup(props: {
           elevation: 8,
         }}
       >
-        <ScrollView contentContainerStyle={{ padding: 10, gap: 8 }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          testID="obstacle-editor-scroll"
+          style={{ flexShrink: 1 }}
+          contentContainerStyle={{
+            padding: props.landscape ? 7 : 10,
+            gap: props.landscape ? 5 : 8,
+          }}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <Text numberOfLines={1} testID="obstacle-editor-title"
               style={{ color: colors.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1, flex: 1 }}>

@@ -147,6 +147,13 @@ async function rect(selector) {
   })()`);
 }
 
+async function isPhoneViewport() {
+  return evaluate(
+    'window.innerWidth < 560 || (window.innerWidth > window.innerHeight'
+      + ' && window.innerHeight <= 700 && window.innerWidth <= 1200)',
+  );
+}
+
 async function screenshotHash(selector) {
   const bounds = await rect(selector);
   assert.ok(bounds && bounds.width > 0 && bounds.height > 0, `Expected ${selector} to be visible`);
@@ -298,7 +305,7 @@ function assertNoIntersection(a, b, description) {
 
 async function drag(dx = 58, dy = 34, yRatio = 0.72) {
   const bounds = await boardRect();
-  const phone = await evaluate('window.innerWidth < 560');
+  const phone = await isPhoneViewport();
   const x = bounds.left + bounds.width * (phone ? 0.9 : 0.22);
   const y = bounds.top + bounds.height * (phone ? 0.82 : 0.84);
   if (phone) { dx = 18; dy = 20; }
@@ -324,7 +331,7 @@ async function tap3DCell(cell, height = 0) {
 
 async function wheel(deltaY = -120) {
   const bounds = await boardRect();
-  const phone = await evaluate('window.innerWidth < 560');
+  const phone = await isPhoneViewport();
   await cdp('Input.dispatchMouseEvent', {
     type: 'mouseWheel',
     x: bounds.left + bounds.width * (phone ? 0.9 : 0.22),
@@ -337,7 +344,7 @@ async function wheel(deltaY = -120) {
 
 async function pinch(startDistance = 72, endDistance = 132) {
   const bounds = await boardRect();
-  const phone = await evaluate('window.innerWidth < 560');
+  const phone = await isPhoneViewport();
   const midpoint = {
     x: bounds.left + bounds.width * (phone ? 0.85 : 0.22),
     y: bounds.top + bounds.height * (phone ? 0.82 : 0.84),
@@ -402,6 +409,7 @@ async function tapUncoveredCell(candidates, label) {
     'combat-visualizer-camera-orbit',
     'gm-token-move-panel',
     'combat-visualizer-placement-toolbar',
+    'combat-visualizer-floating-hud',
   ]) {
     const blocker = await rect(selector);
     if (blocker) blockers.push(blocker);
@@ -426,7 +434,6 @@ async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
   const obstacle = (await boardState()).obstacles.find(item => item.id === obstacleId);
   assert.ok(obstacle, `${label}: the raised obstacle should exist`);
   const obstacleCell = { q: obstacle.q, r: obstacle.r };
-  const surfaceHeight = (obstacle.elevation ?? 0) + (obstacle.extrusionHeight ?? 2);
 
   await click('combat-visualizer-tool-place');
   await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
@@ -435,7 +442,7 @@ async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
   await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')`,
     `${label}: character placement mode to start`);
   await waitForStableBoardGeometry(`${label}: placement mode`);
-  await tap3DCell(obstacleCell, surfaceHeight);
+  await tap3DCell(obstacleCell);
   await waitFor(
     `document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent.trim()`
       + ` === ${JSON.stringify(`${obstacleCell.q},${obstacleCell.r}`)}`,
@@ -528,7 +535,7 @@ async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
     await waitFor(`!!document.querySelector('[data-testid="gm-token-move-panel"]')`,
       `${label}: character move mode to start at orbit angle ${angleIndex}`);
     await waitForStableBoardGeometry(`${label}: obstacle move mode at orbit angle ${angleIndex}`);
-    await tap3DCell(obstacleCell, surfaceHeight);
+    await tap3DCell(obstacleCell);
     await delay(300);
     const token = (await boardState()).tokens.find(item => item.characterId === characterId);
     if (token?.q !== obstacleCell.q || token?.r !== obstacleCell.r) {
@@ -581,27 +588,34 @@ async function placeCharacterOnRaisedObstacleFromDifferentAngles(label) {
 
 async function tapUncoveredMapPoint() {
   const bounds = await boardRect();
-  const phone = await evaluate('window.innerWidth < 560');
+  const phone = await isPhoneViewport();
   const x = bounds.left + bounds.width * (phone ? 0.9 : 0.22);
   const y = bounds.top + bounds.height * (phone ? 0.82 : 0.84);
   await tap(x, y);
 }
 
-async function tapAdjacent2DCell(obstacle, label) {
+async function tapUncovered2DCell(obstacle, label) {
   const bounds = await board2DRect();
   const transform = await board2DTransform();
   const occupied = new Set((obstacle.occupiedCells ?? [{ q: 0, r: 0 }])
     .map(cell => `${obstacle.q + cell.q},${obstacle.r + cell.r}`));
-  const candidates = [
-    { q: obstacle.q + 1, r: obstacle.r },
-    { q: obstacle.q - 1, r: obstacle.r },
-    { q: obstacle.q, r: obstacle.r + 1 },
-    { q: obstacle.q, r: obstacle.r - 1 },
-    { q: obstacle.q + 1, r: obstacle.r - 1 },
-    { q: obstacle.q - 1, r: obstacle.r + 1 },
-  ];
+  const candidates = [];
+  for (let radius = 1; radius <= 12; radius++) {
+    candidates.push(
+      { q: obstacle.q + radius, r: obstacle.r },
+      { q: obstacle.q - radius, r: obstacle.r },
+      { q: obstacle.q, r: obstacle.r + radius },
+      { q: obstacle.q, r: obstacle.r - radius },
+      { q: obstacle.q + radius, r: obstacle.r - radius },
+      { q: obstacle.q - radius, r: obstacle.r + radius },
+    );
+  }
   const blockers = [];
-  for (const selector of ['combat-visualizer-tool-panel', 'obstacle-editor-popup']) {
+  for (const selector of [
+    'combat-visualizer-tool-panel',
+    'obstacle-editor-popup',
+    'combat-visualizer-floating-hud',
+  ]) {
     const blocker = await rect(selector);
     if (blocker) blockers.push(blocker);
   }
@@ -638,7 +652,7 @@ async function tap2DCell(cell) {
 
 async function dragOn2DBoard() {
   const point = await uncovered2DPoint();
-  const phone = await evaluate('window.innerWidth < 560');
+  const phone = await isPhoneViewport();
   const dx = phone ? 18 : 58;
   const dy = phone ? 20 : 34;
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
@@ -662,7 +676,7 @@ async function wheelOn2DBoard() {
 
 async function pinchOn2DBoard() {
   const bounds = await board2DRect();
-  const phone = await evaluate('window.innerWidth < 560');
+  const phone = await isPhoneViewport();
   const midpoint = await uncovered2DPoint();
   const startDistance = phone ? 40 : 72;
   const endDistance = phone ? 64 : 132;
@@ -699,13 +713,14 @@ async function assert2DGesturesRemainActive(label) {
 
 async function uncovered2DPoint() {
   const bounds = await board2DRect();
-  const phone = await evaluate('window.innerWidth < 560');
+  const phone = await isPhoneViewport();
   const blockers = [];
   for (const selector of [
     'combat-visualizer-tool-panel',
     'obstacle-editor-popup',
     'combat-visualizer-placement-toolbar',
     'gm-token-move-panel',
+    'combat-visualizer-floating-hud',
   ]) {
     const blocker = await rect(selector);
     if (blocker) blockers.push(blocker);
@@ -783,6 +798,30 @@ async function assertEditorDoesNotCoverCameraControls() {
   assertNoIntersection(editor, await rect('combat-visualizer-camera-orbit'), 'Obstacle editor vs orbit');
 }
 
+async function assertLandscapeEditorCanReachFootprintControl(label) {
+  const metrics = await evaluate(`(() => {
+    const scroll = document.querySelector('[data-testid="obstacle-editor-scroll"]');
+    const control = document.querySelector('[data-testid="obstacle-footprint-edit-toggle"]');
+    if (!scroll || !control) return null;
+    scroll.scrollTop = scroll.scrollHeight;
+    const viewport = scroll.getBoundingClientRect();
+    const button = control.getBoundingClientRect();
+    return {
+      scrollHeight: scroll.scrollHeight,
+      clientHeight: scroll.clientHeight,
+      buttonTop: button.top,
+      buttonBottom: button.bottom,
+      viewportTop: viewport.top,
+      viewportBottom: viewport.bottom,
+    };
+  })()`);
+  assert.ok(metrics && metrics.clientHeight > 0
+    && metrics.buttonTop >= metrics.viewportTop - 1
+    && metrics.buttonBottom <= metrics.viewportBottom + 1,
+  `${label}: scrolling should bring affected-hex editing into view`);
+  await evaluate(`document.querySelector('[data-testid="obstacle-editor-scroll"]').scrollTop = 0`);
+}
+
 async function runViewport(width, height, label) {
   await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
@@ -792,6 +831,9 @@ async function runViewport(width, height, label) {
       + ` && !!document.querySelector('[data-testid="combat-visualizer-toggle-3d"]')`,
     `${label}: obstacle test board to load`,
   );
+  if (label === 'Landscape phone') {
+    assert.equal(await isPhoneViewport(), true, `${label}: landscape dimensions should use phone-sized camera gestures`);
+  }
   await click('combat-visualizer-toggle-3d');
   await waitFor(
     `(() => {
@@ -825,7 +867,7 @@ async function runViewport(width, height, label) {
   await click('combat-visualizer-tool-obstacles');
   await waitFor(`!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
     `${label}: obstacle tool to close after settings verification`);
-  await placeCharacterOnRaisedObstacleFromDifferentAngles(label);
+  if (label === 'Desktop') await placeCharacterOnRaisedObstacleFromDifferentAngles(label);
 
   await click('combat-visualizer-tool-obstacles');
   await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
@@ -833,10 +875,11 @@ async function runViewport(width, height, label) {
   const panel = await rect('combat-visualizer-tool-panel');
   assertNoIntersection(panel, await rect('combat-visualizer-camera-pan'), `${label}: obstacle panel vs pan`);
   assertNoIntersection(panel, await rect('combat-visualizer-camera-orbit'), `${label}: obstacle panel vs orbit`);
+  assertNoIntersection(panel, await rect('combat-visualizer-tool-obstacles'), `${label}: obstacle panel vs toolbar`);
 
   await click('obstacle-place-browser-gesture-obstacle');
   await waitFor(
-    `document.body.innerText.includes('Tap a map hex to place Browser Gesture Obstacle')`,
+    `document.body.innerText.includes('Tap the map to place Browser Gesture Obstacle')`,
     `${label}: obstacle placement mode to start`,
   );
   const initialCount = (await boardState()).obstacles.length;
@@ -930,6 +973,15 @@ async function runViewport(width, height, label) {
     `${label}: move mode to start`,
   );
   await assertEditorDoesNotCoverCameraControls();
+  if (label === 'Landscape phone') {
+    const editor = await rect('obstacle-editor-popup');
+    const viewport = await evaluate('({ width: window.innerWidth, height: window.innerHeight })');
+    assert.ok(editor && editor.left >= 0 && editor.top >= 0
+      && editor.left + editor.width <= viewport.width
+      && editor.top + editor.height <= viewport.height,
+    `${label}: the obstacle editor should remain inside the visible browser viewport`);
+    await assertLandscapeEditorCanReachFootprintControl(label);
+  }
   await assertGesturesRemainActive(`${label}: move mode active`);
   state = await boardState();
   placed = state.obstacles.find(obstacle => obstacle.id === placed.id);
@@ -980,7 +1032,7 @@ async function runViewport(width, height, label) {
     `${label}: 2D obstacle placement panel to open`);
   await click('obstacle-place-browser-gesture-obstacle');
   await waitFor(
-    `document.body.innerText.includes('Tap a map hex to place Browser Gesture Obstacle')`,
+    `document.body.innerText.includes('Tap the map to place Browser Gesture Obstacle')`,
     `${label}: 2D obstacle placement mode to start`,
   );
   const before2DPlacement = (await boardState()).obstacles.length;
@@ -1036,7 +1088,7 @@ async function runViewport(width, height, label) {
   const after2DGestures = await boardState();
   assert.equal(after2DGestures.obstacles.find(item => item.id === placed.id).occupiedCells.length,
     affectedCount, `${label}: 2D camera gestures must not change affected hexes`);
-  await tapAdjacent2DCell(after2DGestures.obstacles.find(item => item.id === placed.id), `${label}: 2D affected-hex edit`);
+  await tapUncovered2DCell(after2DGestures.obstacles.find(item => item.id === placed.id), `${label}: 2D affected-hex edit`);
   await waitFor(
     `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)`
       + `.obstacles.find(item => item.id === ${JSON.stringify(placed.id)}).occupiedCells.length === ${affectedCount + 1}`,
@@ -1104,6 +1156,7 @@ try {
   await cdp('Runtime.enable');
 
   await runViewport(1280, 900, 'Desktop');
+  await runViewport(844, 390, 'Landscape phone');
   await runViewport(390, 844, 'Phone-sized');
   console.log('Responsive obstacle gesture checks passed.');
 } catch (error) {

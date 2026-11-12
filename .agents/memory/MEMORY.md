@@ -38,6 +38,7 @@
 - [Expo workflow restarts](expo-workflow-restarts.md) — check for an existing Metro process before restarting; duplicate Expo sessions can prompt to move off the injected port.
 - [Browser multitouch tests](fallout-pnp-browser-multitouch.md) — make CDP touch tests move from contact to a distinct baseline while keeping the gesture midpoint fixed.
 - [Browser 3D camera captures](fallout-pnp-browser-camera-rendering.md) — a camera pose callback can precede the first complete render; settle the frame before screenshot pixel checks.
+- [Obstacle gesture browser tests](fallout-pnp-obstacle-gesture-browser.md) — target floor cells at ground level and search outside all floating panels, especially in landscape.
 - [Vehicle AC default](fallout-pnp-vehicle-ac.md) — built-in manual vehicles start at editable AC 0 when no printed model AC exists.
 - [NOz tank availability](fallout-pnp-noz-tanks.md) — NOz requires an explicit available Nitrous-tanks flag; older profiles without it cannot boost until confirmed.
 - [Vehicle targeting](fallout-pnp-vehicle-targeting.md) — targeted parts follow the defender; moving vehicles default to −10% to hit, with no carryover to nonvehicles.

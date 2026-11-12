@@ -2040,6 +2040,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         <ObstacleEditorPopup
           visible={!!obstacleId}
           narrow={narrow}
+          landscape={mobileLandscape}
           topOffset={toolPanelTop}
           rightOffset={toolPanelRight}
           bottomOffset={toolPanelBottom}
@@ -2218,6 +2219,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             : true
         ) && !(cinematicCameraActive || vehicleMovementActive) ? (
           <View
+            testID={floatingHud ? 'combat-visualizer-floating-hud' : undefined}
             pointerEvents="box-none"
             style={floatingHud ? {
               position: 'absolute',
