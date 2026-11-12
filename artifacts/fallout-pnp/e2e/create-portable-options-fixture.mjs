@@ -1,12 +1,19 @@
 import { DEFAULT_SKILLS } from '../context/types.ts';
-import { createCampaignBundle, portraitAsset } from '../data/portableExports.ts';
+import { BUILT_IN_VEHICLES } from '../data/vehicles.ts';
+import { createCampaignBundle, vehiclePortraitAsset } from '../data/portableExports.ts';
 
 const [runId, campaignName] = process.argv.slice(2);
 if (!runId || !campaignName) throw new Error('Pass a unique run ID and campaign name.');
 
 const characterId = `native-portrait-options-${runId}`;
+const vehicleId = `native-vehicle-portrait-options-${runId}`;
 const portraitBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1iAAAAAASUVORK5CYII=';
-const asset = portraitAsset(characterId, 'image/png', portraitBase64);
+const vehicle = {
+  ...BUILT_IN_VEHICLES[0],
+  id: vehicleId,
+  isCustom: true,
+};
+const asset = vehiclePortraitAsset(vehicleId, 'image/png', portraitBase64);
 if (!asset) throw new Error('Could not create the portable portrait fixture.');
 
 const character = {
@@ -55,6 +62,7 @@ const bundle = createCampaignBundle({
   customArmor: [],
   customAmmo: [],
   customBestiaryTemplates: [],
+  customVehicles: [vehicle],
   initiativeEntries: [],
   currentRound: 1,
   combatActive: false,

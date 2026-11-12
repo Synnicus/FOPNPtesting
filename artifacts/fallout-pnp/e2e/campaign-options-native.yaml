@@ -311,9 +311,9 @@ appId: ${APP_ID}
     id: radio-toggle
     checked: false
 
-# Import a complete portable campaign with an embedded portrait and
+# Import a complete portable campaign with an embedded vehicle portrait and
 # non-default theme/audio preferences. The import status confirms that the
-# portrait was restored, and the option values must be applied immediately.
+# vehicle portrait was restored, and the option values must be applied immediately.
 - tapOn: "Close campaign options"
 - scrollUntilVisible:
     element: "PASTE JSON INSTEAD"

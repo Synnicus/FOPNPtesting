@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { isRadioStationRecord } from './radioStations.ts';
-import { parseCampaignFile } from './portableExports.ts';
+import { parseCampaignFile, restoreCampaignPortraits } from './portableExports.ts';
 
 const nativeFlowSource = readFileSync(
   new URL('../e2e/campaign-options-native.yaml', import.meta.url).pathname,
@@ -67,10 +67,11 @@ test('legacy campaign-options fixture includes a selectable non-default radio st
   ));
 });
 
-test('portable campaign-options native flow imports a portrait and reapplies saved preferences after restart', () => {
+test('portable campaign-options native flow imports a vehicle portrait and reapplies saved preferences after restart', async () => {
   const beforeRestart = nativeFlowSource.split('# The imported preferences must remain selected')[0] ?? '';
   const afterRestart = nativeFlowSource.split('# The imported preferences must remain selected')[1] ?? '';
   assert.match(beforeRestart, /PORTABLE_CAMPAIGN_JSON/);
+  assert.match(beforeRestart, /Campaign loaded successfully\. Restored 1 portrait\./);
   assert.match(beforeRestart, /Restored 1 portrait/);
   assert.match(beforeRestart, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(beforeRestart, /system-sounds-toggle[\s\S]*?checked: false/);
@@ -101,7 +102,14 @@ test('portable campaign-options native flow imports a portrait and reapplies sav
   assert.ok(parsed.ok && parsed.source === 'portable');
   if (!parsed.ok || parsed.source !== 'portable') return;
   assert.equal(parsed.bundle.assets.length, 1);
-  assert.equal(parsed.bundle.assets[0].kind, 'character-portrait');
+  const [asset] = parsed.bundle.assets;
+  assert.ok(asset?.kind === 'vehicle-portrait');
+  assert.equal(asset.vehicleId, parsed.bundle.state.customVehicles?.[0].id);
+  assert.equal(parsed.bundle.state.customVehicles?.[0].id, 'native-vehicle-portrait-options-portrait-options-test');
+  const restored = await restoreCampaignPortraits(parsed.bundle, async asset => `restored://${asset.kind}`);
+  assert.equal(restored.restored, 1);
+  assert.equal(restored.failed, 0);
+  assert.equal(restored.state.customVehicles?.[0].portrait, 'restored://vehicle-portrait');
   assert.equal(parsed.bundle.state.visualTheme, 'eastern');
   assert.equal(parsed.bundle.state.systemSoundsEnabled, false);
   assert.equal(parsed.bundle.state.combatSoundsEnabled, false);
