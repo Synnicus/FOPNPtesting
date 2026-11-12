@@ -57,10 +57,10 @@ function RepairButton({ label, detail, disabled, onConfirm }: { label: string; d
       <View style={{ gap: 6, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary }}>
         <Text style={{ fontSize: 12, color: colors.foreground, fontFamily: 'Inter_400Regular' }}>GM confirms: {detail}</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TouchableOpacity accessibilityRole="button" onPress={() => { setArmed(false); onConfirm(); }} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Confirm armor repair" onPress={() => { setArmed(false); onConfirm(); }} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>CONFIRM REPAIR</Text>
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" onPress={() => setArmed(false)} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel armor repair" onPress={() => setArmed(false)} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>NOT YET</Text>
           </TouchableOpacity>
         </View>
@@ -68,7 +68,7 @@ function RepairButton({ label, detail, disabled, onConfirm }: { label: string; d
     );
   }
   return (
-    <TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={() => setArmed(true)} style={{ minHeight: 40, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.35 : 1 }}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={() => setArmed(true)} style={{ minHeight: 40, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.35 : 1 }}>
       <Feather name="tool" size={13} color={colors.primary} />
       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.5 }}>{label}</Text>
     </TouchableOpacity>

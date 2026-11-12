@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import ts from 'typescript';
+import { URL } from 'node:url';
 import { DEFAULT_SKILLS } from '../context/types.ts';
 import type { Armor, Character, InitiativeEntry } from '../context/types.ts';
 import { addArmorWear, adjustedArmor, armorConditionModifier, armorHits, clampArmorHits, normalizeArmorCondition, setArmorHits, wornArmor } from './armorCondition.ts';
@@ -7,6 +13,79 @@ import { resolveArmorAwareSheet } from './armorEffects.ts';
 import { applyEquipmentDamage } from './equipmentDamage.ts';
 import { resolveAreaTarget } from './areaEffects.ts';
 import { applyProtection } from './armor.ts';
+
+const armorComponentStubs: Record<string, string> = {
+  'test:armor-condition-localized': `
+    const React = globalThis.__armorConditionTestReact;
+    export const LocalizedText = ({ children, ...props }) => React.createElement('Text', props, children);
+    export const LocalizedTouchableOpacity = ({ children, ...props }) => React.createElement('TouchableOpacity', props, children);
+  `,
+  'test:armor-condition-colors': `
+    export const useColors = () => ({
+      primary: '#0f0', primaryForeground: '#000', mutedForeground: '#888',
+      foreground: '#fff', background: '#111', border: '#555', card: '#222',
+      destructive: '#f00', radius: 6,
+    });
+  `,
+  'test:armor-condition-icons': `
+    const React = globalThis.__armorConditionTestReact;
+    export const Feather = props => React.createElement('Feather', props);
+  `,
+  'test:armor-condition-native': `
+    const React = globalThis.__armorConditionTestReact;
+    export const View = ({ children, ...props }) => React.createElement('View', props, children);
+  `,
+};
+
+let armorMeterModulePromise: Promise<typeof import('../components/EquipmentConditionPanel.tsx')> | undefined;
+
+async function loadArmorMeter() {
+  if (!armorMeterModulePromise) {
+    (globalThis as typeof globalThis & { __armorConditionTestReact?: typeof React }).__armorConditionTestReact = React;
+    const hooks = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier in armorComponentStubs) return { url: specifier, shortCircuit: true };
+        if (specifier === 'react-native') return { url: 'test:armor-condition-native', shortCircuit: true };
+        if (specifier === '@expo/vector-icons') return { url: 'test:armor-condition-icons', shortCircuit: true };
+        if (specifier === '@/components/LocalizedText') return { url: 'test:armor-condition-localized', shortCircuit: true };
+        if (specifier === '@/hooks/useColors') return { url: 'test:armor-condition-colors', shortCircuit: true };
+        if (specifier.startsWith('@/')) {
+          return nextResolve(new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, context);
+        }
+        if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
+          return nextResolve(`${specifier}.ts`, context);
+        }
+        return nextResolve(specifier, context);
+      },
+      load(url, context, nextLoad) {
+        if (url in armorComponentStubs) {
+          return { format: 'module', shortCircuit: true, source: armorComponentStubs[url] };
+        }
+        if (url.startsWith(new URL('../', import.meta.url).href) && /\.tsx?$/.test(url)) {
+          return {
+            format: 'module',
+            shortCircuit: true,
+            source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+              compilerOptions: {
+                target: ts.ScriptTarget.ES2022,
+                module: ts.ModuleKind.ESNext,
+                jsx: ts.JsxEmit.React,
+              },
+            }).outputText,
+          };
+        }
+        return nextLoad(url, context);
+      },
+    });
+    try {
+      armorMeterModulePromise = import('../components/EquipmentConditionPanel.tsx');
+      await armorMeterModulePromise;
+    } finally {
+      hooks.deregister();
+    }
+  }
+  return armorMeterModulePromise;
+}
 
 const body: Armor = {
   id: 'coat', name: 'Coat', slot: 'body', acBonus: 20, weight: 5, isCustom: true,
@@ -76,6 +155,72 @@ test('two-box armor repair preserves remaining hit segments and fractional prote
   const effective = adjustedArmor(body, repaired)!;
   assert.equal(effective.dtNormal, 4.75);
   assert.equal(effective.drNormal, 47.5);
+});
+
+test('armor repair changes only the selected piece after GM confirmation', async () => {
+  const { ArmorConditionMeter } = await loadArmorMeter();
+  const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let currentCharacter: Character = {
+    ...character,
+    armorConditionStates: [
+      { armorId: body.id, hitSegments: 34 },
+      { armorId: helmet.id, hitSegments: 17 },
+    ],
+  };
+  let updateCount = 0;
+  let renderer: ReactTestRenderer | undefined;
+  const setChar = (update: (current: Character) => Character) => {
+    updateCount++;
+    currentCharacter = update(currentCharacter);
+  };
+  const renderText = () => renderer!.root.findAll(node => String(node.type) === 'Text')
+    .flatMap(node => node.children.filter((child): child is string => typeof child === 'string'))
+    .join(' ');
+  const getRepairButton = (accessibilityLabel: string) =>
+    renderer!.root.findByProps({ accessibilityLabel });
+
+  await act(async () => {
+    renderer = create(React.createElement(ArmorConditionMeter, {
+      char: currentCharacter,
+      armor: body,
+      setChar,
+    }));
+  });
+
+  try {
+    assert.match(renderText(), /34\s*\/50 hits/);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 34);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 17);
+
+    await act(async () => getRepairButton('REPAIR ARMOR').props.onPress());
+    assert.match(renderText(), /34\s*\/50 hits/);
+    assert.equal(updateCount, 0);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 34);
+
+    await act(async () => getRepairButton('Cancel armor repair').props.onPress());
+    assert.match(renderText(), /34\s*\/50 hits/);
+    assert.equal(updateCount, 0);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 34);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 17);
+
+    await act(async () => getRepairButton('REPAIR ARMOR').props.onPress());
+    await act(async () => getRepairButton('Confirm armor repair').props.onPress());
+    await act(async () => renderer!.update(React.createElement(ArmorConditionMeter, {
+      char: currentCharacter,
+      armor: body,
+      setChar,
+    })));
+
+    assert.equal(updateCount, 1);
+    assert.match(renderText(), /24\s*\/50 hits/);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 24);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 17);
+  } finally {
+    if (renderer) await act(async () => renderer!.unmount());
+    globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
 });
 
 test('wear routes one piece per hit and excludes absorbed/zero-hit exposures', () => {
