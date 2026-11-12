@@ -763,6 +763,52 @@ appId: ${APP_ID}
     id: combat-defender-vehicle-movement-status
     text: "VEHICLE · Structure 175/175 HP · Stopped"
 
+# Storing a selected vehicle defender clears both its role and system target.
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-target-vehicle-system
+- tapOn:
+    id: combat-vehicle-system-option-engine
+- assertVisible: "TARGET: Engine 0/50 HP"
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn: "Store ${TEST_NAME}-Vehicle"
+- tapOn:
+    id: character-action-confirmation-confirm
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-name
+    text: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-defender-name
+    text: "Defender"
+
+# Restoring and reselecting the same vehicle must start at Structure.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: character-storage-toggle
+    direction: DOWN
+- tapOn:
+    id: character-storage-toggle
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn: "Restore ${TEST_NAME}-Vehicle"
+- tapOn:
+    id: character-action-confirmation-confirm
+- tapOn: "Combat"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- assertVisible: "TARGET: Structure"
+
 # Remove only this test's spawned vehicle and driver.
 - tapOn: "Characters"
 - scrollUntilVisible:

@@ -2559,6 +2559,9 @@ export default function CombatScreen() {
     const activeCharacterIds = new Set(characters.filter(character => !character.inStorage).map(character => character.id));
     setAttackerId(current => current && !activeCharacterIds.has(current) ? null : current);
     setDefenderId(current => current && !activeCharacterIds.has(current) ? null : current);
+    setSelectedVehicleSystemSelection(current =>
+      current && !activeCharacterIds.has(current.defenderId) ? null : current,
+    );
   }, [characters]);
 
   // Auto-switch the attacker to the active initiative entry's character while combat is active.
