@@ -2,8 +2,11 @@ import { DEFAULT_SKILLS } from '../context/types.ts';
 import { BUILT_IN_VEHICLES } from '../data/vehicles.ts';
 import { createCampaignBundle, vehiclePortraitAsset } from '../data/portableExports.ts';
 
-const [runId, campaignName] = process.argv.slice(2);
+const [runId, campaignName, mode] = process.argv.slice(2);
 if (!runId || !campaignName) throw new Error('Pass a unique run ID and campaign name.');
+if (mode !== undefined && mode !== 'partial-audio') {
+  throw new Error(`Unknown fixture mode: ${mode}`);
+}
 
 const characterId = `native-portrait-options-${runId}`;
 const vehicleId = `native-vehicle-portrait-options-${runId}`;
@@ -55,6 +58,15 @@ const character = {
   portrait: `data:image/png;base64,${portraitBase64}`,
 };
 
+const audioPreferences = mode === 'partial-audio'
+  ? { systemSoundsEnabled: false }
+  : {
+      systemSoundsEnabled: false,
+      combatSoundsEnabled: false,
+      combatSoundsVolume: 0.35,
+      musicEnabled: false,
+      musicVolume: 0.5,
+    };
 const bundle = createCampaignBundle({
   campaignName,
   characters: [character],
@@ -68,11 +80,7 @@ const bundle = createCampaignBundle({
   combatActive: false,
   activeEntryId: null,
   visualTheme: 'eastern',
-  systemSoundsEnabled: false,
-  combatSoundsEnabled: false,
-  combatSoundsVolume: 0.35,
-  musicEnabled: false,
-  musicVolume: 0.5,
+  ...audioPreferences,
 }, [asset]);
 
 process.stdout.write(JSON.stringify(bundle));

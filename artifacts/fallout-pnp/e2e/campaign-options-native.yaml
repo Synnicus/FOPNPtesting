@@ -364,6 +364,7 @@ appId: ${APP_ID}
       id: combat-sounds-volume
     direction: DOWN
 - assertVisible: "35%"
+
 - tapOn:
     id: combat-sounds-toggle
 - assertVisible:
@@ -414,3 +415,103 @@ appId: ${APP_ID}
       id: combat-sounds-volume
     direction: DOWN
 - assertVisible: "35%"
+
+# Import a partial portable campaign and ensure omitted audio preferences keep
+# their compatibility defaults without replacing the explicit system setting.
+- tapOn: "Close campaign options"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${PARTIAL_PORTABLE_CAMPAIGN_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "Campaign loaded successfully. Restored 1 portrait."
+- tapOn:
+    id: campaign-options-button
+- scrollUntilVisible:
+    element:
+      id: theme-option-eastern
+      checked: true
+    direction: UP
+- assertVisible:
+    id: theme-option-eastern
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: system-sounds-toggle
+      checked: false
+    direction: DOWN
+- assertVisible:
+    id: system-sounds-toggle
+    checked: false
+- scrollUntilVisible:
+    element:
+      id: combat-sounds-toggle
+      checked: true
+    direction: DOWN
+- assertVisible:
+    id: combat-sounds-toggle
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: combat-sounds-volume
+    direction: DOWN
+- assertVisible: "100%"
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: false
+    direction: DOWN
+- assertVisible:
+    id: radio-toggle
+    checked: false
+- tapOn: "Close campaign options"
+
+# Partial audio preferences must remain selected after a cold app restart.
+- stopApp
+- launchApp:
+    clearState: false
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-options-button
+- scrollUntilVisible:
+    element:
+      id: theme-option-eastern
+      checked: true
+    direction: UP
+- assertVisible:
+    id: theme-option-eastern
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: system-sounds-toggle
+      checked: false
+    direction: DOWN
+- assertVisible:
+    id: system-sounds-toggle
+    checked: false
+- scrollUntilVisible:
+    element:
+      id: combat-sounds-toggle
+      checked: true
+    direction: DOWN
+- assertVisible:
+    id: combat-sounds-toggle
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: combat-sounds-volume
+    direction: DOWN
+- assertVisible: "100%"
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: false
+    direction: DOWN
+- assertVisible:
+    id: radio-toggle
+    checked: false
