@@ -32,6 +32,32 @@ test('placement confirmation shows effective Traps and delegates the roll to the
   assert.match(placement, /setShowApActions\(false\)/);
 });
 
+test('canceling staged Lay Mine placement keeps AP spent but saves no device or token', () => {
+  const source = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const resolveStart = source.indexOf('const resolveLayDeviceAttempt');
+  const resolveEnd = source.indexOf('// ─── Injury helpers for crit effects', resolveStart);
+  const placement = source.slice(resolveStart, resolveEnd);
+  const cancelStart = source.indexOf('onCancelTrapPlacement={() => {');
+  const cancelEnd = source.indexOf('onTrapPlacementRequest={', cancelStart);
+  const cancellation = source.slice(cancelStart, cancelEnd);
+
+  assert.ok(resolveStart >= 0 && resolveEnd > resolveStart, 'Lay Mine resolution handler should exist');
+  assert.ok(cancelStart >= 0 && cancelEnd > cancelStart, 'board placement cancel handler should exist');
+  assert.ok(
+    placement.indexOf('spendAP(placementActor.id, AP_COSTS.LAYING_MINE)')
+      < placement.indexOf('setPendingTrapBoardPlacement({'),
+    'the character AP cost must be committed before placement is staged',
+  );
+  assert.match(placement, /setCombatActionMenuDismissRequest\(request => request \+ 1\)/);
+  assert.match(placement, /setShowApActions\(false\)/);
+  assert.match(cancellation, /setPendingTrapBoardPlacement\(null\)/);
+  assert.doesNotMatch(
+    cancellation,
+    /app\.addCharacter|app\.updateTacticalBoard|spendAP|restoreAP/,
+    'canceling the preview must not save a device or token or refund AP',
+  );
+});
+
 test('custom editor preserves profile references and supports profile-free legacy damage', () => {
   const source = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
   assert.match(source, /setAreaAttackProfileId\(w\.areaAttackProfileId\)/);

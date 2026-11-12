@@ -7,7 +7,7 @@ Mine and trap placement from the Combat Visualizer is a GM action: it does not r
 
 **Why:** The user wants mines and traps placed from the board menu to count as GM placement rather than an action by whichever character happens to be selected. Character AP is committed for the Traps-check attempt, not for the later board-position confirmation.
 
-**How to apply:** Keep the two placement paths distinct. Use a non-character owner for board-menu devices, preserve their manually confirmed success/failure flow, and do not alter the AP or owner behavior of the character-driven Lay Mine action. Stage successful devices as movable previews and persist them only on placement confirmation.
+**How to apply:** Keep the two placement paths distinct. Use a non-character owner for board-menu devices, preserve their manually confirmed success/failure flow, and do not alter the AP or owner behavior of the character-driven Lay Mine action. Stage successful devices as movable previews and persist them only on placement confirmation. Browser coverage of character Lay Mine must use the real calculator action menu; the isolated visualizer fixture exercises the GM-owned path and cannot validate character AP spending.
 
 ## Arming state
 

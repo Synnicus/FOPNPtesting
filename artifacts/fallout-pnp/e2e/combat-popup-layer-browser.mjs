@@ -66,6 +66,46 @@ async function waitFor(expression, description, timeoutMs = 90_000) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
+async function readCampaignSnapshot() {
+  return evaluate(`(async () => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('fallout-pnp-campaigns');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const serialized = await new Promise((resolve, reject) => {
+        const request = database.transaction('snapshots', 'readonly')
+          .objectStore('snapshots').get('@fallout_pnp_v4');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      if (typeof serialized !== 'string') return null;
+      const campaign = JSON.parse(serialized);
+      return {
+        characters: campaign.characters.map(({ id, currentAP, combatDevice }) => ({
+          id, currentAP, hasCombatDevice: !!combatDevice,
+        })),
+        tokens: campaign.tacticalBoard.tokens.map(({ characterId, q, r }) => ({ characterId, q, r })),
+      };
+    } finally {
+      database.close();
+    }
+  })()`);
+}
+
+async function waitForCampaignSnapshot(predicate, description, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const snapshot = await readCampaignSnapshot();
+      if (snapshot && predicate(snapshot)) return snapshot;
+    } catch {}
+    await delay(200);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
 async function click(testID) {
   const clicked = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="${testID}"]');
@@ -400,6 +440,65 @@ try {
     false,
     'Closing the visualizer with Lay Mine open must leave no mine dialog, picker, or action popup mounted',
   );
+
+  const mineSnapshot = await waitForCampaignSnapshot(
+    snapshot => snapshot.characters.some(character => character.id === 'browser-popup-character'),
+    'the actor campaign snapshot before a successful Lay Mine check',
+  );
+  const actorBeforeMine = mineSnapshot.characters.find(character => character.id === 'browser-popup-character');
+  assert.ok(actorBeforeMine, 'The Lay Mine actor should exist in the saved campaign');
+  const startingAP = actorBeforeMine.currentAP;
+  const savedDeviceIdsBefore = mineSnapshot.characters
+    .filter(character => character.hasCombatDevice)
+    .map(character => character.id)
+    .sort();
+  const savedTokensBefore = mineSnapshot.tokens;
+
+  await click('open-combat-visualizer');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-map-viewport"]')
+      && !!document.querySelector('[data-testid="tactical-board-token-browser-popup-character"]')`,
+    'the combat board and actor token for a successful Lay Mine check',
+  );
+  await tapToken('browser-popup-character');
+  await waitFor(`!!document.querySelector('[data-testid="combat-hud-open-actions"]')`,
+    'the actor actions control for the successful Lay Mine check', 15_000);
+  await click('combat-hud-open-actions');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-actions-popup"]')`,
+    'the combat actions popup for the successful Lay Mine check');
+  await click('combat-action-lay-mine');
+  await assertPickerAboveMap('SELECT MINE OR TRAP');
+  await click('combat-option-picker-option-t13_antipersonnel_mine');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-option-picker"]')
+      && !!document.querySelector('[data-testid="mine-trap-placement-dialog"]')`,
+    'the selected mine Traps-check dialog',
+  );
+  await click('place-device-success');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')
+      && !document.querySelector('[data-testid="mine-trap-placement-dialog"]')
+      && !document.querySelector('[data-testid="combat-visualizer-actions-popup"]')`,
+    'the action popup and Traps dialog to close as placement controls appear',
+  );
+  await waitForCampaignSnapshot(
+    snapshot => snapshot.characters.find(character => character.id === 'browser-popup-character')?.currentAP
+      === startingAP - 6,
+    'the six AP cost to save when the successful Traps outcome is confirmed',
+  );
+  await click('combat-visualizer-cancel-placement');
+  await waitFor(
+    `!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')`,
+    'the staged mine placement to cancel',
+  );
+  await waitForCampaignSnapshot(snapshot => {
+    const actor = snapshot.characters.find(character => character.id === 'browser-popup-character');
+    const savedDeviceIds = snapshot.characters.filter(character => character.hasCombatDevice)
+      .map(character => character.id).sort();
+    return actor?.currentAP === startingAP - 6
+      && JSON.stringify(savedDeviceIds) === JSON.stringify(savedDeviceIdsBefore)
+      && JSON.stringify(snapshot.tokens) === JSON.stringify(savedTokensBefore);
+  }, 'the canceled mine to remain unsaved while the actor keeps the AP cost');
 
   console.log('Browser combat-popup regression passed: chem, weapon, ammo, skill, mine, and trap dialogs render above the map, dismiss cleanly, and do not remain when returning to the calculator.');
 } catch (error) {
