@@ -35,6 +35,7 @@ import {
   createCharacterBundle,
   createEquipmentBundle,
   createVehicleBundle,
+  missingCustomWeaponMountsForVehicleExport,
   parseCampaignFile,
   parseIndividualFile,
   parsePortraitDataUri,
@@ -306,7 +307,7 @@ export default function CampaignScreen() {
   } = useApp();
   const { completeAction } = useAppTour();
   const [importJson, setImportJson] = useState('');
-  const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [status, setStatus] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showCampaignOptions, setShowCampaignOptions] = useState(false);
   const [showCampaignLibrary, setShowCampaignLibrary] = useState(false);
@@ -327,7 +328,7 @@ export default function CampaignScreen() {
   const vehicleCharacters = characters.filter(c => !!c.vehicle);
   const npcs = characters.filter(c => c.type === 'npc' && !c.vehicle);
 
-  const showStatus = (type: 'success' | 'error', message: string) => {
+  const showStatus = (type: 'success' | 'warning' | 'error', message: string) => {
     setStatus({ type, message });
     setTimeout(() => setStatus(null), 3000);
   };
@@ -835,11 +836,18 @@ export default function CampaignScreen() {
       const portrait = await readVehiclePortrait(vehicle);
       const asset = portrait?.kind === 'vehicle-portrait' ? portrait : null;
       const bundle = createVehicleBundle(vehicle, customWeapons, asset);
+      const missingWeaponMounts = missingCustomWeaponMountsForVehicleExport(vehicle, customWeapons);
       const filename = sanitizeFilename(`fallout-vehicle-${vehicle.name}`);
       const saved = await saveJsonFile(JSON.stringify(bundle, null, 2), filename);
       if (saved === null) return;
       const portraitNote = asset ? ' Picture included.' : vehicle.portrait ? ' Picture could not be read and was omitted.' : '';
-      showStatus('success', `${saved}${portraitNote}`);
+      const missingMountNames = missingWeaponMounts.map(slot => slot.name || slot.weaponId || 'Unnamed mount');
+      const shownMountNames = missingMountNames.slice(0, 3).join(', ');
+      const additionalMounts = missingMountNames.length > 3 ? `, and ${missingMountNames.length - 3} more` : '';
+      const warningNote = missingMountNames.length > 0
+        ? ` Custom weapon definitions for these mounts were not included: ${shownMountNames}${additionalMounts}. The vehicle file was still exported.`
+        : '';
+      showStatus(missingMountNames.length > 0 ? 'warning' : 'success', `${saved}${portraitNote}${warningNote}`);
     } catch {
       showStatus('error', `Could not export ${vehicle.name}.`);
     } finally {
@@ -1033,16 +1041,20 @@ export default function CampaignScreen() {
             padding: 14,
             borderRadius: colors.radius,
             borderWidth: 1,
-            backgroundColor: status.type === 'success' ? colors.success + '22' : colors.destructive + '22',
-            borderColor: status.type === 'success' ? colors.success : colors.destructive,
+            backgroundColor: status.type === 'success'
+              ? colors.success + '22'
+              : status.type === 'warning'
+                ? colors.warning + '22'
+                : colors.destructive + '22',
+            borderColor: status.type === 'success' ? colors.success : status.type === 'warning' ? colors.warning : colors.destructive,
             marginBottom: 16,
           }}>
             <Feather
-              name={status.type === 'success' ? 'check-circle' : 'alert-circle'}
+              name={status.type === 'success' ? 'check-circle' : status.type === 'warning' ? 'alert-triangle' : 'alert-circle'}
               size={18}
-              color={status.type === 'success' ? colors.success : colors.destructive}
+              color={status.type === 'success' ? colors.success : status.type === 'warning' ? colors.warning : colors.destructive}
             />
-            <Text style={{ color: status.type === 'success' ? colors.success : colors.destructive, fontFamily: 'Inter_500Medium', fontSize: 14, flex: 1 }}>
+            <Text style={{ color: status.type === 'success' ? colors.success : status.type === 'warning' ? colors.warning : colors.destructive, fontFamily: 'Inter_500Medium', fontSize: 14, flex: 1 }}>
               {status.message}
             </Text>
           </View>

@@ -38,6 +38,7 @@ import {
 import { getCampaignChemConditionTagId } from './chems.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
+import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import type { AmmoType } from './ammo.ts';
 import { getInjuryCauseText, updateInjuryCause } from './injuries.ts';
 import {
@@ -53,6 +54,7 @@ import {
   createCharacterBundle,
   createEquipmentBundle,
   createVehicleBundle,
+  missingCustomWeaponMountsForVehicleExport,
   portableFileNeedsSizeWarning,
   PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES,
   parseCampaignFile,
@@ -3001,24 +3003,33 @@ test('standalone vehicle files preserve Nitrous availability and accept legacy f
   }
 });
 
-test('vehicle bundles omit unresolved and built-in-only mounted weapon references', () => {
+test('vehicle export reports unresolved custom mounts but not built-in weapons', () => {
   const source: VehicleProfile = {
     ...BUILT_IN_VEHICLES[0],
     id: 'custom-vehicle-unresolved-mounts',
     name: 'Custom Vehicle With Unresolved Mounts',
     isCustom: true,
     weaponSlots: [
-      { id: 'built-in-slot', name: 'Built-in', weaponId: 'built-in-mounted', quantity: 1 },
+      { id: 'built-in-slot', name: 'Built-in', weaponId: BUILT_IN_WEAPONS[0].id, quantity: 1 },
+      { id: 'built-in-vehicle-slot', name: 'Built-in Vehicle Mount', weaponId: BUILT_IN_VEHICLE_WEAPONS[0].id, quantity: 1 },
+      { id: 'custom-slot', name: 'Available Custom', weaponId: customWeapon.id, quantity: 1 },
       { id: 'unresolved-slot', name: 'Unresolved', weaponId: 'missing-custom-weapon', quantity: 2 },
     ],
   };
-  const builtInMountedWeapon = { ...customWeapon, id: 'built-in-mounted', isCustom: false };
-  const bundle = createVehicleBundle(source, [builtInMountedWeapon, unrelatedWeapon]);
+  const bundle = createVehicleBundle(source, [customWeapon, unrelatedWeapon]);
 
-  assert.deepEqual(bundle.customWeapons, []);
+  assert.deepEqual(bundle.customWeapons.map(weapon => weapon.id), [customWeapon.id]);
+  assert.deepEqual(
+    missingCustomWeaponMountsForVehicleExport(source, [customWeapon, unrelatedWeapon])
+      .map(slot => slot.id),
+    ['unresolved-slot'],
+  );
   const parsed = parseIndividualFile(JSON.stringify(bundle));
   assert.equal(parsed.ok, true);
-  if (parsed.ok && parsed.kind === 'vehicle') assert.deepEqual(parsed.bundle.customWeapons, []);
+  if (parsed.ok && parsed.kind === 'vehicle') {
+    assert.deepEqual(parsed.bundle.customWeapons.map(weapon => weapon.id), [customWeapon.id]);
+    assert.deepEqual(parsed.bundle.vehicle.weaponSlots, source.weaponSlots);
+  }
 });
 
 test('legacy vehicle files without custom weapon definitions remain importable', () => {

@@ -11,6 +11,7 @@ import type {
   KarmaLogEntry,
   InitiativeEntry,
   VehicleProfile,
+  VehicleWeaponSlot,
   VehicleRepairRecord,
   Weapon,
   CampaignRaceTag,
@@ -29,6 +30,8 @@ import type {
 import { isKarmaLogEntry, MAX_KARMA, MIN_KARMA } from './karma.ts';
 import { isFactionReputationList } from './factionReputation.ts';
 import type { CampaignVisualTheme } from './campaignOptions.ts';
+import { BUILT_IN_WEAPONS } from './weapons.ts';
+import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import {
   isValidGhoulRadiationHealingRemainder,
   type GhoulRadiationHealingOption,
@@ -547,6 +550,24 @@ export function createVehicleBundle(
     customWeapons: customWeapons.filter(weapon => weapon.isCustom && weaponIds.has(weapon.id)),
     assets: validAsset ? [validAsset] : [],
   };
+}
+
+const BUILT_IN_VEHICLE_EXPORT_WEAPON_IDS = new Set(
+  [...BUILT_IN_WEAPONS, ...BUILT_IN_VEHICLE_WEAPONS].map(weapon => weapon.id),
+);
+
+export function missingCustomWeaponMountsForVehicleExport(
+  vehicle: VehicleProfile,
+  customWeapons: readonly Weapon[],
+): VehicleWeaponSlot[] {
+  const availableCustomWeaponIds = new Set(
+    customWeapons.filter(weapon => weapon.isCustom).map(weapon => weapon.id),
+  );
+  return (vehicle.weaponSlots ?? []).filter(slot =>
+    !!slot.weaponId
+    && !BUILT_IN_VEHICLE_EXPORT_WEAPON_IDS.has(slot.weaponId)
+    && !availableCustomWeaponIds.has(slot.weaponId),
+  );
 }
 
 function isCampaignState(value: unknown): value is CampaignStateSnapshot {
