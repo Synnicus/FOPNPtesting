@@ -42,7 +42,12 @@ import {
   normalizeAreaProfileRangeOverrides,
   type AreaProfileRangeOverrides,
 } from './areaEffects.ts';
-import { validateCustomPerk, validateCustomWeaponMod } from './customRules.ts';
+import {
+  normalizeCustomPerkTagLabels,
+  normalizeCustomWeaponModTagLabels,
+  validateCustomPerk,
+  validateCustomWeaponMod,
+} from './customRules.ts';
 import { validateCustomRace } from './races.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
 import { isCampaignStatusDefinition, isCharacterAddictionList } from './conditions.ts';
@@ -287,6 +292,18 @@ function sanitizeCampaignState(value: unknown): unknown {
       : {}),
     ...(Array.isArray(value.customArmor)
       ? { customArmor: value.customArmor.map(sanitizeEquipmentTags) }
+      : {}),
+    ...(Array.isArray(value.customWeaponMods)
+      ? {
+          customWeaponMods: value.customWeaponMods.map(mod =>
+            isRecord(mod) ? normalizeCustomWeaponModTagLabels(mod as unknown as CustomWeaponMod) : mod),
+        }
+      : {}),
+    ...(Array.isArray(value.customPerks)
+      ? {
+          customPerks: value.customPerks.map(perk =>
+            isRecord(perk) ? normalizeCustomPerkTagLabels(perk as unknown as CustomPerkDefinition) : perk),
+        }
       : {}),
   };
 }

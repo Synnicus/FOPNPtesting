@@ -300,6 +300,20 @@ test('AppProvider campaign storage lifecycle', async (t) => {
   const raw = JSON.stringify(fixture);
   const persistedRaw = JSON.stringify({
     ...fixture,
+    customWeaponMods: [{
+      ...customWeaponMod,
+      appliesToTagLabels: { 'campaign-ranged': 12 },
+    }],
+    customPerks: [
+      {
+        ...customPerk,
+        conditions: {
+          ...customPerk.conditions,
+          defenderWeaponTagLabels: { 'campaign-ranged': false },
+        },
+      },
+      legacyCustomPerk,
+    ],
     areaProfileRangeOverrides: {
       ...fixture.areaProfileRangeOverrides,
       'ammo:rocket_explosive': { main: 38, invalid: -1 },
@@ -436,7 +450,16 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.deepEqual(restored.campaignRuleTags, campaignRuleTags, `${reload}: custom tag definitions retained`);
       assert.deepEqual(restored.campaignRaceTags, campaignRaceTags, `${reload}: custom race tag definitions retained`);
       assert.deepEqual(restored.customWeaponMods[0]?.appliesToTags, customWeaponMod.appliesToTags, `${reload}: mod tag references retained`);
-      assert.deepEqual(restored.customPerks, [customPerk, legacyCustomPerk], `${reload}: defender-specific and legacy perk conditions retained`);
+      assert.equal(restored.customWeaponMods[0]?.appliesToTagLabels, undefined,
+        `${reload}: malformed optional mod labels are discarded`);
+      assert.deepEqual(restored.customPerks[0]?.conditions?.defenderWeaponTags, customPerk.conditions?.defenderWeaponTags,
+        `${reload}: perk tag references remain intact`);
+      assert.equal(restored.customPerks[0]?.conditions?.defenderWeaponTagLabels, undefined,
+        `${reload}: malformed optional perk labels are discarded`);
+      assert.deepEqual(restored.customPerks[0]?.effects, customPerk.effects,
+        `${reload}: perk effects remain intact`);
+      assert.deepEqual(restored.customPerks[1], legacyCustomPerk,
+        `${reload}: legacy perk without label metadata remains accepted`);
       const template = restored.customBestiaryTemplates[0];
       assert.equal(template.usesDerivedArmorClass, true, `${reload}: template repaired`);
       assert.deepEqual(template.raceTags, ['race-feral-ghoul', 'campaign-large-target'],

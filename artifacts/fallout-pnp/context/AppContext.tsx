@@ -143,6 +143,8 @@ import {
   type RadioStation,
 } from '@/data/radioStations';
 import {
+  normalizeCustomPerkTagLabels,
+  normalizeCustomWeaponModTagLabels,
   snapshotSelectedChemTagLabels,
   snapshotSelectedRuleTagLabels,
   validateCustomPerk,
@@ -1024,8 +1026,10 @@ function normalizePersistedState(parsed: AppState): AppState {
       ? normalized.hardcoreRadiationRules === true
       : legacyRadiationRules === true,
     customWeapons,
-    customWeaponMods: (normalized.customWeaponMods ?? []).filter(validateCustomWeaponMod),
-    customPerks: (normalized.customPerks ?? []).filter(validateCustomPerk),
+    customWeaponMods: (normalized.customWeaponMods ?? [])
+      .map(normalizeCustomWeaponModTagLabels).filter(validateCustomWeaponMod),
+    customPerks: (normalized.customPerks ?? [])
+      .map(normalizeCustomPerkTagLabels).filter(validateCustomPerk),
     customCombatVoiceProfiles: (normalized.customCombatVoiceProfiles ?? []).filter(isCustomCombatVoiceProfile),
     customCombatWeaponSoundProfiles: (normalized.customCombatWeaponSoundProfiles ?? [])
       .filter(isCustomCombatWeaponSoundProfile),
@@ -4030,14 +4034,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const campaignRuleTags = rules.campaignRuleTags.filter(tag =>
         !!tag.id && !!tag.label && (tag.retired === undefined || typeof tag.retired === 'boolean'));
       const tagSets = [campaignRuleTags, s.campaignRuleTags ?? []];
-      const customWeaponMods = rules.customWeaponMods.map(mod => {
+      const customWeaponMods = rules.customWeaponMods.map(normalizeCustomWeaponModTagLabels).map(mod => {
         const labels = snapshotSelectedRuleTagLabels(
           mod.appliesToTags, mod.appliesToTagLabels, ...tagSets,
         );
         const { appliesToTagLabels: _previousLabels, ...rest } = mod;
         return { ...rest, ...(Object.keys(labels).length ? { appliesToTagLabels: labels } : {}) };
       }).filter(validateCustomWeaponMod);
-      const customPerks = rules.customPerks.map(perk => {
+      const customPerks = rules.customPerks.map(normalizeCustomPerkTagLabels).map(perk => {
         if (!perk.conditions) return perk;
         const conditions = { ...perk.conditions };
         const weaponTagLabels = snapshotSelectedRuleTagLabels(

@@ -1713,6 +1713,69 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
   }
 });
 
+test('portable imports ignore malformed custom mod and perk tag labels', () => {
+  const selectedTag = 'portable-rule-tag';
+  const customWeaponMod: CustomWeaponMod = {
+    id: 'portable-tagged-mod',
+    name: 'Portable Scope',
+    description: 'A mod selected for a campaign tag.',
+    programmatic: true,
+    appliesToTags: [selectedTag],
+    effects: [{ id: 'portable-hit', kind: 'toHit', value: 4 }],
+  };
+  const customPerk: CustomPerkDefinition = {
+    id: 'portable-tagged-perk',
+    name: 'Portable Marksman',
+    description: 'A perk selected for a campaign tag.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: [selectedTag] },
+    effects: [{ id: 'portable-damage', kind: 'damage', value: 3 }],
+  };
+  const taggedWeapon: Weapon = {
+    ...customWeapon,
+    tags: [selectedTag],
+    mods: [customWeaponMod.id],
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    characters: [{ ...character, perks: [{ perkId: customPerk.id, rank: 1 }] }],
+    customWeapons: [taggedWeapon],
+    customWeaponMods: [customWeaponMod],
+    customPerks: [customPerk],
+  }, []);
+  const malformed = JSON.parse(JSON.stringify(bundle));
+  malformed.state.customWeaponMods[0].appliesToTagLabels = { [selectedTag]: 7 };
+  malformed.state.customPerks[0].conditions.weaponTagLabels = 'not a map';
+  malformed.state.customPerks[0].conditions.defenderArmorTagLabels = ['also invalid'];
+
+  const imported = parseCampaignFile(JSON.stringify(malformed));
+  assert.equal(imported.ok, true);
+  if (!imported.ok || imported.source !== 'portable') return;
+
+  const importedMod = imported.bundle.state.customWeaponMods?.[0];
+  const importedPerk = imported.bundle.state.customPerks?.[0];
+  const importedWeapon = imported.bundle.state.customWeapons[0];
+  const importedOwner = imported.bundle.state.characters[0];
+  assert.ok(importedMod);
+  assert.ok(importedPerk);
+  assert.deepEqual(importedMod.appliesToTags, [selectedTag]);
+  assert.deepEqual(importedMod.effects, customWeaponMod.effects);
+  assert.equal(importedMod.appliesToTagLabels, undefined);
+  assert.deepEqual(importedPerk.conditions?.weaponTags, [selectedTag]);
+  assert.deepEqual(importedPerk.effects, customPerk.effects);
+  assert.equal(importedPerk.conditions?.weaponTagLabels, undefined);
+  assert.equal(importedPerk.conditions?.defenderArmorTagLabels, undefined);
+  assert.equal(computeCustomWeaponModEffects(
+    importedWeapon.mods, [importedMod], importedWeapon,
+  ).toHit, 4);
+  assert.equal(computeCustomPerkEffects(importedOwner, [importedPerk], {
+    weapon: importedWeapon,
+  }).damageComponents[0]?.dmgBonus, 3);
+});
+
 test('portable campaign imports require custom weapon tags for their programmatic mods', () => {
   const taggedWeapon: Weapon = {
     ...customWeapon,

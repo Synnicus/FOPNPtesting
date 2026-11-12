@@ -29,6 +29,8 @@ import {
   inferWeaponTags,
   reverseCustomPerkOneTimeGrants,
   reverseCustomPerkOneTimeGrantsAboveRank,
+  normalizeCustomPerkTagLabels,
+  normalizeCustomWeaponModTagLabels,
   snapshotSelectedChemTagLabels,
   snapshotSelectedRuleTagLabels,
   summarizeCustomCriticalEffects,
@@ -873,6 +875,45 @@ test('description-only custom mods remain non-mechanical', () => {
   };
   assert.equal(validateCustomWeaponMod(mod), true);
   assert.equal(computeCustomWeaponModEffects(['flash'], [mod], weapon).range, 0);
+});
+
+test('malformed optional tag labels do not invalidate custom mods or perks', () => {
+  const mod = {
+    id: 'malformed-label-mod',
+    name: 'Tagged Mod',
+    description: '',
+    programmatic: true,
+    appliesToTags: ['campaign-ranged'],
+    appliesToTagLabels: { 'campaign-ranged': 12, 'other-tag': '  ' },
+    effects: [{ id: 'to-hit', kind: 'toHit', value: 4 }],
+  } as unknown as CustomWeaponMod;
+  const perk = {
+    id: 'malformed-label-perk',
+    name: 'Tagged Perk',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: {
+      weaponTags: ['campaign-ranged'],
+      weaponTagLabels: 'not a map',
+      defenderWeaponTagLabels: { 'campaign-ranged': false },
+    },
+    effects: [{ id: 'damage', kind: 'damage', value: 3 }],
+  } as unknown as CustomPerkDefinition;
+
+  assert.equal(validateCustomWeaponMod(mod), true);
+  assert.equal(validateCustomPerk(perk), true);
+  const normalizedMod = normalizeCustomWeaponModTagLabels(mod);
+  const normalizedPerk = normalizeCustomPerkTagLabels(perk);
+  assert.equal(normalizedMod.appliesToTagLabels, undefined);
+  assert.deepEqual(normalizedMod.appliesToTags, ['campaign-ranged']);
+  assert.deepEqual(normalizedMod.effects, mod.effects);
+  assert.equal(normalizedPerk.conditions?.weaponTagLabels, undefined);
+  assert.equal(normalizedPerk.conditions?.defenderWeaponTagLabels, undefined);
+  assert.deepEqual(normalizedPerk.conditions?.weaponTags, ['campaign-ranged']);
+  assert.deepEqual(normalizedPerk.effects, perk.effects);
 });
 
 test('custom perk conditions require every populated group and allow any listed value in each group', () => {

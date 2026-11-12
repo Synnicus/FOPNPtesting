@@ -1176,9 +1176,47 @@ function isStringList(value: unknown): value is string[] {
   return value === undefined || Array.isArray(value) && value.every(item => typeof item === 'string');
 }
 
-function isStringMap(value: unknown): value is Record<string, string> | undefined {
-  return value === undefined || isRecord(value)
-    && Object.entries(value).every(([key, item]) => !!key && typeof item === 'string' && !!item.trim());
+function normalizeStringMap(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).filter(([key, label]) =>
+    !!key && typeof label === 'string' && !!label.trim());
+  return entries.length ? Object.fromEntries(entries as [string, string][]) : undefined;
+}
+
+/** Drop malformed optional labels without changing the selected tag references. */
+export function normalizeCustomWeaponModTagLabels(value: CustomWeaponMod): CustomWeaponMod {
+  const { appliesToTagLabels: _labels, ...mod } = value;
+  const labels = normalizeStringMap(value.appliesToTagLabels);
+  return { ...mod, ...(labels ? { appliesToTagLabels: labels } : {}) };
+}
+
+/** Drop malformed optional condition labels without changing conditions or effects. */
+export function normalizeCustomPerkTagLabels(value: CustomPerkDefinition): CustomPerkDefinition {
+  if (!value.conditions) return value;
+  const {
+    weaponTagLabels: _weaponLabels,
+    armorTagLabels: _armorLabels,
+    defenderWeaponTagLabels: _defenderWeaponLabels,
+    defenderArmorTagLabels: _defenderArmorLabels,
+    defenderChemTagLabels: _defenderChemLabels,
+    ...conditions
+  } = value.conditions;
+  const weaponTagLabels = normalizeStringMap(value.conditions.weaponTagLabels);
+  const armorTagLabels = normalizeStringMap(value.conditions.armorTagLabels);
+  const defenderWeaponTagLabels = normalizeStringMap(value.conditions.defenderWeaponTagLabels);
+  const defenderArmorTagLabels = normalizeStringMap(value.conditions.defenderArmorTagLabels);
+  const defenderChemTagLabels = normalizeStringMap(value.conditions.defenderChemTagLabels);
+  return {
+    ...value,
+    conditions: {
+      ...conditions,
+      ...(weaponTagLabels ? { weaponTagLabels } : {}),
+      ...(armorTagLabels ? { armorTagLabels } : {}),
+      ...(defenderWeaponTagLabels ? { defenderWeaponTagLabels } : {}),
+      ...(defenderArmorTagLabels ? { defenderArmorTagLabels } : {}),
+      ...(defenderChemTagLabels ? { defenderChemTagLabels } : {}),
+    },
+  };
 }
 
 function validRuleEffect(value: unknown, kinds: Set<string>): value is CustomRuleEffect {
@@ -1197,9 +1235,7 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
   if (value === undefined) return true;
   if (!isRecord(value)) return false;
   return isStringList(value.weaponTags)
-    && isStringMap(value.weaponTagLabels)
     && isStringList(value.armorTags)
-    && isStringMap(value.armorTagLabels)
     && isStringList(value.statuses)
     && isStringList(value.attackerRaces)
     && isStringList(value.attackerRaceTags)
@@ -1208,12 +1244,9 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
     && isStringList(value.defenderRaceTags)
     && isStringList(value.defenderTraits)
     && isStringList(value.defenderWeaponTags)
-    && isStringMap(value.defenderWeaponTagLabels)
     && isStringList(value.defenderArmorTags)
-    && isStringMap(value.defenderArmorTagLabels)
     && isStringList(value.defenderStatuses)
     && isStringList(value.defenderChemTags)
-    && isStringMap(value.defenderChemTagLabels)
     && (value.hpBelowPercent === undefined
       || typeof value.hpBelowPercent === 'number'
         && Number.isInteger(value.hpBelowPercent)
@@ -1229,7 +1262,6 @@ export function validateCustomWeaponMod(value: unknown): value is CustomWeaponMo
     && typeof value.name === 'string' && value.name.trim().length > 0
     && typeof value.description === 'string' && typeof value.programmatic === 'boolean'
     && isStringList(value.appliesToTags)
-    && isStringMap(value.appliesToTagLabels)
     && Array.isArray(value.effects)
     && value.effects.every(effect => validRuleEffect(effect, WEAPON_MOD_EFFECTS)
       && effect.application !== 'oneTime');
