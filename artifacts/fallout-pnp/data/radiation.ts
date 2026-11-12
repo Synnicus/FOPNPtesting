@@ -30,6 +30,17 @@ export function applyGhoulRadiationRuleChange<T extends RadiationGainState>(
   return { ...current, ghoulRadiationHealingRemainder: undefined };
 }
 
+/** A Ghoul's partial healing progress is race-specific. Discard it when the
+ * character stops being a Ghoul so it cannot be reused if they change back. */
+export function applyGhoulRaceChange<T extends RadiationGainState>(
+  current: T,
+  previousRace: string,
+  nextRace: string,
+): T {
+  if (previousRace !== 'ghoul' || nextRace === 'ghoul') return current;
+  return { ...current, ghoulRadiationHealingRemainder: undefined };
+}
+
 export interface RadiationGainState {
   accumulatedRadiation?: number;
   currentHp: number;

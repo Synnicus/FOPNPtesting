@@ -6,6 +6,7 @@ import { BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { resolveAreaTarget } from './areaEffects.ts';
 import {
+  applyGhoulRaceChange,
   applyGhoulRadiationRuleChange,
   applyRadiationGain,
   ghoulRadiationHealingDivisor,
@@ -213,6 +214,23 @@ test('changing Ghoul radiation settings clears partial progress without changing
     ),
     unchanged,
     'changing Ghoul-specific settings does not alter another race',
+  );
+});
+
+test('changing away from Ghoul clears partial healing progress before a later return', () => {
+  const ghoul = { accumulatedRadiation: 42, currentHp: 4, ghoulRadiationHealingRemainder: 7 };
+  const changedRace = applyGhoulRaceChange(ghoul, 'ghoul', 'human');
+
+  assert.equal(changedRace.accumulatedRadiation, 42, 'changing race does not alter accumulated radiation');
+  assert.equal(changedRace.currentHp, 4, 'changing race does not award or remove HP');
+  assert.equal(changedRace.ghoulRadiationHealingRemainder, undefined, 'Ghoul-only partial progress is cleared');
+
+  const returnedToGhoul = applyGhoulRaceChange(changedRace, 'human', 'ghoul');
+  assert.equal(returnedToGhoul, changedRace, 'returning to Ghoul does not recreate discarded progress');
+  assert.deepEqual(
+    applyRadiationGain(returnedToGhoul, 3, 10, 10),
+    { accumulatedRadiation: 45, currentHp: 4, ghoulRadiationHealingRemainder: 3 },
+    'new radiation starts a fresh healing threshold',
   );
 });
 

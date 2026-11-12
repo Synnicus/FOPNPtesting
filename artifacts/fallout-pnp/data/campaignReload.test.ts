@@ -1033,6 +1033,39 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(current().characters[0].currentHp, 6, 'transferred remainder grants one HP when completed');
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
 
+        await act(async () => {
+          current().adjustRadiation(ghoul.id, 7);
+        });
+        const partiallyHealedGhoul = current().characters[0];
+        assert.equal(partiallyHealedGhoul.ghoulRadiationHealingRemainder, 7);
+        await act(async () => {
+          current().updateCharacter({ ...partiallyHealedGhoul, race: 'human' });
+        });
+        const human = current().characters[0];
+        assert.equal(human.ghoulRadiationHealingRemainder, undefined,
+          'changing away from Ghoul clears partial healing progress');
+        assert.equal(human.currentHp, 6, 'changing race does not alter HP');
+        assert.equal(human.accumulatedRadiation, 27, 'changing race does not alter accumulated radiation');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
+          undefined,
+          'autosave does not retain Ghoul progress on another race',
+        );
+
+        await act(async () => {
+          current().updateCharacter({ ...human, race: 'ghoul' });
+          current().adjustRadiation(ghoul.id, 3);
+        });
+        assert.equal(current().characters[0].currentHp, 6,
+          'returning to Ghoul cannot convert discarded progress into HP');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 3);
+        await act(async () => {
+          current().adjustRadiation(ghoul.id, 7);
+        });
+        assert.equal(current().characters[0].currentHp, 7,
+          'only fresh radiation after the race change completes a healing threshold');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
+
         for (const invalidRemainder of [-1, 9.5, 10]) {
           await act(async () => renderer!.unmount());
           renderer = undefined;

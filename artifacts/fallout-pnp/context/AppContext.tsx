@@ -105,6 +105,7 @@ import {
   PORTRAIT_IMPORT_DIRECTORY_PREFIX,
 } from '@/data/portraitStorageCleanup';
 import {
+  applyGhoulRaceChange,
   applyGhoulRadiationRuleChange,
   applyRadiationGain,
   ghoulRadiationHealingDivisor,
@@ -1874,7 +1875,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? provisionNpcAmmo(normalized, [...BUILT_IN_WEAPONS, ...s.customWeapons], [...AMMO_TYPES, ...s.customAmmo])
         : normalized;
       const previousCharacter = s.characters.find(c => c.id === migratedCharacter.id);
-      const updatedCharacters = s.characters.map(c => c.id === migratedCharacter.id ? characterWithNpcAmmo : c);
+      const characterAfterRaceChange = previousCharacter
+        ? applyGhoulRaceChange(characterWithNpcAmmo, previousCharacter.race, characterWithNpcAmmo.race)
+        : characterWithNpcAmmo;
+      const updatedCharacters = s.characters.map(c => c.id === migratedCharacter.id ? characterAfterRaceChange : c);
       let updatedInitiativeEntries = syncVehicleInitiativeEntries(
         s.initiativeEntries.map(entry =>
           entry.characterId === migratedCharacter.id
@@ -1895,17 +1899,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (
         s.combatActive
         && previousCharacter?.inStorage
-        && !characterWithNpcAmmo.inStorage
-        && characterWithNpcAmmo.vehicle
-        && !updatedInitiativeEntries.some(entry => entry.turnKind === 'vehicle' && entry.characterId === characterWithNpcAmmo.id)
+        && !characterAfterRaceChange.inStorage
+        && characterAfterRaceChange.vehicle
+        && !updatedInitiativeEntries.some(entry => entry.turnKind === 'vehicle' && entry.characterId === characterAfterRaceChange.id)
       ) {
-        const driverEntry = characterWithNpcAmmo.vehicleCrew?.pilotCharacterId
+        const driverEntry = characterAfterRaceChange.vehicleCrew?.pilotCharacterId
           ? updatedInitiativeEntries.find(entry =>
-              entry.characterId === characterWithNpcAmmo.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
+              entry.characterId === characterAfterRaceChange.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
           : undefined;
         updatedInitiativeEntries = syncVehicleInitiativeEntries([
           ...updatedInitiativeEntries,
-          createVehicleInitiativeEntry(characterWithNpcAmmo, driverEntry),
+          createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry),
         ], updatedCharacters);
       }
       const activeEntryId = updatedInitiativeEntries.some(entry => entry.id === s.activeEntryId)
