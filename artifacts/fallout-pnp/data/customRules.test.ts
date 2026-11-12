@@ -43,7 +43,11 @@ import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { BUILT_IN_ARMOR } from './armor.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
-import { resolveAmmoDamageComponents } from './attackResolution.ts';
+import {
+  resolveAmmoDamageComponents,
+  resolveDamagePipeline,
+  resolveDamageProtection,
+} from './attackResolution.ts';
 
 const weapon = {
   id: 'rifle',
@@ -1350,6 +1354,83 @@ test('status-based custom perk bonuses update consistently in character-sheet an
     combatSkillBonus: 0,
     combatToHit: 0,
   });
+});
+
+test('defender status perks update AC and damage resistance as the target recovers', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'status-defense-perk',
+    name: 'Toxic Guard',
+    description: 'Hardens the defender while poisoned or hidden.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderStatuses: ['poisoned', 'hidden'] },
+    effects: [
+      { id: 'status-ac', kind: 'armorClass', value: 5 },
+      { id: 'status-fire-resistance', kind: 'damageResistance', damageType: 'fire', value: 25 },
+    ],
+  };
+  const target = {
+    ...character,
+    id: 'status-defense-target',
+    conditions: [],
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+
+  // This mirrors the combat screen's target-side perk and protection modifiers.
+  const combatDefense = (defender: Character) => {
+    const effects = computeCustomPerkEffects(defender, [perk], { defender });
+    const protection = resolveDamageProtection({
+      baseDT: 0,
+      baseDR: 15,
+      defenderDRModifier: effects.damageResistance.fire ?? 0,
+    });
+    const damage = resolveDamagePipeline({
+      initialDiceDamage: 20,
+      flatDamageBonus: 0,
+      criticalMultiplier: 1,
+      damageThreshold: protection.effectiveDT,
+      damageResistance: protection.effectiveDR,
+    });
+    return {
+      armorClass: 6 + effects.armorClass,
+      damageResistance: protection.effectiveDR,
+      damageTaken: damage.finalDamage,
+    };
+  };
+
+  assert.deepEqual(combatDefense(target), {
+    armorClass: 6,
+    damageResistance: 15,
+    damageTaken: 17,
+  }, 'without a matching defender status, no defensive bonus applies');
+
+  const poisoned = { ...target, conditions: ['poisoned'] } as Character;
+  assert.deepEqual(combatDefense(poisoned), {
+    armorClass: 11,
+    damageResistance: 40,
+    damageTaken: 12,
+  }, 'the required status activates both defenses in combat');
+
+  assert.deepEqual(combatDefense({ ...poisoned, conditions: [] } as Character), {
+    armorClass: 6,
+    damageResistance: 15,
+    damageTaken: 17,
+  }, 'removing the only matching status clears the bonus');
+
+  const poisonedAndHidden = { ...target, conditions: ['poisoned', 'hidden'] } as Character;
+  assert.deepEqual(combatDefense({ ...poisonedAndHidden, conditions: ['hidden'] } as Character), {
+    armorClass: 11,
+    damageResistance: 40,
+    damageTaken: 12,
+  }, 'one remaining selected status keeps the defensive bonus active');
+
+  assert.deepEqual(combatDefense({ ...poisonedAndHidden, conditions: [] } as Character), {
+    armorClass: 6,
+    damageResistance: 15,
+    damageTaken: 17,
+  }, 'the bonus clears after the target loses every matching status');
 });
 
 test('combat perk race and trait requirements follow their owner, while defender race requirements follow the target', () => {
