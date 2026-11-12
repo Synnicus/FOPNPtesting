@@ -122,7 +122,7 @@ async function inspectHud(width, height) {
     width, height, deviceScaleFactor: 1, mobile: false,
   });
   await cdp('Page.navigate', {
-    url: `${baseUrl}/combat-tool-panels-test?platform=web&selectCharacter=1&hudFit=1`,
+    url: `${baseUrl}/combat-tool-panels-test?platform=web&selectCharacter=1&hudFit=1&hudLabels=long`,
   });
 
   const requiredIds = [
@@ -176,7 +176,10 @@ async function inspectHud(width, height) {
       status: rect(byId('combat-hud-character-status')),
       center: rect(byId('combat-hud-center-controls')),
       weapon: rect(document.querySelector('[data-testid^="combat-hud-weapon-"]')),
+      weaponName: rect(byId('combat-hud-weapon-name')),
+      weaponApSummary: rect(byId('combat-hud-weapon-ap-summary')),
       reload: rect(byId('combat-hud-reload')),
+      reloadLabel: rect(byId('combat-hud-reload-label')),
       reloadControls: rect(byId('combat-hud-reload-controls')),
       modes: rect(byId('combat-hud-fire-modes')),
       actions: rect(byId('combat-hud-action-controls')),
@@ -190,6 +193,12 @@ async function inspectHud(width, height) {
     };
     const visibleModes = [...document.querySelectorAll('[data-testid^="combat-hud-fire-mode-"]')]
       .map(element => ({ id: element.getAttribute('data-testid'), ...rect(element) }));
+    const weapon = byId('combat-hud-weapon-browser-test-ammo-weapon');
+    const reload = byId('combat-hud-reload');
+    const modeLabels = [...document.querySelectorAll('[data-testid^="combat-hud-fire-mode-label-"]')]
+      .map(element => ({ id: element.getAttribute('data-testid'), text: element.textContent.trim(), ...rect(element) }));
+    const modeApLabels = [...document.querySelectorAll('[data-testid^="combat-hud-fire-mode-ap-"]')]
+      .map(element => ({ id: element.getAttribute('data-testid'), text: element.textContent.trim(), ...rect(element) }));
     const hitTests = [
       'combat-hud-log', 'combat-hud-token-settings', 'combat-hud-character-status',
       ...[...document.querySelectorAll('[data-testid^="combat-hud-weapon-"]')]
@@ -221,6 +230,12 @@ async function inspectHud(width, height) {
         scrollHeight: document.documentElement.scrollHeight,
       },
       selectedName: byId('combat-hud-selected-character-name').textContent.trim(),
+      weaponNameText: byId('combat-hud-weapon-name').textContent.trim(),
+      weaponApSummaryText: byId('combat-hud-weapon-ap-summary').textContent.trim(),
+      reloadLabelText: byId('combat-hud-reload-label').textContent.trim(),
+      reloadDisabled: reload.disabled || reload.getAttribute('aria-disabled') === 'true',
+      modeLabels,
+      modeApLabels,
       groups, visibleModes, hitTests,
       scrollableControls: {
         centerOverflowX: byId('combat-hud-center-controls').scrollWidth
@@ -230,7 +245,7 @@ async function inspectHud(width, height) {
   })()`));
 
   const nonzero = ['dock', 'log', 'selected', 'name', 'portrait', 'status', 'center',
-    'weapon', 'reload', 'reloadControls', 'modes', 'actions', 'target', 'move',
+    'weapon', 'weaponName', 'weaponApSummary', 'reload', 'reloadLabel', 'reloadControls', 'modes', 'actions', 'target', 'move',
     'attack', 'openActions', 'endTurn'];
   for (const key of nonzero) {
     const box = layout.groups[key];
@@ -240,7 +255,27 @@ async function inspectHud(width, height) {
       `${key} should stay inside the viewport at ${width}x${height}: ${JSON.stringify(box)}`);
   }
   assert.ok(layout.selectedName.length > 0, `The selected combatant name should render: ${JSON.stringify(layout)}`);
+  assert.match(layout.weaponNameText, /^Custom:/, `The long custom weapon name should render: ${JSON.stringify(layout)}`);
+  assert.match(layout.weaponApSummaryText, /S125 A250 B375/,
+    `The full AP cost summary should remain available: ${JSON.stringify(layout)}`);
+  assert.equal(layout.reloadLabelText, 'RELOAD', `The compact Reload label should stay readable: ${JSON.stringify(layout)}`);
   assert.ok(layout.visibleModes.length > 0, `At least one shot mode should render: ${JSON.stringify(layout)}`);
+  assert.deepEqual(layout.modeApLabels.map(label => label.text), ['125 AP', '250 AP', '375 AP'],
+    `Every shot-mode AP cost should render as a readable label: ${JSON.stringify(layout.modeApLabels)}`);
+  for (const label of [layout.groups.weaponName, layout.groups.weaponApSummary, layout.groups.reloadLabel,
+    ...layout.modeLabels, ...layout.modeApLabels]) {
+    const parent = label.id?.startsWith('combat-hud-fire-mode-')
+      ? layout.visibleModes.find(mode => mode.id === label.id.replace('combat-hud-fire-mode-label-', 'combat-hud-fire-mode-').replace('combat-hud-fire-mode-ap-', 'combat-hud-fire-mode-'))
+      : null;
+    const outer = parent ?? (label === layout.groups.weaponName || label === layout.groups.weaponApSummary
+      ? layout.groups.weapon
+      : label === layout.groups.reloadLabel ? layout.groups.reload : null);
+    if (outer) {
+      assert.ok(label.left >= outer.left - 1 && label.right <= outer.right + 1,
+        `Text ${label.id ?? 'label'} should remain within its fixed-size control: ${JSON.stringify({ label, outer })}`);
+    }
+  }
+  assert.equal(layout.reloadDisabled, false, 'The ready weapon should have an enabled Reload action');
 
   const separated = [
     ['log', 'portrait'],
@@ -270,6 +305,97 @@ async function inspectHud(width, height) {
   assert.ok(layout.hitTests.every(result => !result.disabled),
     `Every HUD control should remain enabled during the active combat turn: ${JSON.stringify(layout.hitTests)}`);
   return layout;
+}
+
+async function inspectAmmoControlStates(width, height, readyLayout) {
+  const originalGeometry = {
+    weapon: readyLayout.groups.weapon,
+    reloadControls: readyLayout.groups.reloadControls,
+    actions: readyLayout.groups.actions,
+    actionButtons: [
+      readyLayout.groups.target,
+      readyLayout.groups.move,
+      readyLayout.groups.attack,
+      readyLayout.groups.openActions,
+      readyLayout.groups.endTurn,
+    ],
+  };
+  const setState = async state => {
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-hud-labels-set-ammo-state', {
+      detail: ${JSON.stringify(state)}
+    }))`);
+  };
+  const readState = () => evaluate(`(() => {
+    const rect = id => {
+      const element = document.querySelector('[data-testid="' + id + '"]');
+      if (!element) return null;
+      const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    const reload = document.querySelector('[data-testid="combat-hud-reload"]');
+    return {
+      weapon: rect('combat-hud-weapon-browser-test-ammo-weapon'),
+      reloadControls: rect('combat-hud-reload-controls'),
+      reload: rect('combat-hud-reload'),
+      reloadLabel: document.querySelector('[data-testid="combat-hud-reload-label"]')?.textContent.trim() ?? null,
+      reloadDisabled: reload ? reload.disabled || reload.getAttribute('aria-disabled') === 'true' : null,
+      actions: rect('combat-hud-action-controls'),
+      actionButtons: ['combat-hud-target', 'combat-hud-move', 'combat-hud-attack',
+        'combat-hud-open-actions', 'combat-hud-end-turn'].map(rect),
+      changeAmmoPresent: !!document.querySelector('[data-testid="combat-hud-change-ammo"]'),
+      weaponName: document.querySelector('[data-testid="combat-hud-weapon-name"]')?.textContent.trim() ?? null,
+    };
+  })()`);
+  const assertSameSize = (actual, expected, label) => {
+    assert.ok(actual && Math.abs(actual.width - expected.width) <= 1
+      && Math.abs(actual.height - expected.height) <= 1,
+    `${label} should not resize when only the label or reload state changes: ${JSON.stringify({ actual, expected })}`);
+  };
+
+  await setState('blocked');
+  await waitFor(`(() => {
+    const reload = document.querySelector('[data-testid="combat-hud-reload"]');
+    return reload && (reload.disabled || reload.getAttribute('aria-disabled') === 'true');
+  })()`, `the disabled Reload state at ${width}x${height}`);
+  const blocked = await readState();
+  assert.equal(blocked.reloadLabel, 'RELOAD');
+  assert.equal(blocked.reloadDisabled, true);
+  assert.equal(blocked.changeAmmoPresent, false,
+    'The HUD should not add a separate Change Ammo action to its reload controls');
+  assertSameSize(blocked.weapon, originalGeometry.weapon, 'The selected weapon button');
+  assertSameSize(blocked.reloadControls, originalGeometry.reloadControls, 'The Reload control group');
+  assert.equal(blocked.actions.width, originalGeometry.actions.width,
+    'Disabling Reload should not change the right-side action group width');
+  blocked.actionButtons.forEach((button, index) =>
+    assertSameSize(button, originalGeometry.actionButtons[index], 'A right-side action button'));
+  assert.ok(blocked.reloadControls.right <= blocked.actions.left + 1,
+    `Disabled Reload should remain in its own control area: ${JSON.stringify(blocked)}`);
+
+  await setState('without-magazine');
+  await waitFor(`!document.querySelector('[data-testid="combat-hud-reload"]')
+    && !document.querySelector('[data-testid="combat-hud-reload-controls"]')`,
+  `Reload to be absent for a weapon without a magazine at ${width}x${height}`);
+  const withoutMagazine = await readState();
+  assert.equal(withoutMagazine.reload, null);
+  assert.equal(withoutMagazine.reloadControls, null);
+  assert.equal(withoutMagazine.reloadLabel, null);
+  assert.equal(withoutMagazine.changeAmmoPresent, false);
+  assert.ok(withoutMagazine.weaponName.startsWith('Custom:'),
+    'The long custom name should remain available when no reload control applies');
+  assert.equal(withoutMagazine.actions.width, originalGeometry.actions.width,
+    'Removing Reload should not resize the right-side action group');
+  withoutMagazine.actionButtons.forEach((button, index) =>
+    assertSameSize(button, originalGeometry.actionButtons[index], 'A right-side action button'));
+  assert.ok(withoutMagazine.actions.left >= -1
+    && withoutMagazine.actions.right <= width + 1
+    && withoutMagazine.actions.bottom <= height + 1,
+  `Removing Reload should not hide or move the action group: ${JSON.stringify(withoutMagazine)}`);
+
+  await setState('ready');
+  await waitFor(`(() => {
+    const reload = document.querySelector('[data-testid="combat-hud-reload"]');
+    return reload && !reload.disabled && reload.getAttribute('aria-disabled') !== 'true';
+  })()`, `Reload to return to its enabled state at ${width}x${height}`);
 }
 
 try {
@@ -306,7 +432,9 @@ try {
 
   const layouts = [];
   for (const [width, height] of [[568, 320], [844, 390]]) {
-    layouts.push(await inspectHud(width, height));
+    const layout = await inspectHud(width, height);
+    layouts.push(layout);
+    await inspectAmmoControlStates(width, height, layout);
   }
   console.log(`Selected combat HUD fits and remains interactive at narrow 568x320 and wide 844x390 landscape sizes: ${JSON.stringify(layouts.map(({ viewport, selectedName, groups }) => ({ viewport, selectedName, dock: groups.dock, log: groups.log, portrait: groups.portrait, status: groups.status, weapon: groups.weapon, reload: groups.reload, modes: groups.modes, actions: groups.actions })))}`);
 } catch (error) {

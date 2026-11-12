@@ -80,6 +80,11 @@ test('weapon, reload, and fire-mode controls use the measured center width', () 
   assert.match(dock, /paddingVertical: horizontalLayout \? \(compact \? 3 : 4\) : 7\.5/);
   assert.match(dock, /horizontalLayout \? \(compact \? 68 : 72\) : undefined/);
   assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?testID="combat-hud-action-controls"/);
+  assert.match(dock, /testID="combat-hud-weapon-name"[\s\S]*?numberOfLines=\{2\}[\s\S]*?ellipsizeMode="tail"/);
+  assert.match(dock, /testID="combat-hud-weapon-ap-summary"[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
+  assert.match(dock, /testID="combat-hud-reload-label"[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
+  assert.match(dock, /testID=\{`combat-hud-fire-mode-label-\$\{mode\.key\.toLowerCase\(\)\}`\}[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
+  assert.match(dock, /testID=\{`combat-hud-fire-mode-ap-\$\{mode\.key\.toLowerCase\(\)\}`\}[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);
 });
 
 test('weapon and mode buttons stay within their measured width across all HUD variants', () => {
@@ -153,7 +158,7 @@ test('selected characters get capped weapon controls before choosing a defender'
   assert.match(dock, /canToggleThisHeldWeapon[\s\S]*?!slot\.isMounted/);
   assert.match(dock, /onPress=\{\(\) => onReloadSelectedWeapon\(slot\.id\)\}/);
   assert.doesNotMatch(dock, /combat-hud-change-ammo|CHANGE AMMO|AMMO ·/);
-  assert.ok(dock.includes("{'\\n'}{slot.name}"), 'Weapon names start on a new line in the HUD button');
+  assert.match(dock, /testID="combat-hud-weapon-name"[\s\S]*?\{slot\.name\}/);
 
   const previewSelectStart = screen.indexOf('const selectCombatHudWeapon = useCallback');
   const previewSelectEnd = screen.indexOf('\n  }, [attacker?.id, selectAttackWeapon, resetAttackState]);', previewSelectStart);

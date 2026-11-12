@@ -216,6 +216,8 @@ pnpm --filter @workspace/fallout-pnp run test:combat-hud-landscape-browser
 
 The browser flow loads the selected-combatant HUD at narrow 568×320 and wide 844×390 landscape sizes. It checks the log, selected name, portrait, Status, weapon and Reload controls, shot modes, and right-side actions remain inside the viewport, do not overlap adjacent groups, avoid page-level scrolling, and receive pointer hits.
 
+It also uses an intentionally long custom weapon name and three-digit AP costs to verify labels stay inside their fixed-size buttons. At both viewport sizes it checks Reload enabled, disabled, and unavailable states, including that the right-side action group remains visible.
+
 # Browser tactical-map performance regression
 
 Run the browser regression from the repository root using:

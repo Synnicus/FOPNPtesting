@@ -33,6 +33,7 @@ const FIT_EDGE_OBSTACLE_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEAQMAAACTPww9AAAAAXNSR0IB2cksfwAAAAZQTFRFAAAAkGo+BgefuQAAAAJ0Uk5TAP9bkSK1AAAADklEQVR4nGNgYEgAQgYAAwgAwZZ0khYAAAAASUVORK5CYII=';
 
 type CameraPose = { theta: number; phi: number; distance: number; x: number; z: number };
+type HudAmmoFixtureState = 'ready' | 'blocked' | 'without-magazine';
 
 export default function CombatToolPanelsTestScreen() {
   const app = useApp();
@@ -47,6 +48,7 @@ export default function CombatToolPanelsTestScreen() {
   const landscapeHudFixture = searchParams?.get('hudFit') === '1';
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
   const popupLayerFixture = searchParams?.get('popupLayer') === '1';
+  const longHudLabelsFixture = searchParams?.get('hudLabels') === 'long';
   const trapPlacementFixture = searchParams?.get('trapPlacement') === '1';
   const vehicleBlastFixture = searchParams?.get('vehicleBlast') === '1';
   const vehicleBlastTestId = `${VEHICLE_BLAST_TEST_ID}-${searchParams?.get('vehicleBlastRun') ?? 'default'}`;
@@ -57,6 +59,7 @@ export default function CombatToolPanelsTestScreen() {
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
   const [vehicleBlastFixtureVehicle, setVehicleBlastFixtureVehicle] = useState<Character | null>(null);
   const [vehicleBlastApplyCount, setVehicleBlastApplyCount] = useState(0);
+  const [hudAmmoFixtureState, setHudAmmoFixtureState] = useState<HudAmmoFixtureState>('ready');
   const [popupFixtureReady, setPopupFixtureReady] = useState(false);
   const [trapFixtureReady, setTrapFixtureReady] = useState(false);
   const [pendingTrapCheck, setPendingTrapCheck] = useState<{ weaponId: string; cell: BoardCell } | null>(null);
@@ -71,18 +74,28 @@ export default function CombatToolPanelsTestScreen() {
   const combatHudWeapons: CombatHudWeaponSlot[] = testAttackerId === TEST_VEHICLE_ID ? [] : [{
     id: 'browser-test-ammo-weapon',
     hand: 'Both hands',
-    name: 'Browser Test Weapon',
+    name: longHudLabelsFixture
+      ? 'Custom: A deliberately long weapon name for checking combat HUD truncation'
+      : 'Browser Test Weapon',
     modes: landscapeHudFixture
-      ? [
-          { key: 'S', name: 'Single', ap: 5 },
-          { key: 'A', name: 'Targeted', ap: 6 },
-          { key: 'B', name: 'Burst', ap: 8 },
-        ]
+      ? longHudLabelsFixture
+        ? [
+            { key: 'S', name: 'Single', ap: 125 },
+            { key: 'A', name: 'Targeted', ap: 250 },
+            { key: 'B', name: 'Burst', ap: 375 },
+          ]
+        : [
+            { key: 'S', name: 'Single', ap: 5 },
+            { key: 'A', name: 'Targeted', ap: 6 },
+            { key: 'B', name: 'Burst', ap: 8 },
+          ]
       : [{ key: 'S', name: 'Single', ap: 5 }],
-    currentAmmo: 4,
-    magazineSize: 10,
+    currentAmmo: hudAmmoFixtureState === 'without-magazine'
+      ? undefined
+      : hudAmmoFixtureState === 'blocked' ? 0 : 4,
+    magazineSize: hudAmmoFixtureState === 'without-magazine' ? 0 : 10,
     reloadApCost: 2,
-    canReload: true,
+    canReload: hudAmmoFixtureState === 'ready',
   }];
   const selectedCombatantAp = app.initiativeEntries.find(entry => entry.characterId === testAttackerId)?.currentAP;
   const vehicleBlastTarget = vehicleBlastFixtureVehicle
@@ -268,6 +281,18 @@ export default function CombatToolPanelsTestScreen() {
     window.addEventListener('combat-tool-panels-start-combat', startCombatForSelectionTest);
     return () => window.removeEventListener('combat-tool-panels-start-combat', startCombatForSelectionTest);
   }, [app.characters, app.startCombat]);
+
+  useEffect(() => {
+    if (!longHudLabelsFixture || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const updateAmmoState = (event: Event) => {
+      const state = (event as CustomEvent<HudAmmoFixtureState>).detail;
+      if (state === 'ready' || state === 'blocked' || state === 'without-magazine') {
+        setHudAmmoFixtureState(state);
+      }
+    };
+    window.addEventListener('combat-hud-labels-set-ammo-state', updateAmmoState);
+    return () => window.removeEventListener('combat-hud-labels-set-ammo-state', updateAmmoState);
+  }, [longHudLabelsFixture]);
 
   if (!__DEV__ || Platform.OS !== 'web') return null;
 

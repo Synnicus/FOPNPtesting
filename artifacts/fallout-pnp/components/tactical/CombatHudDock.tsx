@@ -784,12 +784,18 @@ export default function CombatHudDock({
                   color={canReload ? colors.primary : colors.mutedForeground}
                 />
                 <Text
+                  testID="combat-hud-reload-label"
                   numberOfLines={1}
+                  ellipsizeMode="tail"
                   style={{
+                    width: '100%',
+                    minWidth: 0,
+                    flexShrink: 1,
                     color: canReload ? colors.primary : colors.mutedForeground,
                     fontSize: horizontalLayout ? compact ? 5 : 7 : compact ? 6 : 8,
                     fontWeight: '900',
                     fontVariant: ['tabular-nums'],
+                    textAlign: 'center',
                   }}
                 >
                   {horizontalLayout
@@ -837,10 +843,35 @@ export default function CombatHudDock({
                     <Feather name="repeat" size={compact ? 8 : 10} color={colors.primary} />
                   ) : null}
                 </View>
-                <Text numberOfLines={2} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.foreground, fontSize: compact ? 8 : 10, fontWeight: '800' }}>
-                  {'\n'}{slot.name}
+                <Text
+                  testID="combat-hud-weapon-name"
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                  style={{
+                    width: '100%',
+                    minWidth: 0,
+                    flexShrink: 1,
+                    color: isWreckageEscaping ? colors.mutedForeground : colors.foreground,
+                    fontSize: compact ? 8 : 10,
+                    fontWeight: '800',
+                  }}
+                >
+                  {slot.name}
                 </Text>
-                <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: 7, fontVariant: ['tabular-nums'] }}>
+                <Text
+                  testID="combat-hud-weapon-ap-summary"
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={{
+                    width: '100%',
+                    minWidth: 0,
+                    flexShrink: 1,
+                    color: colors.mutedForeground,
+                    fontSize: 7,
+                    fontVariant: ['tabular-nums'],
+                    textAlign: 'center',
+                  }}
+                >
                   {costSummary || '—'}
                 </Text>
               </TouchableOpacity>
@@ -950,10 +981,36 @@ export default function CombatHudDock({
                       opacity: isWreckageEscaping ? 0.45 : attacker ? 1 : 0.55,
                     }}
                   >
-                    <Text numberOfLines={1} style={{ color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
+                    <Text
+                      testID={`combat-hud-fire-mode-label-${mode.key.toLowerCase()}`}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                      style={{
+                        width: '100%',
+                        minWidth: 0,
+                        flexShrink: 1,
+                        color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground,
+                        fontSize: compact ? 6 : 8,
+                        fontWeight: '900',
+                        letterSpacing: 0.3,
+                        textAlign: 'center',
+                      }}
+                    >
                       {tr(mode.name).toUpperCase()}
                     </Text>
-                    <Text style={{ color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground, fontSize: compact ? 6 : 7 }}>
+                    <Text
+                      testID={`combat-hud-fire-mode-ap-${mode.key.toLowerCase()}`}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                      style={{
+                        width: '100%',
+                        minWidth: 0,
+                        flexShrink: 1,
+                        color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground,
+                        fontSize: compact ? 6 : 7,
+                        textAlign: 'center',
+                      }}
+                    >
                       {mode.ap} AP
                     </Text>
                   </TouchableOpacity>
