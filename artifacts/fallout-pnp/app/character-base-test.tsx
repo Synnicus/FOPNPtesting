@@ -81,7 +81,7 @@ function glbDataUri(variant: 'nested-offset' | 'rotated-offset') {
 
 const embeddedTextureWebp = 'UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAASA0J7ACdLoB+AADsAD+72SX/lnz+Gzqc//I4/kcfyOP/lAgAAA=';
 
-function texturedGlbDataUri() {
+function texturedGlbDataUri(generator = 'character-base texture fixture') {
   const faceCorners = [
     { normal: [0, 0, 1], corners: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
     { normal: [0, 0, -1], corners: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
@@ -116,7 +116,7 @@ function texturedGlbDataUri() {
   binary.set(uvBytes, positionBytes.length + normalBytes.length);
   binary.set(webpBytes, textureOffset);
   const document = {
-    asset: { version: '2.0' },
+    asset: { version: '2.0', generator },
     buffers: [{ byteLength: binary.length }],
     bufferViews: [
       { buffer: 0, byteOffset: 0, byteLength: positionBytes.length, target: 34962 },
@@ -183,6 +183,10 @@ const texturedGlbCharacter = {
   ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'harry')!, 'base-textured-glb'),
   name: 'Textured GLB Fixture',
 };
+const sharedTexturedGlbCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'maverick')!, 'base-shared-textured-glb'),
+  name: 'Shared Textured GLB Fixture',
+};
 const invalidModelCharacter = {
   ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'maverick')!, 'base-invalid-model'),
   name: 'Invalid Model Fallback Fixture',
@@ -200,6 +204,7 @@ const characters = [
   glbCharacter,
   rotatedGlbCharacter,
   texturedGlbCharacter,
+  sharedTexturedGlbCharacter,
   ...(Platform.OS === 'web' ? [invalidModelCharacter] : []),
   ...(Platform.OS === 'web' ? [invalidStlCharacter] : []),
 ];
@@ -222,6 +227,12 @@ const defaultBoard = {
       modelDataUri: texturedGlbDataUri(),
       modelFormat: 'glb',
       modelName: 'magenta-cyan embedded texture',
+    }),
+    makeToken(sharedTexturedGlbCharacter.id, 12, {
+      r: 10,
+      modelDataUri: texturedGlbDataUri(),
+      modelFormat: 'glb',
+      modelName: 'magenta-cyan shared embedded texture',
     }),
     ...(Platform.OS === 'web'
       ? [makeToken(invalidModelCharacter.id, 5, {
@@ -258,6 +269,7 @@ export default function CharacterBaseTestScreen() {
   const [boardTextureStatus, setBoardTextureStatus] = useState('pending');
   const [previewTextureStatus, setPreviewTextureStatus] = useState('pending');
   const [boardTexturePixelStatus, setBoardTexturePixelStatus] = useState('pending');
+  const [sharedBoardTexturePixelStatus, setSharedBoardTexturePixelStatus] = useState('pending');
   const [previewTexturePixelStatus, setPreviewTexturePixelStatus] = useState('pending');
   const [previewContactStatus, setPreviewContactStatus] = useState('pending');
   const [previewCharacterId, setPreviewCharacterId] = useState(texturedGlbCharacter.id);
@@ -280,7 +292,8 @@ export default function CharacterBaseTestScreen() {
     mappedMaterialCount?: number;
     loadedTextureMapCount?: number;
   }) => {
-    if (contact.characterId !== texturedGlbCharacter.id) return;
+    if (contact.characterId !== texturedGlbCharacter.id
+      && contact.characterId !== sharedTexturedGlbCharacter.id) return;
     setStatus(`${contact.mappedMaterialCount ?? 0}/${contact.loadedTextureMapCount ?? 0}`);
   };
   const setTexturePixelStatus = (setStatus: (status: string) => void, location: 'board' | 'preview') => (sample: {
@@ -290,10 +303,37 @@ export default function CharacterBaseTestScreen() {
     blue: number;
     matchesExpectedTexture: boolean;
   }) => {
-    if (sample.characterId !== texturedGlbCharacter.id) return;
+    if (sample.characterId !== texturedGlbCharacter.id
+      && sample.characterId !== sharedTexturedGlbCharacter.id) return;
+    if (sample.characterId === sharedTexturedGlbCharacter.id) {
+      if (location === 'board') {
+        setSharedBoardTexturePixelStatus(sample.matchesExpectedTexture
+          ? 'board-texture-pixel-visible'
+          : `board-pixel-${sample.red}-${sample.green}-${sample.blue}`);
+      }
+      return;
+    }
     setStatus(sample.matchesExpectedTexture
       ? `${location}-texture-pixel-visible`
       : `${location}-pixel-${sample.red}-${sample.green}-${sample.blue}`);
+  };
+  const rebuildSharedTextureCombatant = () => {
+    setBoardTexturePixelStatus('pending');
+    setSharedBoardTexturePixelStatus('pending');
+    setBoard(current => ({
+      ...current,
+      tokens: current.tokens.map(token => token.characterId === texturedGlbCharacter.id
+        ? { ...token, modelScale: 1.2, modelDataUri: texturedGlbDataUri('updated single-combatant fixture') }
+        : token),
+    }));
+  };
+  const removeSharedTextureCombatant = () => {
+    setBoardTexturePixelStatus('pending');
+    setSharedBoardTexturePixelStatus('pending');
+    setBoard(current => ({
+      ...current,
+      tokens: current.tokens.filter(token => token.characterId !== texturedGlbCharacter.id),
+    }));
   };
   const adjustPortrait = (imageScale: number, imageOffsetY: number) => setBoard(current => ({
     ...current,
@@ -395,6 +435,24 @@ export default function CharacterBaseTestScreen() {
       >
         <Text style={{ color: 'white' }}>save-campaign</Text>
       </TouchableOpacity>
+      {Platform.OS === 'web' ? (
+        <>
+          <TouchableOpacity
+            testID="character-base-rebuild-textured-combatant"
+            onPress={rebuildSharedTextureCombatant}
+            style={{ position: 'absolute', zIndex: 2, top: 552, left: 8, padding: 10, backgroundColor: '#263b4d' }}
+          >
+            <Text style={{ color: 'white' }}>rebuild-textured-combatant</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="character-base-remove-textured-combatant"
+            onPress={removeSharedTextureCombatant}
+            style={{ position: 'absolute', zIndex: 2, top: 594, left: 8, padding: 10, backgroundColor: '#263b4d' }}
+          >
+            <Text style={{ color: 'white' }}>remove-textured-combatant</Text>
+          </TouchableOpacity>
+        </>
+      ) : null}
       <Text testID="character-base-contact-results" style={{ position: 'absolute', zIndex: 2, top: 270, left: 8, color: 'white' }}>
         {JSON.stringify(contacts)}
       </Text>
@@ -414,6 +472,9 @@ export default function CharacterBaseTestScreen() {
       </Text>
       <Text testID="character-base-texture-board-pixel-status" style={{ position: 'absolute', zIndex: 2, top: 450, left: 8, color: 'white' }}>
         {boardTexturePixelStatus}
+      </Text>
+      <Text testID="character-base-shared-texture-board-pixel-status" style={{ position: 'absolute', zIndex: 2, top: 540, left: 8, color: 'white' }}>
+        {sharedBoardTexturePixelStatus}
       </Text>
       <Text testID="character-base-texture-preview-pixel-status" style={{ position: 'absolute', zIndex: 2, top: 480, left: 8, color: 'white' }}>
         {previewTexturePixelStatus}

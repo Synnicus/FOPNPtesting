@@ -210,6 +210,7 @@ function assertBaseContacts(contacts, label) {
     'base-glb': 'glb',
     'base-glb-rotated-offset': 'glb',
     'base-textured-glb': 'glb',
+    'base-shared-textured-glb': 'glb',
     'base-invalid-model': 'portrait',
     'base-invalid-stl': 'portrait',
   })) {
@@ -310,7 +311,7 @@ try {
     `(() => {
       const canvas = document.querySelector('canvas');
       const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
-      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 8;
+      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 9;
     })()`,
     'fallback, portrait, STL, and transformed GLB figures including an embedded-texture model in the live WebGL scene',
   );
@@ -322,6 +323,13 @@ try {
     `document.querySelector('[data-testid="character-base-campaign-models"]').textContent`,
   ));
   assertEmbeddedWebpGlb(initialModels.find(model => model.characterId === 'base-textured-glb')?.modelDataUri);
+  const sharedTexturedModel = initialModels.find(model => model.characterId === 'base-shared-textured-glb');
+  assertEmbeddedWebpGlb(sharedTexturedModel?.modelDataUri);
+  assert.equal(
+    sharedTexturedModel.modelDataUri,
+    initialModels.find(model => model.characterId === 'base-textured-glb')?.modelDataUri,
+    'Both textured combatants should use the exact same embedded GLB data',
+  );
   assertBaseContacts(initialContacts, 'Default artwork scale');
   const alphaTrace = JSON.parse(await evaluate(`JSON.stringify({
     draws: window.__characterBaseAlphaDraws,
@@ -347,7 +355,7 @@ try {
     'The portrait fixture should have transparent pixels below its visible artwork');
   assert.equal(initialContacts['base-portrait'].imageScale, 1,
     'The portrait fixture should begin at its default zoom');
-  for (const characterId of ['base-glb', 'base-glb-rotated-offset', 'base-textured-glb']) {
+  for (const characterId of ['base-glb', 'base-glb-rotated-offset', 'base-textured-glb', 'base-shared-textured-glb']) {
     assert.equal(initialContacts[characterId].modelScale, 1,
       `The ${characterId} fixture should begin at its default model scale`);
   }
@@ -358,6 +366,10 @@ try {
   await waitFor(
     `document.querySelector('[data-testid="character-base-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible'`,
     'the combat board to produce a rendered pixel from the embedded cyan texture',
+  );
+  await waitFor(
+    `document.querySelector('[data-testid="character-base-shared-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible'`,
+    'the second combatant using the same GLB to produce its embedded cyan texture pixel',
   );
   const openPreview = await evaluate(`(() => {
     const button = document.querySelector('[data-testid="character-base-open-model-preview"]');
@@ -380,7 +392,6 @@ try {
     `!document.querySelector('[data-testid="board-model-manager"]')`,
     'the model manager preview to close before board interactions continue',
   );
-
   const glbInitial = await openModelPreview(
     'character-base-preview-target-glb',
     'base-glb',
@@ -626,7 +637,7 @@ try {
     `JSON.parse(localStorage.getItem('character-base-regression-campaign'))`,
   );
   assert.equal(storedCampaign.kind, 'campaign', 'The saved model should be part of a portable campaign bundle');
-  assert.equal(storedCampaign.state.tacticalBoard.tokens.filter(token => token.modelFormat === 'glb').length, 4,
+  assert.equal(storedCampaign.state.tacticalBoard.tokens.filter(token => token.modelFormat === 'glb').length, 5,
     'The saved campaign should contain all valid GLB models, its embedded texture, and the invalid-model fallback fixture');
   assert.deepEqual(
     storedCampaign.state.tacticalBoard.tokens
@@ -645,9 +656,10 @@ try {
       const contacts = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
       const models = document.querySelector('[data-testid="character-base-campaign-models"]')?.textContent;
       return canvas && canvas.width > 0 && canvas.height > 0
-        && contacts && Object.keys(JSON.parse(contacts)).length === 8
-        && models && JSON.parse(models).length === 4
-        && document.querySelector('[data-testid="character-base-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible';
+        && contacts && Object.keys(JSON.parse(contacts)).length === 9
+        && models && JSON.parse(models).length === 5
+        && document.querySelector('[data-testid="character-base-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible'
+        && document.querySelector('[data-testid="character-base-shared-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible';
     })()`,
     'the saved campaign and transformed GLBs to reload into the WebGL scene',
   );
@@ -667,6 +679,28 @@ try {
   const adjustedScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.notEqual(adjustedScreenshot.data, initialScreenshot.data,
     'The portrait crop/zoom adjustments should visibly change the rendered board');
+  await clickTestId('character-base-rebuild-textured-combatant');
+  await waitFor(
+    `(() => {
+      const models = JSON.parse(document.querySelector('[data-testid="character-base-campaign-models"]').textContent);
+      const updated = models.find(model => model.characterId === 'base-textured-glb');
+      const shared = models.find(model => model.characterId === 'base-shared-textured-glb');
+      return updated && shared && updated.modelDataUri !== shared.modelDataUri
+        && document.querySelector('[data-testid="character-base-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible'
+        && document.querySelector('[data-testid="character-base-shared-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible';
+    })()`,
+    'both shared GLB textures to remain visible after rebuilding one combatant',
+  );
+  await clickTestId('character-base-remove-textured-combatant');
+  await waitFor(
+    `(() => {
+      const models = JSON.parse(document.querySelector('[data-testid="character-base-campaign-models"]').textContent);
+      return !models.some(model => model.characterId === 'base-textured-glb')
+        && models.some(model => model.characterId === 'base-shared-textured-glb')
+        && document.querySelector('[data-testid="character-base-shared-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible';
+    })()`,
+    'the remaining combatant texture to stay visible after removing its shared-model peer',
+  );
   console.log('Browser character-base regression passed: large portrait alpha detection used a bounded sample and retained source-pixel margins and bottom anchoring; the embedded GLB texture rendered on the board and preview; nested/rotated GLBs remained grounded; model bytes and scales survived portable campaign save/reload alongside fallback and STL.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);

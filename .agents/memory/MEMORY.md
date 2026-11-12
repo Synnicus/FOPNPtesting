@@ -40,6 +40,7 @@
 - [Browser 3D camera captures](fallout-pnp-browser-camera-rendering.md) — a camera pose callback can precede the first complete render; settle the frame before screenshot pixel checks.
 - [Obstacle gesture browser tests](fallout-pnp-obstacle-gesture-browser.md) — target floor cells at ground level and search outside all floating panels, especially in landscape.
 - [Persisted browser test fixtures](fallout-pnp-persisted-browser-fixtures.md) — on reload, restore test actors separately from saved board fixtures so setup never overwrites the state under test.
+- [Character-base browser fixture sequencing](fallout-pnp-character-base-browser-sequencing.md) — finish model-manager preview checks before browser-fixture actions remove the selected combatant from the board.
 - [Vehicle AC default](fallout-pnp-vehicle-ac.md) — built-in manual vehicles start at editable AC 0 when no printed model AC exists.
 - [NOz tank availability](fallout-pnp-noz-tanks.md) — NOz requires an explicit available Nitrous-tanks flag; older profiles without it cannot boost until confirmed.
 - [Vehicle targeting](fallout-pnp-vehicle-targeting.md) — targeted parts follow the defender; moving vehicles default to −10% to hit, with no carryover to nonvehicles.
