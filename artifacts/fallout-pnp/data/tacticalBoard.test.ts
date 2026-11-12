@@ -445,6 +445,7 @@ test('importing and reloading a campaign migrates all legacy preset heights once
   ];
   const legacyBoardForMap = (mapId: string, customDisplayHeight: number) => ({
     ...board,
+    tokens: [makeBoardToken(driver.id, { q: 5, r: 3 })],
     obstacles: [
       ...presetIds.map((libraryItemId, index) => ({
         id: `${mapId}-legacy-obstacle-${index}`, libraryItemId, name: `Legacy obstacle ${index}`,
@@ -453,6 +454,10 @@ test('importing and reloading a campaign migrates all legacy preset heights once
       {
         id: `${mapId}-custom-height-obstacle`, libraryItemId: presetIds[0], name: 'Custom display height',
         q: 10, r: 3, width: 2, length: 2, facing: 0, height: 2, extrusionHeight: customDisplayHeight,
+      },
+      {
+        id: `${mapId}-remote-high-obstacle`, libraryItemId: presetIds[0], name: 'Remote high obstacle',
+        q: 40, r: 30, width: 1, length: 1, facing: 0, height: 5, extrusionHeight: 5,
       },
     ],
   });
@@ -543,6 +548,21 @@ test('importing and reloading a campaign migrates all legacy preset heights once
   }
   assert.deepEqual(migratedMapIds, new Set(['active-map', 'inactive-map-one', 'inactive-map-two']),
     'the active map and every inactive map were checked');
+  const activeMap = reloadedState.tacticalMaps!.find(map => map.id === 'active-map')!;
+  const characterToken = activeMap.board.tokens.find(item => item.characterId === driver.id)!;
+  const migratedObstacle = activeMap.board.obstacles[0];
+  assert.deepEqual(
+    { q: characterToken.q, r: characterToken.r },
+    { q: migratedObstacle.q, r: migratedObstacle.r },
+    'the imported character remains on the migrated legacy obstacle cell',
+  );
+  assert.equal(migratedObstacle.height, migratedObstacle.extrusionHeight,
+    'the migrated support height matches the visible obstacle height');
+  assert.equal(
+    tokenObstacleSupportElevation(characterToken, activeMap.board.obstacles, activeMap.board.grid),
+    (migratedObstacle.elevation ?? 0) + migratedObstacle.extrusionHeight!,
+    'the imported character stands on the migrated visible obstacle surface, ignoring taller obstacles elsewhere',
+  );
   for (const targetBoard of [reloadedState.tacticalBoard]) {
     for (const obstacle of targetBoard.obstacles.slice(0, presetIds.length)) {
       assert.equal(obstacle.height, DEFAULT_OBSTACLE_HEIGHT_METERS);
