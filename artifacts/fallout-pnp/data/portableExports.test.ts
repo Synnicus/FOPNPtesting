@@ -3147,6 +3147,8 @@ test('custom vehicle profiles export as importable individual files with portrai
     id: 'custom-vehicle-file',
     name: 'Custom Vehicle File',
     isCustom: true,
+    boardHexWidth: 7,
+    boardHexLength: 9,
     portrait: 'file:///old-device/custom-vehicle.png',
     systems: BUILT_IN_VEHICLES[0].systems.map(system => ({ ...system })),
     weaponSlots: [
@@ -3171,6 +3173,7 @@ test('custom vehicle profiles export as importable individual files with portrai
   assert.equal(parsed.ok, true);
   if (!parsed.ok || parsed.kind !== 'vehicle') return;
   assert.deepEqual(parsed.bundle.customWeapons.map(weapon => weapon.id), ['custom-rifle', 'custom-turret']);
+  assert.deepEqual(vehicleBoardFootprint(parsed.bundle.vehicle), { width: 7, length: 9 });
   const restored = await restoreVehiclePortrait(
     parsed.bundle,
     async asset => `restored://${portraitOwnerId(asset)}`,
@@ -3179,6 +3182,7 @@ test('custom vehicle profiles export as importable individual files with portrai
   assert.equal(restored.vehicle.portrait, `restored://${source.id}`);
   assert.equal(restored.vehicle.armorClass, 0);
   assert.deepEqual(restored.vehicle.weaponSlots, source.weaponSlots);
+  assert.deepEqual(vehicleBoardFootprint(restored.vehicle), { width: 7, length: 9 });
 
   assert.equal(parseIndividualFile(JSON.stringify({
     ...bundle,
