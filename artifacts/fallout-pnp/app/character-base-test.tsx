@@ -105,10 +105,16 @@ function texturedGlbDataUri() {
   const positionBytes = new Uint8Array(new Float32Array(positions).buffer);
   const normalBytes = new Uint8Array(new Float32Array(normals).buffer);
   const uvBytes = new Uint8Array(new Float32Array(uvs).buffer);
-  const binary = new Uint8Array(positionBytes.length + normalBytes.length + uvBytes.length);
+  const webpBytes = Uint8Array.from(
+    atob(embeddedTextureWebp),
+    character => character.charCodeAt(0),
+  );
+  const textureOffset = positionBytes.length + normalBytes.length + uvBytes.length;
+  const binary = new Uint8Array(textureOffset + webpBytes.length);
   binary.set(positionBytes);
   binary.set(normalBytes, positionBytes.length);
   binary.set(uvBytes, positionBytes.length + normalBytes.length);
+  binary.set(webpBytes, textureOffset);
   const document = {
     asset: { version: '2.0' },
     buffers: [{ byteLength: binary.length }],
@@ -116,6 +122,7 @@ function texturedGlbDataUri() {
       { buffer: 0, byteOffset: 0, byteLength: positionBytes.length, target: 34962 },
       { buffer: 0, byteOffset: positionBytes.length, byteLength: normalBytes.length, target: 34962 },
       { buffer: 0, byteOffset: positionBytes.length + normalBytes.length, byteLength: uvBytes.length, target: 34962 },
+      { buffer: 0, byteOffset: textureOffset, byteLength: webpBytes.length },
     ],
     accessors: [
       { bufferView: 0, componentType: 5126, count: 36, type: 'VEC3', min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] },
@@ -130,7 +137,7 @@ function texturedGlbDataUri() {
       roughnessFactor: 1,
     } }],
     textures: [{ extensions: { EXT_texture_webp: { source: 0 } } }],
-    images: [{ uri: `data:image/webp;base64,${embeddedTextureWebp}`, mimeType: 'image/webp' }],
+    images: [{ bufferView: 3, mimeType: 'image/webp' }],
     extensionsUsed: ['EXT_texture_webp'],
     extensionsRequired: ['EXT_texture_webp'],
     nodes: [{ mesh: 0 }],

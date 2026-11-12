@@ -226,6 +226,32 @@ function assertBaseContacts(contacts, label) {
   }
 }
 
+function assertEmbeddedWebpGlb(modelDataUri) {
+  assert.match(modelDataUri, /^data:model\/gltf-binary;base64,/,
+    'The textured fixture should be supplied as an embedded GLB');
+  const bytes = Buffer.from(modelDataUri.slice(modelDataUri.indexOf(',') + 1), 'base64');
+  assert.equal(bytes.toString('ascii', 0, 4), 'glTF', 'The textured fixture should contain a GLB header');
+  const jsonLength = bytes.readUInt32LE(12);
+  assert.equal(bytes.readUInt32LE(16), 0x4e4f534a, 'The GLB should start with its JSON chunk');
+  const json = JSON.parse(bytes.toString('utf8', 20, 20 + jsonLength).trim());
+  const texture = json.textures?.find(item => Number.isInteger(item.extensions?.EXT_texture_webp?.source));
+  assert.ok(texture, 'The GLB texture should use EXT_texture_webp');
+  const image = json.images?.[texture.extensions.EXT_texture_webp.source];
+  assert.equal(image?.mimeType, 'image/webp', 'The GLB image should be WebP');
+  assert.ok(Number.isInteger(image.bufferView), 'The WebP image should be embedded in a GLB bufferView');
+  assert.equal(image.uri, undefined, 'The WebP image should not bypass the embedded-buffer path with a URI');
+  const bufferView = json.bufferViews?.[image.bufferView];
+  assert.ok(bufferView, 'The embedded WebP image should reference a valid bufferView');
+  const binChunkOffset = 20 + jsonLength;
+  assert.equal(bytes.readUInt32LE(binChunkOffset + 4), 0x004e4942, 'The GLB should contain its binary chunk');
+  const binStart = binChunkOffset + 8;
+  const imageStart = binStart + (bufferView.byteOffset ?? 0);
+  assert.equal(bytes.toString('ascii', imageStart, imageStart + 4), 'RIFF',
+    'The embedded WebP bytes should begin with a RIFF header');
+  assert.equal(bytes.toString('ascii', imageStart + 8, imageStart + 12), 'WEBP',
+    'The embedded image payload should be WebP data');
+}
+
 try {
   if (!process.env.CHARACTER_BASE_TEST_BASE_URL) {
     expo = spawn('pnpm', ['exec', 'expo', 'start', '--web', '--localhost', '--port', String(port)], {
@@ -292,6 +318,10 @@ try {
   const initialContacts = JSON.parse(await evaluate(
     `document.querySelector('[data-testid="character-base-contact-results"]').textContent`,
   ));
+  const initialModels = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="character-base-campaign-models"]').textContent`,
+  ));
+  assertEmbeddedWebpGlb(initialModels.find(model => model.characterId === 'base-textured-glb')?.modelDataUri);
   assertBaseContacts(initialContacts, 'Default artwork scale');
   const alphaTrace = JSON.parse(await evaluate(`JSON.stringify({
     draws: window.__characterBaseAlphaDraws,
