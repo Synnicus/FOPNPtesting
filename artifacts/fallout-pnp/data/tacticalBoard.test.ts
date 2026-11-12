@@ -443,18 +443,25 @@ test('importing and reloading a campaign migrates all legacy preset heights once
     'preset-junk-pile',
     'preset-junk-fence',
   ];
-  const legacyObstacles = [
-    ...presetIds.map((libraryItemId, index) => ({
-      id: `legacy-obstacle-${index}`, libraryItemId, name: `Legacy obstacle ${index}`,
-      q: 5 + index, r: 3, width: 2, length: 2, facing: 0, height: 2,
-    })),
-    {
-      id: 'custom-height-obstacle', libraryItemId: presetIds[0], name: 'Custom display height',
-      q: 10, r: 3, width: 2, length: 2, facing: 0, height: 2, extrusionHeight: 1.8,
-    },
+  const legacyBoardForMap = (mapId: string, customDisplayHeight: number) => ({
+    ...board,
+    obstacles: [
+      ...presetIds.map((libraryItemId, index) => ({
+        id: `${mapId}-legacy-obstacle-${index}`, libraryItemId, name: `Legacy obstacle ${index}`,
+        q: 5 + index, r: 3, width: 2, length: 2, facing: 0, height: 2,
+      })),
+      {
+        id: `${mapId}-custom-height-obstacle`, libraryItemId: presetIds[0], name: 'Custom display height',
+        q: 10, r: 3, width: 2, length: 2, facing: 0, height: 2, extrusionHeight: customDisplayHeight,
+      },
+    ],
+  });
+  const legacyBoard = legacyBoardForMap('active-map', 1.8);
+  const maps = [
+    { id: 'active-map', name: 'Battlefield', board: legacyBoard, crewLinks: {} },
+    { id: 'inactive-map-one', name: 'Ruins', board: legacyBoardForMap('inactive-one', 2.4), crewLinks: {} },
+    { id: 'inactive-map-two', name: 'Outpost', board: legacyBoardForMap('inactive-two', 3.1), crewLinks: {} },
   ];
-  const legacyBoard = { ...board, obstacles: legacyObstacles };
-  const maps = [{ id: 'map-one', name: 'Battlefield', board: legacyBoard, crewLinks: {} }];
   const obstacleLibrary = {
     items: presetIds.map(id => ({ id, name: id, imageDataUri: png, width: 2, length: 2 })),
     removedPresetIds: [],
@@ -463,7 +470,7 @@ test('importing and reloading a campaign migrates all legacy preset heights once
     campaignName: 'Legacy obstacle campaign',
     tacticalBoard: legacyBoard,
     tacticalMaps: maps,
-    activeTacticalMapId: 'map-one',
+    activeTacticalMapId: 'active-map',
     obstacleLibrary,
     characters: [{
       ...driver,
@@ -516,7 +523,27 @@ test('importing and reloading a campaign migrates all legacy preset heights once
     modelName: 'saved board miniature',
   });
 
-  for (const targetBoard of [reloadedState.tacticalBoard, reloadedState.tacticalMaps![0].board]) {
+  const customizedDisplayHeights = new Map([
+    ['active-map', 1.8],
+    ['inactive-map-one', 2.4],
+    ['inactive-map-two', 3.1],
+  ]);
+  const migratedMapIds = new Set<string>();
+  for (const map of reloadedState.tacticalMaps!) {
+    migratedMapIds.add(map.id);
+    for (const obstacle of map.board.obstacles.slice(0, presetIds.length)) {
+      assert.equal(obstacle.height, DEFAULT_OBSTACLE_HEIGHT_METERS, `${map.id}: legacy support height migrated`);
+      assert.equal(obstacle.extrusionHeight, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS,
+        `${map.id}: legacy display height migrated`);
+    }
+    const customized = map.board.obstacles[presetIds.length];
+    assert.equal(customized.height, 2, `${map.id}: customized support height remains unchanged`);
+    assert.equal(customized.extrusionHeight, customizedDisplayHeights.get(map.id),
+      `${map.id}: customized display height remains unchanged`);
+  }
+  assert.deepEqual(migratedMapIds, new Set(['active-map', 'inactive-map-one', 'inactive-map-two']),
+    'the active map and every inactive map were checked');
+  for (const targetBoard of [reloadedState.tacticalBoard]) {
     for (const obstacle of targetBoard.obstacles.slice(0, presetIds.length)) {
       assert.equal(obstacle.height, DEFAULT_OBSTACLE_HEIGHT_METERS);
       assert.equal(obstacle.extrusionHeight, DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS);
@@ -528,8 +555,13 @@ test('importing and reloading a campaign migrates all legacy preset heights once
   assert.equal(
     migratePremadeObstacleHeightsInCampaign(reloadedState.tacticalBoard!, reloadedState.tacticalMaps!).tacticalBoard,
     reloadedState.tacticalBoard,
-    'a second normalization does not rewrite already-migrated boards',
+    'a second normalization does not rewrite the already-migrated active board',
   );
+  const secondNormalization = migratePremadeObstacleHeightsInCampaign(
+    reloadedState.tacticalBoard!, reloadedState.tacticalMaps!,
+  );
+  assert.deepEqual(secondNormalization.tacticalMaps, reloadedState.tacticalMaps,
+    'a second normalization leaves every already-migrated map unchanged');
 });
 test('raised obstacle art does not capture clicks on neighboring open ground cells', () => {
   const obstacle = {
