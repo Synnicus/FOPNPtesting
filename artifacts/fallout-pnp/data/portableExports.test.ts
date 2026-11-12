@@ -1247,6 +1247,63 @@ test('individual character exports preserve healed injury history and attributio
   }
 });
 
+test('individual character exports keep multiple healed injuries distinct and ordered', () => {
+  const injuries = [
+    {
+      id: 'injury-character-healed-head',
+      location: 'head' as const,
+      severity: 'crippled' as const,
+      description: 'A raider’s pipe struck the Courier’s head; the wound has healed.',
+      toHitPenalty: -2,
+      skillPenalty: { smallGuns: -1 },
+      movementPenalty: 0,
+      isActive: false,
+      source: 'Raider with Lead Pipe',
+    },
+    {
+      id: 'injury-character-healed-left-leg',
+      location: 'leftLeg' as const,
+      severity: 'broken' as const,
+      description: 'A deathclaw tore the Courier’s left leg; it has since healed.',
+      toHitPenalty: -3,
+      skillPenalty: { meleeWeapons: -2 },
+      movementPenalty: -1,
+      isActive: false,
+      source: 'Deathclaw claws',
+    },
+    {
+      id: 'injury-character-healed-torso',
+      location: 'torso' as const,
+      severity: 'minor' as const,
+      description: 'A Fiend’s shotgun blast bruised the Courier’s torso; the injury is resolved.',
+      toHitPenalty: -1,
+      skillPenalty: { smallGuns: -1, energyWeapons: -1 },
+      movementPenalty: 0,
+      isActive: false,
+      source: 'Fiend with Double-Barrel Shotgun',
+    },
+  ];
+  const exported = createCharacterBundle({ ...character, injuries }, [], []);
+  const parsed = parseIndividualFile(JSON.stringify(exported));
+
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.kind === 'character') {
+    const importedInjuries = parsed.bundle.character.injuries;
+    assert.equal(importedInjuries.length, injuries.length);
+    assert.deepEqual(importedInjuries, injuries);
+    assert.deepEqual(importedInjuries.map(injury => injury.id), injuries.map(injury => injury.id));
+    assert.deepEqual(importedInjuries.map(injury => injury.isActive), [false, false, false]);
+    assert.deepEqual(
+      importedInjuries.map(injury => getInjuryCauseText(injury.source)),
+      [
+        'Caused by: Raider with Lead Pipe',
+        'Caused by: Deathclaw claws',
+        'Caused by: Fiend with Double-Barrel Shotgun',
+      ],
+    );
+  }
+});
+
 test('individual character exports preserve a GM-corrected injury cause and omit a cleared cause', () => {
   const injury = {
     id: 'injury-character-corrected-cause',
