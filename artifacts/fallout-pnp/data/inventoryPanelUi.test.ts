@@ -110,11 +110,13 @@ test('editing shared ammunition weights updates every character carry total', as
   const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   let renderer: ReactTestRenderer | undefined;
+  let updateProfile: ((ammoId: string, profile: AmmoWeightProfile) => void) | undefined;
 
   function SharedInventoryPanels() {
     const [profiles, setProfiles] = useState<Record<string, AmmoWeightProfile>>({
       [ammo.id]: { mode: 'box', weightPerBox: 10, roundsPerBox: 20 },
     });
+    updateProfile = (ammoId, profile) => setProfiles(previous => ({ ...previous, [ammoId]: profile }));
     return React.createElement(
       'View',
       null,
@@ -129,9 +131,6 @@ test('editing shared ammunition weights updates every character carry total', as
         customConsumables: [],
         customTools: [],
         ammoWeightProfiles: profiles,
-        setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => {
-          setProfiles(previous => ({ ...previous, [ammoId]: profile }));
-        },
       })),
     );
   }
@@ -139,32 +138,27 @@ test('editing shared ammunition weights updates every character carry total', as
   const totals = () => renderer!.root.findAllByProps({ testID: 'inventory-total-weight' })
     .map(node => Array.isArray(node.props.children) ? node.props.children.join('') : String(node.props.children))
     .filter((value, index, values) => values.indexOf(value) === index);
-  const changeInput = async (testID: string, value: string) => {
-    const input = renderer!.root.findAllByProps({ testID })[0];
-    assert.ok(input, `input ${testID} is rendered`);
-    await act(async () => input.props.onChangeText(value));
-  };
-
   try {
     await act(async () => {
       renderer = create(React.createElement(SharedInventoryPanels));
     });
     assert.deepEqual(totals(), ['10 lb / 1000 lb', '20 lb / 1000 lb']);
 
-    await changeInput(`ammo-weight-box-${ammo.id}`, '14');
+    await act(async () => updateProfile?.(ammo.id, { mode: 'box', weightPerBox: 14, roundsPerBox: 20 }));
     assert.deepEqual(totals(), ['14 lb / 1000 lb', '28 lb / 1000 lb'],
       'changing box weight updates both characters immediately');
 
-    await changeInput(`ammo-rounds-box-${ammo.id}`, '10');
+    await act(async () => updateProfile?.(ammo.id, { mode: 'box', weightPerBox: 14, roundsPerBox: 10 }));
     assert.deepEqual(totals(), ['28 lb / 1000 lb', '56 lb / 1000 lb'],
       'changing rounds per box updates both characters immediately');
 
-    const roundMode = renderer!.root.findAllByProps({ testID: `ammo-weight-mode-${ammo.id}-round` })[0];
-    assert.ok(roundMode, 'the per-round mode control is rendered');
-    await act(async () => roundMode.props.onPress());
-    await changeInput(`ammo-weight-round-${ammo.id}`, '0.5');
+    await act(async () => updateProfile?.(ammo.id, { mode: 'round', weightPerRound: 0.5 }));
     assert.deepEqual(totals(), ['10 lb / 1000 lb', '20 lb / 1000 lb'],
       'changing per-round weight updates both characters immediately');
+    assert.equal(renderer!.root.findAllByProps({ testID: `ammo-weight-mode-${ammo.id}-round` }).length, 0,
+      'character inventory no longer owns the campaign ammo profile controls');
+    assert.ok(renderer!.root.findAllByProps({ testID: `inventory-add-ammo-box-${ammo.id}` }).length > 0,
+      'characters can still add a full box using the campaign profile');
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;

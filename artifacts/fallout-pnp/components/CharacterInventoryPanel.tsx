@@ -42,7 +42,6 @@ interface Props {
   customConsumables: readonly CustomConsumable[];
   customTools: readonly CustomToolProfile[];
   ammoWeightProfiles: Readonly<Record<string, AmmoWeightProfile>>;
-  setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => void;
 }
 
 function weightLabel(weight: number | undefined): string {
@@ -59,7 +58,6 @@ export function CharacterInventoryPanel({
   customConsumables,
   customTools,
   ammoWeightProfiles,
-  setAmmoWeightProfile,
 }: Props) {
   const colors = useColors();
   const [picker, setPicker] = useState<PickerCategory | null>(null);
@@ -318,13 +316,6 @@ export function CharacterInventoryPanel({
     borderColor: disabled ? colors.border : colors.primary,
     opacity: disabled ? 0.45 : 1,
   });
-  const updateAmmoProfile = (ammoId: string, patch: Partial<AmmoWeightProfile>) => {
-    setAmmoWeightProfile(ammoId, {
-      ...(ammoWeightProfiles[ammoId] ?? { mode: 'box' }),
-      ...patch,
-    });
-  };
-
   return (
     <View style={{ gap: 12 }}>
       <View style={{
@@ -450,93 +441,50 @@ export function CharacterInventoryPanel({
       })}
 
       {inventoryItems.filter(item => item.category === 'ammo').map(item => {
-        const rounds = item.quantity;
-        const profile = ammoWeightProfiles[item.itemId] ?? { mode: 'box' as const };
+        const profile = ammoWeightProfiles[item.itemId];
         const roundWeight = getAmmoRoundWeight(item, profile);
+        const totalWeight = roundWeight === undefined ? undefined : roundWeight * item.quantity;
         return (
           <View
-            key={`ammo-config:${item.itemId}`}
-            style={{ padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.card, gap: 8 }}
+            key={`ammo-box:${item.itemId}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: 10,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: colors.radius,
+              backgroundColor: colors.card,
+            }}
           >
-            <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.8 }}>
-              {getItemName(item).toUpperCase()} · {rounds} ROUNDS
-            </Text>
-            <Text style={{ fontSize: 9, color: colors.mutedForeground }}>
-              Campaign-wide profile · applies to every character
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 5 }}>
-              {(['round', 'box'] as const).map(mode => (
-                <TouchableOpacity
-                  key={mode}
-                  testID={`ammo-weight-mode-${item.itemId}-${mode}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: profile.mode === mode }}
-                  onPress={() => updateAmmoProfile(item.itemId, { mode })}
-                  style={{
-                    paddingHorizontal: 8, paddingVertical: 5, borderRadius: 5, borderWidth: 1,
-                    borderColor: profile.mode === mode ? colors.primary : colors.border,
-                    backgroundColor: colors.secondary,
-                  }}
-                >
-                  <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: profile.mode === mode ? colors.primary : colors.mutedForeground }}>
-                    {mode === 'round' ? 'WEIGHT PER ROUND' : 'WEIGHT PER BOX'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            {profile.mode === 'round' ? (
-              <TextInput
-                testID={`ammo-weight-round-${item.itemId}`}
-                value={profile.weightPerRound === undefined ? '' : String(profile.weightPerRound)}
-                onChangeText={value => updateAmmoProfile(item.itemId, { weightPerRound: parseNonNegative(value) })}
-                placeholder="Pounds per round"
-                keyboardType="decimal-pad"
-                placeholderTextColor={colors.mutedForeground}
-                style={{ padding: 8, borderRadius: 5, borderWidth: 1, borderColor: colors.border, color: colors.foreground }}
-              />
-            ) : (
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                <TextInput
-                  testID={`ammo-weight-box-${item.itemId}`}
-                  value={profile.weightPerBox === undefined ? '' : String(profile.weightPerBox)}
-                  onChangeText={value => updateAmmoProfile(item.itemId, { weightPerBox: parseNonNegative(value) })}
-                  placeholder="Pounds per box"
-                  keyboardType="decimal-pad"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={{ flex: 1, padding: 8, borderRadius: 5, borderWidth: 1, borderColor: colors.border, color: colors.foreground }}
-                />
-                <TextInput
-                  testID={`ammo-rounds-box-${item.itemId}`}
-                  value={profile.roundsPerBox === undefined ? '' : String(profile.roundsPerBox)}
-                  onChangeText={value => updateAmmoProfile(item.itemId, { roundsPerBox: parsePositiveInteger(value) })}
-                  placeholder="Rounds per box"
-                  keyboardType="number-pad"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={{ flex: 1, padding: 8, borderRadius: 5, borderWidth: 1, borderColor: colors.border, color: colors.foreground }}
-                />
-              </View>
-            )}
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <Text style={{ flex: 1, fontSize: 9, color: colors.mutedForeground }}>
-                {roundWeight === undefined
-                  ? 'Set a weight to include these rounds in carry weight.'
-                  : `${Number(roundWeight.toFixed(4))} lb per round · ${Number((roundWeight * rounds).toFixed(2))} lb total`}
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>
+                {getItemName(item).toUpperCase()} · {item.quantity} ROUNDS
               </Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => {
-                  if (!profile.roundsPerBox || profile.roundsPerBox < 1) {
-                    setNotice('Set rounds per box before adding a full box.');
-                    return;
-                  }
-                  changeQuantity(item, profile.roundsPerBox);
-                }}
-                style={sectionButtonStyle()}
-              >
-                <Feather name="plus" size={11} color={colors.primary} />
-                <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>BOX</Text>
-              </TouchableOpacity>
+              <Text style={{ fontSize: 9, color: colors.mutedForeground }}>
+                {roundWeight === undefined
+                  ? 'Set this campaign weight in Manage Ammunition Weights.'
+                  : `${Number(roundWeight.toFixed(4))} lb per round · ${Number(totalWeight!.toFixed(2))} lb total`}
+              </Text>
             </View>
+            <TouchableOpacity
+              testID={`inventory-add-ammo-box-${item.itemId}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Add a box of ${getItemName(item)}`}
+              onPress={() => {
+                if (!profile?.roundsPerBox || profile.roundsPerBox < 1) {
+                  setNotice('Set rounds per box in the campaign ammo manager first.');
+                  return;
+                }
+                changeQuantity(item, profile.roundsPerBox);
+              }}
+              style={sectionButtonStyle(!profile?.roundsPerBox)}
+            >
+              <Feather name="plus" size={11} color={colors.primary} />
+              <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>BOX</Text>
+            </TouchableOpacity>
           </View>
         );
       })}
@@ -616,12 +564,6 @@ function parseNonNegative(value: string): number | undefined {
   if (!value.trim()) return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
-function parsePositiveInteger(value: string): number | undefined {
-  if (!value.trim()) return undefined;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function InventorySection({ title, children }: { title: string; children: React.ReactNode }) {

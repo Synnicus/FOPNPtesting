@@ -419,7 +419,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const insets = useSafeAreaInsets();
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
-    allWeapons, allArmor, allAmmo, ammoWeightProfiles, setAmmoWeightProfile,
+    allWeapons, allArmor, allAmmo, ammoWeightProfiles,
     customConsumables, customTools, customPerks, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
@@ -2513,7 +2513,6 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
               armor={allArmor}
               ammo={allAmmo}
               ammoWeightProfiles={ammoWeightProfiles}
-              setAmmoWeightProfile={setAmmoWeightProfile}
               customConsumables={customConsumables}
               customTools={customTools}
             />
