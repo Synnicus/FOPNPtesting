@@ -2912,7 +2912,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                     {p.attackPopup}
                     {p.damageReady && (
                       <Touch
-                        testID="combat-visualizer-roll-damage"
+                        testID="combat-visualizer-open-damage"
                         accessibilityRole="button"
                         accessibilityLabel={tr('Roll Damage')}
                         onPress={() => setPopup('damage')}

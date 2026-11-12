@@ -4452,7 +4452,7 @@ export default function CombatScreen() {
           ))}
         </View>
       )}
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked && attackRollReady) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked && attackRollReady) ? 1 : 0.5 }} onPress={rollDice} disabled={!canRoll || !!attackBlocked || !attackRollReady}>
+      <TouchableOpacity testID="combat-roll-for-attack" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked && attackRollReady) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked && attackRollReady) ? 1 : 0.5 }} onPress={rollDice} disabled={!canRoll || !!attackBlocked || !attackRollReady}>
         <Feather name="crosshair" size={16} color={canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground} />
         <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
       </TouchableOpacity>
@@ -4609,7 +4609,7 @@ export default function CombatScreen() {
       </Text>
       {attackBlocked && <Text style={{ color: colors.destructive, fontSize: 11 }}>{attackBlocked}</Text>}
       {!apSpent && !burstFollowup && canRoll && !usesAreaAttackProfile && (
-        <TouchableOpacity disabled={!attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked} onPress={handleSpendAP} style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? 1 : 0.5 }}>
+        <TouchableOpacity testID="combat-visualizer-confirm-attack-spend" disabled={!attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked} onPress={handleSpendAP} style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? 1 : 0.5 }}>
           <Text style={{ textAlign: 'center', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
             CONFIRM ATTACK - SPEND {effectiveAPCost} AP
           </Text>
@@ -4745,7 +4745,7 @@ export default function CombatScreen() {
             />
           )}
           {!damageApplied ? (
-            <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 14, gap: 8, backgroundColor: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? colors.secondary : colors.destructive, opacity: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? 0.5 : 1 }} onPress={handleApplyDamage} disabled={totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison}>
+            <TouchableOpacity testID="combat-visualizer-apply-damage" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 14, gap: 8, backgroundColor: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? colors.secondary : colors.destructive, opacity: totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison ? 0.5 : 1 }} onPress={handleApplyDamage} disabled={totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison}>
               <Feather name="activity" size={16} color="#fff" />
               <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: '#fff' }}>APPLY {totalDamage} DMG{totalRadiationExposure > 0 ? ` + ${totalRadiationExposure} RAD` : ''}{hasAppliedPoison ? poisonStreamResults.length ? ' + POISON TO STREAM' : ' + POISON' : ''} → {defender?.name?.toUpperCase()}</Text>
             </TouchableOpacity>
@@ -6390,7 +6390,7 @@ export default function CombatScreen() {
 
         {/* ─── Aimed Critical (targeted body-part effect) ─── */}
         {primaryIsCrit && isAimed && aimedCritPart && (
-          <View style={{ backgroundColor: colors.primary + '22', borderRadius: colors.radius, padding: 12, borderWidth: 2, borderColor: colors.primary, gap: 6 }}>
+          <View testID="combat-aimed-critical-panel" style={{ backgroundColor: colors.primary + '22', borderRadius: colors.radius, padding: 12, borderWidth: 2, borderColor: colors.primary, gap: 6 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Feather name="zap" size={18} color={colors.primary} />
               <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>AIMED CRITICAL — {(aimedCritTarget?.label ?? aimedCritPart).toUpperCase()}</Text>
@@ -6402,7 +6402,7 @@ export default function CombatScreen() {
               </Text>
             ) : null}
             {!aimedCritApplied ? (
-              <TouchableOpacity style={{ paddingVertical: 8, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.destructive, flexDirection: 'row', justifyContent: 'center', gap: 6 }} onPress={applyAimedCritEffect} disabled={!defender}>
+              <TouchableOpacity testID="combat-apply-aimed-critical" style={{ paddingVertical: 8, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.destructive, flexDirection: 'row', justifyContent: 'center', gap: 6 }} onPress={applyAimedCritEffect} disabled={!defender}>
                 <Feather name="alert-triangle" size={14} color="#fff" />
                 <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 1 }}>APPLY CRITICAL EFFECT NOW</Text>
               </TouchableOpacity>

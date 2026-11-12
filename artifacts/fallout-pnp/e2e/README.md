@@ -206,6 +206,16 @@ pnpm --filter @workspace/fallout-pnp run test:combat-popup-layer-browser
 
 The flow seeds a disposable browser character, selects it through the real combat calculator, and opens the combat board. It opens Take Chems and Equip/Switch, switches to the ammo choices, and checks each picker remains visible and receives pointer hits above the map. It also opens Use Skill and the Lay Mine picker and placement dialog, confirms each overlays the map and can be dismissed, then closes the visualizer with each dialog open and checks the dialogs are unmounted. This is a web-only interaction check.
 
+# Browser aimed-critical limb regression
+
+Run from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:aimed-critical-browser
+```
+
+The development-only browser fixture seeds an attacker and a defender holding a pistol and knife. Chromium selects left and right arms and legs in the real combat calculator, rolls an aimed critical, and applies each injury. It repeats all four selections through the visualizer's body-target diagram and embedded attack calculator. The browser checks each injury affects only the selected side and that both held weapons remain equipped after arm injuries. The test uses an isolated browser profile and does not alter a saved campaign.
+
 # Browser combat HUD landscape sizing regression
 
 Run from the repository root with:

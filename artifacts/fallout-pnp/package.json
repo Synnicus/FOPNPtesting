@@ -18,6 +18,7 @@
     "test:combat-panels-browser": "node e2e/combat-tool-panels-browser.mjs",
     "test:combat-hud-landscape-browser": "node e2e/combat-hud-landscape-browser.mjs",
     "test:combat-popup-layer-browser": "node e2e/combat-popup-layer-browser.mjs",
+    "test:aimed-critical-browser": "node e2e/aimed-critical-browser.mjs",
     "test:status-panels-browser": "node e2e/status-panels-browser.mjs",
     "test:shot-tracers-browser": "node e2e/shot-tracers-browser.mjs",
     "test:burst-audio-browser": "node e2e/burst-audio-browser.mjs",

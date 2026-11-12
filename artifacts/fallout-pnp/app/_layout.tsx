@@ -38,6 +38,7 @@ function RootLayoutNav() {
         <Stack.Screen name="main-menu" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="combat-tool-panels-test" options={{ headerShown: false }} />
+        <Stack.Screen name="aimed-critical-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-shot-tracers-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-burst-audio-test" options={{ headerShown: false }} />
         <Stack.Screen name="scene-performance-test" options={{ headerShown: false }} />
