@@ -1029,7 +1029,7 @@ test('chem condition choices expose any-active-chem and stable per-chem tags', (
 
   const activeEffect = {
     id: 'battle-serum-effect',
-    kind: 'chem',
+    kind: 'chem' as const,
     chemId: customChem.id,
     name: customChem.name,
     description: customChem.description,
@@ -1049,6 +1049,15 @@ test('chem condition choices expose any-active-chem and stable per-chem tags', (
     character: taggedDefender,
     campaignChemTags: [customChemTag],
   }), true);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+    defenderChemTags: [getCampaignChemConditionTagId(customChemTag.id)],
+  }, {
+    character: {
+      ...taggedDefender,
+      effects: [{ ...activeEffect, isActive: false }],
+    },
+    campaignChemTags: [customChemTag],
+  }), false);
 });
 
 test('defender conditions match race, equipped weapon and armor, combat states, and active chem tags', () => {

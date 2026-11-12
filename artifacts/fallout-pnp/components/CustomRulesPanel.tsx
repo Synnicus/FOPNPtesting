@@ -80,15 +80,16 @@ const PERK_CATEGORIES: CustomPerkCategory[] = ['combat', 'defense', 'utility', '
 const id = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const csv = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
 
-function Field({ label, value, onChangeText, placeholder, multiline = false, keyboardType }: {
+function Field({ label, value, onChangeText, placeholder, multiline = false, keyboardType, testID }: {
   label: string; value: string; onChangeText: (value: string) => void; placeholder?: string;
-  multiline?: boolean; keyboardType?: 'default' | 'number-pad' | 'decimal-pad';
+  multiline?: boolean; keyboardType?: 'default' | 'number-pad' | 'decimal-pad'; testID?: string;
 }) {
   const colors = useColors();
   return (
     <View style={{ marginBottom: 10 }}>
       <Text style={{ color: colors.mutedForeground, fontSize: 10, letterSpacing: 1, marginBottom: 4 }}>{label}</Text>
       <TextInput
+        testID={testID}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -206,10 +207,13 @@ function SelectableConditionMenu({
   );
 }
 
-function PanelButton({ label, onPress, destructive = false }: { label: string; onPress: () => void; destructive?: boolean }) {
+function PanelButton({ label, onPress, destructive = false, testID }: {
+  label: string; onPress: () => void; destructive?: boolean; testID?: string;
+}) {
   const colors = useColors();
   return (
     <TouchableOpacity
+      testID={testID}
       onPress={onPress}
       style={{
         paddingHorizontal: 11, paddingVertical: 8, borderRadius: 6,
@@ -1345,7 +1349,7 @@ export default function CustomRulesPanel({
 
       {tab === 'chems' && (
         <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
-          <Field label="CHEM TAG NAME" value={chemTagName} onChangeText={setChemTagName} placeholder="Combat stimulants" />
+          <Field label="CHEM TAG NAME" value={chemTagName} onChangeText={setChemTagName} placeholder="Combat stimulants" testID="campaign-chem-tag-name" />
           <SelectableConditionMenu
             title="CHEM PROFILES (ANY MATCH)"
             buttonLabel="SELECT CHEM PROFILES"
@@ -1361,7 +1365,11 @@ export default function CustomRulesPanel({
               {chemTagError}
             </Text>
           )}
-          <PanelButton label={editingChemTagId ? 'SAVE CHEM TAG' : 'ADD CHEM TAG'} onPress={saveChemTag} />
+          <PanelButton
+            label={editingChemTagId ? 'SAVE CHEM TAG' : 'ADD CHEM TAG'}
+            testID="campaign-chem-tag-save"
+            onPress={saveChemTag}
+          />
           {editingChemTagId && <PanelButton label="CANCEL EDIT" onPress={resetChemTag} />}
           <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>
             SAVED CAMPAIGN CHEM TAGS

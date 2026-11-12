@@ -9,6 +9,7 @@
     "serve": "node server/serve.js",
     "test:rules": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --experimental-strip-types data/*.test.ts",
     "test:ci-classification": "node --test scripts/classify-validation-output.test.mjs",
+    "test:custom-chem-tags-browser": "node e2e/custom-chem-tags-browser.mjs",
     "test:camera-browser": "node e2e/camera-pan-browser.mjs",
     "test:character-base-browser": "node e2e/character-base-browser.mjs",
     "test:native:textured-model": "maestro test -e APP_ID=com.pnpcalculator.app e2e/textured-model-native.yaml",

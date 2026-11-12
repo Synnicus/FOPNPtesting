@@ -271,9 +271,10 @@ function HoldButton({
 // WEAPON_CATEGORY_ORDER order; items that match no category appear last.
 type SelectionModalRow<T> = { type: 'item'; item: T } | { type: 'header'; label: string } | { type: 'none' };
 
-function SelectionModal<T>({ visible, onClose, onSelect, items, keyFn, renderItem, title, groupBy }: {
+function SelectionModal<T>({ visible, onClose, onSelect, items, keyFn, renderItem, title, groupBy, testID }: {
   visible: boolean; onClose: () => void; onSelect: (item: T | null) => void;
   items: T[]; keyFn: (i: T) => string; renderItem: (i: T) => React.ReactNode; title: string;
+  testID?: string;
   /** Optional: function that returns a WeaponCategory string for each item.
    *  When provided, items are grouped under category headers. */
   groupBy?: (i: T) => string;
@@ -342,7 +343,11 @@ function SelectionModal<T>({ visible, onClose, onSelect, items, keyFn, renderIte
                 );
               }
               return (
-                <TouchableOpacity style={{ padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border }} onPress={() => { onSelect(row.type === 'none' ? null : row.item); onClose(); }}>
+                <TouchableOpacity
+                  testID={testID ? `${testID}-${row.type === 'none' ? 'none' : keyFn(row.item)}` : undefined}
+                  style={{ padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border }}
+                  onPress={() => { onSelect(row.type === 'none' ? null : row.item); onClose(); }}
+                >
                   {row.type === 'none'
                     ? <Text style={{ fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>None</Text>
                     : renderItem(row.item)
@@ -3033,7 +3038,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   return (
                     <View key={effect.id} style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: effect.isActive ? colors.primary + '66' : colors.border, backgroundColor: colors.secondary, gap: 6 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-                        <TouchableOpacity onPress={() => toggleEffectActive(effect.id)} style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: effect.isActive ? colors.primary : colors.border, backgroundColor: effect.isActive ? colors.primary + '33' : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}>
+                        <TouchableOpacity testID={`character-effect-toggle-${effect.id}`} onPress={() => toggleEffectActive(effect.id)} style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: effect.isActive ? colors.primary : colors.border, backgroundColor: effect.isActive ? colors.primary + '33' : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}>
                           {effect.isActive && <Feather name="check" size={12} color={colors.primary} />}
                         </TouchableOpacity>
                         <View style={{ flex: 1, gap: 3 }}>
@@ -3229,6 +3234,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
         />
         <SelectionModal
           visible={showChemPick} onClose={() => setShowChemPick(false)} title="ADD CHEM EFFECT"
+          testID="character-chem-picker-option"
           items={[
             ...getChemProfileChoices(customConsumables),
             ...ALCOHOL_CONSUMABLES.map(({ id, name, description }) => ({ id, name, description })),
