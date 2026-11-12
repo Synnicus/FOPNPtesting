@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { URL } from 'node:url';
+import React, { useState } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import ts from 'typescript';
+import type { Character } from '../context/types.ts';
+import type { AmmoWeightProfile } from './ammo.ts';
+
+const ammo = {
+  id: 'shared-test-round',
+  name: 'Shared Test Round',
+  value: 1,
+  acMod: 0,
+  drMod: 0,
+  dmgDieCount: 0,
+  dmgDie: 0,
+  dmgBonus: 0,
+  volume: 1,
+};
+const characters = [
+  { id: 'first-character', inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 20 }] },
+  { id: 'second-character', inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 40 }] },
+] as Character[];
+
+const stubModules: Record<string, string> = {
+  'test:inventory-panel-localized': `
+    const React = globalThis.__inventoryPanelTestReact;
+    export const LocalizedText = ({ children, ...props }) => React.createElement('Text', props, children);
+    export const LocalizedTextInput = props => React.createElement('TextInput', props);
+    export const LocalizedTouchableOpacity = ({ children, ...props }) =>
+      React.createElement('TouchableOpacity', props, children);
+  `,
+  'test:inventory-panel-colors': `
+    export const useColors = () => ({
+      primary: '#0f0', primaryForeground: '#000', mutedForeground: '#888',
+      foreground: '#fff', background: '#111', border: '#555',
+      secondary: '#222', card: '#222', destructive: '#f00', radius: 6,
+    });
+  `,
+  'test:inventory-panel-icons': `
+    const React = globalThis.__inventoryPanelTestReact;
+    export const Feather = props => React.createElement('Feather', props);
+  `,
+  'test:inventory-panel-native': `
+    const React = globalThis.__inventoryPanelTestReact;
+    const Host = name => ({ children, ...props }) => React.createElement(name, props, children);
+    export const Modal = ({ visible, children, ...props }) =>
+      React.createElement('Modal', { visible, ...props }, visible ? children : null);
+    export const ScrollView = Host('ScrollView');
+    export const View = Host('View');
+  `,
+};
+
+let componentPromise: Promise<typeof import('../components/CharacterInventoryPanel.tsx')> | undefined;
+
+async function loadInventoryPanel() {
+  if (!componentPromise) {
+    (globalThis as typeof globalThis & { __inventoryPanelTestReact?: typeof React }).__inventoryPanelTestReact = React;
+    const hooks = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier in stubModules) return { url: specifier, shortCircuit: true };
+        if (specifier === 'react-native') return { url: 'test:inventory-panel-native', shortCircuit: true };
+        if (specifier === '@expo/vector-icons') return { url: 'test:inventory-panel-icons', shortCircuit: true };
+        if (specifier === '@/components/LocalizedText') return { url: 'test:inventory-panel-localized', shortCircuit: true };
+        if (specifier === '@/hooks/useColors') return { url: 'test:inventory-panel-colors', shortCircuit: true };
+        if (specifier.startsWith('@/')) {
+          return nextResolve(new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, context);
+        }
+        if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
+          return nextResolve(`${specifier}.ts`, context);
+        }
+        return nextResolve(specifier, context);
+      },
+      load(url, context, nextLoad) {
+        if (url in stubModules) {
+          return { format: 'module', shortCircuit: true, source: stubModules[url] };
+        }
+        if (url.startsWith(new URL('../', import.meta.url).href) && /\.tsx?$/.test(url)) {
+          return {
+            format: 'module',
+            shortCircuit: true,
+            source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+              compilerOptions: {
+                target: ts.ScriptTarget.ES2022,
+                module: ts.ModuleKind.ESNext,
+                jsx: ts.JsxEmit.React,
+              },
+            }).outputText,
+          };
+        }
+        return nextLoad(url, context);
+      },
+    });
+    try {
+      componentPromise = import('../components/CharacterInventoryPanel.tsx');
+      await componentPromise;
+    } finally {
+      hooks.deregister();
+    }
+  }
+  return componentPromise;
+}
+
+test('editing shared ammunition weights updates every character carry total', async () => {
+  const { CharacterInventoryPanel } = await loadInventoryPanel();
+  const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let renderer: ReactTestRenderer | undefined;
+
+  function SharedInventoryPanels() {
+    const [profiles, setProfiles] = useState<Record<string, AmmoWeightProfile>>({
+      [ammo.id]: { mode: 'box', weightPerBox: 10, roundsPerBox: 20 },
+    });
+    return React.createElement(
+      'View',
+      null,
+      ...characters.map(character => React.createElement(CharacterInventoryPanel, {
+        key: character.id,
+        character,
+        setCharacter: () => {},
+        carryCapacity: 1000,
+        weapons: [],
+        armor: [],
+        ammo: [ammo],
+        customConsumables: [],
+        customTools: [],
+        ammoWeightProfiles: profiles,
+        setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => {
+          setProfiles(previous => ({ ...previous, [ammoId]: profile }));
+        },
+      })),
+    );
+  }
+
+  const totals = () => renderer!.root.findAllByProps({ testID: 'inventory-total-weight' })
+    .map(node => Array.isArray(node.props.children) ? node.props.children.join('') : String(node.props.children))
+    .filter((value, index, values) => values.indexOf(value) === index);
+  const changeInput = async (testID: string, value: string) => {
+    const input = renderer!.root.findAllByProps({ testID })[0];
+    assert.ok(input, `input ${testID} is rendered`);
+    await act(async () => input.props.onChangeText(value));
+  };
+
+  try {
+    await act(async () => {
+      renderer = create(React.createElement(SharedInventoryPanels));
+    });
+    assert.deepEqual(totals(), ['10 lb / 1000 lb', '20 lb / 1000 lb']);
+
+    await changeInput(`ammo-weight-box-${ammo.id}`, '14');
+    assert.deepEqual(totals(), ['14 lb / 1000 lb', '28 lb / 1000 lb'],
+      'changing box weight updates both characters immediately');
+
+    await changeInput(`ammo-rounds-box-${ammo.id}`, '10');
+    assert.deepEqual(totals(), ['28 lb / 1000 lb', '56 lb / 1000 lb'],
+      'changing rounds per box updates both characters immediately');
+
+    const roundMode = renderer!.root.findAllByProps({ testID: `ammo-weight-mode-${ammo.id}-round` })[0];
+    assert.ok(roundMode, 'the per-round mode control is rendered');
+    await act(async () => roundMode.props.onPress());
+    await changeInput(`ammo-weight-round-${ammo.id}`, '0.5');
+    assert.deepEqual(totals(), ['10 lb / 1000 lb', '20 lb / 1000 lb'],
+      'changing per-round weight updates both characters immediately');
+  } finally {
+    if (renderer) await act(async () => renderer!.unmount());
+    globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});

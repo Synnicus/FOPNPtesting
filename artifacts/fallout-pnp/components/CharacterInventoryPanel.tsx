@@ -338,7 +338,10 @@ export function CharacterInventoryPanel({
         <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>
           TOTAL CARRY WEIGHT
         </Text>
-        <Text style={{ fontSize: 19, fontFamily: 'Inter_700Bold', color: overweight ? colors.destructive : colors.primary }}>
+        <Text
+          testID="inventory-total-weight"
+          style={{ fontSize: 19, fontFamily: 'Inter_700Bold', color: overweight ? colors.destructive : colors.primary }}
+        >
           {Number(weight.totalWeight.toFixed(2))} lb / {carryCapacity} lb
         </Text>
         <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
@@ -465,6 +468,7 @@ export function CharacterInventoryPanel({
               {(['round', 'box'] as const).map(mode => (
                 <TouchableOpacity
                   key={mode}
+                  testID={`ammo-weight-mode-${item.itemId}-${mode}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected: profile.mode === mode }}
                   onPress={() => updateAmmoProfile(item.itemId, { mode })}

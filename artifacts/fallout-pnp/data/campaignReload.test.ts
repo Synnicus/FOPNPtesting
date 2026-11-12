@@ -1614,12 +1614,18 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           !('ammoWeightMode' in character.inventoryItems![0])
             && !('weightPerBox' in character.inventoryItems![0])
             && !('weightPerUnit' in character.inventoryItems![0])));
-        assert.deepEqual(JSON.parse(currentCampaign().exportCampaign()).ammoWeightProfiles[ammoId], expectedProfile);
+        const editedProfile = { mode: 'round' as const, weightPerRound: 0.5 };
+        await act(async () => currentCampaign().setAmmoWeightProfile(ammoId, editedProfile));
+        assert.deepEqual(currentCampaign().ammoWeightProfiles[ammoId], editedProfile,
+          'editing the profile replaces the migrated shared value');
+        assert.deepEqual(JSON.parse(currentCampaign().exportCampaign()).ammoWeightProfiles[ammoId], editedProfile,
+          'campaign export includes the edited shared value');
 
         await act(async () => renderer!.unmount());
         renderer = undefined;
         campaign = undefined;
-        assert.deepEqual((await mount()).ammoWeightProfiles[ammoId], expectedProfile);
+        assert.deepEqual((await mount()).ammoWeightProfiles[ammoId], editedProfile,
+          'the edited shared value survives campaign reload');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
