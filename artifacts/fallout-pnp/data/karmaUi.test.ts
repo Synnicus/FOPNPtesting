@@ -39,15 +39,15 @@ test('Karma tab exposes an accessible adjustment form, derived title, and chrono
   assert.match(trackerSource, /removeKarmaLogEntry\(karmaLog, entryId\)/);
 });
 
-test('native Karma regression flow covers restart, capped values, and entry order', () => {
+test('native Karma regression flow covers restart, capped values, and middle-entry deletion order', () => {
   assert.match(nativeFlowSource, /- stopApp[\s\S]*- launchApp/);
   assert.match(nativeFlowSource, /Only \+750 will be applied/);
   assert.match(nativeFlowSource, /KARMA HISTORY \(3\)/);
   assert.match(nativeFlowSource, /Helped a settlement[\s\S]*Returned stolen supplies[\s\S]*Protected the settlement/);
-  assert.match(nativeFlowSource, /Delete Karma log entry: Protected the settlement[\s\S]*Delete this Karma history entry\?[\s\S]*KARMA HISTORY \(2\)/);
-  assert.match(nativeFlowSource, /assertNotVisible: "Protected the settlement"[\s\S]*assertVisible: "\+250"[\s\S]*Helped a settlement[\s\S]*Returned stolen supplies/);
-  assert.match(nativeFlowSource, /character-save[\s\S]*- stopApp[\s\S]*- launchApp[\s\S]*assertVisible: "\+250"[\s\S]*KARMA HISTORY \(2\)/);
-  assert.match(nativeFlowSource, /Delete Karma log entry: Returned stolen supplies[\s\S]*KARMA HISTORY \(0\)[\s\S]*No Karma changes recorded[\s\S]*NEUTRAL KARMA[\s\S]*Wasteland Renegade[\s\S]*character-save[\s\S]*- stopApp[\s\S]*- launchApp[\s\S]*KARMA HISTORY \(0\)/);
+  assert.match(nativeFlowSource, /Delete Karma log entry: Returned stolen supplies[\s\S]*Delete this Karma history entry\?[\s\S]*KARMA HISTORY \(2\)[\s\S]*assertNotVisible: "Returned stolen supplies"[\s\S]*assertVisible: "\+1000"[\s\S]*Helped a settlement[\s\S]*Protected the settlement/);
+  assert.match(nativeFlowSource, /character-save[\s\S]*- stopApp[\s\S]*- launchApp[\s\S]*assertVisible: "\+1000"[\s\S]*KARMA HISTORY \(2\)[\s\S]*Helped a settlement[\s\S]*Protected the settlement/);
+  assert.match(nativeFlowSource, /Delete Karma log entry: Helped a settlement[\s\S]*KARMA HISTORY \(1\)[\s\S]*assertNotVisible: "Helped a settlement"[\s\S]*assertVisible: "\+700"[\s\S]*Protected the settlement/);
+  assert.match(nativeFlowSource, /Delete Karma log entry: Protected the settlement[\s\S]*KARMA HISTORY \(0\)[\s\S]*No Karma changes recorded[\s\S]*NEUTRAL KARMA[\s\S]*Wasteland Renegade[\s\S]*character-save[\s\S]*- stopApp[\s\S]*- launchApp[\s\S]*KARMA HISTORY \(0\)/);
   assert.match(nativeFlowSource, /character-level-increase/);
   assert.match(nativeFlowSource, /not-a-number[\s\S]*Zero does not create a Karma history entry/);
 });
