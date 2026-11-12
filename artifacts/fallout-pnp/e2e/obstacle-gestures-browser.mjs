@@ -219,7 +219,21 @@ async function isDisabled(testID) {
   })()`);
 }
 
-async function verifyObstacleDefaults(testID, itemId, label) {
+async function footprintCellState(q, r) {
+  return evaluate(`(() => {
+    const cell = document.querySelector('[data-testid="obstacle-default-cell-${q}-${r}"]');
+    if (!cell) return null;
+    const bounds = cell.getBBox();
+    return {
+      label: cell.getAttribute('aria-label'),
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2,
+      size: bounds.width,
+    };
+  })()`);
+}
+
+async function verifyObstacleDefaults(testID, itemId, label, grid) {
   await click(testID);
   await waitFor(
     `!!document.querySelector('[data-testid="obstacle-library-item-editor"]')`
@@ -234,6 +248,10 @@ async function verifyObstacleDefaults(testID, itemId, label) {
   })()`);
   assert.ok(canvasSize && canvasSize.width > 0 && canvasSize.height > 0,
     `${label}: the preview WebGL canvas should be initialized`);
+  const gridLabel = grid === 'square' ? 'AFFECTED CELLS' : 'AFFECTED HEXES';
+  assert.ok(await evaluate(
+    `document.querySelector('[data-testid="obstacle-library-item-editor"]').innerText.includes(${JSON.stringify(gridLabel)})`,
+  ), `${label}: settings should use the ${grid} grid`);
 
   let beforeImage = await screenshotHash(preview);
   await dragIn(canvas);
@@ -244,12 +262,45 @@ async function verifyObstacleDefaults(testID, itemId, label) {
   afterImage = await screenshotHash(preview);
   assert.notEqual(afterImage, beforeImage, `${label}: mouse wheel should zoom the 3D preview`);
 
-  await click('obstacle-default-hex-reset');
-  await click('obstacle-default-hex-1-0');
+  await click('obstacle-default-cell-reset');
+  assert.equal((await footprintCellState(0, 0))?.label,
+    `${grid === 'square' ? 'Cell' : 'Hex'} 0, 0, affected`,
+    `${label}: the anchor should be the only initially affected cell`);
+  const addedCell = { q: 1, r: 2 };
+  const removableCell = { q: -2, r: 1 };
+  const anchorGeometry = await footprintCellState(0, 0);
+  const addedGeometry = await footprintCellState(addedCell.q, addedCell.r);
+  assert.ok(anchorGeometry && addedGeometry, `${label}: preview cells should exist for the selected coordinates`);
+  if (grid === 'square') {
+    assert.ok(Math.abs(addedGeometry.x - anchorGeometry.x - anchorGeometry.size) < 1,
+      `${label}: square-grid q should move horizontally by one cell`);
+    assert.ok(Math.abs(addedGeometry.y - anchorGeometry.y - 2 * anchorGeometry.size) < 1,
+      `${label}: square-grid r should move vertically by two cells`);
+  }
+  await click(`obstacle-default-cell-${addedCell.q}-${addedCell.r}`);
   await waitFor(
-    `document.querySelector('[data-testid="obstacle-library-item-editor"]').innerText.includes('2 affected hexes')`,
+    `document.querySelector('[data-testid="obstacle-library-item-editor"]').innerText.includes(${JSON.stringify(
+      grid === 'square' ? '2 affected cells' : '2 affected hexes',
+    )})`,
     `${label}: footprint editing to add an affected cell`,
   );
+  assert.equal((await footprintCellState(addedCell.q, addedCell.r))?.label,
+    `${grid === 'square' ? 'Cell' : 'Hex'} ${addedCell.q}, ${addedCell.r}, affected`,
+    `${label}: the added cell should be visibly affected`);
+  await click(`obstacle-default-cell-${removableCell.q}-${removableCell.r}`);
+  await click(`obstacle-default-cell-${addedCell.q}-${addedCell.r}`);
+  await waitFor(
+    `document.querySelector('[data-testid="obstacle-library-item-editor"]').innerText.includes(${JSON.stringify(
+      grid === 'square' ? '2 affected cells' : '2 affected hexes',
+    )})`,
+    `${label}: removing an affected cell`,
+  );
+  assert.equal((await footprintCellState(addedCell.q, addedCell.r))?.label,
+    `${grid === 'square' ? 'Cell' : 'Hex'} ${addedCell.q}, ${addedCell.r}`,
+    `${label}: the removed cell should no longer appear affected`);
+  assert.equal((await footprintCellState(removableCell.q, removableCell.r))?.label,
+    `${grid === 'square' ? 'Cell' : 'Hex'} ${removableCell.q}, ${removableCell.r}, affected`,
+    `${label}: the remaining cell should still appear affected`);
 
   if (!await isDisabled('obstacle-library-support-height-plus')) {
     await click('obstacle-library-custom-support-toggle');
@@ -270,9 +321,28 @@ async function verifyObstacleDefaults(testID, itemId, label) {
   assert.equal(saved.customSupportHeight, true, `${label}: custom support should remain enabled after saving`);
   assert.ok(saved.defaultHeight > saved.defaultExtrusionHeight,
     `${label}: the custom support height should be saved independently of the visual height`);
-  assert.ok(saved.occupiedCells.some(cell => cell.q === 1 && cell.r === 0),
-    `${label}: the affected cell should be saved`);
-  console.log(`${label}: 3D preview, orbit, zoom, footprint editing, and custom support passed`);
+  assert.deepEqual(
+    [...saved.occupiedCells].sort((a, b) => a.q - b.q || a.r - b.r),
+    [{ q: 0, r: 0 }, removableCell].sort((a, b) => a.q - b.q || a.r - b.r),
+    `${label}: the intended grid coordinates should be saved exactly`,
+  );
+  await click(testID);
+  await waitFor(
+    `!!document.querySelector('[data-testid="obstacle-library-item-editor"]')`,
+    `${label}: saved defaults to reopen`,
+  );
+  assert.equal((await footprintCellState(removableCell.q, removableCell.r))?.label,
+    `${grid === 'square' ? 'Cell' : 'Hex'} ${removableCell.q}, ${removableCell.r}, affected`,
+    `${label}: reopening should restore the saved affected cell`);
+  assert.equal((await footprintCellState(addedCell.q, addedCell.r))?.label,
+    `${grid === 'square' ? 'Cell' : 'Hex'} ${addedCell.q}, ${addedCell.r}`,
+    `${label}: reopening should keep the removed cell unaffected`);
+  await click('obstacle-library-editor-close');
+  await waitFor(
+    `!document.querySelector('[data-testid="obstacle-library-item-editor"]')`,
+    `${label}: reopened editor to close`,
+  );
+  console.log(`${label}: ${grid} grid preview, footprint add/remove/save/reopen, and custom support passed`);
 }
 
 async function boardRect() {
@@ -1000,6 +1070,10 @@ async function runViewport(width, height, label) {
       + ` && !!document.querySelector('[data-testid="combat-visualizer-toggle-3d"]')`,
     `${label}: obstacle test board to load`,
   );
+  await waitFor(
+    `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent).grid === 'hex'`,
+    `${label}: hex-grid obstacle test board to load`,
+  );
   if (label === 'Landscape phone') {
     assert.equal(await isPhoneViewport(), true, `${label}: landscape dimensions should use phone-sized camera gestures`);
   }
@@ -1024,11 +1098,13 @@ async function runViewport(width, height, label) {
     'obstacle-defaults-preset-cracked-boulder',
     'preset-cracked-boulder',
     `${label} premade obstacle`,
+    'hex',
   );
   await verifyObstacleDefaults(
     'obstacle-defaults-browser-gesture-obstacle',
     'browser-gesture-obstacle',
     `${label} custom obstacle`,
+    'hex',
   );
   await evaluate(`Array.from(document.querySelectorAll('[aria-label="CLOSE"]')).at(-1)?.click()`);
   await waitFor(`!document.querySelector('[data-testid="obstacle-library-item-editor"]')`,
@@ -1409,6 +1485,49 @@ async function runViewport(width, height, label) {
   }
 }
 
+async function runSquareGridDefaults() {
+  const [width, height] = [1280, 900];
+  const label = 'Square-grid';
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  await cdp('Page.navigate', { url: `${baseUrl}/obstacle-gestures-test?platform=web&grid=square` });
+  await waitFor(
+    `!!document.querySelector('[data-testid="obstacle-gestures-board-state"]')`
+      + ` && !!document.querySelector('[data-testid="combat-visualizer-toggle-3d"]')`,
+    `${label}: obstacle test board to load`,
+  );
+  await waitFor(
+    `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent).grid === 'square'`,
+    `${label}: square-grid board to load`,
+  );
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(
+    `!!document.querySelector('[data-testid="tactical-3d-board-input"]')`
+      + ` && !!document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas')`,
+    `${label}: 3D board to initialize`,
+  );
+  await waitForStableBoardGeometry(label);
+  await click('combat-visualizer-tool-obstacles');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-tool-panel"]')`,
+    `${label}: obstacle tool to open before settings verification`);
+  await click('obstacle-library-open');
+  await waitFor(`!!document.querySelector('[data-testid="obstacle-defaults-preset-cracked-boulder"]')`,
+    `${label}: obstacle library to show premade settings controls`);
+  await verifyObstacleDefaults(
+    'obstacle-defaults-preset-cracked-boulder',
+    'preset-cracked-boulder',
+    `${label} premade obstacle`,
+    'square',
+  );
+  await verifyObstacleDefaults(
+    'obstacle-defaults-browser-gesture-obstacle',
+    'browser-gesture-obstacle',
+    `${label} custom obstacle`,
+    'square',
+  );
+  console.log('Premade and custom obstacle defaults passed on a square-grid board.');
+}
+
 async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise(resolve => {
@@ -1467,6 +1586,10 @@ try {
     : viewports;
   for (const [width, height, label] of selectedViewports) await runViewport(width, height, label);
   await runHighDpiPicking();
+  if (!process.env.OBSTACLE_GESTURES_TEST_VIEWPORTS
+    || process.env.OBSTACLE_GESTURES_TEST_VIEWPORTS.split(',').includes('Square-grid')) {
+    await runSquareGridDefaults();
+  }
   console.log('Responsive obstacle gesture checks passed.');
 } catch (error) {
   failWithServerOutput(error);

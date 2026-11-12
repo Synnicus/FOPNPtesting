@@ -24,6 +24,10 @@ export default function ObstacleGesturesTestScreen() {
   useEffect(() => {
     if (!app.loaded || seeded.current) return;
     seeded.current = true;
+    const requestedGrid = typeof window !== 'undefined'
+      && new URLSearchParams(window.location.search).get('grid') === 'square'
+      ? 'square'
+      : 'hex';
     const sample = PREMADE_CHARACTERS[0];
     if (!sample) throw new Error('The browser obstacle-placement test requires a premade character.');
     if (!app.characters.some(character => character.id === TEST_CHARACTER_ID)) {
@@ -44,6 +48,7 @@ export default function ObstacleGesturesTestScreen() {
     if (!fixtureObstacleExists) {
       app.updateTacticalBoard(() => ({
         ...createTacticalBoard(),
+        grid: requestedGrid,
         obstacles: [{
           id: 'browser-gesture-existing-obstacle',
           name: 'Existing Browser Obstacle',
@@ -62,6 +67,8 @@ export default function ObstacleGesturesTestScreen() {
           difficultTerrain: false,
         }],
       }));
+    } else if (app.tacticalBoard.grid !== requestedGrid) {
+      app.updateTacticalBoard(current => ({ ...current, grid: requestedGrid }));
     }
   }, [app.loaded]);
 

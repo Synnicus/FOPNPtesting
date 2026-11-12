@@ -70,6 +70,7 @@ export default function ObstacleLibraryItemEditor({
 }) {
   const colors = useColors();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const previewAnchor = grid === 'hex' ? HEX_PREVIEW_ANCHOR : SQUARE_PREVIEW_ANCHOR;
   const [name, setName] = useState(item.name);
   const [displayMode, setDisplayMode] = useState<'flat' | 'vertical'>(item.displayMode === 'vertical' ? 'vertical' : 'flat');
   const [width, setWidth] = useState(item.width);
@@ -91,8 +92,7 @@ export default function ObstacleLibraryItemEditor({
   );
   const [message, setMessage] = useState('');
   const [previewError, setPreviewError] = useState('');
-  const previewCenter = useRef<BoardCell>(HEX_PREVIEW_ANCHOR);
-  const previewAnchor = grid === 'hex' ? HEX_PREVIEW_ANCHOR : SQUARE_PREVIEW_ANCHOR;
+  const previewCenter = useRef<BoardCell>(previewAnchor);
   const cellsInPreview = useMemo(() => previewCells(grid), [grid]);
   const previewSize = Math.min(340, Math.max(250, screenWidth - 36));
   const maxDimension = Math.max(width, length, PREVIEW_HEX_RADIUS * 2 + 1);
@@ -358,7 +358,7 @@ export default function ObstacleLibraryItemEditor({
                   return (
                     <Polygon
                       key={`${cell.q}:${cell.r}`}
-                      testID={`obstacle-default-hex-${cell.q}-${cell.r}`}
+                      testID={`obstacle-default-cell-${cell.q}-${cell.r}`}
                       accessibilityLabel={translateText(
                         `${grid === 'hex' ? 'Hex' : 'Cell'} ${cell.q}, ${cell.r}${affected ? ', affected' : ''}`,
                       )}
@@ -517,7 +517,7 @@ export default function ObstacleLibraryItemEditor({
                 </Note>
                 <Row>
                   <Btn compact icon="rotate-ccw" label={grid === 'hex' ? 'ANCHOR HEX ONLY' : 'ANCHOR CELL ONLY'}
-                    testID="obstacle-default-hex-reset"
+                    testID="obstacle-default-cell-reset"
                     onPress={() => {
                       setOccupiedCells([{ q: 0, r: 0 }]);
                       setMessage('');
