@@ -384,6 +384,24 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       importedCampaign = (await current().importCampaign(JSON.stringify(campaign))).ok;
     });
     assert.equal(importedCampaign, true, 'campaign containing custom EMP ammo and mine imports');
+    let savedCampaign = false;
+    await act(async () => {
+      savedCampaign = await current().retryCampaignSave();
+    });
+    assert.equal(savedCampaign, true, 'imported EMP campaign is saved before reopening');
+    assert.ok(storedCampaignSnapshot, 'saved campaign snapshot is available for reload');
+
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    app = undefined;
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
+    });
+    assert.ok(app);
+    assert.equal(current().customAmmo.find(ammo => ammo.id === customEmpAmmo.id)?.emp, true,
+      'custom EMP ammunition restores from the saved campaign');
+    assert.equal(current().customWeapons.find(weapon => weapon.id === customEmpMine.id)?.emp, true,
+      'custom EMP mine restores from the saved campaign');
 
     const importedAmmoProfile = createCustomAmmoAreaDamageProfiles(current().allAmmo)
       .find(profile => profile.id === `custom-ammo:${customEmpAmmo.id}`);
