@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useAudioPlayer } from 'expo-audio';
@@ -24,6 +24,7 @@ import { useAppTour } from '@/context/AppTourContext';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { APP_LANGUAGES, translateText } from '@/data/localization';
+import { playSystemUiSound } from '@/data/systemUiSounds';
 import { useColors } from '@/hooks/useColors';
 
 function MenuButton({
@@ -172,6 +173,8 @@ export default function MainMenuScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const desktopWeb = Platform.OS === 'web' && windowWidth >= 900;
   const { loaded, importCampaign, systemSoundsEnabled } = useApp();
+  const latestSystemSoundsEnabled = useRef(systemSoundsEnabled);
+  latestSystemSoundsEnabled.current = systemSoundsEnabled;
   const { locale } = useLocalization();
   const { startTour, completeAction } = useAppTour();
   const neonBuzzPlayer = useAudioPlayer(require('../assets/neon-flicker-buzz.mp3'));
@@ -226,15 +229,12 @@ export default function MainMenuScreen() {
     const playBuzz = () => {
       if (cancelled || !systemSoundsEnabled) return;
       if (fadeTimer) clearInterval(fadeTimer);
-      void (async () => {
-        try {
-          await neonBuzzPlayer.seekTo(0);
-        } catch {
-          return;
-        }
-        if (cancelled) return;
-        neonBuzzPlayer.volume = 0.2;
-        neonBuzzPlayer.play();
+      void playSystemUiSound(
+        neonBuzzPlayer,
+        () => !cancelled && systemSoundsEnabled,
+        0.2,
+      ).then(started => {
+        if (!started || cancelled) return;
         const startedAt = Date.now();
         fadeTimer = setInterval(() => {
           const progress = Math.min(1, (Date.now() - startedAt) / NEON_FLICKER_FADE_MS);
@@ -246,7 +246,7 @@ export default function MainMenuScreen() {
             void neonBuzzPlayer.seekTo(0).catch(() => {});
           }
         }, 40);
-      })();
+      });
     };
 
     if (systemSoundsEnabled) {
@@ -271,11 +271,7 @@ export default function MainMenuScreen() {
   };
 
   const handleMainMenuAction = (action: () => void, soundPlayer = menuButtonPlayer) => {
-    if (systemSoundsEnabled) {
-      soundPlayer.volume = 0.35;
-      void soundPlayer.seekTo(0).catch(() => {});
-      soundPlayer.play();
-    }
+    void playSystemUiSound(soundPlayer, () => latestSystemSoundsEnabled.current, 0.35);
     action();
   };
 
@@ -283,11 +279,7 @@ export default function MainMenuScreen() {
     if (!loaded || isContinuePending) return;
     setIsContinuePending(true);
 
-    if (systemSoundsEnabled) {
-      continueButtonPlayer.volume = 0.35;
-      void continueButtonPlayer.seekTo(0).catch(() => {});
-      continueButtonPlayer.play();
-    }
+    void playSystemUiSound(continueButtonPlayer, () => latestSystemSoundsEnabled.current, 0.35);
     continueCampaign();
     completeAction('campaign-ready');
   };

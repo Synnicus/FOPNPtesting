@@ -4,6 +4,25 @@ export interface SystemUiSoundPlayer {
   play: () => void;
 }
 
+export async function playSystemUiSound(
+  player: SystemUiSoundPlayer,
+  isEnabled: () => boolean,
+  volume: number,
+): Promise<boolean> {
+  if (!isEnabled()) return false;
+
+  player.volume = volume;
+  try {
+    await player.seekTo(0);
+  } catch {
+    return false;
+  }
+
+  if (!isEnabled()) return false;
+  player.play();
+  return true;
+}
+
 const UI_CLICK_DEBOUNCE_MS = 70;
 
 export function createSystemUiClickPlayback(

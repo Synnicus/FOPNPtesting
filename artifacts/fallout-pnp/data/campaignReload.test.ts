@@ -50,7 +50,7 @@ import {
   type CampaignStateSnapshot,
 } from './portableExports.ts';
 import { createCampaignSaveAttemptTracker } from './campaignPersistence.ts';
-import { createSystemUiClickPlayback } from './systemUiSounds.ts';
+import { createSystemUiClickPlayback, playSystemUiSound } from './systemUiSounds.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import {
   computeCustomPerkEffects,
@@ -2210,7 +2210,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
-    await t.test('System sounds stay disabled after reopening a campaign', async () => {
+    await t.test('System and main-menu sounds follow the selected campaign', async () => {
       storage.clear();
       campaign = undefined;
       try {
@@ -2226,6 +2226,39 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           systemSoundsEnabled: true,
         });
         const calls = { seekTo: 0, play: 0 };
+        const menuSoundCalls = {
+          button: { seekTo: 0, play: 0 },
+          continue: { seekTo: 0, play: 0 },
+          neon: { seekTo: 0, play: 0 },
+        };
+        const menuSoundPlayers = Object.fromEntries(
+          Object.entries(menuSoundCalls).map(([name, soundCalls]) => [
+            name,
+            {
+              volume: 1,
+              seekTo: async () => { soundCalls.seekTo += 1; },
+              play: () => { soundCalls.play += 1; },
+            },
+          ]),
+        ) as Record<keyof typeof menuSoundCalls, {
+          volume: number;
+          seekTo: () => Promise<void>;
+          play: () => void;
+        }>;
+        const mainMenuSource = readFileSync(new URL('../app/index.tsx', import.meta.url), 'utf8');
+        assert.match(mainMenuSource, /playSystemUiSound\(soundPlayer, \(\) => latestSystemSoundsEnabled\.current, 0\.35\)/,
+          'main-menu buttons use the selected campaign setting');
+        assert.match(mainMenuSource, /playSystemUiSound\(continueButtonPlayer, \(\) => latestSystemSoundsEnabled\.current, 0\.35\)/,
+          'Continue uses the selected campaign setting');
+        assert.match(mainMenuSource, /playSystemUiSound\(\s*neonBuzzPlayer,\s*\(\) => !cancelled && systemSoundsEnabled,\s*0\.2,\s*\)/,
+          'the ambient neon sound uses the selected campaign setting');
+        const requestMainMenuFeedback = async () => {
+          await Promise.all([
+            playSystemUiSound(menuSoundPlayers.button, () => currentCampaign().systemSoundsEnabled, 0.35),
+            playSystemUiSound(menuSoundPlayers.continue, () => currentCampaign().systemSoundsEnabled, 0.35),
+            playSystemUiSound(menuSoundPlayers.neon, () => currentCampaign().systemSoundsEnabled, 0.2),
+          ]);
+        };
         const pendingSeeks: Array<() => void> = [];
         const player = {
           volume: 1,
@@ -2249,6 +2282,12 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         };
 
         await selectCampaign(silentCampaign);
+        await requestMainMenuFeedback();
+        assert.deepEqual(menuSoundCalls, {
+          button: { seekTo: 0, play: 0 },
+          continue: { seekTo: 0, play: 0 },
+          neon: { seekTo: 0, play: 0 },
+        }, 'main-menu buttons and ambient sound stay silent for the selected campaign');
         playback.play();
         assert.equal(calls.seekTo, 0, 'a silent campaign skips audio work');
         assert.equal(calls.play, 0);
@@ -2273,6 +2312,15 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(calls.play, 0, 'a click request after reopening remains silent');
 
         await selectCampaign(audibleCampaign);
+        await requestMainMenuFeedback();
+        assert.deepEqual(menuSoundCalls, {
+          button: { seekTo: 1, play: 1 },
+          continue: { seekTo: 1, play: 1 },
+          neon: { seekTo: 1, play: 1 },
+        }, 'main-menu buttons and ambient sound play for the selected campaign');
+        assert.equal(menuSoundPlayers.button.volume, 0.35);
+        assert.equal(menuSoundPlayers.continue.volume, 0.35);
+        assert.equal(menuSoundPlayers.neon.volume, 0.2);
         now += 100;
         playback.play();
         assert.equal(calls.seekTo, 1, 'an audible campaign seeks to the start of the click');
@@ -2283,6 +2331,12 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(player.volume, 0.35);
 
         await selectCampaign(silentCampaign);
+        await requestMainMenuFeedback();
+        assert.deepEqual(menuSoundCalls, {
+          button: { seekTo: 1, play: 1 },
+          continue: { seekTo: 1, play: 1 },
+          neon: { seekTo: 1, play: 1 },
+        }, 'switching back to a silent campaign suppresses later main-menu feedback');
         now += 100;
         playback.play();
         assert.equal(calls.seekTo, 1, 'returning to the silent campaign restores silence');
