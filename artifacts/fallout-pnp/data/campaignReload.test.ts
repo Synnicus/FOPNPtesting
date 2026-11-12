@@ -11,6 +11,7 @@ import type {
   BestiaryTemplate,
   CampaignChemTag,
   CampaignRuleTag,
+  CampaignStatusDefinition,
   Character,
   CustomPerkDefinition,
   CustomWeaponMod,
@@ -52,11 +53,13 @@ import { createTacticalBoard } from './tacticalBoard.ts';
 import {
   computeCustomPerkEffects,
   computeAttackCustomPerkEffects,
+  getSelectablePerkStatuses,
   reverseCustomPerkOneTimeGrants,
   syncCustomPerkOneTimeGrants,
 } from './customRules.ts';
 import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
+import { computeConditionModifiers, getAllConditionDefinitions } from './conditions.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -1220,6 +1223,146 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           replacementName,
           'the replacement campaign is durably stored',
         );
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('custom campaign statuses survive portable export, import, and storage reload', async () => {
+      storage.clear();
+      campaign = undefined;
+      const statuses: CampaignStatusDefinition[] = [
+        {
+          id: 'custom-status-ash-marked',
+          name: 'Marked by the Ash',
+          description: 'The Ash Guild is tracking this character.',
+        },
+        {
+          id: 'custom-status-old-debt',
+          name: 'Old Debt',
+          description: 'A retired status retained by existing characters.',
+          retired: true,
+        },
+      ];
+      const characterWithStatus = {
+        ...legacyNpc,
+        conditions: [...(legacyNpc.conditions ?? []), statuses[0].id, statuses[1].id],
+      };
+      const perkWithStatusCondition = {
+        ...customPerk,
+        conditions: {
+          ...customPerk.conditions,
+          defenderStatuses: [statuses[0].id, statuses[1].id],
+        },
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify({
+              ...fixture,
+              characters: [characterWithStatus, printedNpc, persistentVehicle],
+              customPerks: [perkWithStatusCondition, legacyCustomPerk],
+              campaignStatuses: statuses,
+            })),
+            { ok: true },
+            'campaign containing custom statuses imports',
+          );
+        });
+
+        const exported = JSON.parse(currentCampaign().exportCampaign());
+        assert.deepEqual(exported.campaignStatuses, statuses,
+          'campaign export preserves each status ID, name, description, and retired flag');
+        const portableBundle = createCampaignBundle({
+          ...fixture,
+          characters: [characterWithStatus],
+          customPerks: [perkWithStatusCondition, legacyCustomPerk],
+          campaignStatuses: exported.campaignStatuses,
+          currentRound: 1,
+          combatActive: false,
+          activeEntryId: null,
+        }, []);
+        const parsed = parseCampaignFile(JSON.stringify(portableBundle));
+        assert.ok(parsed.ok && parsed.source === 'portable',
+          `campaign export remains a valid portable file: ${JSON.stringify(parsed)}`);
+        if (!parsed.ok || parsed.source !== 'portable') {
+          throw new Error('Expected a valid portable campaign transfer');
+        }
+        assert.deepEqual(parsed.bundle.state.campaignStatuses, statuses,
+          'portable file parsing preserves all status definitions');
+
+        await act(async () => {
+          assert.deepEqual(
+            await currentCampaign().importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'portable campaign imports into the app',
+          );
+        });
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        const reloaded = await mount();
+        assert.deepEqual(reloaded.campaignStatuses, statuses,
+          'storage reload retains every imported campaign status');
+        const restoredCharacter = reloaded.characters.find(item => item.id === characterWithStatus.id)!;
+        const characterStatusOptions = getAllConditionDefinitions(reloaded.campaignStatuses);
+        for (const status of statuses) {
+          const definition = characterStatusOptions.find(item => item.id === status.id);
+          assert.equal(definition?.name, status.name,
+            `status ${status.id} remains available by name in character status controls`);
+        }
+        const activeCustomStatuses = computeConditionModifiers(
+          restoredCharacter,
+          reloaded.campaignStatuses,
+        ).active.filter(condition => condition.id.startsWith('custom-status-'));
+        assert.deepEqual(
+          activeCustomStatuses.map(({ id, name, description }) => ({ id, name, description })),
+          statuses.map(({ id, name, description }) => ({ id, name, description })),
+          'character status selections resolve against the reloaded definitions',
+        );
+        assert.deepEqual(
+          reloaded.customPerks.find(perk => perk.id === perkWithStatusCondition.id)?.conditions?.defenderStatuses,
+          statuses.map(status => status.id),
+          'perk status conditions retain their IDs after reload',
+        );
+        assert.deepEqual(
+          getSelectablePerkStatuses(
+            reloaded.customPerks.find(perk => perk.id === perkWithStatusCondition.id)?.conditions?.defenderStatuses,
+            reloaded.campaignStatuses,
+          ).filter(option => statuses.some(status => status.id === option.id)),
+          statuses.map(status => ({ id: status.id, label: status.name })),
+          'perk-condition selectors retain the restored names, including a retired referenced status',
+        );
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('older campaign files without custom statuses still import', async () => {
+      storage.clear();
+      campaign = undefined;
+      const { campaignStatuses: _omitted, ...legacyCampaign } = {
+        ...fixture,
+        campaignStatuses: [] as CampaignStatusDefinition[],
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify(legacyCampaign)),
+            { ok: true },
+            'older campaign file without a campaignStatuses field imports',
+          );
+        });
+        assert.deepEqual(currentCampaign().campaignStatuses, [],
+          'older imports start with an empty custom status catalog');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

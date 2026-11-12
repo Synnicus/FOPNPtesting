@@ -16,6 +16,7 @@ import type {
   CampaignRaceTag,
   CampaignChemTag,
   CampaignRuleTag,
+  CampaignStatusDefinition,
   CustomRaceDefinition,
   CustomPerkDefinition,
   CustomWeaponMod,
@@ -44,7 +45,7 @@ import {
 import { validateCustomPerk, validateCustomWeaponMod } from './customRules.ts';
 import { validateCustomRace } from './races.ts';
 import { isCustomConsumableRecord } from './consumables.ts';
-import { isCharacterAddictionList } from './conditions.ts';
+import { isCampaignStatusDefinition, isCharacterAddictionList } from './conditions.ts';
 import { isCustomToolProfile } from './tools.ts';
 import { isCustomCombatVoiceProfile, isCustomCombatVoiceProfileCollection } from './combatVoiceProfiles.ts';
 import {
@@ -95,6 +96,7 @@ export interface CampaignStateSnapshot {
   customCombatWeaponSoundProfiles?: CustomCombatWeaponSoundProfile[];
   campaignRuleTags?: CampaignRuleTag[];
   campaignChemTags?: CampaignChemTag[];
+  campaignStatuses?: CampaignStatusDefinition[];
   customRaces?: CustomRaceDefinition[];
   campaignRaceTags?: CampaignRaceTag[];
   customVehicles?: VehicleProfile[];
@@ -981,6 +983,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
       && !isCustomCombatWeaponSoundProfileCollection(value.customCombatWeaponSoundProfiles))
     || (value.campaignRuleTags !== undefined && !Array.isArray(value.campaignRuleTags))
     || (value.campaignChemTags !== undefined && !Array.isArray(value.campaignChemTags))
+    || (value.campaignStatuses !== undefined && !Array.isArray(value.campaignStatuses))
     || (value.customRaces !== undefined && !Array.isArray(value.customRaces))
     || (value.campaignRaceTags !== undefined && !Array.isArray(value.campaignRaceTags))
     || !Array.isArray(value.initiativeEntries)) return false;
@@ -1017,6 +1020,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
       && typeof tag.label === 'string' && !!tag.label.trim()
       && isStringArray(tag.chemIds)
       && (tag.retired === undefined || typeof tag.retired === 'boolean'))
+    || !((value.campaignStatuses ?? []) as unknown[]).every(isCampaignStatusDefinition)
     || !value.initiativeEntries.every(isInitiativeRecord)) return false;
   return hasUniqueIds(value.characters)
     && hasUniqueIds(value.customWeapons)
@@ -1037,6 +1041,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && hasUniqueIds((value.customCombatWeaponSoundProfiles ?? []) as CustomCombatWeaponSoundProfile[])
     && hasUniqueIds((value.campaignRuleTags ?? []) as CampaignRuleTag[])
     && hasUniqueIds((value.campaignChemTags ?? []) as CampaignChemTag[])
+    && hasUniqueIds((value.campaignStatuses ?? []) as CampaignStatusDefinition[])
     && hasUniqueIds((value.customRaces ?? []) as CustomRaceDefinition[])
     && hasUniqueIds((value.campaignRaceTags ?? []) as CampaignRaceTag[])
     && hasUniqueIds(value.initiativeEntries)
