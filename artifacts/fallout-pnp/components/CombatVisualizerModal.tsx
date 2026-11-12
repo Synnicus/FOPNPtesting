@@ -2949,11 +2949,11 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         ) : null}
 
         {!calc && popup === 'actions' ? (
-          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 14, backgroundColor: 'rgba(0,0,0,0.72)' }}>
+          <View testID="combat-visualizer-actions-popup" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 14, backgroundColor: 'rgba(0,0,0,0.72)' }}>
             <View style={{ width: '100%', maxWidth: 720, maxHeight: mobileLandscape ? '94%' : '88%', overflow: 'hidden', borderWidth: 1, borderColor: c.primary, borderRadius: 8, backgroundColor: c.background }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: mobileLandscape ? 8 : 12, paddingVertical: mobileLandscape ? 6 : 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>{tr('MOVEMENT / ACTIONS')}</Text>
-                <Touch accessibilityLabel={tr('Close popup')} onPress={() => setPopup(null)} style={{ padding: 4 }}>
+                <Touch testID="combat-visualizer-actions-popup-close" accessibilityLabel={tr('Close popup')} onPress={() => setPopup(null)} style={{ padding: 4 }}>
                   <Feather name="x" size={20} color={c.primary} />
                 </Touch>
               </View>

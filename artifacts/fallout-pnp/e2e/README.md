@@ -196,6 +196,16 @@ pnpm --filter @workspace/fallout-pnp run test:status-panels-browser
 
 The flow uses the seeded browser combat-panel fixture to open and close character and vehicle Status popups. It taps empty map space to deselect each combatant, switches between character and vehicle selections while each popup is open, and confirms no vehicle-selection prompt remains after a popup closes.
 
+# Browser combat action picker layering regression
+
+Run the browser regression from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:combat-popup-layer-browser
+```
+
+The flow seeds a disposable browser character, selects it through the real combat calculator, and opens the combat board. It opens Take Chems and Equip/Switch, switches to the ammo choices, and checks each picker remains visible and receives pointer hits above the map. It dismisses the pickers and action menu, returns to the calculator, and confirms no picker is left mounted. This is a web-only interaction check.
+
 # Browser tactical-map performance regression
 
 Run the browser regression from the repository root using:

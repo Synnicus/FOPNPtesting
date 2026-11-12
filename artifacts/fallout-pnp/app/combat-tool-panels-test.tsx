@@ -26,8 +26,10 @@ export default function CombatToolPanelsTestScreen() {
     ? 'browser-panel-character-0'
     : searchParams?.get('selectVehicle') === '1' ? TEST_VEHICLE_ID : null;
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
+  const popupLayerFixture = searchParams?.get('popupLayer') === '1';
   const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
+  const [popupFixtureReady, setPopupFixtureReady] = useState(false);
   const combatHudWeapons: CombatHudWeaponSlot[] = testAttackerId === TEST_VEHICLE_ID ? [] : [{
     id: 'browser-test-ammo-weapon',
     hand: 'Both hands',
@@ -43,6 +45,30 @@ export default function CombatToolPanelsTestScreen() {
   useEffect(() => {
     if (!app.loaded || seeded.current) return;
     seeded.current = true;
+    if (popupLayerFixture) {
+      const sample = PREMADE_CHARACTERS.find(character => character.premadeId === 'maverick');
+      if (!sample) throw new Error('The browser popup-layer test requires the Maverick premade character.');
+      const character = {
+        ...createCharacterFromPremade(sample, 'browser-popup-character'),
+        name: 'Browser Popup Tester',
+        weaponAmmoStates: [{
+          weaponId: '10mm_pistol',
+          currentAmmo: 4,
+          conditionBoxes: 0,
+          ammoTypeId: '10mm_jhp',
+        }],
+      };
+      app.addCharacter(character);
+      app.updateTacticalBoard(board => ({
+        ...board,
+        tokens: [
+          ...board.tokens.filter(token => token.characterId !== character.id),
+          makeBoardToken(character.id, { q: 2, r: 2 }),
+        ],
+      }));
+      setPopupFixtureReady(true);
+      return;
+    }
     const sample = PREMADE_CHARACTERS[0];
     if (!sample) throw new Error('The browser combat-panel test requires a premade character.');
     const testCharacters = Array.from({ length: 48 }, (_, index) => ({
@@ -87,7 +113,7 @@ export default function CombatToolPanelsTestScreen() {
         })) : []),
       ],
     }));
-  }, [app.loaded, fitEdgesEnabled]);
+  }, [app.loaded, fitEdgesEnabled, popupLayerFixture]);
 
   useEffect(() => {
     const startCombatForSelectionTest = () => {
@@ -124,6 +150,11 @@ export default function CombatToolPanelsTestScreen() {
       <Text testID="combat-tool-panels-camera-pose" style={{ display: 'none' }}>
         {cameraPose ? JSON.stringify(cameraPose) : 'Waiting for camera'}
       </Text>
+      {popupLayerFixture && popupFixtureReady ? (
+        <Text testID="combat-popup-layer-fixture-ready" style={{ display: 'none' }}>
+          browser-popup-character
+        </Text>
+      ) : null}
       <Text testID="combat-tool-panels-fit-board-state" style={{ display: 'none' }}>
         {JSON.stringify({
           grid: app.tacticalBoard.grid,

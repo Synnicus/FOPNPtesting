@@ -509,11 +509,11 @@ function OptionPickerModal({ visible, title, subtitle, options, tabs, activeTab,
   if (!visible) return null;
   return (
     <Modal visible transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: '#000a', justifyContent: desktopWeb ? 'center' : 'flex-end', alignItems: 'center', padding: desktopWeb ? 24 : 0 }}>
-        <View style={{ width: '100%', maxWidth: desktopWeb ? 620 : undefined, backgroundColor: colors.background, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderRadius: desktopWeb ? 16 : 0, maxHeight: '80%', paddingBottom: Math.max(insets.bottom, 12) }}>
+      <View testID="combat-option-picker-overlay" style={{ flex: 1, backgroundColor: '#000a', justifyContent: desktopWeb ? 'center' : 'flex-end', alignItems: 'center', padding: desktopWeb ? 24 : 0 }}>
+        <View testID="combat-option-picker" style={{ width: '100%', maxWidth: desktopWeb ? 620 : undefined, backgroundColor: colors.background, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderRadius: desktopWeb ? 16 : 0, maxHeight: '80%', paddingBottom: Math.max(insets.bottom, 12) }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: centerText ? 'center' : undefined }}>{title}</Text>
+              <Text testID="combat-option-picker-title" style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: centerText ? 'center' : undefined }}>{title}</Text>
               {!!subtitle && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 2, textAlign: centerText ? 'center' : undefined }}>{subtitle}</Text>}
             </View>
             <TouchableOpacity onPress={onClose} style={{ padding: 6 }}>
@@ -526,6 +526,7 @@ function OptionPickerModal({ visible, title, subtitle, options, tabs, activeTab,
                 const selected = tab.key === activeTab;
                 return (
                   <TouchableOpacity
+                    testID={`combat-option-picker-tab-${tab.key}`}
                     key={tab.key}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
@@ -579,7 +580,7 @@ function OptionPickerModal({ visible, title, subtitle, options, tabs, activeTab,
               </React.Fragment>
             ))}
           </ScrollView>
-          <TouchableOpacity onPress={onClose} style={{ marginHorizontal: 12, marginTop: 4, paddingVertical: 12, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
+          <TouchableOpacity testID="combat-option-picker-cancel" onPress={onClose} style={{ marginHorizontal: 12, marginTop: 4, paddingVertical: 12, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>CANCEL — NO AP SPENT</Text>
           </TouchableOpacity>
         </View>
@@ -749,7 +750,7 @@ function CharacterPickerModal({ visible, onClose, onSelect, title, characters, a
                  c, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption,
                );
               return (
-                <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border }} onPress={() => { onSelect(c.id); onClose(); }}>
+                <TouchableOpacity testID={`combat-character-picker-option-${c.id}`} style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border }} onPress={() => { onSelect(c.id); onClose(); }}>
                   <CharacterAvatar portrait={c.portrait} name={c.name} size={40} dead={!c.vehicle && c.currentHp <= 0} />
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={{ fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{c.name}</Text>
@@ -4339,7 +4340,7 @@ export default function CombatScreen() {
             ? attacker.currentAP < 1
             : !opensPicker && attacker.currentAP < action.cost;
           return (
-            <TouchableOpacity key={action.key} disabled={disabled} style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.4 : 1 }} onPress={action.onPress}>
+            <TouchableOpacity testID={`combat-action-${action.key === 'take_chems' ? 'take-chems' : 'equip-switch'}`} key={action.key} disabled={disabled} style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.4 : 1 }} onPress={action.onPress}>
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{action.label}</Text>
               <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{action.costText ?? `${action.cost} AP`}</Text>
             </TouchableOpacity>
@@ -5692,6 +5693,7 @@ export default function CombatScreen() {
                         : !opensPicker && attacker.currentAP < action.cost;
                       return (
                         <TouchableOpacity
+                          testID={`combat-action-${action.key === 'take_chems' ? 'take-chems' : 'equip-switch'}`}
                           key={action.key}
                           disabled={disabled}
                           style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.4 : 1 }}
@@ -7357,6 +7359,7 @@ export default function CombatScreen() {
       visible={showBoard}
       onClose={closeCombatVisualizer}
       onRegisterBackHandler={registerVisualizerBackHandler}
+      initialSelectedId={attackerId ?? undefined}
       attackerId={attackerId}
       defenderId={defenderId}
       chanceToHit={attackActor && defender && weapon ? shotChances[0] : null}
