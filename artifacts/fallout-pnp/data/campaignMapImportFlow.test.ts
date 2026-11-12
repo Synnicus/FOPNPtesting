@@ -1,0 +1,352 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { URL } from 'node:url';
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import ts from 'typescript';
+import type { CampaignMap } from '../context/types.ts';
+
+type PickerFile = { text: () => Promise<string> };
+type FileInput = {
+  type: string;
+  accept: string;
+  files: PickerFile[] | null;
+  onchange: (() => void | Promise<void>) | null;
+  click: () => void;
+};
+
+const globals = globalThis as typeof globalThis & {
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
+  __campaignMapTestReact?: typeof React;
+  __campaignMapPlatform?: { OS: 'web' | 'ios' };
+  __campaignMapPickResult?: unknown;
+  __campaignMapAlerts?: unknown[][];
+  __campaignMapWindow?: { alert: (message: string) => void; confirm: () => boolean };
+  __campaignMapDocument?: { createElement: (tag: string) => FileInput };
+};
+
+const stubModules: Record<string, string> = {
+  'test:campaign-map-native': `
+    const React = globalThis.__campaignMapTestReact;
+    const Host = name => ({ children, ...props }) => React.createElement(name, props, children);
+    export const Platform = {
+      get OS() { return globalThis.__campaignMapPlatform?.OS ?? 'ios'; },
+    };
+    export const Image = Host('Image');
+    export const ScrollView = Host('ScrollView');
+    export const Share = {};
+    export const View = Host('View');
+    export const Modal = ({ visible, children, ...props }) =>
+      React.createElement('Modal', { visible, ...props }, visible ? children : null);
+    export const useWindowDimensions = () => ({ width: 800, height: 900 });
+  `,
+  'test:campaign-map-localized': `
+    const React = globalThis.__campaignMapTestReact;
+    const Host = name => ({ children, ...props }) => React.createElement(name, props, children);
+    export const LocalizedAlert = {
+      alert: (...args) => globalThis.__campaignMapAlerts.push(args),
+    };
+    export const LocalizedText = Host('Text');
+    export const LocalizedTextInput = Host('TextInput');
+    export const LocalizedTouchableOpacity = Host('TouchableOpacity');
+  `,
+  'test:campaign-map-colors': `
+    export const useColors = () => ({
+      primary: '#0f0', primaryForeground: '#000', mutedForeground: '#888',
+      foreground: '#fff', background: '#111', border: '#555',
+      secondary: '#222', card: '#222', destructive: '#f00', radius: 6,
+    });
+  `,
+  'test:campaign-map-icons': `
+    const React = globalThis.__campaignMapTestReact;
+    export const Feather = props => React.createElement('Feather', props);
+  `,
+  'test:campaign-map-tour-target': `
+    const React = globalThis.__campaignMapTestReact;
+    export const AppTourTarget = ({ children }) => React.createElement('AppTourTarget', null, children);
+  `,
+  'test:campaign-map-tour-overlay': `export const AppTourGuideLayer = () => null;`,
+  'test:campaign-map-tour-context': `export const useAppTour = () => ({ completeAction: () => {} });`,
+  'test:campaign-map-safe-area': `export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });`,
+  'test:campaign-map-file-system': `
+    export class Directory {}
+    export class File {
+      static async pickFileAsync() {
+        const result = globalThis.__campaignMapPickResult;
+        if (result instanceof Error) throw result;
+        return result;
+      }
+    }
+    export const Paths = { document: {} };
+  `,
+  'test:campaign-map-sharing': ``,
+  'test:campaign-map-localization': `export const translateText = value => value;`,
+  'test:campaign-map-editor': `export default () => null;`,
+  'test:campaign-map-exporter': `export default () => null;`,
+};
+
+let panelPromise: Promise<typeof import('../components/CampaignToolsPanel.tsx')> | undefined;
+
+async function loadPanel() {
+  if (!panelPromise) {
+    globals.__campaignMapTestReact = React;
+    const hooks = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier in stubModules) return { url: specifier, shortCircuit: true };
+        if (specifier === 'react-native') return { url: 'test:campaign-map-native', shortCircuit: true };
+        if (specifier === 'react-native-safe-area-context') {
+          return { url: 'test:campaign-map-safe-area', shortCircuit: true };
+        }
+        if (specifier === 'expo-file-system') return { url: 'test:campaign-map-file-system', shortCircuit: true };
+        if (specifier === 'expo-sharing') return { url: 'test:campaign-map-sharing', shortCircuit: true };
+        if (specifier === '@expo/vector-icons') return { url: 'test:campaign-map-icons', shortCircuit: true };
+
+        const aliases: Record<string, string> = {
+          '@/components/LocalizedText': 'test:campaign-map-localized',
+          '@/hooks/useColors': 'test:campaign-map-colors',
+          '@/components/AppTourTarget': 'test:campaign-map-tour-target',
+          '@/components/AppTourOverlay': 'test:campaign-map-tour-overlay',
+          '@/context/AppTourContext': 'test:campaign-map-tour-context',
+          '@/data/localization': 'test:campaign-map-localization',
+          '@/components/CampaignMapEditorModal': 'test:campaign-map-editor',
+          '@/components/CampaignMapPngExporter': 'test:campaign-map-exporter',
+        };
+        if (specifier in aliases) return { url: aliases[specifier], shortCircuit: true };
+        if (specifier === '@/data/campaignTools') {
+          return nextResolve(new URL('../data/campaignTools.ts', import.meta.url).href, context);
+        }
+        if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
+          return nextResolve(`${specifier}.ts`, context);
+        }
+        return nextResolve(specifier, context);
+      },
+      load(url, context, nextLoad) {
+        if (url in stubModules) {
+          return { format: 'module', shortCircuit: true, source: stubModules[url] };
+        }
+        if (url.startsWith(new URL('../', import.meta.url).href) && /\.tsx?$/.test(url)) {
+          return {
+            format: 'module',
+            shortCircuit: true,
+            source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+              compilerOptions: {
+                target: ts.ScriptTarget.ES2022,
+                module: ts.ModuleKind.ESNext,
+                jsx: ts.JsxEmit.React,
+              },
+            }).outputText,
+          };
+        }
+        return nextLoad(url, context);
+      },
+    });
+
+    try {
+      panelPromise = import('../components/CampaignToolsPanel.tsx');
+      await panelPromise;
+    } finally {
+      hooks.deregister();
+    }
+  }
+  return panelPromise;
+}
+
+const originalCampaignMaps: CampaignMap[] = [{
+  id: 'saved-map',
+  name: 'Saved map',
+  description: 'Already in the campaign',
+  tintMarkersToTheme: true,
+  locations: [],
+  party: [],
+}];
+const validMapJson = JSON.stringify({
+  format: 'fallout-pnp-map',
+  version: 1,
+  map: { id: 'imported-map', name: 'Imported outpost', locations: [], party: [] },
+});
+
+async function renderPanel(platform: 'web' | 'ios') {
+  const { default: CampaignToolsPanel } = await loadPanel();
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  const previousPlatform = globals.__campaignMapPlatform;
+  const previousAlerts = globals.__campaignMapAlerts;
+  const previousWindow = globals.__campaignMapWindow;
+  const previousDocument = globals.__campaignMapDocument;
+  const runtimeGlobals = globalThis as unknown as { window?: unknown; document?: unknown };
+  const previousWindowValue = runtimeGlobals.window;
+  const previousDocumentValue = runtimeGlobals.document;
+  const alerts: unknown[][] = [];
+  let input: FileInput | undefined;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  globals.__campaignMapPlatform = { OS: platform };
+  globals.__campaignMapAlerts = alerts;
+  globals.__campaignMapWindow = {
+    alert: message => alerts.push([message]),
+    confirm: () => false,
+  };
+  globals.__campaignMapDocument = {
+    createElement: tag => {
+      assert.equal(tag, 'input');
+      input = { type: '', accept: '', files: null, onchange: null, click: () => {} };
+      return input;
+    },
+  };
+  runtimeGlobals.window = globals.__campaignMapWindow;
+  runtimeGlobals.document = globals.__campaignMapDocument;
+
+  const changes: Array<{ lootTables: unknown[]; encounterTables: unknown[]; campaignMaps: CampaignMap[] }> = [];
+  let renderer: ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = create(React.createElement(CampaignToolsPanel, {
+      visible: true,
+      onClose: () => {},
+      lootTables: [],
+      encounterTables: [],
+      campaignMaps: originalCampaignMaps,
+      characters: [],
+      onChange: (value: typeof changes[number]) => changes.push(value),
+    }));
+  });
+
+  return {
+    alerts,
+    changes,
+    get input() {
+      return input;
+    },
+    async openMapImport() {
+      await act(async () => {
+        renderer!.root.findByProps({ testID: 'campaign-tools-open-maps' }).props.onPress();
+      });
+      await act(async () => {
+        renderer!.root.findByProps({ testID: 'campaign-map-import' }).props.onPress();
+      });
+    },
+    async unmount() {
+      await act(async () => renderer!.unmount());
+      globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+      globals.__campaignMapPlatform = previousPlatform;
+      globals.__campaignMapAlerts = previousAlerts;
+      globals.__campaignMapWindow = previousWindow;
+      globals.__campaignMapDocument = previousDocument;
+      if (previousWindowValue === undefined) delete runtimeGlobals.window;
+      else runtimeGlobals.window = previousWindowValue;
+      if (previousDocumentValue === undefined) delete runtimeGlobals.document;
+      else runtimeGlobals.document = previousDocumentValue;
+    },
+  };
+}
+
+function assertUnchanged(ui: Awaited<ReturnType<typeof renderPanel>>) {
+  assert.deepEqual(ui.changes, [], 'failed or cancelled imports do not update campaign state');
+  assert.deepEqual(originalCampaignMaps.map(map => map.id), ['saved-map']);
+}
+
+function assertImportError(ui: Awaited<ReturnType<typeof renderPanel>>, expectedMessage: string) {
+  const alertText = ui.alerts.flat().join(' ');
+  assert.match(alertText, /Map import failed/);
+  assert.ok(alertText.includes(expectedMessage), `expected the alert to include "${expectedMessage}"`);
+}
+
+for (const platform of ['web', 'ios'] as const) {
+  test(`selecting a valid map file on ${platform} adds exactly one map`, async () => {
+    const ui = await renderPanel(platform);
+    try {
+      if (platform === 'web') {
+        await ui.openMapImport();
+        assert.equal(ui.input?.type, 'file');
+        assert.equal(ui.input?.accept, '.json,application/json');
+        ui.input!.files = [{ text: async () => validMapJson }];
+        await act(async () => ui.input!.onchange?.());
+      } else {
+        globals.__campaignMapPickResult = { text: async () => validMapJson };
+        await ui.openMapImport();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+
+      assert.equal(ui.changes.length, 1);
+      assert.deepEqual(ui.changes[0].campaignMaps.map(map => map.id), ['saved-map', 'imported-map']);
+      assert.equal(ui.changes[0].campaignMaps[1].name, 'Imported outpost');
+      assert.equal(ui.alerts.length, 0);
+    } finally {
+      globals.__campaignMapPickResult = undefined;
+      await ui.unmount();
+    }
+  });
+}
+
+test('cancelling the browser picker or native picker leaves the campaign unchanged', async () => {
+  const web = await renderPanel('web');
+  try {
+    await web.openMapImport();
+    assertUnchanged(web);
+    assert.equal(web.alerts.length, 0);
+  } finally {
+    await web.unmount();
+  }
+
+  const native = await renderPanel('ios');
+  try {
+    globals.__campaignMapPickResult = new Error('User canceled file selection');
+    await native.openMapImport();
+    await new Promise(resolve => setImmediate(resolve));
+    assertUnchanged(native);
+    assert.equal(native.alerts.length, 0);
+  } finally {
+    globals.__campaignMapPickResult = undefined;
+    await native.unmount();
+  }
+});
+
+for (const platform of ['web', 'ios'] as const) {
+  test(`an unreadable selected map file on ${platform} leaves the campaign unchanged and reports an error`, async () => {
+    const ui = await renderPanel(platform);
+    try {
+      if (platform === 'web') {
+        await ui.openMapImport();
+        ui.input!.files = [{ text: async () => { throw new Error('read failed'); } }];
+        await act(async () => ui.input!.onchange?.());
+      } else {
+        globals.__campaignMapPickResult = { text: async () => { throw new Error('read failed'); } };
+        await ui.openMapImport();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      assertUnchanged(ui);
+      assertImportError(ui, 'The selected file could not be opened.');
+    } finally {
+      globals.__campaignMapPickResult = undefined;
+      await ui.unmount();
+    }
+  });
+
+  for (const fileCase of [
+    { name: 'malformed JSON', json: '{', message: 'This file is not valid JSON.' },
+    {
+      name: 'an unsupported format version',
+      json: JSON.stringify({ format: 'fallout-pnp-map', version: 2, map: {} }),
+      message: 'This map file uses an unsupported format version.',
+    },
+  ]) {
+    test(`${fileCase.name} selected on ${platform} leaves the campaign unchanged and reports an error`, async () => {
+      const ui = await renderPanel(platform);
+      try {
+        if (platform === 'web') {
+          await ui.openMapImport();
+          ui.input!.files = [{ text: async () => fileCase.json }];
+          await act(async () => ui.input!.onchange?.());
+        } else {
+          globals.__campaignMapPickResult = { text: async () => fileCase.json };
+          await ui.openMapImport();
+          await new Promise(resolve => setImmediate(resolve));
+        }
+        assertUnchanged(ui);
+        assertImportError(ui, fileCase.message);
+      } finally {
+        globals.__campaignMapPickResult = undefined;
+        await ui.unmount();
+      }
+    });
+  }
+}

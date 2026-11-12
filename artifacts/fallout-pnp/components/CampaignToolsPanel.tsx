@@ -891,6 +891,7 @@ export default function CampaignToolsPanel({
                 >
                   <TouchableOpacity
                     accessibilityRole="button"
+                    testID="campaign-tools-open-maps"
                     onPress={() => openToolSection(item.kind)}
                     style={[panelStyle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}
                   >
