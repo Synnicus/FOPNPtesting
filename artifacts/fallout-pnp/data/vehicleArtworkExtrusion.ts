@@ -1,5 +1,6 @@
 import { decompressFrames, parseGIF } from 'gifuct-js';
 import UPNG from 'upng-js';
+import { ShapeUtils, Vector2 } from 'three';
 import type { VehicleCategory } from '../context/types.ts';
 import {
   DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
@@ -619,6 +620,156 @@ function fillEnclosedMaskHoles(mask: AlphaMask): Uint8Array {
   return solid;
 }
 
+interface MaskPoint {
+  x: number;
+  y: number;
+}
+
+interface MaskBoundaryEdge {
+  from: MaskPoint;
+  to: MaskPoint;
+  used: boolean;
+}
+
+function maskPointKey(point: MaskPoint): string {
+  return `${point.x},${point.y}`;
+}
+
+function traceMaskContours(mask: AlphaMask, solid: Uint8Array): MaskPoint[][] {
+  const edges: MaskBoundaryEdge[] = [];
+  const outgoing = new Map<string, number[]>();
+  const isSolid = (x: number, y: number) => x >= 0 && y >= 0 && x < mask.width && y < mask.height
+    && solid[y * mask.width + x] > 0;
+  const addEdge = (from: MaskPoint, to: MaskPoint) => {
+    const edgeIndex = edges.length;
+    edges.push({ from, to, used: false });
+    const key = maskPointKey(from);
+    const starts = outgoing.get(key) ?? [];
+    starts.push(edgeIndex);
+    outgoing.set(key, starts);
+  };
+
+  for (let y = 0; y < mask.height; y++) for (let x = 0; x < mask.width; x++) {
+    if (!isSolid(x, y)) continue;
+    if (!isSolid(x, y - 1)) addEdge({ x, y }, { x: x + 1, y });
+    if (!isSolid(x + 1, y)) addEdge({ x: x + 1, y }, { x: x + 1, y: y + 1 });
+    if (!isSolid(x, y + 1)) addEdge({ x: x + 1, y: y + 1 }, { x, y: y + 1 });
+    if (!isSolid(x - 1, y)) addEdge({ x, y: y + 1 }, { x, y });
+  }
+
+  const contours: MaskPoint[][] = [];
+  for (let startIndex = 0; startIndex < edges.length; startIndex++) {
+    if (edges[startIndex].used) continue;
+    const first = edges[startIndex];
+    const contour = [{ ...first.from }];
+    let currentIndex = startIndex;
+    let closed = false;
+    for (let guard = 0; guard <= edges.length; guard++) {
+      const edge = edges[currentIndex];
+      edge.used = true;
+      if (maskPointKey(edge.to) === maskPointKey(contour[0])) {
+        closed = true;
+        break;
+      }
+      contour.push({ ...edge.to });
+      const candidates = (outgoing.get(maskPointKey(edge.to)) ?? []).filter(index => !edges[index].used);
+      if (!candidates.length) break;
+      const incomingX = edge.to.x - edge.from.x;
+      const incomingY = edge.to.y - edge.from.y;
+      currentIndex = candidates.reduce((bestIndex, candidateIndex) => {
+        const best = edges[bestIndex];
+        const candidate = edges[candidateIndex];
+        const bestX = best.to.x - best.from.x;
+        const bestY = best.to.y - best.from.y;
+        const candidateX = candidate.to.x - candidate.from.x;
+        const candidateY = candidate.to.y - candidate.from.y;
+        const bestTurn = Math.atan2(incomingX * bestY - incomingY * bestX, incomingX * bestX + incomingY * bestY);
+        const candidateTurn = Math.atan2(
+          incomingX * candidateY - incomingY * candidateX,
+          incomingX * candidateX + incomingY * candidateY,
+        );
+        return candidateTurn > bestTurn ? candidateIndex : bestIndex;
+      }, candidates[0]);
+    }
+    if (closed && contour.length >= 3) contours.push(removeCollinearMaskPoints(contour));
+  }
+  return contours.filter(contour => contour.length >= 3);
+}
+
+function removeCollinearMaskPoints(points: MaskPoint[]): MaskPoint[] {
+  const result = points.slice();
+  let changed = true;
+  while (changed && result.length > 3) {
+    changed = false;
+    for (let index = 0; index < result.length; index++) {
+      const previous = result[(index + result.length - 1) % result.length];
+      const current = result[index];
+      const next = result[(index + 1) % result.length];
+      const incomingX = current.x - previous.x, incomingY = current.y - previous.y;
+      const outgoingX = next.x - current.x, outgoingY = next.y - current.y;
+      if (incomingX * outgoingY === incomingY * outgoingX
+        && incomingX * outgoingX + incomingY * outgoingY >= 0) {
+        result.splice(index, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+function smoothMaskContour(points: readonly MaskPoint[], subdivisions = 4): MaskPoint[] {
+  if (points.length < 3) return points.map(point => ({ ...point }));
+  const bounds = points.reduce((result, point) => ({
+    minX: Math.min(result.minX, point.x),
+    maxX: Math.max(result.maxX, point.x),
+    minY: Math.min(result.minY, point.y),
+    maxY: Math.max(result.maxY, point.y),
+  }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+  const corners = points.map((point, index) => {
+    const previous = points[(index + points.length - 1) % points.length];
+    const next = points[(index + 1) % points.length];
+    const incomingLength = Math.hypot(point.x - previous.x, point.y - previous.y);
+    const outgoingLength = Math.hypot(next.x - point.x, next.y - point.y);
+    const preservesBounds = point.x === bounds.minX || point.x === bounds.maxX
+      || point.y === bounds.minY || point.y === bounds.maxY;
+    const radius = preservesBounds ? 0 : Math.min(0.25, incomingLength * 0.25, outgoingLength * 0.25);
+    return {
+      point,
+      entry: radius
+        ? { x: point.x + (previous.x - point.x) * radius / incomingLength, y: point.y + (previous.y - point.y) * radius / incomingLength }
+        : point,
+      exit: radius
+        ? { x: point.x + (next.x - point.x) * radius / outgoingLength, y: point.y + (next.y - point.y) * radius / outgoingLength }
+        : point,
+      radius,
+    };
+  });
+  const smoothed: MaskPoint[] = [];
+  for (let index = 0; index < points.length; index++) {
+    const corner = corners[index];
+    if (!corner.radius) {
+      smoothed.push({ ...corner.point });
+      continue;
+    }
+    smoothed.push({ ...corner.entry });
+    for (let step = 1; step <= subdivisions; step++) {
+      const t = step / subdivisions;
+      const inverse = 1 - t;
+      smoothed.push({
+        x: inverse * inverse * corner.entry.x + 2 * inverse * t * corner.point.x + t * t * corner.exit.x,
+        y: inverse * inverse * corner.entry.y + 2 * inverse * t * corner.point.y + t * t * corner.exit.y,
+      });
+    }
+  }
+  return smoothed;
+}
+
+function triangulateMaskContour(points: readonly MaskPoint[]): number[] {
+  if (points.length < 3) return [];
+  return ShapeUtils.triangulateShape(points.map(point => new Vector2(point.x, point.y)), []).flat();
+}
+
 /** Builds a finer alpha-shaped vehicle extrusion with a color-backed top and smoothed side normals. */
 export function buildVehicleExtrusionBuffers(
   mask: AlphaMask,
@@ -639,8 +790,7 @@ export function buildVehicleExtrusionBuffers(
   const cellWidth = width / mask.width, cellLength = length / mask.height;
   const bottomY = baseY, topY = baseY + height;
   const solidMask = fillEnclosedMaskHoles(mask);
-  const visible = (x: number, y: number) => x >= 0 && y >= 0 && x < mask.width && y < mask.height
-    && solidMask[y * mask.width + x] > 0;
+  const contours = traceMaskContours(mask, solidMask).map(smoothMaskContour);
   for (let row = 0; row < mask.height; row++) for (let column = 0; column < mask.width; column++) {
     const index = row * mask.width + column;
     if (!solidMask[index]) continue;
@@ -654,26 +804,37 @@ export function buildVehicleExtrusionBuffers(
       appendQuad(fill, [
         [x0, bottomY, z1], [x0, bottomY, z0], [x1, bottomY, z0], [x1, bottomY, z1],
       ], [[u0, v1], [u0, v0], [u1, v0], [u1, v1]]);
-    } else {
-      appendQuad(fill, [
-        [x0, topY - 0.001, z0], [x0, topY - 0.001, z1], [x1, topY - 0.001, z1], [x1, topY - 0.001, z0],
-      ]);
     }
     if (mask.pixels[index]) appendQuad(top, [
       [x0, topY, z0], [x0, topY, z1], [x1, topY, z1], [x1, topY, z0],
     ], [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]);
-    if (!visible(column - 1, row)) appendSharedQuad(side, sideVertexIndices, [
-      [x0, bottomY, z0], [x0, bottomY, z1], [x0, topY, z1], [x0, topY, z0],
-    ]);
-    if (!visible(column + 1, row)) appendSharedQuad(side, sideVertexIndices, [
-      [x1, bottomY, z1], [x1, bottomY, z0], [x1, topY, z0], [x1, topY, z1],
-    ]);
-    if (!visible(column, row - 1)) appendSharedQuad(side, sideVertexIndices, [
-      [x0, bottomY, z0], [x0, topY, z0], [x1, topY, z0], [x1, bottomY, z0],
-    ]);
-    if (!visible(column, row + 1)) appendSharedQuad(side, sideVertexIndices, [
-      [x1, bottomY, z1], [x1, topY, z1], [x0, topY, z1], [x0, bottomY, z1],
-    ]);
+  }
+  for (const contour of contours) {
+    const points = contour.map(point => ({
+      x: Math.max(0, Math.min(mask.width, point.x)),
+      y: Math.max(0, Math.min(mask.height, point.y)),
+    }));
+    const fillTriangleCount = texturedBackFace ? 0 : Math.max(0, points.length - 2);
+    if (side.indices.length / 3 + fill.indices.length / 3 + top.indices.length / 3
+      + points.length * 2 + fillTriangleCount > MAX_VEHICLE_EXTRUSION_TRIANGLES) return null;
+    for (let index = 0; index < points.length; index++) {
+      const start = points[index], end = points[(index + 1) % points.length];
+      const x0 = -width / 2 + start.x * cellWidth, x1 = -width / 2 + end.x * cellWidth;
+      const z0 = -length / 2 + start.y * cellLength, z1 = -length / 2 + end.y * cellLength;
+      appendSharedQuad(side, sideVertexIndices, [
+        [x0, bottomY, z0], [x1, bottomY, z1], [x1, topY, z1], [x0, topY, z0],
+      ]);
+    }
+    if (!texturedBackFace) {
+      const triangles = triangulateMaskContour(points);
+      if (triangles.length !== fillTriangleCount * 3) return null;
+      const fillOffset = fill.positions.length / 3;
+      for (const point of points) {
+        fill.positions.push(-width / 2 + point.x * cellWidth, topY - 0.001, -length / 2 + point.y * cellLength);
+        fill.uvs.push(0, 0);
+      }
+      for (const index of triangles) fill.indices.push(index + fillOffset);
+    }
   }
   if (!top.indices.length || !fill.indices.length) return null;
   const fillVertexOffset = side.positions.length / 3;

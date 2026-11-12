@@ -1075,14 +1075,49 @@ test('built-in vehicle artwork uses finer transparent silhouettes and color-back
 
   const ringMask = { width: 3, height: 3, pixels: new Uint8Array([1, 1, 1, 1, 0, 1, 1, 1, 1]) };
   const buffers = buildVehicleExtrusionBuffers(ringMask, 2, 4, 0.5, 0.05);
-  assert.ok(buffers);
-  assert.equal(buffers.triangleCount, 58, 'transparent interior cells get a solid color backing instead of an open hole');
-  assert.equal(buffers.sideIndexCount, 72, 'filled interiors do not create visible inner walls');
-  assert.equal(buffers.fillIndexCount, 54, 'the backing covers the whole filled silhouette');
+  const solidMask = { width: 3, height: 3, pixels: new Uint8Array(9).fill(1) };
+  const solidBuffers = buildVehicleExtrusionBuffers(solidMask, 2, 4, 0.5, 0.05);
+  assert.ok(buffers && solidBuffers);
+  assert.ok(buffers.triangleCount < 25_000);
+  assert.equal(buffers.sideIndexCount, solidBuffers.sideIndexCount,
+    'a transparent interior cell does not create an inner side wall');
+  assert.equal(buffers.fillIndexCount, solidBuffers.fillIndexCount,
+    'the transparent interior remains backed by the sampled-color fill surface');
+  const sideVertexCount = Math.max(...buffers.indices.slice(0, buffers.sideIndexCount)) + 1;
+  assert.ok(sideVertexCount < buffers.sideIndexCount,
+    'the smoothed side contour shares vertices so adjacent wall normals blend');
+  const fillIndices = buffers.indices.slice(buffers.sideIndexCount, buffers.sideIndexCount + buffers.fillIndexCount);
+  const fillLastVertex = Math.max(...fillIndices);
+  assert.deepEqual(
+    buffers.positions.slice(0, (fillLastVertex + 1) * 3),
+    solidBuffers.positions.slice(0, (fillLastVertex + 1) * 3),
+    'side outline and backing geometry match a fully solid silhouette',
+  );
+  const stairMask = {
+    width: 5,
+    height: 5,
+    pixels: new Uint8Array([
+      0, 0, 1, 1, 1,
+      0, 1, 1, 1, 1,
+      1, 1, 1, 1, 0,
+      1, 1, 1, 0, 0,
+      1, 1, 0, 0, 0,
+    ]),
+  };
+  const stairBuffers = buildVehicleExtrusionBuffers(stairMask, 2, 4, 0.5);
+  assert.ok(stairBuffers);
+  const stairSideVertexCount = Math.max(...stairBuffers.indices.slice(0, stairBuffers.sideIndexCount)) + 1;
+  const sidePositions = stairBuffers.positions.slice(0, stairSideVertexCount * 3);
+  const hasSubpixelContourPoint = sidePositions.some((_value, index) => {
+    if (index % 3 !== 0 && index % 3 !== 2) return false;
+    const cellSize = index % 3 === 0 ? 2 / stairMask.width : 4 / stairMask.height;
+    const coordinate = index % 3 === 0
+      ? (sidePositions[index] + 1) / cellSize
+      : (sidePositions[index] + 2) / cellSize;
+    return Math.abs(coordinate - Math.round(coordinate)) > 1e-4;
+  });
+  assert.ok(hasSubpixelContourPoint, 'smoothed sides contain points between the original mask-cell edges');
   assert.equal(buffers.topIndexCount, 48);
-  const sideVertexCount = buffers.positions.length / 3
-    - ((buffers.fillIndexCount + buffers.topIndexCount) / 6) * 4;
-  assert.ok(sideVertexCount < buffers.sideIndexCount, 'side faces share vertices so their computed normals blend smoothly');
   const xs = Array.from(buffers.positions).filter((_value, index) => index % 3 === 0);
   const ys = Array.from(buffers.positions).filter((_value, index) => index % 3 === 1);
   const zs = Array.from(buffers.positions).filter((_value, index) => index % 3 === 2);
@@ -1092,7 +1127,17 @@ test('built-in vehicle artwork uses finer transparent silhouettes and color-back
   assert.ok(Math.abs(Math.max(...ys) - 0.55) < 1e-6);
 });
 test('vehicle extrusion height, width, and length change independently', () => {
-  const mask = { width: 1, height: 1, pixels: new Uint8Array([1]) };
+  const mask = {
+    width: 5,
+    height: 5,
+    pixels: new Uint8Array([
+      0, 0, 1, 1, 1,
+      0, 1, 1, 1, 1,
+      1, 1, 1, 1, 0,
+      1, 1, 1, 0, 0,
+      1, 1, 0, 0, 0,
+    ]),
+  };
   const bounds = (buffers: NonNullable<ReturnType<typeof buildVehicleExtrusionBuffers>>) => {
     const axis = (index: number) => {
       const values = Array.from(buffers.positions).filter((_value, offset) => offset % 3 === index);
