@@ -470,6 +470,32 @@ export function getBestiaryTemplateRaceTagIds(
     .filter((tag): tag is string => !!tag))];
 }
 
+export function filterBestiaryTemplates(
+  templates: readonly BestiaryTemplate[],
+  options: {
+    category: BestiaryCategory;
+    search: string;
+    showAllCategories: boolean;
+    raceTagIds: readonly string[];
+  },
+): BestiaryTemplate[] {
+  const query = options.search.trim().toLowerCase();
+  const selectedRaceTags = new Set(options.raceTagIds);
+  const searchingAllCategories = query.length > 0 || selectedRaceTags.size > 0;
+
+  return templates.filter(template => {
+    if (!searchingAllCategories && !options.showAllCategories && template.category !== options.category) {
+      return false;
+    }
+    if (query && !template.name.toLowerCase().includes(query)) return false;
+    if (selectedRaceTags.size > 0
+      && !getBestiaryTemplateRaceTagIds(template).some(tagId => selectedRaceTags.has(tagId))) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function spawnBestiaryTemplate(
   template: BestiaryTemplate,
   allWeapons: readonly Weapon[],

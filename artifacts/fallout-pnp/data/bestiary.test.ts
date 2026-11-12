@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveArmorAwareSheet } from './armorEffects.ts';
 import {
+  filterBestiaryTemplates,
   MANUAL_BESTIARY as BUILT_IN_BESTIARY,
   EXPECTED_MANUAL_BESTIARY_IDS,
   normalizeCustomTemplateArmorClass,
@@ -25,6 +26,73 @@ const weaponById = (id: string) => {
   assert.ok(weapon, `missing weapon ${id}`);
   return weapon;
 };
+
+test('Bestiary race filters match any selected built-in or campaign identity tag', () => {
+  const deathclaw = byId('deathclaw');
+  const campaignVariant = {
+    ...deathclaw,
+    id: 'custom-campaign-ghoul',
+    name: 'Campaign Raider',
+    category: 'human' as const,
+    race: undefined,
+    raceTags: ['campaign-raider'],
+    isCustom: true,
+  };
+  const templates = [deathclaw, campaignVariant];
+
+  assert.deepEqual(
+    filterBestiaryTemplates(templates, {
+      category: 'human',
+      search: '',
+      showAllCategories: false,
+      raceTagIds: ['race-deathclaw', 'campaign-raider'],
+    }),
+    templates,
+    'selected identity tags include matches from different categories',
+  );
+  assert.deepEqual(
+    filterBestiaryTemplates(templates, {
+      category: 'beast',
+      search: 'campaign',
+      showAllCategories: false,
+      raceTagIds: ['campaign-raider'],
+    }),
+    [campaignVariant],
+    'name search and identity filters combine while matching custom templates',
+  );
+});
+
+test('clearing Bestiary race filters restores category and name-search behavior', () => {
+  const deathclaw = byId('deathclaw');
+  const campaignVariant = {
+    ...deathclaw,
+    id: 'custom-campaign-ghoul',
+    name: 'Campaign Raider',
+    category: 'human' as const,
+    isCustom: true,
+  };
+  const templates = [deathclaw, campaignVariant];
+
+  assert.deepEqual(
+    filterBestiaryTemplates(templates, {
+      category: 'human',
+      search: '',
+      showAllCategories: false,
+      raceTagIds: [],
+    }),
+    [campaignVariant],
+  );
+  assert.deepEqual(
+    filterBestiaryTemplates(templates, {
+      category: 'human',
+      search: 'deathclaw',
+      showAllCategories: false,
+      raceTagIds: [],
+    }),
+    [deathclaw],
+    'name searches continue to include matching entries from other categories',
+  );
+});
 
 test('manual bestiary is complete, ordered, and uniquely identified', () => {
   assert.equal(BUILT_IN_BESTIARY.length, 26);

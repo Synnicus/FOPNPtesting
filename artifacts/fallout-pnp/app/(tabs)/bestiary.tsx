@@ -15,7 +15,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
 import { BestiaryTemplate, BestiaryCategory, CampaignRaceTag, CharacterSkills, SPECIALStats, DEFAULT_SKILLS, NaturalProtection, EMPTY_NATURAL_PROTECTION, Armor, DamageType, DAMAGE_TYPE_NAMES, CombatVoiceProfileId, CatalogPortraitSelection } from '@/context/types';
-import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
+import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, BESTIARY_CATEGORIES, filterBestiaryTemplates, resolveBestiaryTemplates, spawnBestiaryTemplate } from '@/data/bestiary';
 import { getBestiaryCombatSoundProfileId } from '@/data/combatSoundProfiles';
 import { getCombatVoiceProfile } from '@/data/combatSoundProfiles';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
@@ -909,6 +909,8 @@ export default function BestiaryScreen() {
   const [editingTemplate, setEditingTemplate] = useState<BestiaryTemplate | null>(null);
   const [search, setSearch] = useState('');
   const [showAllCategories, setShowAllCategories] = useState(false);
+  const [selectedRaceTagIds, setSelectedRaceTagIds] = useState<string[]>([]);
+  const [showRaceTagFilters, setShowRaceTagFilters] = useState(false);
   const manualFiltersApplied = useRef(false);
   const { manualSearch, manualAll } = useLocalSearchParams<{
     manualSearch?: string;
@@ -950,10 +952,13 @@ export default function BestiaryScreen() {
     : null;
   const searchQuery = search.trim().toLowerCase();
   const searchingAllCategories = searchQuery.length > 0;
-  const filteredTemplates = allTemplates.filter(t => {
-    if (!searchingAllCategories && !showAllCategories && t.category !== activeCategory) return false;
-    if (searchingAllCategories && !t.name.toLowerCase().includes(searchQuery)) return false;
-    return true;
+  const filteringAllCategories = searchingAllCategories || selectedRaceTagIds.length > 0;
+  const raceTagFilterOptions = getSelectableRaceTags([], campaignRaceTags, [], selectedRaceTagIds);
+  const filteredTemplates = filterBestiaryTemplates(allTemplates, {
+    category: activeCategory,
+    search,
+    showAllCategories,
+    raceTagIds: selectedRaceTagIds,
   });
 
   const handleSpawn = (template: BestiaryTemplate, spawnName: string) => {
@@ -1085,6 +1090,60 @@ export default function BestiaryScreen() {
           {search ? <TouchableOpacity onPress={() => setSearch('')}><Feather name="x" size={16} color={colors.mutedForeground} /></TouchableOpacity> : null}
         </View>
 
+        <View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity
+              testID="bestiary-race-tag-filter-toggle"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showRaceTagFilters }}
+              onPress={() => setShowRaceTagFilters(value => !value)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 7, borderRadius: colors.radius, borderWidth: 1, borderColor: selectedRaceTagIds.length ? colors.primary : colors.border, backgroundColor: selectedRaceTagIds.length ? `${colors.primary}18` : colors.secondary }}
+            >
+              <Feather name="filter" size={13} color={selectedRaceTagIds.length ? colors.primary : colors.mutedForeground} />
+              <Text style={{ color: selectedRaceTagIds.length ? colors.primary : colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>
+                FILTER BY RACE OR SUBTYPE{selectedRaceTagIds.length ? ` · ${selectedRaceTagIds.length}` : ''}
+              </Text>
+            </TouchableOpacity>
+            {selectedRaceTagIds.length > 0 && (
+              <TouchableOpacity
+                testID="bestiary-race-tag-filter-clear"
+                accessibilityRole="button"
+                onPress={() => setSelectedRaceTagIds([])}
+                style={{ paddingHorizontal: 8, paddingVertical: 7 }}
+              >
+                <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>CLEAR</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {showRaceTagFilters && (
+            <ScrollView
+              testID="bestiary-race-tag-filter-options"
+              nestedScrollEnabled
+              style={{ maxHeight: 112, marginTop: 6, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.secondary }}
+              contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', padding: 6 }}
+            >
+              {raceTagFilterOptions.map(option => {
+                const selected = selectedRaceTagIds.includes(option.id);
+                return (
+                  <TouchableOpacity
+                    key={option.id}
+                    testID={`bestiary-race-tag-filter-${option.id}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`Filter Bestiary by ${option.label}`}
+                    onPress={() => setSelectedRaceTagIds(current => current.includes(option.id)
+                      ? current.filter(tagId => tagId !== option.id)
+                      : [...current, option.id])}
+                    style={{ marginRight: 5, marginBottom: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? `${colors.primary}22` : 'transparent' }}
+                  >
+                    <Text style={{ color: selected ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>{option.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
+
         {/* Category tabs */}
         <ScrollableTabStrip
           accessibilityLabel="Bestiary categories"
@@ -1093,16 +1152,16 @@ export default function BestiaryScreen() {
         >
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityState={{ selected: showAllCategories && !searchingAllCategories }}
+              accessibilityState={{ selected: showAllCategories && !filteringAllCategories }}
               testID="bestiary-category-all"
-              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: colors.radius, backgroundColor: showAllCategories && !searchingAllCategories ? colors.primary : colors.secondary, borderWidth: 1, borderColor: showAllCategories && !searchingAllCategories ? colors.primary : colors.border }}
+              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: colors.radius, backgroundColor: showAllCategories && !filteringAllCategories ? colors.primary : colors.secondary, borderWidth: 1, borderColor: showAllCategories && !filteringAllCategories ? colors.primary : colors.border }}
               onPress={() => { setSearch(''); setShowAllCategories(true); }}
             >
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: showAllCategories && !searchingAllCategories ? colors.primaryForeground : colors.mutedForeground }}>ALL</Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: showAllCategories && !filteringAllCategories ? colors.primaryForeground : colors.mutedForeground }}>ALL</Text>
             </TouchableOpacity>
             {BESTIARY_CATEGORIES.map(cat => {
               const count = allTemplates.filter(t => t.category === cat.id).length;
-              const isSelected = !searchingAllCategories && !showAllCategories && activeCategory === cat.id;
+              const isSelected = !filteringAllCategories && !showAllCategories && activeCategory === cat.id;
               return (
                 <TouchableOpacity
                   key={cat.id}
@@ -1123,13 +1182,15 @@ export default function BestiaryScreen() {
       {/* Template list */}
       {filteredTemplates.length === 0 ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 40 }}>
-          <Feather name={searchingAllCategories ? 'search' : activeCategory === 'custom' ? 'plus-circle' : 'book-open'} size={48} color={colors.mutedForeground} />
+          <Feather name={selectedRaceTagIds.length ? 'filter' : searchingAllCategories ? 'search' : activeCategory === 'custom' ? 'plus-circle' : 'book-open'} size={48} color={colors.mutedForeground} />
           <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, textAlign: 'center' }}>
-            {searchingAllCategories
+            {selectedRaceTagIds.length
+              ? 'No Bestiary entries match the selected race or subtype tags.'
+              : searchingAllCategories
               ? 'No Bestiary entries match your search.'
               : activeCategory === 'custom' ? 'No custom NPCs yet.' : `No ${BESTIARY_CATEGORIES.find(c => c.id === activeCategory)?.label ?? ''} templates.`}
           </Text>
-          {!searchingAllCategories && activeCategory === 'custom' && (
+          {!filteringAllCategories && activeCategory === 'custom' && (
             <TouchableOpacity style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingTemplate(null); setShowCustomForm(true); }}>
               <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>Create Custom NPC</Text>
             </TouchableOpacity>
