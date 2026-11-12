@@ -162,6 +162,74 @@ test('burst and double-shot modes schedule one sound per projectile', () => {
   }), 1);
 });
 
+test('double-shot playback emits both mapped shotgun reports without changing burst spacing', () => {
+  const profile = getCombatWeaponSoundProfile('pumpShotgun');
+  assert.ok(profile, 'Expected the mapped pump-shotgun sound profile');
+
+  const playSequence = (shotCount: number) => {
+    const played: Array<{ shotIndex: number; atMs: number }> = [];
+    let nowMs = 0;
+    let nextTimerId = 0;
+    const timers = new Map<number, { callback: () => void; dueAtMs: number }>();
+    const scheduler = {
+      now: () => nowMs,
+      setTimeout: (callback: () => void, delayMs: number) => {
+        const timerId = ++nextTimerId;
+        timers.set(timerId, { callback, dueAtMs: nowMs + delayMs });
+        return timerId;
+      },
+      clearTimeout: (timer: unknown) => { timers.delete(timer as number); },
+    };
+    const playback = createCombatAttackSoundPlayback(
+      [{ pause: () => {} }, { pause: () => {} }, { pause: () => {} }],
+      scheduler,
+    );
+    const intervalMs = getCombatWeaponSoundPlaybackIntervalMs(profile, shotCount);
+    playback.play({
+      shotCount,
+      intervalMs,
+      tailDurationMs: COMBAT_WEAPON_SOUND_TAIL_MS.pumpShotgun,
+      isEnabled: () => true,
+      playShot: shotIndex => played.push({ shotIndex, atMs: nowMs }),
+    });
+
+    while (timers.size > 0) {
+      const [timerId, timer] = [...timers.entries()]
+        .sort(([, left], [, right]) => left.dueAtMs - right.dueAtMs)[0];
+      nowMs = timer.dueAtMs;
+      timers.delete(timerId);
+      timer.callback();
+    }
+
+    return { played, intervalMs };
+  };
+
+  const singleShot = playSequence(getCombatAttackSoundShotCount({
+    isBurst: false, burstShots: 6, doubleShotActive: false,
+  }));
+  assert.deepEqual(singleShot.played, [{ shotIndex: 0, atMs: 0 }]);
+
+  const doubleShot = playSequence(getCombatAttackSoundShotCount({
+    isBurst: false, burstShots: 6, doubleShotActive: true,
+  }));
+  assert.deepEqual(doubleShot.played, [
+    { shotIndex: 0, atMs: 0 },
+    { shotIndex: 1, atMs: doubleShot.intervalMs },
+  ], 'a double-shot requests one mapped report for each barrel');
+  assert.equal(doubleShot.intervalMs, 520, 'shotgun reports retain their mapped spacing');
+
+  const burst = playSequence(getCombatAttackSoundShotCount({
+    isBurst: true, burstShots: 6, doubleShotActive: false,
+  }));
+  assert.deepEqual(burst.played.map(shot => shot.shotIndex), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(
+    burst.played.map(shot => shot.atMs),
+    Array.from({ length: 6 }, (_, index) => index * burst.intervalMs),
+    'burst report count and timing stay unchanged',
+  );
+  assert.equal(burst.intervalMs, doubleShot.intervalMs);
+});
+
 test('burst players stay reserved through each tail and queue instead of replacing an active cue', () => {
   assert.deepEqual(getAvailableCombatAttackSoundPlayer([1200, 0, 1300], 900), {
     playerIndex: 1,
