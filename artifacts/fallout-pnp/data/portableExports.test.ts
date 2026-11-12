@@ -71,6 +71,11 @@ import {
   type PortablePortraitAsset,
   vehiclePortraitAsset,
 } from './portableExports.ts';
+import {
+  MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES,
+  MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES,
+  isCustomCombatWeaponSoundProfileCollection,
+} from './combatWeaponSoundProfiles.ts';
 import { loadCampaignSnapshot, saveCampaignSnapshot } from './campaignPersistence.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import { base64ToBytes, bytesToBase64 } from '../components/tactical/modelFormat.ts';
@@ -2589,6 +2594,70 @@ test('standalone equipment exports identify their item type', () => {
   assert.equal(bundle.kind, 'equipment');
   assert.equal(bundle.equipmentType, 'weapon');
   assert.equal(bundle.item.id, customWeapon.id);
+  assert.equal(bundle.customCombatWeaponSoundProfile, undefined);
+});
+
+test('standalone custom weapon exports include only their assigned custom sound profile', () => {
+  const customProfile: CustomCombatWeaponSoundProfile = {
+    id: 'weapon_sound_shared',
+    label: 'Shared pulse rifle',
+    audioDataUri: 'data:audio/mpeg;base64,AQID',
+  };
+  const weapon = { ...customWeapon, combatSoundProfileId: customProfile.id };
+  const bundle = createEquipmentBundle('weapon', weapon, customProfile);
+  const parsed = parseIndividualFile(JSON.stringify(bundle));
+
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.kind === 'equipment') {
+    assert.deepEqual(parsed.bundle.customCombatWeaponSoundProfile, customProfile);
+    assert.equal((parsed.bundle.item as Weapon).combatSoundProfileId, customProfile.id);
+  }
+
+  const unrelatedProfile = { ...customProfile, id: 'weapon_sound_unassigned' };
+  assert.equal(
+    'customCombatWeaponSoundProfile' in createEquipmentBundle('weapon', weapon, unrelatedProfile),
+    false,
+    'a sound profile not assigned to the exported weapon is omitted',
+  );
+  assert.equal(
+    'customCombatWeaponSoundProfile' in createEquipmentBundle(
+      'weapon',
+      { ...weapon, combatSoundProfileId: 'akRifle' },
+      customProfile,
+    ),
+    false,
+    'built-in sound assignments do not add custom profile data',
+  );
+});
+
+test('individual weapon sound imports reject invalid embedded audio and profile limits', () => {
+  const profile: CustomCombatWeaponSoundProfile = {
+    id: 'weapon_sound_shared',
+    label: 'Shared pulse rifle',
+    audioDataUri: 'data:audio/mpeg;base64,AQID',
+  };
+  const weapon = { ...customWeapon, combatSoundProfileId: profile.id };
+  const bundle = createEquipmentBundle('weapon', weapon, profile);
+
+  assert.equal(parseIndividualFile(JSON.stringify(bundle)).ok, true);
+  assert.equal(parseIndividualFile(JSON.stringify({
+    ...bundle,
+    customCombatWeaponSoundProfile: { ...profile, audioDataUri: 'data:image/png;base64,AQID' },
+  })).ok, false, 'only the supported audio MIME types are accepted');
+  assert.equal(parseIndividualFile(JSON.stringify({
+    ...bundle,
+    customCombatWeaponSoundProfile: {
+      ...profile,
+      audioDataUri: `data:audio/mpeg;base64,${'A'.repeat(Math.ceil((MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES + 1) * 4 / 3))}`,
+    },
+  })).ok, false, 'audio above the per-profile size limit is rejected');
+
+  const profiles = Array.from({ length: MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES }, (_, index) => ({
+    ...profile,
+    id: `weapon_sound_${index}`,
+  }));
+  assert.equal(isCustomCombatWeaponSoundProfileCollection(profiles), true);
+  assert.equal(isCustomCombatWeaponSoundProfileCollection([...profiles, profile]), false);
 });
 
 test('custom gear tag labels survive campaign, character, and standalone equipment transfers', () => {
@@ -2797,6 +2866,39 @@ test('standalone equipment imports keep tags active for matching custom perk con
     importedWeapon,
     { ...importedArmor, tags: ['unrelated-armor-tag'] },
   ), 3, 'an unrelated armor tag does not activate the armor condition');
+});
+
+test('standalone weapon imports resolve sound-profile conflicts before saving', () => {
+  const importFlow = sourceBetween(
+    campaignScreen,
+    "if (parsed.kind === 'equipment')",
+    'const { bundle, ignoredAssets } = parsed;',
+  );
+  assert.match(importFlow, /parsed\.bundle\.customCombatWeaponSoundProfile/,
+    'the import reads the embedded weapon sound profile');
+  assert.match(importFlow, /requestConflictChoice\(\s*'Weapon sound profile ID already exists'/,
+    'a different campaign profile with the same ID requires an explicit choice');
+  assert.match(importFlow, /if \(soundProfileChoice === 'cancel'\) return;/,
+    'canceling the sound-profile conflict leaves the import unapplied');
+  assert.match(importFlow, /soundProfileChoice === 'replace'[\s\S]*?incomingSoundProfile/,
+    'the incoming profile replaces a conflict only after the replace choice');
+  assert.match(importFlow, /isCustomCombatWeaponSoundProfileCollection\(nextSoundProfiles\)/,
+    'the merged campaign profile count and total audio size are validated before saving');
+  assert.ok(
+    importFlow.indexOf('saveCustomCombatWeaponSoundProfiles(nextSoundProfiles)')
+      < importFlow.indexOf('addCustomWeapon(weapon)'),
+    'the profile is saved before a weapon that references it is added',
+  );
+
+  const exportFlow = sourceBetween(
+    campaignScreen,
+    'const exportEquipment = async',
+    'const exportVehicle = async',
+  );
+  assert.match(exportFlow, /customCombatWeaponSoundProfiles\.find\(profile => profile\.id === \(item as Weapon\)\.combatSoundProfileId\)/,
+    'the exporter selects only the profile assigned to the weapon');
+  assert.match(exportFlow, /createEquipmentBundle\(equipmentType, item, soundProfile\)/,
+    'the selected custom sound profile is passed into the individual equipment bundle');
 });
 
 test('imported character gear tags survive keep or replace choices and campaign reload', async () => {

@@ -29,6 +29,9 @@ import { useAppTour } from '@/context/AppTourContext';
 import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import {
+  isCustomCombatWeaponSoundProfileCollection,
+} from '@/data/combatWeaponSoundProfiles';
+import {
   CampaignStateSnapshot,
   PortablePortraitAsset,
   campaignImportReviewMessage,
@@ -292,10 +295,12 @@ export default function CampaignScreen() {
     campaignMaps,
     campaignRaceTags,
     customAmmo,
+    customCombatWeaponSoundProfiles,
     allAmmo,
     ammoWeightProfiles,
     setAmmoWeightProfile,
     saveCampaignTools,
+    saveCustomCombatWeaponSoundProfiles,
     saveCampaignRaceTags,
     addCustomAmmo,
     allVehicles,
@@ -587,9 +592,45 @@ export default function CampaignScreen() {
         return;
       }
 
+      const incomingSoundProfile = equipmentType === 'weapon'
+        ? parsed.bundle.customCombatWeaponSoundProfile
+        : undefined;
+      const existingSoundProfile = incomingSoundProfile
+        ? customCombatWeaponSoundProfiles.find(profile => profile.id === incomingSoundProfile.id)
+        : undefined;
+      let soundProfileChoice: 'replace' | 'keep' | 'cancel' = 'replace';
+      if (incomingSoundProfile && existingSoundProfile
+        && (incomingSoundProfile.label !== existingSoundProfile.label
+          || incomingSoundProfile.audioDataUri !== existingSoundProfile.audioDataUri)) {
+        soundProfileChoice = await requestConflictChoice(
+          'Weapon sound profile ID already exists',
+          `"${incomingSoundProfile.label}" has the same ID as "${existingSoundProfile.label}". Replace the existing sound profile or keep it unchanged?`,
+        );
+      }
+      if (soundProfileChoice === 'cancel') return;
+
+      const nextSoundProfiles = incomingSoundProfile && !existingSoundProfile
+        ? [...customCombatWeaponSoundProfiles, incomingSoundProfile]
+        : incomingSoundProfile && existingSoundProfile && soundProfileChoice === 'replace'
+          ? customCombatWeaponSoundProfiles.map(profile => profile.id === incomingSoundProfile.id
+            ? incomingSoundProfile
+            : profile)
+          : customCombatWeaponSoundProfiles;
+      if (nextSoundProfiles !== customCombatWeaponSoundProfiles
+        && !isCustomCombatWeaponSoundProfileCollection(nextSoundProfiles)) {
+        showStatus(
+          'error',
+          'The weapon sound profile cannot be imported because the campaign sound profile or audio storage limit would be exceeded.',
+        );
+        return;
+      }
+
       setBusyAction('import');
       setOperationProgress('Importing equipment…');
       try {
+        if (nextSoundProfiles !== customCombatWeaponSoundProfiles) {
+          saveCustomCombatWeaponSoundProfiles(nextSoundProfiles);
+        }
         if (equipmentType === 'weapon') {
           const weapon = item as Weapon;
           if (existing) updateCustomWeapon(weapon);
@@ -841,7 +882,10 @@ export default function CampaignScreen() {
     setOperationProgress(`Preparing ${item.name} export…`);
     await yieldToUi();
     try {
-      const bundle = createEquipmentBundle(equipmentType, item);
+      const soundProfile = equipmentType === 'weapon'
+        ? customCombatWeaponSoundProfiles.find(profile => profile.id === (item as Weapon).combatSoundProfileId)
+        : undefined;
+      const bundle = createEquipmentBundle(equipmentType, item, soundProfile);
       const filename = sanitizeFilename(`fallout-${equipmentType}-${item.name}`);
       const saved = await saveJsonFile(JSON.stringify(bundle, null, 2), filename);
       if (saved === null) return;

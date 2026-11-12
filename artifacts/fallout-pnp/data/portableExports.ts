@@ -186,6 +186,8 @@ export interface PortableEquipmentBundle {
   kind: 'equipment';
   equipmentType: 'weapon' | 'armor';
   item: Weapon | Armor;
+  /** Included only when a custom weapon references a campaign-local sound. */
+  customCombatWeaponSoundProfile?: CustomCombatWeaponSoundProfile;
 }
 
 export interface PortableVehicleBundle {
@@ -524,13 +526,19 @@ export function createCharacterBundle(
 export function createEquipmentBundle(
   equipmentType: 'weapon' | 'armor',
   item: Weapon | Armor,
+  customCombatWeaponSoundProfile?: CustomCombatWeaponSoundProfile,
 ): PortableEquipmentBundle {
+  const includesSoundProfile = equipmentType === 'weapon'
+    && !!customCombatWeaponSoundProfile
+    && customCombatWeaponSoundProfile.id === (item as Weapon).combatSoundProfileId
+    && isCustomCombatWeaponSoundProfile(customCombatWeaponSoundProfile);
   return {
     format: PORTABLE_EXPORT_FORMAT,
     version: PORTABLE_EXPORT_VERSION,
     kind: 'equipment',
     equipmentType,
     item,
+    ...(includesSoundProfile ? { customCombatWeaponSoundProfile } : {}),
   };
 }
 
@@ -1193,6 +1201,12 @@ function isCompletePortableEquipmentBundle(value: unknown): value is PortableEqu
     || (value.equipmentType !== 'weapon' && value.equipmentType !== 'armor')
     || !isRecord(value.item)
     || value.item.isCustom !== true) return false;
+  const soundProfile = value.customCombatWeaponSoundProfile;
+  if (soundProfile !== undefined
+    && (value.equipmentType !== 'weapon'
+      || !isCustomCombatWeaponSoundProfile(soundProfile)
+      || !isCustomCombatWeaponSoundProfileCollection([soundProfile])
+      || soundProfile.id !== value.item.combatSoundProfileId)) return false;
   return value.equipmentType === 'weapon'
     ? isWeaponRecord(value.item)
     : isArmorRecord(value.item);
@@ -1302,6 +1316,9 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
         kind: 'equipment',
         equipmentType: sanitized.equipmentType,
         item: sanitized.item,
+        ...(sanitized.customCombatWeaponSoundProfile
+          ? { customCombatWeaponSoundProfile: sanitized.customCombatWeaponSoundProfile }
+          : {}),
       },
     };
   }
