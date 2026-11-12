@@ -552,8 +552,10 @@ test('board tokens show green remaining health and AP dots, with elevated 3D sta
   assert.match(board3d, /kind,\s*visibleBottom: bounds\.min\.y,\s*baseTop,/);
   assert.match(board3d, /groundY \+ \(isVehicle \|\| token\.modelDataUri \? token\.modelOffsetY \?\? 0 : 0\) \+ artHeight \+ 0\.32/);
   assert.match(board3d, /statusGroup\.renderOrder = 10000/);
-  assert.match(board3d, /const statusMaterial = \(hex: number\) => new THREE\.MeshBasicMaterial\(\{[\s\S]*?depthTest: true,[\s\S]*?depthWrite: false/);
-  assert.match(board3d, /transparent: true,[\s\S]*?opacity: 1,[\s\S]*?depthTest: true,[\s\S]*?depthWrite: false/);
+  const statusMaterial = board3d.match(/const statusMaterial = \(hex: number\) => new THREE\.MeshBasicMaterial\(\{([\s\S]*?)\n    \}\);/)?.[1];
+  assert.ok(statusMaterial, '3D health and AP indicators should share a dedicated material');
+  assert.match(statusMaterial, /depthTest: true/);
+  assert.match(statusMaterial, /depthWrite: false/);
   assert.match(board3d, /currentHealth\.renderOrder = 10002/);
   assert.match(board3d, /dots\.renderOrder = 10002/);
   assert.match(board3d, /runtime\.billboards\.push\(statusGroup\)/);

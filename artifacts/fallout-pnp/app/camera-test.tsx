@@ -20,6 +20,19 @@ const tallModelCharacter = {
   currentHp: 13,
   currentAP: 7,
 };
+const overlapRearCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(character => character.premadeId === 'harry')!, 'camera-test-overlap-rear'),
+  maxHp: 20,
+  currentHp: 15,
+  currentAP: 7,
+};
+const overlapFrontCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(character => character.premadeId === 'maverick')!, 'camera-test-overlap-front'),
+  maxHp: 20,
+  currentHp: 0,
+  currentAP: 0,
+};
+const overlapStandeeArtwork = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAACACAYAAAC7gW9qAAAAuklEQVR4nO3QwQkAIAwEwTRjZZZvEVqDkCOfWcg/N1Wh1j6381J/xgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJje8x0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgEeCW2dWlIjnVIAAAAAElFTkSuQmCC';
 const tallStlModel = 'data:model/stl;base64,c29saWQgdGFsbApmYWNldCBub3JtYWwgMCAwIDEKb3V0ZXIgbG9vcAp2ZXJ0ZXggLTEgMCAtMQp2ZXJ0ZXggMSAwIC0xCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgLTEKdmVydGV4IDEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgMQp2ZXJ0ZXggLTEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAtMSAwIDEKdmVydGV4IC0xIDAgLTEKdmVydGV4IDAgOCAwCmVuZGxvb3AKZW5kZmFjZXQKZW5kc29saWQgdGFsbA==';
 const transparentGlbModel = 'data:model/gltf-binary;base64,Z2xURgIAAACwAgAATAIAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAiLCJnZW5lcmF0b3IiOiJjYW1lcmEgdHJhbnNwYXJlbmN5IGZpeHR1cmUifSwic2NlbmUiOjAsInNjZW5lcyI6W3sibm9kZXMiOlswXX1dLCJub2RlcyI6W3sibWVzaCI6MH1dLCJtZXNoZXMiOlt7InByaW1pdGl2ZXMiOlt7ImF0dHJpYnV0ZXMiOnsiUE9TSVRJT04iOjB9LCJtYXRlcmlhbCI6MCwibW9kZSI6NH1dfV0sIm1hdGVyaWFscyI6W3sicGJyTWV0YWxsaWNSb3VnaG5lc3MiOnsiYmFzZUNvbG9yRmFjdG9yIjpbMC43NSwwLjIsMC4yNSwwLjNdLCJtZXRhbGxpY0ZhY3RvciI6MCwicm91Z2huZXNzRmFjdG9yIjoxfSwiYWxwaGFNb2RlIjoiQkxFTkQiLCJkb3VibGVTaWRlZCI6dHJ1ZX1dLCJidWZmZXJzIjpbeyJieXRlTGVuZ3RoIjo3Mn1dLCJidWZmZXJWaWV3cyI6W3siYnVmZmVyIjowLCJieXRlT2Zmc2V0IjowLCJieXRlTGVuZ3RoIjo3MiwidGFyZ2V0IjozNDk2Mn1dLCJhY2Nlc3NvcnMiOlt7ImJ1ZmZlclZpZXciOjAsImJ5dGVPZmZzZXQiOjAsImNvbXBvbmVudFR5cGUiOjUxMjYsImNvdW50Ijo2LCJ0eXBlIjoiVkVDMyIsIm1pbiI6Wy0xLDAsMF0sIm1heCI6WzEsOCwwXX1dfSBIAAAAQklOAAAAgL8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAABBAAAAAAAAgL8AAAAAAAAAAAAAgD8AAABBAAAAAAAAgL8AAABBAAAAAA==';
 const testObstacle: BoardObstacle = {
@@ -46,6 +59,7 @@ const board = {
   ],
 };
 const testCharacters = [testVehicle, standeeCharacter, tallModelCharacter];
+const overlapTestCharacters = [overlapRearCharacter, overlapFrontCharacter];
 
 function TestButton({ testID, label, onPress }: { testID: string; label: string; onPress: () => void }) {
   return (
@@ -94,6 +108,9 @@ export default function CameraTestScreen() {
         <Text testID="camera-test-glb-loaded" style={{ position: 'absolute', left: -1000, top: -1000 }}>
           {transparentGlbLoaded ? 'glb' : 'loading'}
         </Text>
+        <Text testID="camera-test-overlap-loaded" style={{ position: 'absolute', left: -1000, top: -1000 }}>
+          {testBoard.tokens.some(item => item.characterId === overlapFrontCharacter.id) ? 'ready' : 'idle'}
+        </Text>
         <Text testID="camera-test-obstacle-cells" style={{ color: 'white', alignSelf: 'center' }}>
           {JSON.stringify(obstacleOccupiedCells(testBoard.obstacles[0], testBoard.grid))}
         </Text>
@@ -113,11 +130,33 @@ export default function CameraTestScreen() {
         >
           <Text>Use transparent GLB fixture</Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          testID="camera-test-use-overlap-fixture"
+          accessibilityRole="button"
+          onPress={() => setTestBoard(current => ({
+            ...current,
+            tokens: [
+              {
+                ...makeBoardToken(overlapFrontCharacter.id, { q: 9, r: 8 }),
+                imageDataUri: overlapStandeeArtwork,
+                imageScale: 1,
+                standeeScaleX: 1.3,
+                standeeScaleY: 4,
+              },
+              makeBoardToken(overlapRearCharacter.id, { q: 9, r: 7 }),
+            ],
+          }))}
+          style={{ position: 'absolute', zIndex: 3, top: 48, left: 8, backgroundColor: '#263b4d', padding: 10, borderRadius: 6 }}
+        >
+          <Text style={{ color: 'white', fontSize: 13 }}>Overlap fixture</Text>
+        </TouchableOpacity>
       </View>
       <Board3DCanvas
         ref={cameraRef}
         board={testBoard}
-        characters={testCharacters}
+        characters={testBoard.tokens.some(item => item.characterId === overlapFrontCharacter.id)
+          ? overlapTestCharacters
+          : testCharacters}
         obstacleLibrary={{ items: [], removedPresetIds: [] }}
         selectedId={null}
         attackerId={null}

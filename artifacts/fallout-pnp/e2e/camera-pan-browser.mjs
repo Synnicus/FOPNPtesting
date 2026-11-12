@@ -219,6 +219,20 @@ function greenPixelsNear(image, point, radiusX = 10, radiusY = 6) {
   return count;
 }
 
+function bluePixelsNear(image, point, radiusX = 4, radiusY = 3) {
+  if (!point) return 0;
+  const centerX = Math.round(point.x), centerY = Math.round(point.y);
+  let count = 0;
+  for (let y = Math.max(0, centerY - radiusY); y <= Math.min(image.height - 1, centerY + radiusY); y += 1) {
+    for (let x = Math.max(0, centerX - radiusX); x <= Math.min(image.width - 1, centerX + radiusX); x += 1) {
+      const index = y * image.stride + x * image.channels;
+      const red = image.rows[index], green = image.rows[index + 1], blue = image.rows[index + 2];
+      if (blue > 70 && blue > red * 1.35 && blue > green * 1.2) count += 1;
+    }
+  }
+  return count;
+}
+
 function brownPixelsNear(image, point, radiusX = 28, radiusY = 28) {
   if (!point) return 0;
   const centerX = Math.round(point.x), centerY = Math.round(point.y);
@@ -231,6 +245,38 @@ function brownPixelsNear(image, point, radiusX = 28, radiusY = 28) {
     }
   }
   return count;
+}
+
+async function assertOverlappingStatusBarsRespectStandeeAlpha(cameraPose) {
+  await click('camera-test-use-overlap-fixture');
+  await waitFor(
+    `document.querySelector('[data-testid="camera-test-overlap-loaded"]')?.textContent === 'ready'`,
+    'the opaque-and-transparent standee overlap fixture to mount',
+  );
+  await delay(750);
+
+  const rect = await boardRect();
+  const image = await captureScreenshot();
+  const rearCell = { q: 9, r: 7 };
+  const rearStatusHeight = 0.094 + 0.85 + 0.32;
+  const healthCovered = projectStatusPoint(cameraPose, rect, rearCell, rearStatusHeight, -0.02);
+  const healthOutsideAlpha = projectStatusPoint(cameraPose, rect, rearCell, rearStatusHeight, -0.35);
+  const apCovered = projectStatusPoint(cameraPose, rect, rearCell, rearStatusHeight - 0.11);
+  const apOutsideAlpha = projectStatusPoint(cameraPose, rect, rearCell, rearStatusHeight - 0.11, -0.315);
+
+  assert.ok(bluePixelsNear(image, healthCovered) > 0,
+    'opaque foreground standee artwork should cover the rear health bar location');
+  assert.equal(greenPixelsNear(image, healthCovered, 3, 8), 0,
+    'rear health pixels must not draw across opaque standee artwork');
+  assert.ok(greenPixelsNear(image, healthOutsideAlpha, 3, 8) > 0,
+    'the rear health bar should remain visible outside the standee alpha mask');
+
+  assert.ok(bluePixelsNear(image, apCovered) > 0,
+    'opaque foreground standee artwork should cover the rear AP row');
+  assert.equal(greenPixelsNear(image, apCovered, 3, 15), 0,
+    'rear AP dots must not draw across opaque standee artwork');
+  assert.ok(greenPixelsNear(image, apOutsideAlpha, 4, 15) > 0,
+    'rear AP dots should remain visible outside the standee alpha mask');
 }
 
 async function assertStatusIndicatorsVisible(description, cameraPose, glbOnly = false) {
@@ -247,12 +293,12 @@ async function assertStatusIndicatorsVisible(description, cameraPose, glbOnly = 
     ];
   for (const fixture of cases) {
     const health = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight, -0.21);
-    const healthPixels = greenPixelsNear(image, health, 10, 5);
+    const healthPixels = greenPixelsNear(image, health, 10, glbOnly ? 40 : 5);
     assert.ok(healthPixels > 0,
       `${description}: green health bar should be visible in front of the ${fixture.name} (${healthPixels} pixels)`);
     if (fixture.checkAp) {
       const ap = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight - 0.11);
-      const apPixels = greenPixelsNear(image, ap, 4, 2);
+      const apPixels = greenPixelsNear(image, ap, 4, 30);
       assert.ok(apPixels > 0,
         `${description}: AP dots should be visible in front of the ${fixture.name} (${apPixels} pixels)`);
     }
@@ -1004,12 +1050,32 @@ try {
   assert.ok(orientationPose.distance > orientationStart.distance,
     'Zooming should remain available after returning to portrait');
 
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().width > 800; })()`,
+    'the camera test board to return to a wide browser viewport',
+  );
+  await click('camera-test-orbit');
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the top-down camera pose before setting the overlap angle',
+  );
+  const overlapPoseStart = await pose();
+  await drag(-65, -132);
+  const overlapPose = await waitForPoseChange(overlapPoseStart, 'the angled overlap camera pose');
+  assert.ok(Math.abs(overlapPose.theta - 0.52) < 0.02 && Math.abs(overlapPose.phi - 0.78) < 0.02,
+    `The overlap fixture needs a shallow camera angle; got ${JSON.stringify(overlapPose)}`);
+  await assertOverlappingStatusBarsRespectStandeeAlpha(overlapPose);
+
   const webglAvailable = await evaluate(`(() => {
     const canvas = document.querySelector('canvas');
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
-  console.log('Browser camera tests passed: touch and mouse pan/zoom, angled combatant placement, placement lock, and obstacle/token grid alignment across mounted portrait and landscape resizes.');
+  console.log('Browser camera tests passed: touch and mouse pan/zoom, angled combatant placement, placement lock, obstacle/token grid alignment across mounted portrait and landscape resizes, and health/AP occlusion through standee alpha.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {

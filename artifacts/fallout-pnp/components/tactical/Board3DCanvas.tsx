@@ -1420,6 +1420,9 @@ function cloneModelTemplate(template: ModelTemplate, modelFormat: 'glb' | 'stl',
     if (!mesh.isMesh || !mesh.material) return;
     const cloneMaterial = (material: THREE.Material) => {
       const cloned = material.clone();
+      // Translucent model surfaces must not leave opaque depth behind them;
+      // otherwise status bars for other tokens disappear through GLB alpha.
+      if (cloned.transparent) cloned.depthWrite = false;
       if (modelFormat === 'stl' && cloned instanceof THREE.MeshStandardMaterial) {
         cloned.color.copy(token.modelColor ? colorHex(token.modelColor) : tint);
       }
@@ -2835,9 +2838,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 1,
-      // Status indicators are above their own artwork and must not be occluded
-      // by transparent or depth-writing faces in uploaded GLB models.
-      depthTest: false,
+      // Rear status indicators must respect opaque standee pixels while the
+      // standee's alpha-tested transparent pixels leave the depth buffer clear.
+      depthTest: true,
       depthWrite: false,
     });
     const missingHealth = new THREE.Mesh(
