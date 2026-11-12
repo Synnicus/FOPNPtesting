@@ -46,6 +46,7 @@ import {
   parseCampaignFile,
   portraitAsset,
   restoreAndCommitCampaign,
+  type CampaignStateSnapshot,
 } from './portableExports.ts';
 import { createCampaignSaveAttemptTracker } from './campaignPersistence.ts';
 import { createSystemUiClickPlayback } from './systemUiSounds.ts';
@@ -1721,6 +1722,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         inventoryItems: [
           ...(legacyNpc.inventoryItems ?? []),
           { category: 'ammo', itemId: customEmpAmmo.id, quantity: 6 },
+          { category: 'ammo', itemId: 'arrow', quantity: 9 },
         ],
         weaponAmmoStates: [{
           weaponId: ammoBow.id,
@@ -1838,6 +1840,75 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           assert.equal(character.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion discards the reserve rounds`);
         }
+
+        const assertDeletedReservesStayRemoved = (
+          characters: readonly Character[],
+          customAmmo: readonly AmmoType[],
+          stage: string,
+        ) => {
+          assert.equal(customAmmo.some(ammo => ammo.id === customEmpAmmo.id), false,
+            `${stage}: deleted round stays out of the custom catalog`);
+          for (const character of characters) {
+            assert.equal(
+              character.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === customEmpAmmo.id),
+              false,
+              `${stage}: ${character.name} has no raw reserve entry for the deleted round`,
+            );
+            assert.deepEqual(
+              character.inventoryItems?.filter(item => item.category === 'ammo' && item.itemId === 'arrow'),
+              [{ category: 'ammo', itemId: 'arrow', quantity: 9 }],
+              `${stage}: ${character.name} keeps the unrelated arrow reserve unchanged`,
+            );
+            assert.equal(
+              character.weaponAmmoStates.some(state => state.ammoTypeId === customEmpAmmo.id),
+              false,
+              `${stage}: ${character.name} has no combat reserve selected for the deleted round`,
+            );
+            assert.equal(
+              character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.currentAmmo,
+              0,
+              `${stage}: ${character.name} has no loaded combat reserve from the deleted round`,
+            );
+          }
+        };
+
+        const savedState = JSON.parse(currentCampaign().exportCampaign()) as CampaignStateSnapshot;
+        assertDeletedReservesStayRemoved(savedState.characters, savedState.customAmmo ?? [], 'saved campaign');
+
+        const portableBundle = createCampaignBundle(savedState, []);
+        const portableImport = parseCampaignFile(JSON.stringify(portableBundle));
+        assert.ok(portableImport.ok && portableImport.source === 'portable',
+          'the deleted-ammo campaign remains a valid portable export');
+        if (!portableImport.ok || portableImport.source !== 'portable') {
+          throw new Error('Expected a valid portable campaign after deleting custom ammunition');
+        }
+        assertDeletedReservesStayRemoved(
+          portableImport.bundle.state.characters,
+          portableImport.bundle.state.customAmmo ?? [],
+          'portable export',
+        );
+        await act(async () => {
+          assert.deepEqual(
+            await currentCampaign().importCampaign(JSON.stringify(portableImport.bundle.state)),
+            { ok: true },
+            'portable campaign transfer succeeds after custom-ammo deletion',
+          );
+        });
+        assertDeletedReservesStayRemoved(
+          currentCampaign().characters,
+          currentCampaign().customAmmo,
+          'portable import',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const restoredAfterDeletion = await mount();
+        assertDeletedReservesStayRemoved(
+          restoredAfterDeletion.characters,
+          restoredAfterDeletion.customAmmo,
+          'storage reload after portable import',
+        );
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

@@ -272,6 +272,62 @@ test('portable campaign round-trips a selected custom ammo id on its weapon', ()
   );
 });
 
+test('portable campaign keeps deleted custom ammo out of reserves and preserves other ammo', () => {
+  const deletedAmmoId = 'deleted-campaign-custom-round';
+  const remainingWeapon: Weapon = {
+    ...customWeapon,
+    compatibleAmmo: ['arrow'],
+  };
+  const characterAfterDeletion: Character = {
+    ...character,
+    equippedWeaponId: remainingWeapon.id,
+    inventoryWeaponIds: [remainingWeapon.id],
+    inventoryItems: [
+      { category: 'ammo', itemId: 'arrow', quantity: 12 },
+      { category: 'ammo', itemId: '10mm', quantity: 7 },
+    ],
+    weaponAmmoStates: [{
+      weaponId: remainingWeapon.id,
+      currentAmmo: 0,
+      conditionBoxes: 1,
+      ammoTypeId: 'arrow',
+    }],
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    characters: [characterAfterDeletion],
+    customWeapons: [remainingWeapon],
+    customAmmo: [],
+  }, []);
+
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok && parsed.source === 'portable');
+  if (!parsed.ok || parsed.source !== 'portable') {
+    assert.fail('Expected the post-deletion campaign to round-trip as a portable bundle.');
+  }
+  assert.equal(
+    parsed.bundle.state.customAmmo?.some(ammo => ammo.id === deletedAmmoId),
+    false,
+    'the deleted custom round does not return to the catalog',
+  );
+  const importedCharacter = parsed.bundle.state.characters[0];
+  assert.equal(
+    importedCharacter.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === deletedAmmoId),
+    false,
+    'the deleted round does not return as a raw inventory reserve',
+  );
+  assert.deepEqual(
+    importedCharacter.inventoryItems?.filter(item => item.category === 'ammo'),
+    characterAfterDeletion.inventoryItems,
+    'all unrelated reserve stacks remain unchanged',
+  );
+  assert.equal(
+    importedCharacter.weaponAmmoStates.some(ammoState => ammoState.ammoTypeId === deletedAmmoId),
+    false,
+    'no combat reserve points at the deleted round',
+  );
+});
+
 test('individual character exports carry selected custom ammo and retain safe fallback behavior', () => {
   const customRound: AmmoType = {
     id: 'character-custom-round',
