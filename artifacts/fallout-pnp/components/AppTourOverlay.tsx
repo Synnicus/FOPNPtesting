@@ -83,6 +83,7 @@ export default function AppTourOverlay() {
                 {APP_TOUR_TOPICS.map((item, index) => (
                   <TouchableOpacity
                     key={item.id}
+                    testID={`app-tour-topic-${item.id}`}
                     accessibilityRole="button"
                     onPress={() => openTopic(item)}
                     style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.background, paddingHorizontal: 13 }}
@@ -154,6 +155,7 @@ export default function AppTourOverlay() {
                 {nextTopic && (
                   <TouchableOpacity
                     accessibilityRole="button"
+                    testID="app-tour-next-topic"
                     onPress={() => openTopic(nextTopic)}
                     style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: colors.radius, backgroundColor: colors.primary, paddingHorizontal: 12 }}
                   >
@@ -294,12 +296,15 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
     : undefined;
   const displayedTargetIds = registeredTargetIds.length
     ? registeredTargetIds
-    : fallbackTargetId ? [fallbackTargetId] : [];
+    : fallbackTargetId && !step?.layer ? [fallbackTargetId] : [];
   const displayedTargets = displayedTargetIds
     .map(id => ({ id, rect: targetRects[id] }))
     .filter((target): target is { id: string; rect: NonNullable<typeof target.rect> } => !!target.rect);
   const target = displayedTargets[0]?.rect;
-  const useRootLayer = routeMismatch || (!!step?.layer && registeredTargetIds.length === 0);
+  // Keep a modal step's Next button on top of its open modal even when the
+  // only fallback target belongs to the underlying screen.
+  const useRootLayer = routeMismatch
+    || (!!step?.layer && registeredTargetIds.length === 0 && !step.fallbackTarget);
   const displayLayer = useRootLayer ? 'root' : step?.layer ?? 'root';
   const isVisibleLayer = layer === displayLayer;
   const cursor = useRef(new Animated.ValueXY({ x: -60, y: -60 })).current;
@@ -400,6 +405,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
 
       <Animated.View
         {...panResponder.panHandlers}
+        testID="app-tour-tip-panel"
         pointerEvents="auto"
         onLayout={event => {
           bubbleLayoutRef.current = event.nativeEvent.layout;
@@ -438,6 +444,7 @@ export function AppTourGuideLayer({ layer }: { layer: TourLayer }) {
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 11 }}>
           <TouchableOpacity
             accessibilityRole="button"
+            testID="app-tour-next"
             onPress={nextStep}
             style={{ minHeight: 36, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, backgroundColor: colors.primary }}
           >

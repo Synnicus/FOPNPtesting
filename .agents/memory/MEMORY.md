@@ -64,6 +64,7 @@
 - [Combat one-shot audio interruptions](fallout-pnp-audio-interruptions.md) — Expo Audio may resume interrupted players at OS audio-focus recovery; explicitly cancel one-shot sounds across app lifecycle transitions.
 - [Campaign System sounds](fallout-pnp-system-sounds.md) — recheck the current campaign preference after async seek; stale callbacks must not play after switching to a silent campaign.
 - [Burst audio tails](fallout-pnp-burst-audio-tails.md) — keep clip-duration metadata synced to weapon assets; web player reuse also waits for actual media playback to end.
-- [Combat HUD browser sizing](fallout-pnp-combat-hud-browser-sizing.md) — mobile-web tests need viewport setup; observe Expo GL container resizes and sync canvas backing size plus renderer viewport.
+- [Combat HUD browser sizing](fallout-pnp-combat-hud-browser-sizing.md) — mobile-web tests need viewport setup; observe Expo GL container resizes and sync canvas backing size plus renderer viewport
+- [Tutorial modal guidance](fallout-pnp-tour-modal-guidance.md) — keep Next on the active modal layer when a step falls back to a target behind that modal
 - [UPNG alpha test fixtures](fallout-pnp-upng-alpha-fixtures.md) — when encoding indexed PNG test fixtures, use opaque colored pixels and transparent black for reliable alpha decoding.
 - [Structured patch contexts](patch-contexts.md) — anchor each distant edit with surrounding text; prefixing `@@` makes it literal file content.

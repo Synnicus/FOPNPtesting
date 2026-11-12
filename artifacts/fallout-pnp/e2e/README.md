@@ -235,3 +235,13 @@ COMBAT_BURST_AUDIO_TEST_BASE_URL=https://$REPLIT_EXPO_DEV_DOMAIN pnpm --filter @
 ```
 
 The browser flow opens the development-only `combat-burst-audio-test` route and plays four shots from the built-in 6.4-second rocket-launcher cue through Expo's browser audio players and the production burst scheduler. It confirms the first three shots use separate players and the fourth only reuses the first player after the original cue has reached its tail. This is a web playback check and does not require native-device testing.
+
+# Browser tutorial navigation and dialog regression
+
+Run from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:app-tour-browser
+```
+
+The fresh-browser flow starts the guided tutorial, drags the tip without activating its highlighted control, continues into the campaign, and visits Combat, Characters, Bestiary, Equipment, and Campaign through visible browser clicks. It also opens and closes the Campaign Library and Tool Chest, skips tutorial steps with Next, and follows the next-topic transition. This is web-only and does not require native-device testing.
