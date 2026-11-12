@@ -151,6 +151,18 @@ test('healed limb records stay inactive in editor and combat while remaining in 
   assert.match(injuryCards, /translateText\('Healed'\)/);
 });
 
+test('injury status toggle retains cause text and pairs inactive status with healed marker', () => {
+  const injuryCardStart = characterSource.indexOf('char.injuries.map(inj => {');
+  const injuryCardEnd = characterSource.indexOf('testID={`character-injury-cause-input-${inj.id}`}', injuryCardStart);
+  const injuryCard = characterSource.slice(injuryCardStart, injuryCardEnd);
+
+  assert.ok(injuryCardStart >= 0 && injuryCardEnd > injuryCardStart);
+  assert.match(injuryCard, /i => i\.id === inj\.id \? \{ \.\.\.i, isActive: !i\.isActive \} : i/);
+  assert.match(injuryCard, /!\s*inj\.isActive && \([\s\S]*?translateText\('Healed'\)/);
+  assert.match(injuryCard, /const causeText = getInjuryCauseText\(inj\.source\)/);
+  assert.match(injuryCard, /causeText && \([\s\S]*?character-injury-cause-\$\{inj\.id\}/);
+});
+
 test('non-Rabid characters retain normal arm, leg, and weapon restrictions in both screens', () => {
   const character = { special, traits: [], injuries };
   const effects = computeInjuryEffects(character);

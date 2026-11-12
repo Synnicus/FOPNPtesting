@@ -5,6 +5,7 @@ import {
   computeInjuryEffects,
   computeInjurySkillPenalty,
   getEffectiveCripplingInjuries,
+  getInjuryCauseText,
   INJURY_LOCATION_INFO,
   isInjuryLocation,
   isInjurySeverity,
@@ -87,6 +88,44 @@ test('inactive crippled limb injuries never impose effects with or without Rabid
     assert.equal(effects.cannotUseWeapons || effects.cannotUseTwoHanded, false);
     assert.equal(character.injuries.length, 4, 'healed injury history remains intact');
   }
+});
+
+test('deactivating an injury preserves its cause and restores penalties when reactivated', () => {
+  const activeInjury = {
+    ...injury('leftArm', { repair: -10 }),
+    source: 'Raider with 10mm pistol',
+  };
+  const initial = { special, traits: [], injuries: [activeInjury] };
+  const causeText = getInjuryCauseText(activeInjury.source);
+  assert.equal(causeText, 'Caused by: Raider with 10mm pistol');
+
+  const healed = {
+    ...initial,
+    injuries: initial.injuries.map(item => (
+      item.id === activeInjury.id ? { ...item, isActive: false } : item
+    )),
+  };
+  assert.equal(healed.injuries[0].isActive, false);
+  assert.equal(healed.injuries[0].source, activeInjury.source);
+  assert.equal(getInjuryCauseText(healed.injuries[0].source), causeText);
+  assert.deepEqual(getEffectiveCripplingInjuries(healed).map(({ location }) => location), []);
+  assert.equal(computeInjurySkillPenalty(healed, 'repair'), 0);
+  assert.equal(computeInjuryEffects(healed).effectiveAgility, special.agility);
+  assert.equal(computeInjuryEffects(healed).cannotUseTwoHanded, false);
+
+  const reactivated = {
+    ...healed,
+    injuries: healed.injuries.map(item => (
+      item.id === activeInjury.id ? { ...item, isActive: true } : item
+    )),
+  };
+  assert.equal(reactivated.injuries[0].isActive, true);
+  assert.equal(reactivated.injuries[0].source, activeInjury.source);
+  assert.equal(getInjuryCauseText(reactivated.injuries[0].source), causeText);
+  assert.deepEqual(getEffectiveCripplingInjuries(reactivated).map(({ location }) => location), ['leftArm']);
+  assert.equal(computeInjurySkillPenalty(reactivated, 'repair'), -10);
+  assert.equal(computeInjuryEffects(reactivated).effectiveAgility, 5);
+  assert.equal(computeInjuryEffects(reactivated).cannotUseTwoHanded, true);
 });
 
 test('Rabid still applies blindness while ignoring crippled limbs', () => {
