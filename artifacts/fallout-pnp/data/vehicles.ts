@@ -250,6 +250,29 @@ export function vehicleWeaponSlotsFromNames(names: string[]): VehicleWeaponSlot[
   });
 }
 
+export function createUniqueVehicleWeaponSlotId(existingIds: Iterable<string>, candidateId = `mount-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`): string {
+  const usedIds = new Set(existingIds);
+  let id = candidateId;
+  let suffix = 2;
+  while (usedIds.has(id)) {
+    id = `${candidateId}-${suffix++}`;
+  }
+  return id;
+}
+
+export function ensureUniqueVehicleWeaponSlotIds(slots: VehicleWeaponSlot[]): VehicleWeaponSlot[] {
+  const usedIds = new Set<string>();
+  return slots.map(slot => {
+    if (!usedIds.has(slot.id)) {
+      usedIds.add(slot.id);
+      return slot;
+    }
+    const id = createUniqueVehicleWeaponSlotId(usedIds);
+    usedIds.add(id);
+    return { ...slot, id };
+  });
+}
+
 function systems(
   structure: number,
   engine: number,

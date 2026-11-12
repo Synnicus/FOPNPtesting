@@ -10,7 +10,7 @@ import {
 } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import { Character, VehicleCategory, VehicleProfile, VehicleSystem, VehicleSystemKind, Weapon } from '@/context/types';
-import { DEFAULT_VEHICLE_BOARD_FOOTPRINTS, vehicleBoardFootprint, vehicleWeaponSlotsFromNames, VEHICLE_CATEGORIES, VEHICLE_ENHANCEMENTS } from '@/data/vehicles';
+import { DEFAULT_VEHICLE_BOARD_FOOTPRINTS, createUniqueVehicleWeaponSlotId, ensureUniqueVehicleWeaponSlotIds, vehicleBoardFootprint, vehicleWeaponSlotsFromNames, VEHICLE_CATEGORIES, VEHICLE_ENHANCEMENTS } from '@/data/vehicles';
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
 import { VEHICLE_COMBAT_SOUND_PROFILES, getVehicleCombatSoundProfileId } from '@/data/vehicleCombatSoundProfiles';
 import { getVehicleCombatSoundAssets } from '@/data/vehicleCombatSoundAssets';
@@ -91,7 +91,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
       damageResistance: { ...initial.damageResistance },
       systems: initial.systems.map(system => ({ ...system })),
       mountedWeapons: [...initial.mountedWeapons],
-      weaponSlots: (initial.weaponSlots ?? vehicleWeaponSlotsFromNames(initial.mountedWeapons)).map(slot => {
+      weaponSlots: ensureUniqueVehicleWeaponSlotIds(initial.weaponSlots ?? vehicleWeaponSlotsFromNames(initial.mountedWeapons)).map(slot => {
         if (slot.weaponId) return { ...slot };
         const matched = allVehicleWeaponsRef.current.find(weapon => weapon.name.toLowerCase() === slot.name.toLowerCase());
         return { ...slot, ...(matched ? { weaponId: matched.id } : {}) };
@@ -178,7 +178,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
   const addWeaponSlot = () => setDraft(current => current ? {
     ...current,
     weaponSlots: [...(current.weaponSlots ?? []), {
-      id: `mount-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: createUniqueVehicleWeaponSlotId((current.weaponSlots ?? []).map(slot => slot.id)),
       name: 'New mount',
       quantity: 1,
     }],
@@ -211,6 +211,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
 
   const save = () => {
     if (!draft || !draft.name.trim() || draft.systems.length === 0) return;
+    const weaponSlots = ensureUniqueVehicleWeaponSlotIds(draft.weaponSlots ?? []);
     const dr = Object.fromEntries(DAMAGE_TYPES.map(type => [
       type.id,
       Math.max(0, Math.min(100, numericValue(`dr_${type.id}`) ?? 0)),
@@ -238,12 +239,12 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
         maxHp: Math.max(1, Math.floor(system.maxHp)),
         currentHp: Math.max(0, Math.min(system.maxHp, Math.floor(system.currentHp))),
       })),
-      weaponSlots: (draft.weaponSlots ?? []).map(slot => ({
+      weaponSlots: weaponSlots.map(slot => ({
         ...slot,
         name: slot.name.trim() || 'Weapon mount',
         quantity: Math.max(1, Math.min(99, Math.floor(slot.quantity) || 1)),
       })),
-      mountedWeapons: (draft.weaponSlots ?? []).map(slot => {
+      mountedWeapons: weaponSlots.map(slot => {
         const mountedWeapon = allVehicleWeapons.find(weapon => weapon.id === slot.weaponId);
         const name = mountedWeapon?.name ?? slot.name.trim();
         const quantity = Math.max(1, Math.min(99, Math.floor(slot.quantity) || 1));

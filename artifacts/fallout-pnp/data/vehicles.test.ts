@@ -23,6 +23,8 @@ import {
   resolveVehicleCrewAssignments,
   resolveVehicleRepairAttempt,
   vehicleCrashDamageDice,
+  createUniqueVehicleWeaponSlotId,
+  ensureUniqueVehicleWeaponSlotIds,
 } from './vehicles.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { getWeaponAreaAttack } from './weapons.ts';
@@ -465,6 +467,35 @@ test('mounted vehicle weapons resolve to combat weapons, including duplicate mou
     BUILT_IN_VEHICLE_WEAPONS.some(weapon => weapon.id === slot.weaponId)
       || slot.weaponId === 'm2hb'
       || slot.weaponId === 'tow_ii_missile_defense_system'));
+});
+
+test('repeated weapon mount additions receive unique IDs even when generated candidates collide', () => {
+  const slots: Array<{ id: string; name: string; weaponId?: string; quantity: number }> = [
+    { id: 'mount-1', name: 'Roof mount', weaponId: 'm2hb', quantity: 2 },
+  ];
+  const addedIds = Array.from({ length: 4 }, () => {
+    const id = createUniqueVehicleWeaponSlotId(slots.map(slot => slot.id), 'mount-new');
+    slots.push({ id, name: 'New mount', quantity: 1 });
+    return id;
+  });
+
+  assert.deepEqual(addedIds, ['mount-new', 'mount-new-2', 'mount-new-3', 'mount-new-4']);
+  assert.equal(new Set(slots.map(slot => slot.id)).size, slots.length);
+});
+
+test('copied weapon mounts get distinct IDs without changing labels, assignments, or quantities', () => {
+  const original = { id: 'mount-shared', name: 'Roof mount', weaponId: 'm2hb', quantity: 2 };
+  const copied = { ...original };
+  const slots = ensureUniqueVehicleWeaponSlotIds([original, copied]);
+
+  assert.notEqual(slots[0].id, slots[1].id);
+  assert.deepEqual(
+    slots.map(({ name, weaponId, quantity }) => ({ name, weaponId, quantity })),
+    [
+      { name: 'Roof mount', weaponId: 'm2hb', quantity: 2 },
+      { name: 'Roof mount', weaponId: 'm2hb', quantity: 2 },
+    ],
+  );
 });
 
 test('vehicle crew resolution ignores missing, stored, vehicle, and combat-device references', () => {
