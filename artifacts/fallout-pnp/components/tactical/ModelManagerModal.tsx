@@ -279,6 +279,19 @@ export default function ModelManagerModal({
     kind: 'fallback' | 'portrait' | 'glb' | 'stl';
     visibleBottom: number;
     baseTop: number;
+    visibleBounds?: {
+      min: [number, number, number];
+      max: [number, number, number];
+    };
+    modelScale?: number;
+    modelOffsetX?: number;
+    modelOffsetY?: number;
+    modelOffsetZ?: number;
+    modelRotationX?: number;
+    modelRotationY?: number;
+    modelRotationZ?: number;
+    modelColor?: string;
+    materialColors?: string[];
     mappedMaterialCount?: number;
     loadedTextureMapCount?: number;
   }) => void;

@@ -176,15 +176,15 @@ pnpm --filter @workspace/fallout-pnp run test:native:campaign-cleanup
 
 The flow imports and saves an alternate campaign, imports a target campaign with active temporary effects and an injury, saves that target with a description, clears effects and heals injuries through the native Characters screen, then confirms overwriting the existing library entry. It verifies the saved campaign name and description remain unchanged, loads the alternate campaign, and reloads the cleaned target campaign, confirming temporary states are gone, the injury remains as healed history, and the target character's HP and radiation are unchanged. This replaces the active campaign during the run and leaves both uniquely named campaigns in the local library; use a disposable campaign/device. The Android emulator CI job runs this flow against its cleared test emulator. A source-level or browser check is not a native pass.
 
-# Textured GLB preview and combat-board regression
+# Browser model preview and combat-board regression
 
-Run against an installed, launchable Android or iOS development build using:
+Run the browser regression from the repository root using:
 
 ```sh
-pnpm --filter @workspace/fallout-pnp run test:native:textured-model
+pnpm --filter @workspace/fallout-pnp run test:character-base-browser
 ```
 
-The flow opens the development-only `character-base-test` route and checks that its embedded cyan PNG is mapped and sampled as the expected rendered pixel on both the combat board and model-manager preview. It does not import or modify a campaign. The browser version runs with `pnpm --filter @workspace/fallout-pnp run test:character-base-browser`; a native run must use Maestro and an installed native build.
+The flow opens the development-only `character-base-test` route. It checks the existing 2D fallback and embedded GLB texture, then opens GLB, STL, and invalid-model previews. Repeated scale, position, and rotation adjustments must update rendered bounds without losing the model; changing STL color must update its rendered material; invalid GLB and STL files must keep the 2D standee fallback. It does not import or modify a campaign. These checks are web-only and do not require native device testing.
 
 # Browser hit/miss projectile regression
 

@@ -176,7 +176,26 @@ const texturedGlbCharacter = {
   ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'harry')!, 'base-textured-glb'),
   name: 'Textured GLB Fixture',
 };
-const characters = [fallbackCharacter, portraitCharacter, stlCharacter, glbCharacter, rotatedGlbCharacter, texturedGlbCharacter];
+const invalidModelCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'maverick')!, 'base-invalid-model'),
+  name: 'Invalid Model Fallback Fixture',
+  portrait: smallPortrait,
+};
+const invalidStlCharacter = {
+  ...createCharacterFromPremade(PREMADE_CHARACTERS.find(item => item.premadeId === 'maverick')!, 'base-invalid-stl'),
+  name: 'Invalid STL Fallback Fixture',
+  portrait: smallPortrait,
+};
+const characters = [
+  fallbackCharacter,
+  portraitCharacter,
+  stlCharacter,
+  glbCharacter,
+  rotatedGlbCharacter,
+  texturedGlbCharacter,
+  ...(Platform.OS === 'web' ? [invalidModelCharacter] : []),
+  ...(Platform.OS === 'web' ? [invalidStlCharacter] : []),
+];
 const makeToken = (characterId: string, q: number, extra: Partial<BoardToken> = {}) => ({
   ...makeBoardToken(characterId, { q, r: 8 }),
   ...extra,
@@ -197,6 +216,19 @@ const defaultBoard = {
       modelFormat: 'glb',
       modelName: 'magenta-cyan embedded texture',
     }),
+    ...(Platform.OS === 'web'
+      ? [makeToken(invalidModelCharacter.id, 5, {
+        r: 12,
+        modelDataUri: 'data:model/gltf-binary;base64,AAAA',
+        modelFormat: 'glb',
+        modelName: 'invalid model fallback',
+      }), makeToken(invalidStlCharacter.id, 8, {
+        r: 12,
+        modelDataUri: 'data:model/stl;base64,AAAA',
+        modelFormat: 'stl',
+        modelName: 'invalid STL fallback',
+      })]
+      : []),
   ],
 };
 const savedCampaignKey = 'character-base-regression-campaign';
@@ -220,6 +252,8 @@ export default function CharacterBaseTestScreen() {
   const [previewTextureStatus, setPreviewTextureStatus] = useState('pending');
   const [boardTexturePixelStatus, setBoardTexturePixelStatus] = useState('pending');
   const [previewTexturePixelStatus, setPreviewTexturePixelStatus] = useState('pending');
+  const [previewContactStatus, setPreviewContactStatus] = useState('pending');
+  const [previewCharacterId, setPreviewCharacterId] = useState(texturedGlbCharacter.id);
   const [contacts, setContacts] = useState<Record<string, {
     characterId: string;
     kind: string;
@@ -232,7 +266,8 @@ export default function CharacterBaseTestScreen() {
     modelScale?: number;
   }>>({});
   const centerRef = useMemo(() => ({ current: { q: 10, r: 8 } }), []);
-  const texturedToken = board.tokens.find(token => token.characterId === texturedGlbCharacter.id)!;
+  const previewToken = board.tokens.find(token => token.characterId === previewCharacterId)!;
+  const previewCharacter = characters.find(character => character.id === previewCharacterId)!;
   const setTextureStatus = (setStatus: (status: string) => void) => (contact: {
     characterId: string;
     mappedMaterialCount?: number;
@@ -331,6 +366,21 @@ export default function CharacterBaseTestScreen() {
       >
         <Text style={{ color: 'white' }}>open-textured-model-preview</Text>
       </TouchableOpacity>
+      {Platform.OS === 'web' ? [
+        { id: glbCharacter.id, testId: 'character-base-preview-target-glb', label: 'preview-glb' },
+        { id: stlCharacter.id, testId: 'character-base-preview-target-stl', label: 'preview-stl' },
+        { id: invalidModelCharacter.id, testId: 'character-base-preview-target-invalid', label: 'preview-invalid' },
+        { id: invalidStlCharacter.id, testId: 'character-base-preview-target-invalid-stl', label: 'preview-invalid-stl' },
+      ].map(target => (
+        <TouchableOpacity
+          key={target.id}
+          testID={target.testId}
+          onPress={() => setPreviewCharacterId(target.id)}
+          style={{ position: 'absolute', zIndex: 2, top: 390, left: 8, padding: 10, backgroundColor: '#263b4d' }}
+        >
+          <Text style={{ color: 'white' }}>{target.label}</Text>
+        </TouchableOpacity>
+      )) : null}
       <TouchableOpacity
         testID="character-base-save-campaign"
         onPress={saveCampaign}
@@ -361,6 +411,9 @@ export default function CharacterBaseTestScreen() {
       <Text testID="character-base-texture-preview-pixel-status" style={{ position: 'absolute', zIndex: 2, top: 480, left: 8, color: 'white' }}>
         {previewTexturePixelStatus}
       </Text>
+      <Text testID="character-base-preview-contact-status" style={{ position: 'absolute', zIndex: 2, top: 510, left: 8, color: 'white' }}>
+        {previewContactStatus}
+      </Text>
       <Board3DCanvas
         board={board}
         characters={characters}
@@ -389,14 +442,17 @@ export default function CharacterBaseTestScreen() {
       {modelManagerOpen ? (
         <ModelManagerModal
           board={board}
-          character={texturedGlbCharacter}
-          token={texturedToken}
+          character={previewCharacter}
+          token={previewToken}
           onClose={() => setModelManagerOpen(false)}
           onSave={patch => setBoard(current => ({
             ...current,
-            tokens: current.tokens.map(token => token.characterId === texturedGlbCharacter.id ? { ...token, ...patch } : token),
+            tokens: current.tokens.map(token => token.characterId === previewCharacter.id ? { ...token, ...patch } : token),
           }))}
-          onVisualBaseContact={setTextureStatus(setPreviewTextureStatus)}
+          onVisualBaseContact={contact => {
+            setPreviewContactStatus(JSON.stringify(contact));
+            setTextureStatus(setPreviewTextureStatus)(contact);
+          }}
           onVisualTexturePixelSample={setTexturePixelStatus(setPreviewTexturePixelStatus, 'preview')}
         />
       ) : null}

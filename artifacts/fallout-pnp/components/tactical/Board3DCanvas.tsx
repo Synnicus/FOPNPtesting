@@ -139,6 +139,19 @@ interface Props {
     kind: 'fallback' | 'portrait' | 'glb' | 'stl';
     visibleBottom: number;
     baseTop: number;
+    visibleBounds?: {
+      min: [number, number, number];
+      max: [number, number, number];
+    };
+    modelScale?: number;
+    modelOffsetX?: number;
+    modelOffsetY?: number;
+    modelOffsetZ?: number;
+    modelRotationX?: number;
+    modelRotationY?: number;
+    modelRotationZ?: number;
+    modelColor?: string;
+    materialColors?: string[];
     mappedMaterialCount?: number;
     loadedTextureMapCount?: number;
     visibleAlphaTopInset?: number;
@@ -2513,6 +2526,7 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       const bounds = new THREE.Box3();
       let mappedMaterialCount = 0;
       let loadedTextureMapCount = 0;
+      const materialColors = new Set<string>();
       visualGroup.traverse(object => {
         const sprite = object as THREE.Sprite;
         if (sprite.isSprite) {
@@ -2543,6 +2557,10 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           mappedMaterialCount += 1;
           if (mappedMaterial.map.image) loadedTextureMapCount += 1;
         }
+        for (const material of materials) {
+          const coloredMaterial = material as THREE.Material & { color?: THREE.Color };
+          if (coloredMaterial.color?.isColor) materialColors.add(`#${coloredMaterial.color.getHexString()}`);
+        }
         bounds.union(new THREE.Box3().setFromObject(mesh));
       });
       if (bounds.isEmpty()) return;
@@ -2555,6 +2573,19 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         kind,
         visibleBottom: bounds.min.y,
         baseTop,
+        visibleBounds: {
+          min: [bounds.min.x, bounds.min.y, bounds.min.z],
+          max: [bounds.max.x, bounds.max.y, bounds.max.z],
+        },
+        modelScale: token.modelScale ?? 1,
+        modelOffsetX: token.modelOffsetX ?? 0,
+        modelOffsetY: token.modelOffsetY ?? 0,
+        modelOffsetZ: token.modelOffsetZ ?? 0,
+        modelRotationX: token.modelRotationX ?? 0,
+        modelRotationY: token.modelRotationY ?? 0,
+        modelRotationZ: token.modelRotationZ ?? 0,
+        modelColor: token.modelColor,
+        materialColors: [...materialColors],
         mappedMaterialCount,
         loadedTextureMapCount,
         ...(typeof visualGroup.userData.visibleAlphaBottomInset === 'number'

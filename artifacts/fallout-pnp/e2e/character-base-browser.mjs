@@ -97,6 +97,99 @@ async function waitFor(expression, description, timeoutMs = 90_000) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
+async function clickTestId(testID) {
+  const clicked = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="${testID}"]');
+    if (!element) return false;
+    element.click();
+    return true;
+  })()`);
+  assert.equal(clicked, true, `Expected ${testID} to exist and be clickable`);
+}
+
+async function dragSlider(testID, ratio) {
+  const bounds = await evaluate(`(() => {
+    const element = document.querySelector('[data-testid="${testID}"]');
+    if (!element) return null;
+    element.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  })()`);
+  assert.ok(bounds, `Expected ${testID} to exist`);
+  const y = bounds.top + bounds.height / 2;
+  const startX = bounds.left + bounds.width * 0.15;
+  const endX = bounds.left + bounds.width * ratio;
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: startX, y,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: startX, y, button: 'left', buttons: 1, clickCount: 1,
+  });
+  for (const fraction of [0.35, 0.7, 1]) {
+    await cdp('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: startX + (endX - startX) * fraction,
+      y,
+      button: 'left',
+      buttons: 1,
+    });
+  }
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: endX, y, button: 'left', buttons: 0, clickCount: 1,
+  });
+}
+
+async function readPreviewContact(characterId, description, timeoutMs = 30_000) {
+  const serialized = await waitFor(`(() => {
+    const text = document.querySelector('[data-testid="character-base-preview-contact-status"]')?.textContent;
+    if (!text || text === 'pending') return null;
+    try {
+      const contact = JSON.parse(text);
+      return contact.characterId === ${JSON.stringify(characterId)} ? text : null;
+    } catch { return null; }
+  })()`, description, timeoutMs);
+  return JSON.parse(serialized);
+}
+
+async function openModelPreview(targetTestId, characterId, expectedKind) {
+  if (targetTestId) await clickTestId(targetTestId);
+  await clickTestId('character-base-open-model-preview');
+  await waitFor(
+    `document.querySelector('[data-testid="board-model-manager"]') !== null`,
+    `${characterId} model manager to open`,
+  );
+  const contact = await readPreviewContact(characterId, `${characterId} preview model to render`);
+  assert.equal(contact.kind, expectedKind, `${characterId} should render as ${expectedKind}`);
+  assert.ok(contact.visibleBounds?.min.every(Number.isFinite), `${characterId} should expose visible 3D bounds`);
+  assert.ok(contact.visibleBounds?.max.every(Number.isFinite), `${characterId} should expose visible 3D bounds`);
+  await assertPreviewCanvasVisible(characterId);
+  return contact;
+}
+
+async function assertPreviewCanvasVisible(description) {
+  const canvasState = await evaluate(`(() => {
+    const manager = document.querySelector('[data-testid="board-model-manager"]');
+    const canvas = manager?.querySelector('canvas');
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const style = getComputedStyle(canvas);
+    return {
+      width: canvas.width,
+      height: canvas.height,
+      visibleWidth: rect.width,
+      visibleHeight: rect.height,
+      display: style.display,
+      visibility: style.visibility,
+    };
+  })()`);
+  assert.ok(canvasState, `${description} should have a preview canvas`);
+  assert.ok(canvasState.width > 0 && canvasState.height > 0, `${description} preview canvas should have a rendered buffer`);
+  assert.ok(canvasState.visibleWidth > 0 && canvasState.visibleHeight > 0,
+    `${description} preview canvas should remain visible in the model manager`);
+  assert.notEqual(canvasState.display, 'none', `${description} preview canvas should remain displayed`);
+  assert.notEqual(canvasState.visibility, 'hidden', `${description} preview canvas should remain visible`);
+}
+
 async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise(resolve => {
@@ -117,6 +210,8 @@ function assertBaseContacts(contacts, label) {
     'base-glb': 'glb',
     'base-glb-rotated-offset': 'glb',
     'base-textured-glb': 'glb',
+    'base-invalid-model': 'portrait',
+    'base-invalid-stl': 'portrait',
   })) {
     const contact = contacts[characterId];
     assert.ok(contact, `${label}: ${characterId} should render in the browser`);
@@ -189,7 +284,7 @@ try {
     `(() => {
       const canvas = document.querySelector('canvas');
       const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
-      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 6;
+      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 8;
     })()`,
     'fallback, portrait, STL, and transformed GLB figures including an embedded-texture model in the live WebGL scene',
   );
@@ -255,6 +350,176 @@ try {
     `!document.querySelector('[data-testid="board-model-manager"]')`,
     'the model manager preview to close before board interactions continue',
   );
+
+  const glbInitial = await openModelPreview(
+    'character-base-preview-target-glb',
+    'base-glb',
+    'glb',
+  );
+  assert.equal(glbInitial.modelScale, 1, 'The GLB preview should start at its saved scale');
+  let glbContact = glbInitial;
+  const adjustPreview = async (testID, ratio, characterId, field, expectedValue, description) => {
+    await dragSlider(testID, ratio);
+    const serialized = await waitFor(`(() => {
+      const text = document.querySelector('[data-testid="character-base-preview-contact-status"]')?.textContent;
+      if (!text || text === 'pending') return null;
+      try {
+        const contact = JSON.parse(text);
+        return contact.characterId === ${JSON.stringify(characterId)}
+          && contact[${JSON.stringify(field)}] === ${JSON.stringify(expectedValue)}
+          ? text : null;
+      } catch { return null; }
+    })()`, description);
+    const contact = JSON.parse(serialized);
+    assert.equal(contact.kind, characterId === 'base-stl' ? 'stl' : 'glb',
+      `${characterId} should remain a 3D model after ${description}`);
+    assert.ok(contact.visibleBounds?.min.every(Number.isFinite), `${description} should retain visible 3D bounds`);
+    assert.ok(contact.visibleBounds?.max.every(Number.isFinite), `${description} should retain visible 3D bounds`);
+    await assertPreviewCanvasVisible(description);
+    return contact;
+  };
+  const centerOfBounds = contact => contact.visibleBounds.min.map((min, axis) =>
+    (min + contact.visibleBounds.max[axis]) / 2);
+  const sizeOfBounds = contact => contact.visibleBounds.min.map((min, axis) =>
+    contact.visibleBounds.max[axis] - min);
+  const assertOffsetShift = (before, after, axis, offsetField, description) => {
+    const beforeCenter = centerOfBounds(before);
+    const afterCenter = centerOfBounds(after);
+    const expectedShift = after[offsetField] - before[offsetField];
+    assert.ok(Math.abs((afterCenter[axis] - beforeCenter[axis]) - expectedShift) < 0.08,
+      `${description} should move the rendered ${['X', 'Y', 'Z'][axis]} bounds by ${expectedShift}; got ${afterCenter[axis] - beforeCenter[axis]}`);
+  };
+
+  const glbLargeScale = await adjustPreview('board-model-scale', 0.7, 'base-glb', 'modelScale', 2.2, 'the GLB scale increase');
+  glbContact = await adjustPreview('board-model-scale', 0.35, 'base-glb', 'modelScale', 1.2, 'the repeated GLB scale change');
+  assert.notDeepEqual(sizeOfBounds(glbLargeScale), sizeOfBounds(glbContact),
+    'The GLB geometry bounds should update when scale changes again');
+  let nextGlbContact = await adjustPreview('board-model-offset-x', 0.75, 'base-glb', 'modelOffsetX', 2.5, 'the GLB X position edit');
+  assertOffsetShift(glbContact, nextGlbContact, 0, 'modelOffsetX', 'The GLB X offset');
+  glbContact = nextGlbContact;
+  nextGlbContact = await adjustPreview('board-model-offset-y', 0.65, 'base-glb', 'modelOffsetY', 1.5, 'the GLB Y position edit');
+  assertOffsetShift(glbContact, nextGlbContact, 1, 'modelOffsetY', 'The GLB Y offset');
+  glbContact = nextGlbContact;
+  nextGlbContact = await adjustPreview('board-model-offset-z', 0.65, 'base-glb', 'modelOffsetZ', 1.5, 'the GLB Z position edit');
+  assertOffsetShift(glbContact, nextGlbContact, 2, 'modelOffsetZ', 'The GLB Z offset');
+  glbContact = nextGlbContact;
+  const glbBeforeRotations = sizeOfBounds(glbContact);
+  for (const [axis, ratio, value] of [
+    ['x', 0.75, 90],
+    ['y', 0.35, -55],
+    ['z', 0.8, 110],
+    ['z', 0.2, -110],
+  ]) {
+    glbContact = await adjustPreview(
+      `board-model-rotation-${axis}`,
+      ratio,
+      'base-glb',
+      `modelRotation${axis.toUpperCase()}`,
+      value,
+      `the GLB ${axis.toUpperCase()} rotation to ${value} degrees`,
+    );
+  }
+  assert.equal(glbContact.modelScale, 1.2, 'The latest GLB transform should preserve its scale edit');
+  assert.equal(glbContact.modelOffsetX, 2.5, 'The latest GLB transform should preserve its X position');
+  assert.equal(glbContact.modelOffsetY, 1.5, 'The latest GLB transform should preserve its Y position');
+  assert.equal(glbContact.modelOffsetZ, 1.5, 'The latest GLB transform should preserve its Z position');
+  assert.deepEqual(
+    [glbContact.modelRotationX, glbContact.modelRotationY, glbContact.modelRotationZ],
+    [90, -55, -110],
+    'Repeated GLB rotations on every axis should remain reflected in the rendered preview',
+  );
+  assert.notDeepEqual(sizeOfBounds(glbContact), glbBeforeRotations,
+    'The GLB rendered bounds should change when the model is rotated');
+  await clickTestId('board-model-manager-close');
+  await waitFor(
+    `!document.querySelector('[data-testid="board-model-manager"]')`,
+    'the adjusted GLB preview to close',
+  );
+
+  const stlInitial = await openModelPreview(
+    'character-base-preview-target-stl',
+    'base-stl',
+    'stl',
+  );
+  assert.equal(stlInitial.modelScale, 1, 'The STL preview should start at its saved scale');
+  const stlLargeScale = await adjustPreview('board-model-scale', 0.7, 'base-stl', 'modelScale', 2.2, 'the STL scale increase');
+  let stlContact = await adjustPreview('board-model-scale', 0.35, 'base-stl', 'modelScale', 1.2, 'the repeated STL scale change');
+  assert.notDeepEqual(sizeOfBounds(stlLargeScale), sizeOfBounds(stlContact),
+    'The STL geometry bounds should update when scale changes again');
+  nextGlbContact = await adjustPreview('board-model-offset-x', 0.75, 'base-stl', 'modelOffsetX', 2.5, 'the STL X position edit');
+  assertOffsetShift(stlInitial, nextGlbContact, 0, 'modelOffsetX', 'The STL X offset');
+  stlContact = nextGlbContact;
+  stlContact = await adjustPreview('board-model-offset-z', 0.35, 'base-stl', 'modelOffsetZ', -1.5, 'the STL Z position edit');
+  const stlBeforeRotation = sizeOfBounds(stlContact);
+  stlContact = await adjustPreview('board-model-rotation-y', 0.625, 'base-stl', 'modelRotationY', 45, 'the STL rotation edit');
+  assert.notDeepEqual(sizeOfBounds(stlContact), stlBeforeRotation,
+    'The STL rendered bounds should change when rotated');
+
+  await clickTestId('board-model-color-open');
+  await waitFor(
+    `document.querySelector('[data-testid="board-model-color-hex-input"]') !== null`,
+    'the STL model color picker to open',
+  );
+  const colorInputUpdated = await evaluate(`(() => {
+    const input = document.querySelector('[data-testid="board-model-color-hex-input"]');
+    if (!input) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    if (!setter) return false;
+    setter.call(input, '#2D9F5B');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  assert.equal(colorInputUpdated, true, 'The STL color picker should accept a test color');
+  await clickTestId('board-model-color-apply');
+  const stlColorContact = await waitFor(`(() => {
+    const text = document.querySelector('[data-testid="character-base-preview-contact-status"]')?.textContent;
+    if (!text || text === 'pending') return null;
+    try {
+      const contact = JSON.parse(text);
+      return contact.characterId === 'base-stl'
+        && contact.modelColor === '#2d9f5b'
+        && contact.materialColors?.includes('#2d9f5b')
+        ? text : null;
+    } catch { return null; }
+  })()`, 'the STL mesh material to update to the selected color');
+  stlContact = JSON.parse(stlColorContact);
+  assert.equal(stlContact.kind, 'stl', 'The recolored STL should remain visible as an STL preview');
+  assert.equal(stlContact.modelScale, 1.2, 'STL scale edits should persist across later color changes');
+  assert.equal(stlContact.modelOffsetX, 2.5, 'STL position edits should persist across later color changes');
+  assert.equal(stlContact.modelOffsetZ, -1.5, 'STL position edits should persist across later color changes');
+  assert.equal(stlContact.modelRotationY, 45, 'STL rotation should persist across color changes');
+  await clickTestId('board-model-manager-close');
+  await waitFor(
+    `!document.querySelector('[data-testid="board-model-manager"]')`,
+    'the adjusted STL preview to close',
+  );
+
+  const invalidContact = await openModelPreview(
+    'character-base-preview-target-invalid',
+    'base-invalid-model',
+    'portrait',
+  );
+  assert.ok(invalidContact.visibleBottom <= invalidContact.baseTop + 0.001,
+    'An invalid GLB should keep the existing 2D standee fallback in the preview');
+  await clickTestId('board-model-manager-close');
+  await waitFor(
+    `!document.querySelector('[data-testid="board-model-manager"]')`,
+    'the invalid-model fallback preview to close',
+  );
+  const invalidStlContact = await openModelPreview(
+    'character-base-preview-target-invalid-stl',
+    'base-invalid-stl',
+    'portrait',
+  );
+  assert.ok(invalidStlContact.visibleBottom <= invalidStlContact.baseTop + 0.001,
+    'An invalid STL should keep the existing 2D standee fallback in the preview');
+  await clickTestId('board-model-manager-close');
+  await waitFor(
+    `!document.querySelector('[data-testid="board-model-manager"]')`,
+    'the invalid-STL fallback preview to close',
+  );
+
   const initialScreenshot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   assert.ok(Buffer.from(initialScreenshot.data, 'base64').length > 1_000,
     'The browser should capture the rendered combat board');
@@ -331,8 +596,8 @@ try {
     `JSON.parse(localStorage.getItem('character-base-regression-campaign'))`,
   );
   assert.equal(storedCampaign.kind, 'campaign', 'The saved model should be part of a portable campaign bundle');
-  assert.equal(storedCampaign.state.tacticalBoard.tokens.filter(token => token.modelFormat === 'glb').length, 3,
-    'The saved campaign should contain all three GLB models, including its embedded texture');
+  assert.equal(storedCampaign.state.tacticalBoard.tokens.filter(token => token.modelFormat === 'glb').length, 4,
+    'The saved campaign should contain all valid GLB models, its embedded texture, and the invalid-model fallback fixture');
   assert.deepEqual(
     storedCampaign.state.tacticalBoard.tokens
       .filter(token => token.modelFormat === 'glb')
@@ -350,8 +615,8 @@ try {
       const contacts = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
       const models = document.querySelector('[data-testid="character-base-campaign-models"]')?.textContent;
       return canvas && canvas.width > 0 && canvas.height > 0
-        && contacts && Object.keys(JSON.parse(contacts)).length === 6
-        && models && JSON.parse(models).length === 3
+        && contacts && Object.keys(JSON.parse(contacts)).length === 8
+        && models && JSON.parse(models).length === 4
         && document.querySelector('[data-testid="character-base-texture-board-pixel-status"]')?.textContent === 'board-texture-pixel-visible';
     })()`,
     'the saved campaign and transformed GLBs to reload into the WebGL scene',
@@ -380,5 +645,7 @@ try {
   socket?.close();
   await stopProcess(chrome);
   await stopProcess(expo);
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }).catch(error => {
+    console.warn(`Could not immediately remove the temporary Chromium profile: ${error.message}`);
+  });
 }
