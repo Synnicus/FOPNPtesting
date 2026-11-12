@@ -3607,7 +3607,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
-    await t.test('saved campaign commits when some portraits cannot be restored', async () => {
+    await t.test('saved campaign stays unchanged when any portrait cannot be restored', async () => {
       storage.clear();
       campaign = undefined;
 
@@ -3618,6 +3618,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           assert.ok(campaign);
           return campaign;
         };
+        const originalCampaign = current().exportCampaign();
         const restoredCharacter = { ...printedNpc, id: 'restored-portrait', name: 'Restored Portrait' };
         const missingCharacter = { ...printedNpc, id: 'missing-portrait', name: 'Missing Portrait' };
         const firstAsset = portraitAsset(restoredCharacter.id, 'image/png', 'AQID')!;
@@ -3649,21 +3650,21 @@ test('AppProvider campaign storage lifecycle', async (t) => {
               ok: false,
               message: `${failedCount} campaign portrait could not be restored.`,
             }),
-            undefined,
-            { allowPartialRestore: true },
           );
         });
 
-        assert.ok(outcome, 'partial restoration and campaign commit complete');
+        assert.ok(outcome, 'portrait restoration reports the failed import');
         assert.equal(outcome.restoration.restored, 1);
         assert.equal(outcome.restoration.failed, 1);
-        assert.deepEqual(outcome.result, { ok: true }, 'one missing portrait does not prevent loading the campaign');
-        assert.equal(current().campaignName, 'Partially restored campaign', 'the saved campaign replaces the active campaign');
-        assert.equal(current().characters.find(character => character.id === restoredCharacter.id)?.portrait,
-          'file:///campaign-import/restored-portrait.png', 'the successfully restored portrait is committed');
-        assert.equal(current().characters.find(character => character.id === missingCharacter.id)?.portrait,
-          undefined, 'the failed portrait remains absent in the loaded campaign');
-        assert.equal(createdPortraits.size, 1, 'successful portrait files remain available after a successful commit');
+        assert.deepEqual(outcome.result, {
+          ok: false,
+          message: '1 campaign portrait could not be restored.',
+        }, 'a missing portrait rejects the campaign load');
+        assert.notEqual(current().campaignName, 'Partially restored campaign',
+          'the failed import does not replace the active campaign');
+        assert.equal(current().exportCampaign(), originalCampaign,
+          'the active campaign remains exactly as it was before the failed import');
+        assert.equal(createdPortraits.size, 0, 'temporary portraits from the failed import are cleaned up');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

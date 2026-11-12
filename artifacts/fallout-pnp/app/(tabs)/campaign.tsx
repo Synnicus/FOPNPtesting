@@ -803,7 +803,10 @@ export default function CampaignScreen() {
     }
   };
 
-  const handleImportText = async () => importJsonFile(importJson);
+  const handleImportText = async () => {
+    if (busyAction !== null) return;
+    await importJsonFile(importJson);
+  };
 
   const exportCharacter = async (character: Character) => {
     setBusyAction(`character:${character.id}`);
@@ -1435,15 +1438,32 @@ export default function CampaignScreen() {
       />
 
       {/* Import JSON Paste Modal (web + native fallback) */}
-      <Modal visible={showImportModal} transparent animationType="slide" onRequestClose={() => setShowImportModal(false)}>
+      <Modal
+        visible={showImportModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (busyAction === null) setShowImportModal(false);
+        }}
+      >
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.85)' }}>
           <View style={{ backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 16 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>PASTE EXPORTED JSON</Text>
-              <TouchableOpacity onPress={() => setShowImportModal(false)}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close import"
+                accessibilityState={{ disabled: busyAction !== null }}
+                disabled={busyAction !== null}
+                onPress={() => setShowImportModal(false)}
+                style={{ opacity: busyAction !== null ? 0.45 : 1 }}
+              >
+                <Feather name="x" size={22} color={colors.mutedForeground} />
+              </TouchableOpacity>
             </View>
             <TextInput
               testID="campaign-import-json-input"
+              editable={busyAction === null}
               style={{
                 backgroundColor: colors.input,
                 borderWidth: 1,
@@ -1462,14 +1482,27 @@ export default function CampaignScreen() {
               placeholderTextColor={colors.mutedForeground}
               multiline
             />
+            {busyAction === 'import' && operationProgress ? (
+              <View
+                accessibilityLiveRegion="polite"
+                testID="campaign-import-progress"
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 9, padding: 10, borderRadius: colors.radius, backgroundColor: colors.secondary }}
+              >
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text style={{ flex: 1, fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>
+                  {operationProgress}
+                </Text>
+              </View>
+            ) : null}
             <TouchableOpacity
               testID="campaign-import-json-submit"
               style={{ backgroundColor: importJson.trim() ? colors.primary : colors.secondary, borderRadius: colors.radius, paddingVertical: 14, alignItems: 'center', marginTop: 12, marginBottom: 8 }}
-              disabled={!importJson.trim()}
+              accessibilityState={{ disabled: !importJson.trim() || busyAction !== null }}
+              disabled={!importJson.trim() || busyAction !== null}
               onPress={handleImportText}
             >
-              <Text style={{ fontSize: 15, fontFamily: 'Inter_700Bold', color: importJson.trim() ? colors.primaryForeground : colors.mutedForeground, letterSpacing: 1 }}>
-                IMPORT JSON
+              <Text style={{ fontSize: 15, fontFamily: 'Inter_700Bold', color: importJson.trim() && busyAction === null ? colors.primaryForeground : colors.mutedForeground, letterSpacing: 1 }}>
+                {busyAction === 'import' ? 'IMPORTING JSON…' : 'IMPORT JSON'}
               </Text>
             </TouchableOpacity>
           </View>
