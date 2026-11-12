@@ -15,6 +15,7 @@
     "test:scene-performance-browser": "node e2e/scene-performance-browser.mjs",
     "test:native:textured-model": "maestro test -e APP_ID=com.pnpcalculator.app e2e/textured-model-native.yaml",
     "test:combat-panels-browser": "node e2e/combat-tool-panels-browser.mjs",
+    "test:status-panels-browser": "node e2e/status-panels-browser.mjs",
     "test:shot-tracers-browser": "node e2e/shot-tracers-browser.mjs",
     "test:burst-audio-browser": "node e2e/burst-audio-browser.mjs",
     "test:obstacle-gestures-browser": "node e2e/obstacle-gestures-browser.mjs",

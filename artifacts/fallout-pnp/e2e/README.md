@@ -186,6 +186,16 @@ pnpm --filter @workspace/fallout-pnp run test:character-base-browser
 
 The flow opens the development-only `character-base-test` route. It verifies an embedded WebP image in the GLB binary buffer, then confirms its texture is visibly rendered on the board and in the model-manager preview rather than replaced by the 2D fallback. It also opens GLB, STL, and invalid-model previews. Repeated scale, position, and rotation adjustments must update rendered bounds without losing the model; changing STL color must update its rendered material; invalid GLB and STL files must keep the 2D standee fallback. It does not import or modify a campaign. These checks are web-only and do not require native device testing.
 
+# Browser combat status popup regression
+
+Run from the repository root with:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:status-panels-browser
+```
+
+The flow uses the seeded browser combat-panel fixture to open and close character and vehicle Status popups. It taps empty map space to deselect each combatant, switches between character and vehicle selections while each popup is open, and confirms no vehicle-selection prompt remains after a popup closes.
+
 # Browser tactical-map performance regression
 
 Run the browser regression from the repository root using:
