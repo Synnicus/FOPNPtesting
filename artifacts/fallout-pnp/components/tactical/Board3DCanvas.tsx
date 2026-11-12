@@ -41,6 +41,7 @@ import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
   decodeVehicleArtworkDataUri,
+  decodeVehicleArtworkDataUriAsync,
   dominantVisibleArtworkColor,
   DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS,
   MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
@@ -858,7 +859,7 @@ function addVehicleArtworkExtrusion(
   };
 
   if (sourceUri) {
-    void Promise.resolve().then(() => decodeVehicleArtworkDataUri(sourceUri)).then(artwork => {
+    void decodeVehicleArtworkDataUriAsync(sourceUri).then(artwork => {
       if (!runtime.running || runtime.generation !== generation) return;
       if (!artwork) { fallback(); return; }
       attach(artwork, true);

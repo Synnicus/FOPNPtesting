@@ -48,9 +48,14 @@ export async function pickBoardImage(
     let b64 = asset.base64 ?? null;
     if (!b64) { try { b64 = await readBoardAssetBase64(asset.uri); } catch { b64 = null; } }
     if (b64) {
-    const ext = asset.uri.toLowerCase().split('?')[0].split('.').pop();
-    const mime = asset.mimeType ?? (ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg');
-    uri = `data:${mime};base64,${b64}`;
+      const sourceName = `${asset.fileName ?? ''} ${asset.uri}`.toLowerCase().split(/[?#]/, 1)[0];
+      const ext = sourceName.match(/\.(png|gif|webp|jpe?g)(?:\s|$)/)?.[1];
+      const extensionMime = ext === 'png' ? 'image/png'
+        : ext === 'gif' ? 'image/gif'
+          : ext === 'webp' ? 'image/webp'
+            : ext ? 'image/jpeg' : null;
+      const mime = extensionMime ?? asset.mimeType ?? 'image/jpeg';
+      uri = `data:${mime.toLowerCase()};base64,${b64}`;
     }
   }
   if (!uri) return { error: translateText('Could not read that image. Use a PNG, JPEG, WEBP, or GIF file.') };

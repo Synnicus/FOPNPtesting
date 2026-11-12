@@ -161,6 +161,102 @@ function dimensionsAllowed(width: number, height: number): boolean {
     && width * height <= MAX_VEHICLE_ARTWORK_SOURCE_PIXELS;
 }
 
+function webpDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 20
+    || bytes[0] !== 0x52 || bytes[1] !== 0x49 || bytes[2] !== 0x46 || bytes[3] !== 0x46
+    || bytes[8] !== 0x57 || bytes[9] !== 0x45 || bytes[10] !== 0x42 || bytes[11] !== 0x50) return null;
+  const view = new DataView(exactArrayBuffer(bytes));
+  const riffSize = view.getUint32(4, true);
+  if (riffSize + 8 > bytes.length || riffSize < 12) return null;
+  let offset = 12;
+  while (offset + 8 <= riffSize + 8) {
+    const chunkSize = view.getUint32(offset + 4, true);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + chunkSize;
+    if (dataEnd > bytes.length || dataEnd > riffSize + 8) return null;
+    const tag = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+    if (tag === 'VP8X' && chunkSize >= 10) {
+      return {
+        width: 1 + bytes[dataStart + 4] + (bytes[dataStart + 5] << 8) + (bytes[dataStart + 6] << 16),
+        height: 1 + bytes[dataStart + 7] + (bytes[dataStart + 8] << 8) + (bytes[dataStart + 9] << 16),
+      };
+    }
+    if (tag === 'VP8L' && chunkSize >= 5 && bytes[dataStart] === 0x2f) {
+      return {
+        width: 1 + bytes[dataStart + 1] + ((bytes[dataStart + 2] & 0x3f) << 8),
+        height: 1 + (bytes[dataStart + 2] >> 6) + (bytes[dataStart + 3] << 2) + ((bytes[dataStart + 4] & 0x0f) << 10),
+      };
+    }
+    if (tag === 'VP8 ' && chunkSize >= 10
+      && bytes[dataStart + 3] === 0x9d && bytes[dataStart + 4] === 0x01 && bytes[dataStart + 5] === 0x2a) {
+      return {
+        width: (bytes[dataStart + 6] | (bytes[dataStart + 7] << 8)) & 0x3fff,
+        height: (bytes[dataStart + 8] | (bytes[dataStart + 9] << 8)) & 0x3fff,
+      };
+    }
+    offset = dataEnd + (chunkSize & 1);
+  }
+  return null;
+}
+
+function artworkFromCanvasSource(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+): RgbaArtwork | null {
+  let canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+  if (typeof OffscreenCanvas !== 'undefined') {
+    canvas = new OffscreenCanvas(width, height);
+  } else if (typeof document !== 'undefined') {
+    canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const context = canvas?.getContext('2d', { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(source, 0, 0, width, height);
+  const image = context.getImageData(0, 0, width, height);
+  if (image.data.length !== width * height * 4) return null;
+  return { width, height, pixels: new Uint8Array(image.data) };
+}
+
+async function decodeWebpArtworkDataUri(uri: string): Promise<RgbaArtwork | null> {
+  const match = /^data:image\/webp;base64,([A-Za-z0-9+/=]+)$/i.exec(uri);
+  if (!match || typeof Blob === 'undefined') return null;
+  try {
+    const bytes = decodeBase64(match[1]);
+    const dimensions = webpDimensions(bytes);
+    if (!dimensions || !dimensionsAllowed(dimensions.width, dimensions.height)) return null;
+    const blob = new Blob([exactArrayBuffer(bytes)], { type: 'image/webp' });
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(blob);
+        try {
+          if (bitmap.width !== dimensions.width || bitmap.height !== dimensions.height) return null;
+          const artwork = artworkFromCanvasSource(bitmap, bitmap.width, bitmap.height);
+          if (artwork) return resizeArtwork(artwork, MAX_VEHICLE_ARTWORK_TEXTURE_SIDE);
+        } finally {
+          bitmap.close();
+        }
+      } catch {
+        // Fall through to the HTML image decoder when createImageBitmap is unavailable for WebP.
+      }
+    }
+    if (typeof Image === 'undefined' || typeof document === 'undefined') return null;
+    const image = await new Promise<HTMLImageElement | null>(resolve => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => resolve(null);
+      element.src = uri;
+    });
+    if (!image || image.naturalWidth !== dimensions.width || image.naturalHeight !== dimensions.height) return null;
+    const artwork = artworkFromCanvasSource(image, image.naturalWidth, image.naturalHeight);
+    return artwork ? resizeArtwork(artwork, MAX_VEHICLE_ARTWORK_TEXTURE_SIDE) : null;
+  } catch {
+    return null;
+  }
+}
+
 function resizeArtwork(artwork: RgbaArtwork, maxSide: number): RgbaArtwork {
   const ratio = Math.min(1, maxSide / Math.max(artwork.width, artwork.height));
   if (ratio === 1) return artwork;
@@ -245,6 +341,14 @@ export function decodeVehicleArtworkDataUri(uri: string): RgbaArtwork | null {
   }
 }
 
+/** Decodes PNG/GIF synchronously and WebP through supported browser image/canvas APIs. */
+export async function decodeVehicleArtworkDataUriAsync(uri: string): Promise<RgbaArtwork | null> {
+  const decoded = decodeVehicleArtworkDataUri(uri);
+  if (decoded) return decoded;
+  if (!/^data:image\/webp;base64,/i.test(uri)) return null;
+  return decodeWebpArtworkDataUri(uri);
+}
+
 /** Converts an animated GIF data URI to a PNG containing only its first frame. */
 export function firstFramePngDataUri(uri: string): string | null {
   if (!/^data:image\/gif;base64,/i.test(uri)) return null;
@@ -261,6 +365,12 @@ export function firstFramePngDataUri(uri: string): string | null {
 /** Reports whether artwork can produce a useful alpha-shaped extrusion. */
 export function inspectVehicleArtworkTransparency(uri: string): VehicleArtworkTransparency {
   const artwork = decodeVehicleArtworkDataUri(uri);
+  return inspectDecodedVehicleArtworkTransparency(artwork);
+}
+
+export function inspectDecodedVehicleArtworkTransparency(
+  artwork: RgbaArtwork | null,
+): VehicleArtworkTransparency {
   if (!artwork) return 'unsupported';
   const mask = sampleVehicleArtworkMask(artwork);
   let hasVisiblePixels = false;

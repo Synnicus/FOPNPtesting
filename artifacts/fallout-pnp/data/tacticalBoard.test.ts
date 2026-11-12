@@ -24,8 +24,10 @@ import {
   buildVehicleExtrusionBuffers,
   createDefaultVehicleArtwork,
   decodeVehicleArtworkDataUri,
+  decodeVehicleArtworkDataUriAsync,
   dominantVisibleArtworkColor,
   firstFramePngDataUri,
+  inspectDecodedVehicleArtworkTransparency,
   inspectVehicleArtworkTransparency,
   sampleVehicleArtworkMask,
 } from './vehicleArtworkExtrusion.ts';
@@ -874,6 +876,48 @@ test('vehicle artwork transparency check matches usable extrusion alpha and flag
   assert.equal(inspectVehicleArtworkTransparency(makePng([255, 255])), 'opaque');
   assert.equal(inspectVehicleArtworkTransparency(makePng([0, 0])), 'unusable');
   assert.equal(inspectVehicleArtworkTransparency('data:image/jpeg;base64,AAAA'), 'unsupported');
+});
+test('vehicle WebP artwork uses browser decoding to distinguish transparent and opaque skins', async () => {
+  const transparentWebp = 'data:image/webp;base64,UklGRhwAAABXRUJQVlA4TBAAAAAvAQAAEA8Q8x/zH4yM6H8A';
+  const opaqueWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAQAAAA+w//Mf8x8VMqL/AQA=';
+  const originalCreateImageBitmap = globalThis.createImageBitmap;
+  const originalDocument = globalThis.document;
+  let pixels = new Uint8Array([230, 20, 10, 255, 0, 0, 0, 0]);
+  globalThis.createImageBitmap = async () => ({
+    width: 2,
+    height: 1,
+    close() {},
+  }) as ImageBitmap;
+  globalThis.document = {
+    createElement: () => ({
+      width: 2,
+      height: 1,
+      getContext: () => ({
+        drawImage() {},
+        getImageData: () => ({ data: pixels }),
+      }),
+    }),
+  } as unknown as Document;
+  try {
+    const transparent = await decodeVehicleArtworkDataUriAsync(transparentWebp);
+    assert.ok(transparent);
+    assert.deepEqual([...transparent.pixels], [...pixels]);
+    assert.equal(inspectDecodedVehicleArtworkTransparency(transparent), 'transparent');
+
+    pixels = new Uint8Array([230, 20, 10, 255, 20, 230, 10, 255]);
+    const opaque = await decodeVehicleArtworkDataUriAsync(opaqueWebp);
+    assert.ok(opaque);
+    assert.equal(inspectDecodedVehicleArtworkTransparency(opaque), 'opaque');
+
+    globalThis.createImageBitmap = async () => { throw new Error('Browser WebP decoder failed'); };
+    const failed = await decodeVehicleArtworkDataUriAsync(transparentWebp);
+    assert.equal(failed, null);
+    assert.equal(inspectDecodedVehicleArtworkTransparency(failed), 'unsupported',
+      'the existing unsupported/decode-failure warning remains available');
+  } finally {
+    globalThis.createImageBitmap = originalCreateImageBitmap;
+    globalThis.document = originalDocument;
+  }
 });
 test('built-in vehicle artwork uses finer transparent silhouettes and color-backed extrusion geometry', () => {
   const foreground = { r: 0.4, g: 0.8, b: 0.3 }, detail = { r: 0.02, g: 0.05, b: 0.02 };

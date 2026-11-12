@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
 import { Image, Modal, PanResponder, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,7 +16,12 @@ import {
   MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
   MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
 } from '@/data/vehicleArtworkConstants';
-import { decodeVehicleArtworkDataUri, dominantVisibleArtworkColor, inspectVehicleArtworkTransparency } from '@/data/vehicleArtworkExtrusion';
+import {
+  decodeVehicleArtworkDataUriAsync,
+  dominantVisibleArtworkColor,
+  inspectDecodedVehicleArtworkTransparency,
+  type VehicleArtworkTransparency,
+} from '@/data/vehicleArtworkExtrusion';
 import { defaultRaceStandee } from '@/data/raceStandees';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { useColors } from '@/hooks/useColors';
@@ -148,17 +153,22 @@ export default function BoardArtworkManagerModal({
     ? previewDataUri
     : artworkCleared ? undefined : draftArtworkUri ?? token.imageDataUri;
   const staticArtwork = useStaticArtworkUri(previewArtworkUri);
-  const sampledColor = useMemo(() => {
-    if (!vehicle || !previewDataUri) return undefined;
-    const artwork = decodeVehicleArtworkDataUri(previewDataUri);
-    const color = artwork ? dominantVisibleArtworkColor(artwork) : null;
-    return color === null || color === undefined ? undefined : `#${color.toString(16).padStart(6, '0')}`;
+  const [sampledColor, setSampledColor] = useState<string>();
+  const [transparency, setTransparency] = useState<VehicleArtworkTransparency | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setSampledColor(undefined);
+    setTransparency(null);
+    if (!vehicle || !previewDataUri) return () => { cancelled = true; };
+    void decodeVehicleArtworkDataUriAsync(previewDataUri).then(artwork => {
+      if (cancelled) return;
+      const color = artwork ? dominantVisibleArtworkColor(artwork) : null;
+      setSampledColor(color === null || color === undefined ? undefined : `#${color.toString(16).padStart(6, '0')}`);
+      setTransparency(inspectDecodedVehicleArtworkTransparency(artwork));
+    });
+    return () => { cancelled = true; };
   }, [previewDataUri, vehicle]);
   const displayedModelColor = artworkModelColor ?? sampledColor ?? colors.primary;
-  const transparency = useMemo(
-    () => vehicle && previewDataUri ? inspectVehicleArtworkTransparency(previewDataUri) : null,
-    [previewDataUri, vehicle],
-  );
 
   const previewToken = useMemo<BoardToken>(() => ({
     ...token,
