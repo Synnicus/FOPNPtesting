@@ -562,6 +562,7 @@ function OptionPickerModal({ visible, title, subtitle, options, tabs, activeTab,
                 )}
                 <TouchableOpacity
                   disabled={opt.disabled}
+                  testID={`combat-option-picker-option-${opt.key}`}
                   onPress={() => onSelect(opt.key)}
                   style={{
                     padding: 12,
@@ -4340,7 +4341,7 @@ export default function CombatScreen() {
             ? attacker.currentAP < 1
             : !opensPicker && attacker.currentAP < action.cost;
           return (
-            <TouchableOpacity testID={`combat-action-${action.key === 'take_chems' ? 'take-chems' : 'equip-switch'}`} key={action.key} disabled={disabled} style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.4 : 1 }} onPress={action.onPress}>
+            <TouchableOpacity testID={`combat-action-${action.key === 'take_chems' ? 'take-chems' : action.key === 'equip' ? 'equip-switch' : action.key.replaceAll('_', '-')}`} key={action.key} disabled={disabled} style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.4 : 1 }} onPress={action.onPress}>
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{action.label}</Text>
               <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{action.costText ?? `${action.cost} AP`}</Text>
             </TouchableOpacity>
@@ -5693,7 +5694,7 @@ export default function CombatScreen() {
                         : !opensPicker && attacker.currentAP < action.cost;
                       return (
                         <TouchableOpacity
-                          testID={`combat-action-${action.key === 'take_chems' ? 'take-chems' : 'equip-switch'}`}
+                          testID={`combat-action-${action.key === 'take_chems' ? 'take-chems' : action.key === 'equip' ? 'equip-switch' : action.key.replaceAll('_', '-')}`}
                           key={action.key}
                           disabled={disabled}
                           style={{ minWidth: '30%', flexGrow: 1, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, opacity: disabled ? 0.4 : 1 }}
@@ -7622,8 +7623,8 @@ function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, g
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: '#000c', padding: 16 }}>
-        <View style={{ padding: 16, gap: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 16) }}>
+      <View testID="mine-trap-placement-overlay" style={{ flex: 1, justifyContent: 'center', backgroundColor: '#000c', padding: 16 }}>
+        <View testID="mine-trap-placement-dialog" style={{ padding: 16, gap: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 16) }}>
           <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.5 }}>CONFIRM TRAPS CHECK</Text>
           <Text style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{deviceName}</Text>
           <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
@@ -8491,8 +8492,8 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: colors.background + 'ee', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: '88%', paddingBottom: Math.max(insets.bottom, 12) }}>
+      <View testID="combat-skill-modal-overlay" style={{ flex: 1, backgroundColor: colors.background + 'ee', justifyContent: 'flex-end' }}>
+        <View testID="combat-skill-modal" style={{ backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: '88%', paddingBottom: Math.max(insets.bottom, 12) }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1.7 }}>{isCompletion ? 'RESOLVE HEAL FALLEN' : 'COMBAT SKILL'}</Text>

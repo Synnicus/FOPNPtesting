@@ -204,7 +204,7 @@ Run the browser regression from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:combat-popup-layer-browser
 ```
 
-The flow seeds a disposable browser character, selects it through the real combat calculator, and opens the combat board. It opens Take Chems and Equip/Switch, switches to the ammo choices, and checks each picker remains visible and receives pointer hits above the map. It dismisses the pickers and action menu, returns to the calculator, and confirms no picker is left mounted. This is a web-only interaction check.
+The flow seeds a disposable browser character, selects it through the real combat calculator, and opens the combat board. It opens Take Chems and Equip/Switch, switches to the ammo choices, and checks each picker remains visible and receives pointer hits above the map. It also opens Use Skill and the Lay Mine picker and placement dialog, confirms each overlays the map and can be dismissed, then closes the visualizer with each dialog open and checks the dialogs are unmounted. This is a web-only interaction check.
 
 # Browser tactical-map performance regression
 

@@ -146,6 +146,52 @@ async function assertPickerAboveMap(title) {
     `${title} picker should receive the topmost hit above the map: ${JSON.stringify(geometry)}`);
 }
 
+async function assertDialogAboveMap(dialogTestID, label) {
+  await waitFor(`!!document.querySelector('[data-testid="${dialogTestID}"]')`,
+    `${label} dialog to appear`);
+  await waitFor(`(() => {
+    const dialog = document.querySelector('[data-testid="${dialogTestID}"]');
+    const map = document.querySelector('[data-testid="combat-visualizer-map-viewport"]');
+    const rect = dialog?.getBoundingClientRect();
+    if (!dialog || !map || !rect || rect.width <= 0 || rect.height <= 0) return false;
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return dialog.contains(hit);
+  })()`, `${label} dialog to finish its entrance above the map`, 10_000);
+  const geometry = JSON.parse(await evaluate(`(() => {
+    const dialog = document.querySelector('[data-testid="${dialogTestID}"]');
+    const map = document.querySelector('[data-testid="combat-visualizer-map-viewport"]');
+    if (!dialog || !map) return JSON.stringify({ dialog: null, map: null, hitInsideDialog: false });
+    const dialogRect = dialog.getBoundingClientRect();
+    const mapRect = map.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      dialogRect.left + dialogRect.width / 2,
+      dialogRect.top + dialogRect.height / 2,
+    );
+    const style = getComputedStyle(dialog);
+    return JSON.stringify({
+      dialog: {
+        left: dialogRect.left, top: dialogRect.top, right: dialogRect.right,
+        bottom: dialogRect.bottom, width: dialogRect.width, height: dialogRect.height,
+      },
+      map: { left: mapRect.left, top: mapRect.top, right: mapRect.right, bottom: mapRect.bottom },
+      hitInsideDialog: !!hit && dialog.contains(hit),
+      visible: dialogRect.width > 0 && dialogRect.height > 0
+        && style.display !== 'none' && style.visibility !== 'hidden'
+        && Number(style.opacity) > 0,
+    });
+  })()`));
+  assert.ok(geometry.dialog?.width > 0 && geometry.dialog?.height > 0,
+    `${label} dialog should have visible bounds: ${JSON.stringify(geometry)}`);
+  const overlapsMap = geometry.dialog.left < geometry.map.right
+    && geometry.dialog.right > geometry.map.left
+    && geometry.dialog.top < geometry.map.bottom
+    && geometry.dialog.bottom > geometry.map.top;
+  assert.equal(overlapsMap, true, `${label} dialog should overlap the map: ${JSON.stringify(geometry)}`);
+  assert.equal(geometry.visible, true, `${label} dialog should be visible: ${JSON.stringify(geometry)}`);
+  assert.equal(geometry.hitInsideDialog, true,
+    `${label} dialog should receive the topmost hit above the map: ${JSON.stringify(geometry)}`);
+}
+
 async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise(resolve => {
@@ -284,21 +330,78 @@ try {
     `!document.querySelector('[data-testid="combat-visualizer-actions-popup"]')`,
     'the action menu to dismiss',
   );
+
+  await click('combat-hud-open-actions');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-actions-popup"]')`,
+    'the action menu to reopen for Use Skill');
+  await click('combat-action-use-skill');
+  await assertDialogAboveMap('combat-skill-modal', 'Use Skill');
+  await click('close-combat-skill');
+  await waitFor(`!document.querySelector('[data-testid="combat-skill-modal"]')`,
+    'the Use Skill dialog to dismiss');
+
+  await click('combat-action-use-skill');
+  await assertDialogAboveMap('combat-skill-modal', 'Use Skill');
+  // Exercise the visualizer cleanup while the dialog is still mounted. The
+  // dialog covers the return button visually, so invoke its real DOM control.
   await click('combat-visualizer-return-to-calculator');
   await waitFor(
     `!!document.querySelector('[data-testid="open-combat-visualizer"]')
       && !document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`,
-    'the calculator to return after closing the board',
+    'the calculator to return after closing the board with Use Skill open',
   );
   assert.equal(
-    await evaluate(`!!document.querySelector('[data-testid="combat-option-picker"]')
+    await evaluate(`!!document.querySelector('[data-testid="combat-skill-modal"]')
+      || !!document.querySelector('[data-testid="combat-option-picker"]')
       || !!document.querySelector('[data-testid="combat-option-picker-overlay"]')
       || !!document.querySelector('[data-testid="combat-visualizer-actions-popup"]')`),
     false,
-    'Returning to the calculator must leave no combat picker or action popup mounted',
+    'Closing the visualizer with Use Skill open must leave no skill dialog, picker, or action popup mounted',
   );
 
-  console.log('Browser combat-popup regression passed: chem, weapon, and ammo pickers render above the map, dismiss cleanly, and do not remain when returning to the calculator.');
+  await click('open-combat-visualizer');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-map-viewport"]')
+      && !!document.querySelector('[data-testid="tactical-board-token-browser-popup-character"]')`,
+    'the combat board to reopen for Lay Mine',
+  );
+  await tapToken('browser-popup-character');
+  await waitFor(`!!document.querySelector('[data-testid="combat-hud-open-actions"]')`,
+    'the selected character combat actions control for Lay Mine', 15_000);
+  await click('combat-hud-open-actions');
+  await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-actions-popup"]')`,
+    'the action menu to open for Lay Mine');
+  await click('combat-action-lay-mine');
+  await assertPickerAboveMap('SELECT MINE OR TRAP');
+  await click('combat-option-picker-option-t13_antipersonnel_mine');
+  await waitFor(`!document.querySelector('[data-testid="combat-option-picker"]')
+    && !!document.querySelector('[data-testid="mine-trap-placement-dialog"]')`,
+  'the selected mine to open its placement dialog');
+  await assertDialogAboveMap('mine-trap-placement-dialog', 'Lay Mine');
+  await click('place-device-cancel');
+  await waitFor(`!document.querySelector('[data-testid="mine-trap-placement-dialog"]')`,
+    'the mine-placement dialog to dismiss');
+
+  await click('combat-action-lay-mine');
+  await assertPickerAboveMap('SELECT MINE OR TRAP');
+  await click('combat-option-picker-option-t13_antipersonnel_mine');
+  await assertDialogAboveMap('mine-trap-placement-dialog', 'Lay Mine');
+  await click('combat-visualizer-return-to-calculator');
+  await waitFor(
+    `!!document.querySelector('[data-testid="open-combat-visualizer"]')
+      && !document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`,
+    'the calculator to return after closing the board with Lay Mine open',
+  );
+  assert.equal(
+    await evaluate(`!!document.querySelector('[data-testid="mine-trap-placement-dialog"]')
+      || !!document.querySelector('[data-testid="combat-option-picker"]')
+      || !!document.querySelector('[data-testid="combat-option-picker-overlay"]')
+      || !!document.querySelector('[data-testid="combat-visualizer-actions-popup"]')`),
+    false,
+    'Closing the visualizer with Lay Mine open must leave no mine dialog, picker, or action popup mounted',
+  );
+
+  console.log('Browser combat-popup regression passed: chem, weapon, ammo, skill, mine, and trap dialogs render above the map, dismiss cleanly, and do not remain when returning to the calculator.');
 } catch (error) {
   if (socket?.readyState === WebSocket.OPEN) {
     try {
