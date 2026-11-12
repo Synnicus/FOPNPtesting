@@ -15,6 +15,8 @@ import {
   type AreaAttack,
 } from './areaEffects.ts';
 import { submitAreaAttackOnce } from './areaAttackSubmission.ts';
+import { resolveEquippedAmmoType } from './ammo.ts';
+import { resolveAmmoDamageComponents } from './attackResolution.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
@@ -23,6 +25,13 @@ import type { AmmoType } from './ammo.ts';
 import type { Weapon } from '../context/types.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+
+test('normal weapon attacks pass imported EMP ammo and the selected vehicle system to AppContext', () => {
+  assert.match(combatSource, /const loadedAmmo: AmmoType \| null = resolveEquippedAmmoType\(weapon, ammoTypeId, allAmmo\) \?\? null;/);
+  assert.match(combatSource, /const empAttack = !!weapon\?\.emp \|\| !!loadedAmmo\?\.emp;/);
+  assert.match(combatSource, /const explosiveVehicleAttack = !!weapon && \([\s\S]*?loadedAmmo\?\.components\?\.some\(component => component\.type === 'explosion'\)/);
+  assert.match(combatSource, /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?selectedVehicleDamageSystem\?\.id, attacker\?\.id, empAttack, explosiveVehicleAttack\)/);
+});
 
 test('combat area selection passes its zone and multiple vehicle systems to AppContext', () => {
   const modal = combatSource.slice(
@@ -321,6 +330,30 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       emp: true,
       isCustom: true,
     };
+    const customEmpWeapon: Weapon = {
+      id: 'campaign-emp-rifle',
+      name: 'Campaign EMP Rifle',
+      category: 'smallGuns',
+      damageType: 'normal',
+      damageDieCount: 1,
+      damageDie: 6,
+      damageBonus: 0,
+      skill: 'smallGuns',
+      burstLimit: 1,
+      isDoubleShot: false,
+      magazineSize: 10,
+      weight: 5,
+      minStr: 3,
+      rangeNormal: 30,
+      knockdownChance: 0,
+      mods: [],
+      isCustom: true,
+      compatibleAmmo: [customEmpAmmo.id],
+      attackDelivery: 'ranged',
+      apSingle: 4,
+      apTargeted: 5,
+      apBurst: null,
+    };
     const customEmpMine: Weapon = {
       id: 'campaign-emp-mine',
       name: 'Campaign EMP Mine',
@@ -345,7 +378,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     };
     const campaign = JSON.parse(current().exportCampaign()) as Record<string, unknown>;
     campaign.customAmmo = [customEmpAmmo];
-    campaign.customWeapons = [customEmpMine];
+    campaign.customWeapons = [customEmpMine, customEmpWeapon];
     let importedCampaign = false;
     await act(async () => {
       importedCampaign = (await current().importCampaign(JSON.stringify(campaign))).ok;
@@ -360,6 +393,8 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.ok(importedMineProfile, 'imported custom mine creates a combat profile');
     assert.equal(importedAmmoProfile.emp, true);
     assert.equal(importedMineProfile.emp, true);
+    const importedEmpWeapon = current().allWeapons.find(weapon => weapon.id === customEmpWeapon.id);
+    assert.ok(importedEmpWeapon, 'compatible custom weapon imports with the campaign');
 
     const importedTarget = spawnVehicleCharacter(
       BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
@@ -367,6 +402,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     );
     const empEngine = importedTarget.vehicle!.systems.find(system => system.kind === 'engine')!;
     const empControls = importedTarget.vehicle!.systems.find(system => system.kind === 'controls')!;
+    const empDrive = importedTarget.vehicle!.systems.find(system => system.kind === 'drive')!;
     const empStructure = importedTarget.vehicle!.systems.find(system => system.kind === 'structure')!;
     const empTiresOrTreads = importedTarget.vehicle!.systems.filter(system =>
       system.kind === 'tire' || system.kind === 'tread');
@@ -416,9 +452,67 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     };
 
     await act(async () => current().addCharacter(importedTarget));
+    const gunner = {
+      ...createCharacterFromPremade(
+        PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+        'imported-emp-gunner',
+      ),
+      equippedWeaponId: importedEmpWeapon.id,
+      inventoryWeaponIds: [importedEmpWeapon.id],
+      weaponAmmoStates: [{
+        weaponId: importedEmpWeapon.id,
+        currentAmmo: 1,
+        conditionBoxes: 0,
+        ammoTypeId: customEmpAmmo.id,
+      }],
+    };
+    await act(async () => current().addCharacter(gunner));
+    const selectedRound = resolveEquippedAmmoType(
+      importedEmpWeapon,
+      current().characters.find(character => character.id === gunner.id)!
+        .weaponAmmoStates.find(state => state.weaponId === importedEmpWeapon.id)?.ammoTypeId,
+      current().allAmmo,
+    );
+    assert.equal(selectedRound?.id, customEmpAmmo.id, 'the imported compatible EMP round remains selected');
+    assert.equal(selectedRound.emp, true);
+    assert.equal(importedEmpWeapon.emp, undefined, 'the EMP behavior comes from ammunition, not the weapon');
+    assert.equal(selectedRound.components?.[0]?.type, 'explosion');
+
+    const weaponAttackDamage = resolveAmmoDamageComponents({
+      components: selectedRound.components!,
+      rollDie: () => 6,
+      resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+    }).totalHpDamage;
+    assert.ok(weaponAttackDamage > 0, 'the imported round resolves positive weapon-attack damage');
+    const beforeWeaponAttack = currentEmpVehicle();
+    await act(async () => {
+      current().applyCombatDamage(
+        'imported-emp-weapon-attack',
+        importedTarget.id,
+        weaponAttackDamage,
+        1,
+        undefined,
+        empControls.id,
+        gunner.id,
+        !!importedEmpWeapon.emp || !!selectedRound.emp,
+        !!importedEmpWeapon && (
+          !!importedEmpWeapon.emp
+          || importedEmpWeapon.damageType === 'explosion'
+          || !!selectedRound.components?.some(component => component.type === 'explosion')
+          || !!selectedRound.areaEffects?.some(effect => effect.damageType === 'explosion')
+        ),
+      );
+    });
+    assertOnlySelectedSystemChanged(
+      beforeWeaponAttack,
+      currentEmpVehicle(),
+      empControls.id,
+      'normal weapon attack with imported EMP ammunition',
+    );
+
     for (const [source, profile, selectedSystem] of [
       ['custom EMP ammunition', importedAmmoProfile, empEngine],
-      ['custom EMP mine', importedMineProfile, empControls],
+      ['custom EMP mine', importedMineProfile, empDrive],
     ] as const) {
       const before = currentEmpVehicle();
       const attack = makeImportedEmpAttack(profile, selectedSystem.id);
