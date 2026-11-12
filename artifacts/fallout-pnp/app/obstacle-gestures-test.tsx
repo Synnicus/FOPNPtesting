@@ -26,34 +26,43 @@ export default function ObstacleGesturesTestScreen() {
     seeded.current = true;
     const sample = PREMADE_CHARACTERS[0];
     if (!sample) throw new Error('The browser obstacle-placement test requires a premade character.');
-    app.addCharacter({
-      ...createCharacterFromPremade(sample, TEST_CHARACTER_ID),
-      name: 'Browser Obstacle Placement Character',
-    });
-    app.updateObstacleLibrary(current => ({
-      ...current,
-      items: [...current.items.filter(item => item.id !== obstacleItem.id), obstacleItem],
-    }));
-    app.updateTacticalBoard(() => ({
-      ...createTacticalBoard(),
-      obstacles: [{
-        id: 'browser-gesture-existing-obstacle',
-        name: 'Existing Browser Obstacle',
-        libraryItemId: obstacleItem.id,
-        q: 40,
-        r: 20,
-        width: 1,
-        length: 1,
-        facing: 0,
-        height: 2,
-        extrusionHeight: 2,
-        elevation: 0,
-        blocksMovement: false,
-        blocksSight: false,
-        providesCover: false,
-        difficultTerrain: false,
-      }],
-    }));
+    if (!app.characters.some(character => character.id === TEST_CHARACTER_ID)) {
+      app.addCharacter({
+        ...createCharacterFromPremade(sample, TEST_CHARACTER_ID),
+        name: 'Browser Obstacle Placement Character',
+      });
+    }
+    const fixtureObstacleExists = app.tacticalMaps.some(map => map.board.obstacles.some(
+      obstacle => obstacle.id === 'browser-gesture-existing-obstacle',
+    ));
+    if (!app.obstacleLibrary.items.some(item => item.id === obstacleItem.id)) {
+      app.updateObstacleLibrary(current => ({
+        ...current,
+        items: [...current.items, obstacleItem],
+      }));
+    }
+    if (!fixtureObstacleExists) {
+      app.updateTacticalBoard(() => ({
+        ...createTacticalBoard(),
+        obstacles: [{
+          id: 'browser-gesture-existing-obstacle',
+          name: 'Existing Browser Obstacle',
+          libraryItemId: obstacleItem.id,
+          q: 40,
+          r: 20,
+          width: 1,
+          length: 1,
+          facing: 0,
+          height: 2,
+          extrusionHeight: 2,
+          elevation: 0,
+          blocksMovement: false,
+          blocksSight: false,
+          providesCover: false,
+          difficultTerrain: false,
+        }],
+      }));
+    }
   }, [app.loaded]);
 
   if (!__DEV__ || Platform.OS !== 'web') return null;
@@ -71,6 +80,15 @@ export default function ObstacleGesturesTestScreen() {
       </Text>
       <Text testID="obstacle-gestures-map-state" style={{ display: 'none' }}>
         {JSON.stringify(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.board ?? null)}
+      </Text>
+      <Text testID="obstacle-gestures-campaign-state" style={{ display: 'none' }}>
+        {JSON.stringify({
+          activeTacticalMapId: app.activeTacticalMapId,
+          tacticalMaps: app.tacticalMaps,
+        })}
+      </Text>
+      <Text testID="obstacle-gestures-save-state" style={{ display: 'none' }}>
+        {String(app.campaignSaveSuccessId)}
       </Text>
       <Pressable
         testID="obstacle-gestures-cleanup-character"

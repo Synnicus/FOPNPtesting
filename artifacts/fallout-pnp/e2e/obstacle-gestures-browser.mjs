@@ -132,6 +132,29 @@ async function savedMapState() {
   ));
 }
 
+async function campaignState() {
+  return JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="obstacle-gestures-campaign-state"]').textContent`,
+  ));
+}
+
+async function storedCampaignState() {
+  return evaluate(`new Promise((resolve, reject) => {
+    const open = indexedDB.open('fallout-pnp-campaigns', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const database = open.result;
+      const request = database.transaction('snapshots', 'readonly')
+        .objectStore('snapshots').get('@fallout_pnp_v4');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        try { resolve(JSON.parse(request.result)); } catch (error) { reject(error); }
+        database.close();
+      };
+    };
+  })`);
+}
+
 async function libraryState() {
   return JSON.parse(await evaluate(
     `document.querySelector('[data-testid="obstacle-gestures-library-state"]').textContent`,
@@ -1019,6 +1042,7 @@ async function runViewport(width, height, label) {
       + `.obstacles.find(item => item.id === ${JSON.stringify(placed.id)}).occupiedCells.length === ${editedBefore + 1}`,
     `${label}: a tap in affected-hex mode to add one affected cell`,
   );
+  const persistenceObstacleId = placed.id;
   console.log(`${label}: placement, move, affected-hex edit, pan, orbit, pinch, and wheel zoom passed`);
 
   await click('combat-visualizer-toggle-3d');
@@ -1105,6 +1129,105 @@ async function runViewport(width, height, label) {
   assert.deepEqual(await savedMapState(), await boardState(),
     `${label}: obstacle deletion must persist with the active map`);
   console.log(`${label}: 2D placement, move, affected-hex edit, delete, pan, pinch, and wheel zoom passed`);
+
+  if (label === 'Desktop') {
+    const originalCampaign = await campaignState();
+    const originalMapId = originalCampaign.activeTacticalMapId;
+    const originalMap = originalCampaign.tacticalMaps.find(map => map.id === originalMapId);
+    const obstacleBeforeSwitch = (await boardState()).obstacles.find(
+      obstacle => obstacle.id === persistenceObstacleId,
+    );
+    assert.ok(originalMap && obstacleBeforeSwitch,
+      `${label}: the edited obstacle and its original map should still exist`);
+    assert.equal(obstacleBeforeSwitch.blocksMovement, true,
+      `${label}: the persisted obstacle should retain its movement rule`);
+    assert.equal(obstacleBeforeSwitch.width, 2,
+      `${label}: the persisted obstacle should retain its display size`);
+    assert.ok(obstacleBeforeSwitch.occupiedCells.length > 1,
+      `${label}: the persisted obstacle should retain its edited affected cells`);
+    assert.ok(obstacleBeforeSwitch.extrusionHeight > 0,
+      `${label}: the persisted obstacle should retain its display height`);
+
+    let saveSuccessId = Number(await evaluate(
+      `document.querySelector('[data-testid="obstacle-gestures-save-state"]').textContent`,
+    ));
+    await click('combat-visualizer-map-menu');
+    await waitFor(`!!document.querySelector('[data-testid="combat-visualizer-map-panel"]')`,
+      `${label}: map controls to open before switching maps`);
+    await click('combat-visualizer-map-duplicate');
+    await waitFor(
+      `(() => {
+        const state = JSON.parse(document.querySelector('[data-testid="obstacle-gestures-campaign-state"]').textContent);
+        return state.activeTacticalMapId !== ${JSON.stringify(originalMapId)}
+          && state.tacticalMaps.length === ${originalCampaign.tacticalMaps.length + 1};
+      })()`,
+      `${label}: a second tactical map to be created and selected`,
+    );
+    await waitFor(
+      `Number(document.querySelector('[data-testid="obstacle-gestures-save-state"]')?.textContent) > ${saveSuccessId}`,
+      `${label}: the duplicated map to finish saving`,
+    );
+    saveSuccessId = Number(await evaluate(
+      `document.querySelector('[data-testid="obstacle-gestures-save-state"]').textContent`,
+    ));
+    const duplicateMapId = (await campaignState()).activeTacticalMapId;
+    assert.deepEqual(
+      (await boardState()).obstacles.find(obstacle => obstacle.id === persistenceObstacleId),
+      obstacleBeforeSwitch,
+      `${label}: the duplicated map should carry the obstacle edits`,
+    );
+
+    await click(`combat-visualizer-load-map-${originalMapId}`);
+    await waitFor(
+      `JSON.parse(document.querySelector('[data-testid="obstacle-gestures-campaign-state"]').textContent)`
+        + `.activeTacticalMapId === ${JSON.stringify(originalMapId)}`,
+      `${label}: the original tactical map to load again`,
+    );
+    assert.notEqual(duplicateMapId, originalMapId);
+    assert.deepEqual(
+      (await boardState()).obstacles.find(obstacle => obstacle.id === persistenceObstacleId),
+      obstacleBeforeSwitch,
+      `${label}: switching away and back should retain all obstacle edits`,
+    );
+    await waitFor(
+      `Number(document.querySelector('[data-testid="obstacle-gestures-save-state"]')?.textContent) > ${saveSuccessId}`,
+      `${label}: the selected map to finish saving before reload`,
+    );
+    const storedBeforeReload = await storedCampaignState();
+    assert.equal(storedBeforeReload.activeTacticalMapId, originalMapId,
+      `${label}: the selected map should be active in the saved campaign`);
+    assert.deepEqual(
+      storedBeforeReload.tacticalBoard.obstacles.find(obstacle => obstacle.id === persistenceObstacleId),
+      obstacleBeforeSwitch,
+      `${label}: the saved active board should contain all obstacle edits`,
+    );
+    assert.deepEqual(
+      storedBeforeReload.tacticalMaps.find(map => map.id === originalMapId)?.board.obstacles
+        .find(obstacle => obstacle.id === persistenceObstacleId),
+      obstacleBeforeSwitch,
+      `${label}: the saved map should contain all obstacle edits`,
+    );
+
+    await cdp('Page.navigate', { url: `${baseUrl}/obstacle-gestures-test?platform=web` });
+    await delay(2_000);
+    await waitFor(
+      `(() => {
+        const state = JSON.parse(document.querySelector('[data-testid="obstacle-gestures-campaign-state"]').textContent);
+        const map = state.tacticalMaps.find(candidate => candidate.id === ${JSON.stringify(originalMapId)});
+        return state.activeTacticalMapId === ${JSON.stringify(originalMapId)}
+          && map?.board.obstacles.some(obstacle => obstacle.id === ${JSON.stringify(persistenceObstacleId)});
+      })()`,
+      `${label}: the saved campaign to reload with the edited obstacle`,
+    );
+    assert.deepEqual(
+      (await boardState()).obstacles.find(obstacle => obstacle.id === persistenceObstacleId),
+      obstacleBeforeSwitch,
+      `${label}: campaign reload should restore obstacle rules, size, affected cells, and display height`,
+    );
+    assert.deepEqual(await savedMapState(), await boardState(),
+      `${label}: the reloaded active board should match its saved map`);
+    console.log(`${label}: obstacle rule and geometry edits survived map switching and campaign reload`);
+  }
 }
 
 async function stopProcess(child) {
@@ -1155,9 +1278,15 @@ try {
   await cdp('Page.enable');
   await cdp('Runtime.enable');
 
-  await runViewport(1280, 900, 'Desktop');
-  await runViewport(844, 390, 'Landscape phone');
-  await runViewport(390, 844, 'Phone-sized');
+  const viewports = [
+    [1280, 900, 'Desktop'],
+    [844, 390, 'Landscape phone'],
+    [390, 844, 'Phone-sized'],
+  ];
+  const selectedViewports = process.env.OBSTACLE_GESTURES_TEST_VIEWPORTS
+    ? viewports.filter(([, , label]) => process.env.OBSTACLE_GESTURES_TEST_VIEWPORTS.split(',').includes(label))
+    : viewports;
+  for (const [width, height, label] of selectedViewports) await runViewport(width, height, label);
   console.log('Responsive obstacle gesture checks passed.');
 } catch (error) {
   failWithServerOutput(error);

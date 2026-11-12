@@ -1656,6 +1656,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                     <Btn
                       key={map.id}
                       compact
+                      testID={`combat-visualizer-load-map-${map.id}`}
                       label={map.id === app.activeTacticalMapId ? `${tr('CURRENT')}: ${map.name}` : `${tr('LOAD')}: ${map.name}`}
                       active={map.id === app.activeTacticalMapId}
                       a11y={tr('Load map {0}', map.name)}
@@ -1670,7 +1671,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   onPress={() => { setMapNameDraft(''); setMapEditor('create'); setMapSaveNotice(''); }} />
                 <Btn compact icon="edit-2" label={tr('RENAME')} a11y={tr('Rename current map')}
                   onPress={() => { setMapNameDraft(app.tacticalMaps.find(map => map.id === app.activeTacticalMapId)?.name ?? ''); setMapEditor('rename'); }} />
-                <Btn compact icon="copy" label={tr('DUPLICATE')} a11y={tr('Duplicate current map')} onPress={duplicateMap} />
+                <Btn compact icon="copy" label={tr('DUPLICATE')} a11y={tr('Duplicate current map')}
+                  testID="combat-visualizer-map-duplicate" onPress={duplicateMap} />
                 <Btn compact icon="trash-2" label={tr('DELETE')} a11y={tr('Delete current map')}
                   danger onPress={() => setMapEditor('delete')} disabled={app.tacticalMaps.length <= 1} />
               </View>
