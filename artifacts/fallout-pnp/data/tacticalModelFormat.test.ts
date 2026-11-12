@@ -113,12 +113,7 @@ test('retains supported embedded artwork textures in the sanitized GLB', () => {
 });
 
 test('retains embedded WebP textures referenced by EXT_texture_webp', () => {
-  const webp = new Uint8Array(30);
-  webp.set(new TextEncoder().encode('RIFF'), 0);
-  webp.set(new TextEncoder().encode('WEBP'), 8);
-  webp.set(new TextEncoder().encode('VP8X'), 12);
-  webp[24] = 0;
-  webp[27] = 0;
+  const webp = base64ToBytes('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==');
   const json = {
     ...smallGlbJson(),
     buffers: [{ byteLength: webp.length }],
@@ -128,7 +123,7 @@ test('retains embedded WebP textures referenced by EXT_texture_webp', () => {
     extensionsUsed: ['EXT_texture_webp'],
     extensionsRequired: ['EXT_texture_webp'],
   };
-  const bytes = makeGlb(json, webp);
+  const bytes = makeGlb(json, Uint8Array.from(webp));
   assert.doesNotThrow(() => validateModelBytes(bytes, 'glb'));
   assert.deepEqual(inspectGlbTextures(bytes), {
     supportedTextureCount: 1, omittedTextureCount: 0, unsupportedTextureFormats: [],
@@ -137,6 +132,10 @@ test('retains embedded WebP textures referenced by EXT_texture_webp', () => {
   const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
   const sanitizedJson = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
   assert.equal(sanitizedJson.materials[0].pbrMetallicRoughness.baseColorTexture.index, 0);
+  assert.deepEqual(sanitizedJson.images, [{
+    mimeType: 'image/webp',
+    uri: `data:image/webp;base64,${bytesToBase64(webp)}`,
+  }]);
   assert.deepEqual(sanitizedJson.textures[0].extensions.EXT_texture_webp, { source: 0 });
   assert.deepEqual(sanitizedJson.extensionsUsed, ['EXT_texture_webp']);
   assert.deepEqual(sanitizedJson.extensionsRequired, ['EXT_texture_webp']);

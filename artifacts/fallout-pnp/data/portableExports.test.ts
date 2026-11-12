@@ -73,7 +73,7 @@ import {
 } from './portableExports.ts';
 import { loadCampaignSnapshot, saveCampaignSnapshot } from './campaignPersistence.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
-import { bytesToBase64 } from '../components/tactical/modelFormat.ts';
+import { base64ToBytes, bytesToBase64 } from '../components/tactical/modelFormat.ts';
 import {
   karmaGroupFor,
   karmaTitleFor,
@@ -639,6 +639,59 @@ test('portable campaign export and import preserve textured board model bytes', 
   if (parsed.source !== 'portable') assert.fail('Expected a portable campaign');
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelDataUri, modelDataUri);
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelFormat, 'glb');
+});
+
+test('portable campaign export and import preserve embedded WebP GLB textures', () => {
+  const webp = base64ToBytes('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==');
+  const binary = new Uint8Array(84);
+  binary.set(webp, 36);
+  const glbJson = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 82 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 36 },
+      { buffer: 0, byteOffset: 36, byteLength: webp.length },
+    ],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    images: [{ bufferView: 1, mimeType: 'image/webp' }],
+    textures: [{ extensions: { EXT_texture_webp: { source: 0 } } }],
+    extensionsUsed: ['EXT_texture_webp'],
+    extensionsRequired: ['EXT_texture_webp'],
+  };
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(glbJson));
+  const jsonLength = Math.ceil(jsonBytes.length / 4) * 4;
+  const glbLength = 12 + 8 + jsonLength + 8 + binary.length;
+  const glb = new Uint8Array(glbLength);
+  const view = new DataView(glb.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, glbLength, true);
+  view.setUint32(12, jsonLength, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  glb.fill(0x20, 20, 20 + jsonLength);
+  glb.set(jsonBytes, 20);
+  const binaryOffset = 20 + jsonLength;
+  view.setUint32(binaryOffset, binary.length, true);
+  view.setUint32(binaryOffset + 4, 0x004e4942, true);
+  glb.set(binary, binaryOffset + 8);
+
+  const modelDataUri = `data:model/gltf-binary;base64,${bytesToBase64(glb)}`;
+  const board = createTacticalBoard();
+  board.tokens.push({
+    characterId: 'webp-textured-mini', q: 2, r: 3, width: 1, length: 1, facing: 0, speedKph: 0,
+    modelDataUri, modelFormat: 'glb', modelName: 'WebP-painted mini',
+  });
+  const bundle = createCampaignBundle({ ...state, tacticalBoard: board }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(parsed.ok);
+  if (!parsed.ok || parsed.source !== 'portable') assert.fail('Expected a portable campaign');
+  assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelDataUri, modelDataUri);
+  assert.deepEqual(
+    base64ToBytes(parsed.bundle.state.tacticalBoard!.tokens[0].modelDataUri!.split(',')[1]),
+    glb,
+  );
 });
 
 test('portable campaign round-trips custom vehicle footprints and vehicle map icons', () => {

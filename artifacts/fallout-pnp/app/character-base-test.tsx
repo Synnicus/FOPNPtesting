@@ -75,7 +75,7 @@ function glbDataUri(variant: 'nested-offset' | 'rotated-offset') {
   return `data:model/gltf-binary;base64,${btoa(String.fromCharCode(...bytes))}`;
 }
 
-const embeddedTexturePng = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNg+Pr/PxjDGABkMAvNBRkC4QAAAABJRU5ErkJggg==';
+const embeddedTextureWebp = 'UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAASA0J7ACdLoB+AADsAD+72SX/lnz+Gzqc//I4/kcfyOP/lAgAAA=';
 
 function texturedGlbDataUri() {
   const faceCorners = [
@@ -125,8 +125,10 @@ function texturedGlbDataUri() {
       metallicFactor: 0,
       roughnessFactor: 1,
     } }],
-    textures: [{ source: 0 }],
-    images: [{ uri: `data:image/png;base64,${embeddedTexturePng}`, mimeType: 'image/png' }],
+    textures: [{ extensions: { EXT_texture_webp: { source: 0 } } }],
+    images: [{ uri: `data:image/webp;base64,${embeddedTextureWebp}`, mimeType: 'image/webp' }],
+    extensionsUsed: ['EXT_texture_webp'],
+    extensionsRequired: ['EXT_texture_webp'],
     nodes: [{ mesh: 0 }],
     scenes: [{ nodes: [0] }],
     scene: 0,
