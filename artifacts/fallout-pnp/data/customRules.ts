@@ -317,7 +317,8 @@ export function getSelectablePerkStatuses(
 ): { id: string; label: string }[] {
   const statuses = new Map<string, { id: string; label: string }>([
     ...CONDITION_DEFINITIONS.map(condition => [condition.id, { id: condition.id, label: condition.name }] as const),
-    ...campaignStatuses.map(status => [status.id, { id: status.id, label: status.name }] as const),
+    ...campaignStatuses.filter(status => !status.retired)
+      .map(status => [status.id, { id: status.id, label: status.name }] as const),
     ['standing', { id: 'standing', label: 'Standing' }],
     ['crouching', { id: 'crouching', label: 'Crouching' }],
     ['prone', { id: 'prone', label: 'Prone' }],
@@ -327,7 +328,9 @@ export function getSelectablePerkStatuses(
     ['poisoned', { id: 'poisoned', label: 'Poisoned' }],
   ]);
   for (const status of selectedStatuses) {
-    if (status && !statuses.has(status)) statuses.set(status, { id: status, label: status });
+    if (!status || statuses.has(status)) continue;
+    const retainedStatus = campaignStatuses.find(candidate => candidate.id === status);
+    statuses.set(status, { id: status, label: retainedStatus?.name ?? status });
   }
   return [...statuses.values()];
 }

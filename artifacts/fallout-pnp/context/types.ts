@@ -133,6 +133,8 @@ export interface CampaignStatusDefinition {
   id: string;
   name: string;
   description: string;
+  /** Retains the display name for existing character values and perk conditions. */
+  retired?: boolean;
 }
 
 /** Mechanical profile shared by built-in races and campaign-defined races. */

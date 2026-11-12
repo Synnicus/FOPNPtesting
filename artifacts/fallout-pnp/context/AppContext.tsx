@@ -4174,6 +4174,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: status.id.trim().slice(0, 120),
       name: status.name.trim().slice(0, 80),
       description: status.description.trim().slice(0, 240),
+      ...(status.retired ? { retired: true } : {}),
     })).filter(status => !!status.id && !!status.name);
     setState(s => ({ ...s, campaignStatuses: validStatuses }));
   }, []);

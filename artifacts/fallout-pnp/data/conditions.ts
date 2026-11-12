@@ -122,7 +122,8 @@ export function isCampaignStatusDefinition(value: unknown): value is CampaignSta
   ]);
   return typeof status.id === 'string' && status.id.startsWith('custom-status-') && !reservedIds.has(status.id)
     && typeof status.name === 'string' && !!status.name.trim()
-    && typeof status.description === 'string';
+    && typeof status.description === 'string'
+    && (status.retired === undefined || typeof status.retired === 'boolean');
 }
 
 export function getAllConditionDefinitions(

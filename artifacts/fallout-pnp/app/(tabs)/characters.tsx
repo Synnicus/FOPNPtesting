@@ -524,7 +524,11 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
   // ─── Derived computations ────────────────────────────────────────────────────
   const race = getCharacterRaceDefinition(char) ?? RACES[0];
-  const conditionDefinitions = getAllConditionDefinitions(campaignStatuses);
+  const activeCharacterConditionIds = new Set(char.conditions ?? []);
+  const conditionDefinitions = getAllConditionDefinitions(campaignStatuses).filter(condition => {
+    const campaignStatus = campaignStatuses.find(status => status.id === condition.id);
+    return !campaignStatus?.retired || activeCharacterConditionIds.has(condition.id);
+  });
   for (const conditionId of char.conditions ?? []) {
     if (!conditionDefinitions.some(condition => condition.id === conditionId)) {
       conditionDefinitions.push({

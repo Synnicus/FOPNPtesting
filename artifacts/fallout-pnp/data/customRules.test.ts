@@ -851,8 +851,11 @@ test('custom campaign statuses can be selected by display name and match on thei
     id: 'custom-status-marked',
     name: 'Marked by the Ash',
     description: '',
+    retired: true,
   };
-  const statuses = new Map(getSelectablePerkStatuses(['old-status-id'], [customStatus])
+  const unselectedStatuses = getSelectablePerkStatuses([], [customStatus]);
+  assert.equal(unselectedStatuses.some(status => status.id === customStatus.id), false);
+  const statuses = new Map(getSelectablePerkStatuses([customStatus.id, 'old-status-id'], [customStatus])
     .map(status => [status.id, status.label]));
   assert.equal(statuses.get(customStatus.id), customStatus.name);
   assert.equal(statuses.get('old-status-id'), 'old-status-id');

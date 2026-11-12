@@ -576,6 +576,8 @@ export default function CustomRulesPanel({
   const visiblePerkArmorTags = getSelectableArmorTags(campaignRuleTags, perkArmorTags, perkArmorTagLabels);
   const visiblePerkStatuses = getSelectablePerkStatuses(perkStatuses, campaignStatuses);
   const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses, campaignStatuses);
+  const displayCampaignStatus = (statusId: string) =>
+    campaignStatuses.find(status => status.id === statusId)?.name ?? statusId;
   const chemProfileChoices = getChemProfileChoices(customConsumables);
   const visibleDefenderChemTags = getSelectableChemTags(
     perkDefenderChemTags, campaignChemTags, customConsumables, perkDefenderChemTagLabels,
@@ -1264,14 +1266,18 @@ export default function CustomRulesPanel({
                   ? ` · wear ${perk.conditions.armorTags.map(tagId => displayRuleTag(tagId, perk.conditions?.armorTagLabels)).join('/')}` : ''}
                 {perk.conditions?.attackerRaceTags?.length ? ` · race ${perk.conditions.attackerRaceTags.join('/')}` : ''}
                 {perk.conditions?.attackerTraits?.length ? ` · trait ${perk.conditions.attackerTraits.join('/')}` : ''}
-                {perk.conditions?.statuses?.length ? ` · status ${perk.conditions.statuses.join('/')}` : ''}
+                {perk.conditions?.statuses?.length
+                  ? ` · status ${perk.conditions.statuses.map(displayCampaignStatus).join('/')}`
+                  : ''}
                 {perk.conditions?.defenderRaceTags?.length ? ` · vs race ${perk.conditions.defenderRaceTags.join('/')}` : ''}
                 {perk.conditions?.defenderTraits?.length
                   ? ` · vs trait ${perk.conditions.defenderTraits.map(traitId =>
                     TRAITS.find(trait => trait.id === traitId)?.name ?? traitId).join('/')}` : ''}
                 {perk.conditions?.defenderWeaponTags?.length ? ` · vs weapon ${perk.conditions.defenderWeaponTags.join('/')}` : ''}
                 {perk.conditions?.defenderArmorTags?.length ? ` · vs armor ${perk.conditions.defenderArmorTags.join('/')}` : ''}
-                {perk.conditions?.defenderStatuses?.length ? ` · vs status ${perk.conditions.defenderStatuses.join('/')}` : ''}
+                {perk.conditions?.defenderStatuses?.length
+                  ? ` · vs status ${perk.conditions.defenderStatuses.map(displayCampaignStatus).join('/')}`
+                  : ''}
                 {perk.conditions?.defenderChemTags?.length
                   ? ` · vs chem ${perk.conditions.defenderChemTags.map(tagId =>
                      visibleDefenderChemTags.find(tag => tag.id === tagId)?.label
@@ -1299,16 +1305,32 @@ export default function CustomRulesPanel({
           {campaignStatuses.map(status => (
             <View key={status.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>{status.name}</Text>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Rename ${status.name}`} onPress={() => editStatus(status)}>
-                  <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
-                </TouchableOpacity>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${status.name}`} onPress={() => {
-                  saveCampaignStatuses(campaignStatuses.filter(item => item.id !== status.id));
-                  if (editingStatusId === status.id) resetStatus();
-                }}>
-                  <Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>DELETE</Text>
-                </TouchableOpacity>
+                <Text style={{ color: status.retired ? colors.mutedForeground : colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>
+                  {status.name}{status.retired ? ' · REMOVED' : ''}
+                </Text>
+                {status.retired ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Restore ${status.name}`}
+                    onPress={() => saveCampaignStatuses(campaignStatuses.map(item =>
+                      item.id === status.id ? { ...item, retired: false } : item))}
+                  >
+                    <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>RESTORE</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Rename ${status.name}`} onPress={() => editStatus(status)}>
+                      <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${status.name}`} onPress={() => {
+                      saveCampaignStatuses(campaignStatuses.map(item =>
+                        item.id === status.id ? { ...item, retired: true } : item));
+                      if (editingStatusId === status.id) resetStatus();
+                    }}>
+                      <Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>REMOVE</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
               <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
                 {status.description || 'Campaign status · no automatic effects'}

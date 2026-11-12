@@ -108,6 +108,7 @@ test('campaign statuses are visible by name but do not add unconfigured mechanic
     id: 'custom-status-marked',
     name: 'Marked by the Ash',
     description: 'A GM-tracked campaign status.',
+    retired: true,
   };
   const definitions = getAllConditionDefinitions([status]);
   assert.equal(definitions.find(condition => condition.id === status.id)?.name, status.name);
@@ -115,13 +116,16 @@ test('campaign statuses are visible by name but do not add unconfigured mechanic
     statMods: {},
     blocksHealing: false,
     active: [{
-      ...status,
+      id: status.id,
+      name: status.name,
+      description: status.description,
       statMods: {},
       blocksHealing: false,
       control: 'user-or-gm',
     }],
   });
   assert.equal(isCampaignStatusDefinition(status), true);
+  assert.equal(isCampaignStatusDefinition({ ...status, retired: 'yes' }), false);
   assert.equal(isCampaignStatusDefinition({ ...status, id: CONDITION_IDS.drunk }), false);
 });
 
