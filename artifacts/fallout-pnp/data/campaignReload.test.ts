@@ -24,6 +24,7 @@ import { requestCustomAmmoDeletionConfirmation, type AmmoDeletionAlertButton } f
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, MANUAL_BESTIARY, resolveBestiaryTemplates, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
+import { getCharacterRaceDefinition } from './races.ts';
 import {
   applyVehicleSystemDamage,
   BUILT_IN_VEHICLES,
@@ -3050,7 +3051,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         id: 'edited-linked-npc-body',
         name: 'Edited NPC Body Armor',
         effects: {
-          special: { strength: 1 },
+          special: { strength: 1, agility: 1 },
           skills: { sneak: -10 },
           gasResistance: 5,
           poisonResistance: 2,
@@ -3085,21 +3086,78 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         equippedBodyArmorId: customBodyArmor.id,
         equippedHelmetId: customHelmet.id,
         skills: { ...legacyNpc.skills, sneak: 50 },
+        traits: [],
+        perks: [],
+        effects: [],
+        currentAP: 4,
+        tempAC: 3,
       };
       const savedBaseSpecial = { ...npc.special };
       const savedBaseSkills = { ...npc.skills };
+      const resolvedInitiativeSheet = (character: Character, armor: Armor[]) => {
+        const race = getCharacterRaceDefinition(character);
+        return resolveArmorAwareSheet({
+          special: character.special,
+          skills: character.skills,
+          taggedSkills: character.taggedSkills,
+          traits: character.traits,
+          perks: character.perks,
+          conditions: character.conditions,
+          addictions: character.addictions,
+          effects: character.effects,
+          raceBounds: race ? { min: race.specialMin, max: race.specialMax } : undefined,
+          raceDefinition: race,
+          nightPersonPeriod: character.nightPersonPeriod,
+          racialNaturalArmorClass: race?.naturalACBonus,
+          manualDerivedStats: character.manualDerivedStats,
+          usesDerivedArmorClass: character.usesDerivedArmorClass,
+          naturalArmorClass: character.naturalProtection?.armorClass,
+          radiationResistance: character.radiationResistance,
+          gasResistance: character.gasResistance,
+          wearingGasMask: character.wearingGasMask,
+          poisonResistance: character.poisonResistance,
+          electricityResistance: character.electricityResistance,
+          accumulatedRadiation: character.accumulatedRadiation,
+          raceId: character.race,
+          equippedBodyArmorId: character.equippedBodyArmorId,
+          equippedHelmetId: character.equippedHelmetId,
+          armorConditionStates: character.armorConditionStates,
+          allArmor: [...BUILT_IN_ARMOR, ...armor],
+        });
+      };
+      const initialSheet = resolvedInitiativeSheet(npc, [customBodyArmor, customHelmet]);
+      const initiativeEntry: InitiativeEntry = {
+        id: 'edited-linked-npc-entry',
+        characterId: npc.id,
+        name: npc.name,
+        initiative: initialSheet.sequence + 7,
+        sequence: initialSheet.sequence,
+        currentAP: npc.currentAP,
+        maxAP: initialSheet.maxAP,
+        currentHp: npc.currentHp,
+        maxHp: npc.maxHp,
+        armorClass: initialSheet.armorClass,
+        tempAC: npc.tempAC,
+        position: npc.position,
+        hasActed: true,
+        isActive: true,
+      };
+      const initiativeRoll = initiativeEntry.initiative - initiativeEntry.sequence;
       storage.set(STORAGE_KEY, JSON.stringify({
         characters: [npc],
         customBestiaryTemplates: [template],
         customWeapons: [],
         customArmor: [customBodyArmor, customHelmet],
         customAmmo: [],
-        initiativeEntries: [],
+        initiativeEntries: [initiativeEntry],
+        combatActive: true,
+        currentRound: 4,
+        activeEntryId: initiativeEntry.id,
       }));
 
       const assertResolvedEffects = (
         stage: string,
-        expectedSpecialEffects: { strength: number; perception: number },
+        expectedSpecialEffects: { strength: number; perception: number; agility: number },
         expectedSneakEffect: number,
         resistanceBonuses: [number, number, number, number],
       ) => {
@@ -3110,13 +3168,21 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.deepEqual(linkedNpc.special, savedBaseSpecial, `${stage}: base SPECIAL remains unchanged`);
         assert.deepEqual(linkedNpc.skills, savedBaseSkills, `${stage}: base skills remain unchanged`);
         const resolved = sheet(linkedNpc, state.customArmor);
+        const armorWithoutSkillEffects = state.customArmor.map(armor => ({
+          ...armor,
+          effects: { ...armor.effects, skills: {} },
+        }));
         assert.deepEqual(resolved.armorEffects.special, expectedSpecialEffects, `${stage}: worn SPECIAL effects resolve`);
         assert.deepEqual(resolved.armorEffects.skills, { sneak: expectedSneakEffect }, `${stage}: worn skill effects resolve`);
+        assert.equal(resolved.effectiveSpecial.agility, savedBaseSpecial.agility + expectedSpecialEffects.agility,
+          `${stage}: body effect applies to resolved Agility`);
         assert.equal(resolved.effectiveSpecial.strength, savedBaseSpecial.strength + expectedSpecialEffects.strength,
           `${stage}: body effect applies to resolved SPECIAL`);
         assert.equal(resolved.effectiveSpecial.perception, savedBaseSpecial.perception + expectedSpecialEffects.perception,
           `${stage}: helmet effect applies to resolved SPECIAL`);
-        assert.equal(resolved.effectiveSkills.sneak, savedBaseSkills.sneak + expectedSneakEffect,
+        assert.equal(
+          resolved.effectiveSkills.sneak,
+          sheet(linkedNpc, armorWithoutSkillEffects).effectiveSkills.sneak + expectedSneakEffect,
           `${stage}: worn effects apply to resolved skills`);
         assert.deepEqual(
           [resolved.gasResistance, resolved.poisonResistance, resolved.radiationResistance, resolved.electricityResistance],
@@ -3124,13 +3190,35 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           `${stage}: worn resistance effects resolve`,
         );
       };
+      const assertInitiativeEntry = (stage: string, expectSequenceChange: boolean) => {
+        const state = currentCampaign();
+        const linkedNpc = state.characters.find(character => character.id === npc.id)!;
+        const entry = state.initiativeEntries.find(candidate => candidate.id === initiativeEntry.id)!;
+        const resolved = resolvedInitiativeSheet(linkedNpc, state.customArmor);
+        assert.ok(entry, `${stage}: linked NPC initiative entry remains present`);
+        assert.equal(entry.sequence, resolved.sequence, `${stage}: initiative Sequence matches the character sheet`);
+        assert.equal(entry.maxAP, resolved.maxAP, `${stage}: initiative maximum AP matches the character sheet`);
+        assert.equal(entry.armorClass, resolved.armorClass, `${stage}: initiative Armor Class matches the character sheet`);
+        assert.equal(entry.initiative - entry.sequence, initiativeRoll, `${stage}: original initiative roll is preserved`);
+        assert.equal(entry.currentAP, initiativeEntry.currentAP, `${stage}: current turn AP is preserved`);
+        assert.equal(entry.tempAC, initiativeEntry.tempAC, `${stage}: temporary AC is preserved`);
+        assert.equal(entry.hasActed, initiativeEntry.hasActed, `${stage}: acted state is preserved`);
+        assert.equal(entry.isActive, initiativeEntry.isActive, `${stage}: active state is preserved`);
+        assert.equal(state.activeEntryId, initiativeEntry.id, `${stage}: active initiative entry is preserved`);
+        assert.equal(state.currentRound, 4, `${stage}: combat round is preserved`);
+        assert.equal(state.combatActive, true, `${stage}: combat remains active`);
+        if (expectSequenceChange) {
+          assert.notEqual(entry.sequence, initiativeEntry.sequence, `${stage}: changed worn perception updates Sequence`);
+        }
+      };
 
       try {
         await mount();
+        assertInitiativeEntry('initial state', false);
         const editedBodyArmor: Armor = {
           ...customBodyArmor,
           effects: {
-            special: { strength: 2 },
+            special: { strength: 2, agility: 4 },
             skills: { sneak: -25 },
             gasResistance: 12,
             poisonResistance: 8,
@@ -3151,9 +3239,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         };
 
         await act(async () => currentCampaign().updateCustomArmor(editedBodyArmor));
-        assertResolvedEffects('after body armor edit', { strength: 2, perception: 1 }, -30, [19, 11, 13, 12]);
+        assertResolvedEffects('after body armor edit', { strength: 2, perception: 1, agility: 4 }, -30, [19, 11, 13, 12]);
+        assertInitiativeEntry('after body armor edit', false);
         await act(async () => currentCampaign().updateCustomArmor(editedHelmet));
-        assertResolvedEffects('after helmet edit', { strength: 2, perception: 2 }, -32, [18, 13, 13, 13]);
+        assertResolvedEffects('after helmet edit', { strength: 2, perception: 2, agility: 4 }, -32, [18, 13, 13, 13]);
+        assertInitiativeEntry('after helmet edit', true);
 
         const savedState = JSON.parse(storage.get(STORAGE_KEY)!);
         assert.deepEqual(savedState.characters[0].special, savedBaseSpecial, 'saved base SPECIAL is not modified');
@@ -3175,7 +3265,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await mount();
         assert.deepEqual(currentCampaign().characters[0].special, savedBaseSpecial, 'reloaded base SPECIAL remains unchanged');
         assert.deepEqual(currentCampaign().characters[0].skills, savedBaseSkills, 'reloaded base skills remain unchanged');
-        assertResolvedEffects('reloaded sheet', { strength: 2, perception: 2 }, -32, [18, 13, 13, 13]);
+        assertResolvedEffects('reloaded sheet', { strength: 2, perception: 2, agility: 4 }, -32, [18, 13, 13, 13]);
+        assertInitiativeEntry('reloaded sheet', true);
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
