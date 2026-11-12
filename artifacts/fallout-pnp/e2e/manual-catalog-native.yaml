@@ -139,6 +139,22 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "Combat Armor"
 
+# Leaving a manual-selected Equipment category and revisiting must restore the default catalog.
+- tapOn: "Campaign"
+- tapOn: "Equipment"
+- assertVisible: "EQUIPMENT"
+- assertVisible:
+    id: equipment-tab-weapons
+    selected: true
+- assertVisible:
+    id: equipment-weapon-filter-all
+    selected: true
+- scrollUntilVisible:
+    element: "Colt 6520 10mm Pistol"
+    direction: DOWN
+- assertVisible: "Colt 6520 10mm Pistol"
+- assertNotVisible: "Combat Armor"
+
 # Choose a non-default category before opening the All creatures shortcut.
 - tapOn: "Bestiary"
 - tapOn:

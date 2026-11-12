@@ -3309,7 +3309,14 @@ export default function EquipmentScreen() {
               const active = categoryFilter === cat;
               const label = cat === 'all' ? 'All' : cat === 'custom' ? 'Custom' : WEAPON_CATEGORY_LABELS[cat];
               return (
-                <TouchableOpacity key={cat} testID={`equipment-weapon-filter-${cat}`} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: colors.radius, backgroundColor: active ? colors.primary : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }} onPress={() => setCategoryFilter(cat)}>
+                <TouchableOpacity
+                  key={cat}
+                  testID={`equipment-weapon-filter-${cat}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: colors.radius, backgroundColor: active ? colors.primary : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }}
+                  onPress={() => setCategoryFilter(cat)}
+                >
                   <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: active ? colors.primaryForeground : colors.mutedForeground }}>{label}</Text>
                 </TouchableOpacity>
               );
