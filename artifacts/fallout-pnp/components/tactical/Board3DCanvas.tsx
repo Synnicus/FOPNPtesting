@@ -294,6 +294,19 @@ interface Runtime {
   animatedGifTextures: Set<AnimatedGifTexturePlayer>;
   textureSampleTargets: Map<string, THREE.Vector3>;
   modelCache: Map<string, Promise<ModelTemplate>>;
+  modelInstances: Map<string, {
+    appearanceKey: string;
+    modelDataUri: string;
+    model: THREE.Object3D;
+    bounds: THREE.Box3;
+  }>;
+  selectionHighlights: Map<string, {
+    footprint: THREE.Mesh;
+    outline: THREE.LineSegments;
+  }>;
+  selectionCrewBorders: Map<string, THREE.MeshBasicMaterial>;
+  selectedId: string | null;
+  activeId: string | null;
   shotEffects: ShotEffectRuntime[];
 }
 
@@ -916,8 +929,8 @@ function addCells(
   grid: TacticalBoard['grid'],
   color: string,
   opacity: number,
-) {
-  if (!cells.length) return;
+): THREE.Mesh | null {
+  if (!cells.length) return null;
   const positions: number[] = [];
   for (const cell of cells) {
     const corners = cellVertices(cell, grid);
@@ -935,6 +948,26 @@ function addCells(
   }));
   mesh.position.y = 0.035;
   parent.add(mesh);
+  return mesh;
+}
+
+function syncSelectionVisuals(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
+  runtime.selectedId = props.selectedId;
+  runtime.activeId = props.activeId;
+  const selectedColor = colorHex(color.primary);
+  const idleColor = colorHex(color.border);
+  for (const [characterId, highlight] of runtime.selectionHighlights) {
+    const isHighlighted = props.selectedId === characterId || props.activeId === characterId;
+    (highlight.footprint.material as THREE.MeshBasicMaterial).color.copy(isHighlighted ? selectedColor : idleColor);
+    const outlineMaterial = highlight.outline.material as THREE.LineBasicMaterial;
+    outlineMaterial.color.copy(isHighlighted ? selectedColor : idleColor);
+    outlineMaterial.transparent = !isHighlighted;
+    outlineMaterial.opacity = 0.75;
+    outlineMaterial.needsUpdate = true;
+  }
+  for (const [characterId, material] of runtime.selectionCrewBorders) {
+    material.color.copy(props.selectedId === characterId ? selectedColor : idleColor);
+  }
 }
 
 function addObstacleHitArea(
@@ -1394,9 +1427,47 @@ function cloneModelTemplate(template: ModelTemplate, modelFormat: 'glb' | 'stl',
   return model;
 }
 
+function modelAppearanceKey(
+  modelFormat: 'glb' | 'stl',
+  token: BoardToken,
+  tint: THREE.Color,
+  overlay?: { color: THREE.Color; opacity: number; cacheKey: string },
+  deadTint?: THREE.Color,
+) {
+  return JSON.stringify({
+    modelFormat,
+    modelColor: modelFormat === 'stl' ? token.modelColor ?? tint.getHexString() : undefined,
+    overlay: overlay
+      ? { color: overlay.color.getHexString(), opacity: overlay.opacity, cacheKey: overlay.cacheKey }
+      : deadTint
+        ? { color: deadTint.getHexString(), opacity: 0.3, cacheKey: 'dead-red-overlay-30' }
+        : null,
+  });
+}
+
+function recordModelClone() {
+  const runtimeGlobals = globalThis as typeof globalThis & { __DEV__?: boolean; __falloutPnp3dModelCloneCount?: number };
+  if (Platform.OS !== 'web' || !runtimeGlobals.__DEV__) return;
+  runtimeGlobals.__falloutPnp3dModelCloneCount = (runtimeGlobals.__falloutPnp3dModelCloneCount ?? 0) + 1;
+}
+
+function recordSceneBuild() {
+  const runtimeGlobals = globalThis as typeof globalThis & { __DEV__?: boolean; __falloutPnp3dSceneBuildCount?: number };
+  if (Platform.OS !== 'web' || !runtimeGlobals.__DEV__) return;
+  runtimeGlobals.__falloutPnp3dSceneBuildCount = (runtimeGlobals.__falloutPnp3dSceneBuildCount ?? 0) + 1;
+}
+
 function installModel(
   parent: THREE.Group,
   token: BoardToken,
+  characterId: string,
+  appearanceKey: string,
+  reusableInstances: Map<string, {
+    appearanceKey: string;
+    modelDataUri: string;
+    model: THREE.Object3D;
+    bounds: THREE.Box3;
+  }>,
   generation: number,
   runtime: Runtime,
   tint: THREE.Color,
@@ -1406,15 +1477,26 @@ function installModel(
   if (!token.modelDataUri || !token.modelFormat) return fallback();
   const modelDataUri = token.modelDataUri;
   const modelFormat = token.modelFormat;
+  const reusable = reusableInstances.get(characterId);
+  reusableInstances.delete(characterId);
+  const canReuse = reusable?.appearanceKey === appearanceKey && reusable.modelDataUri === modelDataUri;
+  if (reusable && !canReuse) disposeModelInstance(reusable.model);
   void getModelTemplate(runtime, modelDataUri, modelFormat).then(template => {
-    if (!runtime.running || runtime.generation !== generation) return;
-    const model = cloneModelTemplate(template, modelFormat, token, tint);
-    const transformed = transformedModel(model, token, template.bounds);
+    if (!runtime.running || runtime.generation !== generation) {
+      if (canReuse) disposeModelInstance(reusable.model);
+      return;
+    }
+    const isReusable = canReuse;
+    const model = isReusable ? reusable.model : cloneModelTemplate(template, modelFormat, token, tint);
+    if (!isReusable) recordModelClone();
+    const bounds = isReusable ? reusable.bounds : template.bounds;
+    const transformed = transformedModel(model, token, bounds);
     transformed.userData.sharedModelResources = true;
     if (!runtime.running || runtime.generation !== generation) {
       disposeObject(transformed);
       return;
     }
+    runtime.modelInstances.set(characterId, { appearanceKey, modelDataUri, model, bounds });
     parent.add(transformed);
     onInstalled?.(transformed);
   }).catch(() => {
@@ -2183,6 +2265,7 @@ function updateShotAnimations(runtime: Runtime, now: number, reportFrames = fals
 }
 
 function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
+  recordSceneBuild();
   const generation = ++runtime.generation;
   const now = Date.now();
   const previousTokenPositions = new Map<string, { x: number; y: number; z: number }>(
@@ -2190,6 +2273,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   );
   const previousTokenPaths = new Map(runtime.tokenPaths);
   const previousMovementAnimations = new Map(runtime.movementAnimations);
+  const reusableModelInstances = runtime.modelInstances;
+  for (const instance of reusableModelInstances.values()) instance.model.removeFromParent();
+  runtime.modelInstances = new Map();
   runtime.tokenGroups.clear();
   runtime.combatMotionGroups.clear();
   runtime.tokenStatusGroups.clear();
@@ -2203,6 +2289,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.billboards.length = 0;
   runtime.facingGroups.clear();
   runtime.standeeDirectionGroups.clear();
+  runtime.selectionHighlights.clear();
+  runtime.selectionCrewBorders.clear();
   runtime.animatedGifTextures.clear();
   runtime.shotEffects.length = 0;
   const { board, characters } = props;
@@ -2600,7 +2688,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
 
     const cells = footprint(token, board.grid);
     const footprintColor = selected || active ? color.primary : color.border;
-    addCells(runtime.content, cells, board.grid, footprintColor, isVehicle ? 0.16 : 0.09);
+    const footprintHighlight = addCells(
+      runtime.content, cells, board.grid, footprintColor, isVehicle ? 0.16 : 0.09,
+    );
     const outlinePts: number[] = [];
     for (const cell of cells) {
       const points = cellVertices(cell, board.grid);
@@ -2614,6 +2704,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       color: selected || active ? color.primary : color.border, transparent: !selected && !active, opacity: 0.75,
     }));
     runtime.content.add(outline);
+    if (footprintHighlight) {
+      runtime.selectionHighlights.set(character.id, { footprint: footprintHighlight, outline });
+    }
 
     const hp = Math.max(0, Math.min(1, character.currentHp / Math.max(1, character.maxHp)));
     const apCount = isVehicle ? 0 : Math.max(0, Math.min(20, Math.floor(character.currentAP)));
@@ -2821,11 +2914,10 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
             statusGroup.add(deadOverlay);
           }
 
-          const selectedCrew = props.selectedId === crewMember.id;
           const border = new THREE.Mesh(
             new THREE.RingGeometry(badgeRadius - 0.012, badgeRadius, 24),
             new THREE.MeshBasicMaterial({
-              color: selectedCrew ? color.primary : color.border,
+              color: runtime.selectedId === crewMember.id ? color.primary : color.border,
               side: THREE.DoubleSide,
               depthTest: false,
               depthWrite: false,
@@ -2833,7 +2925,14 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
           );
           border.position.set(badgeX, badgeY, 0.035);
           border.renderOrder = 10006;
+          runtime.selectionCrewBorders.set(
+            crewMember.id,
+            border.material as THREE.MeshBasicMaterial,
+          );
           statusGroup.add(border);
+          border.material.color.copy(
+            runtime.selectedId === crewMember.id ? colorHex(color.primary) : colorHex(color.border),
+          );
         }, true);
       });
     }
@@ -3028,6 +3127,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       installModel(
         modelGroup,
         token,
+        character.id,
+        modelAppearanceKey(token.modelFormat, token, colorHex(color.primary), targetingOverlay, deadTint ?? undefined),
+        reusableModelInstances,
         generation,
         runtime,
         colorHex(color.primary),
@@ -3082,6 +3184,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       ring.rotation.x = -Math.PI / 2; ring.position.set(position.x, 0.11, position.y); runtime.content.add(ring);
     }
   }
+
+  for (const instance of reusableModelInstances.values()) disposeModelInstance(instance.model);
+  reusableModelInstances.clear();
 
   for (const obstacle of board.obstacles) {
     const height = obstacle.height;
@@ -3421,6 +3526,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         animatedGifTextures: new Set(),
         textureSampleTargets: new Map(),
         modelCache: new Map(),
+        modelInstances: new Map(),
+        selectionHighlights: new Map(),
+        selectionCrewBorders: new Map(),
+        selectedId: propsRef.current.selectedId,
+        activeId: propsRef.current.activeId,
         shotEffects: [],
       };
       runtimeRef.current = runtime;
@@ -3591,11 +3701,16 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, props.characters, props.selectedId, props.attackerId, props.defenderId, props.activeId, props.shotAnimations, props.meleeAnimations,
+  }, [props.board, props.characters, props.attackerId, props.defenderId, props.shotAnimations, props.meleeAnimations,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
     props.editingObstacleFootprint, props.cinematicCameraEnabled, shotBatchKey,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (runtime?.running) syncSelectionVisuals(runtime, props, colors);
+  }, [props.selectedId, props.activeId, colors.primary, colors.border]);
 
   useEffect(() => () => {
     syncCinematicActive(false);
@@ -3675,6 +3790,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     if (runtime.raf !== null) cancelAnimationFrame(runtime.raf);
     runtime.resizeObserver?.disconnect();
     runtime.removeContextListeners?.();
+    for (const instance of runtime.modelInstances.values()) {
+      instance.model.removeFromParent();
+      disposeModelInstance(instance.model);
+    }
+    runtime.modelInstances.clear();
     for (const child of runtime.content.children) disposeObject(child);
     disposeCachedModels(runtime);
     runtime.floor.geometry.dispose();

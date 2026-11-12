@@ -186,6 +186,16 @@ pnpm --filter @workspace/fallout-pnp run test:character-base-browser
 
 The flow opens the development-only `character-base-test` route. It checks the existing 2D fallback and embedded GLB texture, then opens GLB, STL, and invalid-model previews. Repeated scale, position, and rotation adjustments must update rendered bounds without losing the model; changing STL color must update its rendered material; invalid GLB and STL files must keep the 2D standee fallback. It does not import or modify a campaign. These checks are web-only and do not require native device testing.
 
+# Browser tactical-map performance regression
+
+Run the browser regression from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:scene-performance-browser
+```
+
+The flow loads six distinct 5,000-triangle miniatures on one 3D map, then changes selection and moves a token. It checks that selection updates do not rebuild the scene, movement reuses unchanged model instances, and the browser does not freeze for a second. This is a web-only performance check.
+
 # Browser hit/miss projectile regression
 
 With the Fallout PnP Expo workflow running, run:
