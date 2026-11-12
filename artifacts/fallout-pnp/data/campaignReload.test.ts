@@ -891,7 +891,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     reads.splice(lifecycleReadCount);
     writes.splice(lifecycleWriteCount);
 
-    await t.test('partial Ghoul healing progress survives save reload and portable campaign transfer exactly once', async () => {
+    await t.test('maximum Ghoul healing progress survives save reload and portable campaign transfer exactly once', async () => {
       const readsBeforeGhoul = reads.length;
       const writesBeforeGhoul = writes.length;
       storage.clear();
@@ -965,7 +965,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
 
         await act(async () => {
-          current().adjustRadiation(ghoul.id, 3);
+          current().adjustRadiation(ghoul.id, 9);
         });
         const portableState = {
           characters: [current().characters[0]],
@@ -1006,8 +1006,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           'portable export validates and retains all defender and legacy perk conditions');
         assert.equal(
           parsedPortable.bundle.state.characters[0].ghoulRadiationHealingRemainder,
-          3,
-          'portable export preserves partial progress',
+          9,
+          'portable export preserves the maximum valid progress',
         );
         await act(async () => {
           assert.deepEqual(
@@ -1017,20 +1017,25 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           );
         });
         assert.equal(current().characters[0].currentHp, 5, 'campaign transfer does not replay prior healing');
-        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 3);
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 9);
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
+          9,
+          'portable import autosaves the maximum valid progress',
+        );
 
         await act(async () => renderer!.unmount());
         renderer = undefined;
         campaign = undefined;
         const transferReload = await mount();
         assert.equal(transferReload.characters[0].currentHp, 5, 'transferred save reload keeps the existing HP total');
-        assert.equal(transferReload.characters[0].ghoulRadiationHealingRemainder, 3);
+        assert.equal(transferReload.characters[0].ghoulRadiationHealingRemainder, 9);
         assert.deepEqual(transferReload.customPerks, [customPerk, legacyCustomPerk],
           'transferred save reload retains defender-specific and legacy perk conditions');
         await act(async () => {
-          current().adjustRadiation(ghoul.id, 7);
+          current().adjustRadiation(ghoul.id, 1);
         });
-        assert.equal(current().characters[0].currentHp, 6, 'transferred remainder grants one HP when completed');
+        assert.equal(current().characters[0].currentHp, 6, 'transferred remainder grants exactly one HP when completed');
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
 
         await act(async () => {
