@@ -204,8 +204,8 @@ test('custom ammunition rolls each component independently and resolves protecti
   assert.equal(result.totalRadiation, 8);
 });
 
-test('single-shot and double-shot custom ammunition roll the correct number of shell dice', () => {
-  const component = { id: 'shell', label: 'Shell', type: 'normal' as const, dmgDieCount: 1, dmgDie: 6, dmgBonus: 0 };
+test('single-shot and double-shot custom ammunition repeat each shell component flat bonus', () => {
+  const component = { id: 'shell', label: 'Shell', type: 'normal' as const, dmgDieCount: 1, dmgDie: 6, dmgBonus: 3 };
   const rolledDamage = (shotCount: number) => {
     const rolls = [2, 5];
     let rollCount = 0;
@@ -220,8 +220,8 @@ test('single-shot and double-shot custom ammunition roll the correct number of s
     return { damage: result.totalHpDamage, rollCount };
   };
 
-  assert.deepEqual(rolledDamage(1), { damage: 2, rollCount: 1 });
-  assert.deepEqual(rolledDamage(2), { damage: 7, rollCount: 2 });
+  assert.deepEqual(rolledDamage(1), { damage: 5, rollCount: 1 });
+  assert.deepEqual(rolledDamage(2), { damage: 13, rollCount: 2 });
 });
 
 test('concussion uses explosion DR but ignores DT, while radiation never deals HP damage', () => {

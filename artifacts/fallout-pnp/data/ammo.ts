@@ -110,14 +110,15 @@ export function spendLoadedAmmo(currentRounds: number, roundsToSpend: number): n
   return currentRounds - roundsToSpend;
 }
 
-/** Scale custom ammunition dice without mutating the saved ammunition profile. */
+/** Scale custom ammunition damage per shell without mutating the saved profile. */
 export function scaleAmmoDamageComponents(
   components: readonly AmmoDamageComponent[],
-  diceMultiplier = 1,
+  shellMultiplier = 1,
 ): AmmoDamageComponent[] {
   return components.map(component => ({
     ...component,
-    dmgDieCount: component.dmgDieCount * diceMultiplier,
+    dmgDieCount: component.dmgDieCount * shellMultiplier,
+    dmgBonus: component.dmgBonus * shellMultiplier,
   }));
 }
 

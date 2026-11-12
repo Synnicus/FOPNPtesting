@@ -435,13 +435,59 @@ test('double-shot ammo requires two loaded rounds, spends both, and leaves reser
   assert.equal(getInventoryItemQuantity(reserveItems, 'ammo', '12ga_buckshot'), 5, 'firing does not consume reserve rounds');
 });
 
-test('custom ammunition components scale dice per shell without mutating their saved definitions', () => {
+test('custom ammunition components scale dice and flat damage per shell without mutating definitions', () => {
   const components = [{ id: 'pellet', label: 'Pellet', type: 'normal' as const, dmgDieCount: 2, dmgDie: 6, dmgBonus: 1 }];
   assert.deepEqual(scaleAmmoDamageComponents(components, 1), components);
   assert.deepEqual(scaleAmmoDamageComponents(components, 2), [
-    { ...components[0], dmgDieCount: 4 },
+    { ...components[0], dmgDieCount: 4, dmgBonus: 2 },
   ]);
   assert.equal(components[0].dmgDieCount, 2);
+  assert.equal(components[0].dmgBonus, 1);
+});
+
+test('double-shot custom ammo repeats component flat damage in detailed and streamlined damage', () => {
+  const weapon = {
+    ...weaponById('winchester_sawed_off_shotgun'),
+    damageDieCount: 2,
+    damageDie: 6,
+    damageBonus: 4,
+  };
+  const customAmmo: AmmoType = {
+    id: 'double-shot-component-ammo',
+    name: 'Double-shot Component Ammo',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 0,
+    dmgDie: 0,
+    dmgBonus: 0,
+    volume: 1,
+    components: [
+      { id: 'shell', label: 'Shell', type: 'normal', dmgDieCount: 1, dmgDie: 6, dmgBonus: 3 },
+    ],
+  };
+  const rollDie = (sides: number) => sides;
+  const weaponRoll = rollWeaponAmmoDamage(weapon, customAmmo, rollDie, { shotCountMultiplier: 2 });
+  const componentDamage = resolveAmmoDamageComponents({
+    components: scaleAmmoDamageComponents(customAmmo.components!, 2),
+    rollDie,
+    resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+  }).totalHpDamage;
+
+  const detailedDamage = resolveDamagePipeline({
+    initialDiceDamage: weaponRoll.diceDamage,
+    flatDamageBonus: weaponRoll.profile.weaponBonus + weaponRoll.profile.ammoBonus,
+    criticalMultiplier: 1,
+    damageThreshold: 0,
+    damageResistance: 0,
+  }).finalDamage + componentDamage;
+  const streamlinedDamage = weaponRoll.totalDamage + componentDamage;
+
+  assert.equal(componentDamage, 18, 'two shells each apply 1d6+3');
+  assert.equal(detailedDamage, 26, 'detailed damage includes both shell bonuses');
+  assert.equal(streamlinedDamage, 26, 'streamlined damage includes both shell bonuses');
+  assert.equal(detailedDamage, streamlinedDamage);
+  assert.equal(customAmmo.components![0].dmgBonus, 3, 'scaling does not mutate the saved round');
 });
 
 test('custom ammo reference usage counts compatible weapons and saved character selections', () => {
