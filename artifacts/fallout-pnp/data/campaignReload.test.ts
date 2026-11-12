@@ -22,7 +22,7 @@ import type {
 import type { AmmoType } from './ammo.ts';
 import { requestCustomAmmoDeletionConfirmation, type AmmoDeletionAlertButton } from './ammoDeletionConfirmation.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, MANUAL_BESTIARY, resolveBestiaryTemplates, spawnBestiaryTemplate } from './bestiary.ts';
-import { BUILT_IN_ARMOR } from './armor.ts';
+import { BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import {
   applyVehicleSystemDamage,
@@ -3321,9 +3321,53 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         renderer = undefined;
         campaign = undefined;
         const readsBeforeReload = reads.length;
-        assertArmorState(await mount(), 'fresh provider reload', 24, 0.95);
+        const reloadedCampaign = await mount();
+        assertArmorState(reloadedCampaign, 'fresh provider reload', 24, 0.95);
         assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY],
           'fresh provider reload reads the repaired campaign from storage');
+        const reloadedNpc = reloadedCampaign.characters.find(character => character.id === wornNpc.id)!;
+        const reloadedSheet = sheet(reloadedNpc, reloadedCampaign.customArmor);
+        assert.deepEqual(
+          [reloadedSheet.bodyArmor?.dtNormal, reloadedSheet.bodyArmor?.drNormal],
+          [customBodyArmor.dtNormal * 0.95, customBodyArmor.drNormal * 0.95],
+          'body armor contributes its own fractional worn normal DT and DR after reload',
+        );
+        assert.deepEqual(
+          [reloadedSheet.helmet?.dtNormal, reloadedSheet.helmet?.drNormal],
+          [customHelmet.dtNormal * 0.95, customHelmet.drNormal * 0.95],
+          'separate helmet contributes its own fractional worn normal DT and DR after reload',
+        );
+        const combatProtection = computeCombinedProtection(
+          reloadedSheet.bodyArmor,
+          reloadedSheet.helmet,
+          'normal',
+        );
+        assert.ok(Math.abs(combatProtection.dt - 10.64) < 1e-9
+          && Math.abs(combatProtection.dr - 49.78) < 1e-9,
+        'combat combines the separately worn body and helmet protection values');
+        const wornHit = resolveDamagePipeline({
+          initialDiceDamage: 20,
+          flatDamageBonus: 0,
+          criticalMultiplier: 1,
+          damageThreshold: combatProtection.dt,
+          damageResistance: combatProtection.dr,
+        });
+        assert.ok(Math.abs(wornHit.afterDamageThreshold - 9.36) < 1e-9,
+          'combat applies the combined fractional DT before resistance');
+        assert.equal(wornHit.finalDamage, 5,
+          'a combat hit uses the reloaded fractional protection instead of pristine armor values');
+        const pristineProtection = computeCombinedProtection(customBodyArmor, customHelmet, 'normal');
+        assert.equal(
+          resolveDamagePipeline({
+            initialDiceDamage: 20,
+            flatDamageBonus: 0,
+            criticalMultiplier: 1,
+            damageThreshold: pristineProtection.dt,
+            damageResistance: pristineProtection.dr,
+          }).finalDamage,
+          4,
+          'the same hit would deal less damage if combat silently used pristine armor',
+        );
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

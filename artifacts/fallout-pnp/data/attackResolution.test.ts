@@ -66,6 +66,23 @@ test('physical initial damage is multiplied before DT and DR are applied', () =>
   );
 });
 
+test('physical damage resolution retains fractional armor DT and DR until final rounding', () => {
+  assert.deepEqual(
+    resolveDamagePipeline({
+      initialDiceDamage: 20,
+      flatDamageBonus: 0,
+      criticalMultiplier: 1,
+      damageThreshold: 10.64,
+      damageResistance: 49.78,
+    }),
+    {
+      baseDamage: 20,
+      afterDamageThreshold: 9.36,
+      finalDamage: 5,
+    },
+  );
+});
+
 test('manual creature damage can preserve printed DR above the normal 90% cap', () => {
   assert.deepEqual(
     resolveDamagePipeline({
