@@ -278,6 +278,45 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.equal(updated.vehicle?.systems.find(system => system.id === drive.id)?.currentHp, drive.currentHp);
     assert.equal(updated.currentHp, structure.currentHp - blastDamage, 'combatant HP follows Structure without applying the blast twice');
 
+    const structureSelectedVehicle = spawnVehicleCharacter(humvee, 'structure-selected-blast-target');
+    const structureSelected = structureSelectedVehicle.vehicle!.systems.find(system => system.kind === 'structure')!;
+    const structureSelectedEngine = structureSelectedVehicle.vehicle!.systems.find(system => system.kind === 'engine')!;
+    await act(async () => current().addCharacter(structureSelectedVehicle));
+    const beforeStructureSelected = current().characters.find(
+      character => character.id === structureSelectedVehicle.id,
+    )!.vehicle!;
+    await act(async () => {
+      current().applyAreaAttack({
+        ...assignedBlast,
+        targetZones: { [structureSelectedVehicle.id]: blastZone.id },
+        vehicleSystemTargets: {
+          [structureSelectedVehicle.id]: [structureSelected.id, structureSelectedEngine.id],
+        },
+        directHitTargetId: structureSelectedVehicle.id,
+      }, [structureSelectedVehicle.id]);
+    });
+    const afterStructureSelectedCharacter = current().characters.find(
+      character => character.id === structureSelectedVehicle.id,
+    )!;
+    const afterStructureSelected = afterStructureSelectedCharacter.vehicle!;
+    const structureSelectedDamage = current().areaAttackReceipt!.results.find(
+      result => result.targetId === structureSelectedVehicle.id,
+    )!.damage;
+    assert.ok(structureSelectedDamage > 0, 'the Structure-selected blast resolves positive damage');
+    for (const system of [structureSelected, structureSelectedEngine]) {
+      assert.equal(
+        afterStructureSelected.systems.find(candidate => candidate.id === system.id)?.currentHp,
+        Math.max(0, beforeStructureSelected.systems.find(candidate => candidate.id === system.id)!.currentHp
+          - structureSelectedDamage),
+        `${system.name} loses the resolved blast damage exactly once when Structure is selected`,
+      );
+    }
+    assert.equal(
+      afterStructureSelectedCharacter.currentHp,
+      afterStructureSelected.systems.find(system => system.kind === 'structure')!.currentHp,
+      'combatant HP continues to follow Structure after the Structure-selected blast',
+    );
+
     const cannonProfile = VEHICLE_CANNON_AREA_PROFILES.find(
       profile => profile.id === 'vehicle-cannon:rheinmetall_120mm_gun',
     );
