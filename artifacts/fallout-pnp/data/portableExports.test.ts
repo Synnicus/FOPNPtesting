@@ -55,6 +55,7 @@ import {
   createEquipmentBundle,
   createVehicleBundle,
   missingCustomWeaponMountsForVehicleExport,
+  resolveVehicleImportChoices,
   portableFileNeedsSizeWarning,
   PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES,
   parseCampaignFile,
@@ -2971,6 +2972,109 @@ test('custom vehicle profiles export as importable individual files with portrai
   if (olderFile.ok && olderFile.kind === 'vehicle') {
     assert.equal(olderFile.bundle.vehicle.weaponSlots, undefined);
     assert.deepEqual(olderFile.bundle.customWeapons, []);
+  }
+});
+
+test('vehicle import conflict choices preserve linked weapons and mount IDs', () => {
+  const existingVehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'vehicle-import-choice-test',
+    name: 'Existing Vehicle',
+    isCustom: true,
+    weaponSlots: [
+      { id: 'mount-main', name: 'Main mount', weaponId: 'custom-rifle', quantity: 1 },
+    ],
+  };
+  const importedVehicle: VehicleProfile = {
+    ...existingVehicle,
+    name: 'Imported Vehicle',
+    weaponSlots: [
+      { id: 'mount-main', name: 'Main mount', weaponId: 'custom-rifle', quantity: 2 },
+      { id: 'mount-side', name: 'Side mount', weaponId: 'custom-turret', quantity: 1 },
+    ],
+  };
+  const importedRifle = { ...customWeapon, name: 'Imported Rifle', damageDie: 10 };
+  const importedTurret = { ...customWeapon, id: 'custom-turret', name: 'Imported Turret' };
+  const existingRifle = { ...customWeapon, name: 'Campaign Rifle', damageDie: 4 };
+  const existingWeapons = [existingRifle];
+  const incoming = [importedRifle, importedTurret];
+
+  const cancelledVehicle = resolveVehicleImportChoices({
+    vehicle: importedVehicle,
+    customWeapons: incoming,
+    existingVehicle,
+    existingWeapons,
+    vehicleChoice: 'cancel',
+    weaponChoice: 'replace',
+  });
+  assert.deepEqual(cancelledVehicle, { kind: 'cancel' }, 'canceling the vehicle prompt performs no import');
+
+  const keptVehicle = resolveVehicleImportChoices({
+    vehicle: importedVehicle,
+    customWeapons: incoming,
+    existingVehicle,
+    existingWeapons,
+    vehicleChoice: 'keep',
+    weaponChoice: 'replace',
+  });
+  assert.deepEqual(keptVehicle, { kind: 'keep' }, 'keeping the vehicle skips linked weapon changes too');
+
+  const cancelledWeapon = resolveVehicleImportChoices({
+    vehicle: importedVehicle,
+    customWeapons: incoming,
+    existingVehicle,
+    existingWeapons,
+    vehicleChoice: 'replace',
+    weaponChoice: 'cancel',
+  });
+  assert.deepEqual(cancelledWeapon, { kind: 'cancel' }, 'canceling the weapon prompt prevents all import changes');
+
+  const keptWeaponResolution = resolveVehicleImportChoices({
+    vehicle: importedVehicle,
+    customWeapons: incoming,
+    existingVehicle,
+    existingWeapons,
+    vehicleChoice: 'replace',
+    weaponChoice: 'keep',
+  });
+  assert.equal(keptWeaponResolution.kind, 'import');
+  if (keptWeaponResolution.kind !== 'import') return;
+  assert.equal(keptWeaponResolution.vehicle, importedVehicle);
+  assert.deepEqual(keptWeaponResolution.weaponsToReplace, []);
+  assert.deepEqual(keptWeaponResolution.weaponsToAdd, [importedTurret]);
+  const keptWeaponState = [...existingWeapons, ...keptWeaponResolution.weaponsToAdd];
+  for (const slot of keptWeaponResolution.vehicle.weaponSlots ?? []) {
+    assert.ok(keptWeaponState.some(weapon => weapon.id === slot.weaponId),
+      `${slot.name} still resolves to an available weapon`);
+  }
+  assert.equal(keptWeaponState.find(weapon => weapon.id === 'custom-rifle')?.name, 'Campaign Rifle',
+    'the imported vehicle can still use the kept campaign weapon definition');
+
+  const replacedWeaponResolution = resolveVehicleImportChoices({
+    vehicle: importedVehicle,
+    customWeapons: incoming,
+    existingVehicle,
+    existingWeapons,
+    vehicleChoice: 'replace',
+    weaponChoice: 'replace',
+  });
+  assert.equal(replacedWeaponResolution.kind, 'import');
+  if (replacedWeaponResolution.kind !== 'import') return;
+  assert.deepEqual(replacedWeaponResolution.weaponsToReplace, [importedRifle]);
+  assert.deepEqual(replacedWeaponResolution.weaponsToAdd, [importedTurret]);
+  const replacedWeaponState = [
+    ...existingWeapons.map(existing =>
+      replacedWeaponResolution.weaponsToReplace.find(weapon => weapon.id === existing.id) ?? existing),
+    ...replacedWeaponResolution.weaponsToAdd,
+  ];
+  assert.equal(replacedWeaponState.find(weapon => weapon.id === 'custom-rifle')?.name, 'Imported Rifle');
+  assert.deepEqual(
+    (replacedWeaponResolution.vehicle.weaponSlots ?? []).map(slot => slot.weaponId),
+    ['custom-rifle', 'custom-turret'],
+  );
+  for (const slot of replacedWeaponResolution.vehicle.weaponSlots ?? []) {
+    assert.ok(replacedWeaponState.some(weapon => weapon.id === slot.weaponId),
+      `${slot.name} remains aligned with its resolved weapon ID`);
   }
 });
 

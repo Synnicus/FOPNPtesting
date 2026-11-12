@@ -105,3 +105,21 @@ test('campaign review shows the imported name and key campaign counts', () => {
     'saved campaign reviews use the name that will become active',
   );
 });
+
+test('individual vehicle import applies the tested conflict resolution before mutations', () => {
+  const individualVehicleImport = sourceBetween(
+    campaignTabSource,
+    'const importIndividualJson = async',
+    "if (parsed.kind === 'equipment')",
+  );
+  assert.match(individualVehicleImport, /resolveVehicleImportChoices\(\{/,
+    'the UI uses the shared vehicle-import conflict resolver');
+  assert.match(individualVehicleImport, /if \(resolution\.kind === 'cancel'\) return;/,
+    'cancel exits before vehicle or weapon changes are applied');
+  assert.match(individualVehicleImport, /if \(resolution\.kind === 'keep'\)[\s\S]*?return;/,
+    'keeping the existing vehicle exits before vehicle or weapon changes are applied');
+  assert.match(individualVehicleImport, /for \(const weapon of resolution\.weaponsToReplace\) updateCustomWeapon\(weapon\)/,
+    'the UI replaces only linked weapons approved by the resolver');
+  assert.match(individualVehicleImport, /for \(const weapon of resolution\.weaponsToAdd\) addCustomWeapon\(weapon\)/,
+    'the UI adds only linked weapons approved by the resolver');
+});

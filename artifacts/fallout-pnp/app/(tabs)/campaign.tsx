@@ -36,6 +36,7 @@ import {
   createEquipmentBundle,
   createVehicleBundle,
   missingCustomWeaponMountsForVehicleExport,
+  resolveVehicleImportChoices,
   parseCampaignFile,
   parseIndividualFile,
   parsePortraitDataUri,
@@ -487,25 +488,32 @@ export default function CampaignScreen() {
           `"${vehicle.name}" has the same ID as "${existing.name}". Replace the existing vehicle or keep it unchanged?`,
         );
       }
-      if (choice === 'cancel') return;
-      if (existing && choice === 'keep') {
-        showStatus('success', `Kept the existing vehicle. No changes were made.`);
-        return;
-      }
       let weaponChoice: 'replace' | 'keep' | 'cancel' = 'replace';
-      if (weaponConflicts.length > 0) {
+      if (choice !== 'cancel' && !(existing && choice === 'keep') && weaponConflicts.length > 0) {
         weaponChoice = await requestConflictChoice(
           'Weapon IDs already exist',
           `${weaponConflicts.map(item => `"${item.name}"`).join(', ')} ${weaponConflicts.length === 1 ? 'has' : 'have'} matching IDs. Replace matching weapons or keep the current versions?`,
         );
       }
-      if (weaponChoice === 'cancel') return;
+      const resolution = resolveVehicleImportChoices({
+        vehicle,
+        customWeapons: parsed.bundle.customWeapons,
+        existingVehicle: existing,
+        existingWeapons: customWeapons,
+        vehicleChoice: choice,
+        weaponChoice,
+      });
+      if (resolution.kind === 'cancel') return;
+      if (resolution.kind === 'keep') {
+        showStatus('success', `Kept the existing vehicle. No changes were made.`);
+        return;
+      }
 
       setBusyAction('import');
       setOperationProgress('Restoring vehicle picture…');
       let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
       try {
-        let importedVehicle = vehicle;
+        let importedVehicle = resolution.vehicle;
         let restored = 0;
         let failed = 0;
         if (parsed.bundle.assets.length > 0) {
@@ -519,11 +527,8 @@ export default function CampaignScreen() {
 
         if (existing) updateCustomVehicle(importedVehicle);
         else addCustomVehicle(importedVehicle);
-        for (const weapon of parsed.bundle.customWeapons) {
-          const weaponExists = customWeapons.some(current => current.id === weapon.id);
-          if (weaponExists && weaponChoice === 'replace') updateCustomWeapon(weapon);
-          else if (!weaponExists) addCustomWeapon(weapon);
-        }
+        for (const weapon of resolution.weaponsToReplace) updateCustomWeapon(weapon);
+        for (const weapon of resolution.weaponsToAdd) addCustomWeapon(weapon);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         const pictureNote = restored > 0
           ? ' Picture restored.'

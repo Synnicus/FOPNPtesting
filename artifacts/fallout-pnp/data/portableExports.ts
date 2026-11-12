@@ -552,6 +552,51 @@ export function createVehicleBundle(
   };
 }
 
+export type ImportConflictChoice = 'replace' | 'keep' | 'cancel';
+
+export type VehicleImportResolution =
+  | { kind: 'cancel' }
+  | { kind: 'keep' }
+  | {
+    kind: 'import';
+    vehicle: VehicleProfile;
+    weaponsToAdd: Weapon[];
+    weaponsToReplace: Weapon[];
+  };
+
+export function resolveVehicleImportChoices({
+  vehicle,
+  customWeapons: importedWeapons,
+  existingVehicle,
+  existingWeapons,
+  vehicleChoice,
+  weaponChoice,
+}: {
+  vehicle: VehicleProfile;
+  customWeapons: readonly Weapon[];
+  existingVehicle?: VehicleProfile;
+  existingWeapons: readonly Weapon[];
+  vehicleChoice: ImportConflictChoice;
+  weaponChoice: ImportConflictChoice;
+}): VehicleImportResolution {
+  if (existingVehicle && vehicleChoice === 'cancel') return { kind: 'cancel' };
+  if (existingVehicle && vehicleChoice === 'keep') return { kind: 'keep' };
+  if (weaponChoice === 'cancel') return { kind: 'cancel' };
+
+  const existingWeaponIds = new Set(existingWeapons.map(weapon => weapon.id));
+  const weaponsToAdd = importedWeapons.filter(weapon => !existingWeaponIds.has(weapon.id));
+  const weaponsToReplace = weaponChoice === 'replace'
+    ? importedWeapons.filter(weapon => existingWeaponIds.has(weapon.id))
+    : [];
+
+  return {
+    kind: 'import',
+    vehicle,
+    weaponsToAdd,
+    weaponsToReplace,
+  };
+}
+
 const BUILT_IN_VEHICLE_EXPORT_WEAPON_IDS = new Set(
   [...BUILT_IN_WEAPONS, ...BUILT_IN_VEHICLE_WEAPONS].map(weapon => weapon.id),
 );
