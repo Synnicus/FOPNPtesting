@@ -371,30 +371,32 @@ test('poison fuel checks every eligible creature in the selected flamethrower st
   assert.match(combatPoisonApply, /addEffect\(result\.targetId,\s*makePoisonedEffect\(result\.poison,\s*weapon\.name\)\)/);
 });
 
-test('double-shot profiles multiply weapon and legacy ammunition dice without changing a single shot', () => {
-  const weapon = weaponById('punch_gun');
+test('double-shot profiles multiply weapon and legacy ammunition damage without changing a single shot', () => {
+  const weapon = weaponById('winchester_sawed_off_shotgun');
   const ammo = AMMO_TYPES.find(candidate => candidate.id === '12ga_buckshot');
   assert.ok(ammo);
 
   const singleShot = getWeaponAmmoDamageProfile(weapon, ammo);
-  assert.deepEqual([singleShot.weaponDiceCount, singleShot.ammoDiceCount], [1, 1]);
+  assert.deepEqual([singleShot.weaponDiceCount, singleShot.ammoDiceCount], [2, 1]);
+  assert.deepEqual([singleShot.weaponBonus, singleShot.ammoBonus], [weapon.damageBonus, ammo.dmgBonus]);
 
   const doubleShot = getWeaponAmmoDamageProfile(weapon, ammo, 2);
-  assert.deepEqual([doubleShot.weaponDiceCount, doubleShot.ammoDiceCount], [2, 2]);
-  assert.deepEqual([doubleShot.weaponBonus, doubleShot.ammoBonus], [weapon.damageBonus, ammo.dmgBonus]);
+  assert.deepEqual([doubleShot.weaponDiceCount, doubleShot.ammoDiceCount], [4, 2]);
+  assert.deepEqual([doubleShot.weaponBonus, doubleShot.ammoBonus], [weapon.damageBonus * 2, ammo.dmgBonus * 2]);
 });
 
-test('double-shot ammo flat damage is counted per barrel in detailed and streamlined damage', () => {
+test('double-shot repeats weapon and ammo flat damage in detailed and streamlined damage', () => {
   const weapon = weaponById('winchester_sawed_off_shotgun');
   const buckshot = AMMO_TYPES.find(candidate => candidate.id === '12ga_buckshot');
   assert.ok(buckshot);
   const ammoWithFlatDamage = { ...buckshot, dmgBonus: 3 };
+  const singleShot = rollWeaponAmmoDamage(weapon, ammoWithFlatDamage, sides => sides);
   const roll = rollWeaponAmmoDamage(weapon, ammoWithFlatDamage, sides => sides, { shotCountMultiplier: 2 });
 
   assert.deepEqual(
-    [roll.profile.weaponDiceCount, roll.profile.ammoDiceCount, roll.profile.ammoBonus],
-    [4, 2, 6],
-    'two manual damage rolls double the ammo dice and its per-roll flat bonus',
+    [roll.profile.weaponDiceCount, roll.profile.ammoDiceCount, roll.profile.weaponBonus, roll.profile.ammoBonus],
+    [4, 2, weapon.damageBonus * 2, 6],
+    'two manual damage rolls double weapon and ammo dice and include both flat bonuses per roll',
   );
 
   // Detailed combat sends dice and flat bonuses through the shared damage pipeline.
@@ -408,10 +410,11 @@ test('double-shot ammo flat damage is counted per barrel in detailed and streaml
 
   // Streamlined combat consumes the same roll helper's combined pre-protection total.
   const streamlinedDamage = roll.totalDamage;
+  assert.equal(singleShot.totalDamage, 43, 'a single shot retains one weapon and ammo bonus');
   assert.equal(roll.diceDamage, 52);
-  assert.equal(detailedDamage, 72);
-  assert.equal(streamlinedDamage, 72);
-  assert.equal(detailedDamage, streamlinedDamage, 'both damage paths include the ammo flat bonus twice');
+  assert.equal(detailedDamage, 86);
+  assert.equal(streamlinedDamage, 86);
+  assert.equal(detailedDamage, streamlinedDamage, 'both damage paths include weapon and ammo flat bonuses twice');
 });
 
 test('double-shot ammo requires two loaded rounds, spends both, and leaves reserves untouched', () => {

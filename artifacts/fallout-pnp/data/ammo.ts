@@ -138,7 +138,9 @@ export function getWeaponAmmoDamageProfile(
   return {
     weaponDiceCount: hasComponents ? 0 : weapon.damageDieCount * shotCountMultiplier,
     weaponDie: weapon.damageDie,
-    weaponBonus: weapon.damageBonus,
+    // Double-shot weapons make two damage rolls (manual pp. 30–32), so each
+    // barrel includes the weapon's printed flat damage bonus.
+    weaponBonus: weapon.damageBonus * shotCountMultiplier,
     ammoDiceCount,
     ammoDie: ammoDiceCount > 0 ? ammo!.dmgDie : 0,
     // A double-shot is two damage rolls (manual pp. 30–31), so each legacy
