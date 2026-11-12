@@ -430,7 +430,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
             <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
               {editTemplate ? (editTemplate.isCustom ? 'EDIT CUSTOM NPC' : 'EDIT PRE-MADE NPC') : 'CREATE CUSTOM NPC'}
             </Text>
-            <TouchableOpacity onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
+            <TouchableOpacity testID="custom-npc-close" accessibilityRole="button" accessibilityLabel="Close custom NPC editor" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
           </View>
 
           {/* Copy from template */}
@@ -465,12 +465,19 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
             ))}
           </View>
 
-          <ScrollView scrollEnabled={!portraitCropDragging} style={{ flexShrink: 1 }} contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, gap: 12, paddingBottom: 100 }}>
+          <ScrollView
+            testID="custom-npc-scroll"
+            scrollEnabled={!portraitCropDragging}
+            style={mobileWebLandscape ? { flex: 1, minHeight: 0 } : { flexShrink: 1 }}
+            contentContainerStyle={{ padding: mobileWebLandscape ? 10 : 16, gap: 12, paddingBottom: 100 }}
+            keyboardShouldPersistTaps="handled"
+          >
             {tab === 'basics' && (
               <>
                 <TextInput
                   style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 12, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 16 }}
                   placeholder="NPC Name*" placeholderTextColor={colors.mutedForeground}
+                  testID="custom-npc-name"
                   value={name} onChangeText={setName}
                 />
                 <TextInput
@@ -782,6 +789,7 @@ function CustomNPCModal({ visible, onClose, onSave, editTemplate, allWeapons, al
 
           <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
             <TouchableOpacity
+              testID="custom-npc-save"
               style={{ paddingVertical: 14, borderRadius: colors.radius, backgroundColor: name.trim() ? colors.primary : colors.secondary, alignItems: 'center' }}
               onPress={handleSave} disabled={!name.trim()}
             >
@@ -1071,6 +1079,7 @@ export default function BestiaryScreen() {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>BESTIARY</Text>
           <TouchableOpacity
+            testID="open-custom-npc"
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => { setEditingTemplate(null); setShowCustomForm(true); }}
           >

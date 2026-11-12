@@ -716,7 +716,8 @@ export default function CampaignLibraryModal({
         </View>
 
         <KeyboardAwareScrollViewCompat
-          style={{ flex: 1 }}
+          testID="campaign-library-scroll"
+          style={{ flex: 1, ...(mobileWebLandscape ? { minHeight: 0 } : {}) }}
           contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 26, gap: 12 }}
           keyboardShouldPersistTaps="handled"
           bottomOffset={30}

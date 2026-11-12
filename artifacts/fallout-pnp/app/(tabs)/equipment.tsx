@@ -715,6 +715,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
   initialCategory?: WeaponCategory;
 }) {
   const colors = useColors();
+  const mobileWebLandscape = useMobileWebLandscape();
   const {
     allAmmo, customWeaponMods, customPerks, campaignRuleTags, saveCustomRules, customCombatWeaponSoundProfiles,
   } = useApp();
@@ -997,14 +998,14 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.85)' }}>
-        <View style={{ maxHeight: '90%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
+        <View style={{ maxHeight: mobileWebLandscape ? '98%' : '90%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
               {isEditing
                 ? category === 'minesTraps' ? 'EDIT CUSTOM TRAP' : 'EDIT CUSTOM WEAPON'
                 : isCreatingTrap ? 'CREATE CUSTOM TRAP' : 'CREATE CUSTOM WEAPON'}
             </Text>
-            <TouchableOpacity testID="custom-weapon-modal-close" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
+            <TouchableOpacity testID="custom-weapon-modal-close" accessibilityRole="button" accessibilityLabel="Close custom weapon editor" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
           </View>
 
           {/* Copy from preset */}
@@ -1040,12 +1041,18 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
             </View>
           )}
 
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 100 }}>
+          <ScrollView
+            testID="custom-weapon-scroll"
+            style={mobileWebLandscape ? { flex: 1, minHeight: 0 } : undefined}
+            contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 100 }}
+            keyboardShouldPersistTaps="handled"
+          >
             {(isTrapForm || tab === 'basic') && (
               <>
                 <TextInput
                   style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: isValid ? colors.border : colors.destructive + '88', borderRadius: colors.radius, paddingHorizontal: 14, paddingVertical: 10, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 15 }}
                   placeholder={category === 'minesTraps' ? 'Trap name*' : 'Weapon name*'} placeholderTextColor={colors.mutedForeground}
+                  testID="custom-weapon-name"
                   value={name} onChangeText={setName}
                 />
                 <View style={{ gap: 6 }}>
@@ -1379,7 +1386,7 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
           </ScrollView>
 
           <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
-            <TouchableOpacity style={{ paddingVertical: 14, borderRadius: colors.radius, alignItems: 'center', backgroundColor: isValid ? colors.primary : colors.secondary, opacity: isValid ? 1 : 0.5 }} onPress={handleSave} disabled={!isValid}>
+            <TouchableOpacity testID="custom-weapon-save" accessibilityRole="button" style={{ paddingVertical: 14, borderRadius: colors.radius, alignItems: 'center', backgroundColor: isValid ? colors.primary : colors.secondary, opacity: isValid ? 1 : 0.5 }} onPress={handleSave} disabled={!isValid}>
               <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: isValid ? colors.primaryForeground : colors.mutedForeground }}>
                 {isEditing ? 'SAVE CHANGES' : category === 'minesTraps' ? 'CREATE TRAP' : 'CREATE WEAPON'}
               </Text>
@@ -1406,6 +1413,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
   editArmor?: Armor | null;
 }) {
   const colors = useColors();
+  const mobileWebLandscape = useMobileWebLandscape();
   const { campaignRuleTags, customWeaponMods, customPerks, saveCustomRules } = useApp();
   const [name, setName] = useState('');
   const [slot, setSlot] = useState<'body' | 'helmet'>('body');
@@ -1575,10 +1583,10 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.85)' }}>
-        <View style={{ maxHeight: '85%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
+        <View style={{ maxHeight: mobileWebLandscape ? '98%' : '85%', backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>{isEditing ? 'EDIT CUSTOM ARMOR' : 'CREATE CUSTOM ARMOR'}</Text>
-            <TouchableOpacity onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
+            <TouchableOpacity testID="custom-armor-close" accessibilityRole="button" accessibilityLabel="Close custom armor editor" onPress={onClose}><Feather name="x" size={22} color={colors.mutedForeground} /></TouchableOpacity>
           </View>
 
           {/* Copy from preset */}
@@ -1612,12 +1620,18 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
             ))}
           </View>
 
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 100 }}>
+          <ScrollView
+            testID="custom-armor-scroll"
+            style={mobileWebLandscape ? { flex: 1, minHeight: 0 } : undefined}
+            contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 100 }}
+            keyboardShouldPersistTaps="handled"
+          >
             {tab === 'dt' && (
               <>
                 <TextInput
                   style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 12, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 15 }}
                   placeholder="Armor name*" placeholderTextColor={colors.mutedForeground}
+                  testID="custom-armor-name"
                   value={name} onChangeText={setName}
                 />
                 <SelectableTagMenu
@@ -1688,7 +1702,7 @@ function ArmorFormModal({ visible, onClose, onSave, editArmor }: {
           </ScrollView>
 
           <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
-            <TouchableOpacity style={{ paddingVertical: 14, borderRadius: colors.radius, alignItems: 'center', backgroundColor: isValid ? colors.primary : colors.secondary, opacity: isValid ? 1 : 0.5 }} onPress={handleSave} disabled={!isValid}>
+            <TouchableOpacity testID="custom-armor-save" accessibilityRole="button" style={{ paddingVertical: 14, borderRadius: colors.radius, alignItems: 'center', backgroundColor: isValid ? colors.primary : colors.secondary, opacity: isValid ? 1 : 0.5 }} onPress={handleSave} disabled={!isValid}>
               <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: isValid ? colors.primaryForeground : colors.mutedForeground }}>{isEditing ? 'SAVE CHANGES' : 'CREATE ARMOR'}</Text>
             </TouchableOpacity>
           </View>
@@ -3231,6 +3245,7 @@ export default function EquipmentScreen() {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>EQUIPMENT</Text>
           <TouchableOpacity
+            testID={tab === 'armor' ? 'open-custom-armor' : tab === 'weapons' ? 'open-custom-weapon' : undefined}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }}
             onPress={() => {
               if (tab === 'weapons') openNewWeapon();

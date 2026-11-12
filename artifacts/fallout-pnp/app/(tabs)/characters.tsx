@@ -1443,7 +1443,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
         </ScrollableTabStrip>
 
         <KeyboardAwareScrollViewCompat
-          style={{ flex: 1 }}
+          testID="character-editor-scroll"
+          style={{ flex: 1, ...(mobileWebLandscape ? { minHeight: 0 } : {}) }}
           contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 100, width: '100%', maxWidth: Platform.OS === 'web' && windowWidth >= 900 ? 1240 : 820, alignSelf: 'center' }}
           keyboardShouldPersistTaps="handled"
           scrollEnabled={!cropDragging}
@@ -4238,7 +4239,7 @@ export default function CharactersScreen() {
               <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>PREMADE</Text>
             </TouchableOpacity>
             <AppTourTarget id="characters.newCharacter">
-              <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); completeCharacterTourAction('character-form-opened'); }}>
+              <TouchableOpacity testID="open-character-editor" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: colors.radius }} onPress={() => { setEditingChar(null); setShowForm(true); completeCharacterTourAction('character-form-opened'); }}>
                 <Feather name="plus" size={14} color={colors.primaryForeground} />
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground, letterSpacing: 1 }}>NEW CHARACTER</Text>
               </TouchableOpacity>

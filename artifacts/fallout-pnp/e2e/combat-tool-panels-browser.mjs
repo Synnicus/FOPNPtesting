@@ -310,6 +310,163 @@ async function resizeViewport(width, height) {
   return stableGeometry();
 }
 
+async function assertShortLandscapeFormReachable({ name, inputId, scrollId, actionIds, closeId }) {
+  await waitFor(
+    `!!document.querySelector('[data-testid="${inputId}"]')`,
+    `${name} text field to appear`,
+  );
+  await delay(350);
+  const fieldBounds = await evaluate(`(() => {
+    const field = document.querySelector('[data-testid="${inputId}"]');
+    field.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const rect = field.getBoundingClientRect();
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    };
+  })()`);
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: fieldBounds.x, y: fieldBounds.y,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: fieldBounds.x, y: fieldBounds.y, button: 'left', buttons: 1, clickCount: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: fieldBounds.x, y: fieldBounds.y, button: 'left', buttons: 0, clickCount: 1,
+  });
+  const focusedBeforeResize = await evaluate(`(() => {
+    const field = document.querySelector('[data-testid="${inputId}"]');
+    return field === document.activeElement || field.contains(document.activeElement);
+  })()`);
+  assert.ok(focusedBeforeResize,
+    `${name}: the text field should receive focus before the viewport shrinks`);
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 844, height: 260, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    'window.innerWidth === 844 && window.innerHeight === 260',
+    `${name} viewport to shorten while the field is focused`,
+  );
+  const focusedAfterResize = await evaluate(`(() => {
+    const field = document.querySelector('[data-testid="${inputId}"]');
+    return field === document.activeElement || field.contains(document.activeElement);
+  })()`);
+  assert.equal(focusedAfterResize, true,
+    `${name}: the focused field should remain active after the keyboard-sized resize`);
+
+  const metrics = await evaluate(`(() => {
+    const scroll = document.querySelector('[data-testid="${scrollId}"]');
+    const input = document.querySelector('[data-testid="${inputId}"]');
+    if (!scroll || !input) return null;
+    return {
+      clientHeight: scroll.clientHeight,
+      scrollHeight: scroll.scrollHeight,
+      scrollTop: scroll.scrollTop,
+      scrollable: getComputedStyle(scroll).overflowY,
+    };
+  })()`);
+  assert.ok(metrics && metrics.clientHeight > 0,
+    `${name}: expected a visible form scroll area, got ${JSON.stringify(metrics)}`);
+  assert.ok(metrics.scrollHeight > metrics.clientHeight,
+    `${name}: the form should retain scrollable content after the viewport shrinks, got ${JSON.stringify(metrics)}`);
+
+  const checkReachable = async (testId, label, scrollToEnd = false) => {
+    const result = await evaluate(`(() => {
+      const scroll = document.querySelector('[data-testid="${scrollId}"]');
+      const target = document.querySelector('[data-testid="${testId}"]');
+      const shouldScrollToEnd = ${JSON.stringify(scrollToEnd)};
+      if (!target) return null;
+      const ancestors = [];
+      for (let node = target.parentElement; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (node.scrollHeight > node.clientHeight + 1 && /(auto|scroll)/.test(style.overflowY)) {
+          if (shouldScrollToEnd) {
+            node.scrollTop = node.scrollHeight;
+          } else {
+            const targetRect = target.getBoundingClientRect();
+            const scrollRect = node.getBoundingClientRect();
+            const delta = targetRect.top < scrollRect.top
+              ? targetRect.top - scrollRect.top
+              : targetRect.bottom > scrollRect.bottom
+                ? targetRect.bottom - scrollRect.bottom
+                : 0;
+            node.scrollTop = Math.max(0, Math.min(
+              node.scrollHeight - node.clientHeight,
+              node.scrollTop + delta,
+            ));
+          }
+          node.dispatchEvent(new Event('scroll', { bubbles: true }));
+          ancestors.push({
+            tag: node.tagName,
+            testId: node.getAttribute('data-testid'),
+            scrollTop: node.scrollTop,
+            scrollHeight: node.scrollHeight,
+            clientHeight: node.clientHeight,
+            overflowY: style.overflowY,
+          });
+        }
+      }
+      const rect = target.getBoundingClientRect();
+      const scrollRect = scroll?.getBoundingClientRect();
+      return {
+        top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right,
+        width: rect.width, height: rect.height,
+        disabled: target.disabled ?? false,
+        viewportHeight: window.innerHeight,
+        scrollTop: scroll?.scrollTop ?? null,
+        scrollHeight: scroll?.scrollHeight ?? null,
+        clientHeight: scroll?.clientHeight ?? null,
+        scrollBounds: scrollRect ? { top: scrollRect.top, bottom: scrollRect.bottom } : null,
+        ancestors,
+      };
+    })()`);
+    assert.ok(result && result.width > 0 && result.height > 0
+      && result.top >= -1 && result.bottom <= result.viewportHeight + 1,
+    `${name}: ${label} should be reachable in the shortened viewport: ${JSON.stringify(result)}`);
+    return result;
+  };
+
+  await checkReachable(inputId, 'the focused field');
+  for (const actionId of actionIds) await checkReachable(actionId, actionId, true);
+  await checkReachable(closeId, 'the dialog close action');
+  console.log(`${name} remained scrollable at 844x260 with its focused field and controls reachable.`);
+}
+
+async function assertShortLandscapeDialogScrollable({ name, scrollId, closeId }) {
+  await delay(350);
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 844, height: 260, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    'window.innerWidth === 844 && window.innerHeight === 260',
+    `${name} viewport to shorten`,
+  );
+  const metrics = await evaluate(`(() => {
+    const scroll = document.querySelector('[data-testid="${scrollId}"]');
+    if (!scroll) return null;
+    scroll.scrollTop = scroll.scrollHeight;
+    scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+    return {
+      clientHeight: scroll.clientHeight,
+      scrollHeight: scroll.scrollHeight,
+      scrollTop: scroll.scrollTop,
+      maxScrollTop: scroll.scrollHeight - scroll.clientHeight,
+    };
+  })()`);
+  assert.ok(metrics && metrics.clientHeight > 0 && metrics.scrollHeight > metrics.clientHeight
+    && metrics.scrollTop > 0 && metrics.maxScrollTop > 0,
+    `${name} should keep scrolling its settings after the viewport shortens: ${JSON.stringify(metrics)}`);
+  const close = await evaluate(`(() => {
+    const target = document.querySelector('[data-testid="${closeId}"]');
+    if (!target) return null;
+    const rect = target.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom, height: rect.height, viewportHeight: window.innerHeight };
+  })()`);
+  assert.ok(close && close.height > 0 && close.top >= -1 && close.bottom <= close.viewportHeight + 1,
+    `${name}: the close action should remain visible while its settings scroll: ${JSON.stringify(close)}`);
+  console.log(`${name} remained scrollable at 844x260 with its close action reachable.`);
+}
+
 async function dragOutsidePanel(dx, dy, xRatio = 0.5, yRatio = 0.5) {
   const rect = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
@@ -1073,7 +1230,137 @@ try {
     console.log(`${tab.name} landscape bounds: ${JSON.stringify(tabLayout)}`);
   }
 
+  const setFormLandscapeHeight = async height => {
+    await cdp('Emulation.setDeviceMetricsOverride', {
+      width: 844, height, deviceScaleFactor: 1, mobile: false,
+    });
+    await waitFor(
+      `window.innerWidth === 844 && window.innerHeight === ${height}`,
+      `form-test viewport to become 844x${height}`,
+    );
+  };
+
+  // Campaign Options has no text inputs of its own, so verify its settings
+  // scroll and close control remain reachable in the keyboard-sized viewport.
+  await click('campaign-options-button');
+  await waitFor(
+    `!!document.querySelector('[data-testid="campaign-options-modal"]')`,
+    'Campaign Options to open',
+  );
+  await assertShortLandscapeDialogScrollable({
+    name: 'Campaign Options',
+    scrollId: 'campaign-options-scroll',
+    closeId: 'campaign-options-close',
+  });
+  await click('campaign-options-close');
+  await setFormLandscapeHeight(390);
+
+  // Campaign Library's save form includes both Save and Cancel actions below
+  // its text fields.
+  await click('campaign-save-button');
+  await waitFor(
+    `!!document.querySelector('[data-testid="campaign-library-modal"]')`,
+    'Campaign Library to open',
+  );
+  await click('save-current-campaign');
+  await waitFor(
+    `!!document.querySelector('[data-testid="new-campaign-name"]')`,
+    'Campaign Library save form to open',
+  );
+  await assertShortLandscapeFormReachable({
+    name: 'Campaign Library save form',
+    inputId: 'new-campaign-name',
+    scrollId: 'campaign-library-scroll',
+    actionIds: ['confirm-save-campaign', 'cancel-save-campaign'],
+    closeId: 'close-campaign-library',
+  });
+  await click('cancel-save-campaign');
+  await click('close-campaign-library');
+  await setFormLandscapeHeight(390);
+
+  await cdp('Page.navigate', { url: `${baseUrl}/bestiary?platform=web` });
+  await waitFor(`!!document.querySelector('[data-testid="open-custom-npc"]')`, 'Bestiary custom NPC control');
+  await click('open-custom-npc');
+  await assertShortLandscapeFormReachable({
+    name: 'Custom NPC form',
+    inputId: 'custom-npc-name',
+    scrollId: 'custom-npc-scroll',
+    actionIds: ['custom-npc-save'],
+    closeId: 'custom-npc-close',
+  });
+  await click('custom-npc-close');
+  await setFormLandscapeHeight(390);
+
+  await cdp('Page.navigate', { url: `${baseUrl}/characters?platform=web` });
+  await waitFor(`!!document.querySelector('[data-testid="open-character-editor"]')`, 'Characters new-character control');
+  await click('open-character-editor');
+  await assertShortLandscapeFormReachable({
+    name: 'Character editor',
+    inputId: 'character-name-input',
+    scrollId: 'character-editor-scroll',
+    actionIds: ['character-save'],
+    closeId: 'character-editor-close',
+  });
+  await click('character-editor-close');
+  await setFormLandscapeHeight(390);
+
+  await cdp('Page.navigate', { url: `${baseUrl}/equipment?platform=web` });
+  await waitFor(`!!document.querySelector('[data-testid="open-custom-weapon"]')`, 'Equipment custom weapon control');
+  await click('open-custom-weapon');
+  await assertShortLandscapeFormReachable({
+    name: 'Custom weapon form',
+    inputId: 'custom-weapon-name',
+    scrollId: 'custom-weapon-scroll',
+    actionIds: ['custom-weapon-save'],
+    closeId: 'custom-weapon-modal-close',
+  });
+  await click('custom-weapon-modal-close');
+  await setFormLandscapeHeight(390);
+
+  await click('equipment-tab-armor');
+  await click('open-custom-armor');
+  await assertShortLandscapeFormReachable({
+    name: 'Custom armor form',
+    inputId: 'custom-armor-name',
+    scrollId: 'custom-armor-scroll',
+    actionIds: ['custom-armor-save'],
+    closeId: 'custom-armor-close',
+  });
+  await click('custom-armor-close');
+
+  // Ensure the landscape-only scroll sizing is removed in portrait mode.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 844, deviceScaleFactor: 1, mobile: false,
+  });
+  await cdp('Page.navigate', { url: `${baseUrl}/characters?platform=web` });
+  await waitFor(
+    `window.innerWidth === 390 && window.innerHeight === 844
+      && !!document.querySelector('[data-testid="open-character-editor"]')`,
+    'the Characters tab to return to portrait dimensions',
+  );
+  await click('open-character-editor');
+  await delay(350);
+  const portraitEditorBounds = await evaluate(`(() => {
+    const bounds = testId => {
+      const rect = document.querySelector('[data-testid="' + testId + '"]').getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, height: rect.height };
+    };
+    return {
+      close: bounds('character-editor-close'),
+      save: bounds('character-save'),
+      viewportHeight: window.innerHeight,
+    };
+  })()`);
+  for (const control of ['close', 'save']) {
+    assert.ok(portraitEditorBounds[control].height > 0
+      && portraitEditorBounds[control].top >= -1
+      && portraitEditorBounds[control].bottom <= portraitEditorBounds.viewportHeight + 1,
+    `Portrait character editing should keep ${control} visible: ${JSON.stringify(portraitEditorBounds)}`);
+  }
+  await click('character-editor-close');
+
   console.log(`Mobile combat HUD bounds: ${JSON.stringify(mobileHud)}`);
+  console.log('Browser forms passed: Campaign Options, Campaign Library, custom NPC, character, and equipment editors remain reachable after a keyboard-sized landscape resize; portrait sizing remains unchanged.');
   console.log('Browser combat interaction passed: camera gestures, portrait and landscape HUD layouts, landscape tab bounds, tool panels, off-turn focus, and unchanged initiative/AP.');
 } catch (error) {
   failWithServerOutput(error);

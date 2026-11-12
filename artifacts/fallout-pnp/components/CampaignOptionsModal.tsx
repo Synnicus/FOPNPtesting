@@ -823,6 +823,7 @@ export default function CampaignOptionsModal({
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Close campaign options"
+              testID="campaign-options-close"
               onPress={closeOptions}
               style={{ padding: 6 }}
             >
@@ -831,6 +832,8 @@ export default function CampaignOptionsModal({
           </View>
 
           <KeyboardAwareScrollViewCompat
+            testID="campaign-options-scroll"
+            style={mobileWebLandscape ? { flex: 1, minHeight: 0 } : undefined}
             contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 28, gap: 10 }}
             keyboardShouldPersistTaps="handled"
             bottomOffset={20}
