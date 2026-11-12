@@ -128,7 +128,7 @@ function RecoverableSvgImage({
   );
 }
 
-function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, clipPath, reloadKey }: {
+function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, clipPath, reloadKey, testID }: {
   source: string | number;
   x: number;
   y: number;
@@ -137,12 +137,14 @@ function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, cl
   preserveAspectRatio: string;
   clipPath?: string;
   reloadKey: number;
+  testID?: string;
 }) {
   const staticSource = useStaticArtworkUri(source);
   if (staticSource === null) return null;
   return (
     <RecoverableSvgImage
       reloadKey={reloadKey}
+      testID={testID}
       href={staticSource}
       x={x}
       y={y}
@@ -764,7 +766,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             />
           );
         })}
-        <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3.5} fill="#b84237" rx={1.5} />
+        <Rect testID={`tactical-board-token-health-${t.characterId}`}
+          x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR} height={3.5} fill="#b84237" rx={1.5} />
         {hpPct > 0 ? <Rect x={p.x - tokenR} y={p.y + tokenR + 2} width={2 * tokenR * hpPct} height={3.5} fill="#54a960" rx={1.5} /> : null}
         {apCount > 0 ? Array.from({ length: apCount }, (_, index) => {
           const spacing = Math.min(3.2, (2 * tokenR) / apCount);
@@ -798,11 +801,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                 : null;
           const crewTargetOpacity = crewTargetBand === 'unavailable' ? 0.15 : 0.3;
           return (
-            <G key={member.id}>
+            <G key={member.id} testID={`vehicle-crew-badge-${member.id}`}>
               <Defs>
                 <ClipPath id={clipId}><Circle cx={cx} cy={cy} r={size / 2} /></ClipPath>
               </Defs>
               <Circle
+                testID={`vehicle-crew-badge-outline-${member.id}`}
                 cx={cx}
                 cy={cy}
                 r={size / 2}
@@ -811,6 +815,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                 strokeWidth={selectedCrew ? 1.75 : 0.8}
               />
               <StaticTokenImage
+                testID={`vehicle-crew-badge-portrait-${member.id}`}
                 source={portrait}
                 x={cx - size / 2}
                 y={cy - size / 2}
@@ -835,7 +840,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             </G>
           );
         })}
-        <SvgText x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
+        <SvgText testID={`tactical-board-token-label-${t.characterId}`}
+          x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
           {(ch?.name ?? '?').slice(0, 14)}
         </SvgText>
         {t.path ? <Path d={t.path.cells.map((cl, i) => { const q = cellPoint(cl, board.grid, CELL); return `${i ? 'L' : `M${p.x} ${p.y}L`}${q.x} ${q.y}`; }).join('')}

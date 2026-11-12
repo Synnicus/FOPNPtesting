@@ -42,6 +42,7 @@ function RootLayoutNav() {
         <Stack.Screen name="combat-burst-audio-test" options={{ headerShown: false }} />
         <Stack.Screen name="scene-performance-test" options={{ headerShown: false }} />
         <Stack.Screen name="vehicle-artwork-test" options={{ headerShown: false }} />
+        <Stack.Screen name="vehicle-crew-badges-test" options={{ headerShown: false }} />
       </Stack>
       <AppTourOverlay />
     </View>
