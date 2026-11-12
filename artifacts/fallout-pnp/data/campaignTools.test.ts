@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   createCampaignMapExport,
   exportCampaignMap,
+  findDuplicateCampaignMap,
   normalizeCampaignMap,
   normalizeCampaignTable,
   parseCampaignMapImport,
@@ -180,6 +181,24 @@ test('map JSON import preserves embedded images, locations, and party positions'
   const imported = parseCampaignMapImport(createCampaignMapExport(map).json);
 
   assert.deepEqual(imported, { ok: true, map });
+});
+
+test('map duplicate detection matches the exported map ID without changing its portable data', () => {
+  const imported = {
+    id: 'map-1',
+    name: 'Junction',
+    description: '',
+    imageDataUri: 'data:image/png;base64,aGVsbG8=',
+    locations: [{ id: 'gate', name: 'North Gate', description: '', x: 0.25, y: 0.7 }],
+    party: [{ characterId: 'character-1', x: 0.4, y: 0.6 }],
+  };
+  const existing = { ...imported, id: 'map-1', description: 'Existing campaign copy' };
+
+  assert.equal(findDuplicateCampaignMap(imported, [existing]), existing);
+  assert.equal(findDuplicateCampaignMap(imported, [{ ...existing, id: 'different-map' }]), undefined);
+  assert.equal(imported.imageDataUri, 'data:image/png;base64,aGVsbG8=');
+  assert.deepEqual(imported.locations, [{ id: 'gate', name: 'North Gate', description: '', x: 0.25, y: 0.7 }]);
+  assert.deepEqual(imported.party, [{ characterId: 'character-1', x: 0.4, y: 0.6 }]);
 });
 
 test('map JSON import rejects malformed files, unsupported versions, and invalid map records', () => {

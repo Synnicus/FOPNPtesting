@@ -61,6 +61,13 @@ export function parseCampaignMapImport(json: string): CampaignMapImportResult {
   return map ? { ok: true, map } : { ok: false, reason: 'invalid-map' };
 }
 
+export function findDuplicateCampaignMap(
+  importedMap: CampaignMap,
+  campaignMaps: readonly CampaignMap[],
+): CampaignMap | undefined {
+  return campaignMaps.find(map => map.id === importedMap.id);
+}
+
 export async function exportCampaignMap(
   map: CampaignMap,
   platform: 'web' | 'native',

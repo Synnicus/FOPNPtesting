@@ -16,6 +16,7 @@ import { useAppTour } from '@/context/AppTourContext';
 import type { CampaignMap, CampaignTable, Character } from '@/context/types';
 import {
   exportCampaignMap,
+  findDuplicateCampaignMap,
   parseCampaignMapImport,
   rollEncounterTable,
   rollLootTable,
@@ -158,6 +159,15 @@ export default function CampaignToolsPanel({
     }
   };
 
+  const addImportedMap = (importedMap: CampaignMap, makeCopy = false) => {
+    const mapToAdd = makeCopy ? { ...importedMap, id: id() } : importedMap;
+    onChange({
+      lootTables,
+      encounterTables,
+      campaignMaps: [...campaignMaps, mapToAdd],
+    });
+  };
+
   const importMapJson = (json: string) => {
     const result = parseCampaignMapImport(json);
     if (!result.ok) {
@@ -174,14 +184,25 @@ export default function CampaignToolsPanel({
       return;
     }
 
-    const importedMap = campaignMaps.some(map => map.id === result.map.id)
-      ? { ...result.map, id: id() }
-      : result.map;
-    onChange({
-      lootTables,
-      encounterTables,
-      campaignMaps: [...campaignMaps, importedMap],
-    });
+    const duplicate = findDuplicateCampaignMap(result.map, campaignMaps);
+    if (!duplicate) {
+      addImportedMap(result.map);
+      return;
+    }
+
+    const message = translateText('"{0}" is already in this campaign. Keep the existing map or add another copy?')
+      .replace('{0}', () => duplicate.name || result.map.name);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`${translateText('Map already in campaign')}\n\n${message}`)) {
+        addImportedMap(result.map, true);
+      }
+      return;
+    }
+
+    Alert.alert(translateText('Map already in campaign'), message, [
+      { text: translateText('Keep existing'), style: 'cancel' },
+      { text: translateText('Add another copy'), onPress: () => addImportedMap(result.map, true) },
+    ]);
   };
 
   const importMap = async () => {
