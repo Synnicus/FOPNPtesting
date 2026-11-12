@@ -123,3 +123,21 @@ test('individual vehicle import applies the tested conflict resolution before mu
   assert.match(individualVehicleImport, /for \(const weapon of resolution\.weaponsToAdd\) addCustomWeapon\(weapon\)/,
     'the UI adds only linked weapons approved by the resolver');
 });
+
+test('individual character import adds missing custom ammo before normalizing the character', () => {
+  const individualCharacterImport = sourceBetween(
+    campaignTabSource,
+    'const { bundle, ignoredAssets } = parsed;',
+    'const importJsonFile = async',
+  );
+  const ammoMerge = individualCharacterImport.indexOf('for (const ammo of bundle.customAmmo ?? [])');
+  const characterCommit = individualCharacterImport.indexOf('if (characterExists) updateCharacter(importedCharacter)');
+
+  assert.notEqual(ammoMerge, -1, 'the character import processes custom ammo dependencies');
+  assert.ok(ammoMerge < characterCommit, 'custom ammo definitions are added before character normalization');
+  assert.match(
+    individualCharacterImport,
+    /if \(existingAmmoIds\.has\(ammo\.id\)\) continue;\s+addCustomAmmo\(ammo\);/,
+    'matching campaign ammo definitions are kept instead of overwritten',
+  );
+});

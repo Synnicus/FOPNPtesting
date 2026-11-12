@@ -39,7 +39,7 @@ import { getCampaignChemConditionTagId } from './chems.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
-import type { AmmoType } from './ammo.ts';
+import { AMMO_TYPES, resolveEquippedAmmoTypeId, type AmmoType } from './ammo.ts';
 import { getInjuryCauseText, updateInjuryCause } from './injuries.ts';
 import {
   areaProfileRange,
@@ -270,6 +270,93 @@ test('portable campaign round-trips a selected custom ammo id on its weapon', ()
     equippedCharacter.weaponAmmoStates,
     'the chosen compatible custom ammo id stays in the weapon state',
   );
+});
+
+test('individual character exports carry selected custom ammo and retain safe fallback behavior', () => {
+  const customRound: AmmoType = {
+    id: 'character-custom-round',
+    name: 'Character Custom Round',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 1,
+    dmgDie: 6,
+    dmgBonus: 0,
+    volume: 0,
+    components: [{
+      id: 'damage',
+      label: 'Damage',
+      type: 'normal',
+      dmgDieCount: 1,
+      dmgDie: 6,
+      dmgBonus: 0,
+    }],
+    isCustom: true,
+  };
+  const selectedWeapon: Weapon = {
+    ...customWeapon,
+    compatibleAmmo: [customRound.id, 'arrow'],
+  };
+  const selectedCharacter: Character = {
+    ...character,
+    equippedWeaponId: selectedWeapon.id,
+    inventoryWeaponIds: [selectedWeapon.id],
+    weaponAmmoStates: [{
+      weaponId: selectedWeapon.id,
+      currentAmmo: 3,
+      conditionBoxes: 0,
+      ammoTypeId: customRound.id,
+    }],
+  };
+  const exported = createCharacterBundle(
+    selectedCharacter,
+    [selectedWeapon],
+    [],
+    null,
+    [],
+    [customRound, { ...customRound, id: 'unselected-round' }],
+  );
+
+  assert.deepEqual(exported.customAmmo, [customRound], 'only the selected custom round is included');
+  const parsed = parseIndividualFile(JSON.stringify(exported));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.kind !== 'character') return;
+  assert.deepEqual(parsed.bundle.customAmmo, [customRound]);
+  assert.equal(
+    resolveEquippedAmmoTypeId(
+      selectedWeapon,
+      parsed.bundle.character.weaponAmmoStates[0].ammoTypeId,
+      [...AMMO_TYPES, ...parsed.bundle.customAmmo],
+    ),
+    customRound.id,
+    'a compatible selected custom round resolves after import',
+  );
+
+  const incompatibleWeapon = { ...selectedWeapon, compatibleAmmo: ['arrow'] };
+  assert.equal(
+    resolveEquippedAmmoTypeId(
+      incompatibleWeapon,
+      parsed.bundle.character.weaponAmmoStates[0].ammoTypeId,
+      [...AMMO_TYPES, ...parsed.bundle.customAmmo],
+    ),
+    'arrow',
+    'an incompatible selected round retains the normal compatible-ammo fallback',
+  );
+  assert.equal(
+    resolveEquippedAmmoTypeId(
+      selectedWeapon,
+      parsed.bundle.character.weaponAmmoStates[0].ammoTypeId,
+      AMMO_TYPES,
+    ),
+    'arrow',
+    'a missing custom definition retains the normal compatible-ammo fallback',
+  );
+
+  const legacyBundle = { ...exported } as typeof exported & { customAmmo?: AmmoType[] };
+  delete legacyBundle.customAmmo;
+  const legacyParsed = parseIndividualFile(JSON.stringify(legacyBundle));
+  assert.equal(legacyParsed.ok, true, 'older character exports remain importable without custom ammo');
+  if (legacyParsed.ok && legacyParsed.kind === 'character') assert.deepEqual(legacyParsed.bundle.customAmmo, []);
 });
 
 test('custom race profiles and racial tags survive individual and campaign portable exports', () => {

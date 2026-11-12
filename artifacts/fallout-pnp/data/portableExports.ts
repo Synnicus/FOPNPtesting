@@ -175,6 +175,7 @@ export interface PortableCharacterBundle {
   character: Character;
   customWeapons: Weapon[];
   customArmor: Armor[];
+  customAmmo?: AmmoType[];
   campaignRaceTags?: CampaignRaceTag[];
   assets: PortablePortraitAsset[];
 }
@@ -496,6 +497,7 @@ export function createCharacterBundle(
   customArmor: readonly Armor[],
   asset?: PortablePortraitAsset | null,
   campaignRaceTags: readonly CampaignRaceTag[] = [],
+  customAmmo: readonly AmmoType[] = [],
 ): PortableCharacterBundle {
   const validAsset = asset?.kind === 'character-portrait'
     && asset.characterId === character.id
@@ -504,12 +506,16 @@ export function createCharacterBundle(
     ? asset
     : null;
   const dependencies = referencedCustomEquipment(character, customWeapons, customArmor);
+  const selectedAmmoIds = new Set((character.weaponAmmoStates ?? [])
+    .map(state => state.ammoTypeId)
+    .filter((id): id is string => !!id));
   return {
     format: PORTABLE_EXPORT_FORMAT,
     version: PORTABLE_EXPORT_VERSION,
     kind: 'character',
     character: characterForBundle(character),
     ...dependencies,
+    customAmmo: customAmmo.filter(ammo => ammo.isCustom && selectedAmmoIds.has(ammo.id)),
     campaignRaceTags: campaignRaceTags.filter(tag => (character.raceTags ?? []).includes(tag.id)),
     assets: validAsset ? [validAsset] : [],
   };
@@ -1173,6 +1179,7 @@ function isCompletePortableCharacterBundle(value: unknown): value is PortableCha
     || !Array.isArray(value.assets)) return false;
   return value.customWeapons.every(item => isWeaponRecord(item) && item.isCustom)
     && value.customArmor.every(item => isArmorRecord(item) && item.isCustom)
+    && (value.customAmmo === undefined || isCustomAmmoCatalog(value.customAmmo))
     && hasUniqueIds(value.customWeapons)
     && hasUniqueIds(value.customArmor)
     && ((value.campaignRaceTags ?? []) as unknown[]).every(tag => isRecord(tag)
@@ -1271,6 +1278,7 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
         character: characterForBundle(sanitized.character),
         customWeapons: sanitized.customWeapons,
         customArmor: sanitized.customArmor,
+        customAmmo: Array.isArray(sanitized.customAmmo) ? sanitized.customAmmo as AmmoType[] : [],
         campaignRaceTags: sanitized.campaignRaceTags ?? [],
         assets: validAssets,
       },

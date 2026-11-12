@@ -290,8 +290,10 @@ export default function CampaignScreen() {
     encounterTables,
     campaignMaps,
     campaignRaceTags,
+    customAmmo,
     saveCampaignTools,
     saveCampaignRaceTags,
+    addCustomAmmo,
     allVehicles,
     allWeapons,
     allArmor,
@@ -664,6 +666,14 @@ export default function CampaignScreen() {
         if (exists && choice === 'replace') updateCustomArmor(armor);
         else if (!exists) addCustomArmor(armor);
       }
+      const existingAmmoIds = new Set(customAmmo.map(ammo => ammo.id));
+      let ammoAdded = 0;
+      for (const ammo of bundle.customAmmo ?? []) {
+        if (existingAmmoIds.has(ammo.id)) continue;
+        addCustomAmmo(ammo);
+        existingAmmoIds.add(ammo.id);
+        ammoAdded += 1;
+      }
       if (willImportCharacter && bundle.campaignRaceTags?.length) {
         const mergedTags = new Map(campaignRaceTags.map(tag => [tag.id, tag]));
         for (const tag of bundle.campaignRaceTags) {
@@ -683,6 +693,9 @@ export default function CampaignScreen() {
       const equipmentNote = equipmentAdded > 0
         ? ` Processed ${equipmentAdded} linked custom equipment item${equipmentAdded === 1 ? '' : 's'}.`
         : '';
+      const ammoNote = ammoAdded > 0
+        ? ` Added ${ammoAdded} selected custom ammo type${ammoAdded === 1 ? '' : 's'}.`
+        : '';
       const portraitNote = restored > 0
         ? ' Portrait restored.'
         : failed > 0
@@ -691,7 +704,7 @@ export default function CampaignScreen() {
       const ignoredNote = ignoredAssets > 0
         ? ` Ignored ${ignoredAssets} invalid portrait asset${ignoredAssets === 1 ? '' : 's'}.`
         : '';
-      showStatus('success', `${characterNote}${equipmentNote}${portraitNote}${ignoredNote}`);
+      showStatus('success', `${characterNote}${equipmentNote}${ammoNote}${portraitNote}${ignoredNote}`);
       setShowImportModal(false);
       setImportJson('');
     } catch {
@@ -794,7 +807,7 @@ export default function CampaignScreen() {
     try {
       setOperationProgress(`Collecting ${character.name}'s portrait…`);
       const asset = await readPortrait(character);
-      const bundle = createCharacterBundle(character, customWeapons, customArmor, asset, campaignRaceTags);
+      const bundle = createCharacterBundle(character, customWeapons, customArmor, asset, campaignRaceTags, customAmmo);
       const filename = sanitizeFilename(`${character.vehicle ? 'fallout-vehicle' : 'fallout-character'}-${character.name}`);
       setOperationProgress('Building export file…');
       await yieldToUi();
