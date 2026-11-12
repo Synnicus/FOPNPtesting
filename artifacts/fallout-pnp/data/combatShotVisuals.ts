@@ -71,6 +71,8 @@ export interface BoardShotRenderFrame {
   end: { x: number; y: number; z: number };
   flashVisible?: boolean;
   flashMeshOpacity?: number;
+  missFeedbackOpacity?: number;
+  reducedMotion?: boolean;
   positionScreen?: { x: number; y: number };
   targetScreen?: { x: number; y: number };
 }

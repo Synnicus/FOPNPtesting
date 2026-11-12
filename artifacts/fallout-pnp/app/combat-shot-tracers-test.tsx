@@ -70,6 +70,7 @@ export default function CombatShotTracersTestScreen() {
         id: string;
         boardMode: '2D' | '3D';
         now: number;
+        reducedMotion?: boolean;
       }>).detail;
       if (!detail || !['ballistic', 'laser', 'plasma'].includes(detail.kind)
         || !Array.isArray(detail.hits) || detail.hits.length === 0 || !detail.id
@@ -96,8 +97,9 @@ export default function CombatShotTracersTestScreen() {
         ...shot,
         // Put hits in the defender-flash window and misses just before their
         // overshoot endpoint so both outcomes can be asserted deterministically.
-        startedAt: detail.now
-          - (shot.hit ? shot.travelMs + 50 : shot.travelMs + 10) - shot.delayMs,
+        startedAt: detail.reducedMotion
+          ? detail.now - shot.delayMs
+          : detail.now - (shot.hit ? shot.travelMs + 50 : shot.travelMs + 10) - shot.delayMs,
       }));
       setShotAnimations(animations);
     };

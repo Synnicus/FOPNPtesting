@@ -357,7 +357,59 @@ try {
       );
     }
   }
-  console.log('Browser hit/miss tracer checks passed in both board views.');
+  await cdp('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  });
+  const reducedId = 'shot-reduced-motion-laser';
+  const reducedNow = await evaluate('Date.now()');
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-scenario', {
+    detail: {
+      id: ${JSON.stringify(reducedId)},
+      kind: 'laser',
+      hits: [true, false],
+      boardMode: '3D',
+      now: ${reducedNow},
+      reducedMotion: true,
+    },
+  }))`);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes(${JSON.stringify(reducedId)})`,
+    'the reduced-motion laser case to load',
+  );
+  const reducedFramesJson = await waitFor(
+    `(() => {
+      const frames = ['${reducedId}-0', '${reducedId}-1'].map(id =>
+        (window.__combatShotFrames ?? []).find(frame => frame.id === id),
+      );
+      return frames.every(frame => frame?.reducedMotion === true) ? JSON.stringify(frames) : null;
+    })()`,
+    'the 3D renderer to apply reduced motion',
+  );
+  const reducedFrames = JSON.parse(reducedFramesJson);
+  const reducedHit = reducedFrames[0];
+  const reducedMiss = reducedFrames[1];
+  for (const frame of reducedFrames) {
+    assert.equal(frame.projectileVisible, false, 'reduced motion should not show a traveling projectile');
+    assert.equal(frame.beamVisible, false, 'reduced motion should not show a traveling laser beam');
+    assert.equal(frame.progress, 1, 'reduced-motion shots should complete without travel');
+  }
+  assert.ok(reducedHit.flashOpacity > 0 && reducedHit.flashVisible && reducedHit.flashMeshOpacity > 0,
+    `Reduced-motion hit should retain a brief visible flash: ${JSON.stringify(reducedHit)}`);
+  assert.ok(reducedMiss.missFeedbackOpacity > 0,
+    `Reduced-motion miss should show a brief stationary marker: ${JSON.stringify(reducedMiss)}`);
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+    detail: { now: ${reducedNow + 250} },
+  }))`);
+  await waitFor(
+    `(() => {
+      const frames = ['${reducedId}-0', '${reducedId}-1'].map(id =>
+        (window.__combatShotFrames ?? []).find(frame => frame.id === id),
+      );
+      return frames[0]?.flashOpacity === 0 && frames[1]?.missFeedbackOpacity === 0;
+    })()`,
+    'reduced-motion hit and miss feedback to clear briefly',
+  );
+  console.log('Browser hit/miss checks passed in both board views and reduced-motion 3D.');
 } finally {
   if (socket?.readyState === WebSocket.OPEN) socket.close();
   await stopProcess(chrome);

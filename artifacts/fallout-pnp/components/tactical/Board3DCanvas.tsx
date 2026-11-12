@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { AppState, PanResponder, PixelRatio, Platform, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, AppState, PanResponder, PixelRatio, Platform, View, type LayoutChangeEvent } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { Renderer, TextureLoader } from 'expo-three';
 import * as THREE from 'three';
@@ -106,6 +106,7 @@ interface Props {
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
   shotNow?: number;
+  reduceMotion?: boolean;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   cinematicCameraEnabled?: boolean;
   cinematicCameraActive?: boolean;
@@ -359,6 +360,7 @@ interface ShotEffectRuntime {
   beam: THREE.Mesh | null;
   beamCore: THREE.Mesh | null;
   flash: THREE.Mesh | null;
+  missFeedback: THREE.Mesh | null;
 }
 
 interface ModelTemplate {
@@ -701,7 +703,7 @@ function updateCombatMotionAnimations(runtime: Runtime, props: Props, now: numbe
     addOffset(characterId, Math.cos(facing) * amount, Math.sin(facing) * amount);
   };
 
-  for (const shot of props.rangedMotionAnimations ?? []) {
+  for (const shot of props.reduceMotion ? [] : props.rangedMotionAnimations ?? []) {
     const attacker = tokenFor(shot.attackerId);
     const defender = tokenFor(shot.defenderId);
     if (!attacker || !defender) continue;
@@ -2175,9 +2177,20 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
     });
     const shot: ShotEffectRuntime = {
       animation, start, target, end,
-      projectile: null, tracer: null, beam: null, beamCore: null, flash: null,
+      projectile: null, tracer: null, beam: null, beamCore: null, flash: null, missFeedback: null,
     };
-    if (animation.kind === 'laser') {
+    if (props.reduceMotion) {
+      if (!animation.hit) {
+        shot.missFeedback = new THREE.Mesh(
+          new THREE.TorusGeometry(0.2, 0.035, 6, 24),
+          material('#f4d23c', 0),
+        );
+        shot.missFeedback.rotation.x = -Math.PI / 2;
+        shot.missFeedback.position.set(end.x, 0.045, end.z);
+        shot.missFeedback.renderOrder = 10_001;
+        runtime.content.add(shot.missFeedback);
+      }
+    } else if (animation.kind === 'laser') {
       shot.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 8), material(animation.color));
       shot.beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1, 6), material('#ffe4e4'));
       shot.beam.renderOrder = 10_002;
@@ -2206,7 +2219,33 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
 function updateShotAnimations(runtime: Runtime, now: number, reportFrames = false) {
   const frames: BoardShotRenderFrame[] = [];
   for (const shot of runtime.shotEffects) {
-    const sample = sampleShotAnimation(shot.animation, now);
+    const reducedAge = now - shot.animation.startedAt - shot.animation.delayMs;
+    const missFeedbackOpacity = shot.missFeedback && reducedAge >= 0 && reducedAge < 130
+      ? 1 - reducedAge / 130
+      : 0;
+    const reducedHitFlashOpacity = shot.animation.hit && !shot.projectile && !shot.beam
+      && reducedAge >= 0 && reducedAge < 200
+      ? 1 - reducedAge / 200
+      : 0;
+    const sample = shot.missFeedback
+      ? {
+          visible: missFeedbackOpacity > 0,
+          projectileVisible: false,
+          beamVisible: false,
+          progress: 1,
+          opacity: missFeedbackOpacity,
+          flashOpacity: 0,
+        }
+      : shot.animation.hit && !shot.projectile && !shot.beam && shot.flash
+        ? {
+            visible: reducedHitFlashOpacity > 0,
+            projectileVisible: false,
+            beamVisible: false,
+            progress: 1,
+            opacity: reducedHitFlashOpacity,
+            flashOpacity: reducedHitFlashOpacity,
+          }
+        : sampleShotAnimation(shot.animation, now);
     const current = shot.start.clone().lerp(shot.end, sample.progress);
     if (shot.projectile) {
       shot.projectile.visible = sample.projectileVisible;
@@ -2233,6 +2272,10 @@ function updateShotAnimations(runtime: Runtime, now: number, reportFrames = fals
       shot.flash.visible = sample.flashOpacity > 0;
       (shot.flash.material as THREE.MeshBasicMaterial).opacity = sample.flashOpacity * 0.42;
     }
+    if (shot.missFeedback) {
+      shot.missFeedback.visible = missFeedbackOpacity > 0;
+      (shot.missFeedback.material as THREE.MeshBasicMaterial).opacity = missFeedbackOpacity;
+    }
     if (reportFrames) {
       const positionNdc = current.clone().project(runtime.camera);
       const targetNdc = shot.target.clone().project(runtime.camera);
@@ -2252,6 +2295,8 @@ function updateShotAnimations(runtime: Runtime, now: number, reportFrames = fals
         flashMeshOpacity: shot.flash
           ? (shot.flash.material as THREE.MeshBasicMaterial).opacity
           : 0,
+        missFeedbackOpacity,
+        reducedMotion: !!shot.missFeedback || (!!shot.flash && !shot.projectile && !shot.beam),
         positionScreen: {
           x: (positionNdc.x + 1) * runtime.size.width / 2,
           y: (1 - positionNdc.y) * runtime.size.height / 2,
@@ -3352,7 +3397,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const colors = useColors();
   const runtimeRef = useRef<Runtime | null>(null);
   const previewSnapshotAttemptedRef = useRef(false);
-  const propsRef = useRef(props); propsRef.current = props;
+  const propsRef = useRef(props);
   const colorsRef = useRef(colors); colorsRef.current = colors;
   const facingPreviewRef = useRef<Props['facingPreview']>(null);
   const standeeDirectionPreviewRef = useRef<Props['standeeDirectionPreview']>(null);
@@ -3392,6 +3437,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   } | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const [reduceMotion, setReduceMotion] = useState(false);
+  propsRef.current = { ...props, reduceMotion };
   const buildRef = useRef<(runtime: Runtime) => void>(() => undefined);
   const viewRef = useRef<View | null>(null);
 
@@ -3462,7 +3509,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
     const current = propsRef.current;
     const sequence = cinematicSequenceRef.current;
-    appendScene(runtime, sequence
+    appendScene(runtime, sequence && !current.reduceMotion
       ? { ...current, shotAnimations: sequence.shots, cinematicCameraActive: true }
       : { ...current, cinematicCameraActive: false }, colorsRef.current);
   };
@@ -3692,9 +3739,15 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   };
 
   useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled?.().then(setReduceMotion).catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReduceMotion);
+    return () => sub?.remove?.();
+  }, []);
+
+  useEffect(() => {
     const previousShotBatchKey = lastShotBatchKeyRef.current;
     lastShotBatchKeyRef.current = shotBatchKey;
-    if (!props.cinematicCameraEnabled) {
+    if (reduceMotion || !props.cinematicCameraEnabled) {
       cinematicSequenceRef.current = null;
       syncCinematicActive(false);
     } else if (shotBatchKey && shotBatchKey !== previousShotBatchKey) {
@@ -3703,7 +3756,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, props.characters, props.attackerId, props.defenderId, props.shotAnimations, props.meleeAnimations,
+  }, [props.board, props.characters, props.attackerId, props.defenderId, props.shotAnimations, props.meleeAnimations, reduceMotion,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
     props.editingObstacleFootprint, props.cinematicCameraEnabled, shotBatchKey,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
