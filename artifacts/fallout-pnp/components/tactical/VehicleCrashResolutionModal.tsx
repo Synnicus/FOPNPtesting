@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
@@ -72,6 +72,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
   const [sinkingGearIds, setSinkingGearIds] = useState<string[]>([]);
   const [promptExitChoice, setPromptExitChoice] = useState<boolean | null>(null);
   const [applying, setApplying] = useState(false);
+  const applyingRef = useRef(false);
 
   const event = props.event;
   const vehicleCharacter = event
@@ -177,6 +178,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
     setLimbLocations(savedResolution?.limbLocations ?? {});
     setSinkingGearIds(initialSinkingGearIds);
     setPromptExitChoice(props.exitMode === 'prompt' ? null : props.exitMode === 'automatic');
+    applyingRef.current = false;
     setApplying(false);
     if (!savedResolution) {
       props.updateResolution(event.id, {
@@ -237,10 +239,11 @@ export default function VehicleCrashResolutionModal(props: Props) {
   };
 
   const applyGroundCrash = () => {
-    if (!event || !vehicleCharacter || !crashRolls || !frameRolls || applying) return;
+    if (!event || !vehicleCharacter || !crashRolls || !frameRolls || applyingRef.current) return;
     const forceExit = props.exitMode === 'automatic'
       || (props.exitMode === 'prompt' && promptExitChoice === true);
     if (props.exitMode === 'prompt' && promptExitChoice === null) return;
+    applyingRef.current = true;
     setApplying(true);
     const frameDamage = frameRolls.reduce((sum, roll) => sum + roll, 0);
     for (const occupant of occupants) {
@@ -314,7 +317,8 @@ export default function VehicleCrashResolutionModal(props: Props) {
   };
 
   const applyCapsize = () => {
-    if (!event || !vehicleCharacter?.vehicle || applying) return;
+    if (!event || !vehicleCharacter?.vehicle || applyingRef.current) return;
+    applyingRef.current = true;
     setApplying(true);
     const peopleOverboard = seaOccupants;
     const sunkByOwner = new Map<string, SinkingGearCandidate[]>();
