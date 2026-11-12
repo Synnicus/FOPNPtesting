@@ -2649,7 +2649,9 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 1,
-      depthTest: true,
+      // Status indicators are above their own artwork and must not be occluded
+      // by transparent or depth-writing faces in uploaded GLB models.
+      depthTest: false,
       depthWrite: false,
     });
     const missingHealth = new THREE.Mesh(

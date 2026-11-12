@@ -21,6 +21,7 @@ const tallModelCharacter = {
   currentAP: 7,
 };
 const tallStlModel = 'data:model/stl;base64,c29saWQgdGFsbApmYWNldCBub3JtYWwgMCAwIDEKb3V0ZXIgbG9vcAp2ZXJ0ZXggLTEgMCAtMQp2ZXJ0ZXggMSAwIC0xCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgLTEKdmVydGV4IDEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAxIDAgMQp2ZXJ0ZXggLTEgMCAxCnZlcnRleCAwIDggMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMQpvdXRlciBsb29wCnZlcnRleCAtMSAwIDEKdmVydGV4IC0xIDAgLTEKdmVydGV4IDAgOCAwCmVuZGxvb3AKZW5kZmFjZXQKZW5kc29saWQgdGFsbA==';
+const transparentGlbModel = 'data:model/gltf-binary;base64,Z2xURgIAAACwAgAATAIAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAiLCJnZW5lcmF0b3IiOiJjYW1lcmEgdHJhbnNwYXJlbmN5IGZpeHR1cmUifSwic2NlbmUiOjAsInNjZW5lcyI6W3sibm9kZXMiOlswXX1dLCJub2RlcyI6W3sibWVzaCI6MH1dLCJtZXNoZXMiOlt7InByaW1pdGl2ZXMiOlt7ImF0dHJpYnV0ZXMiOnsiUE9TSVRJT04iOjB9LCJtYXRlcmlhbCI6MCwibW9kZSI6NH1dfV0sIm1hdGVyaWFscyI6W3sicGJyTWV0YWxsaWNSb3VnaG5lc3MiOnsiYmFzZUNvbG9yRmFjdG9yIjpbMC43NSwwLjIsMC4yNSwwLjNdLCJtZXRhbGxpY0ZhY3RvciI6MCwicm91Z2huZXNzRmFjdG9yIjoxfSwiYWxwaGFNb2RlIjoiQkxFTkQiLCJkb3VibGVTaWRlZCI6dHJ1ZX1dLCJidWZmZXJzIjpbeyJieXRlTGVuZ3RoIjo3Mn1dLCJidWZmZXJWaWV3cyI6W3siYnVmZmVyIjowLCJieXRlT2Zmc2V0IjowLCJieXRlTGVuZ3RoIjo3MiwidGFyZ2V0IjozNDk2Mn1dLCJhY2Nlc3NvcnMiOlt7ImJ1ZmZlclZpZXciOjAsImJ5dGVPZmZzZXQiOjAsImNvbXBvbmVudFR5cGUiOjUxMjYsImNvdW50Ijo2LCJ0eXBlIjoiVkVDMyIsIm1pbiI6Wy0xLDAsMF0sIm1heCI6WzEsOCwwXX1dfSBIAAAAQklOAAAAgL8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAABBAAAAAAAAgL8AAAAAAAAAAAAAgD8AAABBAAAAAAAAgL8AAABBAAAAAA==';
 const testObstacle: BoardObstacle = {
   id: 'camera-test-grid-obstacle',
   name: 'Camera Test Grid Obstacle',
@@ -67,6 +68,7 @@ export default function CameraTestScreen() {
   const [locked, setLocked] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [dropCount, setDropCount] = useState(0);
+  const [transparentGlbLoaded, setTransparentGlbLoaded] = useState(false);
   const [pose, setPose] = useState<{ theta: number; phi: number; distance: number; x: number; z: number } | null>(null);
   const token = testBoard.tokens[0];
 
@@ -89,12 +91,28 @@ export default function CameraTestScreen() {
         <Text testID="camera-test-drop-count" style={{ color: 'white', alignSelf: 'center' }}>
           {dropCount}
         </Text>
+        <Text testID="camera-test-glb-loaded" style={{ position: 'absolute', left: -1000, top: -1000 }}>
+          {transparentGlbLoaded ? 'glb' : 'loading'}
+        </Text>
         <Text testID="camera-test-obstacle-cells" style={{ color: 'white', alignSelf: 'center' }}>
           {JSON.stringify(obstacleOccupiedCells(testBoard.obstacles[0], testBoard.grid))}
         </Text>
         <Text testID="camera-test-pose" style={{ color: 'white', alignSelf: 'center' }}>
           {pose ? JSON.stringify(pose) : 'No camera gesture recorded'}
         </Text>
+        <TouchableOpacity
+          testID="camera-test-use-transparent-glb"
+          accessibilityRole="button"
+          onPress={() => setTestBoard(current => ({
+            ...current,
+            tokens: current.tokens.map(item => item.characterId === tallModelCharacter.id
+              ? { ...item, modelDataUri: transparentGlbModel, modelFormat: 'glb' as const }
+              : item),
+          }))}
+          style={{ position: 'absolute', left: -1000, top: -1000 }}
+        >
+          <Text>Use transparent GLB fixture</Text>
+        </TouchableOpacity>
       </View>
       <Board3DCanvas
         ref={cameraRef}
@@ -111,6 +129,11 @@ export default function CameraTestScreen() {
         dragEnabled
         dragTokenId={placing ? token.characterId : null}
         onCameraPoseChange={setPose}
+        onVisualBaseContact={contact => {
+          if (contact.characterId === tallModelCharacter.id && contact.kind === 'glb') {
+            setTransparentGlbLoaded(true);
+          }
+        }}
         onTap={() => {}}
         onDrop={(characterId, cell) => {
           setDropCount(count => count + 1);

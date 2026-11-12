@@ -233,18 +233,29 @@ function brownPixelsNear(image, point, radiusX = 28, radiusY = 28) {
   return count;
 }
 
-async function assertStatusIndicatorsVisible(description, cameraPose) {
+async function assertStatusIndicatorsVisible(description, cameraPose, glbOnly = false) {
+  await delay(250);
   const rect = await boardRect();
   const image = await captureScreenshot();
-  const cases = [
-    { name: 'fallback standee', cell: { q: 8, r: 8 }, statusHeight: 0.094 + 0.85 + 0.32 },
-    { name: 'tall uploaded model', cell: { q: 12, r: 8 }, statusHeight: 0.094 + 2.7 + 0.32 },
-  ];
+  const cases = glbOnly
+    ? [
+      { name: 'transparent uploaded GLB', cell: { q: 12, r: 8 }, statusHeight: 0.094 + 2.7 + 0.32, checkAp: true },
+    ]
+    : [
+      { name: 'fallback standee', cell: { q: 8, r: 8 }, statusHeight: 0.094 + 0.85 + 0.32 },
+      { name: 'tall uploaded model', cell: { q: 12, r: 8 }, statusHeight: 0.094 + 2.7 + 0.32 },
+    ];
   for (const fixture of cases) {
     const health = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight, -0.21);
     const healthPixels = greenPixelsNear(image, health, 10, 5);
     assert.ok(healthPixels > 0,
       `${description}: green health bar should be visible in front of the ${fixture.name} (${healthPixels} pixels)`);
+    if (fixture.checkAp) {
+      const ap = projectStatusPoint(cameraPose, rect, fixture.cell, fixture.statusHeight - 0.11);
+      const apPixels = greenPixelsNear(image, ap, 4, 2);
+      assert.ok(apPixels > 0,
+        `${description}: AP dots should be visible in front of the ${fixture.name} (${apPixels} pixels)`);
+    }
   }
 }
 
@@ -598,12 +609,20 @@ try {
   let previousDrawingBuffer = await assertRendererViewportSynced('initial isometric mount');
   let statusPose = await pose();
   await assertStatusIndicatorsVisible('the initial isometric view', statusPose);
+  await click('camera-test-use-transparent-glb');
+  await waitFor(
+    `document.querySelector('[data-testid="camera-test-glb-loaded"]')?.textContent === 'glb'`,
+    'the transparent GLB model to load',
+  );
+  await assertStatusIndicatorsVisible('the initial view with the transparent GLB', await pose(), true);
   const statusStartPose = statusPose;
   await drag(70, -55);
   statusPose = await waitForPoseChange(statusStartPose, 'the first status-bar camera tilt');
+  await assertStatusIndicatorsVisible('the first tilted view', statusPose, true);
   const secondStatusStartPose = statusPose;
   await drag(-110, 38);
   statusPose = await waitForPoseChange(secondStatusStartPose, 'the second status-bar camera tilt');
+  await assertStatusIndicatorsVisible('the second tilted view', statusPose, true);
 
   await evaluate(`(() => {
     window.__cameraMouseEvents = [];
