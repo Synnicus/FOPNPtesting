@@ -1412,6 +1412,29 @@ test('portable campaign imports reject malformed injury attribution', () => {
   assert.equal(parseCampaignFile(JSON.stringify(malformed)).ok, false);
 });
 
+test('individual character imports reject malformed injury attribution', () => {
+  const bundle = createCharacterBundle({
+    ...character,
+    injuries: [{
+      id: 'injury-invalid-character-source',
+      location: 'leftArm',
+      severity: 'crippled',
+      description: 'The left arm is crippled.',
+      toHitPenalty: -2,
+      skillPenalty: { smallGuns: -2 },
+      movementPenalty: 0,
+      isActive: true,
+      source: 'Raider with Hunting Rifle',
+    }],
+  }, [], []);
+  const malformed = JSON.parse(JSON.stringify(bundle)) as {
+    character: { injuries: Array<Record<string, unknown>> };
+  };
+  malformed.character.injuries[0].source = 42;
+
+  assert.equal(parseIndividualFile(JSON.stringify(malformed)).ok, false);
+});
+
 test('character and campaign imports reject malformed injury skill penalties without mutating active data', async () => {
   const injury = {
     id: 'injury-skill-penalty',
