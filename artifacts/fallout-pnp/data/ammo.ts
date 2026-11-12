@@ -122,19 +122,21 @@ export function scaleAmmoDamageComponents(
 }
 
 /** Resolve the damage contributions used by direct combat rolls.
- * Component-based custom ammo replaces legacy ammo damage fields. */
+ * Component-based custom ammo replaces the weapon and ammo dice; weapon flat
+ * bonuses remain part of the attack and component bonuses are resolved apart. */
 export function getWeaponAmmoDamageProfile(
   weapon: Pick<Weapon, 'damageDieCount' | 'damageDie' | 'damageBonus'>,
   ammo?: Pick<AmmoType, 'dmgDieCount' | 'dmgDie' | 'dmgBonus' | 'components'> | null,
   shotCountMultiplier = 1,
 ): WeaponAmmoDamageProfile {
-  const hasLegacyAmmoDamage = !!ammo && !ammo.components?.length;
+  const hasComponents = !!ammo?.components?.length;
+  const hasLegacyAmmoDamage = !!ammo && !hasComponents;
   const ammoDiceCount = hasLegacyAmmoDamage && ammo.dmgDieCount > 0 && ammo.dmgDie > 0
     ? ammo.dmgDieCount * shotCountMultiplier
     : 0;
 
   return {
-    weaponDiceCount: weapon.damageDieCount * shotCountMultiplier,
+    weaponDiceCount: hasComponents ? 0 : weapon.damageDieCount * shotCountMultiplier,
     weaponDie: weapon.damageDie,
     weaponBonus: weapon.damageBonus,
     ammoDiceCount,

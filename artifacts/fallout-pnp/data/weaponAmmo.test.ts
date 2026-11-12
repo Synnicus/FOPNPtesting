@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveDamagePipeline } from './attackResolution.ts';
+import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
 import { getInventoryItemQuantity } from './inventory.ts';
@@ -158,6 +158,71 @@ test('AP and EMP rockets use only the selected payload damage in both combat pat
     assert.deepEqual(streamlinedRollSides, Array(diceCount).fill(die), `${ammo.name} streamlined damage rolls the selected ammo only`);
     assert.equal(streamlinedRoll.totalDamage, expectedDamage, `${ammo.name} streamlined damage includes the LAW-80 +30 once`);
   }
+});
+
+test('component launcher rounds replace legacy dice and apply once in both damage paths', () => {
+  const launcher = {
+    ...weaponById('m_78_grenade_launcher'),
+    damageDieCount: 1,
+    damageDie: 8,
+    damageBonus: 12,
+  };
+  const customRound: AmmoType = {
+    id: 'custom-component-launcher-round',
+    name: 'Custom Component Round',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 1,
+    dmgDie: 12,
+    dmgBonus: 22,
+    volume: 1,
+    components: [
+      { id: 'blast', label: 'Blast', type: 'explosion', dmgDieCount: 1, dmgDie: 6, dmgBonus: 2 },
+    ],
+  };
+
+  const damagePathResults = (['standard', 'streamlined'] as const).map(path => {
+    const rolledSides: number[] = [];
+    const rollDie = (sides: number) => {
+      rolledSides.push(sides);
+      return sides;
+    };
+    const legacyRoll = rollWeaponAmmoDamage(launcher, customRound, rollDie);
+    const components = resolveAmmoDamageComponents({
+      components: customRound.components!,
+      rollDie,
+      resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+    });
+
+    assert.deepEqual(
+      legacyRoll.profile,
+      {
+        weaponDiceCount: 0,
+        weaponDie: launcher.damageDie,
+        weaponBonus: launcher.damageBonus,
+        ammoDiceCount: 0,
+        ammoDie: 0,
+        ammoBonus: 0,
+      },
+      `${path} launcher roll excludes legacy weapon and projectile dice`,
+    );
+    assert.deepEqual(rolledSides, [6], `${path} launcher rolls the component once, not the legacy 1d12`);
+    assert.equal(components.totalHpDamage, 8, `${path} launcher applies the component's 1d6+2 once`);
+
+    if (path === 'standard') {
+      return resolveDamagePipeline({
+        initialDiceDamage: legacyRoll.diceDamage,
+        flatDamageBonus: legacyRoll.profile.weaponBonus + legacyRoll.profile.ammoBonus,
+        criticalMultiplier: 1,
+        damageThreshold: 0,
+        damageResistance: 0,
+      }).finalDamage + components.totalHpDamage;
+    }
+    return legacyRoll.totalDamage + components.totalHpDamage;
+  });
+
+  assert.deepEqual(damagePathResults, [20, 20], 'standard and streamlined damage keep the flat bonus and apply the component once');
 });
 
 test('flamethrower damage comes only from the selected fuel pack', () => {
