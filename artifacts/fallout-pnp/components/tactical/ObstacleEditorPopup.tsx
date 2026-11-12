@@ -12,6 +12,7 @@ import {
   obstacleLocalOffsetAtCell,
   obstacleWallEdgeCount,
   obstacleOccupiedCells,
+  resizeObstacleArtwork,
   type BoardObstacle,
   type TacticalBoard,
 } from '@/data/tacticalBoard';
@@ -42,6 +43,15 @@ export default function ObstacleEditorPopup(props: {
   const patchObstacle = (patch: Partial<BoardObstacle>) => props.update(current => ({
     ...current,
     obstacles: current.obstacles.map(item => item.id === obstacle.id ? { ...item, ...patch } : item),
+  }));
+  const resizeArtwork = (dimension: 'width' | 'length', value: number) => props.update(current => ({
+    ...current,
+    obstacles: current.obstacles.map(item => item.id === obstacle.id
+      ? resizeObstacleArtwork(item, {
+        width: dimension === 'width' ? value : item.width,
+        length: dimension === 'length' ? value : item.length,
+      })
+      : item),
   }));
 
   const toggleFootprintEdit = () => {
@@ -161,9 +171,9 @@ export default function ObstacleEditorPopup(props: {
             <>
               <Row>
                 <Stepper label="WIDTH" value={obstacle.width} min={1} max={20}
-                  testIDPrefix="obstacle-width" onChange={width => patchObstacle({ width })} />
+                  testIDPrefix="obstacle-width" onChange={width => resizeArtwork('width', width)} />
                 <Stepper label="LENGTH" value={obstacle.length} min={1} max={20}
-                  onChange={length => patchObstacle({ length })} />
+                  testIDPrefix="obstacle-length" onChange={length => resizeArtwork('length', length)} />
                 <Stepper label="ROTATE" value={obstacle.facing} min={-3600} max={3600} step={15}
                   onChange={facing => patchObstacle({ facing })} />
               </Row>

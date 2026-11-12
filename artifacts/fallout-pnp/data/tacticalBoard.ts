@@ -991,6 +991,19 @@ export function obstacleArtworkBounds(obstacle: Pick<BoardObstacle, 'width' | 'l
     height: obstacle.length * cellSize,
   };
 }
+/** Resize only obstacle artwork; authored affected cells and tactical rules are preserved. */
+export function resizeObstacleArtwork(
+  obstacle: BoardObstacle,
+  dimensions: Pick<BoardObstacle, 'width' | 'length'>,
+): BoardObstacle {
+  return {
+    ...obstacle,
+    ...dimensions,
+    ...(obstacle.occupiedCells
+      ? { occupiedCells: obstacle.occupiedCells.map(cell => ({ ...cell })) }
+      : {}),
+  };
+}
 const HEX_WALL_NEIGHBORS: readonly BoardCell[] = [
   { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 },
   { q: -1, r: 0 }, { q: 0, r: -1 }, { q: 1, r: -1 },

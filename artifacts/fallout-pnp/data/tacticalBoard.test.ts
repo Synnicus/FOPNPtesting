@@ -12,6 +12,7 @@ import {
   obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   obstacleImageDataUri, obstacleLibraryItemAssetBytes,
   nearestObstacleWallEdge, obstacleWallBetweenCells, obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, reachableWalkingCells, facingToward, resolveBoardPickCell,
+  resizeObstacleArtwork,
   calculateDrivingSpeedStep, drivingPilotCheck, movementAP,
   tokenObstacleSupportElevation, walkingPathCells,
   MAX_BOARD_ASSET_LENGTH, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
@@ -562,6 +563,58 @@ test('raised obstacle art does not capture clicks on neighboring open ground cel
   assert.deepEqual(resolveBoardPickCell(
     { ...board, tokens: [token] }, { kind: 'token', id: token.characterId }, raisedHitPoint, cellPoint({ q: 8, r: 9 }, 'hex', 1),
   ), { q: token.q, r: token.r });
+});
+test('resizing obstacle artwork preserves authored affected hexes and tactical rules', () => {
+  const obstacle = {
+    id: 'resizable-authored-footprint',
+    name: 'Authored footprint',
+    q: 4,
+    r: 3,
+    width: 1,
+    length: 1,
+    facing: 0,
+    occupiedCells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 1, r: 1 }],
+    blocksMovement: true,
+    blocksSight: true,
+    providesCover: true,
+  };
+  const originalCells = obstacle.occupiedCells.map(cell => ({ ...cell }));
+  const originalWorldCells = obstacleOccupiedCells(obstacle, 'square');
+  const rules = {
+    blocksMovement: obstacle.blocksMovement,
+    blocksSight: obstacle.blocksSight,
+    providesCover: obstacle.providesCover,
+  };
+  const wider = resizeObstacleArtwork(obstacle, { width: 5, length: obstacle.length });
+  const resized = resizeObstacleArtwork(wider, { width: wider.width, length: 4 });
+
+  assert.deepEqual(resized.occupiedCells, originalCells);
+  assert.notEqual(resized.occupiedCells, obstacle.occupiedCells,
+    'the resize should retain authored values without sharing a mutable cell array');
+  assert.deepEqual(obstacleOccupiedCells(resized, 'square'), originalWorldCells,
+    'the cells used for movement, sight, and cover should not follow artwork dimensions');
+  assert.deepEqual({
+    blocksMovement: resized.blocksMovement,
+    blocksSight: resized.blocksSight,
+    providesCover: resized.providesCover,
+  }, rules);
+  assert.equal(resized.width, 5);
+  assert.equal(resized.length, 4);
+
+  const placedObstacle = { ...resized, q: 3, r: 2 };
+  const rulesBoard = { ...board, grid: 'square' as const, obstacles: [placedObstacle] };
+  assert.deepEqual(boardPlacementBlocker(makeBoardToken('footprint-movement-check', { q: 4, r: 2 }), rulesBoard),
+    { kind: 'obstacle', id: obstacle.id, name: obstacle.name },
+    'movement blocking should still apply to an authored non-anchor cell');
+  const source = makeBoardToken('footprint-sight-source', { q: 0, r: 2 });
+  const target = makeBoardToken('footprint-sight-target', { q: 6, r: 2 });
+  assert.deepEqual(boardSightline(source, target, rulesBoard).blockingObstacleIds, [obstacle.id],
+    'line of sight should still use the authored cells after artwork resizing');
+  assert.deepEqual(boardSightline(source, target, {
+    ...rulesBoard,
+    obstacles: [{ ...placedObstacle, blocksSight: false }],
+  }).coverObstacleIds, [obstacle.id],
+  'cover should still use the authored cells after artwork resizing');
 });
 test('sight lines honor blocking, cover remains advisory, and unflagged images do not block', () => {
   const source = makeBoardToken('source', { q: 0, r: 2 });

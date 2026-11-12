@@ -952,15 +952,17 @@ async function runViewport(width, height, label) {
     `${label}: selecting a different obstacle to switch editor targets`,
   );
   await click('obstacle-rule-blocks-movement');
-  await click('obstacle-width-plus');
+  await click('obstacle-rule-blocks-sight');
+  await click('obstacle-rule-provides-cover');
   await click('obstacle-display-height-plus');
   await waitFor(
     `(() => {
       const obstacle = JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)
         .obstacles.find(item => item.id === ${JSON.stringify(placed.id)});
-      return obstacle?.blocksMovement === true && obstacle.width === 2 && obstacle.extrusionHeight > 0;
+      return obstacle?.blocksMovement === true && obstacle.blocksSight === true && obstacle.providesCover === true
+        && obstacle.extrusionHeight > 0;
     })()`,
-    `${label}: rule, artwork size, and display-height edits to update the obstacle`,
+    `${label}: movement, sight, cover, and display-height rules to update the obstacle`,
   );
   await click('obstacle-footprint-edit-toggle');
   await waitFor(`document.body.innerText.includes('Tap map hexes to add or remove affected cells')`,
@@ -975,7 +977,36 @@ async function runViewport(width, height, label) {
   );
   await click('obstacle-footprint-edit-toggle');
   const editedBoard = await boardState();
-  assert.deepEqual(await savedMapState(), editedBoard,
+  const authoredObstacle = editedBoard.obstacles.find(item => item.id === placed.id);
+  assert.ok(authoredObstacle.occupiedCells.length > 1,
+    `${label}: the obstacle should have multiple authored affected hexes before resizing`);
+  const authoredCells = structuredClone(authoredObstacle.occupiedCells);
+  const authoredRules = {
+    blocksMovement: authoredObstacle.blocksMovement,
+    blocksSight: authoredObstacle.blocksSight,
+    providesCover: authoredObstacle.providesCover,
+  };
+  await click('obstacle-width-plus');
+  await click('obstacle-length-plus');
+  await waitFor(
+    `(() => {
+      const obstacle = JSON.parse(document.querySelector('[data-testid="obstacle-gestures-board-state"]').textContent)
+        .obstacles.find(item => item.id === ${JSON.stringify(placed.id)});
+      return obstacle?.width === 2 && obstacle.length === 2
+        && obstacle.occupiedCells.length === ${authoredCells.length}
+        && obstacle.blocksMovement === true && obstacle.blocksSight === true && obstacle.providesCover === true;
+    })()`,
+    `${label}: resizing both artwork dimensions without changing authored affected hexes or rules`,
+  );
+  const resizedObstacle = (await boardState()).obstacles.find(item => item.id === placed.id);
+  assert.deepEqual(resizedObstacle.occupiedCells, authoredCells,
+    `${label}: width and length edits must preserve the exact authored affected hexes`);
+  assert.deepEqual({
+    blocksMovement: resizedObstacle.blocksMovement,
+    blocksSight: resizedObstacle.blocksSight,
+    providesCover: resizedObstacle.providesCover,
+  }, authoredRules, `${label}: resizing must preserve movement, sight, and cover settings`);
+  assert.deepEqual(await savedMapState(), await boardState(),
     `${label}: rule, size, affected cells, and display height must persist with the active map`);
   await click('obstacle-editor-close');
   await waitFor(`!document.querySelector('[data-testid="obstacle-editor-popup"]')`,
