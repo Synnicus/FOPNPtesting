@@ -597,6 +597,10 @@ export function customRuleConditionMatches(
     const raceTags = new Set(defender ? getCharacterRaceTagIds(defender) : []);
     if (!condition.defenderRaceTags.some(tag => raceTags.has(tag))) return false;
   }
+  if (condition.defenderTraits?.length) {
+    const traits = new Set(defender?.traits ?? []);
+    if (!condition.defenderTraits.some(trait => traits.has(trait))) return false;
+  }
   if (condition.defenderWeaponTags?.length) {
     const defenderWeapons = [
       ...(defenderContext?.weapons ?? []),
@@ -756,6 +760,9 @@ function customCriticalConditionLabels(condition: CustomRuleCondition | undefine
   if (condition.defenderRaceTags?.length) {
     labels.push(`against targets with race tags ${condition.defenderRaceTags.map(readableRuleConditionValue).join(' or ')}`);
   }
+  if (condition.defenderTraits?.length) {
+    labels.push(`against targets with ${condition.defenderTraits.map(readableRuleConditionValue).join(' or ')}`);
+  }
   appendTags(condition.defenderWeaponTags, condition.defenderWeaponTagLabels, 'against targets wielding weapons tagged');
   appendTags(condition.defenderArmorTags, condition.defenderArmorTagLabels, 'against targets wearing armor tagged');
   if (condition.defenderStatuses?.length) {
@@ -790,6 +797,7 @@ export function summarizeCustomCriticalEffects(
       attackModes: _attackModes,
       defenderRaces: _defenderRaces,
       defenderRaceTags: _defenderRaceTags,
+      defenderTraits: _defenderTraits,
       defenderWeaponTags: _defenderWeaponTags,
       defenderArmorTags: _defenderArmorTags,
       defenderStatuses: _defenderStatuses,
@@ -806,6 +814,7 @@ export function summarizeCustomCriticalEffects(
       || condition?.attackModes?.length
       || condition?.defenderRaces?.length
       || condition?.defenderRaceTags?.length
+      || condition?.defenderTraits?.length
       || condition?.defenderWeaponTags?.length
       || condition?.defenderArmorTags?.length
       || condition?.defenderStatuses?.length
@@ -1145,6 +1154,7 @@ function validCondition(value: unknown): value is CustomRuleCondition | undefine
     && isStringList(value.attackerTraits)
     && isStringList(value.defenderRaces)
     && isStringList(value.defenderRaceTags)
+    && isStringList(value.defenderTraits)
     && isStringList(value.defenderWeaponTags)
     && isStringMap(value.defenderWeaponTagLabels)
     && isStringList(value.defenderArmorTags)

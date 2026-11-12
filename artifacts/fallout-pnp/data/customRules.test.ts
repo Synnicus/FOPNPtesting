@@ -1043,6 +1043,41 @@ test('defender conditions match race, equipped weapon and armor, combat states, 
   }).toHit, 0);
 });
 
+test('defender trait conditions match any selected target trait and reject mismatches', () => {
+  const target = { ...character, traits: ['fast_shot', 'night_person'] } as Character;
+  const condition = { defenderTraits: ['gifted', 'night_person'] };
+  assert.equal(customRuleConditionMatches(character, null, [], 'single', condition, {
+    character: target,
+  }), true, 'one matching selected trait is enough');
+  assert.equal(customRuleConditionMatches(character, null, [], 'single', {
+    defenderTraits: ['gifted'],
+  }, { character: target }), false, 'a trait mismatch suppresses the condition');
+  assert.equal(customRuleConditionMatches(character, null, [], 'single', condition), false,
+    'a defender-trait condition requires a current target');
+
+  const perk: CustomPerkDefinition = {
+    id: 'defender-trait-perk',
+    name: 'Trait Hunter',
+    description: 'A bonus against selected target traits.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderTraits: ['night_person'] },
+    effects: [{ id: 'trait-hit', kind: 'toHit', value: 3 }],
+  };
+  const owner = { ...character, perks: [{ perkId: perk.id, rank: 1 }] } as unknown as Character;
+  assert.equal(validateCustomPerk(perk), true);
+  assert.equal(computeCustomPerkEffects(owner, [perk], { defender: target }).toHit, 3);
+  assert.equal(computeCustomPerkEffects(owner, [perk], {
+    defender: { ...target, traits: ['fast_shot'] },
+  }).toHit, 0);
+  assert.equal(validateCustomPerk({
+    ...perk,
+    conditions: undefined,
+  }), true, 'older saved perks without conditions remain valid');
+});
+
 test('a target-specific combat perk requires every populated defender condition group to match', () => {
   const perk: CustomPerkDefinition = {
     id: 'all-defender-gates',

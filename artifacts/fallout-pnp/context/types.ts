@@ -182,6 +182,7 @@ export interface CustomRuleCondition {
   attackerTraits?: string[];
   defenderRaces?: RaceType[];
   defenderRaceTags?: string[];
+  defenderTraits?: string[];
   defenderWeaponTags?: string[];
   defenderWeaponTagLabels?: Record<string, string>;
   defenderArmorTags?: string[];

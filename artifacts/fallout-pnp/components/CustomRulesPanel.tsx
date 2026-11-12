@@ -501,6 +501,7 @@ export default function CustomRulesPanel({
   const [perkHpBelowPercent, setPerkHpBelowPercent] = useState('');
   const [perkModes, setPerkModes] = useState<RuleAttackMode[]>([]);
   const [perkDefenderRaceTags, setPerkDefenderRaceTags] = useState<string[]>([]);
+  const [perkDefenderTraits, setPerkDefenderTraits] = useState<string[]>([]);
   const [perkDefenderWeaponTags, setPerkDefenderWeaponTags] = useState<string[]>([]);
   const [perkDefenderWeaponTagLabels, setPerkDefenderWeaponTagLabels] = useState<Record<string, string>>({});
   const [perkDefenderArmorTags, setPerkDefenderArmorTags] = useState<string[]>([]);
@@ -695,6 +696,7 @@ export default function CustomRulesPanel({
     setPerkRequirements(undefined); setPerkStatuses([]); setPerkHpBelowPercent(''); setPerkModes([]); setPerkEffects([]);
     setPerkTemplateUnsupportedEffects([]);
     setPerkDefenderRaceTags([]); setPerkDefenderWeaponTags([]); setPerkDefenderArmorTags([]);
+    setPerkDefenderTraits([]);
     setPerkDefenderWeaponTagLabels({}); setPerkDefenderArmorTagLabels({});
     setPerkDefenderStatuses([]); setPerkDefenderChemTags([]);
     setPerkDefenderChemTagLabels({});
@@ -727,6 +729,7 @@ export default function CustomRulesPanel({
       : String(perk.conditions.hpBelowPercent));
     setPerkModes(perk.conditions?.attackModes ?? []);
     setPerkDefenderRaceTags([...(perk.conditions?.defenderRaceTags ?? [])]);
+    setPerkDefenderTraits([...(perk.conditions?.defenderTraits ?? [])]);
     setPerkDefenderWeaponTags([...(perk.conditions?.defenderWeaponTags ?? [])]);
     setPerkDefenderWeaponTagLabels({ ...(perk.conditions?.defenderWeaponTagLabels ?? {}) });
     setPerkDefenderArmorTags([...(perk.conditions?.defenderArmorTags ?? [])]);
@@ -798,6 +801,7 @@ export default function CustomRulesPanel({
     setPerkStatuses([]);
     setPerkModes([]);
     setPerkDefenderRaceTags([]);
+    setPerkDefenderTraits([]);
     setPerkDefenderWeaponTags([]);
     setPerkDefenderArmorTags([]);
     setPerkDefenderWeaponTagLabels({});
@@ -818,7 +822,7 @@ export default function CustomRulesPanel({
     const statuses = perkStatuses;
     const conditions = weaponTags.length || armorTags.length || perkRaceTags.length || perkTraits.length || statuses.length || perkModes.length
       || perkDefenderRaceTags.length || perkDefenderWeaponTags.length || perkDefenderArmorTags.length
-      || perkDefenderStatuses.length || perkDefenderChemTags.length || hpBelowPercent !== undefined
+      || perkDefenderTraits.length || perkDefenderStatuses.length || perkDefenderChemTags.length || hpBelowPercent !== undefined
       ? {
         weaponTags,
         weaponTagLabels: snapshotSelectedRuleTagLabels(
@@ -832,6 +836,7 @@ export default function CustomRulesPanel({
         statuses, attackModes: perkModes,
         ...(hpBelowPercent !== undefined ? { hpBelowPercent } : {}),
         defenderRaceTags: perkDefenderRaceTags,
+        defenderTraits: perkDefenderTraits,
         defenderWeaponTags: perkDefenderWeaponTags,
         defenderWeaponTagLabels: snapshotSelectedRuleTagLabels(
           perkDefenderWeaponTags, perkDefenderWeaponTagLabels, campaignRuleTags,
@@ -1174,6 +1179,16 @@ export default function CustomRulesPanel({
               : [...current, tagId])}
             onAddCustomTag={label => addCustomRaceTag(label, setPerkDefenderRaceTags)}
           />
+          <SelectableConditionMenu
+            title="DEFENDER TRAIT (ANY MATCH)"
+            buttonLabel="SELECT DEFENDER TRAITS"
+            testID="custom-perk-defender-trait-menu"
+            options={TRAITS.map(trait => ({ id: trait.id, label: trait.name }))}
+            selectedIds={perkDefenderTraits}
+            onToggle={traitId => setPerkDefenderTraits(current => current.includes(traitId)
+              ? current.filter(id => id !== traitId)
+              : [...current, traitId])}
+          />
           <SelectableTagMenu
             title="DEFENDER WEAPON TAG (ANY MATCH)"
             buttonLabel="SELECT DEFENDER WEAPON TAGS"
@@ -1251,6 +1266,9 @@ export default function CustomRulesPanel({
                 {perk.conditions?.attackerTraits?.length ? ` · trait ${perk.conditions.attackerTraits.join('/')}` : ''}
                 {perk.conditions?.statuses?.length ? ` · status ${perk.conditions.statuses.join('/')}` : ''}
                 {perk.conditions?.defenderRaceTags?.length ? ` · vs race ${perk.conditions.defenderRaceTags.join('/')}` : ''}
+                {perk.conditions?.defenderTraits?.length
+                  ? ` · vs trait ${perk.conditions.defenderTraits.map(traitId =>
+                    TRAITS.find(trait => trait.id === traitId)?.name ?? traitId).join('/')}` : ''}
                 {perk.conditions?.defenderWeaponTags?.length ? ` · vs weapon ${perk.conditions.defenderWeaponTags.join('/')}` : ''}
                 {perk.conditions?.defenderArmorTags?.length ? ` · vs armor ${perk.conditions.defenderArmorTags.join('/')}` : ''}
                 {perk.conditions?.defenderStatuses?.length ? ` · vs status ${perk.conditions.defenderStatuses.join('/')}` : ''}
