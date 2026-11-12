@@ -40,7 +40,8 @@ import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { AMMO_TYPES, resolveEquippedAmmoTypeId, type AmmoType } from './ammo.ts';
-import { getInjuryCauseText, updateInjuryCause } from './injuries.ts';
+import { computeInjurySkillPenalty, getInjuryCauseText, updateInjuryCause } from './injuries.ts';
+import { calculateSkillCheckTarget, resolveSkillCheck } from './skillChecks.ts';
 import {
   areaProfileRange,
   buildAreaDamageZones,
@@ -1486,6 +1487,85 @@ test('individual character exports preserve injury attribution, descriptions, ac
       'Caused by: Raider with Hunting Rifle',
     );
   }
+});
+
+test('imported active injury penalties affect skill checks after campaign reload', async () => {
+  const injury: Injury = {
+    id: 'injury-transfer-skill-penalty',
+    location: 'leftArm',
+    severity: 'crippled',
+    description: 'A raider injured the Courier’s left arm.',
+    toHitPenalty: -2,
+    skillPenalty: { smallGuns: -2 },
+    movementPenalty: 0,
+    isActive: true,
+  };
+  const incomingCharacter: Character = {
+    ...character,
+    id: 'injury-transfer-character',
+    name: 'Injured Courier',
+    skills: { ...DEFAULT_SKILLS, smallGuns: 45 },
+    injuries: [injury],
+  };
+  const exported = createCharacterBundle(incomingCharacter, [], []);
+  const initialState = {
+    ...state,
+    characters: [] as Character[],
+    customWeapons: [] as Weapon[],
+    customArmor: [] as Armor[],
+    customAmmo: [] as AmmoType[],
+    campaignRaceTags: [] as CampaignRaceTag[],
+  };
+  const imported = await withParsedIndividualFile(JSON.stringify(exported), parsed => {
+    assert.equal(parsed.kind, 'character');
+    if (parsed.kind !== 'character') assert.fail('Expected an individual character file.');
+    return applyPortableCharacterBundle(
+      initialState,
+      parsed.bundle,
+      'replace',
+      true,
+      (candidate, importedCharacter) => ({
+        ...candidate,
+        characters: [...candidate.characters, importedCharacter],
+      }),
+    );
+  });
+
+  assert.equal(imported.ok, true);
+  const importedCharacter = imported.result.characters.find(item => item.id === incomingCharacter.id);
+  assert.ok(importedCharacter, 'the imported character is added to the campaign');
+  assert.deepEqual(importedCharacter.injuries, [injury]);
+  assert.equal(computeInjurySkillPenalty(importedCharacter, 'smallGuns'), -2);
+  assert.equal(
+    resolveSkillCheck(
+      44,
+      calculateSkillCheckTarget(
+        importedCharacter.skills.smallGuns,
+        computeInjurySkillPenalty(importedCharacter, 'smallGuns'),
+      ),
+    ).success,
+    false,
+    'a roll that succeeds at 45% fails at the imported injury-adjusted 43% target',
+  );
+
+  const snapshots = new Map<string, string>();
+  const storage = {
+    setItem: async (key: string, value: string) => { snapshots.set(key, value); },
+    getItem: async (key: string) => snapshots.get(key) ?? null,
+  };
+  assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(imported.result)), true);
+  const savedCampaign = await loadCampaignSnapshot(storage, 'campaign');
+  assert.ok(savedCampaign, 'the campaign snapshot is available after saving');
+  const reloaded = JSON.parse(savedCampaign) as typeof imported.result;
+  const reloadedCharacter = reloaded.characters.find(item => item.id === incomingCharacter.id);
+  assert.ok(reloadedCharacter, 'the imported character remains after campaign reload');
+  assert.deepEqual(reloadedCharacter.injuries, [injury]);
+  assert.equal(reloadedCharacter.injuries[0].isActive, true);
+  const reloadedPenalty = computeInjurySkillPenalty(reloadedCharacter, 'smallGuns');
+  const reloadedTarget = calculateSkillCheckTarget(reloadedCharacter.skills.smallGuns, reloadedPenalty);
+  assert.equal(reloadedPenalty, -2);
+  assert.equal(reloadedTarget, 43);
+  assert.equal(resolveSkillCheck(44, reloadedTarget).success, false);
 });
 
 test('individual character exports preserve healed injury history and attribution', () => {
