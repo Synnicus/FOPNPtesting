@@ -76,10 +76,34 @@ const character = {
   conditions: target ? ["minorWithdrawal"] : [],
 };
 
+const storedCharacter = target
+  ? {
+      ...character,
+      id: `native-status-cleanup-stored-${runId}`,
+      name: `${campaignName} Stored`,
+      inStorage: true,
+      injuries: [
+        {
+          ...character.injuries[0],
+          id: `native-status-cleanup-stored-injury-${runId}`,
+          location: "rightArm",
+          description: "Stored campaign regression injury",
+        },
+      ],
+      effects: [
+        {
+          ...character.effects[0],
+          id: `native-status-cleanup-stored-effect-${runId}`,
+          name: "Stored campaign temporary effect",
+        },
+      ],
+    }
+  : null;
+
 const bundle = createCampaignBundle(
   {
     campaignName,
-    characters: [character],
+    characters: [character, ...(storedCharacter ? [storedCharacter] : [])],
     customWeapons: [],
     customArmor: [],
     customAmmo: [],

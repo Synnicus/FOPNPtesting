@@ -34,8 +34,8 @@ appId: ${APP_ID}
     element: "PASTE JSON INSTEAD"
     direction: DOWN
 
-# Import a campaign with an injury and multiple temporary states. Use the
-# native cleanup dialogs to clear them, while preserving HP and radiation.
+# Import a campaign with active and stored characters that have injuries and
+# temporary states. Cleanup should only affect the active character.
 - tapOn: "PASTE JSON INSTEAD"
 - tapOn:
     id: campaign-import-json-input
@@ -140,5 +140,32 @@ appId: ${APP_ID}
     element: "No active effects."
     direction: DOWN
 - assertVisible: "No active effects."
+- tapOn:
+    id: character-editor-close
+
+# The stored character started with the same temporary statuses and an active
+# injury. Confirm cleanup did not alter it after the campaign reload.
+- scrollUntilVisible:
+    element:
+      id: character-storage-toggle
+    direction: DOWN
+- tapOn:
+    id: character-storage-toggle
+- assertVisible: "STORAGE (1)"
+- tapOn: "${TEST_NAME} Stored"
+- tapOn:
+    id: character-editor-tab-effects
+- assertVisible: "Stored campaign temporary effect"
+- assertVisible: "Minor Withdrawal"
+- scrollUntilVisible:
+    element: "REMOVE UNCONSCIOUS"
+    direction: DOWN
+- assertVisible: "REMOVE UNCONSCIOUS"
+- scrollUntilVisible:
+    element: "Stored campaign regression injury"
+    direction: UP
+- assertVisible:
+    id: character-injury-toggle-native-status-cleanup-stored-injury-${TEST_RUN_ID}
+    checked: true
 - tapOn:
     id: character-editor-close
