@@ -218,6 +218,57 @@ appId: ${APP_ID}
     text: "Ain't Misbehavin'"
 - tapOn:
     id: radio-stations-close
+
+# Removing the selected custom station must select Vault Radio immediately.
+- tapOn:
+    id: radio-station-edit-restart-check-radio
+- scrollUntilVisible:
+    element:
+      id: radio-station-remove
+    direction: DOWN
+- tapOn:
+    id: radio-station-remove
+- tapOn: "Remove station"
+- waitForAnimationToEnd
+- assertVisible:
+    id: radio-station-name-vault-radio
+- assertVisible:
+    id: radio-station-status-vault-radio
+    text: "Currently playing"
+- assertNotVisible:
+    id: radio-station-name-restart-check-radio
+- tapOn:
+    id: radio-stations-close
+- tapOn: "Close campaign options"
+
+# Removing the selected custom station must keep Vault Radio selected and
+# playable after a full stop and relaunch.
+- stopApp
+- launchApp
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-options-button
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: true
+    direction: DOWN
+- assertVisible:
+    id: radio-toggle
+    checked: true
+- tapOn:
+    id: radio-station-change
+- assertVisible:
+    id: radio-station-name-vault-radio
+- assertVisible:
+    id: radio-station-status-vault-radio
+    text: "Currently playing"
+- assertNotVisible:
+    id: radio-station-name-restart-check-radio
+- tapOn:
+    id: radio-stations-close
+- tapOn:
+    id: radio-stations-close
 - tapOn: "Close campaign options"
 
 # Re-importing the older campaign must restore its Western compatibility theme

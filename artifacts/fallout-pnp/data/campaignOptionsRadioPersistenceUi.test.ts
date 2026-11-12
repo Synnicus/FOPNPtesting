@@ -35,6 +35,20 @@ test('native campaign-options cold restart restores custom station, playlist ord
   assert.match(coldRestart, /radio-song-title-1[\s\S]*text: "Ain't Misbehavin'"/);
 });
 
+test('native campaign-options removal falls back to playable Vault Radio across restart', () => {
+  const removalFlow = nativeFlowSource
+    .split('# Removing the selected custom station must select Vault Radio immediately.')[1]
+    ?.split('# Re-importing the older campaign')[0] ?? '';
+
+  assert.match(removalFlow, /radio-station-edit-restart-check-radio[\s\S]*radio-station-remove/);
+  assert.match(removalFlow, /tapOn: "Remove station"/);
+  assert.match(removalFlow, /radio-station-name-vault-radio/);
+  assert.match(removalFlow, /radio-station-status-vault-radio[\s\S]*text: "Currently playing"/);
+  assert.match(removalFlow, /- stopApp[\s\S]*- launchApp/);
+  assert.match(removalFlow, /radio-toggle[\s\S]*checked: true/);
+  assert.match(removalFlow, /assertNotVisible:[\s\S]*radio-station-name-restart-check-radio/);
+});
+
 test('legacy campaign-options fixture includes a selectable non-default radio station', () => {
   const fixture = JSON.parse(execFileSync(
     process.execPath,
