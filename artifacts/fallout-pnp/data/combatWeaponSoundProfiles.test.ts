@@ -6,6 +6,8 @@ import {
   getCustomCombatWeaponSoundAudio,
   isCustomCombatWeaponSoundProfileCollection,
   MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES,
+  MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_TOTAL_BYTES,
+  updateCustomCombatWeaponSoundProfile,
 } from './combatWeaponSoundProfiles.ts';
 
 const customProfile: CustomCombatWeaponSoundProfile = {
@@ -49,4 +51,40 @@ test('custom weapon sound assignment resolves to campaign audio and missing prof
   assert.equal(getCombatWeaponSoundProfileId(weapon, []), 'pulseEnergy');
   const prototypeNamedProfile = { ...customProfile, id: 'constructor' };
   assert.equal(getCustomCombatWeaponSoundAudio('constructor', [prototypeNamedProfile]), customProfile.audioDataUri);
+});
+
+test('editing a campaign weapon sound preserves its ID and rejects invalid profile collections', () => {
+  const updatedProfile = {
+    label: 'Renamed pulse carbine',
+    audioDataUri: 'data:audio/wav;base64,BAUG',
+  };
+  const updated = updateCustomCombatWeaponSoundProfile([customProfile], customProfile.id, updatedProfile);
+  assert.deepEqual(updated, [{ ...customProfile, ...updatedProfile }]);
+  assert.equal(updated?.[0].id, customProfile.id);
+  assert.equal(getCustomCombatWeaponSoundAudio(customProfile.id, updated ?? []), updatedProfile.audioDataUri);
+  assert.equal(updateCustomCombatWeaponSoundProfile([customProfile], 'missing', updatedProfile), null);
+  assert.equal(updateCustomCombatWeaponSoundProfile([customProfile], customProfile.id, {
+    ...updatedProfile,
+    label: ' ',
+  }), null);
+});
+
+test('editing a campaign weapon sound still enforces the campaign audio limit', () => {
+  const audioWithBytes = (byteCount: number) => {
+    const completeTriplets = Math.floor(byteCount / 3);
+    const remainder = byteCount % 3;
+    const base64 = 'AAAA'.repeat(completeTriplets) + (remainder === 1 ? 'AA==' : remainder === 2 ? 'AAA=' : '');
+    return `data:audio/mpeg;base64,${base64}`;
+  };
+  const perProfileBytes = MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_TOTAL_BYTES / 4;
+  const profiles = Array.from({ length: 4 }, (_, index) => ({
+    id: `weapon_sound_${index}`,
+    label: `Sound ${index + 1}`,
+    audioDataUri: audioWithBytes(perProfileBytes),
+  }));
+  assert.equal(isCustomCombatWeaponSoundProfileCollection(profiles), true);
+  assert.equal(updateCustomCombatWeaponSoundProfile(profiles, profiles[0].id, {
+    label: profiles[0].label,
+    audioDataUri: audioWithBytes(MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES),
+  }), null);
 });

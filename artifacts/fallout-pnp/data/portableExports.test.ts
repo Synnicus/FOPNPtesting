@@ -850,11 +850,11 @@ test('combat voice and custom weapon sound selections survive portable exports',
   }
 });
 
-test('campaign weapon sound profiles and their validated audio survive portable export and import', () => {
+test('edited campaign weapon sound profiles and their validated audio survive portable export and import', () => {
   const customProfile: CustomCombatWeaponSoundProfile = {
     id: 'weapon_sound_custom_pulse',
-    label: 'Pulse carbine',
-    audioDataUri: 'data:audio/mpeg;base64,AQIDBA==',
+    label: 'Renamed pulse carbine',
+    audioDataUri: 'data:audio/wav;base64,BAUGBwg=',
   };
   const selectedWeapon = { ...customWeapon, combatSoundProfileId: customProfile.id };
   const bundle = createCampaignBundle({
