@@ -544,6 +544,62 @@ async function dragOn2DBoard(dx, dy) {
   await delay(150);
 }
 
+async function dragScreenPoint(start, end) {
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: start.x, y: start.y,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: start.x + (end.x - start.x) * 0.55,
+    y: start.y + (end.y - start.y) * 0.55,
+    button: 'left',
+    buttons: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: end.x, y: end.y, button: 'left', buttons: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: end.x, y: end.y, button: 'left', buttons: 0, clickCount: 1,
+  });
+  await delay(200);
+}
+
+function project3dCell(pose, cell, grid, bounds, worldY = 0) {
+  const worldX = grid === 'hex' ? cell.q + cell.r / 2 : cell.q;
+  const worldZ = grid === 'hex' ? cell.r * Math.sqrt(3) / 2 : cell.r;
+  const camera = [
+    pose.x + pose.distance * Math.cos(pose.phi) * Math.sin(pose.theta),
+    pose.distance * Math.sin(pose.phi),
+    pose.z + pose.distance * Math.cos(pose.phi) * Math.cos(pose.theta),
+  ];
+  const target = [pose.x, 0, pose.z];
+  const normalize = vector => {
+    const length = Math.hypot(...vector);
+    return vector.map(value => value / length);
+  };
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const dot = (a, b) => a.reduce((sum, value, index) => sum + value * b[index], 0);
+  const forward = normalize(target.map((value, index) => value - camera[index]));
+  const cameraUp = Math.abs(pose.phi - Math.PI / 2) < 1e-6 ? [0, 0, -1] : [0, 1, 0];
+  const right = normalize(cross(forward, cameraUp));
+  const up = cross(right, forward);
+  const relative = [worldX - camera[0], worldY - camera[1], worldZ - camera[2]];
+  const depth = dot(relative, forward);
+  const tangent = Math.tan(21 * Math.PI / 180);
+  const aspect = bounds.width / bounds.height;
+  return {
+    x: bounds.left + bounds.width / 2 + dot(relative, right) / (depth * tangent * aspect) * bounds.width / 2,
+    y: bounds.top + bounds.height / 2 - dot(relative, up) / (depth * tangent) * bounds.height / 2,
+  };
+}
+
 async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise(resolve => {
@@ -912,6 +968,178 @@ try {
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
+
+  // Exercise the GM device flow end to end on a clean browser-only board. The
+  // staged preview is moved first in 2D, then again in 3D before it is saved.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
+  await evaluate('localStorage.clear(); sessionStorage.clear();');
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&trapPlacement=1` });
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-gm-trap-placement-state"]')
+      && !!document.querySelector('[data-testid="combat-visualizer-tool-blast"]')`,
+    'the isolated GM trap placement fixture',
+  );
+  await click('combat-visualizer-tool-blast');
+  const trapButtonId = await waitFor(
+    `document.querySelector('[data-testid^="combat-visualizer-trap-"]')?.getAttribute('data-testid')`,
+    'a mine or trap option in the visualizer',
+  );
+  assert.ok(trapButtonId, 'The GM placement fixture should expose a real mine or trap');
+  await click(trapButtonId);
+  const tapTarget = await evaluate(`(() => {
+    const board = document.querySelector('[data-testid="tactical-2d-board-input"]');
+    if (!board) return null;
+    const rect = board.getBoundingClientRect();
+    return { x: rect.left + rect.width * 0.7, y: rect.top + rect.height * 0.45 };
+  })()`);
+  assert.ok(tapTarget, 'The 2D map should be available for initial trap placement');
+  await dragScreenPoint(tapTarget, tapTarget);
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-gm-trap-check-dialog"]')
+      && !!document.querySelector('[data-testid="place-device-success"]')`,
+    'the GM Traps check after selecting a trap and an open hex',
+  );
+  await click('place-device-success');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-placement-toolbar"]')
+      && JSON.parse(document.querySelector('[data-testid="combat-gm-trap-placement-state"]').textContent).pendingPlacement?.gmPlacement === true`,
+    'the movable preview after the successful GM Traps check',
+  );
+  assert.equal(await evaluate(`!!document.querySelector('[data-testid="combat-visualizer-confirm-placement"]')`), true,
+    'The staged GM device should expose Confirm placement');
+  assert.equal(await evaluate(`!!document.querySelector('[data-testid="combat-visualizer-cancel-placement"]')`), true,
+    'The staged GM device should expose Cancel placement');
+
+  const pendingDeviceId = await evaluate(
+    `JSON.parse(document.querySelector('[data-testid="combat-gm-trap-placement-state"]').textContent).pendingPlacement.characterId`,
+  );
+  const initialTrapCell = await evaluate(
+    `document.querySelector('[data-testid="combat-visualizer-placement-cell"]').textContent`,
+  );
+  const twoDimensionalDrag = await evaluate(`(() => {
+    const token = document.querySelector('[data-testid="tactical-board-token-${pendingDeviceId}"]');
+    const circle = token?.querySelector('circle');
+    const boardTransform = document.querySelector('[data-testid="tactical-board-camera-transform"]');
+    if (!token || !circle || !boardTransform) return null;
+    const transformPoint = (matrix, x, y) => ({
+      x: matrix.a * x + matrix.c * y + matrix.e,
+      y: matrix.b * x + matrix.d * y + matrix.f,
+    });
+    const tokenPoint = transformPoint(circle.getScreenCTM(),
+      Number(circle.getAttribute('cx')), Number(circle.getAttribute('cy')));
+    const matrix = boardTransform.getScreenCTM();
+    const origin = transformPoint(matrix, 0, 0);
+    const nextCell = transformPoint(matrix, 64, 0);
+    return {
+      start: { x: tokenPoint.x, y: tokenPoint.y },
+      end: { x: tokenPoint.x + nextCell.x - origin.x, y: tokenPoint.y + nextCell.y - origin.y },
+    };
+  })()`);
+  assert.ok(twoDimensionalDrag, 'The 2D map should render the pending device token');
+  await dragScreenPoint(twoDimensionalDrag.start, twoDimensionalDrag.end);
+  const movedTrapCell2D = await waitFor(
+    `(() => {
+      const cell = document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent;
+      return cell && cell !== ${JSON.stringify(initialTrapCell)} ? cell : false;
+    })()`,
+    'the GM device preview to move to another valid 2D hex',
+  );
+  const expected2DCell = (() => {
+    const [q, r] = initialTrapCell.split(',').map(Number);
+    return `${q + 2},${r}`;
+  })();
+  assert.equal(movedTrapCell2D, expected2DCell,
+    'The 2D token drag should update the staged device to the destination cell');
+
+  await click('combat-visualizer-toggle-3d');
+  await waitFor(
+    `(() => {
+      const canvas = document.querySelector('[data-testid="combat-visualizer-map-viewport"] canvas');
+      const poseText = document.querySelector('[data-testid="combat-tool-panels-camera-pose"]')?.textContent;
+      return !!document.querySelector('[data-testid="tactical-3d-board-input"]')
+        && canvas && canvas.width > 0 && poseText && poseText !== 'Waiting for camera';
+    })()`,
+    'the 3D board while the GM device preview remains staged',
+  );
+  const poseBeforeTrapFit = await pose();
+  await click('combat-visualizer-fit-board');
+  await waitFor(
+    `(() => {
+      const current = JSON.parse(document.querySelector('[data-testid="combat-tool-panels-camera-pose"]').textContent);
+      const previous = ${JSON.stringify(poseBeforeTrapFit)};
+      return Math.abs(current.x - previous.x) > 0.01
+        || Math.abs(current.z - previous.z) > 0.01
+        || Math.abs(current.distance - previous.distance) > 0.01;
+    })()`,
+    'the 3D camera to fit around the pending device',
+  );
+  const movedTrapCellBefore3D = await evaluate(
+    `document.querySelector('[data-testid="combat-visualizer-placement-cell"]').textContent`,
+  );
+  const [pendingQ, pendingR] = movedTrapCellBefore3D.split(',').map(Number);
+  const trapGrid = (await evaluate(
+    `JSON.parse(document.querySelector('[data-testid="combat-gm-trap-placement-state"]').textContent).grid`,
+  ));
+  const threeDimensionalTargetCell = { q: pendingQ + 2, r: pendingR };
+  const threeDimensionalGeometry = await geometry();
+  const threeDimensionalTarget = project3dCell(
+    await pose(),
+    threeDimensionalTargetCell,
+    trapGrid,
+    threeDimensionalGeometry.canvas,
+  );
+  let movedTrapCell3D = false;
+  const previewWorld = { q: pendingQ, r: pendingR };
+  for (const height of [0.15, 0.45, 0.8, 1.2]) {
+    if (movedTrapCell3D) break;
+    const projected = project3dCell(
+      await pose(),
+      previewWorld,
+      trapGrid,
+      threeDimensionalGeometry.canvas,
+      height,
+    );
+    for (let offsetY = -12; offsetY <= 12 && !movedTrapCell3D; offsetY += 6) {
+      for (let offsetX = -12; offsetX <= 12 && !movedTrapCell3D; offsetX += 6) {
+        const start = { x: projected.x + offsetX, y: projected.y + offsetY };
+        await dragScreenPoint(start, threeDimensionalTarget);
+        const currentCell = await evaluate(
+          `document.querySelector('[data-testid="combat-visualizer-placement-cell"]')?.textContent`,
+        );
+        if (currentCell && currentCell !== movedTrapCellBefore3D) movedTrapCell3D = currentCell;
+      }
+    }
+  }
+  assert.equal(movedTrapCell3D, `${threeDimensionalTargetCell.q},${threeDimensionalTargetCell.r}`,
+    `The 3D token drag should update the staged device to the destination cell; last observed cell ${movedTrapCell3D}`);
+  const stagedTrapState = await evaluate(
+    `JSON.parse(document.querySelector('[data-testid="combat-gm-trap-placement-state"]').textContent)`,
+  );
+  assert.equal(stagedTrapState.savedDevices.length, 0,
+    'Moving the pending GM device must not save it before placement is confirmed');
+  await click('combat-visualizer-confirm-placement');
+  await waitFor(
+    `(() => {
+      const state = JSON.parse(document.querySelector('[data-testid="combat-gm-trap-placement-state"]').textContent);
+      return state.pendingPlacement === null && state.savedDevices.some(device =>
+        device.characterId === ${JSON.stringify(pendingDeviceId)}
+        && device.tokenCount === 1
+        && device.tokens[0]?.q === ${threeDimensionalTargetCell.q}
+        && device.tokens[0]?.r === ${threeDimensionalTargetCell.r});
+    })()`,
+    'exactly one saved GM device token at the final 3D hex',
+  );
+  const savedTrapPlacement = await evaluate(
+    `JSON.parse(document.querySelector('[data-testid="combat-gm-trap-placement-state"]').textContent).savedDevices`,
+  );
+  assert.deepEqual(savedTrapPlacement, [{
+    characterId: pendingDeviceId,
+    tokenCount: 1,
+    tokens: [{ q: threeDimensionalTargetCell.q, r: threeDimensionalTargetCell.r }],
+  }], 'Confirming placement should save exactly one device token at its adjusted final cell');
+  console.log(`GM trap preview moved from ${initialTrapCell} through 2D cell ${movedTrapCell2D} to 3D cell ${movedTrapCell3D}; one device token was saved at the final cell.`);
 
   // Start a fresh short landscape page so the responsive hook sees the
   // landscape viewport on initial mount, as it does when a phone is rotated.

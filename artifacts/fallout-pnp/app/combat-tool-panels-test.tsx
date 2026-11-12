@@ -5,9 +5,10 @@ import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { useApp } from '@/context/AppContext';
+import type { Character } from '@/context/types';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { BUILT_IN_VEHICLES } from '@/data/vehicles';
-import { makeBoardToken } from '@/data/tacticalBoard';
+import { makeBoardToken, type BoardCell, type BoardToken } from '@/data/tacticalBoard';
 
 const TEST_VEHICLE_ID = 'browser-panel-vehicle';
 const FIT_EDGE_OBSTACLE_IMAGE =
@@ -27,9 +28,20 @@ export default function CombatToolPanelsTestScreen() {
     : searchParams?.get('selectVehicle') === '1' ? TEST_VEHICLE_ID : null;
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
   const popupLayerFixture = searchParams?.get('popupLayer') === '1';
+  const trapPlacementFixture = searchParams?.get('trapPlacement') === '1';
   const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
   const [popupFixtureReady, setPopupFixtureReady] = useState(false);
+  const [trapFixtureReady, setTrapFixtureReady] = useState(false);
+  const [pendingTrapCheck, setPendingTrapCheck] = useState<{ weaponId: string; cell: BoardCell } | null>(null);
+  const [pendingTrapPlacement, setPendingTrapPlacement] = useState<{
+    character: Character;
+    initialCell: BoardCell;
+    gmPlacement: boolean;
+    actorId: string | null;
+    actorName: string | null;
+  } | null>(null);
+  const nextTrapDeviceNumber = useRef(0);
   const combatHudWeapons: CombatHudWeaponSlot[] = testAttackerId === TEST_VEHICLE_ID ? [] : [{
     id: 'browser-test-ammo-weapon',
     hand: 'Both hands',
@@ -67,6 +79,11 @@ export default function CombatToolPanelsTestScreen() {
         ],
       }));
       setPopupFixtureReady(true);
+      return;
+    }
+    if (trapPlacementFixture) {
+      app.updateTacticalBoard(board => ({ ...board, tokens: [], obstacles: [] }));
+      setTrapFixtureReady(true);
       return;
     }
     const sample = PREMADE_CHARACTERS[0];
@@ -113,7 +130,50 @@ export default function CombatToolPanelsTestScreen() {
         })) : []),
       ],
     }));
-  }, [app.loaded, fitEdgesEnabled, popupLayerFixture]);
+  }, [app.loaded, fitEdgesEnabled, popupLayerFixture, trapPlacementFixture]);
+
+  const resolveTrapCheck = (succeeded: boolean) => {
+    const pending = pendingTrapCheck;
+    if (!pending) return;
+    setPendingTrapCheck(null);
+    if (!succeeded) return;
+    const weapon = app.allWeapons.find(candidate => candidate.id === pending.weaponId);
+    const sample = PREMADE_CHARACTERS[0];
+    if (!weapon || !sample) throw new Error('The browser GM trap fixture could not resolve its selected trap.');
+    const id = `browser-gm-trap-device-${++nextTrapDeviceNumber.current}`;
+    const isMine = weapon.id.toLowerCase().includes('mine') || weapon.name.toLowerCase().includes('mine');
+    const character: Character = {
+      ...createCharacterFromPremade(sample, id),
+      id,
+      name: `${weapon.name} — armed`,
+      type: 'npc',
+      race: 'robot',
+      equippedWeaponId: weapon.id,
+      inventoryWeaponIds: [weapon.id],
+      combatDevice: {
+        kind: isMine ? 'mine' : 'trap',
+        weaponId: weapon.id,
+        ownerCharacterId: `gm-placement:${id}`,
+        status: 'armed',
+      },
+    };
+    setPendingTrapPlacement({
+      character,
+      initialCell: pending.cell,
+      gmPlacement: true,
+      actorId: null,
+      actorName: null,
+    });
+  };
+
+  const confirmTrapPlacement = (character: Character, token: BoardToken) => {
+    app.addCharacter(character);
+    app.updateTacticalBoard(current => ({
+      ...current,
+      tokens: [...current.tokens.filter(existing => existing.characterId !== character.id), token],
+    }));
+    setPendingTrapPlacement(null);
+  };
 
   useEffect(() => {
     const startCombatForSelectionTest = () => {
@@ -178,6 +238,30 @@ export default function CombatToolPanelsTestScreen() {
       <Text testID="combat-tool-panels-ammo-ap" style={{ display: 'none' }}>
         {selectedCombatantAp ?? ''}
       </Text>
+      {trapPlacementFixture && trapFixtureReady ? (
+        <Text testID="combat-gm-trap-placement-state" style={{ display: 'none' }}>
+          {JSON.stringify({
+            grid: app.tacticalBoard.grid,
+            pendingCheck: pendingTrapCheck,
+            pendingPlacement: pendingTrapPlacement
+              ? {
+                characterId: pendingTrapPlacement.character.id,
+                initialCell: pendingTrapPlacement.initialCell,
+                gmPlacement: pendingTrapPlacement.gmPlacement,
+              }
+              : null,
+            savedDevices: app.characters
+              .filter(character => character.id.startsWith('browser-gm-trap-device-'))
+              .map(character => ({
+                characterId: character.id,
+                tokenCount: app.tacticalBoard.tokens.filter(token => token.characterId === character.id).length,
+                tokens: app.tacticalBoard.tokens
+                  .filter(token => token.characterId === character.id)
+                  .map(({ q, r }) => ({ q, r })),
+              })),
+          })}
+        </Text>
+      ) : null}
       <CombatVisualizerModal
         visible
         onClose={() => {}}
@@ -202,6 +286,13 @@ export default function CombatToolPanelsTestScreen() {
         attackPopup={null}
         onAreaAttack={() => {}}
         areaProfiles={[]}
+        pendingTrapPlacement={trapPlacementFixture ? pendingTrapPlacement : null}
+        onTrapPlacementRequest={trapPlacementFixture ? (weaponId, cell) => {
+          setPendingTrapCheck({ weaponId, cell });
+          return true;
+        } : undefined}
+        onConfirmTrapPlacement={trapPlacementFixture ? confirmTrapPlacement : undefined}
+        onCancelTrapPlacement={trapPlacementFixture ? () => setPendingTrapPlacement(null) : undefined}
         initiativeTrackerContent={
           <InitiativeSetupPanel
             characters={[{
@@ -234,6 +325,45 @@ export default function CombatToolPanelsTestScreen() {
         onCloseInitiativeTracker={() => {}}
         onCameraPoseChange={setCameraPose}
       />
+      {trapPlacementFixture && pendingTrapCheck ? (
+        <View
+          testID="combat-gm-trap-check-dialog"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            zIndex: 1000,
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+            backgroundColor: '#000b',
+          }}
+        >
+          <View style={{ gap: 12, padding: 18, borderRadius: 10, backgroundColor: '#202020' }}>
+            <Text style={{ color: 'white' }}>
+              GM Traps check for {app.allWeapons.find(weapon => weapon.id === pendingTrapCheck.weaponId)?.name}
+            </Text>
+            <TouchableOpacity
+              testID="place-device-success"
+              accessibilityRole="button"
+              onPress={() => resolveTrapCheck(true)}
+              style={{ padding: 12, backgroundColor: '#387b42' }}
+            >
+              <Text style={{ color: 'white' }}>GM confirms successful Traps check</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="place-device-cancel"
+              accessibilityRole="button"
+              onPress={() => setPendingTrapCheck(null)}
+              style={{ padding: 10 }}
+            >
+              <Text style={{ color: 'white' }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
