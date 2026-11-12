@@ -51,29 +51,45 @@ jobs:
       - name: Install workspace dependencies
         shell: bash
         run: |
-          set +e
-          pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/fallout-pnp-install.log"
-          result=${PIPESTATUS[0]}
-          set -e
-
-          if [ "$result" -eq 0 ]; then
-            exit 0
-          fi
-
           log="$RUNNER_TEMP/fallout-pnp-install.log"
-          classification="$(node artifacts/fallout-pnp/scripts/classify-validation-output.mjs --install "$log")"
-          category="${classification%%$'\n'*}"
-          guidance="${classification#*$'\n'}"
+          max_attempts=3
 
-          echo "::error title=$category::$guidance"
-          {
-            echo "## $category"
-            echo
-            echo "$guidance"
-            echo
-            echo "The complete dependency installation output is in the failed step log."
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$result"
+          for attempt in $(seq 1 "$max_attempts"); do
+            attempt_log="$RUNNER_TEMP/fallout-pnp-install-attempt-$attempt.log"
+            echo "--- Dependency installation attempt $attempt/$max_attempts ---" | tee -a "$log"
+
+            set +e
+            pnpm install --frozen-lockfile 2>&1 | tee "$attempt_log" | tee -a "$log"
+            result=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$result" -eq 0 ]; then
+              exit 0
+            fi
+
+            classification="$(node artifacts/fallout-pnp/scripts/classify-validation-output.mjs --install "$attempt_log")"
+            mapfile -t classification_lines <<< "$classification"
+            category="${classification_lines[0]}"
+            guidance="${classification_lines[1]}"
+            retryable="${classification_lines[2]}"
+
+            if [ "$retryable" = "retryable" ] && [ "$attempt" -lt "$max_attempts" ]; then
+              delay=$((attempt * 5))
+              echo "Classified as a transient registry/network failure; retrying in ${delay}s."
+              sleep "$delay"
+              continue
+            fi
+
+            echo "::error title=$category::$guidance"
+            {
+              echo "## $category"
+              echo
+              echo "$guidance"
+              echo
+              echo "The complete dependency installation output is in the failed step log."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$result"
+          done
 
       - name: Run Fallout PnP validation
         shell: bash

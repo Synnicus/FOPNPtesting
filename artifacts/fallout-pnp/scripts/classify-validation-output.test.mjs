@@ -46,10 +46,9 @@ test('labels package registry and network errors during installation as service 
     ' WARN  GET https://registry.npmjs.org/another-package error (ETIMEDOUT)',
   ].join('\n');
 
-  assert.equal(
-    classifyDependencyInstallOutput(log).category,
-    'Package registry or network service outage',
-  );
+  const classification = classifyDependencyInstallOutput(log);
+  assert.equal(classification.category, 'Package registry or network service outage');
+  assert.equal(classification.retryable, true);
 });
 
 test('keeps frozen-lockfile and package-resolution errors distinct from service outages', () => {
@@ -58,19 +57,18 @@ test('keeps frozen-lockfile and package-resolution errors distinct from service 
   const resolutionError =
     'ERR_PNPM_NO_MATCHING_VERSION  No matching version found for missing-package';
 
-  assert.equal(
-    classifyDependencyInstallOutput(lockfileError).category,
-    'Dependency resolution or lockfile failure',
-  );
-  assert.equal(
-    classifyDependencyInstallOutput(resolutionError).category,
-    'Dependency resolution or lockfile failure',
-  );
+  const lockfileClassification = classifyDependencyInstallOutput(lockfileError);
+  const resolutionClassification = classifyDependencyInstallOutput(resolutionError);
+  assert.equal(lockfileClassification.category, 'Dependency resolution or lockfile failure');
+  assert.equal(lockfileClassification.retryable, false);
+  assert.equal(resolutionClassification.category, 'Dependency resolution or lockfile failure');
+  assert.equal(resolutionClassification.retryable, false);
 });
 
 test('does not mislabel unrelated dependency installation errors as registry outages', () => {
-  assert.equal(
-    classifyDependencyInstallOutput('EACCES: permission denied while linking package').category,
-    'Dependency installation failure',
+  const classification = classifyDependencyInstallOutput(
+    'EACCES: permission denied while linking package',
   );
+  assert.equal(classification.category, 'Dependency installation failure');
+  assert.equal(classification.retryable, false);
 });

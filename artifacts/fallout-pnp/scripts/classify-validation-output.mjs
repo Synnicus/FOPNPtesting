@@ -67,6 +67,7 @@ export function classifyDependencyInstallOutput(log) {
     return {
       category: categories.installResolution.title,
       guidance: categories.installResolution.guidance,
+      retryable: false,
     };
   }
 
@@ -74,12 +75,14 @@ export function classifyDependencyInstallOutput(log) {
     return {
       category: categories.installNetwork.title,
       guidance: categories.installNetwork.guidance,
+      retryable: true,
     };
   }
 
   return {
     category: categories.installOther.title,
     guidance: categories.installOther.guidance,
+    retryable: false,
   };
 }
 
@@ -107,4 +110,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     : classifyValidationOutput(log);
   console.log(result.category);
   console.log(result.guidance);
+  if (installMode) {
+    console.log(result.retryable ? 'retryable' : 'not-retryable');
+  }
 }
