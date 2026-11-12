@@ -107,7 +107,7 @@ const TEXTURE_SLOTS = [
 
 function imageBytes(image: Record<string, any>, bin: Uint8Array | undefined, bufferViews: any[]): Uint8Array | null {
   if (typeof image.uri === 'string') {
-    const match = image.uri.match(/^data:(image\/(?:png|jpeg|webp));base64,([a-z0-9+/]+={0,2})$/i);
+    const match = image.uri.match(/^data:(image\/[^;,]+);base64,([a-z0-9+/]+={0,2})$/i);
     if (!match || (image.mimeType && match[1].toLowerCase() !== String(image.mimeType).toLowerCase())) return null;
     try { return base64ToBytes(match[2]); } catch { return null; }
   }
@@ -117,6 +117,48 @@ function imageBytes(image: Record<string, any>, bin: Uint8Array | undefined, buf
     || !Number.isInteger(view.byteLength) || view.byteOffset < 0 || view.byteLength < 1
     || view.byteOffset + view.byteLength > bin.length) return null;
   return bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+}
+
+function isKtx2(bytes: Uint8Array): boolean {
+  return bytes.length >= 12
+    && bytes[0] === 0xab && bytes[1] === 0x4b && bytes[2] === 0x54 && bytes[3] === 0x58
+    && bytes[4] === 0x20 && bytes[5] === 0x32 && bytes[6] === 0x30 && bytes[7] === 0xbb
+    && bytes[8] === 0x0d && bytes[9] === 0x0a && bytes[10] === 0x1a && bytes[11] === 0x0a;
+}
+
+type DecodedKtx2Image = { bytes: Uint8Array; mimeType: 'image/png' };
+
+async function decodeReferencedKtx2Images(
+  value: Record<string, any>,
+  bin: Uint8Array | undefined,
+): Promise<Map<number, DecodedKtx2Image>> {
+  const images = Array.isArray(value.images) ? value.images : [];
+  const bufferViews = Array.isArray(value.bufferViews) ? value.bufferViews : [];
+  const decoded = new Map<number, DecodedKtx2Image>();
+  const basisSources = new Set<number>();
+  for (const texture of Array.isArray(value.textures) ? value.textures : []) {
+    const source = texture?.extensions?.KHR_texture_basisu?.source;
+    if (Number.isInteger(source) && source >= 0 && source < images.length) basisSources.add(source);
+  }
+  if (!basisSources.size) return decoded;
+
+  let decodeKtx2ToPng: (bytes: Uint8Array) => Promise<Uint8Array>;
+  try {
+    ({ decodeKtx2ToPng } = await import('./basisTextureDecoder'));
+  } catch {
+    return decoded;
+  }
+  for (const source of basisSources) {
+    const image = images[source];
+    const payload = image ? imageBytes(image, bin, bufferViews) : null;
+    if (!payload || (image.mimeType !== 'image/ktx2' && !isKtx2(payload))) continue;
+    try {
+      decoded.set(source, { bytes: await decodeKtx2ToPng(payload), mimeType: 'image/png' });
+    } catch {
+      // Keep the original image so a texture.source fallback can still be selected.
+    }
+  }
+  return decoded;
 }
 
 function imageDimensions(bytes: Uint8Array, mimeType: string): { width: number; height: number } | null {
@@ -172,7 +214,11 @@ function imageDimensions(bytes: Uint8Array, mimeType: string): { width: number; 
   return null;
 }
 
-function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefined) {
+function prepareGlbTextures(
+  value: Record<string, any>,
+  bin: Uint8Array | undefined,
+  decodedKtx2Images?: Map<number, DecodedKtx2Image>,
+) {
   const images = Array.isArray(value.images) ? value.images : [];
   const textures = Array.isArray(value.textures) ? value.textures : [];
   const bufferViews = Array.isArray(value.bufferViews) ? value.bufferViews : [];
@@ -210,10 +256,11 @@ function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefi
     let mimeType: string | undefined;
     for (const candidateIndex of imageIndices) {
       const candidateImage = images[candidateIndex];
-      const candidatePayload = candidateImage ? imageBytes(candidateImage, bin, bufferViews) : null;
-      const candidateMimeType = candidateImage?.mimeType?.toLowerCase()
+      const decoded = decodedKtx2Images?.get(candidateIndex);
+      const candidatePayload = decoded?.bytes ?? (candidateImage ? imageBytes(candidateImage, bin, bufferViews) : null);
+      const candidateMimeType = decoded?.mimeType ?? candidateImage?.mimeType?.toLowerCase()
         ?? (typeof candidateImage?.uri === 'string'
-          ? candidateImage.uri.match(/^data:(image\/(?:png|jpeg|webp));/i)?.[1].toLowerCase()
+          ? candidateImage.uri.match(/^data:(image\/[^;,]+);/i)?.[1].toLowerCase()
           : undefined);
       const dimensions = candidatePayload && candidateMimeType
         ? imageDimensions(candidatePayload, candidateMimeType)
@@ -224,7 +271,14 @@ function prepareGlbTextures(value: Record<string, any>, bin: Uint8Array | undefi
         && Number.isFinite(dimensions.width) && Number.isFinite(dimensions.height);
       if (candidateSupported) {
         imageIndex = candidateIndex;
-        image = candidateImage;
+        image = decoded
+          ? {
+            ...candidateImage,
+            mimeType: decoded.mimeType,
+            uri: `data:${decoded.mimeType};base64,${bytesToBase64(decoded.bytes)}`,
+            bufferView: undefined,
+          }
+          : candidateImage;
         payload = candidatePayload;
         mimeType = candidateMimeType;
         break;
@@ -313,6 +367,62 @@ export function inspectGlbTextures(bytes: Uint8Array): GlbTextureReport {
   return prepareGlbTextures(value, bin);
 }
 
+export async function inspectGlbTexturesAsync(bytes: Uint8Array): Promise<GlbTextureReport> {
+  const { value, bin } = parseGlb(bytes);
+  const decodedKtx2Images = await decodeReferencedKtx2Images(value, bin);
+  return prepareGlbTextures(value, bin, decodedKtx2Images);
+}
+
+function encodeGlb(value: Record<string, any>, bin: Uint8Array | undefined): ArrayBuffer {
+  const rawJson = new TextEncoder().encode(JSON.stringify(value));
+  const jsonLength = Math.ceil(rawJson.length / 4) * 4;
+  const paddedJson = new Uint8Array(jsonLength).fill(0x20);
+  paddedJson.set(rawJson);
+  const binLength = bin ? Math.ceil(bin.length / 4) * 4 : 0;
+  const total = 12 + 8 + jsonLength + (binLength ? 8 + binLength : 0);
+  const result = new ArrayBuffer(total);
+  const view = new DataView(result), target = new Uint8Array(result);
+  view.setUint32(0, 0x46546c67, true); view.setUint32(4, 2, true); view.setUint32(8, total, true);
+  view.setUint32(12, jsonLength, true); view.setUint32(16, 0x4e4f534a, true); target.set(paddedJson, 20);
+  if (bin && binLength) {
+    const offset = 20 + jsonLength;
+    view.setUint32(offset, binLength, true); view.setUint32(offset + 4, 0x004e4942, true); target.set(bin, offset + 8);
+  }
+  return result;
+}
+
+/** Replace decodable embedded Basis images without disturbing unsupported images or GLB geometry. */
+export async function normalizeGlbKtx2Textures(bytes: Uint8Array): Promise<Uint8Array> {
+  const { value, bin } = parseGlb(bytes);
+  const decodedKtx2Images = await decodeReferencedKtx2Images(value, bin);
+  if (!decodedKtx2Images.size) return bytes;
+
+  for (const [imageIndex, decoded] of decodedKtx2Images) {
+    const image = value.images[imageIndex];
+    image.uri = `data:${decoded.mimeType};base64,${bytesToBase64(decoded.bytes)}`;
+    image.mimeType = decoded.mimeType;
+    delete image.bufferView;
+  }
+  for (const texture of value.textures ?? []) {
+    const basis = texture?.extensions?.KHR_texture_basisu;
+    if (!basis || !decodedKtx2Images.has(basis.source)) continue;
+    texture.source = basis.source;
+    const { KHR_texture_basisu: _basis, ...otherExtensions } = texture.extensions;
+    texture.extensions = Object.keys(otherExtensions).length ? otherExtensions : undefined;
+  }
+  if (!(value.textures ?? []).some((texture: any) => texture?.extensions?.KHR_texture_basisu)) {
+    if (Array.isArray(value.extensionsUsed)) {
+      value.extensionsUsed = value.extensionsUsed.filter((extension: string) => extension !== 'KHR_texture_basisu');
+      if (!value.extensionsUsed.length) delete value.extensionsUsed;
+    }
+    if (Array.isArray(value.extensionsRequired)) {
+      value.extensionsRequired = value.extensionsRequired.filter((extension: string) => extension !== 'KHR_texture_basisu');
+      if (!value.extensionsRequired.length) delete value.extensionsRequired;
+    }
+  }
+  return new Uint8Array(encodeGlb(value, bin));
+}
+
 export function validateModelBytes(bytes: Uint8Array, format: 'glb' | 'stl'): void {
   if (format === 'stl') {
     if (bytes.length < 15) throw new ModelFormatError('invalid-stl');
@@ -358,19 +468,13 @@ export function sanitizedGlbArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   for (const material of value.materials ?? []) {
     delete material.extensions;
   }
-  const rawJson = new TextEncoder().encode(JSON.stringify(value));
-  const jsonLength = Math.ceil(rawJson.length / 4) * 4;
-  const paddedJson = new Uint8Array(jsonLength).fill(0x20);
-  paddedJson.set(rawJson);
-  const binLength = bin ? Math.ceil(bin.length / 4) * 4 : 0;
-  const total = 12 + 8 + jsonLength + (binLength ? 8 + binLength : 0);
-  const result = new ArrayBuffer(total);
-  const view = new DataView(result), target = new Uint8Array(result);
-  view.setUint32(0, 0x46546c67, true); view.setUint32(4, 2, true); view.setUint32(8, total, true);
-  view.setUint32(12, jsonLength, true); view.setUint32(16, 0x4e4f534a, true); target.set(paddedJson, 20);
-  if (bin && binLength) {
-    const offset = 20 + jsonLength;
-    view.setUint32(offset, binLength, true); view.setUint32(offset + 4, 0x004e4942, true); target.set(bin, offset + 8);
-  }
-  return result;
+  return encodeGlb(value, bin);
+}
+
+export async function sanitizedGlbArrayBufferAsync(bytes: Uint8Array): Promise<ArrayBuffer> {
+  const { value, bin } = parseGlb(bytes);
+  const decodedKtx2Images = await decodeReferencedKtx2Images(value, bin);
+  prepareGlbTextures(value, bin, decodedKtx2Images);
+  for (const material of value.materials ?? []) delete material.extensions;
+  return encodeGlb(value, bin);
 }

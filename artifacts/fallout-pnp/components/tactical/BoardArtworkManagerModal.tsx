@@ -30,7 +30,7 @@ import Board3DCanvas from './Board3DCanvas';
 import { ModelTransformSlider } from './ModelManagerModal';
 import { ColorControl } from './ModelColorPicker';
 import { pickBoardModel } from './modelAssetPicker';
-import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
+import { decodeModelDataUri, inspectGlbTexturesAsync } from './modelFormat';
 import FacingDial from './FacingDial';
 import { Btn, Label, Note, Row, Section, Stepper } from './ui';
 import { tr } from './i18n';
@@ -269,16 +269,25 @@ export default function BoardArtworkManagerModal({
     });
   };
 
-  const textureNotice = useMemo(() => {
-    if (!modelDraft.modelDataUri || modelDraft.modelFormat !== 'glb') return '';
-    try {
-      const report = inspectGlbTextures(decodeModelDataUri(modelDraft.modelDataUri));
-      return report.omittedTextureCount
-        ? tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)
-        : '';
-    } catch {
-      return '';
+  const [textureNotice, setTextureNotice] = useState('');
+  useEffect(() => {
+    let active = true;
+    if (!modelDraft.modelDataUri || modelDraft.modelFormat !== 'glb') {
+      setTextureNotice('');
+      return () => { active = false; };
     }
+    try {
+      const bytes = decodeModelDataUri(modelDraft.modelDataUri);
+      void inspectGlbTexturesAsync(bytes).then(report => {
+        if (!active) return;
+        setTextureNotice(report.omittedTextureCount
+          ? tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)
+          : '');
+      }).catch(() => { if (active) setTextureNotice(''); });
+    } catch {
+      setTextureNotice('');
+    }
+    return () => { active = false; };
   }, [modelDraft.modelDataUri, modelDraft.modelFormat]);
 
   const save = () => {
@@ -688,7 +697,7 @@ export default function BoardArtworkManagerModal({
                       />
                     ) : (
                       <>
-                        <Note>{tr('Embedded PNG, JPEG, and WebP textures in GLB files are shown in 3D; KTX2/Basis, external, and other unsupported image formats are omitted.')}</Note>
+                        <Note>{tr('Embedded PNG, JPEG, WebP, and decodable KTX2/Basis textures are shown in 3D; unsupported, external, and invalid images are omitted.')}</Note>
                         <Note>{tr('GLB materials keep their original colors. Model color controls apply to STL files.')}</Note>
                       </>
                     )}

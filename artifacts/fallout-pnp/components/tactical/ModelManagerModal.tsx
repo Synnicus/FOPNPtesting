@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
@@ -16,7 +16,7 @@ import { ColorControl } from './ModelColorPicker';
 import { Btn, Label, Note, Row, Section } from './ui';
 import { tr } from './i18n';
 import { pickBoardModel } from './modelAssetPicker';
-import { decodeModelDataUri, inspectGlbTextures } from './modelFormat';
+import { decodeModelDataUri, inspectGlbTexturesAsync } from './modelFormat';
 
 type ModelDraft = {
   modelDataUri?: string;
@@ -345,16 +345,25 @@ export default function ModelManagerModal({
     tokens: [previewToken],
     obstacles: [],
   }), [board.animateStandeeGifs, board.grid, board.metersPerCell, board.removeBases, previewToken]);
-  const textureNotice = useMemo(() => {
-    if (!draft.modelDataUri || draft.modelFormat !== 'glb') return '';
-    try {
-      const report = inspectGlbTextures(decodeModelDataUri(draft.modelDataUri));
-      return report.omittedTextureCount
-        ? `${tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)} (${report.unsupportedTextureFormats.join(', ') || tr('unknown image format or invalid image data')})`
-        : '';
-    } catch {
-      return '';
+  const [textureNotice, setTextureNotice] = useState('');
+  useEffect(() => {
+    let active = true;
+    if (!draft.modelDataUri || draft.modelFormat !== 'glb') {
+      setTextureNotice('');
+      return () => { active = false; };
     }
+    try {
+      const bytes = decodeModelDataUri(draft.modelDataUri);
+      void inspectGlbTexturesAsync(bytes).then(report => {
+        if (!active) return;
+        setTextureNotice(report.omittedTextureCount
+          ? `${tr('This model has {0} embedded texture(s) with an unsupported format or invalid image data; they were omitted from 3D. The 2D standee fallback remains available.', report.omittedTextureCount)} (${report.unsupportedTextureFormats.join(', ') || tr('unknown image format or invalid image data')})`
+          : '');
+      }).catch(() => { if (active) setTextureNotice(''); });
+    } catch {
+      setTextureNotice('');
+    }
+    return () => { active = false; };
   }, [draft.modelDataUri, draft.modelFormat]);
   const onPreviewFallback = useCallback((reason: string) => setPreviewError(reason), []);
   const update = (patch: Partial<ModelDraft>) => setDraft(current => ({ ...current, ...patch }));
@@ -595,7 +604,7 @@ export default function ModelManagerModal({
                     </Section>
                   ) : (
                     <>
-                    <Note>{tr('Embedded PNG, JPEG, and WebP textures in GLB files are shown in 3D; KTX2/Basis, external, and other unsupported image formats are omitted.')}</Note>
+                    <Note>{tr('Embedded PNG, JPEG, WebP, and decodable KTX2/Basis textures are shown in 3D; unsupported, external, and invalid images are omitted.')}</Note>
                     <Note>{tr('GLB materials keep their original colors. Model color controls apply to STL files.')}</Note>
                     </>
                   )}

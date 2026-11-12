@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import UPNG from 'upng-js';
 import {
   base64ToBytes,
   bytesToBase64,
@@ -8,6 +11,7 @@ import {
   sanitizedGlbArrayBuffer,
   validateModelBytes,
 } from '../components/tactical/modelFormat.ts';
+import { decodeKtx2WithBasis } from '../components/tactical/basisKtx2.ts';
 import { createTacticalBoard, isTacticalBoard } from './tacticalBoard.ts';
 
 function makeGlb(value: Record<string, unknown>, binary = new Uint8Array([1, 2, 3, 4])) {
@@ -157,6 +161,71 @@ test('reports KTX2/Basis textures clearly when no supported fallback image exist
     omittedTextureCount: 1,
     unsupportedTextureFormats: ['KTX2 / Basis (KHR_texture_basisu)'],
   });
+});
+
+test('keeps a supported texture.source fallback when the KTX2 image is unsupported', () => {
+  const ktx2 = new Uint8Array([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png.set([0x49, 0x48, 0x44, 0x52], 12);
+  new DataView(png.buffer).setUint32(16, 1, false);
+  new DataView(png.buffer).setUint32(20, 1, false);
+  const binary = new Uint8Array(ktx2.length + png.length);
+  binary.set(ktx2);
+  binary.set(png, ktx2.length);
+  const bytes = makeGlb({
+    ...smallGlbJson(),
+    buffers: [{ byteLength: binary.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: ktx2.length },
+      { buffer: 0, byteOffset: ktx2.length, byteLength: png.length },
+    ],
+    images: [
+      { bufferView: 0, mimeType: 'image/ktx2' },
+      { bufferView: 1, mimeType: 'image/png' },
+    ],
+    textures: [{ source: 1, extensions: { KHR_texture_basisu: { source: 0 } } }],
+  }, binary);
+
+  assert.deepEqual(inspectGlbTextures(bytes), {
+    supportedTextureCount: 1,
+    omittedTextureCount: 0,
+    unsupportedTextureFormats: ['KTX2 / Basis (KHR_texture_basisu)'],
+  });
+  const sanitized = new Uint8Array(sanitizedGlbArrayBuffer(bytes));
+  const jsonLength = new DataView(sanitized.buffer).getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(sanitized.subarray(20, 20 + jsonLength)).trim());
+  assert.deepEqual(json.images, [{
+    mimeType: 'image/png',
+    uri: `data:image/png;base64,${bytesToBase64(png)}`,
+  }]);
+  assert.deepEqual(json.textures, [{ source: 0 }]);
+});
+
+test('decodes an embedded Basis KTX2 image to a browser and Expo-ready PNG', async () => {
+  const fixture = 'q0tUWCAyMLsNChoKAAAAAAEAAAAEAAAABAAAAAAAAAAAAAAAAQAAAAEAAAABAAAAaAAAACwAAACUAAAAJAAAALgAAAAAAAAAggAAAAAAAAA6AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAAsAAAAAAAAAAIAKACjAQIAAwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////x8AAABLVFh3cml0ZXIAQmFzaXMgVW5pdmVyc2FsIDIuNTAAAAEAAQAqAAAABQAAACsAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAABwAQAAAAAAAAiA5gBAAAAAACCcJ8KACYAAAAAAAAQBMAMAAAAAAAAEmhUVVVVBQDBRAAAAAAAAPJfLQCYAAAAAAAAQAgAEwACAAAAAIgBwAQAAAAAAAACCAAA';
+  Object.assign(globalThis, {
+    __dirname: process.cwd(),
+    require: createRequire(import.meta.url),
+  });
+  const [{ default: BASIS }, wasmBytes] = await Promise.all([
+    import('../components/tactical/assets/basis_transcoder.mjs'),
+    readFile('components/tactical/assets/basis_transcoder.wasm'),
+  ]);
+  const basis = await BASIS({ wasmBinary: new Uint8Array(wasmBytes as Uint8Array) });
+  basis.initializeBasis();
+  const png = await decodeKtx2WithBasis(basis, base64ToBytes(fixture));
+  const pngBuffer = new ArrayBuffer(png.byteLength);
+  new Uint8Array(pngBuffer).set(png);
+  const decoded = UPNG.decode(pngBuffer);
+  const pixels = new Uint8Array(UPNG.toRGBA8(decoded)[0]);
+  assert.equal(decoded.width, 4);
+  assert.equal(decoded.height, 4);
+  assert.equal(pixels.length, 4 * 4 * 4);
+  assert.ok(Math.abs(pixels[0] - 200) <= 5);
+  assert.ok(Math.abs(pixels[1] - 30) <= 5);
+  assert.ok(Math.abs(pixels[2] - 80) <= 5);
+  assert.equal(pixels[3], 255);
 });
 
 test('retains large and high-resolution embedded textures without a count limit', () => {

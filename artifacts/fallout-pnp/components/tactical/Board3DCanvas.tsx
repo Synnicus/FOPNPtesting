@@ -64,7 +64,7 @@ import type { BoardCanvasHandle, BoardCellHighlight, BoardHit, BoardRing } from 
 import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
 import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
-import { decodeModelDataUri, sanitizedGlbArrayBuffer, validateModelBytes } from './modelFormat';
+import { decodeModelDataUri, sanitizedGlbArrayBufferAsync, validateModelBytes } from './modelFormat';
 import { tr } from './i18n';
 import { vehicleCrewBadgeOffset, vehicleCrewIds } from './crew';
 import { visualAimEdgePoints, visualAimHeight, type VisualAimPart } from '@/data/visualAim';
@@ -1344,25 +1344,27 @@ function getModelTemplate(
           return parser.loadTextureImage(textureIndex, sourceIndex, handler ?? parser.textureLoader);
         },
       }));
-      loader.parse(sanitizedGlbArrayBuffer(bytes), '', gltf => {
-        const object = gltf.scene;
-        object.traverse(node => {
-          const mesh = node as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.castShadow = false;
-          mesh.receiveShadow = false;
-          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          materials.forEach(material => { material.needsUpdate = true; });
-        });
-        object.updateMatrixWorld(true);
-        const bounds = new THREE.Box3().setFromObject(object);
-        if (bounds.isEmpty()) {
-          disposeObject(object);
-          reject(new Error('The model has no visible geometry.'));
-          return;
-        }
-        resolve({ object, bounds });
-      }, error => reject(error ?? new Error('Could not parse the model.')));
+      void sanitizedGlbArrayBufferAsync(bytes).then(arrayBuffer => {
+        loader.parse(arrayBuffer, '', gltf => {
+          const object = gltf.scene;
+          object.traverse(node => {
+            const mesh = node as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            materials.forEach(material => { material.needsUpdate = true; });
+          });
+          object.updateMatrixWorld(true);
+          const bounds = new THREE.Box3().setFromObject(object);
+          if (bounds.isEmpty()) {
+            disposeObject(object);
+            reject(new Error('The model has no visible geometry.'));
+            return;
+          }
+          resolve({ object, bounds });
+        }, error => reject(error ?? new Error('Could not parse the model.')));
+      }).catch(reject);
     } catch (error) {
       reject(error);
     }

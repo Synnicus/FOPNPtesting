@@ -7,6 +7,7 @@ import {
   base64ToBytes,
   bytesToBase64,
   ModelFormatError,
+  normalizeGlbKtx2Textures,
   validateModelBytes,
 } from './modelFormat';
 
@@ -46,6 +47,7 @@ export async function pickBoardModel(
       bytes = base64ToBytes(await new ExpoFile(asset.uri).base64());
     }
     validateModelBytes(bytes, format);
+    if (format === 'glb') bytes = await normalizeGlbKtx2Textures(bytes);
     const uri = `data:${format === 'glb' ? 'model/gltf-binary' : 'model/stl'};base64,${bytesToBase64(bytes)}`;
     if (!isBoardModel(uri, format)) {
       return { error: tr('This model is invalid or uses an unsupported feature.') };
