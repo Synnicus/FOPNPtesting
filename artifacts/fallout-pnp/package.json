@@ -19,6 +19,7 @@
     "test:shot-tracers-browser": "node e2e/shot-tracers-browser.mjs",
     "test:burst-audio-browser": "node e2e/burst-audio-browser.mjs",
     "test:obstacle-gestures-browser": "node e2e/obstacle-gestures-browser.mjs",
+    "test:vehicle-artwork-browser": "node e2e/vehicle-artwork-browser.mjs",
     "check:expo-compat": "CI=1 pnpm exec expo install --check && CI=1 pnpm exec expo-doctor",
     "validate": "pnpm run typecheck && pnpm run test:rules && pnpm run test:ci-classification && pnpm run check:expo-compat",
     "test:native:karma": "maestro test -e APP_ID=com.pnpcalculator.app -e \"TEST_NAME=Karma regression $(date +%s)\" e2e/karma-native.yaml",

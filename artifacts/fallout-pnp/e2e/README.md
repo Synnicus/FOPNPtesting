@@ -206,6 +206,16 @@ pnpm --filter @workspace/fallout-pnp run test:scene-performance-browser
 
 The flow loads six distinct 5,000-triangle miniatures on one 3D map, then changes selection and moves a token. It checks that selection updates do not rebuild the scene, movement reuses unchanged model instances, and the browser does not freeze for a second. This is a web-only performance check.
 
+# Browser vehicle-wrap artwork regression
+
+Run the browser regression from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:vehicle-artwork-browser
+```
+
+The development-only `vehicle-artwork-test` route renders three transparent vehicle skins in the live 3D board. Pixel checks verify the sampled-color backing in enclosed transparent windows, aligned top-down artwork and extrusion walls, narrow roof details and pinstripes, and disconnected vehicle details. It uses generated images and does not alter campaign data; this is a web-only check.
+
 # Browser hit/miss projectile regression
 
 With the Fallout PnP Expo workflow running, run:
