@@ -141,6 +141,9 @@ test('every built-in equipment tag has a localized label in every supported lang
     for (const { label } of BUILT_IN_RULE_TAGS) {
       assert.ok(translations[label]?.trim(), `${locale} translates built-in equipment tag “${label}”`);
       assert.notEqual(translations[label], label, `${locale} does not show English for equipment tag “${label}”`);
+      const displayedLabel = runtimeTranslateText(label, locale);
+      assert.ok(displayedLabel.trim(), `${locale} displays a localized equipment tag label “${label}”`);
+      assert.notEqual(displayedLabel, label, `${locale} does not display English for equipment tag “${label}”`);
     }
   }
 });

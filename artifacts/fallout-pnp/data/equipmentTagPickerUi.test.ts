@@ -1,14 +1,156 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import ts from 'typescript';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const modPanelSource = readFileSync(resolve(testDirectory, '../components/CustomRulesPanel.tsx'), 'utf8');
 const equipmentSource = readFileSync(resolve(testDirectory, '../app/(tabs)/equipment.tsx'), 'utf8');
 const campaignSource = readFileSync(resolve(testDirectory, '../app/(tabs)/campaign.tsx'), 'utf8');
 const tagMenuSource = readFileSync(resolve(testDirectory, '../components/SelectableTagMenu.tsx'), 'utf8');
+const equipmentTagTranslations = JSON.parse(
+  readFileSync(resolve(testDirectory, 'locales/equipment-tags.json'), 'utf8'),
+) as Record<string, Record<string, string>>;
+
+const tagMenuStubModules: Record<string, string> = {
+  'test:tag-menu-localized': `
+    const React = globalThis.__tagMenuTestReact;
+    export const LocalizedText = ({ children, ...props }) => React.createElement('Text', props, children);
+    export const LocalizedTextInput = props => React.createElement('TextInput', props);
+    export const LocalizedTouchableOpacity = ({ children, ...props }) =>
+      React.createElement('TouchableOpacity', props, children);
+  `,
+  'test:tag-menu-localization': `
+    export const translateText = (value, locale) =>
+      globalThis.__tagMenuTranslations?.[locale]?.[value] ?? value;
+  `,
+  'test:tag-menu-context': `
+    export const useLocalization = () => ({ locale: globalThis.__tagMenuLocale ?? 'en' });
+  `,
+  'test:tag-menu-colors': `
+    export const useColors = () => ({
+      primary: '#0f0', primaryForeground: '#000', mutedForeground: '#888',
+      foreground: '#fff', background: '#111', border: '#555', secondary: '#222', radius: 6,
+    });
+  `,
+  'test:tag-menu-native': `
+    const React = globalThis.__tagMenuTestReact;
+    const Host = name => ({ children, ...props }) => React.createElement(name, props, children);
+    export const ScrollView = Host('ScrollView');
+    export const View = Host('View');
+  `,
+};
+
+let tagMenuComponentPromise: Promise<typeof import('../components/SelectableTagMenu.tsx')> | undefined;
+
+async function loadTagMenuComponent() {
+  if (!tagMenuComponentPromise) {
+    const globals = globalThis as typeof globalThis & {
+      __tagMenuTestReact?: typeof React;
+      __tagMenuTranslations?: typeof equipmentTagTranslations;
+      __tagMenuLocale?: string;
+    };
+    globals.__tagMenuTestReact = React;
+    globals.__tagMenuTranslations = equipmentTagTranslations;
+    const hooks = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier in tagMenuStubModules) return { url: specifier, shortCircuit: true };
+        if (specifier === 'react-native') return { url: 'test:tag-menu-native', shortCircuit: true };
+        if (specifier === '@/components/LocalizedText') return { url: 'test:tag-menu-localized', shortCircuit: true };
+        if (specifier === '@/data/localization') return { url: 'test:tag-menu-localization', shortCircuit: true };
+        if (specifier === '@/context/LocalizationContext') return { url: 'test:tag-menu-context', shortCircuit: true };
+        if (specifier === '@/hooks/useColors') return { url: 'test:tag-menu-colors', shortCircuit: true };
+        return nextResolve(specifier, context);
+      },
+      load(url, context, nextLoad) {
+        if (url in tagMenuStubModules) {
+          return { format: 'module', shortCircuit: true, source: tagMenuStubModules[url] };
+        }
+        if (url === new URL('../components/SelectableTagMenu.tsx', import.meta.url).href) {
+          return {
+            format: 'module',
+            shortCircuit: true,
+            source: ts.transpileModule(readFileSync(fileURLToPath(url), 'utf8'), {
+              compilerOptions: {
+                target: ts.ScriptTarget.ES2022,
+                module: ts.ModuleKind.ESNext,
+                jsx: ts.JsxEmit.React,
+              },
+            }).outputText,
+          };
+        }
+        return nextLoad(url, context);
+      },
+    });
+    try {
+      tagMenuComponentPromise = import('../components/SelectableTagMenu.tsx');
+      await tagMenuComponentPromise;
+    } finally {
+      hooks.deregister();
+    }
+  }
+  return tagMenuComponentPromise;
+}
+
+async function renderTagMenu(locale: string, options: Array<{ id: string; label: string; appliesTo: 'weapon' | 'armor' }>) {
+  const { SelectableTagMenu } = await loadTagMenuComponent();
+  const globals = globalThis as typeof globalThis & {
+    IS_REACT_ACT_ENVIRONMENT?: boolean;
+    __tagMenuLocale?: string;
+  };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  globals.__tagMenuLocale = locale;
+  let renderer: ReactTestRenderer | undefined;
+
+  await act(async () => {
+    renderer = create(React.createElement(SelectableTagMenu, {
+      title: 'Equipment tags',
+      buttonLabel: 'Select tags',
+      customTagButtonLabel: 'Add custom tag',
+      testID: 'tag-search-test',
+      options,
+      selectedTagIds: [],
+      onToggle: () => {},
+      onAddCustomTag: () => {},
+      searchable: true,
+    }));
+  });
+  await act(async () => {
+    const toggle = renderer!.root.findAll(
+      node => node.props.testID === 'tag-search-test' && typeof node.props.onPress === 'function',
+    )[0];
+    assert.ok(toggle, 'menu toggle renders a press handler');
+    toggle.props.onPress();
+  });
+
+  return {
+    async search(query: string) {
+      await act(async () => {
+        renderer!.root.findByProps({ testID: 'tag-search-test-search' }).props.onChangeText(query);
+      });
+    },
+    getOptionIds() {
+      return renderer!.root
+        .findAll(node => typeof node.type === 'string'
+          && typeof node.props.testID === 'string'
+          && node.props.testID.startsWith('tag-search-test-option-'))
+        .map(node => String(node.props.testID).slice('tag-search-test-option-'.length));
+    },
+    async close() {
+      await act(async () => renderer!.unmount());
+      globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+    },
+    get renderer() {
+      return renderer!;
+    },
+  };
+}
 
 test('custom weapon mods select registered and campaign weapon tags from a button menu', () => {
   assert.match(modPanelSource, /testID="custom-mod-weapon-tag-menu-toggle"/);
@@ -52,6 +194,60 @@ test('selectable tag menus expose tag buttons and custom tag creation inside the
   assert.match(tagMenuSource, /translateText\(tag\.label, locale\)/);
   assert.match(modPanelSource, /selectedTagIds=\{perkWeaponTags\}\s+searchable/);
   assert.match(modPanelSource, /selectedTagIds=\{perkArmorTags\}\s+searchable/);
+});
+
+test('search matches both translated and original built-in tag labels', async () => {
+  const options = [
+    { id: 'pistol', label: 'Pistol', appliesTo: 'weapon' as const },
+    { id: 'revolver', label: 'Revolver', appliesTo: 'weapon' as const },
+    { id: 'shotgun', label: 'Shotgun', appliesTo: 'weapon' as const },
+  ];
+  const ui = await renderTagMenu('fr', options);
+  try {
+    await ui.search('Fusil à pompe');
+    assert.deepEqual(ui.getOptionIds(), ['shotgun']);
+
+    await ui.search('Shotgun');
+    assert.deepEqual(ui.getOptionIds(), ['shotgun']);
+
+    await ui.search('PISTOLET A BARILLET');
+    assert.deepEqual(ui.getOptionIds(), ['revolver']);
+  } finally {
+    await ui.close();
+  }
+});
+
+test('search matches custom campaign tag names without accent or case sensitivity', async () => {
+  const ui = await renderTagMenu('fr', [
+    { id: 'campaign-tag-special', label: 'Équipement spécial', appliesTo: 'weapon' },
+    { id: 'pistol', label: 'Pistol', appliesTo: 'weapon' },
+  ]);
+  try {
+    await ui.search('EQUIPEMENT SPECIAL');
+    assert.deepEqual(ui.getOptionIds(), ['campaign-tag-special']);
+
+    await ui.search('campaign-tag-special');
+    assert.deepEqual(ui.getOptionIds(), ['campaign-tag-special']);
+  } finally {
+    await ui.close();
+  }
+});
+
+test('an empty tag search shows every option and an unmatched search shows none', async () => {
+  const options = [
+    { id: 'pistol', label: 'Pistol', appliesTo: 'weapon' as const },
+    { id: 'campaign-tag-custom', label: 'Équipement spécial', appliesTo: 'weapon' as const },
+  ];
+  const ui = await renderTagMenu('fr', options);
+  try {
+    assert.deepEqual(ui.getOptionIds(), options.map(option => option.id));
+
+    await ui.search('no matching tag');
+    assert.deepEqual(ui.getOptionIds(), []);
+    assert.ok(ui.renderer.root.findAllByProps({ testID: 'tag-search-test-empty' }).length > 0);
+  } finally {
+    await ui.close();
+  }
 });
 
 test('campaign tag managers share one campaign-page entry and retain stable tag management', () => {
