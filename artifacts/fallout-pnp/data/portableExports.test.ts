@@ -63,15 +63,26 @@ import {
   restoreVehiclePortrait,
   withParsedCampaignFile,
   withParsedIndividualFile,
+  type CampaignStateSnapshot,
   type PortablePortraitAsset,
   vehiclePortraitAsset,
 } from './portableExports.ts';
+import { loadCampaignSnapshot, saveCampaignSnapshot } from './campaignPersistence.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import { bytesToBase64 } from '../components/tactical/modelFormat.ts';
 
 const portraitOwnerId = (asset: PortablePortraitAsset) =>
   asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+const campaignScreen = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
+
+function sourceBetween(source: string, start: string, end: string): string {
+  const startIndex = source.indexOf(start);
+  const endIndex = source.indexOf(end, startIndex + start.length);
+  assert.notEqual(startIndex, -1, `source contains ${start}`);
+  assert.notEqual(endIndex, -1, `source contains ${end} after ${start}`);
+  return source.slice(startIndex, endIndex);
+}
 
 const character: Character = {
   id: 'character-1',
@@ -2194,6 +2205,86 @@ test('standalone character and equipment imports preserve valid weapon and armor
     if (parsedEquipment.ok && parsedEquipment.kind === 'equipment') {
       assert.deepEqual(parsedEquipment.bundle.item.tags, expectedTags);
     }
+  }
+});
+
+test('imported character gear tags survive keep or replace choices and campaign reload', async () => {
+  const importFlow = sourceBetween(
+    campaignScreen,
+    'const importIndividualJson = async',
+    'const importJsonFile = async',
+  );
+  assert.match(
+    importFlow,
+    /if \(exists && choice === 'replace'\) updateCustomWeapon\(weapon\);\s*else if \(!exists\) addCustomWeapon\(weapon\);/,
+    'weapon conflict choices pass the full imported record through or leave it unchanged',
+  );
+  assert.match(
+    importFlow,
+    /if \(exists && choice === 'replace'\) updateCustomArmor\(armor\);\s*else if \(!exists\) addCustomArmor\(armor\);/,
+    'armor conflict choices pass the full imported record through or leave it unchanged',
+  );
+
+  const taggedWeapon: Weapon = { ...customWeapon, tags: ['incoming-weapon', 'two-handed'] };
+  const taggedArmor: Armor = { ...customArmor, tags: ['incoming-armor', 'reinforced'] };
+  const exported = createCharacterBundle(
+    { ...character, name: 'Imported Courier' },
+    [taggedWeapon],
+    [taggedArmor],
+  );
+  const parsed = parseIndividualFile(JSON.stringify(exported));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.kind !== 'character') return;
+
+  const existingWeapon: Weapon = { ...customWeapon, tags: ['existing-weapon'] };
+  const existingArmor: Armor = { ...customArmor, tags: ['existing-armor'] };
+  const existingCharacter = { ...character, name: 'Current Courier' };
+  const mergeEquipment = <T extends { id: string }>(
+    existing: T[],
+    imported: T[],
+    choice: 'keep' | 'replace',
+  ): T[] => {
+    const merged = [...existing];
+    for (const item of imported) {
+      const index = merged.findIndex(candidate => candidate.id === item.id);
+      if (index < 0) merged.push(item);
+      else if (choice === 'replace') merged[index] = item;
+    }
+    return merged;
+  };
+
+  for (const choice of ['keep', 'replace'] as const) {
+    const campaignState: CampaignStateSnapshot = {
+      ...state,
+      characters: [choice === 'replace' ? parsed.bundle.character : existingCharacter],
+      customWeapons: mergeEquipment([existingWeapon], parsed.bundle.customWeapons, choice),
+      customArmor: mergeEquipment([existingArmor], parsed.bundle.customArmor, choice),
+    };
+    const snapshots = new Map<string, string>();
+    const storage = {
+      setItem: async (key: string, value: string) => { snapshots.set(key, value); },
+      getItem: async (key: string) => snapshots.get(key) ?? null,
+    };
+    assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(campaignState)), true);
+    const savedCampaign = await loadCampaignSnapshot(storage, 'campaign');
+    assert.ok(savedCampaign, `${choice} choice leaves a saved campaign to reload`);
+
+    const reloaded = JSON.parse(savedCampaign) as CampaignStateSnapshot;
+    assert.equal(
+      reloaded.characters[0].name,
+      choice === 'replace' ? 'Imported Courier' : 'Current Courier',
+      `${choice} choice applies to the character as well as its linked equipment`,
+    );
+    assert.deepEqual(
+      reloaded.customWeapons.find(item => item.id === taggedWeapon.id)?.tags,
+      choice === 'replace' ? taggedWeapon.tags : existingWeapon.tags,
+      `weapon tags remain intact after ${choice} and reload`,
+    );
+    assert.deepEqual(
+      reloaded.customArmor.find(item => item.id === taggedArmor.id)?.tags,
+      choice === 'replace' ? taggedArmor.tags : existingArmor.tags,
+      `armor tags remain intact after ${choice} and reload`,
+    );
   }
 });
 
