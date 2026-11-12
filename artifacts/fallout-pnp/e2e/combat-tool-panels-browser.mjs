@@ -1141,6 +1141,85 @@ try {
   }], 'Confirming placement should save exactly one device token at its adjusted final cell');
   console.log(`GM trap preview moved from ${initialTrapCell} through 2D cell ${movedTrapCell2D} to 3D cell ${movedTrapCell3D}; one device token was saved at the final cell.`);
 
+  // A weapon attack can preselect Structure even though the blast picker only
+  // accepts additional vehicle systems. Selecting Engine must enable Apply,
+  // then damage Structure and Engine exactly once.
+  await evaluate('localStorage.clear(); sessionStorage.clear();');
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&vehicleBlast=1` });
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-blast-browser-state"]')
+      && !!document.querySelector('[data-testid="aoe-apply"]')
+      && !!document.querySelector('[data-testid^="aoe-vehicle-system-browser-blast-vehicle-"]')`,
+    'the vehicle blast fixture with Structure preselected',
+  );
+  const initialVehicleBlast = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="vehicle-blast-browser-state"]').textContent`,
+  ));
+  assert.equal(initialVehicleBlast.preselectedSystemId.includes('structure'), true,
+    `The attack setup should carry Structure into the blast picker: ${JSON.stringify(initialVehicleBlast)}`);
+  const applyStateBeforeSelection = JSON.parse(await evaluate(`(() => {
+    const button = document.querySelector('[data-testid="aoe-apply"]');
+    return JSON.stringify({
+      disabled: button?.disabled,
+      ariaDisabled: button?.getAttribute('aria-disabled'),
+      role: button?.getAttribute('role'),
+      html: button?.outerHTML,
+    });
+  })()`));
+  console.log(`Vehicle blast Apply state before subsystem selection: ${JSON.stringify(applyStateBeforeSelection)}`);
+  assert.ok(applyStateBeforeSelection.disabled === true || applyStateBeforeSelection.ariaDisabled === 'true',
+    `Structure alone must not satisfy the additional-system requirement: ${JSON.stringify(applyStateBeforeSelection)}`);
+  const engineOptionId = `aoe-vehicle-system-${initialVehicleBlast.vehicleId}-${initialVehicleBlast.engineSystemId}`;
+  await click(engineOptionId);
+  try {
+    await waitFor(
+      `(() => {
+        const apply = document.querySelector('[data-testid="aoe-apply"]');
+        return apply && apply.disabled !== true && apply.getAttribute('aria-disabled') !== 'true';
+      })()`,
+      'Engine selection to enable Apply',
+    );
+  } catch (error) {
+    const afterEngineClick = await evaluate(`(() => {
+      const apply = document.querySelector('[data-testid="aoe-apply"]');
+      const engine = document.querySelector('[data-testid="${engineOptionId}"]');
+      return JSON.stringify({
+        applyDisabled: apply?.disabled,
+        applyAriaDisabled: apply?.getAttribute('aria-disabled'),
+        applyHtml: apply?.outerHTML,
+        engineRole: engine?.getAttribute('role'),
+        engineSelected: engine?.getAttribute('aria-selected'),
+        engineChecked: engine?.getAttribute('aria-checked'),
+        engineHtml: engine?.outerHTML,
+      });
+    })()`);
+    throw new Error(`${error.message}; after Engine selection ${afterEngineClick}`);
+  }
+  await click('aoe-apply');
+  await waitFor(
+    `(() => {
+      const state = JSON.parse(document.querySelector('[data-testid="vehicle-blast-browser-state"]').textContent);
+      return state.applyCount === 1 && state.damage > 0
+        && !!document.querySelector('[data-testid="aoe-summary-done"]');
+    })()`,
+    'the vehicle blast to apply once and show its result',
+  );
+  const appliedVehicleBlast = JSON.parse(await evaluate(
+    `document.querySelector('[data-testid="vehicle-blast-browser-state"]').textContent`,
+  ));
+  assert.equal(appliedVehicleBlast.currentStructureHp,
+    Math.max(0, appliedVehicleBlast.initialStructureHp - appliedVehicleBlast.damage),
+    `Structure should receive one blast: ${JSON.stringify(appliedVehicleBlast)}`);
+  assert.equal(appliedVehicleBlast.currentEngineHp,
+    Math.max(0, appliedVehicleBlast.initialEngineHp - appliedVehicleBlast.damage),
+    `The selected Engine should receive the same blast: ${JSON.stringify(appliedVehicleBlast)}`);
+  assert.equal(appliedVehicleBlast.currentDriveHp, appliedVehicleBlast.initialDriveHp,
+    `An unselected Drive should remain unchanged: ${JSON.stringify(appliedVehicleBlast)}`);
+  assert.equal(appliedVehicleBlast.currentVehicleHp, appliedVehicleBlast.currentStructureHp,
+    'Vehicle HP should follow Structure without applying the blast twice');
+  assert.equal(appliedVehicleBlast.applyCount, 1, 'The blast should submit exactly once');
+  console.log(`Vehicle blast applied once to Structure and Engine (${appliedVehicleBlast.damage} damage); Drive stayed unchanged.`);
+
   // Start a fresh short landscape page so the responsive hook sees the
   // landscape viewport on initial mount, as it does when a phone is rotated.
   await cdp('Emulation.setDeviceMetricsOverride', {

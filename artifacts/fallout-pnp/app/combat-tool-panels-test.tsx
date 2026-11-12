@@ -6,11 +6,29 @@ import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import type { CombatHudWeaponSlot } from '@/components/tactical/CombatHudDock';
 import { useApp } from '@/context/AppContext';
 import type { Character } from '@/context/types';
+import { AreaAttackModal } from './(tabs)/index';
+import type { AreaAttack, AreaDamageProfile } from '@/data/areaEffects';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
-import { BUILT_IN_VEHICLES } from '@/data/vehicles';
+import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 import { makeBoardToken, type BoardCell, type BoardToken } from '@/data/tacticalBoard';
 
 const TEST_VEHICLE_ID = 'browser-panel-vehicle';
+const VEHICLE_BLAST_TEST_ID = 'browser-blast-vehicle';
+const VEHICLE_BLAST_PROFILE_ID = 'browser-vehicle-blast';
+const VEHICLE_BLAST_PROFILE: AreaDamageProfile = {
+  id: VEHICLE_BLAST_PROFILE_ID,
+  name: 'Browser Test Blast',
+  rangeUnit: 'hex',
+  effects: [{
+    id: 'blast',
+    kind: 'explosion',
+    damageDieCount: 0,
+    damageDie: 0,
+    damageBonus: 20,
+    damageType: 'explosion',
+    radius: 0,
+  }],
+};
 const FIT_EDGE_OBSTACLE_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEAQMAAACTPww9AAAAAXNSR0IB2cksfwAAAAZQTFRFAAAAkGo+BgefuQAAAAJ0Uk5TAP9bkSK1AAAADklEQVR4nGNgYEgAQgYAAwgAwZZ0khYAAAAASUVORK5CYII=';
 
@@ -29,8 +47,11 @@ export default function CombatToolPanelsTestScreen() {
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
   const popupLayerFixture = searchParams?.get('popupLayer') === '1';
   const trapPlacementFixture = searchParams?.get('trapPlacement') === '1';
+  const vehicleBlastFixture = searchParams?.get('vehicleBlast') === '1';
   const [testAttackerId, setTestAttackerId] = useState(TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
+  const [vehicleBlastFixtureVehicle, setVehicleBlastFixtureVehicle] = useState<Character | null>(null);
+  const [vehicleBlastApplyCount, setVehicleBlastApplyCount] = useState(0);
   const [popupFixtureReady, setPopupFixtureReady] = useState(false);
   const [trapFixtureReady, setTrapFixtureReady] = useState(false);
   const [pendingTrapCheck, setPendingTrapCheck] = useState<{ weaponId: string; cell: BoardCell } | null>(null);
@@ -53,6 +74,22 @@ export default function CombatToolPanelsTestScreen() {
     canReload: true,
   }];
   const selectedCombatantAp = app.initiativeEntries.find(entry => entry.characterId === testAttackerId)?.currentAP;
+  const vehicleBlastTarget = vehicleBlastFixtureVehicle
+    ? app.characters.find(character => character.id === vehicleBlastFixtureVehicle.id) ?? null
+    : null;
+  const vehicleBlastStructure = vehicleBlastFixtureVehicle?.vehicle?.systems.find(system => system.kind === 'structure');
+  const vehicleBlastEngine = vehicleBlastFixtureVehicle?.vehicle?.systems.find(system => system.kind === 'engine');
+  const vehicleBlastDrive = vehicleBlastFixtureVehicle?.vehicle?.systems.find(system => system.kind === 'drive');
+  const vehicleBlastAttack: AreaAttack | undefined = vehicleBlastFixtureVehicle && vehicleBlastStructure
+    ? {
+        kind: 'explosion',
+        rawDamage: 20,
+        damageType: 'explosion',
+        profileId: VEHICLE_BLAST_PROFILE_ID,
+        vehicleSystemTargets: { [vehicleBlastFixtureVehicle.id]: vehicleBlastStructure.id },
+        directHitTargetId: vehicleBlastFixtureVehicle.id,
+      }
+    : undefined;
 
   useEffect(() => {
     if (!app.loaded || seeded.current) return;
@@ -84,6 +121,14 @@ export default function CombatToolPanelsTestScreen() {
     if (trapPlacementFixture) {
       app.updateTacticalBoard(board => ({ ...board, tokens: [], obstacles: [] }));
       setTrapFixtureReady(true);
+      return;
+    }
+    if (vehicleBlastFixture) {
+      const humvee = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
+      if (!humvee) throw new Error('The vehicle blast browser fixture requires the Humvee vehicle.');
+      const vehicle = spawnVehicleCharacter(humvee, VEHICLE_BLAST_TEST_ID);
+      app.addCharacter(vehicle);
+      setVehicleBlastFixtureVehicle(vehicle);
       return;
     }
     const sample = PREMADE_CHARACTERS[0];
@@ -130,7 +175,7 @@ export default function CombatToolPanelsTestScreen() {
         })) : []),
       ],
     }));
-  }, [app.loaded, fitEdgesEnabled, popupLayerFixture, trapPlacementFixture]);
+  }, [app.loaded, fitEdgesEnabled, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture]);
 
   const resolveTrapCheck = (succeeded: boolean) => {
     const pending = pendingTrapCheck;
@@ -262,69 +307,107 @@ export default function CombatToolPanelsTestScreen() {
           })}
         </Text>
       ) : null}
-      <CombatVisualizerModal
-        visible
-        onClose={() => {}}
-        initialSelectedId={initialSelectedId}
-        attackerId={testAttackerId}
-        defenderId={testDefenderId}
-        onAttackerChange={setTestAttackerId}
-        onDefenderChange={setTestDefenderId}
-        combatPanel={null}
-        isBurst={false}
-        burstRangeCells={0}
-        combatHudWeapons={combatHudWeapons}
-        selectedAttackWeaponId={combatHudWeapons[0]?.id ?? null}
-        selectedFireMode="S"
-        targetedAttackOptions={[]}
-        onTargetedAttackSelect={() => {}}
-        onAttackWeaponSelect={() => {}}
-        onToggleWeapon={() => {}}
-        onReloadSelectedWeapon={() => {}}
-        onFireModeSelect={() => {}}
-        actionsPopup={null}
-        attackPopup={null}
-        onAreaAttack={() => {}}
-        areaProfiles={[]}
-        pendingTrapPlacement={trapPlacementFixture ? pendingTrapPlacement : null}
-        onTrapPlacementRequest={trapPlacementFixture ? (weaponId, cell) => {
-          setPendingTrapCheck({ weaponId, cell });
-          return true;
-        } : undefined}
-        onConfirmTrapPlacement={trapPlacementFixture ? confirmTrapPlacement : undefined}
-        onCancelTrapPlacement={trapPlacementFixture ? () => setPendingTrapPlacement(null) : undefined}
-        initiativeTrackerContent={
-          <InitiativeSetupPanel
-            characters={[{
-              id: 'browser-initiative-character',
-              name: 'Browser Test Combatant',
-              portrait: null,
-              currentHp: 30,
-              maxHp: 30,
-              sequence: 8,
-              maxAP: 9,
-            }]}
-            vehicles={[{
-              id: 'browser-initiative-vehicle',
-              name: 'Browser Test Vehicle',
-              portrait: null,
-              driverName: 'Browser Test Combatant',
-              driverInSetup: true,
-              driverInitiative: 14,
-            }]}
-            rolls={{ 'browser-initiative-character': 14 }}
-            hasLivingCombatants
-            onRollAll={() => {}}
-            onAdjustRoll={() => {}}
-            onRemove={() => {}}
-            onCancel={() => {}}
-            onBeginCombat={() => {}}
-          />
-        }
-        onOpenInitiativeTracker={() => {}}
-        onCloseInitiativeTracker={() => {}}
-        onCameraPoseChange={setCameraPose}
-      />
+      {vehicleBlastFixture ? (
+        vehicleBlastTarget && vehicleBlastAttack && vehicleBlastStructure && vehicleBlastEngine && vehicleBlastDrive ? (
+          <View style={{ flex: 1 }}>
+            <Text testID="vehicle-blast-browser-state" style={{ display: 'none' }}>
+              {JSON.stringify({
+                vehicleId: vehicleBlastTarget.id,
+                preselectedSystemId: vehicleBlastStructure.id,
+                engineSystemId: vehicleBlastEngine.id,
+                initialStructureHp: vehicleBlastFixtureVehicle?.currentHp,
+                initialEngineHp: vehicleBlastEngine.currentHp,
+                initialDriveHp: vehicleBlastDrive.currentHp,
+                currentStructureHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastStructure.id)?.currentHp,
+                currentEngineHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastEngine.id)?.currentHp,
+                currentDriveHp: vehicleBlastTarget.vehicle?.systems.find(system => system.id === vehicleBlastDrive.id)?.currentHp,
+                currentVehicleHp: vehicleBlastTarget.currentHp,
+                applyCount: vehicleBlastApplyCount,
+                damage: app.areaAttackReceipt?.results.find(result => result.targetId === vehicleBlastTarget.id)?.damage ?? null,
+              })}
+            </Text>
+            <AreaAttackModal
+              visible
+              combatants={[vehicleBlastTarget]}
+              initialAttack={vehicleBlastAttack}
+              initialDefenderId={vehicleBlastTarget.id}
+              profiles={[VEHICLE_BLAST_PROFILE]}
+              rangeOverrides={{}}
+              onSaveRange={() => {}}
+              onClose={() => {}}
+              onApply={(attack, targetIds) => {
+                setVehicleBlastApplyCount(count => count + 1);
+                return app.applyAreaAttack(attack, targetIds);
+              }}
+              receipt={app.areaAttackReceipt}
+            />
+          </View>
+        ) : null
+      ) : (
+        <CombatVisualizerModal
+          visible
+          onClose={() => {}}
+          initialSelectedId={initialSelectedId}
+          attackerId={testAttackerId}
+          defenderId={testDefenderId}
+          onAttackerChange={setTestAttackerId}
+          onDefenderChange={setTestDefenderId}
+          combatPanel={null}
+          isBurst={false}
+          burstRangeCells={0}
+          combatHudWeapons={combatHudWeapons}
+          selectedAttackWeaponId={combatHudWeapons[0]?.id ?? null}
+          selectedFireMode="S"
+          targetedAttackOptions={[]}
+          onTargetedAttackSelect={() => {}}
+          onAttackWeaponSelect={() => {}}
+          onToggleWeapon={() => {}}
+          onReloadSelectedWeapon={() => {}}
+          onFireModeSelect={() => {}}
+          actionsPopup={null}
+          attackPopup={null}
+          onAreaAttack={() => {}}
+          areaProfiles={[]}
+          pendingTrapPlacement={trapPlacementFixture ? pendingTrapPlacement : null}
+          onTrapPlacementRequest={trapPlacementFixture ? (weaponId, cell) => {
+            setPendingTrapCheck({ weaponId, cell });
+            return true;
+          } : undefined}
+          onConfirmTrapPlacement={trapPlacementFixture ? confirmTrapPlacement : undefined}
+          onCancelTrapPlacement={trapPlacementFixture ? () => setPendingTrapPlacement(null) : undefined}
+          initiativeTrackerContent={
+            <InitiativeSetupPanel
+              characters={[{
+                id: 'browser-initiative-character',
+                name: 'Browser Test Combatant',
+                portrait: null,
+                currentHp: 30,
+                maxHp: 30,
+                sequence: 8,
+                maxAP: 9,
+              }]}
+              vehicles={[{
+                id: 'browser-initiative-vehicle',
+                name: 'Browser Test Vehicle',
+                portrait: null,
+                driverName: 'Browser Test Combatant',
+                driverInSetup: true,
+                driverInitiative: 14,
+              }]}
+              rolls={{ 'browser-initiative-character': 14 }}
+              hasLivingCombatants
+              onRollAll={() => {}}
+              onAdjustRoll={() => {}}
+              onRemove={() => {}}
+              onCancel={() => {}}
+              onBeginCombat={() => {}}
+            />
+          }
+          onOpenInitiativeTracker={() => {}}
+          onCloseInitiativeTracker={() => {}}
+          onCameraPoseChange={setCameraPose}
+        />
+      )}
       {trapPlacementFixture && pendingTrapCheck ? (
         <View
           testID="combat-gm-trap-check-dialog"

@@ -7649,7 +7649,7 @@ function MineTrapPlacementModal({ visible, deviceName, effectiveTraps, apCost, g
   );
 }
 
-function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply, receipt, initialAttack, initialDefenderId, sourceWeaponName, profiles, rangeOverrides, onSaveRange }: {
+export function AreaAttackModal({ visible, inline = false, combatants, onClose, onApply, receipt, initialAttack, initialDefenderId, sourceWeaponName, profiles, rangeOverrides, onSaveRange }: {
   visible: boolean;
   inline?: boolean;
   combatants: Character[];
