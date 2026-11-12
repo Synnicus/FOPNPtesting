@@ -136,6 +136,16 @@ This test imports an older campaign fixture, changes the theme, System Sounds, a
 
 The same flow backgrounds and returns to the app while the selected radio station is playing. The expected policy is: backgrounding pauses playback and returning resumes the current radio session; transient calls or other audio interruptions resume only when the operating system restores audio focus (on iOS, when the interruption ends with `shouldResume`; on Android, when audio focus is regained). An alert that does not take audio focus does not force a pause. The test checks that the radio is playing again and that the selected station and 75% volume are unchanged after returning. Run `pnpm --filter @workspace/fallout-pnp run test:native:campaign-options` on both an installed iOS simulator/device and Android emulator/device. This Maestro background/return check does not synthesize a phone call; for a real interruption check, start playback, receive/end a call or another audio-focus interruption, return to the app, and confirm the OS-permitted resume behavior and unchanged station/volume on each platform.
 
+# Native imported custom-ammo selector regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:custom-ammo-selector
+```
+
+The flow imports a disposable portable campaign with a custom bow, a compatible custom round already loaded, and built-in Arrow ammo. It checks the custom round is listed as loaded, leaves and reopens Combat, then switches to Arrow and back to prove the imported round remains selectable. Campaign import replaces active data; use a disposable campaign/device. This requires Maestro on a native device or simulator; browser previews and source-level tests do not verify native interaction or storage.
+
 # Native custom perk grant restart regression
 
 Run against an installed, launchable Android or iOS build using:

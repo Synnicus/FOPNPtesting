@@ -1,0 +1,62 @@
+# Run on an installed Android or iOS build with a disposable campaign.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "Review campaign before replacing"
+- tapOn: "Replace Campaign"
+- waitForAnimationToEnd
+- assertVisible: "Campaign loaded successfully."
+
+# Start combat with the imported character and inspect its selected custom round.
+- tapOn: "Combat"
+- tapOn:
+    id: initiative-round-tracker-toggle
+- tapOn:
+    id: initiative-setup-begin
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Archer"
+- scrollUntilVisible:
+    element: "SET WEAPON"
+    direction: DOWN
+- tapOn: "SET WEAPON"
+- tapOn: "AMMO"
+- assertVisible: "${TEST_NAME} Round.*loaded"
+- assertVisible: "Arrow"
+- tapOn: "CANCEL — NO AP SPENT"
+
+# Leaving the Combat tab and returning must keep the imported round selected.
+- tapOn: "Campaign"
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: UP
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Archer"
+- scrollUntilVisible:
+    element: "SET WEAPON"
+    direction: DOWN
+- tapOn: "SET WEAPON"
+- tapOn: "AMMO"
+- assertVisible: "${TEST_NAME} Round.*loaded"
+
+# The custom round remains selectable after reopening the screen: switch away,
+# then select it again and confirm the loaded marker returns.
+- tapOn: "Arrow"
+- assertVisible: "${TEST_NAME} Round"
+- tapOn: "${TEST_NAME} Round"
+- assertVisible: "${TEST_NAME} Round.*loaded"
+- tapOn: "CANCEL — NO AP SPENT"
