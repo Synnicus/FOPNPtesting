@@ -20,6 +20,7 @@ test('referenced custom ammo deletion is wired to the web and native confirmatio
   assert.match(confirmationSource, /showNativeAlert: \(title, alertMessage, buttons\) => Alert\.alert\(title, alertMessage, buttons\)/);
   assert.match(confirmationSource, /onConfirm: onDelete/);
   assert.match(confirmationSource, /if \(usage\.weaponCount === 0 && usage\.savedSelectionCount === 0 && usage\.reserveRounds === 0\)/);
+  assert.match(confirmationSource, /discard \$\{usage\.loadedRounds\} loaded rounds and \$\{usage\.reserveRounds\} carried reserve rounds/);
 });
 
 test('web and native cancellation do not dispatch deletion; confirmation dispatches it once', () => {

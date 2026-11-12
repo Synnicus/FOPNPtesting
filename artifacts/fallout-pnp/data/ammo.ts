@@ -203,7 +203,13 @@ export function getCustomAmmoReferenceUsage(
   ammoId: string,
   weapons: readonly Pick<Weapon, 'compatibleAmmo'>[],
   characters: readonly Pick<Character, 'weaponAmmoStates' | 'inventoryItems'>[],
-): { weaponCount: number; savedSelectionCount: number; reserveRounds: number; reserveCharacterCount: number } {
+): {
+  weaponCount: number;
+  savedSelectionCount: number;
+  loadedRounds: number;
+  reserveRounds: number;
+  reserveCharacterCount: number;
+} {
   const reserveCounts = characters.map(character =>
     (character.inventoryItems ?? [])
       .filter(item => item.category === 'ammo' && item.itemId === ammoId)
@@ -214,9 +220,25 @@ export function getCustomAmmoReferenceUsage(
       (count, character) => count + (character.weaponAmmoStates ?? []).filter(state => state.ammoTypeId === ammoId).length,
       0,
     ),
+    loadedRounds: characters.reduce(
+      (total, character) => total + (character.weaponAmmoStates ?? [])
+        .filter(state => state.ammoTypeId === ammoId)
+        .reduce((rounds, state) => rounds + Math.max(0, state.currentAmmo), 0),
+      0,
+    ),
     reserveRounds: reserveCounts.reduce((total, quantity) => total + quantity, 0),
     reserveCharacterCount: reserveCounts.filter(quantity => quantity > 0).length,
   };
+}
+
+/** Discard rounds whose custom ammo definition is being removed. */
+export function discardLoadedAmmoForDeletedType<T extends { ammoTypeId?: string; currentAmmo: number }>(
+  states: readonly T[],
+  ammoId: string,
+): T[] {
+  return states.map(state => state.ammoTypeId === ammoId && state.currentAmmo > 0
+    ? { ...state, currentAmmo: 0 }
+    : state);
 }
 
 /** Convert the manual's target-AC modifier into its separately explained CtH effect. */

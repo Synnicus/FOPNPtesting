@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveDamagePipeline } from './attackResolution.ts';
-import { AMMO_TYPES, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
+import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
 import { getInventoryItemQuantity } from './inventory.ts';
 
@@ -264,15 +264,34 @@ test('custom ammo reference usage counts compatible weapons and saved character 
   assert.deepEqual(usage, {
     weaponCount: 2,
     savedSelectionCount: 1,
+    loadedRounds: 4,
     reserveRounds: 9,
     reserveCharacterCount: 2,
   });
   assert.deepEqual(getCustomAmmoReferenceUsage('unused-round', [], []), {
     weaponCount: 0,
     savedSelectionCount: 0,
+    loadedRounds: 0,
     reserveRounds: 0,
     reserveCharacterCount: 0,
   });
+});
+
+test('deleting custom ammo discards its loaded rounds without changing other magazines', () => {
+  const states = [
+    { weaponId: 'rifle', currentAmmo: 4, conditionBoxes: 1, ammoTypeId: 'custom-round' },
+    { weaponId: 'pistol', currentAmmo: 2, conditionBoxes: 0, ammoTypeId: 'built-in-round' },
+    { weaponId: 'empty-rifle', currentAmmo: 0, conditionBoxes: 0, ammoTypeId: 'custom-round' },
+  ];
+  const afterDeletion = discardLoadedAmmoForDeletedType(states, 'custom-round');
+
+  assert.deepEqual(afterDeletion, [
+    { ...states[0], currentAmmo: 0 },
+    states[1],
+    states[2],
+  ]);
+  assert.equal(afterDeletion[0].ammoTypeId, 'custom-round', 'normalization can select a fallback only after the old rounds are discarded');
+  assert.equal(spendLoadedAmmo(afterDeletion[0].currentAmmo, 1), null, 'combat cannot spend deleted custom rounds as a fallback round');
 });
 
 test('powered unarmed and melee weapons carry and consume their compatible ammunition', () => {

@@ -720,14 +720,15 @@ test('radio station controls, prompts, and audio metadata labels are translated 
   }
 });
 
-test('custom-ammo deletion confirmations translate the carried reserve count for every supported locale', () => {
-  const source = 'Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard 12 carried reserve rounds. Continue?';
-  const translationKey = 'Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard {0} carried reserve rounds. Continue?';
+test('custom-ammo deletion confirmations translate loaded and reserve round counts for every supported locale', () => {
+  const source = 'Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard 4 loaded rounds and 12 carried reserve rounds. Continue?';
+  const translationKey = 'Deleting this round will remove it from any custom weapons that list it as compatible, reset any saved character ammo selections that use it, and discard {0} loaded rounds and {1} carried reserve rounds. Continue?';
 
   for (const locale of localeIds) {
-    assert.ok(ammoDeleteTranslations[locale]?.[translationKey], `${locale} has the reserve-round confirmation`);
+    assert.ok(ammoDeleteTranslations[locale]?.[translationKey], `${locale} has the loaded- and reserve-round confirmation`);
     const translated = runtimeTranslateText(source, locale);
     assert.notEqual(translated, source, `${locale} translates the deletion confirmation`);
+    assert.match(translated, /4/, `${locale} preserves the loaded-round count`);
     assert.match(translated, /12/, `${locale} preserves the number of discarded rounds`);
   }
 });

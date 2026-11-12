@@ -1833,6 +1833,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         for (const character of currentCampaign().characters) {
           assert.equal(character.weaponAmmoStates.some(state => state.ammoTypeId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion clears the saved ammo selection`);
+          assert.equal(character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.currentAmmo, 0,
+            `${character.name}: confirming deletion discards rounds loaded with the deleted custom ammo`);
           assert.equal(character.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion discards the reserve rounds`);
         }

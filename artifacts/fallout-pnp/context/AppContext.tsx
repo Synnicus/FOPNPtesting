@@ -26,7 +26,7 @@ import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, mig
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects, countCampaignRuleTagUsage } from '@/data/customRules';
 import { isCampaignStatusDefinition, normalizeCharacterAddictions, resolveHpChange } from '@/data/conditions';
-import { spendLoadedAmmo } from '@/data/ammo';
+import { discardLoadedAmmoForDeletedType, spendLoadedAmmo } from '@/data/ammo';
 import {
   getBuiltInRaceTagId, getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace,
 } from '@/data/races';
@@ -412,11 +412,15 @@ function normalizeCharacterAmmoStates(
       if (existing) weaponAmmoStates.push(existing);
       continue;
     }
+    const resolvedAmmoTypeId = resolveEquippedAmmoTypeId(weapon, existing?.ammoTypeId, allAmmo);
+    const orphanedAmmoSelection = !!existing?.ammoTypeId && resolvedAmmoTypeId !== existing.ammoTypeId;
     weaponAmmoStates.push({
       weaponId,
-      currentAmmo: existing?.currentAmmo ?? effectiveMagazineSize(weapon, customMods),
+      currentAmmo: orphanedAmmoSelection
+        ? 0
+        : existing?.currentAmmo ?? effectiveMagazineSize(weapon, customMods),
       conditionBoxes: clampConditionBoxes(existing?.conditionBoxes ?? 0),
-      ammoTypeId: resolveEquippedAmmoTypeId(weapon, existing?.ammoTypeId, allAmmo),
+      ammoTypeId: resolvedAmmoTypeId,
     });
   }
   return {
@@ -3843,6 +3847,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const characters = s.characters.map(character =>
         normalizeCharacterAmmoStates({
           ...character,
+          weaponAmmoStates: discardLoadedAmmoForDeletedType(character.weaponAmmoStates, id),
           inventoryItems: removeAmmoReserveStack(character.inventoryItems, id),
         }, allWeapons, allAmmo, s.customWeaponMods));
       return { ...s, customAmmo, customWeapons, characters };
