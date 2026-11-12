@@ -1849,6 +1849,13 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           'custom ammo blast-range overrides import before deletion',
         );
         const beforeCancel = referencedAmmoCampaignState();
+        const equipmentBeforeDeletion = currentCampaign().characters.map(
+          ({ id, equippedWeaponId, inventoryWeaponIds }) => ({
+            id,
+            equippedWeaponId,
+            inventoryWeaponIds: [...(inventoryWeaponIds ?? [])],
+          }),
+        );
         let nativeButtons: AmmoDeletionAlertButton[] = [];
         const requestDelete = (platform: 'web' | 'native') => requestCustomAmmoDeletionConfirmation({
           platform,
@@ -1921,6 +1928,62 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           }
         };
 
+        const assertDeletedRoundCampaign = (
+          campaignState: Pick<CampaignStateSnapshot, 'characters' | 'customAmmo' | 'customWeapons'>,
+          expectedEquipment: readonly Pick<Character, 'id' | 'equippedWeaponId' | 'inventoryWeaponIds'>[],
+          stage: string,
+        ) => {
+          assertDeletedReservesStayRemoved(
+            campaignState.characters,
+            campaignState.customAmmo ?? [],
+            stage,
+          );
+          assert.deepEqual(
+            campaignState.customAmmo,
+            [otherCustomAmmo],
+            `${stage}: unrelated custom ammo definition remains unchanged`,
+          );
+          assert.equal(
+            campaignState.customWeapons?.length,
+            1,
+            `${stage}: the unrelated custom weapon remains in the campaign`,
+          );
+          assert.equal(
+            campaignState.customWeapons?.[0]?.id,
+            ammoBow.id,
+            `${stage}: the custom weapon keeps its identity`,
+          );
+          assert.equal(
+            campaignState.customWeapons?.[0]?.name,
+            ammoBow.name,
+            `${stage}: the custom weapon keeps its name`,
+          );
+          assert.deepEqual(
+            campaignState.customWeapons?.[0]?.compatibleAmmo,
+            ['arrow'],
+            `${stage}: the custom weapon keeps its remaining ammo compatibility`,
+          );
+          for (const character of campaignState.characters) {
+            const equipmentBeforeDeletion = expectedEquipment.find(item => item.id === character.id);
+            assert.ok(equipmentBeforeDeletion, `${stage}: ${character.name} existed before deletion`);
+            assert.equal(
+              character.equippedWeaponId,
+              equipmentBeforeDeletion.equippedWeaponId,
+              `${stage}: ${character.name} keeps the same equipped weapon`,
+            );
+            assert.deepEqual(
+              character.inventoryWeaponIds,
+              equipmentBeforeDeletion.inventoryWeaponIds,
+              `${stage}: ${character.name} keeps the same weapon inventory`,
+            );
+            assert.equal(
+              character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.ammoTypeId,
+              'arrow',
+              `${stage}: ${character.name} uses the remaining compatible round`,
+            );
+          }
+        };
+
         const savedState = JSON.parse(currentCampaign().exportCampaign()) as CampaignStateSnapshot;
         assertDeletedAmmoSettingsStayRemoved(
           savedState.ammoWeightProfiles ?? {},
@@ -1928,6 +1991,36 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           'saved campaign',
         );
         assertDeletedReservesStayRemoved(savedState.characters, savedState.customAmmo ?? [], 'saved campaign');
+        assertDeletedRoundCampaign(savedState, equipmentBeforeDeletion, 'saved campaign');
+
+        await act(async () => {
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        const persistedAfterDeletion = JSON.parse(storage.get(STORAGE_KEY)!) as CampaignStateSnapshot;
+        assertDeletedRoundCampaign(
+          persistedAfterDeletion,
+          equipmentBeforeDeletion,
+          'campaign storage after deletion',
+        );
+        assertDeletedAmmoSettingsStayRemoved(
+          persistedAfterDeletion.ammoWeightProfiles ?? {},
+          persistedAfterDeletion.areaProfileRangeOverrides ?? {},
+          'campaign storage after deletion',
+        );
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const restoredAfterConfirmedDeletion = await mount();
+        assertDeletedRoundCampaign(
+          restoredAfterConfirmedDeletion,
+          equipmentBeforeDeletion,
+          'storage reload after confirmed deletion',
+        );
+        assertDeletedAmmoSettingsStayRemoved(
+          restoredAfterConfirmedDeletion.ammoWeightProfiles,
+          restoredAfterConfirmedDeletion.areaProfileRangeOverrides,
+          'storage reload after confirmed deletion',
+        );
 
         const portableBundle = createCampaignBundle(savedState, []);
         const portableImport = parseCampaignFile(JSON.stringify(portableBundle));
