@@ -1933,6 +1933,117 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('catalog portrait updates and clearing preserve existing NPC portraits across reloads', async () => {
+      storage.clear();
+      campaign = undefined;
+      const sourceTemplate = MANUAL_BESTIARY.find(template => template.id === 'deathclaw')!;
+      const originalPortrait = 'data:image/png;base64,AQID';
+      const replacementPortrait = 'data:image/png;base64,BAUG';
+      const existingNpc = spawnBestiaryTemplate({
+        ...sourceTemplate,
+        portrait: originalPortrait,
+        portraitFit: 'contain',
+        portraitOffset: { x: 0.25, y: 0.75 },
+      }, BUILT_IN_WEAPONS, 'Existing Deathclaw', 'catalog-portrait-snapshot');
+      const current = () => {
+        assert.ok(campaign);
+        return campaign;
+      };
+      const reload = async () => {
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        return mount();
+      };
+      const saveCatalogPortrait = async (portrait?: string) => {
+        await act(async () => {
+          current().setBestiaryPortrait(sourceTemplate.id, {
+            ...(portrait ? { portrait } : {}),
+            portraitFit: 'cover',
+            portraitOffset: { x: 0.5, y: 0.5 },
+          });
+        });
+        assert.equal(await current().retryCampaignSave(), true, 'catalog portrait change is saved');
+      };
+      const assertPortraits = (
+        state: ReturnType<typeof current>,
+        expectedCatalogPortrait: string | undefined,
+        stage: string,
+      ) => {
+        const npc = state.characters.find(character => character.id === existingNpc.id);
+        assert.ok(npc, `${stage}: existing NPC remains in the campaign`);
+        assert.equal(npc.portrait, originalPortrait, `${stage}: existing NPC keeps its original portrait`);
+        assert.equal(npc.portraitFit, 'contain', `${stage}: existing NPC keeps its portrait framing`);
+        assert.deepEqual(npc.portraitOffset, { x: 0.25, y: 0.75 },
+          `${stage}: existing NPC keeps its portrait position`);
+        assert.equal(state.bestiaryPortraits[sourceTemplate.id], expectedCatalogPortrait,
+          `${stage}: catalog portrait has the expected value`);
+
+        const catalog = applyBestiaryCatalogPortraits(
+          resolveBestiaryTemplates(
+            MANUAL_BESTIARY,
+            state.builtInBestiaryOverrides,
+            state.removedBuiltInBestiaryTemplateIds,
+            state.customBestiaryTemplates,
+          ),
+          state.bestiaryPortraits,
+          state.bestiaryPortraitSettings,
+        );
+        const futureSpawn = spawnBestiaryTemplate(
+          catalog.find(template => template.id === sourceTemplate.id)!,
+          BUILT_IN_WEAPONS,
+          'Future Deathclaw',
+          `${stage}-future-spawn`,
+        );
+        assert.equal(
+          futureSpawn.portrait,
+          expectedCatalogPortrait ?? sourceTemplate.portrait,
+          `${stage}: future NPC uses the current catalog portrait`,
+        );
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(JSON.stringify({
+            characters: [existingNpc],
+            bestiaryPortraits: { [sourceTemplate.id]: originalPortrait },
+            bestiaryPortraitSettings: {
+              [sourceTemplate.id]: {
+                portraitFit: 'contain',
+                portraitOffset: { x: 0.25, y: 0.75 },
+              },
+            },
+          })), { ok: true });
+        });
+        assertPortraits(current(), originalPortrait, 'initial campaign');
+
+        await saveCatalogPortrait(replacementPortrait);
+        assertPortraits(current(), replacementPortrait, 'updated catalog');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters.find((character: Character) => character.id === existingNpc.id).portrait,
+          originalPortrait,
+          'saved NPC snapshot is unchanged after catalog update',
+        );
+
+        assertPortraits(await reload(), replacementPortrait, 'reloaded updated catalog');
+
+        await saveCatalogPortrait();
+        assertPortraits(current(), undefined, 'cleared catalog');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters.find((character: Character) => character.id === existingNpc.id).portrait,
+          originalPortrait,
+          'saved NPC snapshot is unchanged after catalog portrait is cleared',
+        );
+
+        assertPortraits(await reload(), undefined, 'reloaded cleared catalog');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('reload preserves manual NPC armor and combat stats without template provenance', async () => {
       const manualNpc: Character = {
         ...legacyNpc,
