@@ -58,6 +58,7 @@ appId: ${APP_ID}
     id: character-injury-cause-save-${TEST_CHARACTER_ID}-attributed
 - assertVisible: "Caused by: Corrected Raider with Service Rifle"
 - assertNotVisible: "Caused by: Raider with Hunting Rifle"
+- assertVisible: "A raider shot the character in the right arm."
 
 - scrollUntilVisible:
     element:
@@ -72,12 +73,14 @@ appId: ${APP_ID}
 - tapOn:
     id: character-injury-cause-save-${TEST_CHARACTER_ID}-legacy
 - assertVisible: "Caused by: Feral Ghoul with Claws"
+- assertVisible: "Caused by: Corrected Raider with Service Rifle"
 - tapOn:
     id: character-injury-cause-edit-${TEST_CHARACTER_ID}-legacy
 - tapOn:
     id: character-injury-cause-clear-${TEST_CHARACTER_ID}-legacy
 - assertNotVisible:
     id: character-injury-cause-${TEST_CHARACTER_ID}-legacy
+- assertVisible: "Caused by: Corrected Raider with Service Rifle"
 
 # Save the character and reopen it to verify both cause changes persisted.
 - tapOn:
@@ -97,6 +100,7 @@ appId: ${APP_ID}
       id: character-injury-cause-${TEST_CHARACTER_ID}-attributed
     direction: DOWN
 - assertVisible: "Caused by: Corrected Raider with Service Rifle"
+- assertVisible: "A raider shot the character in the right arm."
 - scrollUntilVisible:
     element: "The left arm was already crippled in an older export."
     direction: DOWN
@@ -125,6 +129,7 @@ appId: ${APP_ID}
       id: character-injury-cause-${TEST_CHARACTER_ID}-attributed
     direction: DOWN
 - assertVisible: "Caused by: Corrected Raider with Service Rifle"
+- assertVisible: "A raider shot the character in the right arm."
 - scrollUntilVisible:
     element: "The left arm was already crippled in an older export."
     direction: DOWN

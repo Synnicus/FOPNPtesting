@@ -82,6 +82,21 @@ export function getInjuryCauseText(source?: Injury['source']): string | null {
   return trimmedSource && trimmedSource !== 'manual' ? `Caused by: ${trimmedSource}` : null;
 }
 
+/** Update or clear one injury's cause without changing its neighboring injuries. */
+export function updateInjuryCause(
+  injuries: Injury[],
+  injuryId: string,
+  cause: string,
+): Injury[] {
+  const trimmedCause = cause.trim();
+  return injuries.map(injury => {
+    if (injury.id !== injuryId) return injury;
+    if (trimmedCause) return { ...injury, source: trimmedCause };
+    const { source: _source, ...sourceLessInjury } = injury;
+    return sourceLessInjury;
+  });
+}
+
 function isCrippling(inj: Injury): boolean {
   return inj.isActive && (inj.severity === 'crippled' || inj.severity === 'broken');
 }

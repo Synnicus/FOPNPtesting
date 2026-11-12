@@ -75,7 +75,7 @@ import {
 import { breakTheRulesPendingAfterPurchase } from '@/data/breakTheRules';
 import { TRAITS, MAX_TRAITS, getTraitById, canTakeTrait, computeTraitEffects } from '@/data/traits';
 import { PREMADE_CHARACTERS, PremadeCharacter, createCharacterFromPremade } from '@/data/premades';
-import { INJURY_LOCATION_INFO, computeInjuryEffects, computeInjurySkillPenalty, getEffectiveCripplingInjuries, getInjuryCauseText } from '@/data/injuries';
+import { INJURY_LOCATION_INFO, computeInjuryEffects, computeInjurySkillPenalty, getEffectiveCripplingInjuries, getInjuryCauseText, updateInjuryCause } from '@/data/injuries';
 import { clearTemporaryEffectsFromActiveCharacters } from '@/data/statusEffects';
 import { ALCOHOL_CONSUMABLES, getAlcoholConsumable, getChem, getChemProfileChoices } from '@/data/chems';
 import { makeChemEffect, makeCustomChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
@@ -1375,15 +1375,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   };
 
   const saveInjuryCause = (injuryId: string, cause: string) => {
-    const trimmedCause = cause.trim();
     setChar(current => ({
       ...current,
-      injuries: current.injuries.map(injury => {
-        if (injury.id !== injuryId) return injury;
-        if (trimmedCause) return { ...injury, source: trimmedCause };
-        const { source: _source, ...sourceLessInjury } = injury;
-        return sourceLessInjury;
-      }),
+      injuries: updateInjuryCause(current.injuries, injuryId, cause),
     }));
     setEditingInjuryCauseId(null);
     setInjuryCauseDraft('');

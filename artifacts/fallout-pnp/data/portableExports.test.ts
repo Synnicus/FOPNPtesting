@@ -12,6 +12,7 @@ import type {
   CampaignRuleTag,
   CampaignTable,
   Character,
+  Injury,
   CustomPerkDefinition,
   CustomConsumable,
   CustomCombatWeaponSoundProfile,
@@ -38,7 +39,7 @@ import { getCampaignChemConditionTagId } from './chems.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import type { AmmoType } from './ammo.ts';
-import { getInjuryCauseText } from './injuries.ts';
+import { getInjuryCauseText, updateInjuryCause } from './injuries.ts';
 import {
   areaProfileRange,
   buildAreaDamageZones,
@@ -1279,6 +1280,82 @@ test('individual character exports preserve a GM-corrected injury cause and omit
     assert.equal('source' in importedInjury, false);
     assert.equal(getInjuryCauseText(importedInjury.source), null);
   }
+});
+
+test('editing and clearing one injury cause preserves other injuries through character reload', () => {
+  const injuries: Injury[] = [
+    {
+      id: 'injury-cause-edit-target',
+      location: 'rightArm',
+      severity: 'broken',
+      description: 'A raider shot the Courier in the right arm.',
+      toHitPenalty: -3,
+      skillPenalty: { smallGuns: -2, energyWeapons: -1 },
+      movementPenalty: -1,
+      isActive: true,
+      source: 'Raider with Hunting Rifle',
+    },
+    {
+      id: 'injury-cause-clear-target',
+      location: 'leftLeg',
+      severity: 'crippled',
+      description: 'The Courier fell and injured the left leg.',
+      toHitPenalty: -1,
+      skillPenalty: { sneak: -2 },
+      movementPenalty: -2,
+      isActive: true,
+      source: 'Fall from a damaged catwalk',
+    },
+  ];
+
+  const editedInjuries = updateInjuryCause(
+    injuries,
+    'injury-cause-edit-target',
+    '  Corrected Raider with Service Rifle  ',
+  );
+  assert.deepEqual(editedInjuries[0], {
+    ...injuries[0],
+    source: 'Corrected Raider with Service Rifle',
+  });
+  assert.strictEqual(editedInjuries[1], injuries[1]);
+
+  const editedExport = createCharacterBundle({ ...character, injuries: editedInjuries }, [], []);
+  const editedImport = parseIndividualFile(JSON.stringify(editedExport));
+  assert.equal(editedImport.ok, true);
+  if (!editedImport.ok || editedImport.kind !== 'character') return;
+  assert.deepEqual(editedImport.bundle.character.injuries, editedInjuries);
+
+  const clearedInjuries = updateInjuryCause(
+    editedImport.bundle.character.injuries,
+    'injury-cause-clear-target',
+    '   ',
+  );
+  assert.deepEqual(clearedInjuries[0], editedInjuries[0]);
+  assert.deepEqual(clearedInjuries[1], {
+    id: 'injury-cause-clear-target',
+    location: 'leftLeg',
+    severity: 'crippled',
+    description: 'The Courier fell and injured the left leg.',
+    toHitPenalty: -1,
+    skillPenalty: { sneak: -2 },
+    movementPenalty: -2,
+    isActive: true,
+  });
+
+  const clearedExport = createCharacterBundle(
+    { ...character, injuries: clearedInjuries },
+    [],
+    [],
+  );
+  const clearedImport = parseIndividualFile(JSON.stringify(clearedExport));
+  assert.equal(clearedImport.ok, true);
+  if (!clearedImport.ok || clearedImport.kind !== 'character') return;
+  assert.deepEqual(clearedImport.bundle.character.injuries, clearedInjuries);
+  assert.equal(
+    getInjuryCauseText(clearedImport.bundle.character.injuries[0].source),
+    'Caused by: Corrected Raider with Service Rifle',
+  );
+  assert.equal(getInjuryCauseText(clearedImport.bundle.character.injuries[1].source), null);
 });
 
 test('individual character imports accept older injuries without source attribution', () => {
