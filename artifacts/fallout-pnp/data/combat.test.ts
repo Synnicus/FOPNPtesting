@@ -4,6 +4,7 @@ import test from 'node:test';
 import { URL } from 'node:url';
 import type { Character, CustomPerkDefinition, Weapon } from '../context/types.ts';
 import { computeAttackCustomPerkEffects, computeCustomPerkEffects } from './customRules.ts';
+import { classifyTargetingRange } from './combatTargeting.ts';
 import {
   applyCustomCriticalDamageMultiplier,
   resolveAmmoDamageComponents,
@@ -157,6 +158,60 @@ test('combat breakdown and resolved outcomes consume custom perk totals once', (
   assert.match(combatScreen, /const physicalDmg = weaponPhysicalDmg \+ \(componentResolution\?\.totalHpDamage \?\? 0\)/);
   assert.match(combatScreen, /const finalDmg = physicalDmg/);
   assert.match(combatScreen, /Perk bonus/);
+});
+
+test('custom perk reach changes combat range and targeting eligibility once', () => {
+  const reachPerk: CustomPerkDefinition = {
+    id: 'combat-reach-specialist',
+    name: 'Combat Reach Specialist',
+    description: 'Extends reach with a matching weapon.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['reach-test'] },
+    effects: [{ id: 'extended-reach', kind: 'range', value: 2 }],
+  };
+  const taggedWeapon = {
+    ...weapon,
+    category: 'meleeWeapons',
+    skill: 'meleeWeapons',
+    rangeNormal: 1,
+    tags: ['reach-test'],
+  } as unknown as Weapon;
+  const unrelatedWeapon = { ...taggedWeapon, tags: [] } as unknown as Weapon;
+  const attacker = {
+    id: 'range-test-attacker',
+    perks: [{ perkId: reachPerk.id, rank: 1 }],
+  } as unknown as Character;
+  const perkRange = (selectedWeapon: Weapon) => computeAttackCustomPerkEffects(attacker, [reachPerk], {
+    selectedWeapon,
+    allArmor: [],
+    mode: 'single',
+  }).range;
+  const effectiveRange = (selectedWeapon: Weapon) => selectedWeapon.rangeNormal + perkRange(selectedWeapon);
+  const profile = (selectedWeapon: Weapon) => ({
+    effectiveWeaponRange: effectiveRange(selectedWeapon),
+    statRange: 0,
+    meleeOrUnarmed: true,
+    doubleShot: false,
+    canAttack: true,
+  });
+
+  assert.equal(effectiveRange(taggedWeapon), 3, 'the configured +2 is added to base range 1 once');
+  assert.equal(effectiveRange(unrelatedWeapon), 1, 'a non-matching weapon keeps its base range');
+  assert.equal(classifyTargetingRange(3, profile(taggedWeapon)), 'inRange');
+  assert.equal(classifyTargetingRange(3.01, profile(taggedWeapon)), 'unavailable');
+  assert.equal(classifyTargetingRange(3, profile(unrelatedWeapon)), 'unavailable');
+
+  const effectiveRangeCalculation = combatScreen.slice(
+    combatScreen.indexOf('// Effective weapon range:'),
+    combatScreen.indexOf('const boardSource', combatScreen.indexOf('// Effective weapon range:')),
+  );
+  assert.equal((effectiveRangeCalculation.match(/customAttackPerkEffects\.range/g) ?? []).length, 1);
+  assert.match(combatScreen, /Range: \{effectiveRange\}/, 'the displayed range uses the effective range');
+  assert.match(combatScreen, /boardDistance > Math\.max\(1, effectiveRange\)/, 'melee eligibility uses the effective range');
+  assert.match(combatScreen, /effectiveWeaponRange: effectiveRange/, 'map targeting uses the same effective range');
 });
 
 test('web combat applies custom critical chance, Luck rolls, guaranteed crits, and critical-only damage', () => {

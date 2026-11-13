@@ -323,6 +323,43 @@ test('custom perk critical effects are rank-aware, conditional, and leave unrela
   }), false);
 });
 
+test('custom perk range is rank-aware and only applies when attack conditions match', () => {
+  const taggedMeleeWeapon = {
+    ...weapon,
+    id: 'tagged-melee-weapon',
+    category: 'meleeWeapons',
+    skill: 'meleeWeapons',
+    tags: ['reach-test'],
+  } as unknown as Weapon;
+  const unrelatedMeleeWeapon = { ...taggedMeleeWeapon, tags: [] } as unknown as Weapon;
+  const perk: CustomPerkDefinition = {
+    id: 'reach-specialist',
+    name: 'Reach Specialist',
+    description: 'Extends reach with a matching weapon.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 3,
+    programmatic: true,
+    conditions: { weaponTags: ['reach-test'], attackModes: ['single'] },
+    effects: [{ id: 'extended-reach', kind: 'range', value: 2 }],
+  };
+  const owner = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 2 }],
+  } as unknown as Character;
+  const rangeFor = (selectedWeapon: Weapon, mode: 'single' | 'burst') =>
+    computeAttackCustomPerkEffects(owner, [perk], {
+      selectedWeapon,
+      allArmor: [],
+      mode,
+    }).range;
+
+  assert.equal(validateCustomPerk(perk), true);
+  assert.equal(rangeFor(taggedMeleeWeapon, 'single'), 4, 'the matching bonus scales by owned ranks');
+  assert.equal(rangeFor(unrelatedMeleeWeapon, 'single'), 0, 'a non-matching weapon gets no extra reach');
+  assert.equal(rangeFor(taggedMeleeWeapon, 'burst'), 0, 'a non-matching attack mode gets no extra reach');
+});
+
 test('character-sheet critical summaries separate always-active bonuses from conditional perk effects', () => {
   const definitions: CustomPerkDefinition[] = [
     {
