@@ -97,6 +97,8 @@ test('Campaign Library upload uses the validated save flow without replacing act
     'file uploads use the shared validation-and-save operation');
   assert.match(libraryUpload, /saveRecord,/,
     'the upload persists through the saved-library record writer');
+  assert.match(libraryUpload, /setStatus\(error instanceof Error \? error\.message : 'Could not save campaign\.'\)/,
+    'the upload status preserves the specific validation or storage explanation');
   assert.doesNotMatch(libraryUpload, /importCampaign\(/,
     'uploading to the library never replaces the active campaign');
 });

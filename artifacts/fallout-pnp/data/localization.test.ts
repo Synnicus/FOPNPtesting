@@ -551,13 +551,20 @@ test('campaign import failure explanations are translated for every supported lo
     'This file is missing required campaign data.',
     'This campaign file contains invalid data.',
     'Campaign could not be saved. Your current campaign was kept.',
+    'This campaign file uses an unsupported format version.',
+    'Choose a campaign export, not an individual asset file.',
+    'This campaign export is incomplete or damaged.',
+    'This campaign contains too much portrait data to import safely.',
+    'Browser campaign storage is unavailable.',
+    'Campaign library storage is full. Free up storage space and try again.',
+    'Campaign could not be added to the library. Your saved campaigns were kept.',
   ];
   for (const locale of localeIds) {
     for (const message of messages) {
       assert.notEqual(
         runtimeTranslateText(message, locale),
         message,
-        `${locale} translates campaign import failure message “${message}”`,
+        `${locale} translates campaign-library upload failure message “${message}”`,
       );
     }
   }
