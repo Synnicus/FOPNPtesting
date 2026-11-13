@@ -13,6 +13,7 @@ import {
   buildAreaDamageZones,
   createCustomAmmoAreaDamageProfiles,
   createCustomWeaponAreaDamageProfiles,
+  directHitHasValidZone,
   VEHICLE_CANNON_AREA_PROFILES,
   type AreaAttack,
 } from './areaEffects.ts';
@@ -124,6 +125,45 @@ test('direct-hit area target stays assigned to the nearest blast zone', () => {
   assert.match(modal, /disabled=\{initialAttack\?\.directHitTargetId === c\.id && zone\.id !== nearestBlastZoneId\}/);
   assert.match(modal, /if \(initialAttack\?\.directHitTargetId === c\.id && zone\.id !== nearestBlastZoneId\) return previous;/);
   assert.match(modal, /disabled=\{initialAttack\?\.directHitTargetId === c\.id\}/, 'direct-hit targets cannot be moved outside the blast');
+});
+
+test('opening a direct-hit profile without ranges blocks stale zones until a nearest zone exists', () => {
+  const profile = {
+    id: 'custom:missing-range-direct-hit',
+    name: 'Missing range direct hit',
+    rangeUnit: 'hex' as const,
+    effects: [{
+      id: 'blast',
+      kind: 'explosion' as const,
+      damageDieCount: 1,
+      damageDie: 6,
+      damageBonus: 0,
+      damageType: 'explosion' as const,
+    }],
+  };
+  const staleTargetZones = { direct: `${profile.id}:zone:5` };
+  const initialZones = buildAreaDamageZones(profile, {}, { blast: 6 });
+  const resolvedOnOpen = assignDirectHitToNearestZone(staleTargetZones, 'direct', initialZones);
+
+  assert.deepEqual(initialZones, [], 'a profile without configured ranges has no blast zones');
+  assert.deepEqual(resolvedOnOpen, {}, 'opening the modal removes its stale direct-hit zone');
+  assert.equal(directHitHasValidZone(resolvedOnOpen, 'direct', initialZones), false);
+  const submittedWithoutRange = { targetZones: resolvedOnOpen };
+  assert.equal(Object.hasOwn(submittedWithoutRange.targetZones, 'direct'), false);
+
+  const configuredZones = buildAreaDamageZones(profile, { [profile.id]: { blast: 3 } }, { blast: 6 });
+  const resolvedAfterRange = assignDirectHitToNearestZone(resolvedOnOpen, 'direct', configuredZones);
+  assert.equal(directHitHasValidZone(resolvedAfterRange, 'direct', configuredZones), true);
+  assert.equal(resolvedAfterRange.direct, configuredZones[0].id, 'the impact point returns to the nearest valid zone');
+
+  const modal = combatSource.slice(
+    combatSource.indexOf('function AreaAttackModal'),
+    combatSource.indexOf('function CombatSkillModal'),
+  );
+  assert.match(modal, /directHitZoneMissing[\s\S]*?directHitHasValidZone\(resolvedTargetZones/);
+  assert.match(modal, /disabled=\{[\s\S]*?directHitZoneMissing/);
+  assert.match(modal, /if \(directHitZoneMissing\) return;/);
+  assert.match(modal, /targetZones:\s*resolvedTargetZones/);
 });
 
 test('editing a missing blast range while open moves only the direct hit to the new nearest zone', () => {

@@ -167,6 +167,7 @@ import {
   createCustomWeaponAreaDamageProfiles,
   buildAreaDamageZones,
   assignDirectHitToNearestZone,
+  directHitHasValidZone,
   formatAreaResolution,
   missingAreaProfileRanges,
   areaVehicleSystemSelectionMissing,
@@ -7882,6 +7883,9 @@ export function AreaAttackModal({ visible, inline = false, combatants, onClose, 
     initialAttack?.directHitTargetId,
     areaZones,
   );
+  const directHitZoneMissing = !!initialAttack?.directHitTargetId
+    && profileMode
+    && !directHitHasValidZone(resolvedTargetZones, initialAttack.directHitTargetId, areaZones);
   const profileTargetIds = Object.entries(resolvedTargetZones)
     .filter(([, zoneId]) => areaZones.some(zone => zone.id === zoneId))
     .map(([characterId]) => characterId);
@@ -8273,7 +8277,8 @@ export function AreaAttackModal({ visible, inline = false, combatants, onClose, 
               {areaProfile?.nonBiologicalOnly && !combatants.some(c => c.race === 'robot' || c.vehicle) && (
                 <Text style={{ fontSize: 10, color: colors.mutedForeground }}>This profile can only affect robot or vehicle combatants.</Text>
               )}
-              <TouchableOpacity testID="aoe-apply" disabled={(!initialAttack && !areaProfile) || applyTargetIds.length === 0 || applying || vehicleCannonMissingEffects || vehicleSystemTargetMissing || (areaProfile ? areaZones.length === 0 : false)} onPress={() => {
+              <TouchableOpacity testID="aoe-apply" disabled={(!initialAttack && !areaProfile) || applyTargetIds.length === 0 || applying || vehicleCannonMissingEffects || vehicleSystemTargetMissing || directHitZoneMissing || (areaProfile ? areaZones.length === 0 : false)} onPress={() => {
+                if (directHitZoneMissing) return;
                 if (vehicleSystemTargetMissing) {
                   notify('Choose Vehicle Systems', 'Select a system for each vehicle affected by the blast before applying damage.');
                   return;
@@ -8306,7 +8311,7 @@ export function AreaAttackModal({ visible, inline = false, combatants, onClose, 
                   setPendingRequestId(requestId);
                 });
               }} style={{ paddingVertical: 13, alignItems: 'center', borderRadius: colors.radius, backgroundColor: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? colors.destructive : colors.secondary, opacity: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? 1 : 0.5 }}>
-                <Text style={{ fontFamily: 'Inter_700Bold', color: applyTargetIds.length && !applying && !vehicleSystemTargetMissing ? '#fff' : colors.mutedForeground }}>{applying ? 'APPLYING…' : vehicleSystemTargetMissing ? 'CHOOSE VEHICLE SYSTEMS' : `APPLY TO ${applyTargetIds.length} TARGET${applyTargetIds.length === 1 ? '' : 'S'}`}</Text>
+                <Text style={{ fontFamily: 'Inter_700Bold', color: applyTargetIds.length && !applying && !vehicleSystemTargetMissing && !directHitZoneMissing ? '#fff' : colors.mutedForeground }}>{applying ? 'APPLYING…' : directHitZoneMissing ? 'SET A BLAST RANGE' : vehicleSystemTargetMissing ? 'CHOOSE VEHICLE SYSTEMS' : `APPLY TO ${applyTargetIds.length} TARGET${applyTargetIds.length === 1 ? '' : 'S'}`}</Text>
               </TouchableOpacity>
               <TouchableOpacity testID="aoe-cancel" onPress={close} style={{ paddingVertical: 11, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
                 <Text style={{ fontFamily: 'Inter_700Bold', color: colors.mutedForeground }}>CANCEL — APPLY NOTHING</Text>

@@ -88,6 +88,17 @@ export function assignDirectHitToNearestZone(
   return next;
 }
 
+/** A direct hit can only resolve when it is assigned to a zone with an effect. */
+export function directHitHasValidZone(
+  targetZones: Record<string, string>,
+  directHitTargetId: string | undefined,
+  zones: readonly AreaDamageZone[],
+): boolean {
+  if (!directHitTargetId) return true;
+  const zoneId = targetZones[directHitTargetId];
+  return !!zoneId && zones.some(zone => zone.id === zoneId && zone.effects.length > 0);
+}
+
 export interface AreaTarget {
   id: string;
   name: string;
