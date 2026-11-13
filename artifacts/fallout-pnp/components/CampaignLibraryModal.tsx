@@ -44,6 +44,7 @@ import {
   saveCampaignRecord,
   type SavedCampaignRecord,
 } from '@/data/campaignLibrary';
+import { importCampaignFileToLibrary } from '@/data/campaignLibraryImport';
 
 const portraitExtension = (mimeType: string) => ({
   'image/png': 'png',
@@ -397,36 +398,20 @@ export default function CampaignLibraryModal({
     setOperationProgress('Checking campaign file…');
     try {
       await yieldToUi();
-      const parsed = parseCampaignFile(json.trim());
-      if (!parsed.ok) {
-        setStatus(parsed.error);
-        return;
-      }
-      const state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
-      setOperationProgress('Collecting campaign portraits…');
-      const assets = parsed.source === 'portable'
-        ? parsed.bundle.assets
-        : await collectPortraitAssets(
+      await importCampaignFileToLibrary(
+        json,
+        fileName,
+        (state, onProgress) => collectPortraitAssets(
           state.characters,
           state.customVehicles ?? [],
-          (completed, total) => setOperationProgress(`Collecting campaign portraits (${completed}/${total})…`),
-        );
-      setOperationProgress('Building campaign archive…');
-      await yieldToUi();
-      const filenameName = fileName?.replace(/\.json$/i, '').trim();
-      const baseName = filenameName && filenameName.length > 0 ? filenameName : 'Imported campaign';
-      const record: SavedCampaignRecord = {
-        id: newId(),
-        name: baseName.slice(0, 80),
-        description: '',
-        updatedAt: Date.now(),
-        campaignJson: JSON.stringify(createCampaignBundle(state, assets)),
-      };
-      setOperationProgress('Saving campaign to library…');
-      await saveRecord(record);
+          onProgress,
+        ),
+        saveRecord,
+        setOperationProgress,
+      );
       setStatus('Campaign imported.');
-    } catch {
-      setStatus('Could not save campaign.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not save campaign.');
     } finally {
       setBusy(false);
       setOperationProgress(null);

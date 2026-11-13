@@ -86,6 +86,21 @@ test('campaign import explanations reach localized status messages in both scree
     'the shared Text component translates dynamic status content');
 });
 
+test('Campaign Library upload uses the validated save flow without replacing active campaign data', () => {
+  const libraryUpload = sourceBetween(
+    campaignLibrarySource,
+    'const uploadCampaignJson = async',
+    'const handleUpload = async',
+  );
+
+  assert.match(libraryUpload, /importCampaignFileToLibrary\(/,
+    'file uploads use the shared validation-and-save operation');
+  assert.match(libraryUpload, /saveRecord,/,
+    'the upload persists through the saved-library record writer');
+  assert.doesNotMatch(libraryUpload, /importCampaign\(/,
+    'uploading to the library never replaces the active campaign');
+});
+
 test('campaign review shows the imported name and key campaign counts', () => {
   const state = {
     campaignName: 'The right campaign',

@@ -8,6 +8,7 @@ import {
   type CampaignArchiveFiles,
   type SavedCampaignRecord,
 } from './nativeCampaignLibrary.ts';
+import { parseCampaignFile } from './portableExports.ts';
 
 export type { SavedCampaignRecord } from './nativeCampaignLibrary.ts';
 
@@ -99,6 +100,10 @@ export async function listSavedCampaigns(): Promise<SavedCampaignRecord[]> {
 
 export async function saveCampaignRecord(record: SavedCampaignRecord): Promise<void> {
   if (!isSavedCampaignRecord(record)) throw new Error('Campaign details are invalid.');
+  const parsed = parseCampaignFile(record.campaignJson);
+  if (!parsed.ok || parsed.source !== 'portable') {
+    throw new Error('Could not save campaign: a valid portable bundle is required.');
+  }
 
   if (Platform.OS === 'web') {
     const database = await openWebDatabase();
