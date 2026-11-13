@@ -1921,6 +1921,58 @@ test('individual character exports keep multiple healed injuries distinct and or
   }
 });
 
+test('portable campaign exports keep multiple healed injuries distinct and ordered', () => {
+  const injuries: Injury[] = [
+    {
+      id: 'injury-campaign-healed-head',
+      location: 'head',
+      severity: 'crippled',
+      description: 'A raider’s pipe struck the Courier’s head; the wound has healed.',
+      toHitPenalty: -2,
+      skillPenalty: { smallGuns: -1 },
+      movementPenalty: 0,
+      isActive: false,
+      source: 'Raider with Lead Pipe',
+    },
+    {
+      id: 'injury-campaign-healed-left-leg',
+      location: 'leftLeg',
+      severity: 'broken',
+      description: 'A deathclaw tore the Courier’s left leg; it has since healed.',
+      toHitPenalty: -3,
+      skillPenalty: { meleeWeapons: -2 },
+      movementPenalty: -1,
+      isActive: false,
+      source: 'Deathclaw claws',
+    },
+    {
+      id: 'injury-campaign-healed-torso',
+      location: 'torso',
+      severity: 'minor',
+      description: 'A Fiend’s shotgun blast bruised the Courier’s torso; the injury is resolved.',
+      toHitPenalty: -1,
+      skillPenalty: { smallGuns: -1, energyWeapons: -1 },
+      movementPenalty: 0,
+      isActive: false,
+      source: 'Fiend with Double-Barrel Shotgun',
+    },
+  ];
+  const exported = createCampaignBundle({
+    ...state,
+    characters: [{ ...character, injuries }],
+  }, []);
+
+  assert.deepEqual(exported.state.characters[0].injuries, injuries);
+  const parsed = parseCampaignFile(JSON.stringify(exported));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.source === 'portable') {
+    const importedInjuries = parsed.bundle.state.characters[0].injuries;
+    assert.deepEqual(importedInjuries, injuries);
+    assert.deepEqual(importedInjuries.map(injury => injury.id), injuries.map(injury => injury.id));
+    assert.deepEqual(importedInjuries.map(injury => injury.isActive), [false, false, false]);
+  }
+});
+
 test('individual character exports preserve a GM-corrected injury cause and omit a cleared cause', () => {
   const injury = {
     id: 'injury-character-corrected-cause',
