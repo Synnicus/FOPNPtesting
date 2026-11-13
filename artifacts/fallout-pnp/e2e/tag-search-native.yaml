@@ -1,5 +1,5 @@
 # Run against an installed, launchable Android or iOS build. This creates and
-# deletes one uniquely named character; it does not clear campaign data.
+# deletes one uniquely named mod and character; it does not clear campaign data.
 appId: ${APP_ID}
 ---
 - launchApp
@@ -10,6 +10,9 @@ appId: ${APP_ID}
     element: "+ CUSTOM MOD"
     direction: DOWN
 - tapOn: "+ CUSTOM MOD"
+- tapOn:
+    id: custom-mod-name
+- inputText: "${TEST_NAME} Weapon Mod"
 - scrollUntilVisible:
     element:
       id: custom-mod-weapon-tag-menu-toggle
@@ -41,7 +44,6 @@ appId: ${APP_ID}
 - assertVisible:
     id: custom-mod-weapon-tag-menu-option-pistol
     selected: true
-
 # The custom-tag path must still open when filtering returns no matches.
 - tapOn:
     id: custom-mod-weapon-tag-menu-search
@@ -68,6 +70,77 @@ appId: ${APP_ID}
 - assertVisible:
     id: custom-mod-weapon-tag-menu-option-pistol
     selected: true
+- tapOn:
+    id: custom-mod-weapon-tag-menu-toggle
+- scrollUntilVisible:
+    element:
+      id: custom-mod-save
+    direction: DOWN
+- tapOn:
+    id: custom-mod-save
+
+# Saved selections must be restored when the mod editor is reopened.
+- scrollUntilVisible:
+    element: "${TEST_NAME} Weapon Mod"
+    direction: DOWN
+- assertVisible: "${TEST_NAME} Weapon Mod"
+- tapOn:
+    text: "Edit ${TEST_NAME} Weapon Mod"
+- scrollUntilVisible:
+    element:
+      id: custom-mod-weapon-tag-menu-toggle
+    direction: DOWN
+- tapOn:
+    id: custom-mod-weapon-tag-menu-toggle
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-small-guns
+    selected: true
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-pistol
+    selected: true
+
+# Change one tag, add another, save, then reopen and confirm the new set.
+- tapOn:
+    id: custom-mod-weapon-tag-menu-option-pistol
+- tapOn:
+    id: custom-mod-weapon-tag-menu-option-energy-weapons
+- tapOn:
+    id: custom-mod-weapon-tag-menu-toggle
+- scrollUntilVisible:
+    element:
+      id: custom-mod-save
+    direction: DOWN
+- tapOn:
+    id: custom-mod-save
+- scrollUntilVisible:
+    element: "${TEST_NAME} Weapon Mod"
+    direction: DOWN
+- tapOn:
+    text: "Edit ${TEST_NAME} Weapon Mod"
+- scrollUntilVisible:
+    element:
+      id: custom-mod-weapon-tag-menu-toggle
+    direction: DOWN
+- tapOn:
+    id: custom-mod-weapon-tag-menu-toggle
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-small-guns
+    selected: true
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-pistol
+    selected: false
+- assertVisible:
+    id: custom-mod-weapon-tag-menu-option-energy-weapons
+    selected: true
+- scrollUntilVisible:
+    element: "CANCEL EDIT"
+    direction: DOWN
+- tapOn: "CANCEL EDIT"
+- scrollUntilVisible:
+    element: "Delete ${TEST_NAME} Weapon Mod"
+    direction: DOWN
+- tapOn:
+    text: "Delete ${TEST_NAME} Weapon Mod"
 - scrollUntilVisible:
     element: "HIDE CUSTOM MODS"
     direction: UP

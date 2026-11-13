@@ -134,7 +134,7 @@ Run against an installed, launchable Android or iOS build using:
 pnpm --filter @workspace/fallout-pnp run test:native:tag-search
 ```
 
-The flow searches weapon tags in the custom weapon-mod editor and armor tags in the custom perk editor. In both menus it selects multiple tags, changes and clears the query, and checks the original selections remain selected. It also searches for a nonexistent tag and verifies the custom-tag action opens its input and submit control. A uniquely named temporary character is created for the perk editor and deleted at the end; no campaign data is cleared. Run this on a native device or simulator because browser previews do not exercise native text input or taps.
+The flow searches weapon tags in the custom weapon-mod editor and armor tags in the custom perk editor. It saves a uniquely named custom weapon mod with multiple tags, reopens it and verifies the selections, changes the tag set, saves again, and confirms the updated selections after reopening. It also checks that changing and clearing the tag search preserves selections and that the custom-tag action opens its input and submit control. A uniquely named temporary mod and character are removed at the end; no campaign data is cleared. Run this on a native device or simulator because browser previews do not exercise native text input or taps.
 
 # Native campaign options persistence regression
 

@@ -1022,7 +1022,7 @@ export default function CustomRulesPanel({
       </Text>
       {tab === 'mods' && (
         <ScrollView nestedScrollEnabled style={{ maxHeight: 620 }} keyboardShouldPersistTaps="handled">
-          <Field label="MOD NAME" value={modName} onChangeText={setModName} placeholder="Muzzle flash" />
+          <Field label="MOD NAME" value={modName} onChangeText={setModName} placeholder="Muzzle flash" testID="custom-mod-name" />
           <Field label="DESCRIPTION / TACTICAL NOTE" value={modDescription} onChangeText={setModDescription} placeholder="Bright flash may reveal the shooter's position in a dark room." multiline />
           <SelectableTagMenu
             title="ELIGIBLE WEAPON TAGS"
@@ -1037,15 +1037,15 @@ export default function CustomRulesPanel({
           />
           <Choice label={`AUTOMATE EFFECTS: ${modProgrammatic ? 'ON' : 'OFF (DESCRIPTION ONLY)'}`} selected={modProgrammatic} onPress={() => setModProgrammatic(!modProgrammatic)} />
           {modProgrammatic && <EffectEditor available={MOD_EFFECTS} effects={modEffects} setEffects={setModEffects} />}
-          <PanelButton label={editingModId ? 'SAVE MOD' : 'CREATE MOD'} onPress={saveMod} />
+          <PanelButton label={editingModId ? 'SAVE MOD' : 'CREATE MOD'} onPress={saveMod} testID="custom-mod-save" />
           {editingModId && <PanelButton label="CANCEL EDIT" onPress={resetMod} />}
           <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>SAVED MODS</Text>
           {customWeaponMods.map(mod => (
             <View key={mod.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>{mod.name}</Text>
-                <TouchableOpacity onPress={() => editMod(mod)}><Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text></TouchableOpacity>
-                <TouchableOpacity onPress={() => changeRules({ customWeaponMods: customWeaponMods.filter(item => item.id !== mod.id) })}><Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>DELETE</Text></TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit ${mod.name}`} onPress={() => editMod(mod)}><Text style={{ color: colors.primary, paddingHorizontal: 8 }}>EDIT</Text></TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Delete ${mod.name}`} onPress={() => changeRules({ customWeaponMods: customWeaponMods.filter(item => item.id !== mod.id) })}><Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>DELETE</Text></TouchableOpacity>
               </View>
               {!!mod.description && <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>{mod.description}</Text>}
               <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
