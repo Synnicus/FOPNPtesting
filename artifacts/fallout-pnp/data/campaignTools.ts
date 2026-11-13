@@ -68,6 +68,14 @@ export function findDuplicateCampaignMap(
   return campaignMaps.find(map => map.id === importedMap.id);
 }
 
+export function createCampaignMapCopy(
+  importedMap: CampaignMap,
+  name: string,
+  copyId: string,
+): CampaignMap {
+  return { ...importedMap, id: copyId, name: name.trim().slice(0, 120) };
+}
+
 export function replaceCampaignMap(
   importedMap: CampaignMap,
   campaignMaps: readonly CampaignMap[],

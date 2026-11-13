@@ -15,6 +15,7 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useAppTour } from '@/context/AppTourContext';
 import type { CampaignMap, CampaignTable, Character } from '@/context/types';
 import {
+  createCampaignMapCopy,
   exportCampaignMap,
   findDuplicateCampaignMap,
   parseCampaignMapImport,
@@ -73,6 +74,8 @@ export default function CampaignToolsPanel({
   const [mapEditorId, setMapEditorId] = useState<string | null>(null);
   const [newMapDraft, setNewMapDraft] = useState<CampaignMap | null>(null);
   const [pendingMapImport, setPendingMapImport] = useState<CampaignMap | null>(null);
+  const [isNamingMapCopy, setIsNamingMapCopy] = useState(false);
+  const [mapCopyNameDraft, setMapCopyNameDraft] = useState('');
   const [exportChoiceMap, setExportChoiceMap] = useState<CampaignMap | null>(null);
   const [pngExportMap, setPngExportMap] = useState<CampaignMap | null>(null);
 
@@ -83,6 +86,8 @@ export default function CampaignToolsPanel({
     setMapEditorId(null);
     setNewMapDraft(null);
     setPendingMapImport(null);
+    setIsNamingMapCopy(false);
+    setMapCopyNameDraft('');
     setExportChoiceMap(null);
     setPngExportMap(null);
     setScreen('home');
@@ -162,14 +167,58 @@ export default function CampaignToolsPanel({
     }
   };
 
-  const addImportedMap = (importedMap: CampaignMap, makeCopy = false) => {
-    const mapToAdd = makeCopy ? { ...importedMap, id: id() } : importedMap;
+  const addImportedMap = (importedMap: CampaignMap) => {
     onChange({
       lootTables,
       encounterTables,
-      campaignMaps: [...campaignMaps, mapToAdd],
+      campaignMaps: [...campaignMaps, importedMap],
     });
   };
+
+  const startNamingMapCopy = () => {
+    if (!pendingMapImport) return;
+    const existingNames = new Set(campaignMaps.map(map => map.name.trim().toLocaleLowerCase()));
+    let suffix = 1;
+    let name = '';
+    do {
+      const ending = suffix === 1 ? ' (Copy)' : ` (Copy ${suffix})`;
+      name = `${pendingMapImport.name.slice(0, Math.max(0, 120 - ending.length))}${ending}`;
+      suffix += 1;
+    } while (
+      existingNames.has(name.trim().toLocaleLowerCase())
+      || name.trim().toLocaleLowerCase() === pendingMapImport.name.trim().toLocaleLowerCase()
+    );
+    setMapCopyNameDraft(name);
+    setIsNamingMapCopy(true);
+  };
+
+  const cancelNamingMapCopy = () => {
+    setIsNamingMapCopy(false);
+    setMapCopyNameDraft('');
+    setPendingMapImport(null);
+  };
+
+  const confirmNamedMapCopy = () => {
+    if (!pendingMapImport) return;
+    const name = mapCopyNameDraft.trim();
+    if (!name || name.toLocaleLowerCase() === pendingMapImport.name.trim().toLocaleLowerCase()) return;
+    if (campaignMaps.some(map => map.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) return;
+    onChange({
+      lootTables,
+      encounterTables,
+      campaignMaps: [...campaignMaps, createCampaignMapCopy(pendingMapImport, name, id())],
+    });
+    setIsNamingMapCopy(false);
+    setMapCopyNameDraft('');
+    setPendingMapImport(null);
+  };
+
+  const mapCopyName = mapCopyNameDraft.trim();
+  const mapCopyNameIsTaken = !!mapCopyName && campaignMaps.some(
+    map => map.name.trim().toLocaleLowerCase() === mapCopyName.toLocaleLowerCase(),
+  );
+  const mapCopyNameMatchesSource = !!pendingMapImport
+    && mapCopyName.toLocaleLowerCase() === pendingMapImport.name.trim().toLocaleLowerCase();
 
   const updateImportedMap = () => {
     if (!pendingMapImport) return;
@@ -1022,7 +1071,7 @@ export default function CampaignToolsPanel({
       </View>
     </Modal>
     <Modal
-      visible={!!pendingMapImport}
+      visible={!!pendingMapImport && !isNamingMapCopy}
       transparent
       animationType="fade"
       onRequestClose={() => setPendingMapImport(null)}
@@ -1057,10 +1106,7 @@ export default function CampaignToolsPanel({
           <TouchableOpacity
             accessibilityRole="button"
             testID="campaign-map-import-copy"
-            onPress={() => {
-              if (pendingMapImport) addImportedMap(pendingMapImport, true);
-              setPendingMapImport(null);
-            }}
+            onPress={startNamingMapCopy}
             style={{
               padding: 13, gap: 4, borderRadius: 9, borderWidth: 1,
               borderColor: colors.border, backgroundColor: colors.background,
@@ -1078,6 +1124,68 @@ export default function CampaignToolsPanel({
           >
             <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
               {translateText('KEEP EXISTING MAP')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+    <Modal
+      visible={!!pendingMapImport && isNamingMapCopy}
+      transparent
+      animationType="fade"
+      onRequestClose={cancelNamingMapCopy}
+    >
+      <View style={{
+        flex: 1, justifyContent: 'center', padding: 22, backgroundColor: 'rgba(0, 0, 0, 0.68)',
+      }}>
+        <View style={{
+          padding: 18, gap: 11, borderWidth: 1, borderColor: colors.border,
+          borderRadius: 14, backgroundColor: colors.card,
+        }}>
+          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 15, letterSpacing: 1 }}>
+            {translateText('Name this map copy')}
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 18 }}>
+            {translateText('Choose a name that is different from the original and other campaign maps.')}
+          </Text>
+          <TextInput
+            accessibilityLabel={translateText('Map copy name')}
+            testID="campaign-map-import-copy-name"
+            value={mapCopyNameDraft}
+            onChangeText={setMapCopyNameDraft}
+            placeholder={translateText('Map copy name')}
+            maxLength={120}
+            autoFocus
+            style={inputStyle}
+          />
+          {(mapCopyNameIsTaken || mapCopyNameMatchesSource) && (
+            <Text style={{ color: colors.destructive, fontSize: 11 }}>
+              {translateText('Enter a name that is different from existing campaign maps.')}
+            </Text>
+          )}
+          <TouchableOpacity
+            accessibilityRole="button"
+            testID="campaign-map-import-copy-confirm"
+            disabled={!mapCopyName || mapCopyNameIsTaken || mapCopyNameMatchesSource}
+            onPress={confirmNamedMapCopy}
+            style={{
+              padding: 13, gap: 4, borderRadius: 9, borderWidth: 1,
+              borderColor: colors.primary, backgroundColor: colors.background,
+              opacity: !mapCopyName || mapCopyNameIsTaken || mapCopyNameMatchesSource ? 0.5 : 1,
+            }}
+          >
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+              {translateText('ADD NAMED COPY')}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            testID="campaign-map-import-copy-cancel"
+            onPress={cancelNamingMapCopy}
+            style={{ alignItems: 'center', padding: 10 }}
+          >
+            <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
+              {translateText('CANCEL')}
             </Text>
           </TouchableOpacity>
         </View>

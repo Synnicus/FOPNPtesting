@@ -174,7 +174,12 @@ const revisedMapJson = JSON.stringify({
     name: 'Revised map',
     description: 'Revised export',
     imageDataUri: 'data:image/png;base64,bmV3',
-    locations: [{ id: 'new-location', name: 'New gate', description: '', x: 0.7, y: 0.8 }],
+    imageWidth: 1200,
+    imageHeight: 800,
+    markerIcons: [{ id: 'custom-marker', name: 'Custom marker', imageDataUri: 'data:image/png;base64,bWFya2Vy' }],
+    locations: [{
+      id: 'new-location', name: 'New gate', description: '', iconId: 'custom-marker', x: 0.7, y: 0.8,
+    }],
     party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
   },
 });
@@ -227,6 +232,9 @@ async function renderPanel(platform: 'web' | 'ios') {
     changes,
     get input() {
       return input;
+    },
+    get renderer() {
+      return renderer!;
     },
     async openMapImport() {
       await act(async () => {
@@ -290,7 +298,12 @@ for (const platform of ['web', 'ios'] as const) {
         description: 'Revised export',
         tintMarkersToTheme: false,
         imageDataUri: 'data:image/png;base64,bmV3',
-        locations: [{ id: 'new-location', name: 'New gate', description: '', x: 0.7, y: 0.8 }],
+        imageWidth: 1200,
+        imageHeight: 800,
+        markerIcons: [{ id: 'custom-marker', name: 'Custom marker', imageDataUri: 'data:image/png;base64,bWFya2Vy' }],
+        locations: [{
+          id: 'new-location', name: 'New gate', description: '', iconId: 'custom-marker', x: 0.7, y: 0.8,
+        }],
         party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
       }]);
       assert.equal(ui.changes[0].lootTables.length, 0);
@@ -323,24 +336,56 @@ for (const platform of ['web', 'ios'] as const) {
   });
 }
 
-test('adding a copy remains available for a matching map export', async () => {
+test('adding a copy lets the GM name it and preserves imported artwork and positions', async () => {
   const ui = await renderPanel('web');
   try {
     await ui.openMapImport();
     ui.input!.files = [{ text: async () => revisedMapJson }];
     await act(async () => ui.input!.onchange?.());
     await ui.press('campaign-map-import-copy');
+    assert.equal(ui.changes.length, 0, 'opening the naming prompt does not change the campaign');
+
+    const nameInput = ui.renderer!.root.findByProps({ testID: 'campaign-map-import-copy-name' });
+    await act(async () => nameInput.props.onChangeText('Distinct revision'));
+    await ui.press('campaign-map-import-copy-confirm');
 
     assert.equal(ui.changes.length, 1);
     assert.equal(ui.changes[0].campaignMaps.length, 2);
     assert.equal(ui.changes[0].campaignMaps[0].id, 'saved-map');
     assert.notEqual(ui.changes[0].campaignMaps[1].id, 'saved-map');
-    assert.equal(ui.changes[0].campaignMaps[1].name, 'Revised map');
+    assert.deepEqual(ui.changes[0].campaignMaps[1], {
+      id: ui.changes[0].campaignMaps[1].id,
+      name: 'Distinct revision',
+      description: 'Revised export',
+      tintMarkersToTheme: false,
+      imageDataUri: 'data:image/png;base64,bmV3',
+      imageWidth: 1200,
+      imageHeight: 800,
+      markerIcons: [{ id: 'custom-marker', name: 'Custom marker', imageDataUri: 'data:image/png;base64,bWFya2Vy' }],
+      locations: [{
+        id: 'new-location', name: 'New gate', description: '', iconId: 'custom-marker', x: 0.7, y: 0.8,
+      }],
+      party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
+    });
   } finally {
     await ui.unmount();
   }
 });
 
+test('canceling the map-copy name prompt does not add a map', async () => {
+  const ui = await renderPanel('web');
+  try {
+    await ui.openMapImport();
+    ui.input!.files = [{ text: async () => revisedMapJson }];
+    await act(async () => ui.input!.onchange?.());
+    await ui.press('campaign-map-import-copy');
+    await ui.press('campaign-map-import-copy-cancel');
+
+    assertUnchanged(ui);
+  } finally {
+    await ui.unmount();
+  }
+});
 for (const platform of ['web', 'ios'] as const) {
   test(`selecting a valid map file on ${platform} adds exactly one map`, async () => {
     const ui = await renderPanel(platform);
