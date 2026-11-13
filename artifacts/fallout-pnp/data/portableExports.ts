@@ -736,7 +736,9 @@ function isCampaignState(value: unknown): value is CampaignStateSnapshot {
          && value.customTools.every(isCustomToolProfile)
          && hasUniqueIds(value.customTools as CustomToolProfile[])))
     && (value.customVehicles === undefined
-      || (Array.isArray(value.customVehicles) && value.customVehicles.every(isVehicleProfileRecord)))
+      || (Array.isArray(value.customVehicles)
+        && value.customVehicles.every(isVehicleProfileRecord)
+        && hasUniqueIds(value.customVehicles as VehicleProfile[])))
     && (value.lootTables === undefined
       || (Array.isArray(value.lootTables) && value.lootTables.every(validCampaignTable)))
     && (value.encounterTables === undefined

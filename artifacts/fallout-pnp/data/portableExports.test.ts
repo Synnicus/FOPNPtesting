@@ -1435,6 +1435,51 @@ test('legacy campaign JSON remains accepted', () => {
   if (parsed.ok) assert.equal(parsed.source, 'legacy');
 });
 
+test('legacy campaigns reject duplicate custom vehicle IDs before commit', async () => {
+  const firstVehicle = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'legacy-custom-vehicle',
+    isCustom: true,
+  };
+  const duplicateVehicle = { ...firstVehicle, name: `${firstVehicle.name} Copy` };
+  const duplicateCampaign = {
+    ...state,
+    customVehicles: [firstVehicle, duplicateVehicle],
+  };
+  let duplicateCommitCalled = false;
+
+  const rejected = await withParsedCampaignFile(
+    JSON.stringify(duplicateCampaign),
+    () => {
+      duplicateCommitCalled = true;
+    },
+  );
+
+  assert.equal(rejected.ok, false);
+  assert.equal(duplicateCommitCalled, false, 'invalid legacy campaigns are rejected before commit');
+
+  const validCampaign = {
+    ...state,
+    customVehicles: [
+      firstVehicle,
+      { ...firstVehicle, id: 'legacy-custom-vehicle-2', name: `${firstVehicle.name} Two` },
+    ],
+  };
+  let validCommitCalled = false;
+
+  const imported = await withParsedCampaignFile(
+    JSON.stringify(validCampaign),
+    parsed => {
+      validCommitCalled = true;
+      assert.equal(parsed.source, 'legacy');
+      return parsed.source;
+    },
+  );
+
+  assert.deepEqual(imported, { ok: true, result: 'legacy' });
+  assert.equal(validCommitCalled, true, 'legacy campaigns with unique vehicle IDs remain importable');
+});
+
 test('portable campaigns preserve custom consumable catalog entries and reject malformed ones', () => {
   const consumable = {
     id: 'custom-tonic',
