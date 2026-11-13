@@ -38,6 +38,8 @@ test('normal weapon attacks pass imported EMP ammo and the selected vehicle syst
   assert.match(combatSource, /const empAttack = !!weapon\?\.emp \|\| !!loadedAmmo\?\.emp;/);
   assert.match(combatSource, /const explosiveVehicleAttack = !!weapon && \([\s\S]*?loadedAmmo\?\.components\?\.some\(component => component\.type === 'explosion'\)/);
   assert.match(combatSource, /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?selectedVehicleDamageSystem\?\.id, attacker\?\.id, empAttack, explosiveVehicleAttack, firePackHit\)/);
+  assert.match(combatSource, /if \(defender\?\.vehicle && empAttack\s*&&\s*\(!selectedVehicleDamageSystem \|\| !isVehicleSystemElectronic\(selectedVehicleDamageSystem\)\)\) return;/);
+  assert.match(combatSource, /const vehicleSystemSelectionValid = !vehicleTargeting\s*\|\|\s*\(!!selectedVehicleSystem && \(!empAttack \|\| isVehicleSystemElectronic\(selectedVehicleSystem\)\)\);/);
 });
 
 test('combat area selection passes its zone and multiple vehicle systems to AppContext', () => {
@@ -913,16 +915,30 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
     }).totalHpDamage;
     assert.ok(weaponAttackDamage > 0, 'the imported round resolves positive weapon-attack damage');
+    const applyImportedEmpWeaponAttack = (
+      targetCharacterId: string,
+      systemId: string,
+      requestId: string,
+      empAttack = true,
+      explosiveAttack = true,
+      damage = weaponAttackDamage,
+    ) => current().applyCombatDamage(
+      requestId,
+      targetCharacterId,
+      damage,
+      1,
+      undefined,
+      systemId,
+      gunner.id,
+      empAttack,
+      explosiveAttack,
+    );
     const beforeWeaponAttack = currentEmpVehicle();
     await act(async () => {
-      current().applyCombatDamage(
-        'imported-emp-weapon-attack',
+      applyImportedEmpWeaponAttack(
         importedTarget.id,
-        weaponAttackDamage,
-        1,
-        undefined,
         empControls.id,
-        gunner.id,
+        'imported-emp-weapon-attack',
         !!importedEmpWeapon.emp || !!selectedRound.emp,
         !!importedEmpWeapon && (
           !!importedEmpWeapon.emp
@@ -938,6 +954,49 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       empControls.id,
       'normal weapon attack with imported EMP ammunition',
     );
+
+    const tireTarget = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'humvee')!,
+      'imported-emp-tire-target',
+    );
+    const empTire = tireTarget.vehicle!.systems.find(system => system.kind === 'tire')!;
+    await act(async () => current().addCharacter(tireTarget));
+    const invalidEmpWeaponTargets = [
+      [importedTarget.id, empStructure.id, 'Structure'],
+      ...empTiresOrTreads.map(system => [importedTarget.id, system.id, system.name] as const),
+      [tireTarget.id, empTire.id, empTire.name] as const,
+    ];
+    for (const [targetId, systemId, systemName] of invalidEmpWeaponTargets) {
+      const before = current().characters.find(character => character.id === targetId)!.vehicle!.systems;
+      await act(async () => {
+        applyImportedEmpWeaponAttack(targetId, systemId, `imported-emp-weapon-invalid-${systemId}`);
+      });
+      const after = current().characters.find(character => character.id === targetId)!.vehicle!.systems;
+      assert.deepEqual(after, before,
+        `normal weapon attack with imported EMP ammunition leaves ${systemName} and every vehicle system unchanged`);
+    }
+
+    const beforeOrdinaryWeaponAttack = current().characters.find(character => character.id === tireTarget.id)!.vehicle!;
+    await act(async () => {
+      applyImportedEmpWeaponAttack(
+        tireTarget.id,
+        empTire.id,
+        'ordinary-weapon-targeting-tire',
+        false,
+        false,
+        1,
+      );
+    });
+    const afterOrdinaryWeaponAttack = current().characters.find(character => character.id === tireTarget.id)!.vehicle!;
+    assert.equal(afterOrdinaryWeaponAttack.systems.find(system => system.id === empTire.id)?.currentHp,
+      empTire.currentHp - 1, 'ordinary non-EMP weapon attacks retain selected-system targeting');
+    assert.equal(afterOrdinaryWeaponAttack.systems.find(system => system.kind === 'structure')?.currentHp,
+      beforeOrdinaryWeaponAttack.systems.find(system => system.kind === 'structure')?.currentHp,
+      'ordinary non-explosive attacks do not damage Structure when another system is selected');
+    for (const system of beforeOrdinaryWeaponAttack.systems.filter(system => system.id !== empTire.id)) {
+      assert.equal(afterOrdinaryWeaponAttack.systems.find(candidate => candidate.id === system.id)?.currentHp,
+        system.currentHp, `ordinary non-EMP attack leaves unrelated system ${system.name} unchanged`);
+    }
 
     for (const [source, profile, selectedSystem] of [
       ['custom EMP ammunition', importedAmmoProfile, empEngine],
