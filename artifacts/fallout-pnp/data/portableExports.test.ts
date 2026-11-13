@@ -1747,6 +1747,98 @@ test('imported active injury penalties affect skill checks after campaign reload
   assert.equal(resolveSkillCheck(44, reloadedTarget).success, false);
 });
 
+test('replacing a matching character preserves attributed and source-less imported injuries', async () => {
+  const attributedInjury: Injury = {
+    id: 'injury-replaced-attributed',
+    location: 'rightArm',
+    severity: 'broken',
+    description: 'A raider injured the Courier’s right arm.',
+    toHitPenalty: -3,
+    skillPenalty: { smallGuns: -2 },
+    movementPenalty: 0,
+    isActive: true,
+    source: 'Raider with Hunting Rifle',
+  };
+  const { source: _source, ...legacyInjury } = {
+    ...attributedInjury,
+    id: 'injury-replaced-legacy',
+  };
+  const existingCharacter: Character = {
+    ...character,
+    id: 'injury-replaced-character',
+    name: 'Current Courier',
+    injuries: [{
+      ...attributedInjury,
+      id: 'injury-existing-before-replacement',
+      source: 'Old injury cause',
+    }],
+  };
+  const initialState = {
+    ...state,
+    characters: [existingCharacter],
+    customWeapons: [] as Weapon[],
+    customArmor: [] as Armor[],
+    customAmmo: [] as AmmoType[],
+    campaignRaceTags: [] as CampaignRaceTag[],
+  };
+  const snapshots = new Map<string, string>();
+  const storage = {
+    setItem: async (key: string, value: string) => { snapshots.set(key, value); },
+    getItem: async (key: string) => snapshots.get(key) ?? null,
+  };
+
+  for (const incomingInjury of [attributedInjury, legacyInjury]) {
+    const incomingCharacter: Character = {
+      ...existingCharacter,
+      name: 'Imported Courier',
+      injuries: [incomingInjury],
+    };
+    const file = createCharacterBundle(incomingCharacter, [], []);
+    const imported = await withParsedIndividualFile(JSON.stringify(file), parsed => {
+      assert.equal(parsed.kind, 'character');
+      if (parsed.kind !== 'character') assert.fail('Expected an individual character file.');
+      return applyPortableCharacterBundle(
+        initialState,
+        parsed.bundle,
+        'replace',
+        true,
+        (candidate, importedCharacter, replaceExisting) => ({
+          ...candidate,
+          characters: candidate.characters.map(current =>
+            current.id === importedCharacter.id && replaceExisting ? importedCharacter : current),
+        }),
+      );
+    });
+
+    assert.equal(imported.ok, true);
+    const importedCharacter = imported.result.characters.find(
+      current => current.id === existingCharacter.id,
+    );
+    assert.ok(importedCharacter, 'the matching character remains in the campaign');
+    assert.deepEqual(importedCharacter.injuries, [incomingInjury]);
+    if ('source' in incomingInjury) {
+      assert.equal(importedCharacter.injuries[0].source, incomingInjury.source);
+    } else {
+      assert.equal('source' in importedCharacter.injuries[0], false,
+        'older source-less injuries remain source-less after replacement');
+    }
+
+    assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(imported.result)), true);
+    const savedCampaign = await loadCampaignSnapshot(storage, 'campaign');
+    assert.ok(savedCampaign, 'the replaced campaign can be reloaded');
+    const reloaded = JSON.parse(savedCampaign) as typeof imported.result;
+    const reloadedCharacter = reloaded.characters.find(
+      current => current.id === existingCharacter.id,
+    );
+    assert.ok(reloadedCharacter, 'the matching character remains after reload');
+    assert.deepEqual(reloadedCharacter.injuries, [incomingInjury]);
+    if (!('source' in incomingInjury)) {
+      assert.equal('source' in reloadedCharacter.injuries[0], false,
+        'campaign persistence does not add attribution to a legacy injury');
+    }
+  }
+});
+
 test('individual character exports preserve healed injury history and attribution', () => {
   const injury = {
     id: 'injury-character-healed-export',

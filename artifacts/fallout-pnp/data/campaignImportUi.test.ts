@@ -188,6 +188,36 @@ test('individual character import stages custom ammo before normalizing the char
   );
 });
 
+test('replacing a character from an individual file commits its imported injury history', () => {
+  const importFlow = sourceBetween(
+    campaignTabSource,
+    'const importIndividualJson = async',
+    'const importJsonFile = async',
+  );
+  const characterImportFlow = sourceBetween(
+    importFlow,
+    'const willImportCharacter =',
+    'const characterNote =',
+  );
+  assert.match(characterImportFlow, /const willImportCharacter = !characterExists \|\| choice === 'replace'/,
+    'choosing replace enables the matching character update');
+  assert.match(
+    characterImportFlow,
+    /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/,
+    'the parsed file character, including its injuries, reaches the campaign update',
+  );
+  assert.match(
+    appContextSource,
+    /const migratedCharacter = migrateLegacyTraitPerks\(importedCharacter\);/,
+    'the campaign replacement starts with the incoming character',
+  );
+  assert.match(
+    appContextSource,
+    /const characterAfterRaceChange = applyGhoulRaceChange\(\s*characterWithNpcAmmo,[\s\S]*?const updatedCharacters = candidate\.characters\.map\(character =>\s*character\.id === migratedCharacter\.id \? characterAfterRaceChange : character\)/,
+    'the campaign replacement commits the normalized imported character rather than the previous record',
+  );
+});
+
 test('malformed individual character files cannot replace an active character or its injuries', async () => {
   const individualFileImport = sourceBetween(
     campaignTabSource,
