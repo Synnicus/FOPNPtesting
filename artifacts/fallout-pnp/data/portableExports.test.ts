@@ -1864,7 +1864,7 @@ test('individual character exports preserve healed injury history and attributio
   }
 });
 
-test('individual character exports keep multiple healed injuries distinct and ordered', () => {
+test('individual character imports keep multiple healed injuries distinct and ordered after saving', async () => {
   const injuries = [
     {
       id: 'injury-character-healed-head',
@@ -1918,6 +1918,40 @@ test('individual character exports keep multiple healed injuries distinct and or
         'Caused by: Fiend with Double-Barrel Shotgun',
       ],
     );
+
+    const initialState = {
+      ...state,
+      characters: [] as Character[],
+      customWeapons: [] as Weapon[],
+      customArmor: [] as Armor[],
+      customAmmo: [] as AmmoType[],
+      campaignRaceTags: [] as CampaignRaceTag[],
+    };
+    const importedState = applyPortableCharacterBundle(
+      initialState,
+      parsed.bundle,
+      'replace',
+      true,
+      (candidate, importedCharacter) => ({
+        ...candidate,
+        characters: [...candidate.characters, importedCharacter],
+      }),
+    );
+    const snapshots = new Map<string, string>();
+    const storage = {
+      setItem: async (key: string, value: string) => { snapshots.set(key, value); },
+      getItem: async (key: string) => snapshots.get(key) ?? null,
+    };
+    assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(importedState)), true);
+    const savedCampaign = await loadCampaignSnapshot(storage, 'campaign');
+    assert.ok(savedCampaign, 'the imported character snapshot is saved');
+    const reloaded = JSON.parse(savedCampaign) as typeof importedState;
+    const reloadedCharacter = reloaded.characters.find(item => item.id === character.id);
+    assert.ok(reloadedCharacter, 'the imported character remains in the saved campaign');
+    assert.deepEqual(reloadedCharacter.injuries, injuries,
+      'saving and reopening keeps every healed injury, cause, and original order');
+    assert.deepEqual(reloadedCharacter.injuries.map(injury => injury.isActive), [false, false, false],
+      'reopening does not reactivate healed injuries');
   }
 });
 

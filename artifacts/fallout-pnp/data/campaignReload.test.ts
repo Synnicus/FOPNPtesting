@@ -16,6 +16,7 @@ import type {
   CustomPerkDefinition,
   CustomWeaponMod,
   DamageType,
+  Injury,
   InitiativeEntry,
   Weapon,
   VehicleProfile,
@@ -70,6 +71,7 @@ import {
 import { refundPerk } from './perkRefund.ts';
 import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
+import { computeInjurySkillPenalty } from './injuries.ts';
 import { computeConditionModifiers, getAllConditionDefinitions, getConditionDefinition } from './conditions.ts';
 import { karmaGroupFor, karmaTitleFor } from './karma.ts';
 
@@ -2420,6 +2422,101 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           [destinationStatus.id],
           'only a status defined by the destination catalog resolves as an active named condition',
         );
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('individual character import keeps multiple healed injuries after save and reload', async () => {
+      storage.clear();
+      campaign = undefined;
+      const injuries: Injury[] = [
+        {
+          id: 'reload-healed-head-injury',
+          location: 'head',
+          severity: 'crippled',
+          description: 'A raider’s pipe struck the Courier’s head; the wound has healed.',
+          toHitPenalty: -2,
+          skillPenalty: { smallGuns: -1 },
+          movementPenalty: 0,
+          isActive: false,
+          source: 'Raider with Lead Pipe',
+        },
+        {
+          id: 'reload-healed-leg-injury',
+          location: 'leftLeg',
+          severity: 'broken',
+          description: 'A deathclaw tore the Courier’s left leg; it has since healed.',
+          toHitPenalty: -3,
+          skillPenalty: { meleeWeapons: -2 },
+          movementPenalty: -1,
+          isActive: false,
+          source: 'Deathclaw claws',
+        },
+        {
+          id: 'reload-healed-torso-injury',
+          location: 'torso',
+          severity: 'minor',
+          description: 'A Fiend’s shotgun blast bruised the Courier’s torso; the injury is resolved.',
+          toHitPenalty: -1,
+          skillPenalty: { smallGuns: -1, energyWeapons: -1 },
+          movementPenalty: 0,
+          isActive: false,
+          source: 'Fiend with Double-Barrel Shotgun',
+        },
+      ];
+      const importedCharacter: Character = {
+        ...legacyNpc,
+        id: 'individual-healed-injuries-transfer',
+        name: 'Healed Injuries Transfer',
+        injuries,
+      };
+      const parsed = parseIndividualFile(JSON.stringify(createCharacterBundle(importedCharacter, [], [])));
+      assert.ok(parsed.ok && parsed.kind === 'character',
+        'the individual character file with multiple healed injuries parses');
+      if (!parsed.ok || parsed.kind !== 'character') {
+        throw new Error('Expected a valid individual character file');
+      }
+
+      try {
+        const empty = await mount();
+        const writesBeforeImport = writes.length;
+        await act(async () => {
+          currentCampaign().importIndividualCharacterBundle(parsed.bundle, 'keep', true);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+
+        const imported = currentCampaign().characters.find(item => item.id === importedCharacter.id);
+        assert.ok(imported, 'the imported character appears in the active campaign');
+        assert.deepEqual(imported.injuries, injuries,
+          'the active character retains all healed records and their order');
+        assert.deepEqual(imported.injuries.map(injury => injury.isActive), [false, false, false],
+          'all imported healed injuries remain inactive');
+        assert.deepEqual(writes.slice(writesBeforeImport), [STORAGE_KEY],
+          'the individual character import is saved to app storage');
+        const savedCharacter = (JSON.parse(storage.get(STORAGE_KEY)!) as CampaignStateSnapshot)
+          .characters.find(item => item.id === importedCharacter.id);
+        assert.ok(savedCharacter, 'the app storage snapshot contains the imported character');
+        assert.deepEqual(savedCharacter.injuries, injuries,
+          'the saved snapshot preserves each injury and cause');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const readsBeforeReload = reads.length;
+        const reloaded = await mount();
+        assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY],
+          'a fresh provider reads the imported character from app storage');
+        const restored = reloaded.characters.find(item => item.id === importedCharacter.id);
+        assert.ok(restored, 'the imported character survives reopening the app');
+        assert.deepEqual(restored.injuries, injuries,
+          'reopening preserves injury records, causes, and order');
+        assert.deepEqual(restored.injuries.map(injury => injury.isActive), [false, false, false],
+          'reopening does not reactivate any healed injury');
+        assert.equal(computeInjurySkillPenalty(restored, 'smallGuns'), 0,
+          'healed injuries do not reapply their skill penalties after reopening');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
