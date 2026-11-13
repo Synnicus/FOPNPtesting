@@ -243,6 +243,27 @@ async function verifyCopy(vehicle) {
   assert.equal(await statusText(), vehicle.nitrousTanksAvailable ? 'Available' : 'Unavailable',
     `${copyName}: details should retain the saved status after editing`);
   await clickTestId('vehicle-details-close');
+
+  await openCatalogDetails(vehicle.id);
+  await clickTestId('vehicle-details-edit');
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-nitrous-tanks-available"]')`,
+    `${vehicle.name} source edit form`,
+  );
+  await assertFormTankCheckbox(vehicle.nitrousTanksAvailable, `${vehicle.name} source edit form`, tankAvailableColor);
+  await clickTestId('vehicle-nitrous-tanks-available');
+  await clickTestId('vehicle-form-save');
+
+  await openCatalogDetails(vehicle.id);
+  const changedSourceStatus = vehicle.nitrousTanksAvailable ? 'Unavailable' : 'Available';
+  assert.equal(await statusText(), changedSourceStatus,
+    `${vehicle.name}: changing the source should update its tank status`);
+  await clickTestId('vehicle-details-close');
+
+  await openCatalogDetails(copyTestId.replace('vehicle-catalog-open-', ''));
+  assert.equal(await statusText(), vehicle.nitrousTanksAvailable ? 'Available' : 'Unavailable',
+    `${copyName}: changing the source should not change the copied tank status`);
+  await clickTestId('vehicle-details-close');
 }
 
 async function stopProcess(process) {
@@ -344,7 +365,7 @@ try {
 
   for (const vehicle of sourceVehicles) await verifyCopy(vehicle);
 
-  console.log('Vehicle copy NOz browser test passed: available and unavailable tank status survived copying, editing, and reopening catalog details.');
+  console.log('Vehicle copy NOz browser test passed: available and unavailable tank status survived copying, independent copy edits, and source edits.');
 } finally {
   if (socket && socket.readyState === WebSocket.OPEN) socket.close();
   await stopProcess(chrome);

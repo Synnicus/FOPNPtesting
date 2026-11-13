@@ -342,4 +342,4 @@ Run from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:vehicle-copy-noz-browser
 ```
 
-The browser flow copies two NOz-equipped vehicles, one with tanks available and one unavailable. It checks the copied form and catalog details, edits each copy, and reopens its details to confirm the saved status remains correct. This is web-only and does not require native-device testing.
+The browser flow copies two NOz-equipped vehicles, one with tanks available and one unavailable. It checks the copied form and catalog details, edits each copy, then changes each source vehicle's tank setting and confirms the copy retains its original status. This is web-only and does not require native-device testing.
