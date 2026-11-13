@@ -26,6 +26,7 @@ import type {
 } from '@/context/types';
 import { PERKS, type Perk } from '@/data/perks';
 import { getChemProfileChoices } from '@/data/chems';
+import { findBuiltInConditionNameConflict } from '@/data/conditions';
 import { getBuiltInRaceTagId, getSelectableRaceTags } from '@/data/races';
 import { TRAITS } from '@/data/traits';
 import {
@@ -596,6 +597,7 @@ export default function CustomRulesPanel({
   const visiblePerkArmorTags = getSelectableArmorTags(campaignRuleTags, perkArmorTags, perkArmorTagLabels);
   const visiblePerkStatuses = getSelectablePerkStatuses(perkStatuses, campaignStatuses);
   const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses, campaignStatuses);
+  const conflictingBuiltInStatusName = findBuiltInConditionNameConflict(statusName);
   const displayCampaignStatus = (statusId: string) =>
     campaignStatuses.find(status => status.id === statusId)?.name ?? statusId;
   const getCampaignStatusUsage = (statusId: string) => campaignStatusUsage[statusId] ?? {
@@ -927,6 +929,7 @@ export default function CustomRulesPanel({
   const saveStatus = () => {
     const name = statusName.trim().slice(0, 80);
     if (!name) return;
+    if (findBuiltInConditionNameConflict(name)) return;
     const duplicate = campaignStatuses.some(status =>
       status.id !== editingStatusId && status.name.trim().toLowerCase() === name.toLowerCase());
     if (duplicate) return;
@@ -1387,6 +1390,14 @@ export default function CustomRulesPanel({
       {tab === 'statuses' && (
         <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
           <Field label="STATUS NAME" value={statusName} onChangeText={setStatusName} placeholder="Marked by the Ash" />
+          {conflictingBuiltInStatusName && (
+            <Text
+              testID="campaign-status-built-in-name-conflict"
+              style={{ color: colors.destructive, fontSize: 10, marginTop: -6, marginBottom: 8 }}
+            >
+              This name conflicts with the built-in condition “{conflictingBuiltInStatusName}”.
+            </Text>
+          )}
           <Field label="DESCRIPTION (OPTIONAL)" value={statusDescription} onChangeText={setStatusDescription} placeholder="A short note for the GM and players." multiline />
           <PanelButton label={editingStatusId ? 'SAVE STATUS' : 'ADD STATUS'} onPress={saveStatus} />
           {editingStatusId && <PanelButton label="CANCEL EDIT" onPress={resetStatus} />}

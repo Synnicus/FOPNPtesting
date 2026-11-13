@@ -7,6 +7,7 @@ import {
   computeConditionModifiers,
   computeTemporaryDerivedDeltas,
   getAllConditionDefinitions,
+  findBuiltInConditionNameConflict,
   isCharacterAddictionList,
   isAddictionStatusId,
   isCampaignStatusDefinition,
@@ -127,6 +128,23 @@ test('campaign statuses are visible by name but do not add unconfigured mechanic
   assert.equal(isCampaignStatusDefinition(status), true);
   assert.equal(isCampaignStatusDefinition({ ...status, retired: 'yes' }), false);
   assert.equal(isCampaignStatusDefinition({ ...status, id: CONDITION_IDS.drunk }), false);
+});
+
+test('campaign status names match built-in condition labels regardless of case or surrounding spaces', () => {
+  assert.equal(findBuiltInConditionNameConflict('  dRuNk  '), 'Drunk');
+  assert.equal(findBuiltInConditionNameConflict(' MINOR WITHDRAWAL '), 'Minor Withdrawal');
+  assert.equal(findBuiltInConditionNameConflict('A campaign-specific status'), undefined);
+  assert.equal(findBuiltInConditionNameConflict('   '), undefined);
+
+  const savedStatus = {
+    id: 'custom-status-existing',
+    name: 'Drunkard',
+    description: 'An existing campaign status.',
+  };
+  assert.equal(isCampaignStatusDefinition(savedStatus), true);
+  assert.equal(getAllConditionDefinitions([savedStatus]).find(
+    condition => condition.name === savedStatus.name,
+  )?.id, savedStatus.id);
 });
 
 test('working AGI and PER penalties propagate to AP, AC, and Sequence', () => {

@@ -113,6 +113,13 @@ export const CONDITION_DEFINITIONS: readonly ConditionDefinition[] = [
   },
 ] as const;
 
+export function findBuiltInConditionNameConflict(name: string): string | undefined {
+  const normalizedName = name.trim().toLowerCase();
+  if (!normalizedName) return undefined;
+  return CONDITION_DEFINITIONS.find(condition =>
+    condition.name.trim().toLowerCase() === normalizedName)?.name;
+}
+
 export function isCampaignStatusDefinition(value: unknown): value is CampaignStatusDefinition {
   if (!value || typeof value !== 'object') return false;
   const status = value as Partial<CampaignStatusDefinition>;
