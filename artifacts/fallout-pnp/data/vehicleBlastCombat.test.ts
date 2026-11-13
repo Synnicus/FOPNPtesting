@@ -738,6 +738,37 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       Math.max(0, cannonBefore.systems.find(system => system.kind === 'structure')!.currentHp - cannonDamage),
       'combatant HP follows Structure without applying the cannon damage twice',
     );
+    const expectedCannonSystemHp = new Map(
+      cannonAfter.systems.map(system => [system.id, system.currentHp]),
+    );
+    let cannonCampaignSaved = false;
+    await act(async () => {
+      cannonCampaignSaved = await current().retryCampaignSave();
+    });
+    assert.equal(cannonCampaignSaved, true, 'the vehicle cannon damage is saved with the campaign');
+    assert.ok(storedCampaignSnapshot, 'the saved cannon campaign snapshot is available for reload');
+
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    app = undefined;
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
+    });
+    assert.ok(app);
+    const restoredCannon = current().characters.find(character => character.id === cannonTarget.id);
+    assert.ok(restoredCannon?.vehicle, 'the cannon target restores from the saved campaign');
+    for (const system of cannonAfter.systems) {
+      assert.equal(
+        restoredCannon.vehicle.systems.find(candidate => candidate.id === system.id)?.currentHp,
+        expectedCannonSystemHp.get(system.id),
+        `${system.name} retains its cannon damage state after campaign reload`,
+      );
+    }
+    assert.equal(
+      restoredCannon.currentHp,
+      cannonAfterCharacter.currentHp,
+      'combatant HP remains aligned with Structure after campaign reload',
+    );
 
     const beforeEmp = current().characters.find(character => character.id === vehicle.id)!.vehicle!;
     const empAttack: AreaAttack = {
