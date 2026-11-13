@@ -34,6 +34,7 @@ import {
 import {
   CampaignStateSnapshot,
   PortablePortraitAsset,
+  campaignPortraitRestoreFailureMessage,
   campaignImportReviewMessage,
   createCampaignBundle,
   createCharacterBundle,
@@ -429,9 +430,9 @@ export default function CampaignScreen() {
           importSession.materialize,
           importedState => importCampaign(JSON.stringify(importedState)),
           importSession.cleanup,
-          failedCount => ({
+          failures => ({
             ok: false,
-            message: `${failedCount} campaign portrait${failedCount === 1 ? '' : 's'} could not be restored. The current campaign was kept.`,
+            message: campaignPortraitRestoreFailureMessage(failures),
           }),
           progress => setOperationProgress(progress.stage === 'commit'
             ? 'Saving campaign…'

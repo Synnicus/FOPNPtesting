@@ -217,6 +217,23 @@ export interface CampaignRestoreProgress {
   total: number;
 }
 
+export interface CampaignPortraitRestoreFailure {
+  kind: 'character' | 'vehicle';
+  name: string;
+}
+
+export function campaignPortraitRestoreFailureMessage(
+  failures: readonly CampaignPortraitRestoreFailure[],
+): string {
+  const count = failures.length;
+  const records = failures.map(({ kind, name }) => `• ${kind === 'character' ? 'Character' : 'Vehicle'}: ${name}`);
+  return [
+    `${count} campaign portrait${count === 1 ? '' : 's'} could not be restored:`,
+    ...records,
+    'The current campaign was kept.',
+  ].join('\n');
+}
+
 const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 export type CampaignParseResult =
@@ -1500,7 +1517,12 @@ export async function restoreCampaignPortraits(
   bundle: PortableCampaignBundle,
   materialize: (asset: PortablePortraitAsset) => Promise<string>,
   onProgress?: (progress: CampaignRestoreProgress) => void,
-): Promise<{ state: CampaignStateSnapshot; restored: number; failed: number }> {
+): Promise<{
+  state: CampaignStateSnapshot;
+  restored: number;
+  failed: number;
+  failures: CampaignPortraitRestoreFailure[];
+}> {
   const assetsByCharacter = new Map<string, PortablePortraitAsset>();
   const assetsByVehicle = new Map<string, PortablePortraitAsset>();
   for (const asset of bundle.assets) {
@@ -1513,6 +1535,7 @@ export async function restoreCampaignPortraits(
 
   let restored = 0;
   let failed = 0;
+  const failures: CampaignPortraitRestoreFailure[] = [];
   const total = bundle.assets.length;
   let completed = 0;
   const characters: Character[] = [];
@@ -1537,6 +1560,7 @@ export async function restoreCampaignPortraits(
       });
     } catch {
       failed += 1;
+      failures.push({ kind: 'character', name: character.name.trim() || 'Unnamed character' });
       characters.push(character);
     }
     completed += 1;
@@ -1561,6 +1585,7 @@ export async function restoreCampaignPortraits(
       customVehicles.push({ ...vehicle, portrait });
     } catch {
       failed += 1;
+      failures.push({ kind: 'vehicle', name: vehicle.name.trim() || 'Unnamed vehicle' });
       customVehicles.push(vehicle);
     }
     completed += 1;
@@ -1571,6 +1596,7 @@ export async function restoreCampaignPortraits(
     state: { ...bundle.state, characters, customVehicles },
     restored,
     failed,
+    failures,
   };
 }
 
@@ -1579,7 +1605,7 @@ export async function restoreAndCommitCampaign<T extends { ok: boolean }>(
   materialize: (asset: PortablePortraitAsset) => Promise<string>,
   commit: (state: CampaignStateSnapshot) => Promise<T>,
   cleanup: () => void,
-  restoreFailure: (failedCount: number) => T,
+  restoreFailure: (failures: readonly CampaignPortraitRestoreFailure[]) => T,
   onProgress?: (progress: CampaignRestoreProgress) => void,
 ): Promise<{
   restoration: Awaited<ReturnType<typeof restoreCampaignPortraits>>;
@@ -1588,7 +1614,7 @@ export async function restoreAndCommitCampaign<T extends { ok: boolean }>(
   const restoration = await restoreCampaignPortraits(bundle, materialize, onProgress);
   if (restoration.failed > 0) {
     cleanup();
-    return { restoration, result: restoreFailure(restoration.failed) };
+    return { restoration, result: restoreFailure(restoration.failures) };
   }
 
   let result: T;

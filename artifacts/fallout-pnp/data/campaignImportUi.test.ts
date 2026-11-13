@@ -51,8 +51,8 @@ test('campaign import explanations reach localized status messages in both scree
     'saved-campaign load preserves the importer’s specific rejection or save-failure explanation');
   assert.doesNotMatch(savedCampaignLoad, /allowPartialRestore/,
     'saved-campaign loads reject partial portrait restoration and keep the current campaign');
-  assert.match(savedCampaignLoad, /failedCount => \(\{\s*ok: false,\s*message: `\$\{failedCount\} campaign portrait\$\{failedCount === 1 \? '' : 's'\} could not be restored\. The current campaign was kept\.`/,
-    'a failed portrait restore reports that the current campaign was kept');
+  assert.match(savedCampaignLoad, /failures => \(\{\s*ok: false,\s*message: campaignPortraitRestoreFailureMessage\(failures\)/,
+    'a failed portrait restore reports affected records and that the current campaign was kept');
   assert.ok(
     savedCampaignLoad.indexOf('if (!imported.ok)')
       < savedCampaignLoad.indexOf('onCampaignLoaded()'),

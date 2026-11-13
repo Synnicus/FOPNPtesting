@@ -44,9 +44,11 @@ import { requestCombatImpact, type CombatImpactPlayer } from './combatImpact.ts'
 import { requestCombatOutcomeSound, type CombatOutcomeSoundKind, type CombatOutcomeSoundPlayers } from './combatOutcomeSounds.ts';
 import {
   createCampaignBundle,
+  campaignPortraitRestoreFailureMessage,
   parseCampaignFile,
   portraitAsset,
   restoreAndCommitCampaign,
+  vehiclePortraitAsset,
   type CampaignStateSnapshot,
 } from './portableExports.ts';
 import { createCampaignSaveAttemptTracker } from './campaignPersistence.ts';
@@ -3887,9 +3889,9 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             },
             importedState => current().importCampaign(JSON.stringify(importedState)),
             () => portraitFiles.clear(),
-            failedCount => ({
+            failures => ({
               ok: false,
-              message: `${failedCount} campaign portrait could not be restored.`,
+              message: campaignPortraitRestoreFailureMessage(failures),
             }),
           );
         });
@@ -3978,9 +3980,9 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             },
             importedState => current().importCampaign(JSON.stringify(importedState)),
             () => createdPortraits.clear(),
-            failedCount => ({
+            failures => ({
               ok: false,
-              message: `${failedCount} campaign portrait could not be restored. The current campaign was kept.`,
+              message: campaignPortraitRestoreFailureMessage(failures),
             }),
           );
         });
@@ -3990,7 +3992,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(failed.restoration.failed, 1);
         assert.deepEqual(failed.result, {
           ok: false,
-          message: '1 campaign portrait could not be restored. The current campaign was kept.',
+          message: '1 campaign portrait could not be restored:\n• Character: Second Imported Character\nThe current campaign was kept.',
         });
         assert.equal(createdPortraits.size, 0, 'partially restored assets are removed');
         assert.equal(current().exportCampaign(), liveBefore, 'the current campaign remains unchanged');
@@ -4025,8 +4027,24 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const originalCampaign = current().exportCampaign();
         const restoredCharacter = { ...printedNpc, id: 'restored-portrait', name: 'Restored Portrait' };
         const missingCharacter = { ...printedNpc, id: 'missing-portrait', name: 'Missing Portrait' };
-        const firstAsset = portraitAsset(restoredCharacter.id, 'image/png', 'AQID')!;
-        const secondAsset = portraitAsset(missingCharacter.id, 'image/png', 'BAUG')!;
+        const restoredVehicle = {
+          ...vehicleSpawn.vehicle!,
+          id: 'restored-vehicle-portrait',
+          name: 'Restored Vehicle',
+          isCustom: true,
+        };
+        const missingVehicle = {
+          ...vehicleSpawn.vehicle!,
+          id: 'missing-vehicle-portrait',
+          name: 'Missing Vehicle',
+          isCustom: true,
+        };
+        const assets = [
+          portraitAsset(restoredCharacter.id, 'image/png', 'AQID')!,
+          portraitAsset(missingCharacter.id, 'image/png', 'BAUG')!,
+          vehiclePortraitAsset(missingVehicle.id, 'image/png', 'BwgJ')!,
+          vehiclePortraitAsset(restoredVehicle.id, 'image/png', 'CgsM')!,
+        ];
         const bundle = createCampaignBundle({
           ...fixture,
           campaignName: 'Partially restored campaign',
@@ -4034,7 +4052,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           combatActive: false,
           activeEntryId: null,
           characters: [restoredCharacter, missingCharacter],
-        }, [firstAsset, secondAsset]);
+          customVehicles: [restoredVehicle, missingVehicle],
+        }, assets);
         const createdPortraits = new Set<string>();
 
         let outcome: Awaited<ReturnType<typeof restoreAndCommitCampaign>> | undefined;
@@ -4043,27 +4062,35 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             bundle,
             async asset => {
               const ownerId = asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
-              if (ownerId === missingCharacter.id) throw new Error('simulated portrait restoration failure');
+              if (ownerId === missingCharacter.id || ownerId === missingVehicle.id) {
+                throw new Error('simulated portrait restoration failure');
+              }
               const uri = `file:///campaign-import/${ownerId}.png`;
               createdPortraits.add(uri);
               return uri;
             },
             state => current().importCampaign(JSON.stringify(state)),
             () => createdPortraits.clear(),
-            failedCount => ({
+            failures => ({
               ok: false,
-              message: `${failedCount} campaign portrait could not be restored.`,
+              message: campaignPortraitRestoreFailureMessage(failures),
             }),
           );
         });
 
         assert.ok(outcome, 'portrait restoration reports the failed import');
-        assert.equal(outcome.restoration.restored, 1);
-        assert.equal(outcome.restoration.failed, 1);
+        assert.equal(outcome.restoration.restored, 2);
+        assert.equal(outcome.restoration.failed, 2);
+        assert.deepEqual(outcome.restoration.failures, [
+          { kind: 'character', name: 'Missing Portrait' },
+          { kind: 'vehicle', name: 'Missing Vehicle' },
+        ], 'the restore result identifies each failed character and vehicle');
         assert.deepEqual(outcome.result, {
           ok: false,
-          message: '1 campaign portrait could not be restored.',
+          message: '2 campaign portraits could not be restored:\n• Character: Missing Portrait\n• Vehicle: Missing Vehicle\nThe current campaign was kept.',
         }, 'a missing portrait rejects the campaign load');
+        assert.doesNotMatch(outcome.result.message, /Restored Portrait|Restored Vehicle/,
+          'successfully restored portraits are not listed in the warning');
         assert.notEqual(current().campaignName, 'Partially restored campaign',
           'the failed import does not replace the active campaign');
         assert.equal(current().exportCampaign(), originalCampaign,

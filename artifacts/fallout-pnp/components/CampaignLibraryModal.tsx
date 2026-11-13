@@ -26,6 +26,7 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import {
+  campaignPortraitRestoreFailureMessage,
   campaignImportReviewMessage,
   createCampaignBundle,
   parseCampaignFile,
@@ -575,9 +576,9 @@ export default function CampaignLibraryModal({
               campaignName: record.name,
             })),
             importSession.cleanup,
-            failedCount => ({
+            failures => ({
               ok: false,
-              message: `${failedCount} campaign portrait${failedCount === 1 ? '' : 's'} could not be restored. The current campaign was kept.`,
+              message: campaignPortraitRestoreFailureMessage(failures),
             }),
             progress => setOperationProgress(progress.stage === 'commit'
               ? 'Saving campaign…'

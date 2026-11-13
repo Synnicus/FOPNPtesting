@@ -220,7 +220,7 @@ test('campaign portrait restoration failure prevents commit and removes newly re
       return { ok: true };
     },
     () => { cleanupCalled = true; },
-    failedCount => ({ ok: false, message: `${failedCount} portrait restoration failed.` }),
+    failures => ({ ok: false, message: `${failures.length} portrait restoration failed.` }),
   );
 
   assert.equal(outcome.restoration.restored, 1, 'one portrait was restored before the later failure');
