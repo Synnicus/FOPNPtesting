@@ -3292,6 +3292,108 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('portable campaign reload keeps each custom weapon paired with its selected round', async () => {
+      storage.clear();
+      campaign = undefined;
+      const otherCustomAmmo: AmmoType = {
+        ...customEmpAmmo,
+        id: 'campaign-other-ammo',
+        name: 'Campaign Other Round',
+      };
+      const bow: Weapon = {
+        ...BUILT_IN_WEAPONS.find(weapon => weapon.id === 'wooden_bow')!,
+        id: 'campaign-round-isolation-bow',
+        name: 'Campaign Round Isolation Bow',
+        compatibleAmmo: [customEmpAmmo.id, otherCustomAmmo.id, 'arrow'],
+        isCustom: true,
+      };
+      const crossbow: Weapon = {
+        ...BUILT_IN_WEAPONS.find(weapon => weapon.id === 'wooden_crossbow')!,
+        id: 'campaign-round-isolation-crossbow',
+        name: 'Campaign Round Isolation Crossbow',
+        compatibleAmmo: [customEmpAmmo.id, otherCustomAmmo.id, 'arrow'],
+        isCustom: true,
+      };
+      const importedCharacter: Character = {
+        ...legacyNpc,
+        id: 'custom-ammo-two-weapons',
+        name: 'Custom Ammo Two Weapons',
+        type: 'pc',
+        equippedWeaponId: bow.id,
+        inventoryWeaponIds: [bow.id, crossbow.id],
+        inventoryItems: [
+          ...(legacyNpc.inventoryItems ?? []),
+          { category: 'ammo', itemId: customEmpAmmo.id, quantity: 6 },
+          { category: 'ammo', itemId: otherCustomAmmo.id, quantity: 7 },
+          { category: 'ammo', itemId: 'arrow', quantity: 9 },
+        ],
+        weaponAmmoStates: [
+          { weaponId: bow.id, currentAmmo: 1, conditionBoxes: 0, ammoTypeId: customEmpAmmo.id },
+          { weaponId: crossbow.id, currentAmmo: 1, conditionBoxes: 0, ammoTypeId: otherCustomAmmo.id },
+        ],
+      };
+      const portableBundle = createCampaignBundle({
+        ...fixture,
+        characters: [importedCharacter],
+        customWeapons: [bow, crossbow],
+        customAmmo: [customEmpAmmo, otherCustomAmmo],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsedPortable = parseCampaignFile(JSON.stringify(portableBundle));
+      assert.ok(parsedPortable.ok && parsedPortable.source === 'portable');
+      if (!parsedPortable.ok || parsedPortable.source !== 'portable') return;
+
+      const expectedSelections = {
+        [bow.id]: customEmpAmmo.id,
+        [crossbow.id]: otherCustomAmmo.id,
+      };
+      const assertWeaponRoundPairings = (characters: readonly Character[], stage: string) => {
+        const character = characters.find(item => item.id === importedCharacter.id);
+        assert.ok(character, `${stage}: the imported character remains present`);
+        assert.deepEqual(
+          Object.fromEntries(
+            character.weaponAmmoStates
+              .filter(state => state.weaponId in expectedSelections)
+              .map(state => [state.weaponId, state.ammoTypeId]),
+          ),
+          expectedSelections,
+          `${stage}: each weapon retains its own compatible custom round`,
+        );
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify(parsedPortable.bundle.state)),
+            { ok: true },
+            'portable campaign with two custom-ammo weapons imports',
+          );
+        });
+        assertWeaponRoundPairings(currentCampaign().characters, 'import');
+
+        const exported = JSON.parse(currentCampaign().exportCampaign()) as {
+          characters: Character[];
+          customAmmo: AmmoType[];
+        };
+        assert.deepEqual(exported.customAmmo, [customEmpAmmo, otherCustomAmmo],
+          'both custom round definitions are included in the saved campaign');
+        assertWeaponRoundPairings(exported.characters, 'saved export');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const restored = await mount();
+        assertWeaponRoundPairings(restored.characters, 'provider reload');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('Combat Sounds follows the selected saved campaign', async () => {
       storage.clear();
       campaign = undefined;
