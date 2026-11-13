@@ -4,6 +4,7 @@ import type {
   CampaignRuleTag,
   CampaignRuleTagUsageCounts,
   CampaignStatusDefinition,
+  CampaignStatusUsageCounts,
   Character,
   CustomConsumable,
   CustomPerkDefinition,
@@ -70,6 +71,51 @@ export function countCampaignRuleTagUsage(
     }
   }
   return counts;
+}
+
+/** Counts saved characters and perk definitions that still refer to each campaign status ID. */
+export function countCampaignStatusUsage(
+  statuses: readonly CampaignStatusDefinition[],
+  characters: readonly Character[],
+  perks: readonly CustomPerkDefinition[],
+): Record<string, CampaignStatusUsageCounts> {
+  const counts = Object.fromEntries(statuses.map(status => [status.id, {
+    characters: 0,
+    perkConditions: 0,
+  }])) as Record<string, CampaignStatusUsageCounts>;
+
+  for (const character of characters) {
+    for (const statusId of new Set(character.conditions ?? [])) {
+      if (counts[statusId]) counts[statusId].characters += 1;
+    }
+  }
+  for (const perk of perks) {
+    const referencedStatusIds = new Set([
+      ...(perk.conditions?.statuses ?? []),
+      ...(perk.conditions?.defenderStatuses ?? []),
+    ]);
+    for (const statusId of referencedStatusIds) {
+      if (counts[statusId]) counts[statusId].perkConditions += 1;
+    }
+  }
+  return counts;
+}
+
+/** Keeps definitions that a requested save would remove while saved references remain. */
+export function retainReferencedCampaignStatuses(
+  previous: readonly CampaignStatusDefinition[],
+  requested: readonly CampaignStatusDefinition[],
+  characters: readonly Character[],
+  perks: readonly CustomPerkDefinition[],
+): CampaignStatusDefinition[] {
+  const requestedIds = new Set(requested.map(status => status.id));
+  const usage = countCampaignStatusUsage(previous, characters, perks);
+  return [
+    ...requested,
+    ...previous.filter(status =>
+      !requestedIds.has(status.id)
+      && (usage[status.id]?.characters ?? 0) + (usage[status.id]?.perkConditions ?? 0) > 0),
+  ];
 }
 
 const BUILT_IN_PERK_EFFECT_LABELS: Partial<Record<keyof NonNullable<BuiltInPerk['combatEffect']>, string>> = {

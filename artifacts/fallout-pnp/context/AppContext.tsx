@@ -18,13 +18,13 @@ import {
 } from '@/data/tacticalBoard';
 import { Platform } from 'react-native';
 import { Directory, Paths } from 'expo-file-system';
-import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
+import { Character, CharacterInventoryCategory, CharacterPerk, CombatLogEntry, InitiativeEntry, Injury, PositionType, SPECIALStats, Weapon, Armor, WeaponAmmoState, ActiveEffect, BestiaryTemplate, VehicleProfile, CampaignMap, CampaignTable, CampaignRaceTag, CampaignChemTag, CampaignRuleTag, CampaignRuleTagUsageCounts, CampaignStatusDefinition, CampaignStatusUsageCounts, CustomPerkDefinition, CustomRaceDefinition, CustomWeaponMod, CustomConsumable, CustomToolProfile, SkillType, CustomCombatVoiceProfile, CustomCombatWeaponSoundProfile, CatalogPortraitSelection, CatalogPortraitSettings, EMPTY_NATURAL_PROTECTION } from '@/context/types';
 import { BUILT_IN_WEAPONS, getWeaponAttackModes, getWeaponHands } from '@/data/weapons';
 import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
-import { computeCustomWeaponModEffects, countCampaignRuleTagUsage } from '@/data/customRules';
+import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, retainReferencedCampaignStatuses } from '@/data/customRules';
 import { isCampaignStatusDefinition, normalizeCharacterAddictions, resolveHpChange } from '@/data/conditions';
 import { discardLoadedAmmoForDeletedType, spendLoadedAmmo } from '@/data/ammo';
 import {
@@ -1132,6 +1132,7 @@ function normalizePersistedState(parsed: AppState): AppState {
 
 interface AppContextValue extends AppState {
   campaignRuleTagUsage: Record<string, CampaignRuleTagUsageCounts>;
+  campaignStatusUsage: Record<string, CampaignStatusUsageCounts>;
   dismissPendingVehicleTreadCrash: (eventId: string) => void;
   reopenPendingVehicleTreadCrash: (eventId: string) => void;
   dismissPendingVehicleCollision: (eventId: string) => void;
@@ -4453,7 +4454,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       description: status.description.trim().slice(0, 240),
       ...(status.retired ? { retired: true } : {}),
     })).filter(status => !!status.id && !!status.name);
-    setState(s => ({ ...s, campaignStatuses: validStatuses }));
+    setState(s => ({
+      ...s,
+      campaignStatuses: retainReferencedCampaignStatuses(
+        s.campaignStatuses,
+        validStatuses,
+        s.characters,
+        [...s.customPerks, ...s.deletedCustomPerks],
+      ),
+    }));
   }, []);
   const saveCampaignChemTags = useCallback((tags: CampaignChemTag[]) => {
     const seen = new Set<string>();
@@ -4744,11 +4753,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     state.customWeaponMods,
     state.customPerks,
   ]);
+  const campaignStatusUsage = useMemo(() => countCampaignStatusUsage(
+    state.campaignStatuses,
+    state.characters,
+    [...state.customPerks, ...state.deletedCustomPerks],
+  ), [
+    state.campaignStatuses,
+    state.characters,
+    state.customPerks,
+    state.deletedCustomPerks,
+  ]);
 
   return (
     <AppContext.Provider value={{
       ...state,
       campaignRuleTagUsage,
+      campaignStatusUsage,
       dismissPendingVehicleTreadCrash,
       reopenPendingVehicleTreadCrash,
       dismissPendingVehicleCollision,

@@ -476,7 +476,7 @@ export default function CustomRulesPanel({
     customConsumables,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
     updateCharacter,
-    campaignStatuses, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
+    campaignStatuses, campaignStatusUsage, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
   } = useApp();
   const [campaignTagManagerTab, setCampaignTagManagerTab] = useState<'tags' | 'chems' | 'perks'>('tags');
   const tab = section === 'campaign-tags' ? campaignTagManagerTab : section;
@@ -598,6 +598,23 @@ export default function CustomRulesPanel({
   const visibleDefenderStatuses = getSelectablePerkStatuses(perkDefenderStatuses, campaignStatuses);
   const displayCampaignStatus = (statusId: string) =>
     campaignStatuses.find(status => status.id === statusId)?.name ?? statusId;
+  const getCampaignStatusUsage = (statusId: string) => campaignStatusUsage[statusId] ?? {
+    characters: 0, perkConditions: 0,
+  };
+  const permanentlyDeleteCampaignStatus = (status: CampaignStatusDefinition) => {
+    const usage = getCampaignStatusUsage(status.id);
+    if (usage.characters || usage.perkConditions) return;
+    const message = `Permanently delete ${status.name}? This cannot be undone.`;
+    const deleteStatus = () => saveCampaignStatuses(campaignStatuses.filter(item => item.id !== status.id));
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`${translateText('Delete campaign status?')}\n\n${translateText(message)}`)) deleteStatus();
+      return;
+    }
+    Alert.alert('Delete campaign status?', message, [
+      { text: 'CANCEL', style: 'cancel' },
+      { text: 'DELETE', style: 'destructive', onPress: deleteStatus },
+    ]);
+  };
   const chemProfileChoices = getChemProfileChoices(customConsumables);
   const visibleDefenderChemTags = getSelectableChemTags(
     perkDefenderChemTags, campaignChemTags, customConsumables, perkDefenderChemTagLabels,
@@ -1381,14 +1398,29 @@ export default function CustomRulesPanel({
                   {status.name}{status.retired ? ' · REMOVED' : ''}
                 </Text>
                 {status.retired ? (
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={`Restore ${status.name}`}
-                    onPress={() => saveCampaignStatuses(campaignStatuses.map(item =>
-                      item.id === status.id ? { ...item, retired: false } : item))}
-                  >
-                    <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>RESTORE</Text>
-                  </TouchableOpacity>
+                  <>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Restore ${status.name}`}
+                      onPress={() => saveCampaignStatuses(campaignStatuses.map(item =>
+                        item.id === status.id ? { ...item, retired: false } : item))}
+                    >
+                      <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>RESTORE</Text>
+                    </TouchableOpacity>
+                    {(() => {
+                      const usage = getCampaignStatusUsage(status.id);
+                      const inUse = usage.characters > 0 || usage.perkConditions > 0;
+                      return !inUse ? (
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Permanently delete ${status.name}`}
+                          onPress={() => permanentlyDeleteCampaignStatus(status)}
+                        >
+                          <Text style={{ color: colors.destructive, paddingHorizontal: 5 }}>DELETE</Text>
+                        </TouchableOpacity>
+                      ) : null;
+                    })()}
+                  </>
                 ) : (
                   <>
                     <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Rename ${status.name}`} onPress={() => editStatus(status)}>
@@ -1407,6 +1439,20 @@ export default function CustomRulesPanel({
               <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
                 {status.description || 'Campaign status · no automatic effects'}
               </Text>
+              {status.retired && (() => {
+                const usage = getCampaignStatusUsage(status.id);
+                const inUse = usage.characters > 0 || usage.perkConditions > 0;
+                return (
+                  <Text
+                    testID={`campaign-status-usage-${status.id}`}
+                    style={{ color: inUse ? colors.mutedForeground : colors.primary, fontSize: 9, marginTop: 3 }}
+                  >
+                    {inUse
+                      ? `Still referenced: ${usage.characters} character${usage.characters === 1 ? '' : 's'} · ${usage.perkConditions} custom perk condition${usage.perkConditions === 1 ? '' : 's'}.`
+                      : 'No saved character or custom perk references. Safe to delete permanently.'}
+                  </Text>
+                );
+              })()}
             </View>
           ))}
         </ScrollView>

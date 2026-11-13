@@ -160,6 +160,11 @@ export interface CampaignStatusDefinition {
   retired?: boolean;
 }
 
+export interface CampaignStatusUsageCounts {
+  characters: number;
+  perkConditions: number;
+}
+
 /** Mechanical profile shared by built-in races and campaign-defined races. */
 export interface RaceProfile {
   id: string;

@@ -17,6 +17,7 @@ import {
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
   countCampaignRuleTagUsage,
+  countCampaignStatusUsage,
   convertBuiltInPerkCombatEffects,
   customRuleConditionMatches,
   customPerkAsPerk,
@@ -30,6 +31,7 @@ import {
   inferWeaponTags,
   reverseCustomPerkOneTimeGrants,
   reverseCustomPerkOneTimeGrantsAboveRank,
+  retainReferencedCampaignStatuses,
   restoreCustomPerkDefinition,
   normalizeCustomPerkTagLabels,
   normalizeCustomWeaponModTagLabels,
@@ -96,6 +98,54 @@ test('weapon and armor tags infer common built-in classifications and preserve c
   assert.ok(inferred.includes('one-handed-ranged'));
   assert.ok(inferArmorTags(armor).includes('power-armor'));
   assert.ok(inferArmorTags({ ...armor, tags: ['vault-tech'] }).includes('vault-tech'));
+});
+
+test('archived campaign statuses remain saved until all character and perk references are gone', () => {
+  const status = {
+    id: 'custom-status-ash-marked',
+    name: 'Marked by the Ash',
+    description: 'Retained label',
+    retired: true,
+  };
+  const character = {
+    id: 'character-one',
+    conditions: [status.id, status.id],
+  } as Character;
+  const perks: CustomPerkDefinition[] = [
+    {
+      id: 'perk-one', name: 'Ash Hunter', description: '', category: 'combat',
+      minLevel: 1, maxRanks: 1, programmatic: false, effects: [],
+      conditions: { statuses: [status.id], defenderStatuses: [status.id] },
+    },
+    {
+      id: 'perk-deleted', name: 'Old Ash Hunter', description: '', category: 'combat',
+      minLevel: 1, maxRanks: 1, programmatic: false, effects: [],
+      conditions: { defenderStatuses: [status.id] },
+    },
+  ];
+
+  assert.deepEqual(countCampaignStatusUsage([status], [character], perks), {
+    [status.id]: { characters: 1, perkConditions: 2 },
+  });
+  const retainedStatuses = retainReferencedCampaignStatuses([status], [], [character], perks);
+  assert.deepEqual(retainedStatuses, [status]);
+  assert.equal(
+    getSelectablePerkStatuses([status.id], retainedStatuses)
+      .find(option => option.id === status.id)?.label,
+    status.name,
+  );
+  assert.equal(customRuleConditionMatches(
+    { ...character, conditions: [status.id] },
+    weapon,
+    [armor],
+    'single',
+    { statuses: [status.id] },
+  ), true);
+
+  assert.deepEqual(
+    retainReferencedCampaignStatuses([status], [], [{ ...character, conditions: [] } as Character], []),
+    [],
+  );
 });
 
 test('built-in perk templates convert supported direct effects and name unsupported mechanics', () => {
