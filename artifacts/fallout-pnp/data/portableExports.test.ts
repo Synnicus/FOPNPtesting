@@ -3899,13 +3899,24 @@ test('standalone vehicle files preserve Nitrous availability and accept legacy f
     systems: BUILT_IN_VEHICLES[0].systems.map(system => ({ ...system })),
   };
 
-  for (const tanksAvailable of [true, false]) {
-    const bundle = createVehicleBundle({ ...source, nitrousTanksAvailable: tanksAvailable });
+  for (const [enhancements, tanksAvailable, expectedStatus] of [
+    [['NOz Booster'], true, 'Available'],
+    [['NOz Booster'], false, 'Unavailable'],
+    [[], true, null],
+  ] as const) {
+    const vehicle = {
+      ...source,
+      id: `nitrous-vehicle-file-${expectedStatus ?? 'without-noz'}`,
+      enhancements: [...enhancements],
+      nitrousTanksAvailable: tanksAvailable,
+    };
+    const bundle = createVehicleBundle(vehicle);
     const parsed = parseIndividualFile(JSON.stringify(bundle));
 
-    assert.equal(parsed.ok, true, `tanks available: ${tanksAvailable}`);
+    assert.equal(parsed.ok, true, `status: ${expectedStatus ?? 'no NOz'}`);
     if (parsed.ok && parsed.kind === 'vehicle') {
       assert.equal(parsed.bundle.vehicle.nitrousTanksAvailable, tanksAvailable);
+      assert.equal(vehicleNozTankStatus(parsed.bundle.vehicle), expectedStatus);
     }
   }
 

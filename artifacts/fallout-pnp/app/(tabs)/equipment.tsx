@@ -2861,6 +2861,18 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
                   <Text style={{ flex: 1, color: colors.foreground, fontSize: 11, textAlign: 'right', fontFamily: 'Inter_600SemiBold' }}>{value}</Text>
                 </View>
               ))}
+              {nozTankStatus !== null && (
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, paddingHorizontal: 11, paddingVertical: 8 }}>
+                  <Text style={{ flex: 1, color: colors.mutedForeground, fontSize: 11 }}>Nitrous tanks</Text>
+                  <Text
+                    testID="vehicle-nitrous-tanks-status"
+                    accessibilityLabel={`Nitrous tanks: ${nozTankStatus.toLowerCase()}`}
+                    style={{ flex: 1, color: nozTankStatus === 'Available' ? colors.primary : colors.mutedForeground, fontSize: 11, textAlign: 'right', fontFamily: 'Inter_600SemiBold' }}
+                  >
+                    {nozTankStatus}
+                  </Text>
+                </View>
+              )}
             </View>
             <View style={{ gap: 6 }}>
               <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>DAMAGE RESISTANCES</Text>
@@ -2892,18 +2904,6 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
               <View style={{ gap: 5 }}>
                 <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>ENHANCEMENTS</Text>
                 {vehicle.enhancements.map((value, index) => <Text key={`${index}-${value}`} style={{ color: colors.foreground, fontSize: 11 }}>• {value}</Text>)}
-                {nozTankStatus !== null && (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: colors.card, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}>
-                    <Text style={{ color: colors.mutedForeground, fontSize: 11 }}>Nitrous tanks</Text>
-                    <Text
-                      testID="vehicle-nitrous-tanks-status"
-                      accessibilityLabel={`Nitrous tanks: ${nozTankStatus.toLowerCase()}`}
-                      style={{ color: nozTankStatus === 'Available' ? colors.primary : colors.mutedForeground, fontSize: 11, fontFamily: 'Inter_600SemiBold' }}
-                    >
-                      {nozTankStatus}
-                    </Text>
-                  </View>
-                )}
                 {vehicleUpgradePlayNotes(vehicle).map((value, index) => <Text key={`upgrade-effect-${index}`} style={{ color: colors.primary, fontSize: 10 }}>EFFECT: {value}</Text>)}
                 <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{vehiclePerformanceSummary(vehicle)}</Text>
               </View>
