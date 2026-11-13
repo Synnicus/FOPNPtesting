@@ -613,6 +613,114 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     // Prove the fixture would reproduce the reported inflated total without repair.
     assert.equal(sheet(legacyNpc).armorClass, 67);
 
+    await t.test('portable campaign import restores edited Endurance and matching maximum HP after reload', async () => {
+      const readsBeforeTransfer = reads.length;
+      const writesBeforeTransfer = writes.length;
+      const enduranceCharacter: Character = {
+        ...printedNpc,
+        id: 'portable-endurance-hp-character',
+        name: 'Portable Endurance HP',
+        type: 'pc',
+        special: {
+          strength: 5, perception: 5, endurance: 6, charisma: 5,
+          intelligence: 5, agility: 5, luck: 5,
+        },
+        maxHp: 32,
+        currentHp: 32,
+        manualDerivedStats: undefined,
+        bestiaryTemplateId: undefined,
+        usesDerivedArmorClass: true,
+      };
+      const portable = createCampaignBundle({
+        ...fixture,
+        characters: [enduranceCharacter],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsed = parseCampaignFile(JSON.stringify(portable));
+      assert.ok(parsed.ok && parsed.source === 'portable',
+        'the edited character exports as a portable campaign');
+      if (!parsed.ok || parsed.source !== 'portable') {
+        throw new Error('Expected a valid portable campaign transfer');
+      }
+      const savedCharacter = parsed.bundle.state.characters.find(
+        character => character.id === enduranceCharacter.id,
+      );
+      assert.ok(savedCharacter, 'the exported campaign contains the test character');
+      assert.equal(savedCharacter.special.endurance, 6);
+      assert.equal(savedCharacter.maxHp, 32);
+
+      storage.clear();
+      campaign = undefined;
+      try {
+        const emptyCampaign = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await emptyCampaign.importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'the portable campaign imports successfully',
+          );
+        });
+        await act(async () => {
+          const liveCharacter = currentCampaign().characters.find(
+            character => character.id === enduranceCharacter.id,
+          )!;
+          currentCampaign().updateCharacter({
+            ...liveCharacter,
+            special: { ...liveCharacter.special, endurance: 7 },
+            maxHp: 34,
+            currentHp: 34,
+          });
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        const changedCharacter = currentCampaign().characters.find(
+          character => character.id === enduranceCharacter.id,
+        )!;
+        assert.equal(changedCharacter.special.endurance, 7,
+          'the live Endurance value changes after saving the portable campaign');
+        assert.equal(changedCharacter.maxHp, 34,
+          'the live maximum HP changes with Endurance');
+
+        await act(async () => {
+          assert.deepEqual(
+            await currentCampaign().importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'loading the saved campaign restores its snapshot',
+          );
+        });
+        const restoredCharacter = currentCampaign().characters.find(
+          character => character.id === enduranceCharacter.id,
+        )!;
+        assert.equal(restoredCharacter.special.endurance, 6,
+          'the portable campaign restores its Endurance value');
+        assert.equal(restoredCharacter.maxHp, 32,
+          'the portable campaign restores the matching maximum HP');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloadedCampaign = await mount();
+        const reloadedCharacter = reloadedCampaign.characters.find(
+          character => character.id === enduranceCharacter.id,
+        );
+        assert.ok(reloadedCharacter, 'the imported character survives a fresh provider reload');
+        assert.equal(reloadedCharacter.special.endurance, 6,
+          'Endurance remains correct after campaign storage reload');
+        assert.equal(reloadedCharacter.maxHp, 32,
+          'maximum HP remains aligned after campaign storage reload');
+      } finally {
+        if (renderer) {
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+        }
+        campaign = undefined;
+        storage.set(STORAGE_KEY, persistedRaw);
+        reads.splice(readsBeforeTransfer);
+        writes.splice(writesBeforeTransfer);
+      }
+    });
+
     for (const reload of ['legacy load', 'repaired save reload']) {
       const restored = await mount();
       assert.equal(restored.customBestiaryTemplates.length, 1, reload);

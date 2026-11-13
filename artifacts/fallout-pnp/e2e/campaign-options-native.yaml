@@ -607,3 +607,88 @@ appId: ${APP_ID}
 - assertVisible:
     id: character-skill-smallGuns-effective
     text: "29%"
+- tapOn:
+    id: character-editor-close
+
+# Independently transfer Endurance and its derived maximum HP for a second,
+# uniquely named character so the Agility/Small Guns case cannot mask it.
+- tapOn: "Characters"
+- tapOn: "NEW"
+- tapOn:
+    id: character-name-input
+- inputText: "${TEST_NAME} Endurance"
+- hideKeyboard
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-endurance-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-endurance-increase
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "6"
+- assertVisible:
+    id: character-special-max-hp
+    text: "32"
+- tapOn:
+    id: character-save
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: "${TEST_NAME} Endurance HP"
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+
+# Change the live value before loading the portable snapshot.
+- tapOn:
+    id: close-campaign-library
+- tapOn: "Characters"
+- tapOn: "${TEST_NAME} Endurance"
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-endurance-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-endurance-increase
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "7"
+- assertVisible:
+    id: character-special-max-hp
+    text: "34"
+- tapOn:
+    id: character-save
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn: "Load ${TEST_NAME} Endurance HP"
+- assertVisible: "Review campaign before replacing"
+- tapOn: "Replace Campaign"
+- waitForAnimationToEnd
+
+# Reopening the restored character checks both the transferred base stat and
+# its dependent maximum HP, not just the raw campaign JSON.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element: "${TEST_NAME} Endurance"
+    direction: DOWN
+- tapOn: "${TEST_NAME} Endurance"
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-endurance-effective
+    direction: DOWN
+- assertVisible:
+    id: character-special-endurance-effective
+    text: "6"
+- assertVisible:
+    id: character-special-max-hp
+    text: "32"
