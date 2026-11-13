@@ -643,14 +643,14 @@ function Stepper({ value, step = 1, min = -999, max = 999, onChange, formatValue
 }
 
 // ─── Chance-to-Hit Badge ──────────────────────────────────────────────────────
-function ChanceToHitBadge({ value, label }: { value: number; label?: string }) {
+function ChanceToHitBadge({ value, label, testID }: { value: number; label?: string; testID?: string }) {
   const colors = useColors();
   const color = value >= 60 ? '#4a8c3f' : value >= 35 ? colors.primary : colors.destructive;
   return (
     <View style={{ alignItems: 'center', flex: 1 }}>
       {label && <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginBottom: 4 }}>{label}</Text>}
       <View style={{ borderWidth: 2, borderColor: color, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 6, alignItems: 'center', minWidth: 80 }}>
-        <Text style={{ fontSize: 36, fontFamily: 'Inter_700Bold', color, lineHeight: 42 }}>{value}</Text>
+        <Text testID={testID} style={{ fontSize: 36, fontFamily: 'Inter_700Bold', color, lineHeight: 42 }}>{value}</Text>
         <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color, letterSpacing: 1 }}>%</Text>
       </View>
       <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 4, fontStyle: 'italic' }}>roll ≤ this</Text>
@@ -5936,7 +5936,7 @@ export default function CombatScreen() {
               </View>
             ) : effectiveBurstShots === 1 ? (
               <View style={{ alignItems: 'center', paddingVertical: 6 }}>
-                <ChanceToHitBadge value={firstShotChance} />
+                <ChanceToHitBadge value={firstShotChance} testID="combat-calculator-chance-to-hit-value" />
               </View>
             ) : (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', paddingTop: 4 }}>

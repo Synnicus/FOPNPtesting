@@ -666,6 +666,47 @@ test('campaign weapon and armor tags connect custom gear to matching custom perk
   }), 0);
 });
 
+test('attack-session armor-tag bonuses follow replaced and unequipped worn armor', () => {
+  const armorTag = 'campaign-armor-focus';
+  const taggedArmor: Armor = {
+    ...armor,
+    id: 'campaign-tagged-armor',
+    tags: [armorTag],
+  };
+  const replacementArmor: Armor = {
+    ...armor,
+    id: 'untagged-replacement-armor',
+    tags: [],
+  };
+  const perk: CustomPerkDefinition = {
+    id: 'campaign-armor-focus-perk',
+    name: 'Armor Focus',
+    description: 'A bonus while wearing campaign-tagged armor.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { armorTags: [armorTag] },
+    effects: [{ id: 'armor-focus-to-hit', kind: 'toHit', value: 12 }],
+  };
+  const owner: Character = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+    equippedBodyArmorId: taggedArmor.id,
+  };
+  const attackBonus = (current: Character) => computeAttackCustomPerkEffects(
+    current,
+    [perk],
+    { selectedWeapon: weapon, allArmor: [taggedArmor, replacementArmor], mode: 'single' },
+  ).toHit;
+
+  assert.equal(attackBonus(owner), 12, 'currently worn tagged armor activates the perk');
+  assert.equal(attackBonus({ ...owner, equippedBodyArmorId: replacementArmor.id }), 0,
+    'replacing the tagged armor immediately removes its bonus');
+  assert.equal(attackBonus({ ...owner, equippedBodyArmorId: undefined }), 0,
+    'unequipping the tagged armor immediately removes its bonus');
+});
+
 test('dual-wield custom perk accuracy follows the selected attack weapon', () => {
   const campaignWeaponTag = {
     id: 'campaign-dual-wield-focus',
