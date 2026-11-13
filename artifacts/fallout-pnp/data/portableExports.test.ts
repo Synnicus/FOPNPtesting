@@ -28,6 +28,7 @@ import {
   resolveVehicleRepairAttempt,
   resolveVehicleCrewAssignments,
   spawnVehicleCharacter,
+  vehicleNozTankStatus,
   vehicleBoardFootprint,
 } from './vehicles.ts';
 import {
@@ -3311,6 +3312,36 @@ test('portable campaigns preserve deployed vehicle mounts, duplicate quantities,
   const resolvedCrew = resolveVehicleCrewAssignments(importedVehicle, parsed.bundle.state.characters);
   assert.equal(resolvedCrew.pilot?.id, activePilot.id);
   assert.equal(resolvedCrew.gunner, null, 'stored gunner reference remains harmless after import');
+});
+
+test('portable campaign imports show saved NOz tank status in vehicle details', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+
+  for (const [enhancements, tanksAvailable, expectedStatus] of [
+    [['NOz Booster'], true, 'Available'],
+    [['NOz Booster'], false, 'Unavailable'],
+    [[], true, null],
+  ] as const) {
+    const source: VehicleProfile = {
+      ...base,
+      id: `imported-noz-${expectedStatus ?? 'without-booster'}`,
+      name: 'Imported NOz Test Vehicle',
+      isCustom: true,
+      enhancements: [...enhancements],
+      nitrousTanksAvailable: tanksAvailable,
+    };
+    const parsed = parseCampaignFile(JSON.stringify(createCampaignBundle({
+      ...state,
+      customVehicles: [source],
+    }, [])));
+
+    assert.equal(parsed.ok, true, `status: ${expectedStatus ?? 'no booster'}`);
+    if (!parsed.ok || parsed.source !== 'portable') continue;
+    const imported = parsed.bundle.state.customVehicles?.find(vehicle => vehicle.id === source.id);
+    assert.ok(imported, 'imported vehicle remains in the campaign catalog');
+    assert.equal(vehicleNozTankStatus(imported), expectedStatus);
+  }
 });
 
 test('campaign imports reject duplicate mount IDs before replacing campaign state', async () => {

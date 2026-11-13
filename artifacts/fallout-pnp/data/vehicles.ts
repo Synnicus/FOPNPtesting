@@ -725,6 +725,12 @@ export function vehicleNozBoosterBlockReason(vehicle: VehicleProfile): string | 
   return vehicleMovementBlockReason(vehicle);
 }
 
+/** Return the catalog label for a NOz-equipped vehicle, or null when it has no booster. */
+export function vehicleNozTankStatus(vehicle: VehicleProfile): 'Available' | 'Unavailable' | null {
+  if (!vehicleUpgradeEffects(vehicle).nozBooster) return null;
+  return vehicle.nitrousTanksAvailable === true ? 'Available' : 'Unavailable';
+}
+
 /** Tires require an immediate Pilot check; other driving checks need working controls. */
 export function vehicleCanAttemptPilotCheck(vehicle: VehicleProfile): boolean {
   return vehicleRequiresImmediatePilotCheck(vehicle) || (

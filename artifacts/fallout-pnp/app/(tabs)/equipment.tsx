@@ -66,6 +66,7 @@ import {
   resolveVehiclePerformance,
   spawnVehicleCharacter,
   vehiclePerformanceSummary,
+  vehicleNozTankStatus,
   vehicleUpgradePlayNotes,
   VEHICLE_CATEGORIES,
 } from '@/data/vehicles';
@@ -2804,10 +2805,7 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
   if (!vehicle) return null;
   const performance = resolveVehiclePerformance(vehicle);
   const structure = performance.systems.find(system => system.kind === 'structure') ?? performance.systems[0];
-  const hasNozBooster = vehicle.enhancements.some(enhancement => {
-    const normalized = enhancement.trim().toLowerCase();
-    return normalized === 'noz booster' || normalized === 'noz_booster';
-  });
+  const nozTankStatus = vehicleNozTankStatus(vehicle);
   const detailRows: [string, string][] = [
     ['Top speed', performance.topSpeedKph === null ? '—' : `${performance.topSpeedKph} km/h`],
     ['Acceleration', performance.accelerationKphPerRound === null ? '—' : `${performance.accelerationKphPerRound} km/h per round`],
@@ -2894,15 +2892,15 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
               <View style={{ gap: 5 }}>
                 <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>ENHANCEMENTS</Text>
                 {vehicle.enhancements.map((value, index) => <Text key={`${index}-${value}`} style={{ color: colors.foreground, fontSize: 11 }}>• {value}</Text>)}
-                {hasNozBooster && (
+                {nozTankStatus !== null && (
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: colors.card, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}>
                     <Text style={{ color: colors.mutedForeground, fontSize: 11 }}>Nitrous tanks</Text>
                     <Text
                       testID="vehicle-nitrous-tanks-status"
-                      accessibilityLabel={`Nitrous tanks: ${vehicle.nitrousTanksAvailable === true ? 'available' : 'unavailable'}`}
-                      style={{ color: vehicle.nitrousTanksAvailable === true ? colors.primary : colors.mutedForeground, fontSize: 11, fontFamily: 'Inter_600SemiBold' }}
+                      accessibilityLabel={`Nitrous tanks: ${nozTankStatus.toLowerCase()}`}
+                      style={{ color: nozTankStatus === 'Available' ? colors.primary : colors.mutedForeground, fontSize: 11, fontFamily: 'Inter_600SemiBold' }}
                     >
-                      {vehicle.nitrousTanksAvailable === true ? 'Available' : 'Unavailable'}
+                      {nozTankStatus}
                     </Text>
                   </View>
                 )}
