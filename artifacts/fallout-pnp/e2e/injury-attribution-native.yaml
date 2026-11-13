@@ -76,6 +76,43 @@ appId: ${APP_ID}
 - assertNotVisible:
     id: character-injury-cause-${TEST_CHARACTER_ID}-legacy
 
+# Cancel an attribution edit, save the character, and confirm the original
+# cause remains after reopening.
+- scrollUntilVisible:
+    element:
+      id: character-injury-cause-edit-${TEST_CHARACTER_ID}-attributed
+    direction: UP
+- tapOn:
+    id: character-injury-cause-edit-${TEST_CHARACTER_ID}-attributed
+- tapOn:
+    id: character-injury-cause-input-${TEST_CHARACTER_ID}-attributed
+- eraseText: 60
+- inputText: "Cancelled Raider with Flamer"
+- hideKeyboard
+- tapOn:
+    id: character-injury-cause-cancel-${TEST_CHARACTER_ID}-attributed
+- assertVisible: "Caused by: Raider with Hunting Rifle"
+- assertNotVisible: "Caused by: Cancelled Raider with Flamer"
+
+- tapOn:
+    id: character-save
+- scrollUntilVisible:
+    element: "${TEST_NAME}"
+    direction: DOWN
+- tapOn: "${TEST_NAME}"
+- scrollUntilVisible:
+    element:
+      id: character-editor-tab-effects
+    direction: RIGHT
+- tapOn:
+    id: character-editor-tab-effects
+- scrollUntilVisible:
+    element:
+      id: character-injury-cause-${TEST_CHARACTER_ID}-attributed
+    direction: DOWN
+- assertVisible: "Caused by: Raider with Hunting Rifle"
+- assertNotVisible: "Caused by: Cancelled Raider with Flamer"
+
 # Edit an existing attribution, add one to the legacy injury, then clear it.
 - scrollUntilVisible:
     element:
