@@ -93,6 +93,8 @@ test('vehicle critical resolution skips character-only effects but retains damag
     const entry = CRITICAL_HIT_TABLE.find(candidate => candidate.roll === roll)!;
     const result = resolveVehicleCriticalHit(defender, entry, 'engine');
     assert.ok(result);
+    assert.equal(result.character, defender, `${entry.title} does not modify vehicle condition by itself`);
+    assert.deepEqual(result.character.vehicle?.systems, defender.vehicle?.systems, `${entry.title} leaves system HP unchanged`);
     assert.equal(result.ignoreCharacterOnlyEffects, true, entry.title);
     assert.deepEqual(result.character.injuries, defender.injuries, entry.title);
     assert.equal(result.character.position, defender.position, entry.title);
@@ -116,6 +118,8 @@ test('vehicle critical resolution skips character-only effects but retains damag
   const armorBypass = resolveVehicleCriticalHit(
     defender, CRITICAL_HIT_TABLE.find(entry => entry.roll === 7)!, 'engine',
   );
+  assert.equal(armorBypass?.character, defender, 'Bypasses Armor changes damage protection, not vehicle condition');
+  assert.deepEqual(armorBypass?.character.vehicle?.systems, defender.vehicle?.systems);
   assert.equal(armorBypass?.bypassesArmor, true);
   assert.deepEqual(
     resolveDamageProtection({

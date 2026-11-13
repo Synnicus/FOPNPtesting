@@ -4655,6 +4655,7 @@ export default function CombatScreen() {
         <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.5 }}>PHYSICAL DAMAGE DICE (OPTIONAL)</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput
+            testID="combat-visualizer-damage-override"
             value={damageOverride}
             editable={!damageApplied}
             onChangeText={(value) => {

@@ -106,6 +106,16 @@ pnpm --filter @workspace/fallout-pnp run test:native:vehicle-critical-reload
 
 The flow imports a disposable campaign with a Corvega and shooter, selects the vehicle's Engine in combat, manually confirms a critical, and applies Instant Death. It verifies that Engine alone is destroyed, saves the campaign to the Campaign Library, switches to an alternate campaign, reloads the saved campaign, and checks all system HP again after a cold app restart. Importing either fixture replaces the active campaign; the saved regression campaign remains in the local library. Use a disposable campaign/device. This must run on native; a browser preview or source-level check is not evidence of native persistence.
 
+# Native vehicle nonfatal critical save and reload regression
+
+Run against an installed, launchable Android or iOS build using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:native:vehicle-critical-nonfatal-reload
+```
+
+The flow imports a disposable campaign, selects the Corvega's Engine, manually confirms a critical, applies the Bypasses Armor table result, and applies fixed base dice damage. With the fixture weapon's +9 damage bonus, it verifies Engine is 36/50 HP and every unrelated system remains at full HP after saving to the Campaign Library, switching campaigns, reloading, and cold-restarting the app. It does not select performance upgrades. Campaign import replaces active campaign data; use a disposable campaign/device. Run on native; browser previews and source-level checks do not verify native persistence.
+
 # Native manual catalog navigation regression
 
 Run against an installed, launchable Android or iOS build using:
