@@ -1053,6 +1053,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         id: 'transferred-combat-serums',
         label: 'Combat serums',
         chemIds: [taggedChem.id],
+        retired: true,
       };
       const chemTagPerk: CustomPerkDefinition = {
         id: 'transferred-custom-chem-perk',
@@ -1110,7 +1111,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.deepEqual(transferredCampaign.customConsumables, [taggedChem, unmatchedChem],
           'reload retains both campaign-created chem profiles');
         assert.deepEqual(transferredCampaign.campaignChemTags, [campaignChemTag],
-          'reload retains the campaign chem tag assigned to the custom profile');
+          'reload retains the retired campaign chem tag assigned to the custom profile');
         const importedPerk = transferredCampaign.customPerks.find(perk => perk.id === chemTagPerk.id);
         assert.ok(importedPerk, 'reload retains the custom perk condition and effect');
         const attacker = transferredCampaign.characters.find(character => character.id === perkOwner.id)!;
