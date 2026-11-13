@@ -1,5 +1,5 @@
 # Imports a disposable active-combat fixture, damages each vehicle's tread
-# through the calculator, and verifies both crash speed paths on native.
+# through the calculator, then reopens two dismissed crashes on native.
 appId: ${APP_ID}
 ---
 - launchApp
@@ -97,43 +97,11 @@ appId: ${APP_ID}
     id: tread-crash-result-details-${TEST_PILOT_ONE_ID}
     text: ".*restrained.*"
 
-# Closing the sheet keeps the resolution and its rolled data available.
+# Dismiss this crash without resolving it, so it remains pending alongside the
+# second vehicle's crash later in this flow.
 - tapOn:
     id: tread-crash-close
 - assertVisible:
-    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
-- tapOn:
-    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
-- assertVisible:
-    id: tread-crash-dice-count
-    text: "3d10 to each occupant and the vehicle frame."
-- assertVisible:
-    id: tread-crash-result-details-${TEST_PILOT_ONE_ID}
-    text: ".*restrained.*"
-- assertVisible:
-    id: tread-crash-result-${TEST_PASSENGER_ONE_ID}
-
-# The pilot may have a broken limb; choosing a location only when the roll
-# requires one keeps the native flow deterministic for every random result.
-- tapOn:
-    id: crash-limb-${TEST_PILOT_ONE_ID}-leftArm
-    optional: true
-- tapOn:
-    id: crash-limb-${TEST_PILOT_ONE_ID}-rightArm
-    optional: true
-- tapOn:
-    id: crash-limb-${TEST_PILOT_ONE_ID}-leftLeg
-    optional: true
-- tapOn:
-    id: crash-limb-${TEST_PILOT_ONE_ID}-rightLeg
-    optional: true
-- scrollUntilVisible:
-    element:
-      id: tread-crash-apply-results
-    direction: DOWN
-- tapOn:
-    id: tread-crash-apply-results
-- assertNotVisible:
     id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
 
 # Advance to the second shooter. This vehicle is moving, but its token has no
@@ -222,12 +190,14 @@ appId: ${APP_ID}
 - assertVisible:
     id: tread-crash-frame-rolls
 
-# Wait until the dismissed event and its rolls have reached native storage
-# before force-stopping the app.
+# Keep both crashes dismissed with their own resolutions saved before
+# force-stopping the app.
 - tapOn:
     id: tread-crash-close
 - assertVisible:
     id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- assertVisible:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
 - assertVisible:
     id: campaign-save-success
 - stopApp
@@ -236,12 +206,41 @@ appId: ${APP_ID}
 - tapOn: "Combat"
 - tapOn:
     id: initiative-round-tracker-toggle
-- assertNotVisible:
+- assertVisible:
     id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
 - assertVisible:
     id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
 - tapOn:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
+- assertVisible:
+    id: tread-crash-vehicle-name
+    text: ".*Captured Speed.*"
+- assertVisible:
+    id: tread-crash-speed
+    text: "37 KPH"
+- assertVisible:
+    id: tread-crash-dice-count
+    text: "3d10 to each occupant and the vehicle frame."
+- assertVisible:
+    id: tread-crash-result-name-${TEST_PILOT_ONE_ID}
+- assertVisible:
+    id: tread-crash-result-name-${TEST_PASSENGER_ONE_ID}
+- assertNotVisible:
+    id: tread-crash-result-name-${TEST_PILOT_TWO_ID}
+- assertVisible:
+    id: tread-crash-result-details-${TEST_PILOT_ONE_ID}
+    text: ".*restrained.*"
+- assertVisible:
+    id: tread-crash-frame-rolls
+- tapOn:
+    id: tread-crash-close
+- assertVisible:
     id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- tapOn:
+    id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- assertVisible:
+    id: tread-crash-vehicle-name
+    text: ".*Manual Speed.*"
 - assertVisible:
     id: tread-crash-speed
     text: "26"
@@ -251,6 +250,8 @@ appId: ${APP_ID}
 - assertVisible:
     id: tread-crash-result-details-${TEST_PILOT_TWO_ID}
     text: ".*restrained.*"
+- assertNotVisible:
+    id: tread-crash-result-name-${TEST_PILOT_ONE_ID}
 - assertVisible:
     id: tread-crash-result-name-${TEST_PILOT_TWO_ID}
 - assertVisible:

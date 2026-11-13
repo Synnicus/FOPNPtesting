@@ -429,7 +429,7 @@ function VehicleCrashResolutionModalForEvent(props: Props) {
                   ? 'FAILED PILOT CHECK · CRASH'
                   : event?.cause === 'nudge' ? 'NUDGE COLLISION · CRASH' : 'TREAD FAILURE · CRASH'}
               </Text>
-              {event ? <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 3 }}>
+              {event ? <Text testID="tread-crash-vehicle-name" style={{ color: colors.mutedForeground, fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 3 }}>
                 {event.vehicleName} · {event.wasMoving ? 'Moving before failure' : 'Stopped before failure'}
               </Text> : null}
             </View>
@@ -531,7 +531,7 @@ function VehicleCrashResolutionModalForEvent(props: Props) {
                       style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.foreground, borderRadius: colors.radius, padding: 10, fontFamily: 'Inter_500Medium', fontSize: 14 }}
                     />
                   ) : (
-                    <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: 'Inter_700Bold' }}>{speed} KPH</Text>
+                    <Text testID="tread-crash-speed" style={{ color: colors.foreground, fontSize: 14, fontFamily: 'Inter_700Bold' }}>{speed} KPH</Text>
                   )}
                   {!validSpeed ? <Text style={{ color: colors.destructive, fontSize: 10 }}>Enter the known speed at the moment of failure; do not substitute top speed.</Text> : (
                     <Text testID="tread-crash-dice-count" style={{ color: colors.mutedForeground, fontSize: 10 }}>{dicePerOccupant}d10 to each occupant and the vehicle frame.</Text>
