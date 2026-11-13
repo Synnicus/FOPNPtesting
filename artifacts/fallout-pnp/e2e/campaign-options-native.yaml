@@ -515,3 +515,95 @@ appId: ${APP_ID}
 - assertVisible:
     id: radio-toggle
     checked: false
+
+# Export a character's edited SPECIAL score through the portable campaign
+# bundle, change it, then import the saved bundle and verify dependent skills.
+- tapOn: "Close campaign options"
+- tapOn: "Characters"
+- tapOn: "NEW"
+- tapOn:
+    id: character-name-input
+- inputText: ${TEST_NAME}
+- hideKeyboard
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-agility-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-agility-increase
+- assertVisible:
+    id: character-special-agility-effective
+    text: "6"
+- tapOn: "Skills"
+- scrollUntilVisible:
+    element:
+      id: character-skill-smallGuns-effective
+    direction: DOWN
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "29%"
+- tapOn:
+    id: character-save
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: ${TEST_NAME}
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+
+# The saved entry contains a portable campaign export. Change the live
+# character so loading the entry must restore the exported score.
+- tapOn:
+    id: close-campaign-library
+- tapOn: "Characters"
+- tapOn: ${TEST_NAME}
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-agility-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-agility-increase
+- assertVisible:
+    id: character-special-agility-effective
+    text: "7"
+- tapOn:
+    id: character-save
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn: "Load ${TEST_NAME}"
+- assertVisible: "Review campaign before replacing"
+- tapOn: "Replace Campaign"
+- waitForAnimationToEnd
+
+# Reopen the imported character and check both its saved SPECIAL score and
+# the derived Small Guns value that depends on Agility.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element: ${TEST_NAME}
+    direction: DOWN
+- tapOn: ${TEST_NAME}
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-agility-effective
+    direction: DOWN
+- assertVisible:
+    id: character-special-agility-effective
+    text: "6"
+- tapOn: "Skills"
+- scrollUntilVisible:
+    element:
+      id: character-skill-smallGuns-effective
+    direction: DOWN
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "29%"
