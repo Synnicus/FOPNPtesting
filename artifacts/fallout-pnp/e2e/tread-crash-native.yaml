@@ -196,9 +196,25 @@ appId: ${APP_ID}
     text: ".*restrained.*"
 - assertVisible:
     id: tread-crash-result-${TEST_PASSENGER_TWO_ID}
+- assertVisible:
+    id: tread-crash-result-name-${TEST_PILOT_TWO_ID}
+- assertVisible:
+    id: tread-crash-frame-rolls
 
+# Wait until the dismissed event and its rolls have reached native storage
+# before force-stopping the app.
 - tapOn:
     id: tread-crash-close
+- assertVisible:
+    id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- assertVisible:
+    id: campaign-save-success
+- stopApp
+- launchApp:
+    clearState: false
+- tapOn: "Combat"
+- tapOn:
+    id: initiative-round-tracker-toggle
 - assertVisible:
     id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
 - tapOn:
@@ -213,6 +229,12 @@ appId: ${APP_ID}
     id: tread-crash-result-details-${TEST_PILOT_TWO_ID}
     text: ".*restrained.*"
 - assertVisible:
+    id: tread-crash-result-name-${TEST_PILOT_TWO_ID}
+- assertVisible:
+    id: tread-crash-result-name-${TEST_PASSENGER_TWO_ID}
+- assertVisible:
     id: tread-crash-result-${TEST_PASSENGER_TWO_ID}
+- assertVisible:
+    id: tread-crash-frame-rolls
 - tapOn:
     id: tread-crash-close

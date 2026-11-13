@@ -23,6 +23,7 @@ import {
   resolveVehicleCrewAssignments,
   resolveVehicleRepairAttempt,
   vehicleCrashDamageDice,
+  normalizePendingVehicleTreadCrashes,
   createUniqueVehicleWeaponSlotId,
   ensureUniqueVehicleWeaponSlotIds,
 } from './vehicles.ts';
@@ -48,6 +49,60 @@ test('vehicle hit systems are independent and structure HP backs the combatant H
   assert.equal(damaged.systems.find(system => system.id === 'tire-1')?.currentHp, 33);
   assert.equal(damaged.systems.find(system => system.id === 'tire-2')?.currentHp, 40);
   assert.equal(damaged.systems.find(system => system.kind === 'structure')?.currentHp, 300);
+});
+
+test('pending tread crash details and original rolls survive a saved-state round trip', () => {
+  const vehicle = spawnVehicleCharacter(
+    BUILT_IN_VEHICLES.find(candidate => candidate.id === 'corvega_highwayman')!,
+    'crash-vehicle',
+  );
+  const pilot = { id: 'crash-pilot' };
+  const passenger = { id: 'crash-passenger' };
+  const characters = [pilot, passenger, vehicle] as unknown as Parameters<typeof normalizePendingVehicleTreadCrashes>[1];
+  const pending = [{
+    id: 'manual-speed-crash',
+    vehicleCharacterId: vehicle.id,
+    vehicleName: vehicle.name,
+    category: vehicle.vehicle!.category,
+    speedKph: null,
+    wasMoving: true,
+    cause: 'tread-failure' as const,
+    dismissed: true,
+    resolution: {
+      speedText: '26',
+      occupantIds: [pilot.id, passenger.id],
+      restrainedIds: [pilot.id],
+      crashRolls: {
+        [pilot.id]: {
+          damageDice: [2, 7],
+          limbCheck: 43,
+          headWound: false,
+          brokenLimb: true,
+          brokenLimbRoll: 8,
+          brokenLimbChance: 13,
+        },
+        [passenger.id]: {
+          damageDice: [4, 9],
+          limbCheck: 21,
+          headWound: false,
+          brokenLimb: false,
+          brokenLimbRoll: 76,
+          brokenLimbChance: 13,
+        },
+      },
+      frameRolls: [3, 10],
+      limbLocations: { [pilot.id]: 'leftArm' as const },
+      sinkingGearIds: [],
+    },
+  }];
+
+  const restored = normalizePendingVehicleTreadCrashes(
+    JSON.parse(JSON.stringify([...pending, pending[0]])),
+    characters,
+  );
+
+  assert.deepEqual(restored, pending, 'reload preserves speed, crew, restraint, all rolls, and dismissal');
+  assert.equal(restored.length, 1, 'a repeated copy of the pending crash is not restored twice');
 });
 
 test('automatic-success repair tools bypass the check but still roll the repair amount', () => {

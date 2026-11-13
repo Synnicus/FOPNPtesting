@@ -94,7 +94,7 @@ Run against an installed, launchable Android or iOS build using:
 pnpm --filter @workspace/fallout-pnp run test:native:tread-crash
 ```
 
-The flow imports a disposable active-combat fixture with two shooters, two Corvegas, and assigned crew/passengers. It damages each operational tread through the native Combat calculator. The first vehicle captures its board speed (37 KPH); the second has no usable token speed and requires GM entry (26 KPH). For each crash, it selects occupants, marks a restraint, rolls the results, closes and reopens the sheet, and verifies the dice count, selected occupant results, restraint detail, and rolled data remain available. Campaign import replaces active campaign data; use a disposable campaign/device. Run on an installed native device or simulator; a browser preview is not equivalent.
+The flow imports a disposable active-combat fixture with two shooters, two Corvegas, and assigned crew/passengers. It damages each operational tread through the native Combat calculator. The first vehicle captures its board speed (37 KPH); the second has no usable token speed and requires GM entry (26 KPH). For each crash, it selects occupants, marks a restraint, rolls the results, closes and reopens the sheet, and verifies the dice count, selected occupant results, restraint detail, and rolled data remain available. The manual-speed crash is then dismissed, saved, and checked after a cold app restart; the same speed, crew, restraint, and occupant/frame roll details must still be present. Campaign import replaces active campaign data; use a disposable campaign/device. Run on an installed native device or simulator; a browser preview is not equivalent.
 
 # Native vehicle critical save and reload regression
 

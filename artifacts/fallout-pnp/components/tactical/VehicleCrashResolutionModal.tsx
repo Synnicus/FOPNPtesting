@@ -598,7 +598,7 @@ export default function VehicleCrashResolutionModal(props: Props) {
                   );
                 }) : null}
                 {frameRolls ? (
-                  <Text style={{ color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
+                  <Text testID="tread-crash-frame-rolls" style={{ color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
                     Vehicle frame: {frameRolls.join(' + ') || '0'} = {frameRolls.reduce((sum, roll) => sum + roll, 0)} structure damage
                   </Text>
                 ) : null}
