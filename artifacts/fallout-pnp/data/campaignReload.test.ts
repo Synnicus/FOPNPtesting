@@ -69,6 +69,7 @@ import { refundPerk } from './perkRefund.ts';
 import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
 import { computeConditionModifiers, getAllConditionDefinitions } from './conditions.ts';
+import { karmaGroupFor, karmaTitleFor } from './karma.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -1778,6 +1779,72 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           replacementName,
           'the replacement campaign is durably stored',
         );
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('full campaign transfer keeps zero Karma neutral through import and reload', async () => {
+      storage.clear();
+      campaign = undefined;
+      const neutralCharacter: Character = {
+        ...legacyNpc,
+        id: 'zero-karma-level-two',
+        name: 'Neutral Level Two',
+        type: 'pc',
+        level: 2,
+        karma: 0,
+        karmaLog: [],
+      };
+      const exported = createCampaignBundle({
+        ...fixture,
+        characters: [neutralCharacter],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsed = parseCampaignFile(JSON.stringify(exported));
+
+      assert.ok(parsed.ok && parsed.source === 'portable',
+        `campaign export parses as a portable file: ${JSON.stringify(parsed)}`);
+      if (!parsed.ok || parsed.source !== 'portable') {
+        throw new Error('Expected a portable campaign bundle');
+      }
+      assert.equal(parsed.bundle.state.characters[0].level, 2,
+        'the exported campaign contains the level-two character');
+      assert.equal(parsed.bundle.state.characters[0].karma, 0,
+        'the exported campaign contains a zero Karma total');
+      assert.deepEqual(parsed.bundle.state.characters[0].karmaLog, [],
+        'the exported campaign contains an empty Karma history');
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'the full campaign bundle imports into the app',
+          );
+        });
+
+        const assertNeutral = (importedCharacter: Character, label: string) => {
+          assert.equal(importedCharacter.level, 2, `${label}: character level remains two`);
+          assert.equal(importedCharacter.karma, 0, `${label}: Karma total remains zero`);
+          assert.deepEqual(importedCharacter.karmaLog, [], `${label}: Karma history remains empty`);
+          assert.equal(karmaGroupFor(importedCharacter.karma), 'Neutral',
+            `${label}: Karma standing remains neutral`);
+          assert.equal(karmaTitleFor(importedCharacter.level, importedCharacter.karma), 'Wasteland Renegade',
+            `${label}: level title remains the neutral level-two title`);
+        };
+        assertNeutral(currentCampaign().characters[0], 'after campaign import');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloaded = await mount();
+        assertNeutral(reloaded.characters[0], 'after campaign storage reload');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

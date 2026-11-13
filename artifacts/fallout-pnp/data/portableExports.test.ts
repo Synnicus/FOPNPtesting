@@ -2842,6 +2842,27 @@ test('Karma totals and chronological logs survive individual and campaign portab
   }
 });
 
+test('portable campaign keeps zero Karma neutral for a level-two character', () => {
+  const neutralCharacter: Character = {
+    ...character,
+    level: 2,
+    karma: 0,
+    karmaLog: [],
+  };
+  const exported = createCampaignBundle({ ...state, characters: [neutralCharacter] }, []);
+  const parsed = parseCampaignFile(JSON.stringify(exported));
+
+  assert.equal(parsed.ok, true, 'the exported campaign imports as a valid portable bundle');
+  if (!parsed.ok || parsed.source !== 'portable') return;
+
+  const importedCharacter = parsed.bundle.state.characters[0];
+  assert.equal(importedCharacter.level, 2);
+  assert.equal(importedCharacter.karma, 0);
+  assert.deepEqual(importedCharacter.karmaLog, []);
+  assert.equal(karmaGroupFor(importedCharacter.karma), 'Neutral');
+  assert.equal(karmaTitleFor(importedCharacter.level, importedCharacter.karma), 'Wasteland Renegade');
+});
+
 test('an empty Karma history stays neutral through portable character export and import', async () => {
   const removedFinalEntry = removeKarmaLogEntry([{
     id: 'final-karma-entry',
