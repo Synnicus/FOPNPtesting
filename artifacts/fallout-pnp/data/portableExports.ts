@@ -64,6 +64,7 @@ import {
 import { AMMO_TYPES, sanitizeAmmoWeightProfiles, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
 import {
   normalizePendingVehicleTreadCrashes,
+  vehicleWeaponSlotsFromNames,
   type VehicleTreadCrashEvent,
 } from './vehicles.ts';
 import {
@@ -704,6 +705,7 @@ export function missingCustomWeaponMountsForVehicleExport(
 function isCampaignState(value: unknown): value is CampaignStateSnapshot {
   if (!isRecord(value)) return false;
   return Array.isArray(value.characters)
+    && hasValidVehicleCrewMountAssignments(value.characters)
     && value.characters.every(character => !isRecord(character)
       || character.injuries === undefined
       || (Array.isArray(character.injuries)
@@ -897,6 +899,30 @@ function isVehicleWeaponSlots(value: unknown): value is NonNullable<VehicleProfi
     return false;
   }
   return hasUniqueIds(value as { id: string }[]);
+}
+
+function hasValidVehicleCrewMountAssignments(characters: readonly unknown[]): boolean {
+  return characters.every(character => {
+    if (!isRecord(character)
+      || !isRecord(character.vehicle)
+      || !isRecord(character.vehicleCrew)
+      || !Array.isArray(character.vehicleCrew.gunnerWeaponSlotIds)
+      || !character.vehicleCrew.gunnerWeaponSlotIds.every(id => typeof id === 'string')) {
+      return true;
+    }
+
+    const mounts = Array.isArray(character.vehicle.weaponSlots)
+      ? character.vehicle.weaponSlots
+      : Array.isArray(character.vehicle.mountedWeapons)
+        ? vehicleWeaponSlotsFromNames(character.vehicle.mountedWeapons.filter(
+            (name): name is string => typeof name === 'string',
+          ))
+        : [];
+    const mountIds = new Set(mounts.flatMap(mount =>
+      isRecord(mount) && typeof mount.id === 'string' ? [mount.id] : [],
+    ));
+    return character.vehicleCrew.gunnerWeaponSlotIds.every(id => mountIds.has(id));
+  });
 }
 
 const VALID_COMBAT_WEAPON_SOUND_PROFILE_IDS = new Set([
@@ -1170,6 +1196,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.campaignRaceTags !== undefined && !Array.isArray(value.campaignRaceTags))
     || !Array.isArray(value.initiativeEntries)) return false;
   if (!value.characters.every(isCharacterRecord)
+    || !hasValidVehicleCrewMountAssignments(value.characters)
     || !value.customWeapons.every(isWeaponRecord)
     || !value.customArmor.every(isArmorRecord)
     || !((value.customVehicles ?? []) as unknown[]).every(isVehicleProfileRecord)

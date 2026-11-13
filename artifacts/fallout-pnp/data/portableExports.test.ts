@@ -4585,6 +4585,84 @@ test('campaign imports reject duplicate mount IDs before replacing campaign stat
   }
 });
 
+test('campaign imports reject deployed vehicle crew links to missing mounts before replacement', async () => {
+  const vehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+    id: 'crew-mount-validation-vehicle',
+    name: 'Crew Mount Validation Vehicle',
+    isCustom: true,
+    weaponSlots: [
+      { id: 'main-gun', name: 'Main gun', weaponId: 'rheinmetall_120mm_gun', quantity: 1 },
+      { id: 'coax-mount', name: 'Coax', weaponId: 'm2hb', quantity: 2 },
+    ],
+    mountedWeapons: ['Main gun', 'Coax ×2'],
+  };
+  const deployed = {
+    ...spawnVehicleCharacter(vehicle, 'crew-mount-validation-deployed'),
+    vehicleCrew: {
+      gunnerCharacterId: 'crew-mount-validation-gunner',
+      gunnerWeaponSlotIds: ['main-gun'],
+    },
+  };
+  const portable = createCampaignBundle({
+    ...state,
+    characters: [deployed],
+    customVehicles: [vehicle],
+  }, []);
+  const legacy = {
+    ...state,
+    characters: [deployed],
+    customVehicles: [vehicle],
+  };
+  const cases = [
+    {
+      label: 'portable',
+      validJson: JSON.stringify(portable),
+      invalidJson: JSON.stringify({
+        ...portable,
+        state: {
+          ...portable.state,
+          characters: [{
+            ...deployed,
+            vehicleCrew: { ...deployed.vehicleCrew, gunnerWeaponSlotIds: ['removed-mount'] },
+          }],
+        },
+      }),
+    },
+    {
+      label: 'legacy',
+      validJson: JSON.stringify(legacy),
+      invalidJson: JSON.stringify({
+        ...legacy,
+        characters: [{
+          ...deployed,
+          vehicleCrew: { ...deployed.vehicleCrew, gunnerWeaponSlotIds: ['removed-mount'] },
+        }],
+      }),
+    },
+  ];
+
+  for (const { label, validJson, invalidJson } of cases) {
+    let validCommitCalled = false;
+    const validResult = await withParsedCampaignFile(validJson, () => {
+      validCommitCalled = true;
+    });
+    assert.equal(validResult.ok, true, `${label} campaigns with existing mount assignments remain importable`);
+    assert.equal(validCommitCalled, true, `${label} valid campaign reaches state replacement`);
+
+    const activeState = { campaignName: 'Current campaign' };
+    const unchangedState = { ...activeState };
+    let invalidCommitCalled = false;
+    const invalidResult = await withParsedCampaignFile(invalidJson, () => {
+      invalidCommitCalled = true;
+      activeState.campaignName = 'Imported campaign';
+    });
+    assert.equal(invalidResult.ok, false, `${label} campaign with a missing mount assignment is rejected`);
+    assert.equal(invalidCommitCalled, false, `${label} invalid campaign is rejected before state replacement`);
+    assert.deepEqual(activeState, unchangedState, `${label} active campaign remains unchanged`);
+  }
+});
+
 test('custom vehicle profiles export as importable individual files with portraits', async () => {
   const source: VehicleProfile = {
     ...BUILT_IN_VEHICLES[0],
