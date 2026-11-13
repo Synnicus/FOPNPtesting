@@ -409,6 +409,47 @@ test('controls and drive actions, warnings, and descriptions follow the inoperat
   );
 });
 
+test('tire Pilot checks begin at the inoperative boundary and clear after repair without blocking NOz', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const tire = base.systems.find(system => system.kind === 'tire');
+  assert.ok(tire);
+  const withNoz = { ...base, enhancements: ['NOz Booster'], nitrousTanksAvailable: true };
+  const setTireHp = (currentHp: number) => ({
+    ...withNoz,
+    systems: withNoz.systems.map(system => system.id === tire.id ? { ...system, currentHp } : system),
+  });
+
+  const justAboveThreshold = setTireHp(4); // 40% HP remains; 60% damage is operational.
+  const operationalTire = justAboveThreshold.systems.find(system => system.id === tire.id);
+  assert.ok(operationalTire);
+  assert.equal(vehicleSystemStatus(operationalTire), 'operational');
+  assert.equal(vehicleRequiresImmediatePilotCheck(justAboveThreshold), false);
+  assert.equal(vehicleCanAttemptPilotCheck(justAboveThreshold), true);
+  assert.equal(vehicleNozBoosterBlockReason(justAboveThreshold), null);
+  assert.equal(vehicleSystemEffectDescription(operationalTire), null);
+
+  const inoperative = setTireHp(3); // 70% damage crosses the inoperative boundary.
+  const inoperativeTire = inoperative.systems.find(system => system.id === tire.id);
+  assert.ok(inoperativeTire);
+  assert.equal(vehicleSystemStatus(inoperativeTire), 'disabled');
+  assert.equal(vehicleRequiresImmediatePilotCheck(inoperative), true);
+  assert.equal(vehicleCanAttemptPilotCheck(inoperative), true);
+  assert.equal(vehicleNozBoosterBlockReason(inoperative), null);
+  assert.equal(
+    vehicleSystemEffectDescription(inoperativeTire),
+    'An immediate Pilot roll is required to avoid a crash; top speed is reduced to 25% of normal.',
+  );
+
+  const repaired = setTireHp(4);
+  const repairedTire = repaired.systems.find(system => system.id === tire.id);
+  assert.ok(repairedTire);
+  assert.equal(vehicleRequiresImmediatePilotCheck(repaired), false);
+  assert.equal(vehicleCanAttemptPilotCheck(repaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(repaired), null);
+  assert.equal(vehicleSystemEffectDescription(repairedTire), null);
+});
+
 test('crash damage uses one d10 per full 10 KPH for each occupant', () => {
   assert.equal(vehicleCrashDamageDice(0), 0);
   assert.equal(vehicleCrashDamageDice(9), 0);
