@@ -8,6 +8,7 @@ import type {
   CustomConsumable,
   CustomPerkDefinition,
   CustomWeaponMod,
+  DamageType,
   Weapon,
 } from '../context/types.ts';
 import {
@@ -390,6 +391,106 @@ test('low-HP custom resistance reduces only its selected damage type', () => {
     assert.equal(damageTaken(recoveredDefender, 'fire'), 18,
       `${currentHp} HP should resolve fire damage with only its base resistance`);
   }
+});
+
+test('defender resistance perks resolve typed and general bonuses for every damage type', () => {
+  const damageTypes: DamageType[] = ['normal', 'laser', 'fire', 'plasma', 'explosion'];
+  const defender = {
+    ...character,
+    id: 'typed-resistance-defender',
+    conditions: [],
+    perks: [],
+  } as unknown as Character;
+  const resolveDamageByType = (
+    target: Character,
+    perk: CustomPerkDefinition,
+  ): Record<DamageType, number | undefined> => {
+    const owner = {
+      ...target,
+      perks: [{ perkId: perk.id, rank: 1 }],
+    } as Character;
+    const effects = computeCustomPerkEffects(owner, [perk], { defender: owner });
+    return Object.fromEntries(damageTypes.map(type => {
+      const resolution = resolveAmmoDamageComponents({
+        components: [{
+          id: type,
+          label: type,
+          type,
+          dmgDieCount: 0,
+          dmgDie: 0,
+          dmgBonus: 20,
+        }],
+        rollDie: () => 0,
+        resolveProtection: damageType => {
+          const protection = resolveDamageProtection({
+            baseDT: 0,
+            baseDR: 10,
+            defenderDRModifier: effects.damageResistance[damageType] ?? 0,
+          });
+          return {
+            damageThreshold: protection.effectiveDT,
+            damageResistance: protection.effectiveDR,
+          };
+        },
+      });
+      return [type, resolution.components[0].finalHp];
+    })) as Record<DamageType, number | undefined>;
+  };
+  const baseDamageByType = {
+    normal: 18,
+    laser: 18,
+    fire: 18,
+    plasma: 18,
+    explosion: 18,
+  };
+  const statusConditions = { defenderStatuses: ['poisoned'] };
+
+  const typedPerk: CustomPerkDefinition = {
+    id: 'laser-guard',
+    name: 'Laser Guard',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: statusConditions,
+    effects: [{ id: 'laser-resistance', kind: 'damageResistance', damageType: 'laser', value: 25 }],
+  };
+  assert.deepEqual(resolveDamageByType(defender, typedPerk), baseDamageByType,
+    'inactive defender conditions should leave each type at its base protection');
+  const poisonedDefender = { ...defender, conditions: ['poisoned'] } as Character;
+  assert.deepEqual(resolveDamageByType(poisonedDefender, typedPerk), {
+    normal: 18,
+    laser: 13,
+    fire: 18,
+    plasma: 18,
+    explosion: 18,
+  }, 'the selected resistance should affect laser damage only');
+  assert.deepEqual(resolveDamageByType({ ...poisonedDefender, conditions: [] } as Character, typedPerk),
+    baseDamageByType,
+    'removing the current defender condition should immediately remove its resistance');
+
+  const generalPerk: CustomPerkDefinition = {
+    id: 'all-type-guard',
+    name: 'All-Type Guard',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: statusConditions,
+    effects: [{ id: 'general-resistance', kind: 'damageResistance', value: 15 }],
+  };
+  assert.deepEqual(resolveDamageByType(poisonedDefender, generalPerk), {
+    normal: 15,
+    laser: 15,
+    fire: 15,
+    plasma: 15,
+    explosion: 15,
+  }, 'a general resistance bonus should protect against every supported damage type');
+  assert.deepEqual(resolveDamageByType({ ...poisonedDefender, conditions: [] } as Character, generalPerk),
+    baseDamageByType,
+    'general resistance should also follow the defender’s current conditions');
 });
 
 test('custom perk critical effects are rank-aware, conditional, and leave unrelated attacks unchanged', () => {
