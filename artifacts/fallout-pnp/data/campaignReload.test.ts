@@ -1473,6 +1473,19 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           rolledRepairHp: 20,
           restoredHp: 20,
           createdAt: '2026-11-08T12:00:00.000Z',
+        }, {
+          id: 'campaign-highwayman-engine-repair-failed',
+          systemId: 'engine',
+          systemName: 'Engine',
+          mechanicCharacterId: 'campaign-mechanic',
+          mechanicName: 'Mara',
+          repairSkill: 72,
+          checkRoll: 88,
+          succeeded: false,
+          repairDice: [],
+          rolledRepairHp: 0,
+          restoredHp: 0,
+          createdAt: '2026-11-08T12:30:00.000Z',
         }],
       };
       const assertCustomVehicle = (
@@ -1515,6 +1528,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.deepEqual(imported.mountedWeapons, expectedProfile.mountedWeapons, `${stage}: mounted weapon names`);
         assert.deepEqual(imported.notes, expectedProfile.notes, `${stage}: vehicle notes`);
         assert.deepEqual(imported.repairHistory, customVehicle.repairHistory, `${stage}: vehicle repair history`);
+        const failedRepair = imported.repairHistory?.find(record =>
+          record.id === 'campaign-highwayman-engine-repair-failed');
+        assert.ok(failedRepair, `${stage}: failed repair attempt remains visible`);
+        assert.equal(failedRepair.succeeded, false, `${stage}: failed result is unchanged`);
+        assert.deepEqual(failedRepair.repairDice, [], `${stage}: failed attempt keeps its empty dice`);
       };
 
       try {
