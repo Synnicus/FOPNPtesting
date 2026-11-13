@@ -1511,18 +1511,33 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           carryingWeightLb: imported.carryingWeightLb,
           terrainPilotModifier: imported.terrainPilotModifier,
         }, {
-          topSpeedKph: 211,
-          accelerationKphPerRound: 37,
-          brakingKphPerRound: 29,
-          turningRadiusMeters: 13,
-          rangeKm: 180,
-          carryingWeightLb: '1,200',
-          terrainPilotModifier: 3,
+          topSpeedKph: expectedProfile.topSpeedKph,
+          accelerationKphPerRound: expectedProfile.accelerationKphPerRound,
+          brakingKphPerRound: expectedProfile.brakingKphPerRound,
+          turningRadiusMeters: expectedProfile.turningRadiusMeters,
+          rangeKm: expectedProfile.rangeKm,
+          carryingWeightLb: expectedProfile.carryingWeightLb,
+          terrainPilotModifier: expectedProfile.terrainPilotModifier,
         }, `${stage}: custom performance settings are preserved`);
         const resolvedPerformance = resolveVehiclePerformance(imported);
-        assert.equal(resolvedPerformance.topSpeedKph, 211 * 1.2);
-        assert.equal(resolvedPerformance.accelerationKphPerRound, 47);
-        assert.equal(resolvedPerformance.rangeKm, 270);
+        const expectedPerformance = resolveVehiclePerformance(expectedProfile);
+        assert.deepEqual({
+          topSpeedKph: resolvedPerformance.topSpeedKph,
+          accelerationKphPerRound: resolvedPerformance.accelerationKphPerRound,
+          brakingKphPerRound: resolvedPerformance.brakingKphPerRound,
+          turningRadiusMeters: resolvedPerformance.turningRadiusMeters,
+          rangeKm: resolvedPerformance.rangeKm,
+          carryingWeightLb: resolvedPerformance.carryingWeightLb,
+          terrainPilotModifier: resolvedPerformance.terrainPilotModifier,
+        }, {
+          topSpeedKph: expectedPerformance.topSpeedKph,
+          accelerationKphPerRound: expectedPerformance.accelerationKphPerRound,
+          brakingKphPerRound: expectedPerformance.brakingKphPerRound,
+          turningRadiusMeters: expectedPerformance.turningRadiusMeters,
+          rangeKm: expectedPerformance.rangeKm,
+          carryingWeightLb: expectedPerformance.carryingWeightLb,
+          terrainPilotModifier: expectedPerformance.terrainPilotModifier,
+        }, `${stage}: enhancement-adjusted performance is preserved`);
         assert.equal(imported.systems.find(system => system.id === 'engine')?.currentHp, 17, `${stage}: engine condition`);
         assert.deepEqual(imported.weaponSlots, expectedProfile.weaponSlots, `${stage}: structured mounted weapons`);
         assert.deepEqual(imported.mountedWeapons, expectedProfile.mountedWeapons, `${stage}: mounted weapon names`);
@@ -1552,11 +1567,21 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           name: 'Updated Campaign Highwayman',
           description: 'Updated profile details retained after editing.',
           portrait: 'file:///campaign-highwayman-updated.png',
+          topSpeedKph: 247,
+          accelerationKphPerRound: 42,
+          brakingKphPerRound: 24,
+          turningRadiusMeters: 9,
+          rangeKm: 260,
+          carryingWeightLb: '1,450',
+          terrainPilotModifier: -2,
+          enhancements: ['Slicks', 'NOz Booster', 'Antigrav Plates'],
           mountedWeapons: ['Updated campaign turret'],
           weaponSlots: [{ id: 'updated-campaign-turret', name: 'Updated campaign turret', quantity: 1 }],
           repairHistory: [],
         };
         await act(async () => currentCampaign().updateCustomVehicle(editedVehicle));
+        assertCustomVehicle(currentCampaign(), 'live edited state', editedVehicle);
+        assertCustomVehicle(JSON.parse(storage.get(STORAGE_KEY)!), 'saved edited campaign', editedVehicle);
         const editedLiveVehicle = currentCampaign().customVehicles.find(vehicle => vehicle.id === customVehicle.id)!;
         assert.equal(editedLiveVehicle.name, editedVehicle.name, 'edited vehicle name is applied');
         assert.equal(editedLiveVehicle.description, editedVehicle.description, 'edited profile details are applied');
