@@ -151,6 +151,44 @@ test('healed limb records stay inactive in editor and combat while remaining in 
   assert.match(injuryCards, /translateText\('Healed'\)/);
 });
 
+test('healed eye records stay in character history without reducing Perception or attack accuracy', () => {
+  const healedEye = injury('eyes', false);
+
+  for (const traits of [[], ['rabid']]) {
+    const character = { special, traits, injuries: [healedEye] };
+    const effects = computeInjuryEffects(character);
+
+    assert.deepEqual(getEffectiveCripplingInjuries(character), []);
+    assert.equal(effects.blind, false);
+    assert.equal(effects.effectivePerception, special.perception);
+    assert.deepEqual(effects.notes, []);
+    assert.equal(character.injuries.length, 1);
+    assert.equal(character.injuries[0].location, 'eyes');
+    assert.equal(character.injuries[0].isActive, false);
+
+    const blindPenalty = effects.blind ? 200 : 0;
+    assert.equal(blindPenalty, 0, 'a healed eye injury does not add the total-darkness attack penalty');
+  }
+
+  const activeEffects = computeInjuryEffects({
+    special,
+    traits: [],
+    injuries: [injury('eyes')],
+  });
+  assert.equal(activeEffects.blind, true);
+  assert.equal(activeEffects.effectivePerception, 1);
+  assert.match(combatSource, /const blindDarknessPenalty = attackerInjury\?\.blind \? TOTAL_DARKNESS_PENALTY : 0/);
+  assert.match(combatSource, /const rawLightPenalty = Math\.max\(activeLightPenalty, blindDarknessPenalty\)/);
+
+  const activeEffectsStart = characterSource.indexOf('>ACTIVE EFFECTS</Text>');
+  const activeEffectsEnd = characterSource.indexOf('No active effects.', activeEffectsStart);
+  const injuryCards = characterSource.slice(activeEffectsStart, activeEffectsEnd);
+  assert.ok(activeEffectsStart >= 0 && activeEffectsEnd > activeEffectsStart);
+  assert.match(injuryCards, /char\.injuries\.length > 0 && char\.injuries\.map/);
+  assert.match(injuryCards, /!inj\.isActive/);
+  assert.match(injuryCards, /translateText\('Healed'\)/);
+});
+
 test('injury status toggle retains cause text and pairs inactive status with healed marker', () => {
   const injuryCardStart = characterSource.indexOf('char.injuries.map(inj => {');
   const injuryCardEnd = characterSource.indexOf('testID={`character-injury-cause-input-${inj.id}`}', injuryCardStart);

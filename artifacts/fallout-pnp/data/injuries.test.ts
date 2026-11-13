@@ -90,6 +90,31 @@ test('inactive crippled limb injuries never impose effects with or without Rabid
   }
 });
 
+test('inactive eye injuries restore Perception and blindness effects with or without Rabid', () => {
+  const healedEye = injury('eyes', {}, false);
+
+  for (const traits of [[], ['rabid']]) {
+    const character = { special, traits, injuries: [healedEye] };
+    const effects = computeInjuryEffects(character);
+
+    assert.deepEqual(getEffectiveCripplingInjuries(character), []);
+    assert.equal(effects.blind, false);
+    assert.equal(effects.effectivePerception, special.perception);
+    assert.deepEqual(effects.notes, []);
+    assert.equal(character.injuries.length, 1, 'healed eye injury remains in character history');
+    assert.equal(character.injuries[0].location, 'eyes');
+    assert.equal(character.injuries[0].isActive, false);
+  }
+
+  const activeEye = injury('eyes');
+  for (const traits of [[], ['rabid']]) {
+    const effects = computeInjuryEffects({ special, traits, injuries: [activeEye] });
+    assert.equal(effects.blind, true);
+    assert.equal(effects.effectivePerception, 1);
+    assert.ok(effects.notes.includes('Blind: PE 1, attacks at total-darkness penalty'));
+  }
+});
+
 test('deactivating an injury preserves its cause and restores penalties when reactivated', () => {
   const activeInjury = {
     ...injury('leftArm', { repair: -10 }),
