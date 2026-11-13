@@ -1030,6 +1030,123 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('portable campaign transfer keeps custom chem-tag perk bonuses after reload', async () => {
+      const taggedChem = {
+        id: 'transferred-battle-serum',
+        name: 'Battle Serum',
+        category: 'chem' as const,
+        value: 100,
+        description: 'A campaign-created combat stimulant.',
+        effectText: 'GM-adjudicated effects.',
+        isCustom: true,
+      };
+      const unmatchedChem = {
+        id: 'transferred-calm-tonic',
+        name: 'Calm Tonic',
+        category: 'chem' as const,
+        value: 80,
+        description: 'A separate campaign-created chem.',
+        effectText: 'GM-adjudicated effects.',
+        isCustom: true,
+      };
+      const campaignChemTag: CampaignChemTag = {
+        id: 'transferred-combat-serums',
+        label: 'Combat serums',
+        chemIds: [taggedChem.id],
+      };
+      const chemTagPerk: CustomPerkDefinition = {
+        id: 'transferred-custom-chem-perk',
+        name: 'Serum Hunter',
+        description: 'A bonus against targets using a combat serum.',
+        category: 'combat',
+        minLevel: 1,
+        maxRanks: 1,
+        programmatic: true,
+        conditions: {
+          defenderChemTags: [getCampaignChemConditionTagId(campaignChemTag.id)],
+        },
+        effects: [{ id: 'serum-target-hit', kind: 'toHit', value: 6 }],
+      };
+      const perkOwner: Character = {
+        ...legacyNpc,
+        id: 'transferred-custom-chem-perk-owner',
+        perks: [{ perkId: chemTagPerk.id, rank: 1 }],
+      };
+      const bundle = createCampaignBundle({
+        ...fixture,
+        characters: [perkOwner],
+        customPerks: [...fixture.customPerks, chemTagPerk],
+        customConsumables: [taggedChem, unmatchedChem],
+        campaignChemTags: [campaignChemTag],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsed = parseCampaignFile(JSON.stringify(bundle));
+      assert.ok(
+        parsed.ok && parsed.source === 'portable',
+        `the campaign with custom chems exports as a valid portable file: ${JSON.stringify(parsed)}`,
+      );
+      if (!parsed.ok || parsed.source !== 'portable') {
+        throw new Error('Expected a valid portable campaign with custom chem profiles');
+      }
+
+      storage.clear();
+      campaign = undefined;
+      try {
+        const emptyCampaign = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await emptyCampaign.importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'the portable campaign with custom chem profiles imports successfully',
+          );
+        });
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        const transferredCampaign = await mount();
+        assert.deepEqual(transferredCampaign.customConsumables, [taggedChem, unmatchedChem],
+          'reload retains both campaign-created chem profiles');
+        assert.deepEqual(transferredCampaign.campaignChemTags, [campaignChemTag],
+          'reload retains the campaign chem tag assigned to the custom profile');
+        const importedPerk = transferredCampaign.customPerks.find(perk => perk.id === chemTagPerk.id);
+        assert.ok(importedPerk, 'reload retains the custom perk condition and effect');
+        const attacker = transferredCampaign.characters.find(character => character.id === perkOwner.id)!;
+        assert.ok(attacker.perks.some(perk => perk.perkId === chemTagPerk.id),
+          'reload retains the perk owner’s rank');
+
+        const defenderUsing = (chemId: string): Character => ({
+          ...printedNpc,
+          effects: [{
+            id: `active-${chemId}`,
+            kind: 'chem',
+            chemId,
+            name: chemId === taggedChem.id ? taggedChem.name : unmatchedChem.name,
+            isActive: true,
+          }],
+        } as unknown as Character);
+        const targetBonus = (defender: Character) => computeCustomPerkEffects(
+          attacker,
+          [importedPerk],
+          {
+            defender,
+            campaignChemTags: transferredCampaign.campaignChemTags,
+          },
+        ).toHit;
+
+        assert.equal(targetBonus(defenderUsing(taggedChem.id)), 6,
+          'the transferred campaign chem tag activates the target-specific perk');
+        assert.equal(targetBonus(defenderUsing(unmatchedChem.id)), 0,
+          'a different imported custom chem does not activate the perk');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('transferred target-specific perk bonuses and damage resolve after import and reload', async () => {
       storage.clear();
       campaign = undefined;
