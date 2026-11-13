@@ -7,7 +7,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const port = Number(process.env.COMBAT_PANELS_TEST_PORT ?? 8092);
 const baseUrl = process.env.COMBAT_PANELS_TEST_BASE_URL ?? `http://127.0.0.1:${port}`;
-const deviceScaleFactor = 2;
+const deviceScaleFactor = Number(process.env.COMBAT_PANELS_TEST_DEVICE_SCALE_FACTOR ?? 2);
+assert.ok(
+  Number.isFinite(deviceScaleFactor) && deviceScaleFactor > 0,
+  `COMBAT_PANELS_TEST_DEVICE_SCALE_FACTOR must be a positive finite number, got ${process.env.COMBAT_PANELS_TEST_DEVICE_SCALE_FACTOR}`,
+);
 const chromium = process.env.CHROMIUM_BIN
   ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
 const profile = await mkdtemp(path.join(tmpdir(), 'fallout-combat-panels-'));
