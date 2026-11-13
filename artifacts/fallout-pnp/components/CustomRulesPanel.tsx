@@ -36,6 +36,8 @@ import {
   getSelectableWeaponTags,
   getCampaignRuleTagDisplayLabel,
   getUniqueCampaignRuleTagId,
+  archiveCustomPerkDefinition,
+  restoreCustomPerkDefinition,
   normalizeRuleTag,
   snapshotSelectedRuleTagLabels,
   convertBuiltInPerkCombatEffects,
@@ -470,7 +472,7 @@ export default function CustomRulesPanel({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const {
-    customWeaponMods, customPerks, campaignRuleTags, campaignRuleTagUsage, saveCustomRules,
+    customWeaponMods, customPerks, deletedCustomPerks, campaignRuleTags, campaignRuleTagUsage, saveCustomRules,
     customConsumables,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
     updateCharacter,
@@ -530,10 +532,12 @@ export default function CustomRulesPanel({
   const changeRules = (changes: Partial<{
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
+    deletedCustomPerks: CustomPerkDefinition[];
     campaignRuleTags: CampaignRuleTag[];
   }>) => saveCustomRules({
     customWeaponMods: changes.customWeaponMods ?? customWeaponMods,
     customPerks: changes.customPerks ?? customPerks,
+    deletedCustomPerks: changes.deletedCustomPerks ?? deletedCustomPerks,
     campaignRuleTags: changes.campaignRuleTags ?? campaignRuleTags,
   });
 
@@ -557,7 +561,11 @@ export default function CustomRulesPanel({
         }
       });
       onCustomPerkDeleted?.(perk.id, perk.name);
-      changeRules({ customPerks: customPerks.filter(item => item.id !== perk.id) });
+      const archived = archiveCustomPerkDefinition(customPerks, deletedCustomPerks, perk.id);
+      changeRules({
+        customPerks: archived.definitions,
+        deletedCustomPerks: archived.archivedDefinitions,
+      });
     };
     if (owners.length === 0) {
       removeDefinition();
@@ -574,6 +582,13 @@ export default function CustomRulesPanel({
       { text: 'CANCEL', style: 'cancel' },
       { text: 'DELETE', style: 'destructive', onPress: removeDefinition },
     ]);
+  };
+  const restoreCustomPerk = (perk: CustomPerkDefinition) => {
+    const restored = restoreCustomPerkDefinition(customPerks, deletedCustomPerks, perk.id);
+    changeRules({
+      customPerks: restored.definitions,
+      deletedCustomPerks: restored.archivedDefinitions,
+    });
   };
 
   const visibleModWeaponTags = getSelectableWeaponTags(campaignRuleTags, modAppliesToTags, modAppliesToTagLabels);
@@ -1316,6 +1331,36 @@ export default function CustomRulesPanel({
                   Not automated from template: {perk.templateUnsupportedEffects.join(', ')}
                 </Text>
               )}
+            </View>
+          ))}
+          <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>
+            REMOVED CUSTOM PERKS
+          </Text>
+          {!deletedCustomPerks.length && (
+            <Text style={{ color: colors.mutedForeground, fontSize: 11, paddingVertical: 8 }}>
+              No removed custom perks.
+            </Text>
+          )}
+          {deletedCustomPerks.map(perk => (
+            <View key={perk.id} testID={`deleted-custom-perk-${perk.id}`} style={{
+              borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', flex: 1 }}>
+                  {perk.name} · {perk.category}
+                </Text>
+                <TouchableOpacity
+                  testID={`custom-perk-restore-${perk.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Restore custom perk ${perk.name}`}
+                  onPress={() => restoreCustomPerk(perk)}
+                >
+                  <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>RESTORE</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
+                Restoring makes this perk selectable again and reactivates its ongoing effects.
+              </Text>
             </View>
           ))}
         </ScrollView>

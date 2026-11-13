@@ -466,6 +466,7 @@ interface AppState extends CampaignOptions {
   obstacleLibrary: ObstacleLibrary;
   customWeaponMods: CustomWeaponMod[];
   customPerks: CustomPerkDefinition[];
+  deletedCustomPerks: CustomPerkDefinition[];
   customCombatVoiceProfiles: CustomCombatVoiceProfile[];
   customCombatWeaponSoundProfiles: CustomCombatWeaponSoundProfile[];
   campaignRuleTags: CampaignRuleTag[];
@@ -512,6 +513,7 @@ const CAMPAIGN_COLLECTIONS = [
   'builtInBestiaryOverrides',
   'customWeaponMods',
   'customPerks',
+  'deletedCustomPerks',
   'customCombatVoiceProfiles',
   'customCombatWeaponSoundProfiles',
   'campaignRuleTags',
@@ -682,6 +684,8 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     && (!Array.isArray(value.customWeaponMods) || !value.customWeaponMods.every(validateCustomWeaponMod))) return false;
   if (value.customPerks !== undefined
     && (!Array.isArray(value.customPerks) || !value.customPerks.every(validateCustomPerk))) return false;
+  if (value.deletedCustomPerks !== undefined
+    && (!Array.isArray(value.deletedCustomPerks) || !value.deletedCustomPerks.every(validateCustomPerk))) return false;
   if (value.customCombatVoiceProfiles !== undefined
     && !isCustomCombatVoiceProfileCollection(value.customCombatVoiceProfiles)) return false;
   if (value.customCombatWeaponSoundProfiles !== undefined
@@ -1063,6 +1067,9 @@ function normalizePersistedState(parsed: AppState): AppState {
       .map(normalizeCustomWeaponModTagLabels).filter(validateCustomWeaponMod),
     customPerks: (normalized.customPerks ?? [])
       .map(normalizeCustomPerkTagLabels).filter(validateCustomPerk),
+    deletedCustomPerks: (normalized.deletedCustomPerks ?? [])
+      .map(normalizeCustomPerkTagLabels).filter(validateCustomPerk)
+      .filter(perk => !(normalized.customPerks ?? []).some(active => active.id === perk.id)),
     customCombatVoiceProfiles: (normalized.customCombatVoiceProfiles ?? []).filter(isCustomCombatVoiceProfile),
     customCombatWeaponSoundProfiles: (normalized.customCombatWeaponSoundProfiles ?? [])
       .filter(isCustomCombatWeaponSoundProfile),
@@ -1287,6 +1294,7 @@ interface AppContextValue extends AppState {
   saveCustomRules: (rules: {
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
+    deletedCustomPerks?: CustomPerkDefinition[];
     campaignRuleTags: CampaignRuleTag[];
   }) => void;
   saveCustomCombatVoiceProfiles: (profiles: CustomCombatVoiceProfile[]) => void;
@@ -1335,6 +1343,7 @@ const defaultState: AppState = markConditionSemanticsV2({
   obstacleLibrary: { items: [], removedPresetIds: [], removedItemIds: [] },
   customWeaponMods: [],
   customPerks: [],
+  deletedCustomPerks: [],
   customCombatVoiceProfiles: [],
   customCombatWeaponSoundProfiles: [],
   campaignRuleTags: [],
@@ -4257,6 +4266,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const saveCustomRules = useCallback((rules: {
     customWeaponMods: CustomWeaponMod[];
     customPerks: CustomPerkDefinition[];
+    deletedCustomPerks?: CustomPerkDefinition[];
     campaignRuleTags: CampaignRuleTag[];
   }) => {
     setState(s => {
@@ -4304,7 +4314,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           },
         };
       }).filter(validateCustomPerk);
-      return { ...s, customWeaponMods, customPerks, campaignRuleTags };
+      const activePerkIds = new Set(customPerks.map(perk => perk.id));
+      const deletedCustomPerks = (rules.deletedCustomPerks ?? s.deletedCustomPerks)
+        .map(normalizeCustomPerkTagLabels)
+        .filter(validateCustomPerk)
+        .filter((perk, index, perks) => !activePerkIds.has(perk.id)
+          && perks.findIndex(candidate => candidate.id === perk.id) === index);
+      return { ...s, customWeaponMods, customPerks, deletedCustomPerks, campaignRuleTags };
     });
   }, []);
   const saveCustomCombatVoiceProfiles = useCallback((profiles: CustomCombatVoiceProfile[]) => {

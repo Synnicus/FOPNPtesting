@@ -4,6 +4,7 @@ import test from 'node:test';
 import { URL } from 'node:url';
 
 const characterSource = readFileSync(new URL('../app/(tabs)/characters.tsx', import.meta.url), 'utf8');
+const customRulesSource = readFileSync(new URL('../components/CustomRulesPanel.tsx', import.meta.url), 'utf8');
 const nativeFlowSource = readFileSync(new URL('../e2e/custom-perk-grants-native.yaml', import.meta.url), 'utf8');
 const fixtureSource = readFileSync(new URL('../e2e/create-custom-perk-grant-fixture.mjs', import.meta.url), 'utf8');
 const packageSource = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
@@ -45,4 +46,10 @@ test('deleted custom perks remain visible and refundable, including partial gran
   assert.match(characterSource, /definition deleted/);
   assert.match(characterSource, /reverseCustomPerkOneTimeGrantsAboveRank\(updated, perkRefundId, targetRank\)/);
   assert.match(characterSource, /onCustomPerkDeleted=\{\(perkId, perkName\)/);
+});
+
+test('campaign custom perk manager offers restoration for removed definitions', () => {
+  assert.match(customRulesSource, /REMOVED CUSTOM PERKS/);
+  assert.match(customRulesSource, /custom-perk-restore-\$\{perk\.id\}/);
+  assert.match(customRulesSource, /restoreCustomPerkDefinition\(customPerks, deletedCustomPerks, perk\.id\)/);
 });

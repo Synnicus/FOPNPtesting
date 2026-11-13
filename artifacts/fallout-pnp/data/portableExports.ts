@@ -104,6 +104,7 @@ export interface CampaignStateSnapshot {
   ammoWeightProfiles?: Record<string, AmmoWeightProfile>;
   customWeaponMods?: CustomWeaponMod[];
   customPerks?: CustomPerkDefinition[];
+  deletedCustomPerks?: CustomPerkDefinition[];
   customCombatVoiceProfiles?: CustomCombatVoiceProfile[];
   customCombatWeaponSoundProfiles?: CustomCombatWeaponSoundProfile[];
   campaignRuleTags?: CampaignRuleTag[];
@@ -338,6 +339,12 @@ function sanitizeCampaignState(value: unknown): unknown {
     ...(Array.isArray(value.customPerks)
       ? {
           customPerks: value.customPerks.map(perk =>
+            isRecord(perk) ? normalizeCustomPerkTagLabels(perk as unknown as CustomPerkDefinition) : perk),
+        }
+      : {}),
+    ...(Array.isArray(value.deletedCustomPerks)
+      ? {
+          deletedCustomPerks: value.deletedCustomPerks.map(perk =>
             isRecord(perk) ? normalizeCustomPerkTagLabels(perk as unknown as CustomPerkDefinition) : perk),
         }
       : {}),
@@ -1135,6 +1142,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.removedBuiltInBestiaryTemplateIds !== undefined && !isStringArray(value.removedBuiltInBestiaryTemplateIds))
     || (value.customWeaponMods !== undefined && !Array.isArray(value.customWeaponMods))
     || (value.customPerks !== undefined && !Array.isArray(value.customPerks))
+    || (value.deletedCustomPerks !== undefined && !Array.isArray(value.deletedCustomPerks))
     || (value.customCombatVoiceProfiles !== undefined
       && !isCustomCombatVoiceProfileCollection(value.customCombatVoiceProfiles))
     || (value.customCombatWeaponSoundProfiles !== undefined
@@ -1159,6 +1167,7 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || !((value.builtInBestiaryOverrides ?? []) as unknown[]).every(isBestiaryTemplateRecord)
     || !((value.customWeaponMods ?? []) as unknown[]).every(validateCustomWeaponMod)
     || !((value.customPerks ?? []) as unknown[]).every(validateCustomPerk)
+    || !((value.deletedCustomPerks ?? []) as unknown[]).every(validateCustomPerk)
     || !((value.customCombatVoiceProfiles ?? []) as unknown[]).every(isCustomCombatVoiceProfile)
     || !((value.customCombatWeaponSoundProfiles ?? []) as unknown[])
       .every(isCustomCombatWeaponSoundProfile)
@@ -1196,6 +1205,12 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     && new Set(value.removedBuiltInBestiaryTemplateIds ?? []).size === (value.removedBuiltInBestiaryTemplateIds ?? []).length
     && hasUniqueIds((value.customWeaponMods ?? []) as CustomWeaponMod[])
     && hasUniqueIds((value.customPerks ?? []) as CustomPerkDefinition[])
+    && hasUniqueIds((value.deletedCustomPerks ?? []) as CustomPerkDefinition[])
+    && new Set([
+      ...((value.customPerks ?? []) as CustomPerkDefinition[]).map(perk => perk.id),
+      ...((value.deletedCustomPerks ?? []) as CustomPerkDefinition[]).map(perk => perk.id),
+    ]).size === ((value.customPerks ?? []) as CustomPerkDefinition[]).length
+      + ((value.deletedCustomPerks ?? []) as CustomPerkDefinition[]).length
     && hasUniqueIds((value.customCombatVoiceProfiles ?? []) as CustomCombatVoiceProfile[])
     && hasUniqueIds((value.customCombatWeaponSoundProfiles ?? []) as CustomCombatWeaponSoundProfile[])
     && hasUniqueIds((value.campaignRuleTags ?? []) as CampaignRuleTag[])

@@ -12,6 +12,7 @@ import type {
 } from '../context/types.ts';
 import {
   BUILT_IN_RULE_TAGS,
+  archiveCustomPerkDefinition,
   computeAttackCustomPerkEffects,
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
@@ -29,6 +30,7 @@ import {
   inferWeaponTags,
   reverseCustomPerkOneTimeGrants,
   reverseCustomPerkOneTimeGrantsAboveRank,
+  restoreCustomPerkDefinition,
   normalizeCustomPerkTagLabels,
   normalizeCustomWeaponModTagLabels,
   snapshotSelectedChemTagLabels,
@@ -2026,6 +2028,47 @@ test('deleted custom perk rank refunds reverse only grants from removed ranks', 
     afterOneRankRefund.perks[0].appliedCustomPerkGrants?.map(({ effectId, rank }) => ({ effectId, rank })),
     [{ effectId: 'special-grant', rank: 1 }, { effectId: 'skill-grant', rank: 1 }],
   );
+});
+
+test('restoring a custom perk reactivates ongoing effects without replaying recorded grants', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'recoverable-perk',
+    name: 'Recoverable Training',
+    description: 'A perk that can be restored.',
+    category: 'utility',
+    minLevel: 1,
+    maxRanks: 2,
+    programmatic: true,
+    effects: [
+      { id: 'ongoing-hit', kind: 'toHit', value: 4 },
+      { id: 'one-time-strength', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
+    ],
+  };
+  const owner = {
+    ...character,
+    special: { strength: 6, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+    perks: [{
+      perkId: perk.id,
+      rank: 1,
+      appliedCustomPerkGrants: [
+        { effectId: 'one-time-strength', rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
+      ],
+    }],
+  } as unknown as Character;
+  const deleted = archiveCustomPerkDefinition([perk], [], perk.id);
+  assert.deepEqual(deleted.definitions, []);
+  assert.deepEqual(deleted.archivedDefinitions, [perk]);
+
+  const restored = restoreCustomPerkDefinition(deleted.definitions, deleted.archivedDefinitions, perk.id);
+  assert.deepEqual(restored.definitions, [perk], 'the original definition is selectable again');
+  assert.deepEqual(restored.archivedDefinitions, [], 'restored definitions leave the archive');
+  assert.equal(computeCustomPerkEffects(owner, restored.definitions).toHit, 4,
+    'owned ranks regain the definition’s ongoing effect');
+  assert.equal(owner.special.strength, 6,
+    'restoring does not reapply the one-time SPECIAL grant');
+  assert.deepEqual(owner.perks[0].appliedCustomPerkGrants, [
+    { effectId: 'one-time-strength', rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
+  ], 'the existing refund record remains unchanged');
 });
 
 test('custom perk one-time classification rejects unsupported effect kinds and malformed targets', () => {

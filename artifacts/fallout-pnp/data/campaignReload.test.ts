@@ -61,6 +61,7 @@ import {
   getSelectablePerkStatuses,
   reverseCustomPerkOneTimeGrants,
   reverseCustomPerkOneTimeGrantsAboveRank,
+  restoreCustomPerkDefinition,
   syncCustomPerkOneTimeGrants,
 } from './customRules.ts';
 import { refundPerk } from './perkRefund.ts';
@@ -380,6 +381,30 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       'ammo:51mm_explosive_mortar': { main: 999 },
     },
   };
+  await t.test('removed custom perk definitions survive portable campaign transfer and can be restored', () => {
+    const portable = createCampaignBundle({
+      ...fixture,
+      customPerks: [legacyCustomPerk],
+      deletedCustomPerks: [customPerk],
+      currentRound: 1,
+      combatActive: false,
+      activeEntryId: null,
+    }, []);
+    const parsed = parseCampaignFile(JSON.stringify(portable));
+    assert.ok(parsed.ok && parsed.source === 'portable',
+      'campaign files accept archived custom perk definitions');
+    if (!parsed.ok || parsed.source !== 'portable') return;
+    assert.deepEqual(parsed.bundle.state.deletedCustomPerks, [customPerk],
+      'the original definition survives portable export and import');
+    const restored = restoreCustomPerkDefinition(
+      parsed.bundle.state.customPerks ?? [],
+      parsed.bundle.state.deletedCustomPerks ?? [],
+      customPerk.id,
+    );
+    assert.deepEqual(restored.definitions, [legacyCustomPerk, customPerk],
+      'GMs can restore the definition after transferring the campaign');
+    assert.deepEqual(restored.archivedDefinitions, []);
+  });
   const customEmpAmmo: AmmoType = {
     id: 'campaign-emp-ammo',
     name: 'Campaign Pulse Charge',

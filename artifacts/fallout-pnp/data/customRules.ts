@@ -1290,3 +1290,34 @@ export function validateCustomPerk(value: unknown): value is CustomPerkDefinitio
           || effect.kind === 'specialBonus' && RULE_SPECIALS.has(effect.special as string))))
     && new Set(effects.map(effect => isRecord(effect) ? effect.id : null)).size === effects.length;
 }
+
+export function archiveCustomPerkDefinition(
+  definitions: CustomPerkDefinition[],
+  archivedDefinitions: CustomPerkDefinition[],
+  perkId: string,
+): { definitions: CustomPerkDefinition[]; archivedDefinitions: CustomPerkDefinition[] } {
+  const definition = definitions.find(perk => perk.id === perkId);
+  if (!definition) return { definitions, archivedDefinitions };
+  return {
+    definitions: definitions.filter(perk => perk.id !== perkId),
+    archivedDefinitions: [
+      ...archivedDefinitions.filter(perk => perk.id !== perkId),
+      definition,
+    ],
+  };
+}
+
+export function restoreCustomPerkDefinition(
+  definitions: CustomPerkDefinition[],
+  archivedDefinitions: CustomPerkDefinition[],
+  perkId: string,
+): { definitions: CustomPerkDefinition[]; archivedDefinitions: CustomPerkDefinition[] } {
+  const definition = archivedDefinitions.find(perk => perk.id === perkId);
+  if (!definition || definitions.some(perk => perk.id === perkId)) {
+    return { definitions, archivedDefinitions };
+  }
+  return {
+    definitions: [...definitions, definition],
+    archivedDefinitions: archivedDefinitions.filter(perk => perk.id !== perkId),
+  };
+}
