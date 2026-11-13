@@ -4668,6 +4668,80 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('importCampaign rejects malformed campaign status catalogs without replacing a populated campaign', async () => {
+      storage.clear();
+      campaign = undefined;
+
+      const validStatus: CampaignStatusDefinition = {
+        id: 'custom-status-import-check',
+        name: 'Verified Status',
+        description: 'A valid campaign status.',
+      };
+      const duplicateStatus = { ...validStatus };
+      const invalidCatalogs: Array<[string, CampaignStatusDefinition[]]> = [
+        ['duplicate custom status IDs', [validStatus, duplicateStatus]],
+        ['blank status name', [{ ...validStatus, name: '   ' }]],
+        ['non-string status name', [{ ...validStatus, name: 7 } as unknown as CampaignStatusDefinition]],
+        ['non-string status description', [
+          { ...validStatus, description: 7 } as unknown as CampaignStatusDefinition,
+        ]],
+        ['reserved built-in status ID', [{ ...validStatus, id: 'drunk' }]],
+        ['non-boolean retired flag', [
+          { ...validStatus, retired: 'yes' } as unknown as CampaignStatusDefinition,
+        ]],
+      ];
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(raw), { ok: true }, 'populated campaign import accepted');
+        });
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+        const liveBefore = current().exportCampaign();
+        const storedBefore = storage.get(STORAGE_KEY);
+        assert.ok(storedBefore, 'populated campaign saved');
+        const writesBefore = writes.length;
+
+        for (const [label, campaignStatuses] of invalidCatalogs) {
+          const invalidState = {
+            ...fixture,
+            campaignStatuses,
+            currentRound: 1,
+            combatActive: false,
+            activeEntryId: null,
+          };
+          const portableFile = createCampaignBundle(invalidState, []);
+          assert.equal(parseCampaignFile(JSON.stringify(portableFile)).ok, false,
+            `${label} is rejected by the portable campaign parser`);
+
+          await act(async () => {
+            assert.deepEqual(
+              await current().importCampaign(JSON.stringify(invalidState)),
+              { ok: false, message: 'This campaign file contains invalid data.' },
+              `${label} is rejected by campaign import`,
+            );
+          });
+          assert.equal(current().exportCampaign(), liveBefore, `${label} leaves live campaign unchanged`);
+          assert.equal(storage.get(STORAGE_KEY), storedBefore, `${label} leaves saved campaign unchanged`);
+          assert.equal(writes.length, writesBefore, `${label} does not trigger a replacement save`);
+        }
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        assert.equal((await mount()).exportCampaign(), liveBefore,
+          'the original campaign remains active after failed status validations and reload');
+        assert.equal(storage.get(STORAGE_KEY), storedBefore,
+          'the original campaign remains persisted after failed status validations and reload');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
     await t.test('importCampaign rejects malformed records and collection shapes without replacing a populated campaign', async () => {
       storage.clear();
       campaign = undefined;
