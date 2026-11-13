@@ -11,6 +11,8 @@ import { useAudioPlayer } from 'expo-audio';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
+import { useLocalization } from '@/context/LocalizationContext';
+import HealedInjuryMarker from '@/components/HealedInjuryMarker';
 import CharacterSkillCheckModal, { type CharacterSkillCheckProfile } from '@/components/CharacterSkillCheckModal';
 import { useApp } from '@/context/AppContext';
 import { useAppTour } from '@/context/AppTourContext';
@@ -416,6 +418,7 @@ function ConfirmModal({ visible, title, message, confirmLabel, cancelLabel, conf
 function CharacterFormModal({ character, onSave, onClose, visible }: {
   character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean;
 }) {
+  const { locale } = useLocalization();
   const colors = useColors();
   const mobileWebLandscape = useMobileWebLandscape();
   const { width: windowWidth } = useWindowDimensions();
@@ -1412,11 +1415,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
         <View style={{ flex: 1, gap: 3 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
             <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: inj.isActive ? colors.destructive : colors.mutedForeground }}>{info?.label ?? inj.location} — {inj.severity}</Text>
-            {!inj.isActive && (
-              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.success, backgroundColor: colors.success + '18', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 }}>
-                {translateText('Healed')}
-              </Text>
-            )}
+            <HealedInjuryMarker injury={inj} locale={locale} colors={colors} />
           </View>
           <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{inj.description}</Text>
           {causeText && (

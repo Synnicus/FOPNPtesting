@@ -6,6 +6,7 @@ import { computeInjuryEffects, getEffectiveCripplingInjuries } from './injuries.
 
 const characterSource = readFileSync(new URL('../app/(tabs)/characters.tsx', import.meta.url), 'utf8');
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+const healedMarkerSource = readFileSync(new URL('../components/HealedInjuryMarker.tsx', import.meta.url), 'utf8');
 
 const special = {
   strength: 5,
@@ -207,7 +208,9 @@ test('injury status toggle retains cause text and pairs inactive status with hea
 
   assert.ok(injuryCardStart >= 0 && injuryCardEnd > injuryCardStart);
   assert.match(injuryCard, /item\.id === inj\.id \? \{ \.\.\.item, isActive: !item\.isActive \} : item/);
-  assert.match(injuryCard, /!\s*inj\.isActive && \([\s\S]*?translateText\('Healed'\)/);
+  assert.match(injuryCard, /<HealedInjuryMarker injury=\{inj\} locale=\{locale\} colors=\{colors\} \/>/);
+  assert.match(healedMarkerSource, /if \(injury\.isActive\) return null/);
+  assert.match(healedMarkerSource, /translateText\('Healed', locale\)/);
   assert.match(injuryCard, /const causeText = getInjuryCauseText\(inj\.source\)/);
   assert.match(injuryCard, /inj\.description/);
   assert.match(injuryCard, /causeText && \([\s\S]*?character-injury-cause-\$\{inj\.id\}/);
