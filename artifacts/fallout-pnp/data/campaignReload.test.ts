@@ -615,6 +615,86 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     // Prove the fixture would reproduce the reported inflated total without repair.
     assert.equal(sheet(legacyNpc).armorClass, 67);
 
+    await t.test('saving edited rules repairs damaged historical label maps without losing selections or effects', async () => {
+      const readsBeforeSave = reads.length;
+      const writesBeforeSave = writes.length;
+      const editedMod: CustomWeaponMod = {
+        ...customWeaponMod,
+        name: 'Edited Campaign Scope',
+        appliesToTagLabels: { 'campaign-ranged': 12 } as unknown as Record<string, string>,
+        effects: [{ id: 'scope-to-hit', kind: 'toHit', value: 4 }],
+      };
+      const editedPerk: CustomPerkDefinition = {
+        ...customPerk,
+        name: 'Edited Saved Training',
+        conditions: {
+          ...customPerk.conditions,
+          weaponTagLabels: 'not a map' as unknown as Record<string, string>,
+          defenderWeaponTags: ['campaign-ranged'],
+          defenderWeaponTagLabels: { 'campaign-ranged': false } as unknown as Record<string, string>,
+        },
+      };
+      const expectedModTagIds = [...(editedMod.appliesToTags ?? [])];
+      const expectedModEffects = editedMod.effects.map(effect => ({ ...effect }));
+      const expectedPerkWeaponTagIds = [...(editedPerk.conditions?.weaponTags ?? [])];
+      const expectedPerkDefenderWeaponTagIds = [...(editedPerk.conditions?.defenderWeaponTags ?? [])];
+      const expectedPerkEffects = editedPerk.effects.map(effect => ({ ...effect }));
+
+      storage.set(STORAGE_KEY, JSON.stringify(fixture));
+      campaign = undefined;
+      try {
+        await mount();
+        await act(async () => {
+          currentCampaign().saveCustomRules({
+            customWeaponMods: [editedMod],
+            customPerks: [editedPerk, legacyCustomPerk],
+            campaignRuleTags,
+          });
+        });
+
+        const savedMod = currentCampaign().customWeaponMods.find(mod => mod.id === editedMod.id);
+        const savedPerk = currentCampaign().customPerks.find(perk => perk.id === editedPerk.id);
+        assert.equal(savedMod?.name, editedMod.name, 'the edited mod remains saved');
+        assert.deepEqual(savedMod?.appliesToTags, expectedModTagIds,
+          'malformed mod labels do not discard selected tag IDs');
+        assert.deepEqual(savedMod?.effects, expectedModEffects,
+          'malformed mod labels do not discard effects');
+        assert.equal(savedPerk?.name, editedPerk.name, 'the edited perk remains saved');
+        assert.deepEqual(savedPerk?.conditions?.weaponTags, expectedPerkWeaponTagIds,
+          'malformed perk labels do not discard selected weapon tag IDs');
+        assert.deepEqual(savedPerk?.conditions?.defenderWeaponTags, expectedPerkDefenderWeaponTagIds,
+          'malformed perk labels do not discard selected defender tag IDs');
+        assert.deepEqual(savedPerk?.effects, expectedPerkEffects,
+          'malformed perk labels do not discard effects');
+
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const stored = JSON.parse(storage.get(STORAGE_KEY)!) as {
+          customWeaponMods: CustomWeaponMod[];
+          customPerks: CustomPerkDefinition[];
+        };
+        assert.deepEqual(stored.customWeaponMods[0]?.appliesToTags, expectedModTagIds,
+          'the persisted mod keeps its selected tag IDs');
+        assert.deepEqual(stored.customWeaponMods[0]?.effects, expectedModEffects,
+          'the persisted mod keeps its effects');
+        assert.deepEqual(stored.customPerks[0]?.conditions?.weaponTags, expectedPerkWeaponTagIds,
+          'the persisted perk keeps its selected weapon tag IDs');
+        assert.deepEqual(stored.customPerks[0]?.conditions?.defenderWeaponTags, expectedPerkDefenderWeaponTagIds,
+          'the persisted perk keeps its selected defender tag IDs');
+        assert.deepEqual(stored.customPerks[0]?.effects, expectedPerkEffects,
+          'the persisted perk keeps its effects');
+        assert.ok(writes.length > writesBeforeSave, 'saving the edited rules writes the campaign');
+      } finally {
+        if (renderer) {
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+        }
+        campaign = undefined;
+        storage.set(STORAGE_KEY, persistedRaw);
+        reads.splice(readsBeforeSave);
+        writes.splice(writesBeforeSave);
+      }
+    });
+
     await t.test('campaign reload recovers missing gear labels from saved perk references', async () => {
       const readsBeforeTransfer = reads.length;
       const writesBeforeTransfer = writes.length;
