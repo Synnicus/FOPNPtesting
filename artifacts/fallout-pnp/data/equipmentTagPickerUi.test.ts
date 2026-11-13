@@ -335,6 +335,12 @@ test('campaign tag managers share one campaign-page entry and retain stable tag 
   assert.match(modPanelSource, /testID=\{`campaign-rule-tag-retire-\$\{tag\.id\}`\}/);
   assert.match(modPanelSource, /testID=\{`campaign-rule-tag-usage-\$\{tag\.id\}`\}/);
   assert.match(modPanelSource, /Weapons \$\{usage\.weapons\} · Armor \$\{usage\.armor\} · Mods \$\{usage\.weaponMods\} · Perk conditions \$\{usage\.perkConditions\}/);
+  assert.match(modPanelSource, /const retireCampaignRuleTag = \(tag: CampaignRuleTag\)/);
+  assert.match(modPanelSource, /if \(!usage\.weapons && !usage\.armor && !usage\.weaponMods && !usage\.perkConditions\)/);
+  assert.match(modPanelSource, /Weapons: \$\{usage\.weapons\}\\nArmor: \$\{usage\.armor\}\\nMods: \$\{usage\.weaponMods\}\\nPerk conditions: \$\{usage\.perkConditions\}/);
+  assert.match(modPanelSource, /window\.confirm\(`\$\{translateText\('Retire campaign equipment tag\?'\)/);
+  assert.match(modPanelSource, /\{ text: 'CANCEL', style: 'cancel' \}/);
+  assert.match(modPanelSource, /: retireCampaignRuleTag\(tag\)/);
   assert.match(modPanelSource, /tag\.retired \? 'RESTORE' : 'RETIRE'/);
   assert.match(tagMenuSource, /tag\.retired \? ' · RETIRED' : ''/);
 });

@@ -636,6 +636,28 @@ export default function CustomRulesPanel({
   const getRuleTagUsage = (tagId: string) => campaignRuleTagUsage[tagId] ?? {
     weapons: 0, armor: 0, weaponMods: 0, perkConditions: 0,
   };
+  const retireCampaignRuleTag = (tag: CampaignRuleTag) => {
+    const usage = getRuleTagUsage(tag.id);
+    const retire = () => changeRules({
+      campaignRuleTags: campaignRuleTags.map(item =>
+        item.id === tag.id ? { ...item, retired: true } : item),
+    });
+
+    if (!usage.weapons && !usage.armor && !usage.weaponMods && !usage.perkConditions) {
+      retire();
+      return;
+    }
+
+    const message = `Retiring "${tag.label}" hides it from new selections. Existing references will remain unchanged.\n\nCurrent references:\nWeapons: ${usage.weapons}\nArmor: ${usage.armor}\nMods: ${usage.weaponMods}\nPerk conditions: ${usage.perkConditions}\n\nContinue?`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`${translateText('Retire campaign equipment tag?')}\n\n${translateText(message)}`)) retire();
+      return;
+    }
+    Alert.alert('Retire campaign equipment tag?', message, [
+      { text: 'CANCEL', style: 'cancel' },
+      { text: 'RETIRE', style: 'destructive', onPress: retire },
+    ]);
+  };
 
   const toggleModWeaponTag = (tagId: string) => {
     setModAppliesToTags(current => current.includes(tagId)
@@ -1663,10 +1685,12 @@ export default function CustomRulesPanel({
                       accessibilityRole="button"
                       accessibilityLabel={`${tag.retired ? 'Restore' : 'Retire'} ${tag.label}`}
                       testID={`campaign-rule-tag-retire-${tag.id}`}
-                      onPress={() => changeRules({
-                        campaignRuleTags: campaignRuleTags.map(item =>
-                          item.id === tag.id ? { ...item, retired: !tag.retired } : item),
-                      })}
+                      onPress={() => tag.retired
+                        ? changeRules({
+                          campaignRuleTags: campaignRuleTags.map(item =>
+                            item.id === tag.id ? { ...item, retired: false } : item),
+                        })
+                        : retireCampaignRuleTag(tag)}
                     >
                       <Text style={{ color: tag.retired ? colors.primary : colors.destructive, paddingHorizontal: 5 }}>
                         {tag.retired ? 'RESTORE' : 'RETIRE'}
