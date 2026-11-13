@@ -72,6 +72,40 @@ test('manual repair dice are applied and recorded without rerolling', () => {
   assert.deepEqual(result.vehicle.repairHistory?.[0]?.repairDice, [2, 8, 10]);
 });
 
+test('vehicle repair respects the Slicks tire HP cap and changes no other system', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const slicksVehicle = { ...base, enhancements: ['Slicks'] };
+  const tireId = 'tire-1';
+  const damaged = applyVehicleSystemDamage(slicksVehicle, tireId, 2);
+  const otherSystemsBefore = damaged.systems.filter(system => system.id !== tireId);
+  const tireBefore = damaged.systems.find(system => system.id === tireId);
+  assert.ok(tireBefore);
+  assert.equal(tireBefore.maxHp, 10, 'saved tire retains its unmodified base maximum');
+  assert.equal(resolveVehiclePerformance(damaged).systems.find(system => system.id === tireId)?.currentHp, 3);
+
+  const result = resolveVehicleRepairAttempt(damaged, repairInput({
+    systemId: tireId,
+    repairDice: [10, 10, 10],
+  }));
+
+  assert.ok(result);
+  assert.equal(result.record.rolledRepairHp, 30);
+  assert.equal(result.record.restoredHp, 2, 'restoration is capped by the tire’s remaining performance HP');
+  assert.equal(result.vehicle.systems.find(system => system.id === tireId)?.currentHp, 5);
+  assert.equal(
+    resolveVehiclePerformance(result.vehicle).systems.find(system => system.id === tireId)?.currentHp,
+    5,
+    'repaired Slicks tire stops at its adjusted maximum',
+  );
+  assert.deepEqual(
+    result.vehicle.systems.filter(system => system.id !== tireId),
+    otherSystemsBefore,
+    'all other systems, including Structure, remain unchanged',
+  );
+  assert.deepEqual(damaged.systems.find(system => system.id === tireId), tireBefore, 'input profile remains unchanged');
+});
+
 test('vehicle repair rejects fractional d100 checks and invalid successful d10 results', () => {
   const damaged = applyVehicleSystemDamage(BUILT_IN_VEHICLES[0], 'engine', 20);
 

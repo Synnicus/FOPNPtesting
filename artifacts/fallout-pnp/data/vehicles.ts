@@ -828,7 +828,11 @@ export function resolveVehicleRepairAttempt(
     ? vehicle.systems.map(system => system.id === resolvedSystem.id
       ? {
           ...system,
-          currentHp: Math.min(system.maxHp, Math.max(system.currentHp, resolvedSystem.currentHp + restoredHp)),
+          currentHp: Math.min(
+            system.maxHp,
+            resolvedSystem.maxHp,
+            Math.max(system.currentHp, resolvedSystem.currentHp + restoredHp),
+          ),
         }
       : system)
     : vehicle.systems;
