@@ -707,6 +707,7 @@ function updateTokenMovementAnimations(runtime: Runtime, now: number): void {
 
 function updateCombatMotionAnimations(runtime: Runtime, props: Props, now: number): void {
   for (const group of runtime.combatMotionGroups.values()) group.position.set(0, 0, 0);
+  if (props.reduceMotion) return;
   const motionNow = props.shotNow ?? now;
   const tokenFor = (characterId: string) => props.board.tokens.find(token => token.characterId === characterId);
   const addOffset = (characterId: string, x: number, z: number) => {
@@ -722,7 +723,7 @@ function updateCombatMotionAnimations(runtime: Runtime, props: Props, now: numbe
     addOffset(characterId, Math.cos(facing) * amount, Math.sin(facing) * amount);
   };
 
-  for (const shot of props.reduceMotion ? [] : props.rangedMotionAnimations ?? []) {
+  for (const shot of props.rangedMotionAnimations ?? []) {
     const attacker = tokenFor(shot.attackerId);
     const defender = tokenFor(shot.defenderId);
     if (!attacker || !defender) continue;

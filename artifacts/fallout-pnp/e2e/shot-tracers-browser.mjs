@@ -707,6 +707,52 @@ try {
   await cdp('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
   });
+  await delay(100);
+  const reducedMotionAttackNow = await evaluate('Date.now()');
+  for (const attackType of ['ranged', 'melee']) {
+    const motionId = `reduced-motion-${attackType}-motion`;
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-scenario', {
+      detail: {
+        id: ${JSON.stringify(motionId)},
+        attackType: ${JSON.stringify(attackType)},
+        kind: 'ballistic',
+        hits: [true],
+        boardMode: '3D',
+        now: ${reducedMotionAttackNow},
+        motionTiming: true,
+      },
+    }))`);
+    await waitFor(
+      `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes(${JSON.stringify(motionId)})`,
+      `the reduced-motion ${attackType} case to load`,
+    );
+    const attackerId = await evaluate(
+      `document.querySelector('[data-testid="combat-shot-test-attacker-id"]').textContent`,
+    );
+    const defenderId = await evaluate(
+      `document.querySelector('[data-testid="combat-shot-test-defender-id"]').textContent`,
+    );
+    const assertNoCombatMotion = async (phase) => {
+      await delay(100);
+      const frames = await evaluate('window.__combatMotionFrames ?? []');
+      const relevantFrames = frames.filter(frame =>
+        frame.characterId === attackerId || frame.characterId === defenderId);
+      assert.equal(relevantFrames.length, 2,
+        `Reduced-motion ${attackType} ${phase} should report both combatants`);
+      assert.ok(relevantFrames.every(frame => Math.hypot(frame.x, frame.z) <= 0.0001),
+        `Reduced-motion ${attackType} ${phase} should suppress recoil, lunge, and defender shake: ${JSON.stringify(relevantFrames)}`);
+    };
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${reducedMotionAttackNow + (attackType === 'ranged' ? 30 : 80)} },
+    }))`);
+    await assertNoCombatMotion('attacker movement');
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${reducedMotionAttackNow + (attackType === 'ranged' ? 250 : 200)} },
+    }))`);
+    await assertNoCombatMotion('impact');
+    await evaluate(`window.dispatchEvent(new Event('combat-shot-tracers-test-clear'))`);
+    await delay(100);
+  }
   const reducedId = 'shot-reduced-motion-laser';
   const reducedNow = await evaluate('Date.now()');
   await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-scenario', {
