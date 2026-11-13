@@ -615,6 +615,63 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     // Prove the fixture would reproduce the reported inflated total without repair.
     assert.equal(sheet(legacyNpc).armorClass, 67);
 
+    await t.test('campaign reload recovers missing gear labels from saved perk references', async () => {
+      const readsBeforeTransfer = reads.length;
+      const writesBeforeTransfer = writes.length;
+      const oldWeaponTag = 'reload-old-weapon-tag';
+      const oldArmorTag = 'reload-old-armor-tag';
+      const legacyWeapon: Weapon = { ...campaignEmpMine, tags: [oldWeaponTag] };
+      const legacyArmor: Armor = {
+        ...BUILT_IN_ARMOR[0],
+        id: 'reload-legacy-armor',
+        name: 'Legacy Armor',
+        isCustom: true,
+        tags: [oldArmorTag],
+      };
+      const retainedPerk: CustomPerkDefinition = {
+        ...customPerk,
+        id: 'reload-tag-label-perk',
+        conditions: {
+          weaponTags: [oldWeaponTag],
+          weaponTagLabels: { [oldWeaponTag]: 'Old Pulse Weapon' },
+          armorTags: [oldArmorTag],
+          armorTagLabels: { [oldArmorTag]: 'Old Ceramic Armor' },
+        },
+      };
+      storage.set(STORAGE_KEY, JSON.stringify({
+        ...fixture,
+        customWeapons: [legacyWeapon],
+        customArmor: [legacyArmor],
+        customWeaponMods: [],
+        customPerks: [retainedPerk],
+        campaignRuleTags: [],
+      }));
+
+      try {
+        const firstLoad = await mount();
+        assert.equal(firstLoad.customWeapons[0]?.tagLabels?.[oldWeaponTag], 'Old Pulse Weapon');
+        assert.equal(firstLoad.customArmor[0]?.tagLabels?.[oldArmorTag], 'Old Ceramic Armor');
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloaded = await mount();
+        assert.equal(reloaded.customWeapons[0]?.tagLabels?.[oldWeaponTag], 'Old Pulse Weapon',
+          'the recovered label remains readable after the repaired snapshot reloads');
+        assert.equal(reloaded.customArmor[0]?.tagLabels?.[oldArmorTag], 'Old Ceramic Armor');
+      } finally {
+        if (renderer) {
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+        }
+        campaign = undefined;
+        storage.set(STORAGE_KEY, persistedRaw);
+        reads.splice(readsBeforeTransfer);
+        writes.splice(writesBeforeTransfer);
+      }
+    });
+
     await t.test('portable campaign import restores edited Endurance and matching maximum HP after reload', async () => {
       const readsBeforeTransfer = reads.length;
       const writesBeforeTransfer = writes.length;

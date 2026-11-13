@@ -407,6 +407,72 @@ export function snapshotSelectedRuleTagLabels(
   return labels;
 }
 
+/** Recover display-only labels for legacy gear from unambiguous saved rule references. */
+export function recoverMissingCustomGearTagLabels<TWeapon extends Weapon, TArmor extends Armor>(
+  weapons: readonly TWeapon[],
+  armor: readonly TArmor[],
+  weaponMods: readonly CustomWeaponMod[] = [],
+  perks: readonly CustomPerkDefinition[] = [],
+  deletedPerks: readonly CustomPerkDefinition[] = [],
+  campaignTags: readonly CampaignRuleTag[] = [],
+): { weapons: TWeapon[]; armor: TArmor[] } {
+  const weaponLabels = new Map<string, Set<string>>();
+  const armorLabels = new Map<string, Set<string>>();
+  const definedTagIds = new Set([
+    ...BUILT_IN_RULE_TAGS.map(tag => tag.id),
+    ...campaignTags.map(tag => tag.id),
+  ]);
+  const collect = (
+    candidates: Map<string, Set<string>>,
+    selectedIds: readonly string[] | undefined,
+    labels: Readonly<Record<string, string>> | undefined,
+  ) => {
+    for (const tagId of new Set(selectedIds ?? [])) {
+      const label = labels?.[tagId];
+      if (typeof label !== 'string' || !label.trim()) continue;
+      const matches = candidates.get(tagId) ?? new Set<string>();
+      matches.add(label);
+      candidates.set(tagId, matches);
+    }
+  };
+
+  for (const mod of weaponMods) {
+    collect(weaponLabels, mod.appliesToTags, mod.appliesToTagLabels);
+  }
+  for (const perk of [...perks, ...deletedPerks]) {
+    const conditions = perk.conditions;
+    if (!conditions) continue;
+    collect(weaponLabels, conditions.weaponTags, conditions.weaponTagLabels);
+    collect(weaponLabels, conditions.defenderWeaponTags, conditions.defenderWeaponTagLabels);
+    collect(armorLabels, conditions.armorTags, conditions.armorTagLabels);
+    collect(armorLabels, conditions.defenderArmorTags, conditions.defenderArmorTagLabels);
+  }
+
+  const recover = <T extends Weapon | Armor>(
+    gear: readonly T[],
+    candidates: ReadonlyMap<string, Set<string>>,
+  ): T[] => gear.map(item => {
+    const tagIds = new Set(item.tags ?? []);
+    if (!tagIds.size) return item;
+    const labels = { ...(item.tagLabels ?? {}) };
+    let recovered = false;
+    for (const tagId of tagIds) {
+      if (definedTagIds.has(tagId)) continue;
+      if (typeof labels[tagId] === 'string' && labels[tagId].trim()) continue;
+      const matches = candidates.get(tagId);
+      if (matches?.size !== 1) continue;
+      labels[tagId] = [...matches][0];
+      recovered = true;
+    }
+    return recovered ? { ...item, tagLabels: labels } : item;
+  });
+
+  return {
+    weapons: recover(weapons, weaponLabels) as TWeapon[],
+    armor: recover(armor, armorLabels) as TArmor[],
+  };
+}
+
 /** Avoid assigning a new tag the identity of a missing, still-referenced tag. */
 export function getUniqueCampaignRuleTagId(
   baseId: string,

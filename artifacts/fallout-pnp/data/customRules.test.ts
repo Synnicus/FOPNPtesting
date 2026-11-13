@@ -34,6 +34,7 @@ import {
   reverseCustomPerkOneTimeGrants,
   reverseCustomPerkOneTimeGrantsAboveRank,
   retainReferencedCampaignStatuses,
+  recoverMissingCustomGearTagLabels,
   restoreCustomPerkDefinition,
   normalizeCustomPerkTagLabels,
   normalizeCustomWeaponModTagLabels,
@@ -722,6 +723,72 @@ test('tag label snapshots retain removed labels, update live labels, and drop de
     ),
     { 'renamed-tag': 'Current label', 'removed-tag': 'Removed label' },
   );
+});
+
+test('legacy gear recovers only unambiguous labels from matching saved rule references', () => {
+  const legacyWeapon: Weapon = { ...weapon, tags: ['legacy-weapon-tag', 'unlabeled-tag'] };
+  const legacyArmor: Armor = {
+    ...BUILT_IN_ARMOR[0],
+    id: 'legacy-armor',
+    isCustom: true,
+    tags: ['legacy-armor-tag'],
+  };
+  const perk: CustomPerkDefinition = {
+    id: 'legacy-tag-perk',
+    name: 'Legacy Tag Perk',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: false,
+    conditions: {
+      weaponTags: ['legacy-weapon-tag', 'unlabeled-tag'],
+      weaponTagLabels: { 'legacy-weapon-tag': 'Pulse Weapon' },
+      defenderArmorTags: ['legacy-armor-tag'],
+      defenderArmorTagLabels: { 'legacy-armor-tag': 'Ceramic Armor' },
+    },
+    effects: [],
+  };
+  const ambiguousPerk: CustomPerkDefinition = {
+    ...perk,
+    id: 'conflicting-tag-perk',
+    conditions: {
+      weaponTags: ['legacy-weapon-tag'],
+      weaponTagLabels: { 'legacy-weapon-tag': 'Energy Weapon' },
+    },
+  };
+  const recovered = recoverMissingCustomGearTagLabels(
+    [legacyWeapon],
+    [legacyArmor],
+    [],
+    [perk, ambiguousPerk],
+  );
+
+  assert.deepEqual(recovered.weapons[0].tags, legacyWeapon.tags,
+    'recovery never changes the stable IDs used for tag matching');
+  assert.deepEqual(recovered.weapons[0].tagLabels, undefined,
+    'conflicting labels are not guessed and a tag without a label is not invented');
+  assert.equal(recovered.armor[0].tagLabels?.['legacy-armor-tag'], 'Ceramic Armor',
+    'defender armor conditions can provide a matching armor label');
+
+  const unique = recoverMissingCustomGearTagLabels(
+    [legacyWeapon],
+    [],
+    [],
+    [{ ...perk, conditions: { ...perk.conditions, weaponTags: ['legacy-weapon-tag'] } }],
+  );
+  assert.equal(unique.weapons[0].tagLabels?.['legacy-weapon-tag'], 'Pulse Weapon');
+  assert.equal(unique.weapons[0].tagLabels?.['unlabeled-tag'], undefined);
+  const stillDefined = recoverMissingCustomGearTagLabels(
+    [legacyWeapon],
+    [],
+    [],
+    [{ ...perk, conditions: { ...perk.conditions, weaponTags: ['legacy-weapon-tag'] } }],
+    [],
+    [{ id: 'legacy-weapon-tag', label: 'Current Campaign Label', appliesTo: 'weapon' }],
+  );
+  assert.equal(stillDefined.weapons[0].tagLabels, undefined,
+    'current definitions remain the display source instead of being copied from an older rule');
 });
 
 test('new tag IDs do not reuse the identity of missing references', () => {

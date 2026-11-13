@@ -24,7 +24,7 @@ import { BUILT_IN_ARMOR } from '@/data/armor';
 import { calcBaseSkills, calcMaxHP } from '@/data/derived';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
-import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, retainReferencedCampaignStatuses } from '@/data/customRules';
+import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, recoverMissingCustomGearTagLabels, retainReferencedCampaignStatuses } from '@/data/customRules';
 import { isCampaignStatusDefinition, normalizeCharacterAddictions, resolveHpChange } from '@/data/conditions';
 import { discardLoadedAmmoForDeletedType, spendLoadedAmmo } from '@/data/ammo';
 import {
@@ -1051,7 +1051,7 @@ function normalizePersistedState(parsed: AppState): AppState {
     tacticalMaps,
     characters: normalizedCharacters,
   });
-  return {
+  const restoredState: AppState = {
     ...currentState,
     tacticalBoard: restoredBoards.tacticalBoard,
     tacticalMaps: restoredBoards.tacticalMaps,
@@ -1127,6 +1127,19 @@ function normalizePersistedState(parsed: AppState): AppState {
     characters: normalizedCharacters.map(character => character.vehicle
       ? { ...character, vehicleCrew: activeMap.crewLinks[character.id] }
       : character),
+  };
+  const recoveredGear = recoverMissingCustomGearTagLabels(
+    restoredState.customWeapons,
+    restoredState.customArmor,
+    restoredState.customWeaponMods,
+    restoredState.customPerks,
+    restoredState.deletedCustomPerks,
+    restoredState.campaignRuleTags,
+  );
+  return {
+    ...restoredState,
+    customWeapons: recoveredGear.weapons,
+    customArmor: recoveredGear.armor,
   };
 }
 

@@ -48,6 +48,7 @@ import {
 import {
   normalizeCustomPerkTagLabels,
   normalizeCustomWeaponModTagLabels,
+  recoverMissingCustomGearTagLabels,
   validateCustomPerk,
   validateCustomWeaponMod,
 } from './customRules.ts';
@@ -1464,6 +1465,19 @@ export function parseCampaignFile(json: string): CampaignParseResult {
   if (!isCompletePortableCampaignState(campaignState) || !Array.isArray(parsed.assets)) {
     return { ok: false, error: 'The campaign export is incomplete or damaged.' };
   }
+  const recoveredGear = recoverMissingCustomGearTagLabels(
+    campaignState.customWeapons,
+    campaignState.customArmor,
+    campaignState.customWeaponMods,
+    campaignState.customPerks,
+    campaignState.deletedCustomPerks,
+    campaignState.campaignRuleTags,
+  );
+  const stateWithRecoveredGear = {
+    ...campaignState,
+    customWeapons: recoveredGear.weapons,
+    customArmor: recoveredGear.armor,
+  };
 
   const characterIds = new Set(campaignState.characters.map(character => character.id));
   const vehicleIds = new Set(((campaignState.customVehicles ?? []) as VehicleProfile[]).map(vehicle => vehicle.id));
@@ -1500,7 +1514,7 @@ export function parseCampaignFile(json: string): CampaignParseResult {
       version: PORTABLE_EXPORT_VERSION,
       kind: 'campaign',
       state: {
-        ...campaignState,
+        ...stateWithRecoveredGear,
         characters: campaignState.characters.map(character => characterForBundle(character)),
         customVehicles: (campaignState.customVehicles ?? []).map(vehicleForBundle),
       },

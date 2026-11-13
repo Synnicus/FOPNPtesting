@@ -3349,6 +3349,50 @@ test('custom gear tag labels survive campaign, character, and standalone equipme
   }
 });
 
+test('portable campaign imports recover missing gear labels without changing tag matches', () => {
+  const oldWeaponTag = 'removed-pulse-weapon-tag';
+  const oldArmorTag = 'removed-ceramic-armor-tag';
+  const oldWeapon: Weapon = { ...customWeapon, tags: [oldWeaponTag] };
+  const oldArmor: Armor = { ...customArmor, tags: [oldArmorTag] };
+  const savedPerk: CustomPerkDefinition = {
+    id: 'portable-legacy-tag-perk',
+    name: 'Portable Legacy Tag Perk',
+    description: 'Retains the old labels for matching tags.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: {
+      weaponTags: [oldWeaponTag],
+      weaponTagLabels: { [oldWeaponTag]: 'Pulse Weapon' },
+      armorTags: [oldArmorTag],
+      armorTagLabels: { [oldArmorTag]: 'Ceramic Armor' },
+    },
+    effects: [],
+  };
+  const portable = createCampaignBundle({
+    ...state,
+    customWeapons: [oldWeapon],
+    customArmor: [oldArmor],
+    customPerks: [savedPerk],
+    campaignRuleTags: [],
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(portable));
+
+  assert.ok(imported.ok && imported.source === 'portable');
+  if (!imported.ok || imported.source !== 'portable') return;
+  const importedWeapon = imported.bundle.state.customWeapons[0];
+  const importedArmor = imported.bundle.state.customArmor[0];
+  assert.deepEqual(importedWeapon.tags, [oldWeaponTag]);
+  assert.deepEqual(importedArmor.tags, [oldArmorTag]);
+  assert.equal(importedWeapon.tagLabels?.[oldWeaponTag], 'Pulse Weapon');
+  assert.equal(importedArmor.tagLabels?.[oldArmorTag], 'Ceramic Armor');
+  assert.equal(customRuleConditionMatches(character, importedWeapon, [importedArmor], 'single', {
+    weaponTags: [oldWeaponTag],
+    armorTags: [oldArmorTag],
+  }), true, 'the original IDs continue to satisfy perk conditions');
+});
+
 test('individual character files validate dependencies and restore only their matching portrait', async () => {
   const asset = portraitAsset(character.id, 'image/jpeg', 'AQID');
   assert.ok(asset);
