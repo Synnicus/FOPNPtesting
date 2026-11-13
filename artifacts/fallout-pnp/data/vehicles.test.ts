@@ -26,6 +26,8 @@ import {
   normalizePendingVehicleTreadCrashes,
   createUniqueVehicleWeaponSlotId,
   ensureUniqueVehicleWeaponSlotIds,
+  getUnavailableVehicleWeaponSlots,
+  mountedVehicleWeaponNames,
   resolveMountedVehicleWeaponChoices,
 } from './vehicles.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
@@ -705,6 +707,47 @@ test('mounted weapon choices retain distinct mount labels, assignments, and quan
     resolveMountedVehicleWeaponChoices(vehicle, weapons, ['side'])
       .map(choice => choice.mount.id),
     ['side'],
+  );
+});
+
+test('unavailable mounted weapon references are identified without changing mount settings', () => {
+  const vehicle = {
+    mountedWeapons: [],
+    weaponSlots: [
+      { id: 'roof', name: 'Roof turret', weaponId: 'deleted-custom-weapon', quantity: 2 },
+      { id: 'side', name: 'Side mount', weaponId: 'm2hb', quantity: 1 },
+      { id: 'spare', name: 'Spare mount', quantity: 3 },
+    ],
+  };
+  const unavailable = getUnavailableVehicleWeaponSlots(vehicle, [...BUILT_IN_WEAPONS, ...BUILT_IN_VEHICLE_WEAPONS]);
+
+  assert.deepEqual(unavailable.map(({ id, name, weaponId, quantity }) => ({ id, name, weaponId, quantity })), [
+    { id: 'roof', name: 'Roof turret', weaponId: 'deleted-custom-weapon', quantity: 2 },
+  ]);
+  const cleared = { ...unavailable[0], weaponId: undefined };
+  const reassigned = { ...unavailable[0], weaponId: 'm2hb' };
+  for (const repaired of [cleared, reassigned]) {
+    assert.equal(repaired.id, 'roof');
+    assert.equal(repaired.name, 'Roof turret');
+    assert.equal(repaired.quantity, 2);
+  }
+});
+
+test('cleared or unavailable mounts do not remain in the vehicle weapon summary', () => {
+  const slots = [
+    { id: 'roof', name: 'Roof turret', weaponId: 'deleted-custom-weapon', quantity: 2 },
+    { id: 'side', name: 'Side mount', weaponId: 'm2hb', quantity: 2 },
+    { id: 'spare', name: 'Spare mount', quantity: 1 },
+  ];
+  const weapons = [...BUILT_IN_WEAPONS, ...BUILT_IN_VEHICLE_WEAPONS];
+
+  assert.deepEqual(
+    mountedVehicleWeaponNames(slots, weapons, new Set(['spare'])),
+    ['M2HB ×2'],
+  );
+  assert.deepEqual(
+    mountedVehicleWeaponNames([{ ...slots[0], weaponId: undefined }], weapons, new Set(['roof'])),
+    [],
   );
 });
 

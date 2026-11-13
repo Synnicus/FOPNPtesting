@@ -277,6 +277,31 @@ export function resolveMountedVehicleWeaponChoices(
     });
 }
 
+export function getUnavailableVehicleWeaponSlots(
+  vehicle: Pick<VehicleProfile, 'weaponSlots' | 'mountedWeapons'>,
+  weapons: readonly Weapon[],
+): VehicleWeaponSlot[] {
+  const availableWeaponIds = new Set(weapons.map(weapon => weapon.id));
+  const mounts = vehicle.weaponSlots ?? vehicleWeaponSlotsFromNames(vehicle.mountedWeapons);
+  return mounts.filter(mount => !!mount.weaponId && !availableWeaponIds.has(mount.weaponId));
+}
+
+export function mountedVehicleWeaponNames(
+  slots: readonly VehicleWeaponSlot[],
+  weapons: readonly Weapon[],
+  explicitlyClearedMountIds: ReadonlySet<string> = new Set(),
+): string[] {
+  const weaponsById = new Map(weapons.map(weapon => [weapon.id, weapon]));
+  return slots.flatMap(slot => {
+    const weapon = slot.weaponId ? weaponsById.get(slot.weaponId) : undefined;
+    if ((slot.weaponId && !weapon) || explicitlyClearedMountIds.has(slot.id)) return [];
+    const name = weapon?.name ?? slot.name.trim();
+    if (!name) return [];
+    const quantity = Math.max(1, Math.min(99, Math.floor(slot.quantity) || 1));
+    return [`${name}${quantity > 1 ? ` ×${quantity}` : ''}`];
+  });
+}
+
 export function createUniqueVehicleWeaponSlotId(existingIds: Iterable<string>, candidateId = `mount-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`): string {
   const usedIds = new Set(existingIds);
   let id = candidateId;

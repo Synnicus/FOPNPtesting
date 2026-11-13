@@ -12,7 +12,7 @@ import {
 } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
 import { Character, VehicleCategory, VehicleProfile, VehicleSystem, VehicleSystemKind, Weapon } from '@/context/types';
-import { DEFAULT_VEHICLE_BOARD_FOOTPRINTS, createUniqueVehicleWeaponSlotId, ensureUniqueVehicleWeaponSlotIds, vehicleBoardFootprint, vehicleWeaponSlotsFromNames, VEHICLE_CATEGORIES, VEHICLE_ENHANCEMENTS } from '@/data/vehicles';
+import { DEFAULT_VEHICLE_BOARD_FOOTPRINTS, createUniqueVehicleWeaponSlotId, ensureUniqueVehicleWeaponSlotIds, getUnavailableVehicleWeaponSlots, mountedVehicleWeaponNames, vehicleBoardFootprint, vehicleWeaponSlotsFromNames, VEHICLE_CATEGORIES, VEHICLE_ENHANCEMENTS } from '@/data/vehicles';
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
 import { VEHICLE_COMBAT_SOUND_PROFILES, getVehicleCombatSoundProfileId } from '@/data/vehicleCombatSoundProfiles';
 import { getVehicleCombatSoundAssets } from '@/data/vehicleCombatSoundAssets';
@@ -61,6 +61,10 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
   const allVehicleWeaponsRef = useRef(allVehicleWeapons);
   allVehicleWeaponsRef.current = allVehicleWeapons;
   const [draft, setDraft] = useState<VehicleProfile | null>(null);
+  const [explicitlyClearedMountIds, setExplicitlyClearedMountIds] = useState<Set<string>>(() => new Set());
+  const unavailableWeaponSlotIds = useMemo(() => new Set(
+    draft ? getUnavailableVehicleWeaponSlots(draft, allVehicleWeapons).map(slot => slot.id) : [],
+  ), [draft, allVehicleWeapons]);
   const [numeric, setNumeric] = useState<Record<string, string>>({});
   const [passengers, setPassengers] = useState('');
   const [cargo, setCargo] = useState('');
@@ -86,6 +90,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
   useEffect(() => {
     if (!visible || !initial) {
       setDraft(null);
+      setExplicitlyClearedMountIds(new Set());
       return;
     }
     const copy: VehicleProfile = {
@@ -124,6 +129,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
     setNotesText(copy.notes.join('\n'));
     setWeaponPickerSlotId(null);
     setWeaponPickerSearch('');
+    setExplicitlyClearedMountIds(new Set());
   }, [visible, initial, initialCrew]);
 
   const updateNumber = (key: string, value: string) => setNumeric(current => ({ ...current, [key]: value }));
@@ -178,6 +184,10 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
       ...current,
       weaponSlots: (current.weaponSlots ?? []).map(slot => slot.id === id ? { ...slot, ...patch } : slot),
     } : current);
+  const clearWeaponAssignment = (id: string) => {
+    patchWeaponSlot(id, { weaponId: undefined });
+    setExplicitlyClearedMountIds(current => new Set(current).add(id));
+  };
   const addWeaponSlot = () => setDraft(current => current ? {
     ...current,
     weaponSlots: [...(current.weaponSlots ?? []), {
@@ -262,12 +272,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
         name: slot.name.trim() || 'Weapon mount',
         quantity: Math.max(1, Math.min(99, Math.floor(slot.quantity) || 1)),
       })),
-      mountedWeapons: weaponSlots.map(slot => {
-        const mountedWeapon = allVehicleWeapons.find(weapon => weapon.id === slot.weaponId);
-        const name = mountedWeapon?.name ?? slot.name.trim();
-        const quantity = Math.max(1, Math.min(99, Math.floor(slot.quantity) || 1));
-        return name ? `${name}${quantity > 1 ? ` ×${quantity}` : ''}` : '';
-      }).filter(Boolean),
+      mountedWeapons: mountedVehicleWeaponNames(weaponSlots, allVehicleWeapons, explicitlyClearedMountIds),
       enhancements: enhancementsText.split('\n').map(value => value.trim()).filter(Boolean),
       notes: notesText.split('\n').map(value => value.trim()).filter(Boolean),
     };
@@ -512,6 +517,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                 </Text>
                 {(draft.weaponSlots ?? []).map(slot => {
                   const assignedWeapon = allVehicleWeapons.find(weapon => weapon.id === slot.weaponId);
+                  const weaponUnavailable = unavailableWeaponSlotIds.has(slot.id);
                   const choices = allVehicleWeapons.filter(weapon =>
                     weapon.name.toLowerCase().includes(weaponPickerSearch.toLowerCase().trim()));
                   return (
@@ -541,6 +547,21 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                           <Feather name="x" size={17} color={colors.destructive} />
                         </TouchableOpacity>
                       </View>
+                      {weaponUnavailable && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <Text style={{ flex: 1, color: colors.destructive, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>
+                            Assigned weapon is no longer available.
+                          </Text>
+                          <TouchableOpacity
+                            testID={`vehicle-mount-clear-missing-${slot.id}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Clear unavailable weapon from ${slot.name}`}
+                            onPress={() => clearWeaponAssignment(slot.id)}
+                          >
+                            <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>CLEAR</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                         <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>MOUNTED WEAPONS</Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -565,7 +586,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                           <ScrollView nestedScrollEnabled style={{ maxHeight: 180 }} keyboardShouldPersistTaps="handled">
                             <TouchableOpacity
                               onPress={() => {
-                                patchWeaponSlot(slot.id, { weaponId: undefined });
+                                clearWeaponAssignment(slot.id);
                                 setWeaponPickerSlotId(null);
                               }}
                               style={{ paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.border }}
@@ -576,7 +597,12 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                               <TouchableOpacity
                                 key={weapon.id}
                                 onPress={() => {
-                                  patchWeaponSlot(slot.id, { weaponId: weapon.id, name: weapon.name });
+                                  patchWeaponSlot(slot.id, { weaponId: weapon.id });
+                                  setExplicitlyClearedMountIds(current => {
+                                    const next = new Set(current);
+                                    next.delete(slot.id);
+                                    return next;
+                                  });
                                   setWeaponPickerSlotId(null);
                                 }}
                                 style={{ paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.border }}
