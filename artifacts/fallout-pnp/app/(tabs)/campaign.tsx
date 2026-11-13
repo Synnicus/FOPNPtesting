@@ -41,6 +41,7 @@ import {
   createEquipmentBundle,
   createVehicleBundle,
   missingCustomWeaponMountsForVehicleExport,
+  missingCustomWeaponMountsForCampaignExport,
   resolveVehicleImportChoices,
   parseCampaignFile,
   parseIndividualFile,
@@ -309,9 +310,9 @@ export default function CampaignScreen() {
   const vehicleCharacters = characters.filter(c => !!c.vehicle);
   const npcs = characters.filter(c => c.type === 'npc' && !c.vehicle);
 
-  const showStatus = (type: 'success' | 'warning' | 'error', message: string) => {
+  const showStatus = (type: 'success' | 'warning' | 'error', message: string, durationMs = 3000) => {
     setStatus({ type, message });
-    setTimeout(() => setStatus(null), 3000);
+    setTimeout(() => setStatus(null), durationMs);
   };
 
   const requestConflictChoice = (title: string, message: string) =>
@@ -362,6 +363,7 @@ export default function CampaignScreen() {
       setOperationProgress('Building export file…');
       await yieldToUi();
       const bundle = createCampaignBundle(state, portraits.assets);
+      const missingWeaponMounts = missingCustomWeaponMountsForCampaignExport(state);
       const filename = sanitizeFilename(exportName);
       const json = JSON.stringify(bundle, null, 2);
       const omittedPortraits = portraits.failed + portraits.assets.length - bundle.assets.length;
@@ -371,10 +373,25 @@ export default function CampaignScreen() {
       const warning = omittedPortraits > 0
         ? ` ${omittedPortraits} portrait${omittedPortraits === 1 ? '' : 's'} could not be included.`
         : '';
+      const missingMountNote = missingWeaponMounts.length > 0
+        ? ` Custom weapon definitions were missing for: ${missingWeaponMounts.map(vehicle => {
+          const vehicleLabel = vehicle.characterName
+            ? `${vehicle.characterName} (${vehicle.vehicleName})`
+            : vehicle.vehicleName;
+          const mountLabels = vehicle.mounts
+            .map(mount => `${mount.name || 'Unnamed mount'} [${mount.weaponId}]`)
+            .join(', ');
+          return `${vehicleLabel} — ${mountLabels}`;
+        }).join('; ')}. The campaign file was still exported.`
+        : '';
       setOperationProgress('Saving campaign file…');
       const saved = await saveJsonFile(json, filename);
       if (saved === null) return;
-      showStatus('success', `${saved}${portraitNote}${warning}`);
+      showStatus(
+        missingWeaponMounts.length > 0 ? 'warning' : 'success',
+        `${saved}${portraitNote}${warning}${missingMountNote}`,
+        missingWeaponMounts.length > 0 ? 10000 : 3000,
+      );
     } catch {
       showStatus('error', 'Campaign export failed. Try again.');
     } finally {

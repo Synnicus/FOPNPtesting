@@ -61,6 +61,7 @@ import {
   createEquipmentBundle,
   createVehicleBundle,
   missingCustomWeaponMountsForVehicleExport,
+  missingCustomWeaponMountsForCampaignExport,
   resolveVehicleImportChoices,
   portableFileNeedsSizeWarning,
   PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES,
@@ -4934,6 +4935,80 @@ test('vehicle export reports unresolved custom mounts but not built-in weapons',
     assert.deepEqual(parsed.bundle.customWeapons.map(weapon => weapon.id), [customWeapon.id]);
     assert.deepEqual(parsed.bundle.vehicle.weaponSlots, source.weaponSlots);
   }
+});
+
+test('campaign export reports each unresolved custom vehicle mount and remains exportable', () => {
+  const catalogVehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'campaign-export-catalog-vehicle',
+    name: 'Catalog Truck',
+    isCustom: true,
+    weaponSlots: [
+      { id: 'built-in-mount', name: 'Built-in Mount', weaponId: BUILT_IN_WEAPONS[0].id, quantity: 1 },
+      { id: 'available-custom-mount', name: 'Available Custom', weaponId: customWeapon.id, quantity: 1 },
+      { id: 'missing-roof-mount', name: 'Roof Mount', weaponId: 'missing-roof-gun', quantity: 2 },
+      { id: 'missing-side-mount', name: 'Side Mount', weaponId: 'missing-side-gun', quantity: 1 },
+    ],
+  };
+  const deployedVehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'campaign-export-deployed-vehicle',
+    name: 'Patrol Car',
+    weaponSlots: [
+      { id: 'missing-turret-mount', name: 'Turret', weaponId: 'missing-turret-gun', quantity: 1 },
+    ],
+  };
+  const deployedCharacter = {
+    ...spawnVehicleCharacter(deployedVehicle, 'campaign-export-patrol'),
+    name: 'Patrol One',
+  };
+  const campaignState: CampaignStateSnapshot = {
+    ...state,
+    customWeapons: [customWeapon],
+    customVehicles: [catalogVehicle],
+    characters: [deployedCharacter],
+  };
+
+  const missingMounts = missingCustomWeaponMountsForCampaignExport(campaignState);
+  assert.deepEqual(
+    missingMounts.map(({ vehicleName, characterName, mounts }) => ({
+      vehicleName,
+      characterName,
+      mounts: mounts.map(({ id, weaponId }) => [id, weaponId]),
+    })),
+    [
+      {
+        vehicleName: 'Catalog Truck',
+        characterName: undefined,
+        mounts: [
+          ['missing-roof-mount', 'missing-roof-gun'],
+          ['missing-side-mount', 'missing-side-gun'],
+        ],
+      },
+      {
+        vehicleName: 'Patrol Car',
+        characterName: 'Patrol One',
+        mounts: [['missing-turret-mount', 'missing-turret-gun']],
+      },
+    ],
+  );
+
+  const bundle = createCampaignBundle(campaignState, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true, 'unresolved mounts do not prevent campaign export or import');
+  if (parsed.ok && parsed.source === 'portable') {
+    assert.deepEqual(
+      parsed.bundle.state.customVehicles?.[0].weaponSlots?.map(mount => mount.weaponId),
+      catalogVehicle.weaponSlots?.map(mount => mount.weaponId),
+      'the export retains unresolved mount references for review or repair',
+    );
+  }
+
+  const exportHandler = sourceBetween(campaignScreen, 'const handleExport = async () => {', 'const exportCharacter = async');
+  assert.match(exportHandler, /missingCustomWeaponMountsForCampaignExport\(state\)/);
+  assert.match(exportHandler, /missingMountNote/);
+  assert.match(exportHandler, /showStatus\(\s*missingWeaponMounts\.length > 0 \? 'warning' : 'success'/);
+  assert.match(exportHandler, /The campaign file was still exported\./);
 });
 
 test('legacy vehicle files without custom weapon definitions remain importable', () => {

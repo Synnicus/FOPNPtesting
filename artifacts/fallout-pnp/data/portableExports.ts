@@ -695,11 +695,52 @@ export function missingCustomWeaponMountsForVehicleExport(
   const availableCustomWeaponIds = new Set(
     customWeapons.filter(weapon => weapon.isCustom).map(weapon => weapon.id),
   );
-  return (vehicle.weaponSlots ?? []).filter(slot =>
+  const mounts = vehicle.weaponSlots ?? vehicleWeaponSlotsFromNames(vehicle.mountedWeapons ?? []);
+  return mounts.filter(slot =>
     !!slot.weaponId
     && !BUILT_IN_VEHICLE_EXPORT_WEAPON_IDS.has(slot.weaponId)
     && !availableCustomWeaponIds.has(slot.weaponId),
   );
+}
+
+export interface MissingCampaignVehicleWeaponMounts {
+  vehicleId: string;
+  vehicleName: string;
+  characterName?: string;
+  mounts: VehicleWeaponSlot[];
+}
+
+export function missingCustomWeaponMountsForCampaignExport(
+  state: Pick<CampaignStateSnapshot, 'characters' | 'customVehicles' | 'customWeapons'>,
+): MissingCampaignVehicleWeaponMounts[] {
+  const missingMounts: MissingCampaignVehicleWeaponMounts[] = [];
+  const customWeapons = state.customWeapons ?? [];
+
+  for (const vehicle of state.customVehicles ?? []) {
+    const mounts = missingCustomWeaponMountsForVehicleExport(vehicle, customWeapons);
+    if (mounts.length > 0) {
+      missingMounts.push({
+        vehicleId: vehicle.id,
+        vehicleName: vehicle.name,
+        mounts,
+      });
+    }
+  }
+
+  for (const character of state.characters) {
+    if (!character.vehicle) continue;
+    const mounts = missingCustomWeaponMountsForVehicleExport(character.vehicle, customWeapons);
+    if (mounts.length > 0) {
+      missingMounts.push({
+        vehicleId: character.vehicle.id,
+        vehicleName: character.vehicle.name,
+        characterName: character.name,
+        mounts,
+      });
+    }
+  }
+
+  return missingMounts;
 }
 
 function isCampaignState(value: unknown): value is CampaignStateSnapshot {
