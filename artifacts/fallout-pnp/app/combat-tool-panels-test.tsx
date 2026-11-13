@@ -55,6 +55,7 @@ export default function CombatToolPanelsTestScreen() {
       : searchParams?.get('selectVehicle') === '1' ? TEST_VEHICLE_ID : null;
   const landscapeHudFixture = searchParams?.get('hudFit') === '1';
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
+  const fitMapsFixture = searchParams?.get('fitMaps') === '1';
   const popupLayerFixture = searchParams?.get('popupLayer') === '1';
   const longHudLabelsFixture = searchParams?.get('hudLabels') === 'long';
   const trapPlacementFixture = searchParams?.get('trapPlacement') === '1';
@@ -256,7 +257,21 @@ export default function CombatToolPanelsTestScreen() {
         })) : []),
       ],
     }));
-  }, [app.loaded, boatCrashFixture, fitEdgesEnabled, pilotCrashFixture, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture, vehicleBlastTestId]);
+    if (fitMapsFixture) {
+      const wideMapId = app.activeTacticalMapId;
+      app.renameTacticalMap(wideMapId, 'Camera Fit Wide');
+      app.createTacticalMap('Camera Fit Compact');
+      app.updateTacticalBoard(board => ({
+        ...board,
+        tokens: [
+          makeBoardToken('browser-panel-character-0', { q: 24, r: 21 }),
+          makeBoardToken('browser-panel-character-1', { q: 29, r: 25 }),
+        ],
+        obstacles: [],
+      }));
+      app.selectTacticalMap(wideMapId);
+    }
+  }, [app.loaded, boatCrashFixture, fitEdgesEnabled, fitMapsFixture, pilotCrashFixture, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture, vehicleBlastTestId]);
 
   useEffect(() => {
     if (!pilotCrashFixtureReady || pilotCrashCombatStarted.current
@@ -430,6 +445,8 @@ export default function CombatToolPanelsTestScreen() {
             q, r, width, length, facing, occupiedCells,
           })),
           visibleCharacterIds: app.characters.filter(character => !character.inStorage).map(({ id }) => id),
+          activeMapId: app.activeTacticalMapId,
+          maps: app.tacticalMaps.map(({ id, name }) => ({ id, name })),
         })}
       </Text>
       <Text testID="combat-tool-panels-attacker-id" style={{ display: 'none' }}>{testAttackerId}</Text>

@@ -3510,24 +3510,25 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const viewRef = useRef<View | null>(null);
 
   const focusBoard = (fullBoard: boolean) => {
-    const { board } = propsRef.current;
+    const current = propsRef.current;
+    const { board } = current;
     const pose = poseRef.current;
     cameraLookAtYRef.current = 0;
     if (fullBoard) {
-      const area = battlefieldFitArea(propsRef.current);
+      const area = battlefieldFitArea(current);
       pose.x = area.centerX;
       pose.z = area.centerZ;
       pose.theta = 0;
       pose.phi = RESET_CAMERA_PHI;
-       pose.distance = fitCameraDistanceForArea(
+      pose.distance = fitCameraDistanceForArea(
         layoutRef.current.width, layoutRef.current.height, area.areaWidth, area.areaHeight,
       );
     } else {
-      const focus = props.initialFocusCell ?? initialCameraFocus(board.tokens, props.activeId)
+      const focus = current.initialFocusCell ?? initialCameraFocus(board.tokens, current.activeId)
         ?? { q: (board.columns - 1) / 2, r: (board.rows - 1) / 2 };
       const point = cellPoint(focus, board.grid, CELL);
       pose.x = point.x; pose.z = point.y;
-       pose.distance = props.initialCameraDistance ?? (board.tokens.length ? 18 : Math.max(board.columns, board.rows) * 0.62);
+      pose.distance = current.initialCameraDistance ?? (board.tokens.length ? 18 : Math.max(board.columns, board.rows) * 0.62);
     }
   };
   const focusOn = (cell: BoardCell, smooth = false) => {

@@ -162,6 +162,24 @@ async function fitBoardState() {
   ));
 }
 
+async function selectSavedMap(mapId) {
+  await click('combat-visualizer-map-menu');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-visualizer-load-map-${mapId}"]')`,
+    `saved map ${mapId} to appear in the map menu`,
+  );
+  await click(`combat-visualizer-load-map-${mapId}`);
+  await waitFor(
+    `JSON.parse(document.querySelector('[data-testid="combat-tool-panels-fit-board-state"]').textContent).activeMapId === ${JSON.stringify(mapId)}`,
+    `saved map ${mapId} to become active`,
+  );
+  await click('combat-visualizer-map-menu');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-visualizer-map-panel"]') === null`,
+    'the map menu to close after selecting a saved map',
+  );
+}
+
 function expectedFitArea(state) {
   const visible = new Set(state.visibleCharacterIds);
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
@@ -685,7 +703,7 @@ try {
     width: 1280, height: 900, deviceScaleFactor, mobile: false,
   });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
-  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&selectVehicle=1&fitEdges=1` });
+  await cdp('Page.navigate', { url: `${baseUrl}/combat-tool-panels-test?platform=web&selectVehicle=1&fitEdges=1&fitMaps=1` });
 
   try {
     await waitFor(
@@ -736,6 +754,58 @@ try {
     `The fit regression needs combatants spread near the battlefield edges: ${JSON.stringify(occupiedArea)}`);
   const fitPose = await pose();
   assertBattlefieldFramed(fitPose, baselineGeometry.canvas, occupiedArea, 'Fit battlefield view');
+  expectedPose = fitPose;
+
+  const fixtureMaps = (await fitBoardState()).maps;
+  const wideMap = fixtureMaps.find(map => map.name === 'Camera Fit Wide');
+  const compactMap = fixtureMaps.find(map => map.name === 'Camera Fit Compact');
+  assert.ok(wideMap && compactMap, `The regression fixture should save two maps: ${JSON.stringify(fixtureMaps)}`);
+  await selectSavedMap(compactMap.id);
+  const compactArea = expectedFitArea(await fitBoardState());
+  await click('combat-visualizer-fit-board');
+  await waitFor(
+    `(() => {
+      const value = document.querySelector('[data-testid="combat-tool-panels-camera-pose"]')?.textContent;
+      return value && value !== 'Waiting for camera' && JSON.parse(value).phi === Math.PI / 2;
+    })()`,
+    'fit-to-board to frame the compact saved map',
+  );
+  assert.ok(Math.abs(compactArea.centerX - occupiedArea.centerX) > 10
+    || Math.abs(compactArea.centerZ - occupiedArea.centerZ) > 10,
+  `The saved maps should have distinct occupied centers: ${JSON.stringify({ wide: occupiedArea, compact: compactArea })}`);
+  assertBattlefieldFramed(await pose(), baselineGeometry.canvas, compactArea, 'Compact saved map fit');
+  const compactFitPose = await pose();
+  const compactResizedGeometry = await resizeViewport(1120, 760);
+  assertCameraFocusOrientationNear(await pose(), compactFitPose, 'Compact saved map after resize');
+  assertBattlefieldFramed(await pose(), compactResizedGeometry.canvas, compactArea, 'Resized compact saved map');
+
+  await selectSavedMap(wideMap.id);
+  await click('combat-visualizer-fit-board');
+  await waitFor(
+    `(() => {
+      const value = document.querySelector('[data-testid="combat-tool-panels-camera-pose"]')?.textContent;
+      return value && value !== 'Waiting for camera' && JSON.parse(value).phi === Math.PI / 2;
+    })()`,
+    'fit-to-board to restore the wide saved map framing',
+  );
+  const restoredWidePose = await pose();
+  assertBattlefieldFramed(restoredWidePose, compactResizedGeometry.canvas, occupiedArea, 'Restored wide saved map fit');
+  const restoredWideGeometry = await resizeViewport(1280, 900);
+  assertCameraFocusOrientationNear(await pose(), restoredWidePose, 'Wide saved map after resize');
+  assertBattlefieldFramed(await pose(), restoredWideGeometry.canvas, occupiedArea, 'Resized wide saved map');
+  expectedPose = await pose();
+  const restoredFitState = await fitBoardState();
+  const vehiclePoint = project3dCell(await pose(), { q: 2, r: 2 }, restoredFitState.grid, restoredWideGeometry.canvas);
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: vehiclePoint.x, y: vehiclePoint.y, button: 'left', buttons: 1, clickCount: 1,
+  });
+  await cdp('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: vehiclePoint.x, y: vehiclePoint.y, button: 'left', buttons: 0, clickCount: 1,
+  });
+  await waitFor(
+    `document.querySelector('[data-testid="combat-hud-selected-character-name"]')?.textContent === 'Browser Test Vehicle'`,
+    'the original vehicle selection to be restored after map switching',
+  );
   expectedPose = fitPose;
 
   // Browser resizing without a panel must resize both the visible canvas and
