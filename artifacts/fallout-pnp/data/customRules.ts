@@ -73,6 +73,36 @@ export function countCampaignRuleTagUsage(
   return counts;
 }
 
+export interface CampaignRuleTagUsageItems {
+  weapons: Pick<Weapon, 'id' | 'name'>[];
+  armor: Pick<Armor, 'id' | 'name'>[];
+  weaponMods: Pick<CustomWeaponMod, 'id' | 'name'>[];
+  perkConditions: Pick<CustomPerkDefinition, 'id' | 'name'>[];
+}
+
+/** Lists campaign content that currently references one equipment tag. */
+export function getCampaignRuleTagUsageItems(
+  tagId: string,
+  weapons: readonly Weapon[],
+  armor: readonly Armor[],
+  weaponMods: readonly CustomWeaponMod[],
+  perks: readonly CustomPerkDefinition[],
+): CampaignRuleTagUsageItems {
+  return {
+    weapons: weapons.filter(item => item.tags?.includes(tagId)).map(({ id, name }) => ({ id, name })),
+    armor: armor.filter(item => item.tags?.includes(tagId)).map(({ id, name }) => ({ id, name })),
+    weaponMods: weaponMods
+      .filter(mod => mod.appliesToTags?.includes(tagId))
+      .map(({ id, name }) => ({ id, name })),
+    perkConditions: perks.filter(perk => [
+      ...(perk.conditions?.weaponTags ?? []),
+      ...(perk.conditions?.armorTags ?? []),
+      ...(perk.conditions?.defenderWeaponTags ?? []),
+      ...(perk.conditions?.defenderArmorTags ?? []),
+    ].includes(tagId)).map(({ id, name }) => ({ id, name })),
+  };
+}
+
 /** Counts saved characters and perk definitions that still refer to each campaign status ID. */
 export function countCampaignStatusUsage(
   statuses: readonly CampaignStatusDefinition[],

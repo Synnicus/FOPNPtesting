@@ -334,7 +334,11 @@ test('campaign tag managers share one campaign-page entry and retain stable tag 
   assert.match(modPanelSource, /campaignRuleTags\.map\(tag =>\s*tag\.id === editingRuleTagId \? \{ \.\.\.tag, label \}/);
   assert.match(modPanelSource, /testID=\{`campaign-rule-tag-retire-\$\{tag\.id\}`\}/);
   assert.match(modPanelSource, /testID=\{`campaign-rule-tag-usage-\$\{tag\.id\}`\}/);
-  assert.match(modPanelSource, /Weapons \$\{usage\.weapons\} · Armor \$\{usage\.armor\} · Mods \$\{usage\.weaponMods\} · Perk conditions \$\{usage\.perkConditions\}/);
+  assert.match(modPanelSource, /getCampaignRuleTagUsageItems\(\s+tagId,\s+customWeapons,\s+customArmor,\s+customWeaponMods,\s+customPerks,/);
+  assert.match(modPanelSource, /campaign-rule-tag-usage-category-\$\{tag\.id\}-\$\{category\.key\}/);
+  assert.match(modPanelSource, /disabled=\{!available\}/);
+  assert.match(modPanelSource, /campaign-rule-tag-usage-items-\$\{tag\.id\}-\$\{expandedCategory\}/);
+  assert.match(modPanelSource, /No items currently reference this tag\./);
   assert.match(modPanelSource, /const retireCampaignRuleTag = \(tag: CampaignRuleTag\)/);
   assert.match(modPanelSource, /if \(!usage\.weapons && !usage\.armor && !usage\.weaponMods && !usage\.perkConditions\)/);
   assert.match(modPanelSource, /Weapons: \$\{usage\.weapons\}\\nArmor: \$\{usage\.armor\}\\nMods: \$\{usage\.weaponMods\}\\nPerk conditions: \$\{usage\.perkConditions\}/);

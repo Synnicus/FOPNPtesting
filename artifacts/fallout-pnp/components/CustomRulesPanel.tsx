@@ -36,6 +36,7 @@ import {
   getSelectablePerkStatuses,
   getSelectableWeaponTags,
   getCampaignRuleTagDisplayLabel,
+  getCampaignRuleTagUsageItems,
   getUniqueCampaignRuleTagId,
   archiveCustomPerkDefinition,
   restoreCustomPerkDefinition,
@@ -473,7 +474,8 @@ export default function CustomRulesPanel({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const {
-    customWeaponMods, customPerks, deletedCustomPerks, campaignRuleTags, campaignRuleTagUsage, saveCustomRules,
+    customWeapons, customArmor, customWeaponMods, customPerks, deletedCustomPerks,
+    campaignRuleTags, campaignRuleTagUsage, saveCustomRules,
     customConsumables,
     customRaces, campaignRaceTags, characters, saveCampaignRaceTags,
     updateCharacter,
@@ -529,6 +531,10 @@ export default function CustomRulesPanel({
   const [editingRuleTagId, setEditingRuleTagId] = useState<string | null>(null);
   const [ruleTagLabel, setRuleTagLabel] = useState('');
   const [ruleTagError, setRuleTagError] = useState('');
+  const [expandedRuleTagUsage, setExpandedRuleTagUsage] = useState<{
+    tagId: string;
+    category: 'weapons' | 'armor' | 'weaponMods' | 'perkConditions';
+  } | null>(null);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const changeRules = (changes: Partial<{
     customWeaponMods: CustomWeaponMod[];
@@ -636,6 +642,9 @@ export default function CustomRulesPanel({
   const getRuleTagUsage = (tagId: string) => campaignRuleTagUsage[tagId] ?? {
     weapons: 0, armor: 0, weaponMods: 0, perkConditions: 0,
   };
+  const getRuleTagUsageItems = (tagId: string) => getCampaignRuleTagUsageItems(
+    tagId, customWeapons, customArmor, customWeaponMods, customPerks,
+  );
   const retireCampaignRuleTag = (tag: CampaignRuleTag) => {
     const usage = getRuleTagUsage(tag.id);
     const retire = () => changeRules({
@@ -1642,6 +1651,17 @@ export default function CustomRulesPanel({
           )}
           {campaignRuleTags.map(tag => {
             const usage = getRuleTagUsage(tag.id);
+            const usageItems = getRuleTagUsageItems(tag.id);
+            const usageCategories = [
+              { key: 'weapons' as const, label: 'Weapons', items: usageItems.weapons },
+              { key: 'armor' as const, label: 'Armor', items: usageItems.armor },
+              { key: 'weaponMods' as const, label: 'Mods', items: usageItems.weaponMods },
+              { key: 'perkConditions' as const, label: 'Perk conditions', items: usageItems.perkConditions },
+            ];
+            const expandedCategory = expandedRuleTagUsage?.tagId === tag.id
+              ? expandedRuleTagUsage.category
+              : null;
+            const expandedItems = expandedCategory ? usageItems[expandedCategory] : [];
             return (
               <View key={tag.id} testID={`campaign-rule-tag-${tag.id}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 9 }}>
                 {editingRuleTagId === tag.id ? (
@@ -1666,12 +1686,75 @@ export default function CustomRulesPanel({
                       <Text style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}>
                         {tag.appliesTo === 'both' ? 'Weapon and armor' : tag.appliesTo === 'weapon' ? 'Weapon' : 'Armor'} · ID {tag.id}
                       </Text>
-                      <Text
+                      <View
                         testID={`campaign-rule-tag-usage-${tag.id}`}
-                        style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 3 }}
+                        style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 5, gap: 5 }}
                       >
-                        {`Weapons ${usage.weapons} · Armor ${usage.armor} · Mods ${usage.weaponMods} · Perk conditions ${usage.perkConditions}`}
-                      </Text>
+                        {usageCategories.map(category => {
+                          const count = usage[category.key];
+                          const available = count > 0;
+                          const selected = expandedCategory === category.key;
+                          return (
+                            <TouchableOpacity
+                              key={category.key}
+                              accessibilityRole={available ? 'button' : undefined}
+                              accessibilityLabel={available
+                                ? `${category.label}, ${count} items using ${tag.label}`
+                                : `${category.label}, no items using ${tag.label}`}
+                              disabled={!available}
+                              testID={`campaign-rule-tag-usage-category-${tag.id}-${category.key}`}
+                              onPress={() => setExpandedRuleTagUsage(selected
+                                ? null
+                                : { tagId: tag.id, category: category.key })}
+                              style={{
+                                borderWidth: 1,
+                                borderColor: selected ? colors.primary : colors.border,
+                                borderRadius: 10,
+                                paddingHorizontal: 7,
+                                paddingVertical: 3,
+                                opacity: available ? 1 : 0.55,
+                              }}
+                            >
+                              <Text style={{ color: selected ? colors.primary : colors.mutedForeground, fontSize: 9 }}>
+                                {category.label} {count}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                      {expandedCategory && (
+                        <View
+                          testID={`campaign-rule-tag-usage-items-${tag.id}-${expandedCategory}`}
+                          style={{
+                            borderLeftWidth: 2,
+                            borderLeftColor: colors.primary,
+                            marginTop: 7,
+                            paddingLeft: 8,
+                          }}
+                        >
+                          <Text style={{ color: colors.mutedForeground, fontSize: 9, marginBottom: 3 }}>
+                            {usageCategories.find(category => category.key === expandedCategory)?.label} using this tag
+                          </Text>
+                          {expandedItems.length
+                            ? expandedItems.map(item => (
+                              <Text
+                                key={item.id}
+                                testID={`campaign-rule-tag-usage-item-${tag.id}-${expandedCategory}-${item.id}`}
+                                style={{ color: colors.foreground, fontSize: 10, paddingVertical: 2 }}
+                              >
+                                {item.name}
+                              </Text>
+                            ))
+                            : (
+                              <Text
+                                testID={`campaign-rule-tag-usage-empty-${tag.id}-${expandedCategory}`}
+                                style={{ color: colors.mutedForeground, fontSize: 9 }}
+                              >
+                                No items currently reference this tag.
+                              </Text>
+                            )}
+                        </View>
+                      )}
                     </View>
                     <TouchableOpacity
                       accessibilityRole="button"

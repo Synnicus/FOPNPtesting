@@ -19,6 +19,7 @@ import {
   computeCustomWeaponModEffects,
   countCampaignRuleTagUsage,
   countCampaignStatusUsage,
+  getCampaignRuleTagUsageItems,
   convertBuiltInPerkCombatEffects,
   customRuleConditionMatches,
   customPerkAsPerk,
@@ -787,6 +788,18 @@ test('campaign equipment tag usage counts campaign item references by category',
     pulse: { weapons: 2, armor: 0, weaponMods: 1, perkConditions: 2 },
     ceramic: { weapons: 0, armor: 1, weaponMods: 0, perkConditions: 1 },
     unused: { weapons: 0, armor: 0, weaponMods: 0, perkConditions: 0 },
+  });
+  assert.deepEqual(getCampaignRuleTagUsageItems('pulse', weapons, armor, weaponMods, perks), {
+    weapons: [
+      { id: 'custom-pulse-1', name: 'Assault Rifle' },
+      { id: 'custom-pulse-2', name: 'Assault Rifle' },
+    ],
+    armor: [],
+    weaponMods: [{ id: 'mod-pulse', name: 'Pulse Mod' }],
+    perkConditions: [{ id: 'perk-pulse', name: 'Pulse Perk' }],
+  });
+  assert.deepEqual(getCampaignRuleTagUsageItems('unused', weapons, armor, weaponMods, perks), {
+    weapons: [], armor: [], weaponMods: [], perkConditions: [],
   });
   assert.deepEqual(tags.map(tag => tag.id), ['pulse', 'ceramic', 'unused']);
   assert.deepEqual(weapons.map(item => item.tags), [['pulse', 'pulse'], ['pulse'], ['unknown']]);
