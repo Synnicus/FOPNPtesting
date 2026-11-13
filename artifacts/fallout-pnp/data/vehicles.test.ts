@@ -597,11 +597,25 @@ test('NOz requires available Nitrous tanks and damages the engine by 5 HP per us
   assert.equal(useVehicleNozBooster(withBooster), null);
   const withTanks = { ...withBooster, nitrousTanksAvailable: true };
   assert.equal(vehicleNozBoosterBlockReason(withTanks), null);
-  const used = useVehicleNozBooster({ ...withTanks, inMotion: false });
+  let used = useVehicleNozBooster({ ...withTanks, inMotion: false });
   assert.ok(used);
   assert.equal(used.systems.find(system => system.kind === 'engine')?.currentHp, 45);
   assert.equal(used.inMotion, true);
   assert.equal(resolveVehiclePerformance(used).topSpeedKph, 160);
+  assert.equal(vehicleCanStartMoving(used), true);
+
+  const secondUse = useVehicleNozBooster(used);
+  assert.ok(secondUse);
+  assert.equal(secondUse.systems.find(system => system.kind === 'engine')?.currentHp, 40);
+  assert.equal(secondUse.inMotion, true);
+  assert.equal(vehicleCanStartMoving(secondUse), true);
+
+  used = secondUse;
+  const thirdUse = useVehicleNozBooster(used);
+  assert.ok(thirdUse);
+  assert.equal(thirdUse.systems.find(system => system.kind === 'engine')?.currentHp, 35);
+  assert.equal(thirdUse.inMotion, true);
+  assert.equal(vehicleCanStartMoving(thirdUse), true);
   assert.equal(withTanks.systems.find(system => system.kind === 'engine')?.currentHp, 50);
   const nearInoperative = useVehicleNozBooster({
     ...withTanks,
