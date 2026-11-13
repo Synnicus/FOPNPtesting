@@ -231,6 +231,9 @@ export interface BuildingDefinition {
   doorwayWidth?: number;
   doorwayHeight?: number;
   doorwayOffset?: number;
+  /** A configured doorway can still block movement or sight independently. */
+  doorwayBlocksMovement?: boolean;
+  doorwayBlocksSight?: boolean;
 }
 
 export function createBuildingDefinition(): BuildingDefinition {
@@ -270,6 +273,14 @@ export interface BoardObstacle extends BoardCell {
   /** All obstacle rules are opt-in so legacy sticker records remain visual only. */
   blocksMovement?: boolean;
   blocksSight?: boolean;
+  /** Explicit doorway geometry copied from a building definition at placement. */
+  buildingRulesVersion?: 1;
+  doorwaySide?: BuildingWallSide;
+  doorwayWidth?: number;
+  doorwayHeight?: number;
+  doorwayOffset?: number;
+  doorwayBlocksMovement?: boolean;
+  doorwayBlocksSight?: boolean;
   providesCover?: boolean;
   difficultTerrain?: boolean;
 }
@@ -650,6 +661,13 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && new Set(o.occupiedCells.map(c => `${c.q}:${c.r}`)).size === o.occupiedCells.length))
     && (o.blocksMovement === undefined || typeof o.blocksMovement === 'boolean')
     && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
+    && (o.buildingRulesVersion === undefined || o.buildingRulesVersion === 1)
+    && (o.doorwaySide === undefined || BUILDING_WALL_SIDES.includes(o.doorwaySide))
+    && (o.doorwayWidth === undefined || finite(o.doorwayWidth, 0.2, 20))
+    && (o.doorwayHeight === undefined || finite(o.doorwayHeight, 0.2, 20))
+    && (o.doorwayOffset === undefined || finite(o.doorwayOffset, 0, 20))
+    && (o.doorwayBlocksMovement === undefined || typeof o.doorwayBlocksMovement === 'boolean')
+    && (o.doorwayBlocksSight === undefined || typeof o.doorwayBlocksSight === 'boolean')
     && (o.providesCover === undefined || typeof o.providesCover === 'boolean')
      && (o.difficultTerrain === undefined || typeof o.difficultTerrain === 'boolean')
      && (o.displayMode === undefined || o.displayMode === 'flat' || o.displayMode === 'vertical' || o.displayMode === 'building')
@@ -705,7 +723,9 @@ export function isBuildingDefinition(value: unknown): value is BuildingDefinitio
     && (building.doorwaySide === undefined || BUILDING_WALL_SIDES.includes(building.doorwaySide))
     && (building.doorwayWidth === undefined || finite(building.doorwayWidth, 0.2, 20))
     && (building.doorwayHeight === undefined || finite(building.doorwayHeight, 0.2, 20))
-    && (building.doorwayOffset === undefined || finite(building.doorwayOffset, 0, 20));
+    && (building.doorwayOffset === undefined || finite(building.doorwayOffset, 0, 20))
+    && (building.doorwayBlocksMovement === undefined || typeof building.doorwayBlocksMovement === 'boolean')
+    && (building.doorwayBlocksSight === undefined || typeof building.doorwayBlocksSight === 'boolean');
 }
 
 export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
@@ -955,7 +975,8 @@ export function boardPlacementBlocker(
   board: TacticalBoard,
 ): BoardPlacementBlocker | undefined {
   const destination = `${token.q}:${token.r}`;
-  const obstacle = board.obstacles.find(item => item.blocksMovement === true && item.displayMode !== 'vertical'
+  const obstacle = board.obstacles.find(item => item.blocksMovement === true
+    && item.displayMode !== 'vertical' && item.displayMode !== 'building'
     && obstacleOccupiedCells(item, board.grid).some(cell => destination === `${cell.q}:${cell.r}`));
   if (obstacle) return { kind: 'obstacle', id: obstacle.id, name: obstacle.name };
   return undefined;
@@ -1095,6 +1116,80 @@ export function nearestObstacleOccupiedCell(
     return nextDistance < closestDistance ? cell : closest;
   }, cells[0] ?? { q: obstacle.q, r: obstacle.r });
 }
+interface BuildingWallCrossing {
+  side: BuildingWallSide;
+  /** Distance from the wall's north/west end, matching doorwayOffset. */
+  offset: number;
+  /** Position along the ray or movement segment, from 0 to 1. */
+  t: number;
+}
+function buildingWallCrossings(
+  obstacle: BoardObstacle,
+  from: BoardCell,
+  to: BoardCell,
+  grid: BoardGrid,
+  metersPerCell: number,
+): BuildingWallCrossing[] {
+  const center = cellPoint(obstacle, grid, metersPerCell);
+  const aWorld = cellPoint(from, grid, metersPerCell);
+  const bWorld = cellPoint(to, grid, metersPerCell);
+  const angle = obstacle.facing * Math.PI / 180;
+  const local = (point: { x: number; y: number }) => {
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    return {
+      x: dx * Math.cos(angle) + dy * Math.sin(angle),
+      y: -dx * Math.sin(angle) + dy * Math.cos(angle),
+    };
+  };
+  const a = local(aWorld);
+  const b = local(bWorld);
+  const halfWidth = obstacle.width * metersPerCell / 2;
+  const halfDepth = obstacle.length * metersPerCell / 2;
+  const epsilon = 1e-7;
+  const crossings: BuildingWallCrossing[] = [];
+  const add = (side: BuildingWallSide, boundary: number, start: number, end: number, extent: number) => {
+    const delta = end - start;
+    if (Math.abs(delta) < epsilon
+      || !((start <= boundary && end > boundary) || (start >= boundary && end < boundary))) return;
+    const t = (boundary - start) / delta;
+    const along = a.x + (b.x - a.x) * t;
+    if (along < -extent - epsilon || along > extent + epsilon) return;
+    const offset = side === 'north' || side === 'south'
+      ? along + halfWidth
+      : a.y + (b.y - a.y) * t + halfDepth;
+    crossings.push({ side, offset, t });
+  };
+  add('west', -halfWidth, a.x, b.x, halfDepth);
+  add('east', halfWidth, a.x, b.x, halfDepth);
+  add('north', -halfDepth, a.y, b.y, halfWidth);
+  add('south', halfDepth, a.y, b.y, halfWidth);
+  return crossings;
+}
+function buildingDoorwayContains(
+  obstacle: BoardObstacle,
+  crossing: BuildingWallCrossing,
+  metersPerCell: number,
+  rayHeight?: number,
+): boolean {
+  if (obstacle.doorwaySide !== crossing.side) return false;
+  const run = crossing.side === 'north' || crossing.side === 'south'
+    ? obstacle.width * metersPerCell
+    : obstacle.length * metersPerCell;
+  const width = Math.min(run, obstacle.doorwayWidth ?? 1);
+  const start = Math.max(0, Math.min(run - width, obstacle.doorwayOffset ?? (run - width) / 2));
+  if (crossing.offset < start - 1e-7 || crossing.offset > start + width + 1e-7) return false;
+  if (rayHeight === undefined) return true;
+  return rayHeight <= (obstacle.elevation ?? 0) + (obstacle.doorwayHeight ?? 2);
+}
+function buildingCrossingBlocksMovement(
+  obstacle: BoardObstacle,
+  crossing: BuildingWallCrossing,
+  metersPerCell: number,
+): boolean {
+  if (buildingDoorwayContains(obstacle, crossing, metersPerCell)) return obstacle.doorwayBlocksMovement === true;
+  return obstacle.blocksMovement === true;
+}
 /** Use the clicked object's world-space hit for picking; the ground projection shifts under raised art. */
 export function resolveBoardPickCell(
   board: Pick<TacticalBoard, 'grid' | 'tokens' | 'obstacles'>,
@@ -1146,10 +1241,11 @@ export function movementObstacleOnPath(
   board: TacticalBoard,
   finalFacing = token.facing,
 ): BoardObstacle | undefined {
-  const obstacles = board.obstacles.filter(obstacle => obstacle.blocksMovement === true);
+  const obstacles = board.obstacles.filter(obstacle => obstacle.blocksMovement === true
+    || (obstacle.displayMode === 'building' && obstacle.doorwayBlocksMovement === true));
   if (!obstacles.length) return undefined;
   const occupied = new Map<string, BoardObstacle>();
-  for (const obstacle of obstacles.filter(item => item.displayMode !== 'vertical')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+  for (const obstacle of obstacles.filter(item => item.displayMode !== 'vertical' && item.displayMode !== 'building')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
     occupied.set(cellKey(cell), obstacle);
   }
   const facingDelta = ((finalFacing - token.facing + 540) % 360) - 180;
@@ -1160,6 +1256,10 @@ export function movementObstacleOnPath(
     const wall = obstacles.find(obstacle => obstacle.displayMode === 'vertical'
       && obstacleWallBetweenCells(obstacle, previous, position, board.grid));
     if (wall) return wall;
+    const buildingWall = obstacles.find(obstacle => obstacle.displayMode === 'building'
+      && buildingWallCrossings(obstacle, previous, position, board.grid, board.metersPerCell)
+        .some(crossing => buildingCrossingBlocksMovement(obstacle, crossing, board.metersPerCell)));
+    if (buildingWall) return buildingWall;
     const candidate = {
       ...token,
       ...position,
@@ -1196,10 +1296,11 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
   const candidates = sourceCells.flatMap(from => targetCells.map(to => ({
     from, to, distance: cellDistance(from, to, board.grid),
   }))).sort((a, b) => a.distance - b.distance);
-  const blockers = board.obstacles.filter(obstacle => obstacle.blocksSight === true);
+  const blockers = board.obstacles.filter(obstacle => obstacle.blocksSight === true
+    || (obstacle.displayMode === 'building' && obstacle.doorwayBlocksSight === true));
   const cover = board.obstacles.filter(obstacle => obstacle.providesCover === true);
   const blockerCells = new Map<string, BoardObstacle[]>();
-  for (const obstacle of blockers.filter(item => item.displayMode !== 'vertical')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
+  for (const obstacle of blockers.filter(item => item.displayMode !== 'vertical' && item.displayMode !== 'building')) for (const cell of obstacleOccupiedCells(obstacle, board.grid)) {
     const key = cellKey(cell);
     blockerCells.set(key, [...(blockerCells.get(key) ?? []), obstacle]);
   }
@@ -1241,6 +1342,20 @@ export function boardSightline(source: BoardToken, target: BoardToken, board: Ta
         if (obstacle.displayMode === 'vertical' && obstacleWallBetweenCells(obstacle, from, to, board.grid)) {
           hits.add(obstacle.id);
         }
+      }
+    }
+    for (const obstacle of blockers.filter(item => item.displayMode === 'building')) {
+      for (const crossing of buildingWallCrossings(
+        obstacle, candidate.from, candidate.to, board.grid, board.metersPerCell,
+      )) {
+        const rayHeight = startEye + (endEye - startEye) * crossing.t;
+        const wallBottom = obstacle.elevation ?? 0;
+        const wallTop = obstacle.height === undefined ? Infinity : wallBottom + obstacle.height;
+        if (rayHeight < wallBottom || rayHeight > wallTop) continue;
+        const doorway = buildingDoorwayContains(obstacle, crossing, board.metersPerCell, rayHeight);
+        if (doorway
+          ? obstacle.doorwayBlocksSight === true
+          : obstacle.blocksSight === true) hits.add(obstacle.id);
       }
     }
     if (!hits.size) {

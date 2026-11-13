@@ -1012,15 +1012,16 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
                     x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice" />
                   : <Rect key={key} x={x} y={y} width={w} height={h} fill={c.primary} />;
               };
-              const doorSide = building?.doorwaySide;
+              const placedDoorway = o.buildingRulesVersion === 1 ? o : building;
+              const doorSide = placedDoorway?.doorwaySide;
               const doorWidth = doorSide
                 ? Math.min(doorSide === 'north' || doorSide === 'south' ? width : depth,
-                  (building?.doorwayWidth ?? 1) / board.metersPerCell * CELL)
+                  (placedDoorway?.doorwayWidth ?? 1) / board.metersPerCell * CELL)
                 : 0;
-              const doorStart = doorSide && building?.doorwayOffset !== undefined
+              const doorStart = doorSide && placedDoorway?.doorwayOffset !== undefined
                 ? Math.max(0, Math.min(
                   (doorSide === 'north' || doorSide === 'south' ? width : depth) - doorWidth,
-                  building.doorwayOffset / board.metersPerCell * CELL,
+                  placedDoorway.doorwayOffset / board.metersPerCell * CELL,
                 ))
                 : ((doorSide === 'north' || doorSide === 'south' ? width : depth) - doorWidth) / 2;
               const horizontalWalls = (side: BuildingWallSide, y: number) => {

@@ -849,6 +849,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             elevation: 0,
             blocksMovement: pendingObstaclePlacement.blocksMovement ?? false,
             blocksSight: pendingObstaclePlacement.blocksSight ?? false,
+            ...(pendingObstaclePlacement.displayMode === 'building' ? { buildingRulesVersion: 1 as const } : {}),
+            ...(pendingObstaclePlacement.displayMode === 'building' && pendingObstaclePlacement.building?.doorwaySide
+              ? {
+                doorwaySide: pendingObstaclePlacement.building.doorwaySide,
+                doorwayWidth: pendingObstaclePlacement.building.doorwayWidth ?? 1,
+                doorwayHeight: pendingObstaclePlacement.building.doorwayHeight ?? 2,
+                doorwayOffset: pendingObstaclePlacement.building.doorwayOffset,
+                doorwayBlocksMovement: pendingObstaclePlacement.building.doorwayBlocksMovement ?? false,
+                doorwayBlocksSight: pendingObstaclePlacement.building.doorwayBlocksSight ?? false,
+              }
+              : {}),
             providesCover: pendingObstaclePlacement.providesCover ?? false,
             difficultTerrain: pendingObstaclePlacement.difficultTerrain ?? false,
           }],

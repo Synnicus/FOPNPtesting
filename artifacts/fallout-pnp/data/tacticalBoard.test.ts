@@ -3,6 +3,7 @@ import test from 'node:test';
 import UPNG from 'upng-js';
 import {
   boardPlaneDimensions, boardPlacementBlocker, boardSightline, boardTokenFor, burstCone, burstConeContainsCell, burstCorridor, cellDistance, cellPoint, createTacticalBoard, createBuildingDefinition,
+  type BoardObstacle,
   DEFAULT_OBSTACLE_EXTRUSION_HEIGHT_METERS, DEFAULT_OBSTACLE_HEIGHT_METERS, footprint,
   applyCharacterBoardAppearance, boardAppearanceFromToken, boardAppearancePatchFromTokenPatch,
   effectiveObstacleSupportHeight,
@@ -730,6 +731,67 @@ test('sight lines use authored obstacle height and elevation with elevated token
     ...board, grid: 'square', obstacles: [obstacle],
   }).clear, false, 'legacy sight blockers without an authored height remain full blockers');
 });
+test('building perimeters block movement except at explicit passable doorways', () => {
+  const transparentTexture = `data:image/png;base64,${Buffer.from(
+    UPNG.encode([new Uint8Array([0, 0, 0, 0]).buffer], 1, 1, 0),
+  ).toString('base64')}`;
+  const building = {
+    id: 'building-wall', name: 'Test building', q: 0, r: 0, width: 4, length: 4, facing: 0,
+    displayMode: 'building' as const, height: 3, blocksMovement: true,
+    imageDataUri: transparentTexture,
+    doorwaySide: 'west' as const, doorwayWidth: 1, doorwayHeight: 2,
+  };
+  const boardWith = (obstacle: BoardObstacle) => ({
+    ...board, grid: 'square' as const, metersPerCell: 1, obstacles: [obstacle],
+  });
+
+  assert.equal(movementObstacleOnPath(
+    makeBoardToken('door-approach', { q: -3, r: 0 }),
+    [{ q: -2, r: 0 }, { q: -1, r: 0 }],
+    boardWith(building),
+  ), undefined, 'an explicit west doorway allows movement through the perimeter');
+  assert.equal(movementObstacleOnPath(
+    makeBoardToken('wall-approach', { q: 0, r: -3 }),
+    [{ q: 0, r: -2 }, { q: 0, r: -1 }],
+    boardWith(building),
+  )?.id, 'building-wall', 'a doorway on one side does not open another wall');
+  const encodedTexture = Buffer.from(transparentTexture.split(',')[1], 'base64');
+  const decodedTexture = new Uint8Array(encodedTexture.byteLength);
+  decodedTexture.set(encodedTexture);
+  assert.equal(new Uint8Array(UPNG.toRGBA8(UPNG.decode(decodedTexture.buffer))[0])[3], 0,
+    'the building artwork used in this check contains a fully transparent pixel');
+  assert.equal(movementObstacleOnPath(
+    makeBoardToken('closed-door-approach', { q: -3, r: 0 }),
+    [{ q: -2, r: 0 }, { q: -1, r: 0 }],
+    boardWith({ ...building, doorwayBlocksMovement: true }),
+  )?.id, 'building-wall', 'the doorway can independently block movement');
+});
+test('building walls and doorways block sight according to explicit rules, not image alpha', () => {
+  const transparentPixels = new Uint8Array([255, 0, 0, 0]);
+  const transparentTexture = `data:image/png;base64,${Buffer.from(
+    UPNG.encode([transparentPixels.buffer], 1, 1, 0),
+  ).toString('base64')}`;
+  const building = {
+    id: 'sight-building', name: 'Sight test building', q: 0, r: 0, width: 4, length: 4,
+    facing: 0, displayMode: 'building' as const, height: 3, blocksMovement: true,
+    blocksSight: true, imageDataUri: transparentTexture,
+    doorwaySide: 'west' as const, doorwayWidth: 1, doorwayHeight: 2,
+  };
+  const source = makeBoardToken('inside', { q: 0, r: 0 });
+  const target = makeBoardToken('outside', { q: -3, r: 0 });
+  const sight = (obstacle: BoardObstacle) => boardSightline(source, target, {
+    ...board, grid: 'square', metersPerCell: 1, obstacles: [obstacle],
+  });
+
+  assert.equal(sight(building).clear, true,
+    'a transparent wall texture does not close an explicitly defined doorway');
+  assert.equal(sight({ ...building, doorwaySide: undefined }).clear, false,
+    'transparent texture pixels do not create line-of-sight openings');
+  assert.deepEqual(sight({ ...building, doorwayBlocksSight: true }).blockingObstacleIds, ['sight-building'],
+    'the doorway can independently block line of sight');
+  assert.equal(sight({ ...building, blocksSight: false, doorwayBlocksSight: false }).clear, true,
+    'unblocked building walls remain visually independent of texture alpha');
+});
 test('vehicle visual dimensions and extrusion height do not alter occupied cells or combat rules', () => {
   const vehicleToken = { ...makeBoardToken('vehicle', { q: 2, r: 2 }, true), width: 3, length: 1, facing: 90, extrusionHeight: 5.5 };
   const target = makeBoardToken('target', { q: 8, r: 2 });
@@ -1266,6 +1328,8 @@ test('building library entries validate four wall textures, roofs, doorway geome
   building.doorwayWidth = 0.95;
   building.doorwayHeight = 2.1;
   building.doorwayOffset = 1.525;
+  building.doorwayBlocksMovement = true;
+  building.doorwayBlocksSight = false;
   const item = {
     id: 'shotgun-shack',
     name: 'Shotgun shack',
@@ -1291,6 +1355,10 @@ test('building library entries validate four wall textures, roofs, doorway geome
   assert.equal(isObstacleLibrary({
     ...library,
     items: [{ ...item, building: { ...building, cornerBeams: 'yes' as never } }],
+  }), false);
+  assert.equal(isObstacleLibrary({
+    ...library,
+    items: [{ ...item, building: { ...building, doorwayBlocksSight: 'yes' as never } }],
   }), false);
   assert.equal(obstacleLibraryItemAssetBytes(item), 5 * png.length);
   assert.equal(isObstacleLibrary({
@@ -1327,6 +1395,8 @@ test('portable campaign transfer preserves shotgun shack and custom building art
   shotgunBuilding.doorwayWidth = 0.95;
   shotgunBuilding.doorwayHeight = 2.1;
   shotgunBuilding.doorwayOffset = 1.525;
+  shotgunBuilding.doorwayBlocksMovement = false;
+  shotgunBuilding.doorwayBlocksSight = true;
   const shotgunShack = {
     id: 'preset-shotgun-shack',
     name: 'Shotgun shack',
@@ -1538,6 +1608,13 @@ test('campaign JSON round-trips board skins, terrain, obstacles, queued paths an
     imageDataUri: png, displayMode: 'vertical' as const, wallEdge: 0, thickness: 0.3,
     blocksMovement: true, blocksSight: true,
   };
+  const buildingWall = {
+    id: 'building-wall', name: 'Building wall', q: 4, r: 4, width: 4, length: 3,
+    facing: 0, displayMode: 'building' as const, buildingRulesVersion: 1 as const,
+    imageDataUri: png, blocksMovement: true, blocksSight: true,
+    doorwaySide: 'south' as const, doorwayWidth: 0.95, doorwayHeight: 2.1, doorwayOffset: 1.525,
+    doorwayBlocksMovement: false, doorwayBlocksSight: true,
+  };
   const flatObstacle = {
     id: 'flat-obstacle', name: 'Rock', q: 2, r: 3, width: 2, length: 2, facing: 45,
     imageDataUri: png, displayMode: 'flat' as const, elevation: 0.5, height: 1.75,
@@ -1545,7 +1622,7 @@ test('campaign JSON round-trips board skins, terrain, obstacles, queued paths an
   const tacticalBoard = {
     ...board, grid: 'hex' as const, backgroundDataUri: png,
     tokens: [{ ...vt, path: planDriving(vt, vehicle, input, board) }, modelToken],
-    obstacles: [flatObstacle, verticalWall],
+    obstacles: [flatObstacle, verticalWall, buildingWall],
   };
   const state = { campaignName: 'Tactical regression', tacticalBoard, characters: [driver, vc], customWeapons: [], customArmor: [], customAmmo: [],
     customBestiaryTemplates: [], initiativeEntries: [], currentRound: 1, combatActive: false, activeEntryId: null };
@@ -1561,6 +1638,11 @@ test('campaign JSON round-trips board skins, terrain, obstacles, queued paths an
   assert.equal(importedWall.displayMode, 'vertical');
   assert.equal(importedWall.wallEdge, verticalWall.wallEdge);
   assert.equal(importedWall.thickness, verticalWall.thickness);
+  assert.deepEqual(
+    restored.state.tacticalBoard!.obstacles.find(obstacle => obstacle.id === buildingWall.id),
+    buildingWall,
+    'building doorway geometry and blocking choices survive campaign transfer',
+  );
   assert.deepEqual(
     restored.state.tacticalBoard!.obstacles.find(obstacle => obstacle.id === flatObstacle.id),
     flatObstacle,

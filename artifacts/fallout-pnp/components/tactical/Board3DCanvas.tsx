@@ -1980,16 +1980,17 @@ function addBuildingWalls(
   for (const { side, run, x, z, rotation } of sides) {
     const wall = building.walls[side];
     const textureUri = wall.textureDataUri;
-    const doorSide = building.doorwaySide === side;
+    const placedDoorway = obstacle.buildingRulesVersion === 1 ? obstacle : building;
+    const doorSide = placedDoorway.doorwaySide === side;
     const doorWidth = doorSide
-      ? Math.min(run, (building.doorwayWidth ?? 1) / board.metersPerCell * CELL)
+      ? Math.min(run, (placedDoorway.doorwayWidth ?? 1) / board.metersPerCell * CELL)
       : 0;
     const doorHeight = doorSide
-      ? Math.min(height, (building.doorwayHeight ?? 2) / board.metersPerCell * CELL)
+      ? Math.min(height, (placedDoorway.doorwayHeight ?? 2) / board.metersPerCell * CELL)
       : 0;
     const defaultDoorStart = Math.max(0, (run - doorWidth) / 2);
-    const configuredDoorStart = doorSide && building.doorwayOffset !== undefined
-      ? building.doorwayOffset / board.metersPerCell * CELL
+    const configuredDoorStart = doorSide && placedDoorway.doorwayOffset !== undefined
+      ? placedDoorway.doorwayOffset / board.metersPerCell * CELL
       : defaultDoorStart;
     const doorStart = Math.max(0, Math.min(run - doorWidth, configuredDoorStart));
     const sections = doorSide && doorWidth > 0.005

@@ -76,6 +76,8 @@ function initialBuilding(item: ObstacleLibraryItem): BuildingDefinition {
     doorwayWidth: clamp(existing?.doorwayWidth ?? 1, 0.25, 10),
     doorwayHeight: clamp(existing?.doorwayHeight ?? 2, 0.25, 10),
     doorwayOffset: clamp(existing?.doorwayOffset ?? 0, 0, 20),
+    doorwayBlocksMovement: existing?.doorwayBlocksMovement ?? false,
+    doorwayBlocksSight: existing?.doorwayBlocksSight ?? false,
   };
 }
 
@@ -93,6 +95,8 @@ export default function BuildingLibraryItemEditor({
   const [width, setWidth] = useState(clamp(Math.round(item.width || 1), 1, 20));
   const [length, setLength] = useState(clamp(Math.round(item.length || 1), 1, 20));
   const [wallHeight, setWallHeight] = useState(clamp(item.defaultHeight ?? 2.5, 0.1, 10));
+  const [blocksMovement, setBlocksMovement] = useState(item.blocksMovement ?? false);
+  const [blocksSight, setBlocksSight] = useState(item.blocksSight ?? false);
   const [building, setBuilding] = useState<BuildingDefinition>(() => initialBuilding(item));
   const [selectedSide, setSelectedSide] = useState<BuildingWallSide>('north');
   const [message, setMessage] = useState('');
@@ -273,6 +277,8 @@ export default function BuildingLibraryItemEditor({
       length: Math.round(length),
       defaultHeight: wallHeight,
       displayMode: 'building',
+      blocksMovement,
+      blocksSight,
       building: {
         walls: {
           north: { ...building.walls.north },
@@ -294,6 +300,8 @@ export default function BuildingLibraryItemEditor({
         doorwayWidth: building.doorwaySide ? building.doorwayWidth : undefined,
         doorwayHeight: building.doorwaySide ? building.doorwayHeight : undefined,
         doorwayOffset: building.doorwaySide ? building.doorwayOffset : undefined,
+        doorwayBlocksMovement: building.doorwaySide ? building.doorwayBlocksMovement : undefined,
+        doorwayBlocksSight: building.doorwaySide ? building.doorwayBlocksSight : undefined,
       },
     });
     if (error) {
@@ -496,6 +504,22 @@ export default function BuildingLibraryItemEditor({
               </Row>
             </Section>
 
+            <Section title="WALL RULES">
+              <Note>These rules apply to the building perimeter in both combat board views. Transparent texture pixels never create openings.</Note>
+              <Btn compact
+                icon={blocksMovement ? 'check-square' : 'square'}
+                label="WALLS BLOCK MOVEMENT"
+                active={blocksMovement}
+                testID="building-walls-block-movement"
+                onPress={() => setBlocksMovement(current => !current)} />
+              <Btn compact
+                icon={blocksSight ? 'check-square' : 'square'}
+                label="WALLS BLOCK LINE OF SIGHT"
+                active={blocksSight}
+                testID="building-walls-block-sight"
+                onPress={() => setBlocksSight(current => !current)} />
+            </Section>
+
             <Section title="ROOF">
               <Row>
                 {ROOFS.map(style => (
@@ -673,6 +697,18 @@ export default function BuildingLibraryItemEditor({
                       testIDPrefix="building-doorway-offset"
                       onChange={value => setRoof({ doorwayOffset: value })} />
                   </Row>
+                  <Btn compact
+                    icon={building.doorwayBlocksMovement ? 'check-square' : 'square'}
+                    label="DOORWAY BLOCKS MOVEMENT"
+                    active={building.doorwayBlocksMovement === true}
+                    testID="building-doorway-blocks-movement"
+                    onPress={() => setRoof({ doorwayBlocksMovement: !building.doorwayBlocksMovement })} />
+                  <Btn compact
+                    icon={building.doorwayBlocksSight ? 'check-square' : 'square'}
+                    label="DOORWAY BLOCKS LINE OF SIGHT"
+                    active={building.doorwayBlocksSight === true}
+                    testID="building-doorway-blocks-sight"
+                    onPress={() => setRoof({ doorwayBlocksSight: !building.doorwayBlocksSight })} />
                 </>
               ) : null}
             </Section>

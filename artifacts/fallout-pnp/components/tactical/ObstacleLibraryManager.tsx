@@ -161,6 +161,8 @@ export function ObstacleLibraryManager(props: {
     displayMode: 'building',
     defaultHeight: 2.75,
     defaultExtrusionHeight: 2.75,
+    blocksMovement: true,
+    blocksSight: true,
     building: createBuildingDefinition(),
   });
 
