@@ -639,6 +639,30 @@ test('NOz requires available Nitrous tanks and damages the engine by 5 HP per us
   }), null);
 });
 
+test('NOz spending the final 5 engine HP stops the vehicle and blocks movement and another boost', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const withNoz = {
+    ...base,
+    enhancements: ['NOz Booster'],
+    nitrousTanksAvailable: true,
+    inMotion: true,
+    systems: base.systems.map(system => system.kind === 'engine'
+      ? { ...system, currentHp: 5, maxHp: 10 }
+      : system),
+  };
+
+  assert.equal(vehicleNozBoosterBlockReason(withNoz), null);
+  assert.equal(vehicleCanStartMoving(withNoz), true);
+  const stopped = useVehicleNozBooster(withNoz);
+  assert.ok(stopped);
+  assert.equal(stopped.systems.find(system => system.kind === 'engine')?.currentHp, 0);
+  assert.equal(stopped.inMotion, false);
+  assert.equal(vehicleCanStartMoving(stopped), false);
+  assert.equal(vehicleNozBoosterBlockReason(stopped), 'Engine inoperative: vehicle cannot move.');
+  assert.equal(useVehicleNozBooster(stopped), null);
+});
+
 test('mounted vehicle weapons resolve to combat weapons, including duplicate mounts', () => {
   const abrams = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'm1a1_abrams');
   assert.ok(abrams);

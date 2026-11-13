@@ -494,6 +494,114 @@ appId: ${APP_ID}
     id: combat-attacker-noz-engine-status
     text: "Engine 45/50 HP"
 
+# Exactly 5/10 engine HP remains operational; NOz spends the last 5 HP and halts the vehicle.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-max-engine
+- eraseText: 8
+- inputText: "10"
+- hideKeyboard
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
+- inputText: "5"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 5/10 HP"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- tapOn:
+    id: combat-attacker-noz-boost
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 0/10 HP · unavailable while destroyed"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+    text: "Engine inoperative: vehicle cannot move."
+- assertVisible:
+    id: combat-attacker-vehicle-block-reason
+    text: "Engine inoperative: vehicle cannot move."
+
+# The same vehicle is stopped when targeted after NOz destroys its engine.
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: UP
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Stopped"
+
+# Restore the Corvega's normal engine profile for the remaining system-boundary checks.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-max-engine
+- eraseText: 8
+- inputText: "50"
+- hideKeyboard
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
+- inputText: "17"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-defender-card
+    direction: UP
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+
 # Engine failure stops movement, blocks Pilot and NOz, and removes the moving-target penalty.
 - tapOn: "Characters"
 - scrollUntilVisible:

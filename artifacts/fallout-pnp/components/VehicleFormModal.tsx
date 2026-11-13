@@ -481,7 +481,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                       <TextInput testID={`vehicle-system-current-${system.id}`} value={String(system.currentHp)} onChangeText={value => patchSystem(system.id, { currentHp: Number(value) || 0 })} keyboardType="numeric" style={textInputStyle(colors)} />
                     </View>
                     <View style={{ width: 60, gap: 2 }}>{label('MAX')}
-                      <TextInput value={String(system.maxHp)} onChangeText={value => patchSystem(system.id, { maxHp: Number(value) || 1 })} keyboardType="numeric" style={textInputStyle(colors)} />
+                      <TextInput testID={`vehicle-system-max-${system.id}`} value={String(system.maxHp)} onChangeText={value => patchSystem(system.id, { maxHp: Number(value) || 1 })} keyboardType="numeric" style={textInputStyle(colors)} />
                     </View>
                     <TouchableOpacity onPress={() => removeSystem(system.id)} accessibilityLabel={`Remove ${system.name}`}>
                       <Feather name="x" size={17} color={colors.destructive} />
