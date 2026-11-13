@@ -36,6 +36,13 @@ const mechanic = {
   conditions: [],
 };
 
+const lowRepairMechanic = {
+  ...mechanic,
+  id: `native-robot-repair-low-skill-mechanic-${runId}`,
+  name: `${campaignName} Low Repair Mechanic`,
+  skills: { ...DEFAULT_SKILLS, repair: 0 },
+};
+
 function robot(suffix, label, currentHp, maxHp, traits = []) {
   return {
     ...mechanic,
@@ -54,7 +61,9 @@ const bundle = createCampaignBundle(
     campaignName,
     characters: [
       mechanic,
+      lowRepairMechanic,
       robot("failure", "Failure Robot", 20, 40),
+      robot("rolled-failure", "Rolled Failure Robot", 20, 40),
       robot("success", "Success Robot", 20, 40),
       robot("tight-nuts", "Tight Nuts Robot", 20, 40, ["tight_nuts"]),
       robot("capped", "Capped Robot", 39, 40),

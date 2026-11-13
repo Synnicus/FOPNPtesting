@@ -1,5 +1,5 @@
 # Imports a disposable campaign and exercises Repair Robot HP from the native
-# GM skill sheet, including failure, Tight Nuts, and maximum-HP capping.
+# GM skill sheet, including automatic and rolled failure, Tight Nuts, and capping.
 appId: ${APP_ID}
 ---
 - launchApp
@@ -46,6 +46,36 @@ appId: ${APP_ID}
 - assertVisible:
     id: robot-repair-result
     text: ".*FAILURE.*no HP restored.*"
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "20/40"
+- tapOn:
+    id: close-combat-skill
+
+# A zero-Repair mechanic's actual d100 roll fails and leaves the robot unchanged.
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Low Repair Mechanic"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Rolled Failure Robot"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME} Rolled Failure Robot"
+- scrollUntilVisible:
+    element: "USE SKILL"
+    direction: DOWN
+- tapOn: "USE SKILL"
+- assertVisible: "REPAIR ROBOT HP"
+- assertVisible: "Mechanic’s Repair: 0%"
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "20/40"
+- tapOn:
+    id: robot-repair-roll-d100
+- assertVisible:
+    id: robot-repair-result
+    text: ".*Repair check [0-9]+: FAILURE · no HP restored"
 - assertVisible:
     id: robot-repair-target-hp
     text: "20/40"
