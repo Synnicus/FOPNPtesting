@@ -75,7 +75,7 @@ test('visualizer and calculator remove duplicate paid ammo controls', () => {
   assert.match(combatHudSource, /testID="combat-hud-reload"/);
   assert.doesNotMatch(combatHudSource, /combat-hud-change-ammo|CHANGE AMMO|AMMO ·/);
   assert.doesNotMatch(visualizerSource, /onOpenAmmoPicker/);
-  assert.match(source, /const ammoPickerSelectableTypes = automaticInventoryTrackingEnabled && ammoPickerOwner[\s\S]*?ammoPickerCompatibleTypes\.filter\(ammo => getInventoryItemQuantity\(ammoPickerOwner\.inventoryItems, 'ammo', ammo\.id\) > 0\)/);
+  assert.match(source, /const ammoPickerSelectableTypes = automaticInventoryTrackingEnabled && ammoPickerOwner[\s\S]*?ammoPickerCompatibleTypes\.filter\(ammo => ammo\.id === ammoPickerLoadedId\s*\|\|\s*getInventoryItemQuantity\(ammoPickerOwner\.inventoryItems, 'ammo', ammo\.id\) > 0\)/);
   assert.doesNotMatch(source, /openFreeAmmoPicker|showAmmoPicker/);
   assert.match(source, /tabs=\{\[\s*\{\s*key: 'weapon', label: tr\('WEAPONS'\) \},\s*\{\s*key: 'ammo', label: tr\('AMMO'\) \},\s*\]\}/);
 });

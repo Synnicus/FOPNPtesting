@@ -6562,7 +6562,8 @@ export default function CombatScreen() {
     ? ammoPickerWeapon.compatibleAmmo.map(id => getAmmoById(id, allAmmo)).filter((ammo): ammo is AmmoType => !!ammo)
     : [];
   const ammoPickerSelectableTypes = automaticInventoryTrackingEnabled && ammoPickerOwner
-    ? ammoPickerCompatibleTypes.filter(ammo => getInventoryItemQuantity(ammoPickerOwner.inventoryItems, 'ammo', ammo.id) > 0)
+    ? ammoPickerCompatibleTypes.filter(ammo => ammo.id === ammoPickerLoadedId
+      || getInventoryItemQuantity(ammoPickerOwner.inventoryItems, 'ammo', ammo.id) > 0)
     : ammoPickerCompatibleTypes;
 
   const combatModals = (

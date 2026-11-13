@@ -17,6 +17,36 @@ const weaponById = (id: string) => {
   return weapon;
 };
 
+test('ammo picker keeps a loaded custom round visible but unavailable without reserves', () => {
+  const selectorStart = combatSource.indexOf('const ammoPickerSelectableTypes =');
+  const selectorEnd = combatSource.indexOf('\n\n  const combatModals', selectorStart);
+  const selector = combatSource.slice(selectorStart, selectorEnd);
+  assert.ok(selectorStart >= 0 && selectorEnd > selectorStart);
+  assert.match(
+    selector,
+    /ammoPickerCompatibleTypes\.filter\(ammo => ammo\.id === ammoPickerLoadedId\s*\|\|\s*getInventoryItemQuantity\(ammoPickerOwner\.inventoryItems, 'ammo', ammo\.id\) > 0\)/,
+    'with inventory tracking, a loaded custom round stays visible at zero reserve while all other options need reserves',
+  );
+
+  const optionStart = combatSource.indexOf('] : ammoPickerSelectableTypes.map(ammo => ({');
+  const optionEnd = combatSource.indexOf('\n        }))}', optionStart);
+  const options = combatSource.slice(optionStart, optionEnd);
+  assert.ok(optionStart >= 0 && optionEnd > optionStart);
+  assert.match(options, /ammo\.id === ammoPickerLoadedId \? '  \(loaded\)'/,
+    'the zero-reserve round is explicitly marked as loaded');
+  assert.match(options, /disabled: ammo\.id === ammoPickerLoadedId/,
+    'the loaded round remains visible but cannot be selected to switch');
+
+  const handlerStart = combatSource.indexOf('const handleSetAmmo');
+  const handlerEnd = combatSource.indexOf('// Equip into a specific hand', handlerStart);
+  const handler = combatSource.slice(handlerStart, handlerEnd);
+  assert.match(
+    handler,
+    /automaticInventoryTrackingEnabled && newAmmoId[\s\S]*?getInventoryItemQuantity\(ammoOwner\.inventoryItems, 'ammo', newAmmoId\) <= 0[\s\S]*?return;/,
+    'the action handler still rejects an unowned round even if selection is invoked directly',
+  );
+});
+
 test('variable-damage grenade launchers, mortars, and rocket launchers leave projectile damage to ammo', () => {
   const variableDamageLauncherIds = [
     'm_78_grenade_launcher',
