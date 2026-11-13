@@ -11,6 +11,10 @@ export const CONSUMABLE_CATEGORIES: readonly ConsumableCategory[] = [
 
 const categorySet = new Set<string>(CONSUMABLE_CATEGORIES);
 
+export function isConsumableBlockedByRabid(traits: readonly string[] | undefined): boolean {
+  return (traits ?? []).some(trait => trait.toLowerCase().replace(/[-\s]+/g, '_') === 'rabid');
+}
+
 export function isCustomConsumableRecord(value: unknown): value is CustomConsumable {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;

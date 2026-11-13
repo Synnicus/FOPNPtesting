@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  isConsumableBlockedByRabid,
   isCustomConsumableRecord,
   sanitizeCustomConsumables,
   validateCustomConsumable,
 } from './consumables.ts';
 import type { CustomConsumable } from '../context/types.ts';
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 
 const example: CustomConsumable = {
   id: 'custom-tonic',
@@ -16,6 +19,32 @@ const example: CustomConsumable = {
   effectText: 'The GM decides whether it has any mechanical effect.',
   isCustom: true,
 };
+
+const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+
+test('Rabid blocks chem and alcohol use only while the current trait is present', () => {
+  const traits = ['rabid'];
+  assert.equal(isConsumableBlockedByRabid(traits), true);
+
+  traits.splice(traits.indexOf('rabid'), 1);
+  assert.equal(isConsumableBlockedByRabid(traits), false);
+  assert.equal(isConsumableBlockedByRabid(undefined), false);
+  assert.equal(isConsumableBlockedByRabid(['night_person']), false);
+});
+
+test('chem and alcohol handlers block before inventory or AP can be spent', () => {
+  for (const handlerName of ['handleTakeChem', 'handleTakeAlcohol']) {
+    const start = combatScreen.indexOf(`const ${handlerName} = useCallback(`);
+    assert.ok(start >= 0, `${handlerName} remains available in combat`);
+    const end = combatScreen.indexOf('\n  }, [attacker', start);
+    assert.ok(end > start, `${handlerName} remains bounded by its current-attacker callback`);
+    const handler = combatScreen.slice(start, end);
+    const rabidGuardIndex = handler.indexOf('isConsumableBlockedByRabid(attacker.traits)');
+    const inventoryUseIndex = handler.indexOf('useInventoryItem(');
+    assert.ok(rabidGuardIndex >= 0, `${handlerName} checks the current attacker's traits`);
+    assert.ok(inventoryUseIndex > rabidGuardIndex, `${handlerName} blocks before inventory/AP use`);
+  }
+});
 
 test('custom consumables accept valid catalog entries and reject duplicate names', () => {
   assert.equal(isCustomConsumableRecord(example), true);

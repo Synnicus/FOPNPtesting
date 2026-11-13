@@ -68,6 +68,7 @@ import { getInventoryItemQuantity } from '@/data/inventory';
 import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs } from '@/data/tools';
 import { makePoisonedEffect, poisonExposuresForAttack, poisonStreamTargetIds, resolvePoisonResistance, resolvePoisonStream, type PoisonResistanceResult, type PoisonStreamExposureResult, type PoisonStreamTarget } from '@/data/poisonEffects';
 import { ALCOHOL_CONSUMABLES, CHEMS, getChem } from '@/data/chems';
+import { isConsumableBlockedByRabid } from '@/data/consumables';
 import { CHEM_AP_COST, makeChemEffect, computeEffectModifiers, effectiveSpecial, computePerkStatBonuses } from '@/data/effects';
 import { computeTraitEffects } from '@/data/traits';
 import { applyTightNutsDamageResistance, isCriticalFailureRoll } from '@/data/traitRules';
@@ -3430,7 +3431,7 @@ export default function CombatScreen() {
   // committed together when Automatic Inventory Tracking is enabled.
   const handleTakeChem = useCallback((chemId: string) => {
     if (!attacker) return;
-    if ((attacker.traits ?? []).includes('rabid')) {
+    if (isConsumableBlockedByRabid(attacker.traits)) {
       notify('Chem Has No Effect', `${attacker.name} has the Rabid trait; chems and stimpaks have no effect.`);
       return;
     }
@@ -3463,7 +3464,7 @@ export default function CombatScreen() {
 
   const handleTakeAlcohol = useCallback(() => {
     if (!attacker) return;
-    if ((attacker.traits ?? []).includes('rabid')) {
+    if (isConsumableBlockedByRabid(attacker.traits)) {
       notify('Alcohol Has No Effect', `${attacker.name} has the Rabid trait; chems have no effect.`);
       return;
     }
