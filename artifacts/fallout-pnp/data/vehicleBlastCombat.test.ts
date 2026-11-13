@@ -126,6 +126,76 @@ test('direct-hit area target stays assigned to the nearest blast zone', () => {
   assert.match(modal, /disabled=\{initialAttack\?\.directHitTargetId === c\.id\}/, 'direct-hit targets cannot be moved outside the blast');
 });
 
+test('editing a missing blast range while open moves only the direct hit to the new nearest zone', () => {
+  const profile = {
+    id: 'custom:range-edit-regression',
+    name: 'Range edit regression',
+    rangeUnit: 'hex' as const,
+    effects: [
+      {
+        id: 'blast',
+        kind: 'explosion' as const,
+        damageDieCount: 0,
+        damageDie: 0,
+        damageBonus: 0,
+        damageType: 'explosion' as const,
+        radius: 5,
+      },
+      {
+        id: 'fragmentation',
+        kind: 'explosion' as const,
+        damageDieCount: 0,
+        damageDie: 0,
+        damageBonus: 0,
+        damageType: 'explosion' as const,
+      },
+    ],
+  };
+  const initialZones = buildAreaDamageZones(profile, {}, { blast: 10, fragmentation: 4 });
+  const initialTargetZones = {
+    direct: initialZones[0].id,
+    bystander: initialZones[0].id,
+  };
+
+  // This models saving the missing range while the modal stays open: its
+  // updated rangeOverrides prop rebuilds the available zones immediately.
+  const updatedZones = buildAreaDamageZones(
+    profile,
+    { [profile.id]: { fragmentation: 2 } },
+    { blast: 10, fragmentation: 4 },
+  );
+  const updatedTargetZones = assignDirectHitToNearestZone(
+    initialTargetZones,
+    'direct',
+    updatedZones,
+  );
+  const submittedAttack: AreaAttack = {
+    kind: 'explosion',
+    rawDamage: 10,
+    profileId: profile.id,
+    zones: updatedZones,
+    targetZones: updatedTargetZones,
+    directHitTargetId: 'direct',
+  };
+
+  assert.equal(updatedZones[0].id, `${profile.id}:zone:2`);
+  assert.equal(submittedAttack.targetZones?.direct, updatedZones[0].id);
+  assert.equal(
+    submittedAttack.targetZones?.bystander,
+    initialTargetZones.bystander,
+    'editing the impact range must not change another target’s selected zone',
+  );
+
+  const modal = combatSource.slice(
+    combatSource.indexOf('function AreaAttackModal'),
+    combatSource.indexOf('function CombatSkillModal'),
+  );
+  assert.match(modal, /onSaveRange\(areaProfile\.id,\s*componentId,\s*range\)/);
+  assert.match(modal, /const areaZones = areaProfile\s*\? buildAreaDamageZones\(\s*areaProfile,\s*rangeOverrides/);
+  assert.match(modal, /setTargetZones\(previous => assignDirectHitToNearestZone\([\s\S]*?areaZones,\s*\)\);\s*\},\s*\[visible,\s*initialAttack\?\.directHitTargetId,\s*nearestBlastZoneId\]\)/);
+  assert.match(modal, /targetZones:\s*resolvedTargetZones/);
+});
+
 test('area blast system validation ignores stale systems but requires a valid added system', () => {
   const eligible = ['engine', 'drive'];
   assert.equal(areaVehicleSystemSelectionMissing(['structure', 'engine'], eligible, false), false);
