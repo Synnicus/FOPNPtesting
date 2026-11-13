@@ -30,7 +30,7 @@ import {
   type CampaignStateSnapshot,
 } from './portableExports.ts';
 import type { AmmoType } from './ammo.ts';
-import type { Character, Weapon } from '../context/types.ts';
+import { EMPTY_NATURAL_PROTECTION, type Character, type Weapon } from '../context/types.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
@@ -1513,6 +1513,164 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     if (renderer) await act(async () => renderer!.unmount());
     hooks.deregister();
     delete globals.__vehicleBlastStorage;
+    if (previousActEnvironment === undefined) delete globals.IS_REACT_ACT_ENVIRONMENT;
+    else globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});
+
+test('AppContext confines cannon splash to each nearby character zone', async () => {
+  const storageUrl = 'test:cannon-splash-storage';
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === '@react-native-async-storage/async-storage') {
+        return { url: storageUrl, shortCircuit: true };
+      }
+      if (specifier === 'react-native' || specifier === 'expo-file-system') {
+        return { url: `test:${specifier}`, shortCircuit: true };
+      }
+      if (specifier.startsWith('@/')) {
+        return nextResolve(new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, context);
+      }
+      if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
+        return nextResolve(`${specifier}.ts`, context);
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url === storageUrl) {
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: 'export default globalThis.__cannonSplashStorage;',
+        };
+      }
+      if (url === 'test:react-native') {
+        return { format: 'module', shortCircuit: true, source: "export const Platform = { OS: 'web' };" };
+      }
+      if (url === 'test:expo-file-system') {
+        return { format: 'module', shortCircuit: true, source: 'export class Directory {} export const Paths = {};' };
+      }
+      if (url.startsWith(new URL('../', import.meta.url).href) && /\.tsx?$/.test(url)) {
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React },
+          }).outputText,
+        };
+      }
+      return nextLoad(url, context);
+    },
+  });
+  const globals = globalThis as typeof globalThis & {
+    IS_REACT_ACT_ENVIRONMENT?: boolean;
+    __cannonSplashStorage?: {
+      getItem(key: string): Promise<string | null>;
+      setItem(key: string, value: string): Promise<void>;
+    };
+  };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let storedCampaignSnapshot: string | null = null;
+  globals.__cannonSplashStorage = {
+    async getItem() {
+      return storedCampaignSnapshot;
+    },
+    async setItem(_key, value) {
+      storedCampaignSnapshot = value;
+    },
+  };
+
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    const { AppProvider, useApp } = await import('../context/AppContext.tsx');
+    let app: ReturnType<typeof useApp> | undefined;
+    const current = () => app as ReturnType<typeof useApp>;
+    function Consumer() {
+      app = useApp();
+      return null;
+    }
+
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
+    });
+    assert.ok(app);
+
+    const cannonProfile = VEHICLE_CANNON_AREA_PROFILES.find(
+      profile => profile.id === 'vehicle-cannon:rheinmetall_120mm_gun',
+    );
+    assert.ok(cannonProfile, 'the built-in 120 mm cannon profile exists');
+    const zones = buildAreaDamageZones(cannonProfile, {}, { blast: 70, concussion: 6 });
+    const innerBlastZone = zones.find(zone => zone.minDistance === 0 && zone.maxDistance === 20);
+    const outerConcussionZone = zones.find(zone => zone.minDistance === 21 && zone.maxDistance === 100);
+    assert.ok(innerBlastZone, 'the inner zone contains the full cannon blast');
+    assert.ok(outerConcussionZone, 'the outer zone extends the concussion range');
+    assert.deepEqual(innerBlastZone.effects.map(effect => effect.id), ['blast', 'concussion']);
+    assert.deepEqual(outerConcussionZone.effects.map(effect => effect.id), ['concussion']);
+
+    const maverick = PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!;
+    const makeProtectedTarget = (id: string, name: string): Character => ({
+      ...createCharacterFromPremade(maverick, id),
+      name,
+      maxHp: 300,
+      currentHp: 300,
+      equippedBodyArmorId: undefined,
+      equippedHelmetId: undefined,
+      naturalProtection: {
+        ...EMPTY_NATURAL_PROTECTION,
+        dtExplosion: 5,
+        drExplosion: 25,
+      },
+    });
+    const innerTarget = makeProtectedTarget('cannon-inner-character', 'Inner target');
+    const outerTarget = makeProtectedTarget('cannon-outer-character', 'Outer target');
+    await act(async () => {
+      current().addCharacter(innerTarget);
+      current().addCharacter(outerTarget);
+    });
+
+    const attack: AreaAttack = {
+      ...areaDamageProfileToAttack(cannonProfile),
+      zones,
+      targetZones: {
+        [innerTarget.id]: innerBlastZone.id,
+        [outerTarget.id]: outerConcussionZone.id,
+      },
+    };
+    await act(async () => {
+      current().applyAreaAttack(attack, [innerTarget.id, outerTarget.id]);
+    });
+
+    const receipt = current().areaAttackReceipt!;
+    const innerResult = receipt.results.find(result => result.targetId === innerTarget.id)!;
+    const outerResult = receipt.results.find(result => result.targetId === outerTarget.id)!;
+    assert.equal(innerResult.zoneId, innerBlastZone.id);
+    assert.deepEqual(
+      innerResult.componentBreakdown?.map(component => component.split(':')[0]),
+      ['Blast', 'Concussion'],
+      'the inner character receives both blast and concussion',
+    );
+    assert.deepEqual(
+      outerResult.componentBreakdown?.map(component => component.split(':')[0]),
+      ['Concussion'],
+      'the outer character receives no blast damage',
+    );
+    assert.equal(innerResult.damage, 54, 'blast DT and DR plus concussion DR are each applied once');
+    assert.equal(outerResult.damage, 5, 'outer concussion ignores DT and applies DR once');
+    assert.equal(
+      current().characters.find(character => character.id === innerTarget.id)?.currentHp,
+      innerTarget.currentHp - innerResult.damage,
+      'the inner character loses exactly the receipt damage',
+    );
+    assert.equal(
+      current().characters.find(character => character.id === outerTarget.id)?.currentHp,
+      outerTarget.currentHp - outerResult.damage,
+      'the outer character loses only concussion damage',
+    );
+  } finally {
+    if (renderer) await act(async () => renderer!.unmount());
+    hooks.deregister();
+    delete globals.__cannonSplashStorage;
     if (previousActEnvironment === undefined) delete globals.IS_REACT_ACT_ENVIRONMENT;
     else globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
   }
