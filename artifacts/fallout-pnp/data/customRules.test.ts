@@ -199,16 +199,18 @@ test('HP-threshold perk templates retain their trigger and only activate below t
     minLevel: 1,
     maxRanks: 1,
     programmatic: true,
-    conditions: { hpBelowPercent: 50 },
+    conditions: { hpBelowPercent: 50, statuses: ['poisoned'] },
     effects: [{ id: 'to-hit', kind: 'toHit', value: 4 }],
   };
   const owner = { ...character, perks: [{ perkId: 'custom-perk', rank: 1 }] };
   const atThreshold = { ...owner, currentHp: 50, maxHp: 100 } as Character;
   const belowThreshold = { ...owner, currentHp: 49, maxHp: 100 } as Character;
   const aboveThreshold = { ...owner, currentHp: 51, maxHp: 100 } as Character;
+  const missingStatus = { ...belowThreshold, conditions: [] } as Character;
   assert.equal(computeCustomPerkEffects(atThreshold, [perk]).toHit, 0);
   assert.equal(computeCustomPerkEffects(belowThreshold, [perk]).toHit, 4);
   assert.equal(computeCustomPerkEffects(aboveThreshold, [perk]).toHit, 0);
+  assert.equal(computeCustomPerkEffects(missingStatus, [perk]).toHit, 0);
   assert.equal(computeCustomPerkEffects({ ...belowThreshold, maxHp: 0 }, [perk]).toHit, 0);
   assert.equal(validateCustomPerk(perk), true);
   assert.equal(validateCustomPerk({

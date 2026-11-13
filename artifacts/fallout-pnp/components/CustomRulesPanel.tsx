@@ -1096,6 +1096,7 @@ export default function CustomRulesPanel({
           </Text>
           <Field
             label="ACTIVATE BELOW HP (% OF MAXIMUM)"
+            testID="custom-perk-hp-threshold"
             value={perkHpBelowPercent}
             onChangeText={setPerkHpBelowPercent}
             placeholder="Leave blank for no HP threshold"
