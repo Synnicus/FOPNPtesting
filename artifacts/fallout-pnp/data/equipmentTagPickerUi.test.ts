@@ -108,6 +108,7 @@ async function renderTagMenu(locale: string, options: Array<{ id: string; label:
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   globals.__tagMenuLocale = locale;
   let renderer: ReactTestRenderer | undefined;
+  const toggledTagIds: string[] = [];
 
   await act(async () => {
     renderer = create(React.createElement(SelectableTagMenu, {
@@ -117,7 +118,7 @@ async function renderTagMenu(locale: string, options: Array<{ id: string; label:
       testID: 'tag-search-test',
       options,
       selectedTagIds: [],
-      onToggle: () => {},
+      onToggle: (tagId: string) => toggledTagIds.push(tagId),
       onAddCustomTag: () => {},
       searchable: true,
     }));
@@ -142,6 +143,14 @@ async function renderTagMenu(locale: string, options: Array<{ id: string; label:
           && typeof node.props.testID === 'string'
           && node.props.testID.startsWith('tag-search-test-option-'))
         .map(node => String(node.props.testID).slice('tag-search-test-option-'.length));
+    },
+    async select(tagId: string) {
+      await act(async () => {
+        renderer!.root.findByProps({ testID: `tag-search-test-option-${tagId}` }).props.onPress();
+      });
+    },
+    getToggledTagIds() {
+      return [...toggledTagIds];
     },
     async close() {
       await act(async () => renderer!.unmount());
@@ -232,6 +241,31 @@ test('search matches custom campaign tag names without accent or case sensitivit
 
     await ui.search('campaign-tag-special');
     assert.deepEqual(ui.getOptionIds(), ['campaign-tag-special']);
+  } finally {
+    await ui.close();
+  }
+});
+
+test('same-name campaign tags stay individually searchable and selectable by ID', async () => {
+  const ui = await renderTagMenu('en', [
+    { id: 'campaign-tag-alpha', label: 'Field Gear', appliesTo: 'weapon' },
+    { id: 'campaign-tag-beta', label: 'Field Gear', appliesTo: 'weapon' },
+  ]);
+  try {
+    await ui.search('Field Gear');
+    assert.deepEqual(ui.getOptionIds(), ['campaign-tag-alpha', 'campaign-tag-beta']);
+
+    await ui.select('campaign-tag-alpha');
+    assert.deepEqual(ui.getToggledTagIds(), ['campaign-tag-alpha']);
+
+    await ui.select('campaign-tag-beta');
+    assert.deepEqual(ui.getToggledTagIds(), ['campaign-tag-alpha', 'campaign-tag-beta']);
+
+    await ui.search('campaign-tag-alpha');
+    assert.deepEqual(ui.getOptionIds(), ['campaign-tag-alpha']);
+
+    await ui.search('campaign-tag-beta');
+    assert.deepEqual(ui.getOptionIds(), ['campaign-tag-beta']);
   } finally {
     await ui.close();
   }
