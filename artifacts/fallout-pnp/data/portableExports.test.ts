@@ -2583,12 +2583,53 @@ test('portable campaign imports require custom weapon tags for their programmati
   assert.equal(attackRoll <= baseChanceToHit, false,
     'the same attack misses without the imported mod');
 
+  const rangeOnlyEffects = computeCustomWeaponModEffects(
+    [inferredTagMod.id], importedMods, importedWeapon,
+  );
+  const effectiveRange = importedWeapon.rangeNormal + rangeOnlyEffects.range;
+  const boardDistance = 24;
+  const statRange = 9; // Perception 5: 2 × Perception − 1.
+  const distancePenalty = (weaponRange: number) =>
+    -3 * Math.max(0, Math.ceil(boardDistance - Math.max(0, weaponRange) - statRange));
+  const baseDistancePenalty = distancePenalty(importedWeapon.rangeNormal);
+  const importedDistancePenalty = distancePenalty(effectiveRange);
+  const attackChance = (weaponRange: number) =>
+    Math.max(1, Math.min(99, 45 + distancePenalty(weaponRange)));
+  const attackRollAtDistance = 35;
+  assert.equal(rangeOnlyEffects.toHit, 0, 'the selected range upgrade has no separate to-hit bonus');
+  assert.equal(rangeOnlyEffects.range, 3, 'the imported selected upgrade adds three range');
+  assert.equal(effectiveRange, 13, 'the imported weapon uses its base range plus the selected upgrade');
+  assert.equal(baseDistancePenalty, -15, 'the unmodified weapon incurs the full distance penalty');
+  assert.equal(importedDistancePenalty, -6, 'the imported range upgrade reduces the distance penalty');
+  assert.equal(attackChance(importedWeapon.rangeNormal), 30);
+  assert.equal(attackChance(effectiveRange), 39);
+  assert.equal(attackRollAtDistance <= attackChance(importedWeapon.rangeNormal), false,
+    'the attack misses without the imported range upgrade');
+  assert.equal(attackRollAtDistance <= attackChance(effectiveRange), true,
+    'the imported range upgrade changes the same distant attack into a hit');
+
+  const effectiveRangeCalculation = combatScreen.slice(
+    combatScreen.indexOf('// Effective weapon range:'),
+    combatScreen.indexOf('const boardSource', combatScreen.indexOf('// Effective weapon range:')),
+  );
+  assert.match(effectiveRangeCalculation, /modBonuses\.range/,
+    'combat effective range includes the computed imported weapon-mod bonus');
+  const distanceCalculation = combatScreen.slice(
+    combatScreen.indexOf('const rangeMod ='),
+    combatScreen.indexOf('const boardCorridor', combatScreen.indexOf('const rangeMod =')),
+  );
+  assert.match(distanceCalculation, /boardDistance[\s\S]*effectiveRange/,
+    'board distance penalties use the effective weapon range');
   const hitChanceCalculation = combatScreen.slice(
     combatScreen.indexOf('const computeCtH ='),
     combatScreen.indexOf('// Double shot:', combatScreen.indexOf('const computeCtH =')),
   );
+  assert.match(hitChanceCalculation, /\+ rangeMod/,
+    'the range-derived distance penalty is included in resolved hit chance');
   assert.match(combatScreen, /toHit: modEffects\.toHit \+ customModEffects\.toHit/);
   assert.match(hitChanceCalculation, /\+ modBonuses\.toHit/);
+  assert.match(combatScreen, /Range modifier · weapon range \$\{weapon \? effectiveRange : '—'\}/,
+    'the displayed hit-chance breakdown shows the same effective range');
   assert.match(combatScreen, /<FormulaLine label="Weapon modifications" value=\{`\$\{modBonuses\.toHit >= 0 \? '\+' : ''\}\$\{modBonuses\.toHit\}%`\}/);
 });
 
