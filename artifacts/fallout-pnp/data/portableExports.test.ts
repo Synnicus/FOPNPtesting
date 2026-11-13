@@ -96,6 +96,7 @@ const portraitOwnerId = (asset: PortablePortraitAsset) =>
   asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const campaignScreen = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
+const equipmentScreen = readFileSync(new URL('../app/(tabs)/equipment.tsx', import.meta.url), 'utf8');
 const appContextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
 
 function sourceBetween(source: string, start: string, end: string): string {
@@ -3611,14 +3612,15 @@ test('portable campaigns preserve deployed vehicle mounts, duplicate quantities,
   assert.equal(resolvedCrew.gunner, null, 'stored gunner reference remains harmless after import');
 });
 
-test('portable campaign imports show saved NOz tank status in vehicle details', () => {
+test('portable campaign imports show saved and legacy NOz tank status in vehicle details', () => {
   const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
   assert.ok(base);
 
   for (const [enhancements, tanksAvailable, expectedStatus] of [
     [['NOz Booster'], true, 'Available'],
     [['NOz Booster'], false, 'Unavailable'],
-    [[], true, null],
+    [['NOz Booster'], undefined, 'Unavailable'],
+    [[], undefined, null],
   ] as const) {
     const source: VehicleProfile = {
       ...base,
@@ -3626,7 +3628,7 @@ test('portable campaign imports show saved NOz tank status in vehicle details', 
       name: 'Imported NOz Test Vehicle',
       isCustom: true,
       enhancements: [...enhancements],
-      nitrousTanksAvailable: tanksAvailable,
+      ...(tanksAvailable === undefined ? {} : { nitrousTanksAvailable: tanksAvailable }),
     };
     const parsed = parseCampaignFile(JSON.stringify(createCampaignBundle({
       ...state,
@@ -3637,8 +3639,20 @@ test('portable campaign imports show saved NOz tank status in vehicle details', 
     if (!parsed.ok || parsed.source !== 'portable') continue;
     const imported = parsed.bundle.state.customVehicles?.find(vehicle => vehicle.id === source.id);
     assert.ok(imported, 'imported vehicle remains in the campaign catalog');
+    assert.equal(imported.nitrousTanksAvailable, tanksAvailable);
     assert.equal(vehicleNozTankStatus(imported), expectedStatus);
   }
+
+  const details = sourceBetween(
+    equipmentScreen,
+    'function VehicleDetailsModal(',
+    '// ─── Equipment Screen',
+  );
+  assert.match(details, /const nozTankStatus = vehicleNozTankStatus\(vehicle\);/);
+  assert.match(details, /nozTankStatus !== null/);
+  assert.match(details, />Nitrous tanks</);
+  assert.match(details, /testID="vehicle-nitrous-tanks-status"/);
+  assert.match(details, /\{nozTankStatus\}/);
 });
 
 test('campaign imports reject duplicate mount IDs before replacing campaign state', async () => {
@@ -3927,6 +3941,23 @@ test('standalone vehicle files preserve Nitrous availability and accept legacy f
   assert.equal(legacyFile.ok, true, 'legacy files without a tank setting remain importable');
   if (legacyFile.ok && legacyFile.kind === 'vehicle') {
     assert.equal(legacyFile.bundle.vehicle.nitrousTanksAvailable, undefined);
+    assert.equal(vehicleNozTankStatus(legacyFile.bundle.vehicle), null);
+  }
+
+  const legacyNozBundle = createVehicleBundle({
+    ...source,
+    enhancements: ['NOz Booster'],
+  });
+  const { nitrousTanksAvailable: _legacyNozTankSetting, ...legacyNozVehicle } = legacyNozBundle.vehicle;
+  const legacyNozFile = parseIndividualFile(JSON.stringify({
+    ...legacyNozBundle,
+    vehicle: legacyNozVehicle,
+  }));
+
+  assert.equal(legacyNozFile.ok, true, 'legacy NOz vehicles without a tank setting remain importable');
+  if (legacyNozFile.ok && legacyNozFile.kind === 'vehicle') {
+    assert.equal(legacyNozFile.bundle.vehicle.nitrousTanksAvailable, undefined);
+    assert.equal(vehicleNozTankStatus(legacyNozFile.bundle.vehicle), 'Unavailable');
   }
 });
 
