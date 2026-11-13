@@ -183,6 +183,78 @@ test('vehicle instant death zeros only the selected system in the saved combatan
   );
 });
 
+test('nonfatal vehicle critical damage is applied only to the combat-selected system', () => {
+  const slicksVehicle = { ...BUILT_IN_VEHICLES[0], enhancements: ['Slicks'] };
+  const defender = spawnVehicleCharacter(slicksVehicle, 'critical-nonfatal');
+  const selectedSystem = resolveVehiclePerformance(defender.vehicle!).systems.find(system => system.id === 'tire-1')!;
+  const otherSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== selectedSystem.id);
+  const critical = resolveVehicleCriticalHit(
+    defender, CRITICAL_HIT_TABLE.find(entry => entry.roll === 3)!, selectedSystem.id,
+  );
+
+  assert.ok(critical);
+  assert.equal(critical.targetSystem.id, selectedSystem.id, 'the critical uses combat’s performance-resolved system selection');
+  assert.equal(critical.damageMultiplier, 3);
+  assert.equal(critical.character, defender, 'a nonfatal damage critical does not directly mutate the vehicle');
+
+  const damage = resolveDamagePipeline({
+    initialDiceDamage: 1,
+    flatDamageBonus: 0,
+    criticalMultiplier: critical.damageMultiplier ?? 1,
+    damageThreshold: 0,
+    damageResistance: 0,
+  }).finalDamage;
+  const damagedVehicle = applyVehicleSystemDamage(
+    critical.character.vehicle!, selectedSystem.id, damage,
+  );
+
+  assert.equal(
+    resolveVehiclePerformance(damagedVehicle).systems.find(system => system.id === selectedSystem.id)?.currentHp,
+    selectedSystem.currentHp - damage,
+    'the rolled critical damage is applied to the selected system',
+  );
+  assert.deepEqual(
+    damagedVehicle.systems.filter(system => system.id !== selectedSystem.id),
+    otherSystemsBefore,
+    'all unselected systems, including Structure, remain unchanged',
+  );
+});
+
+test('nonfatal vehicle critical damage changes Structure only when Structure is selected', () => {
+  const defender = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'critical-selected-structure');
+  const selectedStructure = resolveVehiclePerformance(defender.vehicle!).systems.find(system => system.kind === 'structure')!;
+  const otherSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== selectedStructure.id);
+  const critical = resolveVehicleCriticalHit(
+    defender, CRITICAL_HIT_TABLE.find(entry => entry.roll === 4)!, selectedStructure.id,
+  );
+
+  assert.ok(critical);
+  assert.equal(critical.targetSystem.id, selectedStructure.id);
+  assert.equal(critical.damageMultiplier, 2);
+
+  const damage = resolveDamagePipeline({
+    initialDiceDamage: 1,
+    flatDamageBonus: 0,
+    criticalMultiplier: critical.damageMultiplier ?? 1,
+    damageThreshold: 0,
+    damageResistance: 0,
+  }).finalDamage;
+  const damagedVehicle = applyVehicleSystemDamage(
+    critical.character.vehicle!, selectedStructure.id, damage,
+  );
+
+  assert.equal(
+    resolveVehiclePerformance(damagedVehicle).systems.find(system => system.id === selectedStructure.id)?.currentHp,
+    selectedStructure.currentHp - damage,
+    'selected Structure receives the critical damage',
+  );
+  assert.deepEqual(
+    damagedVehicle.systems.filter(system => system.id !== selectedStructure.id),
+    otherSystemsBefore,
+    'selecting Structure does not damage any subsystem',
+  );
+});
+
 test('vehicle critical resolver leaves non-vehicle combatants for the human critical effects path', () => {
   const vehicleCharacter = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'human-critical-defender');
   const humanCharacter = { ...vehicleCharacter, vehicle: undefined, currentHp: 25 };
