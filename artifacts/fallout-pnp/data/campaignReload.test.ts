@@ -2879,6 +2879,15 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(restored.customAmmo[0]?.emp, true, 'custom ammunition EMP flag survives reload');
         assert.equal(restored.customAmmo[0]?.hasBlastRadius, true, 'custom ammunition Blast Radius toggle survives reload');
         assert.deepEqual(restored.customAmmo[0]?.areaEffects, customEmpAmmo.areaEffects);
+        assert.deepEqual(
+          buildAreaDamageZones(
+            createCustomAmmoAreaDamageProfiles(restored.customAmmo)[0],
+            {},
+            { blast: 8, concussion: 0 },
+          ),
+          expectedZones,
+          'all authored EMP ammunition zones survive campaign save and provider reload',
+        );
         assert.equal(restored.customWeapons[0]?.emp, true, 'custom mine EMP flag survives reload');
         assert.deepEqual(restored.customWeapons[0]?.customAreaEffects?.[0].id, 'blast');
       } finally {

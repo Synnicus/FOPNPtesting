@@ -719,7 +719,14 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       damageDieCount: 1,
       damageDie: 6,
       damageBonus: 30,
-      radius: 0,
+      radius: 2,
+    };
+    const customOuterEmpEffect = {
+      ...customBlastEffect,
+      id: 'outer-pulse',
+      label: 'Outer pulse',
+      dmgBonus: 10,
+      radius: 8,
     };
     const customEmpAmmo: AmmoType = {
       id: 'campaign-emp-ammo',
@@ -739,7 +746,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
         dmgDie: 6,
         dmgBonus: 30,
       }],
-      areaEffects: [customBlastEffect],
+      areaEffects: [customBlastEffect, customOuterEmpEffect],
       hasBlastRadius: true,
       emp: true,
       isCustom: true,
@@ -857,6 +864,11 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.ok(importedMineProfile, 'imported custom mine creates a combat profile');
     assert.equal(importedAmmoProfile.emp, true);
     assert.equal(importedMineProfile.emp, true);
+    assert.deepEqual(
+      importedAmmoProfile.effects.map(effect => [effect.id, effect.radius]),
+      [['emp-pulse', 2], ['outer-pulse', 8]],
+      'the saved EMP round restores both authored blast ranges',
+    );
     const importedEmpWeapon = current().allWeapons.find(weapon => weapon.id === customEmpWeapon.id);
     assert.ok(importedEmpWeapon, 'compatible custom weapon imports with the campaign');
 
@@ -919,6 +931,88 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
           `${source}: ${system.name} remain unchanged`);
       }
     };
+
+    const nearEmpTarget = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+      'reloaded-multizone-emp-near-target',
+    );
+    const farEmpTarget = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
+      'reloaded-multizone-emp-far-target',
+    );
+    const nearSelectedSystem = nearEmpTarget.vehicle!.systems.find(system => system.kind === 'controls')!;
+    const farSelectedSystem = farEmpTarget.vehicle!.systems.find(system => system.kind === 'engine')!;
+    await act(async () => {
+      current().addCharacter(nearEmpTarget);
+      current().addCharacter(farEmpTarget);
+    });
+    const restoredZones = buildAreaDamageZones(
+      importedAmmoProfile,
+      {},
+      { 'emp-pulse': 40, 'outer-pulse': 15 },
+    );
+    const nearZone = restoredZones.find(zone => zone.minDistance === 0 && zone.maxDistance === 2);
+    const farZone = restoredZones.find(zone => zone.minDistance === 3 && zone.maxDistance === 8);
+    assert.ok(nearZone, 'the restored round builds its inner multi-effect zone');
+    assert.ok(farZone, 'the restored round builds its outer pulse-only zone');
+    assert.deepEqual(nearZone.effects.map(effect => effect.id), ['emp-pulse', 'outer-pulse']);
+    assert.deepEqual(farZone.effects.map(effect => effect.id), ['outer-pulse']);
+    const nearBefore = current().characters.find(character => character.id === nearEmpTarget.id)!.vehicle!;
+    const farBefore = current().characters.find(character => character.id === farEmpTarget.id)!.vehicle!;
+    await act(async () => {
+      current().applyAreaAttack({
+        ...areaDamageProfileToAttack(importedAmmoProfile),
+        rawDamage: 0,
+        zones: restoredZones,
+        targetZones: {
+          [nearEmpTarget.id]: nearZone.id,
+          [farEmpTarget.id]: farZone.id,
+        },
+        vehicleSystemTargets: {
+          [nearEmpTarget.id]: nearSelectedSystem.id,
+          [farEmpTarget.id]: farSelectedSystem.id,
+        },
+      }, [nearEmpTarget.id, farEmpTarget.id]);
+    });
+    const restoredMultiZoneReceipt = current().areaAttackReceipt!;
+    const nearResult = restoredMultiZoneReceipt.results.find(result => result.targetId === nearEmpTarget.id)!;
+    const farResult = restoredMultiZoneReceipt.results.find(result => result.targetId === farEmpTarget.id)!;
+    assert.equal(nearResult.zoneId, nearZone.id, 'the near target resolves the restored inner zone');
+    assert.equal(farResult.zoneId, farZone.id, 'the distant target resolves the restored outer zone');
+    assert.ok(nearResult.damage > farResult.damage && farResult.damage > 0,
+      'the inner zone applies its additional authored pulse damage');
+    const assertSelectedEmpSystemDamage = (
+      before: NonNullable<typeof nearEmpTarget.vehicle>,
+      after: NonNullable<typeof nearEmpTarget.vehicle>,
+      selectedSystemId: string,
+      damage: number,
+      label: string,
+    ) => {
+      for (const system of before.systems) {
+        const afterHp = after.systems.find(candidate => candidate.id === system.id)!.currentHp;
+        if (system.id === selectedSystemId) {
+          assert.equal(system.currentHp - afterHp, Math.min(damage, system.currentHp),
+            `${label}: selected electronic system takes only its zone damage`);
+        } else {
+          assert.equal(afterHp, system.currentHp,
+            `${label}: unrelated system ${system.name} stays unchanged`);
+        }
+      }
+    };
+    assertSelectedEmpSystemDamage(
+      nearBefore,
+      current().characters.find(character => character.id === nearEmpTarget.id)!.vehicle!,
+      nearSelectedSystem.id,
+      nearResult.damage,
+      'near EMP target',
+    );
+    assertSelectedEmpSystemDamage(
+      farBefore,
+      current().characters.find(character => character.id === farEmpTarget.id)!.vehicle!,
+      farSelectedSystem.id,
+      farResult.damage,
+      'far EMP target',
+    );
 
     await act(async () => current().addCharacter(importedTarget));
     const gunner = {
