@@ -24,9 +24,10 @@
     "The map contains invalid image, marker, or position data.",
     "The selected file could not be opened.",
     "Map already in campaign",
-    "\"{0}\" is already in this campaign. Keep the existing map or add another copy?",
-    "Keep existing",
-    "Add another copy"
+    "\"{0}\" is already in this campaign. Updating replaces its map image, locations, and party positions.",
+    "UPDATE EXISTING MAP",
+    "ADD ANOTHER COPY",
+    "KEEP EXISTING MAP"
   ],
   "fr": [
     "MODIFIER UN LIEU", "CONFIRMER LE PLACEMENT",
@@ -47,9 +48,10 @@
     "La carte contient des images, des marqueurs ou des positions invalides.",
     "Impossible d’ouvrir le fichier sélectionné.",
     "Carte déjà présente dans la campagne",
-    "« {0} » est déjà dans cette campagne. Garder la carte existante ou ajouter une autre copie ?",
-    "Garder l’existante",
-    "Ajouter une autre copie"
+    "« {0} » est déjà dans cette campagne. La mise à jour remplacera son image, ses lieux et les positions du groupe.",
+    "METTRE À JOUR LA CARTE EXISTANTE",
+    "AJOUTER UNE AUTRE COPIE",
+    "GARDER LA CARTE EXISTANTE"
   ],
   "it": [
     "MODIFICA LUOGO", "CONFERMA POSIZIONE",
@@ -70,9 +72,10 @@
     "La mappa contiene immagini, segnaposto o posizioni non validi.",
     "Impossibile aprire il file selezionato.",
     "Mappa già presente nella campagna",
-    "« {0} » è già in questa campagna. Mantenere la mappa esistente o aggiungerne un’altra copia?",
-    "Mantieni l’esistente",
-    "Aggiungi un’altra copia"
+    "« {0} » è già in questa campagna. L’aggiornamento sostituirà l’immagine, i luoghi e le posizioni del gruppo.",
+    "AGGIORNA MAPPA ESISTENTE",
+    "AGGIUNGI UN’ALTRA COPIA",
+    "MANTIENI MAPPA ESISTENTE"
   ],
   "de": [
     "ORT BEARBEITEN", "PLATZIERUNG BESTÄTIGEN",
@@ -93,9 +96,10 @@
     "Die Karte enthält ungültige Bilder, Markierungen oder Positionen.",
     "Die ausgewählte Datei konnte nicht geöffnet werden.",
     "Karte bereits in der Kampagne",
-    "„{0}“ ist bereits in dieser Kampagne. Vorhandene Karte behalten oder eine weitere Kopie hinzufügen?",
-    "Vorhandene behalten",
-    "Weitere Kopie hinzufügen"
+    "„{0}“ ist bereits in dieser Kampagne. Das Update ersetzt Kartenbild, Orte und Gruppenpositionen.",
+    "VORHANDENE KARTE AKTUALISIEREN",
+    "WEITERE KOPIE HINZUFÜGEN",
+    "VORHANDENE KARTE BEHALTEN"
   ],
   "es-ES": [
     "EDITAR UBICACIÓN", "CONFIRMAR POSICIÓN",
@@ -116,9 +120,10 @@
     "El mapa contiene imágenes, marcadores o posiciones no válidos.",
     "No se pudo abrir el archivo seleccionado.",
     "El mapa ya está en la campaña",
-    "«{0}» ya está en esta campaña. ¿Quieres conservar el mapa existente o añadir otra copia?",
-    "Conservar el existente",
-    "Añadir otra copia"
+    "«{0}» ya está en esta campaña. Al actualizar, se reemplazarán su imagen, ubicaciones y posiciones del grupo.",
+    "ACTUALIZAR MAPA EXISTENTE",
+    "AÑADIR OTRA COPIA",
+    "CONSERVAR MAPA EXISTENTE"
   ],
   "es-MX": [
     "EDITAR UBICACIÓN", "CONFIRMAR POSICIÓN",
@@ -139,9 +144,10 @@
     "El mapa contiene imágenes, marcadores o posiciones no válidos.",
     "No se pudo abrir el archivo seleccionado.",
     "El mapa ya está en la campaña",
-    "«{0}» ya está en esta campaña. ¿Quieres conservar el mapa existente o agregar otra copia?",
-    "Conservar el existente",
-    "Agregar otra copia"
+    "«{0}» ya está en esta campaña. Al actualizar, se reemplazarán su imagen, ubicaciones y posiciones del grupo.",
+    "ACTUALIZAR MAPA EXISTENTE",
+    "AGREGAR OTRA COPIA",
+    "CONSERVAR MAPA EXISTENTE"
   ],
   "ja": [
     "場所を編集", "配置を確定",
@@ -162,9 +168,10 @@
     "マップに無効な画像、マーカー、または位置データが含まれています。",
     "選択したファイルを開けませんでした。",
     "マップはキャンペーンに登録済みです",
-    "「{0}」はすでにこのキャンペーンにあります。既存のマップを残しますか、それともコピーを追加しますか？",
-    "既存のマップを残す",
-    "コピーを追加"
+    "「{0}」はすでにこのキャンペーンにあります。更新するとマップ画像、場所、パーティーの位置が置き換わります。",
+    "既存のマップを更新",
+    "別のコピーを追加",
+    "既存のマップを保持"
   ],
   "pl": [
     "EDYTUJ LOKACJĘ", "POTWIERDŹ POŁOŻENIE",
@@ -185,9 +192,10 @@
     "Mapa zawiera nieprawidłowe obrazy, znaczniki lub pozycje.",
     "Nie udało się otworzyć wybranego pliku.",
     "Mapa jest już w kampanii",
-    "„{0}” znajduje się już w tej kampanii. Zachować istniejącą mapę czy dodać kolejną kopię?",
-    "Zachowaj istniejącą",
-    "Dodaj kolejną kopię"
+    "„{0}” znajduje się już w tej kampanii. Aktualizacja zastąpi obraz mapy, lokacje i pozycje drużyny.",
+    "ZAKTUALIZUJ ISTNIEJĄCĄ MAPĘ",
+    "DODAJ KOLEJNĄ KOPIĘ",
+    "ZACHOWAJ ISTNIEJĄCĄ MAPĘ"
   ],
   "pt-BR": [
     "EDITAR LOCAL", "CONFIRMAR POSIÇÃO",
@@ -208,9 +216,10 @@
     "O mapa contém imagens, marcadores ou posições inválidos.",
     "Não foi possível abrir o arquivo selecionado.",
     "O mapa já está na campanha",
-    "“{0}” já está nesta campanha. Manter o mapa existente ou adicionar outra cópia?",
-    "Manter o existente",
-    "Adicionar outra cópia"
+    "“{0}” já está nesta campanha. A atualização substituirá a imagem do mapa, os locais e as posições do grupo.",
+    "ATUALIZAR MAPA EXISTENTE",
+    "ADICIONAR OUTRA CÓPIA",
+    "MANTER MAPA EXISTENTE"
   ],
   "ru": [
     "ИЗМЕНИТЬ МЕСТО", "ПОДТВЕРДИТЬ РАЗМЕЩЕНИЕ",
@@ -231,9 +240,10 @@
     "Карта содержит недопустимые изображения, маркеры или координаты.",
     "Не удалось открыть выбранный файл.",
     "Карта уже есть в кампании",
-    "«{0}» уже есть в этой кампании. Оставить существующую карту или добавить ещё одну копию?",
-    "Оставить существующую",
-    "Добавить ещё копию"
+    "«{0}» уже есть в этой кампании. Обновление заменит изображение карты, локации и позиции группы.",
+    "ОБНОВИТЬ СУЩЕСТВУЮЩУЮ КАРТУ",
+    "ДОБАВИТЬ ЕЩЁ ОДНУ КОПИЮ",
+    "ОСТАВИТЬ СУЩЕСТВУЮЩУЮ КАРТУ"
   ],
   "zh-Hans": [
     "编辑地点", "确认放置",
@@ -252,9 +262,10 @@
     "地图包含无效的图像、标记或位置数据。",
     "无法打开所选文件。",
     "地图已在战役中",
-    "“{0}”已在此战役中。保留现有地图还是再添加一份？",
-    "保留现有地图",
-    "再添加一份"
+    "“{0}”已在此战役中。更新将替换地图图像、地点和队伍位置。",
+    "更新现有地图",
+    "再添加一份",
+    "保留现有地图"
   ],
   "zh-Hant": [
     "編輯地點", "確認放置",
@@ -273,8 +284,9 @@
     "地圖包含無效的圖像、標記或位置資料。",
     "無法開啟所選檔案。",
     "地圖已在戰役中",
-    "「{0}」已在此戰役中。要保留現有地圖還是再新增一份？",
-    "保留現有地圖",
-    "再新增一份"
+    "「{0}」已在此戰役中。更新會取代地圖圖片、地點和隊伍位置。",
+    "更新現有地圖",
+    "再新增一份",
+    "保留現有地圖"
   ]
 }

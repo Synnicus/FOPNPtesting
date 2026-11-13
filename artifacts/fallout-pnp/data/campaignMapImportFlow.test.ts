@@ -166,6 +166,18 @@ const validMapJson = JSON.stringify({
   version: 1,
   map: { id: 'imported-map', name: 'Imported outpost', locations: [], party: [] },
 });
+const revisedMapJson = JSON.stringify({
+  format: 'fallout-pnp-map',
+  version: 1,
+  map: {
+    id: 'saved-map',
+    name: 'Revised map',
+    description: 'Revised export',
+    imageDataUri: 'data:image/png;base64,bmV3',
+    locations: [{ id: 'new-location', name: 'New gate', description: '', x: 0.7, y: 0.8 }],
+    party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
+  },
+});
 
 async function renderPanel(platform: 'web' | 'ios') {
   const { default: CampaignToolsPanel } = await loadPanel();
@@ -224,6 +236,11 @@ async function renderPanel(platform: 'web' | 'ios') {
         renderer!.root.findByProps({ testID: 'campaign-map-import' }).props.onPress();
       });
     },
+    async press(testID: string) {
+      await act(async () => {
+        renderer!.root.findByProps({ testID }).props.onPress();
+      });
+    },
     async unmount() {
       await act(async () => renderer!.unmount());
       globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
@@ -249,6 +266,80 @@ function assertImportError(ui: Awaited<ReturnType<typeof renderPanel>>, expected
   assert.match(alertText, /Map import failed/);
   assert.ok(alertText.includes(expectedMessage), `expected the alert to include "${expectedMessage}"`);
 }
+
+for (const platform of ['web', 'ios'] as const) {
+  test(`updating a matching map on ${platform} replaces all imported map data`, async () => {
+    const ui = await renderPanel(platform);
+    try {
+      if (platform === 'web') {
+        await ui.openMapImport();
+        ui.input!.files = [{ text: async () => revisedMapJson }];
+        await act(async () => ui.input!.onchange?.());
+      } else {
+        globals.__campaignMapPickResult = { text: async () => revisedMapJson };
+        await ui.openMapImport();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+
+      assert.equal(ui.changes.length, 0, 'showing the update choice does not change the campaign');
+      await ui.press('campaign-map-import-update');
+      assert.equal(ui.changes.length, 1);
+      assert.deepEqual(ui.changes[0].campaignMaps, [{
+        id: 'saved-map',
+        name: 'Revised map',
+        description: 'Revised export',
+        tintMarkersToTheme: false,
+        imageDataUri: 'data:image/png;base64,bmV3',
+        locations: [{ id: 'new-location', name: 'New gate', description: '', x: 0.7, y: 0.8 }],
+        party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
+      }]);
+      assert.equal(ui.changes[0].lootTables.length, 0);
+      assert.equal(ui.changes[0].encounterTables.length, 0);
+    } finally {
+      globals.__campaignMapPickResult = undefined;
+      await ui.unmount();
+    }
+  });
+
+  test(`canceling the matching map update on ${platform} leaves the campaign unchanged`, async () => {
+    const ui = await renderPanel(platform);
+    try {
+      if (platform === 'web') {
+        await ui.openMapImport();
+        ui.input!.files = [{ text: async () => revisedMapJson }];
+        await act(async () => ui.input!.onchange?.());
+      } else {
+        globals.__campaignMapPickResult = { text: async () => revisedMapJson };
+        await ui.openMapImport();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+
+      await ui.press('campaign-map-import-cancel');
+      assertUnchanged(ui);
+    } finally {
+      globals.__campaignMapPickResult = undefined;
+      await ui.unmount();
+    }
+  });
+}
+
+test('adding a copy remains available for a matching map export', async () => {
+  const ui = await renderPanel('web');
+  try {
+    await ui.openMapImport();
+    ui.input!.files = [{ text: async () => revisedMapJson }];
+    await act(async () => ui.input!.onchange?.());
+    await ui.press('campaign-map-import-copy');
+
+    assert.equal(ui.changes.length, 1);
+    assert.equal(ui.changes[0].campaignMaps.length, 2);
+    assert.equal(ui.changes[0].campaignMaps[0].id, 'saved-map');
+    assert.notEqual(ui.changes[0].campaignMaps[1].id, 'saved-map');
+    assert.equal(ui.changes[0].campaignMaps[1].name, 'Revised map');
+  } finally {
+    await ui.unmount();
+  }
+});
 
 for (const platform of ['web', 'ios'] as const) {
   test(`selecting a valid map file on ${platform} adds exactly one map`, async () => {

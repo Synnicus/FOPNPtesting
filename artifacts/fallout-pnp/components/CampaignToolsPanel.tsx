@@ -18,6 +18,7 @@ import {
   exportCampaignMap,
   findDuplicateCampaignMap,
   parseCampaignMapImport,
+  replaceCampaignMap,
   rollEncounterTable,
   rollLootTable,
   type CampaignTableRollResult,
@@ -71,6 +72,7 @@ export default function CampaignToolsPanel({
   const [screen, setScreen] = useState<ToolTab>('home');
   const [mapEditorId, setMapEditorId] = useState<string | null>(null);
   const [newMapDraft, setNewMapDraft] = useState<CampaignMap | null>(null);
+  const [pendingMapImport, setPendingMapImport] = useState<CampaignMap | null>(null);
   const [exportChoiceMap, setExportChoiceMap] = useState<CampaignMap | null>(null);
   const [pngExportMap, setPngExportMap] = useState<CampaignMap | null>(null);
 
@@ -80,6 +82,7 @@ export default function CampaignToolsPanel({
     setEditingTableId(null);
     setMapEditorId(null);
     setNewMapDraft(null);
+    setPendingMapImport(null);
     setExportChoiceMap(null);
     setPngExportMap(null);
     setScreen('home');
@@ -168,6 +171,18 @@ export default function CampaignToolsPanel({
     });
   };
 
+  const updateImportedMap = () => {
+    if (!pendingMapImport) return;
+    const updatedMaps = replaceCampaignMap(pendingMapImport, campaignMaps);
+    setPendingMapImport(null);
+    if (!updatedMaps) return;
+    onChange({
+      lootTables,
+      encounterTables,
+      campaignMaps: updatedMaps,
+    });
+  };
+
   const importMapJson = (json: string) => {
     const result = parseCampaignMapImport(json);
     if (!result.ok) {
@@ -190,19 +205,7 @@ export default function CampaignToolsPanel({
       return;
     }
 
-    const message = translateText('"{0}" is already in this campaign. Keep the existing map or add another copy?')
-      .replace('{0}', () => duplicate.name || result.map.name);
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (window.confirm(`${translateText('Map already in campaign')}\n\n${message}`)) {
-        addImportedMap(result.map, true);
-      }
-      return;
-    }
-
-    Alert.alert(translateText('Map already in campaign'), message, [
-      { text: translateText('Keep existing'), style: 'cancel' },
-      { text: translateText('Add another copy'), onPress: () => addImportedMap(result.map, true) },
-    ]);
+    setPendingMapImport(result.map);
   };
 
   const importMap = async () => {
@@ -1014,6 +1017,68 @@ export default function CampaignToolsPanel({
             style={{ alignItems: 'center', padding: 10 }}
           >
             <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>CANCEL</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+    <Modal
+      visible={!!pendingMapImport}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setPendingMapImport(null)}
+    >
+      <View style={{
+        flex: 1, justifyContent: 'center', padding: 22, backgroundColor: 'rgba(0, 0, 0, 0.68)',
+      }}>
+        <View style={{
+          padding: 18, gap: 11, borderWidth: 1, borderColor: colors.border,
+          borderRadius: 14, backgroundColor: colors.card,
+        }}>
+          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 15, letterSpacing: 1 }}>
+            {translateText('Map already in campaign')}
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 18 }}>
+            {translateText('"{0}" is already in this campaign. Updating replaces its map image, locations, and party positions.')
+              .replace('{0}', () => pendingMapImport?.name || '')}
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            testID="campaign-map-import-update"
+            onPress={updateImportedMap}
+            style={{
+              padding: 13, gap: 4, borderRadius: 9, borderWidth: 1,
+              borderColor: colors.primary, backgroundColor: colors.background,
+            }}
+          >
+            <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+              {translateText('UPDATE EXISTING MAP')}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            testID="campaign-map-import-copy"
+            onPress={() => {
+              if (pendingMapImport) addImportedMap(pendingMapImport, true);
+              setPendingMapImport(null);
+            }}
+            style={{
+              padding: 13, gap: 4, borderRadius: 9, borderWidth: 1,
+              borderColor: colors.border, backgroundColor: colors.background,
+            }}
+          >
+            <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+              {translateText('ADD ANOTHER COPY')}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            testID="campaign-map-import-cancel"
+            onPress={() => setPendingMapImport(null)}
+            style={{ alignItems: 'center', padding: 10 }}
+          >
+            <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>
+              {translateText('KEEP EXISTING MAP')}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>

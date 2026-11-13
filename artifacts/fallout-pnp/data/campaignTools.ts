@@ -68,6 +68,15 @@ export function findDuplicateCampaignMap(
   return campaignMaps.find(map => map.id === importedMap.id);
 }
 
+export function replaceCampaignMap(
+  importedMap: CampaignMap,
+  campaignMaps: readonly CampaignMap[],
+): CampaignMap[] | undefined {
+  const index = campaignMaps.findIndex(map => map.id === importedMap.id);
+  if (index < 0) return undefined;
+  return campaignMaps.map((map, mapIndex) => mapIndex === index ? importedMap : map);
+}
+
 export async function exportCampaignMap(
   map: CampaignMap,
   platform: 'web' | 'native',

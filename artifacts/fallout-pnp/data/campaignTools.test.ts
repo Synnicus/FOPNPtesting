@@ -7,6 +7,7 @@ import {
   normalizeCampaignMap,
   normalizeCampaignTable,
   parseCampaignMapImport,
+  replaceCampaignMap,
   rollEncounterTable,
   rollLootTable,
   validCampaignMap,
@@ -199,6 +200,29 @@ test('map duplicate detection matches the exported map ID without changing its p
   assert.equal(imported.imageDataUri, 'data:image/png;base64,aGVsbG8=');
   assert.deepEqual(imported.locations, [{ id: 'gate', name: 'North Gate', description: '', x: 0.25, y: 0.7 }]);
   assert.deepEqual(imported.party, [{ characterId: 'character-1', x: 0.4, y: 0.6 }]);
+});
+
+test('replacing a campaign map updates its portable image, locations, and party positions together', () => {
+  const existing: CampaignMap = {
+    id: 'map-1',
+    name: 'Old Outpost',
+    description: 'Old details',
+    tintMarkersToTheme: false,
+    imageDataUri: 'data:image/png;base64,b2xk',
+    locations: [{ id: 'old-location', name: 'Old gate', description: '', x: 0.1, y: 0.2 }],
+    party: [{ characterId: 'character-1', x: 0.3, y: 0.4 }],
+  };
+  const revised: CampaignMap = {
+    ...existing,
+    name: 'Revised Outpost',
+    imageDataUri: 'data:image/webp;base64,bmV3',
+    locations: [{ id: 'new-location', name: 'New gate', description: '', x: 0.7, y: 0.8 }],
+    party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
+  };
+  const untouched: CampaignMap = { ...existing, id: 'map-2', name: 'Other Map' };
+
+  assert.deepEqual(replaceCampaignMap(revised, [existing, untouched]), [revised, untouched]);
+  assert.equal(replaceCampaignMap(revised, [untouched]), undefined);
 });
 
 test('map JSON import rejects malformed files, unsupported versions, and invalid map records', () => {
