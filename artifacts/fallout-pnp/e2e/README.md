@@ -297,3 +297,13 @@ pnpm --filter @workspace/fallout-pnp run test:app-tour-browser
 ```
 
 The fresh-browser flow starts the guided tutorial, drags the tip without activating its highlighted control, continues into the campaign, and visits Combat, Characters, Bestiary, Equipment, and Campaign through visible browser clicks. It also opens and closes the Campaign Library and Tool Chest, skips tutorial steps with Next, and follows the next-topic transition. This is web-only and does not require native-device testing.
+
+# Browser campaign-review cancellation regression
+
+Run from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:campaign-review-cancel-browser
+```
+
+The fresh-browser flow cancels the review summary for both a direct campaign import and a saved Campaign Library load. It verifies the current campaign snapshot and visible character remain unchanged, then reloads the app and checks the original campaign is restored from browser storage. This is web-only and does not require native-device testing.
