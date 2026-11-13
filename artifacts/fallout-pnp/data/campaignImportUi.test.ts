@@ -49,13 +49,17 @@ test('campaign import explanations reach localized status messages in both scree
     'saved-campaign parsing errors are preserved');
   assert.match(savedCampaignLoad, /if \(!imported\.ok\)\s*\{\s*setStatus\(imported\.message\)/,
     'saved-campaign load preserves the importer’s specific rejection or save-failure explanation');
-  assert.doesNotMatch(savedCampaignLoad, /allowPartialRestore/,
-    'saved-campaign loads reject partial portrait restoration and keep the current campaign');
+  assert.match(savedCampaignLoad, /allowPartialRestore:\s*true/,
+    'saved-campaign loads keep working when an embedded portrait cannot be restored');
+  assert.match(savedCampaignLoad, /failedPortraits = outcome\.restoration\.failed[\s\S]*?onCampaignLoaded\(failedPortraits > 0[\s\S]*?could not be restored/,
+    'a successful saved-campaign load reports only unavailable portraits');
+  assert.match(savedCampaignLoad, /onCampaignLoaded\(failedPortraits > 0[\s\S]*?: undefined\)/,
+    'a complete portrait restoration sends no warning message');
   assert.match(savedCampaignLoad, /failures => \(\{\s*ok: false,\s*message: campaignPortraitRestoreFailureMessage\(failures\)/,
-    'a failed portrait restore reports affected records and that the current campaign was kept');
+    'the default restore failure remains explicit for callers that do not allow partial restoration');
   assert.ok(
     savedCampaignLoad.indexOf('if (!imported.ok)')
-      < savedCampaignLoad.indexOf('onCampaignLoaded()'),
+      < savedCampaignLoad.indexOf('onCampaignLoaded(failedPortraits > 0'),
     'a failed campaign load never closes the library or reports success');
   assert.match(campaignTabSource, /onCampaignLoaded=\{statusMessage =>[\s\S]*if \(statusMessage\) showStatus\('success', statusMessage\)/,
     'the saved-campaign warning remains visible after the library closes');

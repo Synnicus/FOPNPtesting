@@ -566,6 +566,7 @@ export default function CampaignLibraryModal({
         );
         if (!confirmed) return;
         let imported: Awaited<ReturnType<typeof importCampaign>>;
+        let failedPortraits = 0;
         if (parsed.source === 'portable') {
           importSession = createPortraitImportSession();
           const outcome = await restoreAndCommitCampaign(
@@ -583,8 +584,10 @@ export default function CampaignLibraryModal({
             progress => setOperationProgress(progress.stage === 'commit'
               ? 'Saving campaign…'
               : `Restoring campaign portraits (${progress.completed}/${progress.total})…`),
+            { allowPartialRestore: true },
           );
           imported = outcome.result;
+          failedPortraits = outcome.restoration.failed;
         } else {
           setOperationProgress('Saving campaign…');
           imported = await importCampaign(JSON.stringify({
@@ -597,7 +600,9 @@ export default function CampaignLibraryModal({
           return;
         }
         setStatus('');
-        onCampaignLoaded();
+        onCampaignLoaded(failedPortraits > 0
+          ? `Campaign loaded successfully. ${failedPortraits} campaign portrait${failedPortraits === 1 ? '' : 's'} could not be restored.`
+          : undefined);
       } catch {
         importSession?.cleanup();
         setStatus('Campaign could not be loaded.');

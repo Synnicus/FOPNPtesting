@@ -1607,12 +1607,13 @@ export async function restoreAndCommitCampaign<T extends { ok: boolean }>(
   cleanup: () => void,
   restoreFailure: (failures: readonly CampaignPortraitRestoreFailure[]) => T,
   onProgress?: (progress: CampaignRestoreProgress) => void,
+  options: { allowPartialRestore?: boolean } = {},
 ): Promise<{
   restoration: Awaited<ReturnType<typeof restoreCampaignPortraits>>;
   result: T;
 }> {
   const restoration = await restoreCampaignPortraits(bundle, materialize, onProgress);
-  if (restoration.failed > 0) {
+  if (restoration.failed > 0 && !options.allowPartialRestore) {
     cleanup();
     return { restoration, result: restoreFailure(restoration.failures) };
   }
