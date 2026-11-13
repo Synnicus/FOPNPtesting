@@ -35,7 +35,10 @@ import {
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
   customRuleConditionMatches,
+  reverseCustomPerkOneTimeGrants,
+  reverseCustomPerkOneTimeGrantsAboveRank,
 } from './customRules.ts';
+import { refundPerk } from './perkRefund.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
 import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, spawnBestiaryTemplate } from './bestiary.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
@@ -508,6 +511,88 @@ const state = {
   combatActive: false,
   activeEntryId: null,
 };
+
+test('portable campaign transfers preserve deleted custom perk refunds', () => {
+  const deletedPerkId = 'deleted-perk-transfer';
+  const deletedOwner: Character = {
+    ...character,
+    id: 'deleted-perk-owner',
+    name: 'Trained Specialist',
+    special: { ...character.special, strength: 8 },
+    skills: {
+      ...character.skills,
+      smallGuns: 25,
+      meleeWeapons: 20,
+    },
+    perks: [{
+      perkId: deletedPerkId,
+      rank: 2,
+      customPerkNameSnapshot: 'Trained Specialist',
+      appliedCustomPerkGrants: [
+        { effectId: 'strength-training', rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
+        { effectId: 'small-guns-training', rank: 1, kind: 'skillBonus', skill: 'smallGuns', amount: 4 },
+        { effectId: 'strength-training', rank: 2, kind: 'specialBonus', special: 'strength', amount: 1 },
+        { effectId: 'small-guns-training', rank: 2, kind: 'skillBonus', skill: 'smallGuns', amount: 4 },
+      ],
+    }],
+  };
+  const exported = createCampaignBundle({
+    ...state,
+    characters: [deletedOwner],
+    customPerks: [],
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(exported));
+
+  assert.equal(imported.ok, true);
+  if (!imported.ok || imported.source !== 'portable') return;
+  assert.deepEqual(imported.bundle.state.customPerks, [], 'the deleted definition stays absent');
+
+  const reloaded = parseCampaignFile(JSON.stringify(createCampaignBundle(imported.bundle.state, [])));
+  assert.equal(reloaded.ok, true);
+  if (!reloaded.ok || reloaded.source !== 'portable') return;
+  const transferredOwner = reloaded.bundle.state.characters[0];
+  const transferredPerk = transferredOwner.perks[0];
+  assert.equal(transferredPerk.customPerkNameSnapshot, 'Trained Specialist',
+    'the deleted perk label remains available after transfer and reload');
+  assert.equal(transferredPerk.rank, 2, 'the owned rank remains available after transfer and reload');
+  assert.deepEqual(transferredPerk.appliedCustomPerkGrants, deletedOwner.perks[0].appliedCustomPerkGrants,
+    'each original grant target, rank, and amount survives transfer and reload');
+
+  const partialRefund = reverseCustomPerkOneTimeGrantsAboveRank({
+    ...transferredOwner,
+    perks: transferredOwner.perks.map(perk => perk.perkId === deletedPerkId
+      ? { ...perk, rank: 1 }
+      : perk),
+  }, deletedPerkId, 1);
+  assert.equal(partialRefund.perks[0].rank, 1);
+  assert.deepEqual(partialRefund.special, { ...transferredOwner.special, strength: 7 },
+    'refunding rank two reverses only its recorded Strength point');
+  assert.deepEqual(partialRefund.skills, {
+    ...deletedOwner.skills,
+    meleeWeapons: deletedOwner.skills.meleeWeapons - 2,
+    unarmed: deletedOwner.skills.unarmed - 2,
+  }, 'only skills derived from the removed Strength point are rebased');
+  assert.deepEqual(computeCustomPerkEffects(partialRefund, []).skillBonuses, { smallGuns: 4 },
+    'the remaining rank keeps its recorded Small Guns bonus without a definition');
+  assert.deepEqual(partialRefund.perks[0].appliedCustomPerkGrants?.map(grant => grant.rank), [1, 1],
+    'only rank-one grant records remain after a partial refund');
+
+  const allGrantsReversed = reverseCustomPerkOneTimeGrants(transferredOwner, deletedPerkId);
+  const fullRefund = {
+    ...allGrantsReversed,
+    perks: refundPerk(allGrantsReversed.perks, deletedPerkId).perks,
+  };
+  assert.deepEqual(fullRefund.special, { ...transferredOwner.special, strength: 6 },
+    'refunding all ranks reverses only the recorded Strength points');
+  assert.deepEqual(fullRefund.skills, {
+    ...deletedOwner.skills,
+    meleeWeapons: deletedOwner.skills.meleeWeapons - 4,
+    unarmed: deletedOwner.skills.unarmed - 4,
+  }, 'full refund changes only skills derived from the reversed Strength points');
+  assert.equal(fullRefund.perks.length, 0, 'full refund removes the deleted perk entry');
+  assert.deepEqual(computeCustomPerkEffects(fullRefund, []).skillBonuses, {},
+    'full refund removes every recorded skill bonus without the deleted definition');
+});
 
 test('custom NPC race tags survive portable campaign export and import', () => {
   const campaignRaceTags: CampaignRaceTag[] = [

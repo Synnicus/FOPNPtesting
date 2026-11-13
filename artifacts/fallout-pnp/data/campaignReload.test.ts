@@ -60,8 +60,10 @@ import {
   computeAttackCustomPerkEffects,
   getSelectablePerkStatuses,
   reverseCustomPerkOneTimeGrants,
+  reverseCustomPerkOneTimeGrantsAboveRank,
   syncCustomPerkOneTimeGrants,
 } from './customRules.ts';
+import { refundPerk } from './perkRefund.ts';
 import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
 import { computeConditionModifiers, getAllConditionDefinitions } from './conditions.ts';
@@ -783,6 +785,122 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     });
     reads.splice(repairHistoryReadCount);
     writes.splice(repairHistoryWriteCount);
+
+    await t.test('deleted custom perk refunds survive portable import and cold reload', async () => {
+      const readsBeforeTransfer = reads.length;
+      const writesBeforeTransfer = writes.length;
+      const deletedPerkId = 'deleted-perk-campaign-reload';
+      const deletedOwner: Character = {
+        ...legacyNpc,
+        id: 'deleted-perk-campaign-owner',
+        name: 'Trained Specialist',
+        special: { ...legacyNpc.special, strength: 8 },
+        skills: {
+          ...legacyNpc.skills,
+          smallGuns: 25,
+          meleeWeapons: 20,
+        },
+        perks: [{
+          perkId: deletedPerkId,
+          rank: 2,
+          customPerkNameSnapshot: 'Trained Specialist',
+          appliedCustomPerkGrants: [
+            { effectId: 'strength-training', rank: 1, kind: 'specialBonus', special: 'strength', amount: 1 },
+            { effectId: 'small-guns-training', rank: 1, kind: 'skillBonus', skill: 'smallGuns', amount: 4 },
+            { effectId: 'strength-training', rank: 2, kind: 'specialBonus', special: 'strength', amount: 1 },
+            { effectId: 'small-guns-training', rank: 2, kind: 'skillBonus', skill: 'smallGuns', amount: 4 },
+          ],
+        }],
+      };
+      const portable = createCampaignBundle({
+        ...fixture,
+        characters: [deletedOwner],
+        customPerks: [],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsed = parseCampaignFile(JSON.stringify(portable));
+      assert.ok(
+        parsed.ok && parsed.source === 'portable',
+        `the campaign export parses for transfer: ${JSON.stringify(parsed)}`,
+      );
+      if (!parsed.ok || parsed.source !== 'portable') {
+        throw new Error('Expected a valid portable campaign transfer');
+      }
+
+      storage.clear();
+      campaign = undefined;
+      try {
+        const emptyCampaign = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await emptyCampaign.importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'the portable campaign imports successfully',
+          );
+        });
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        const transferredCampaign = await mount();
+        const transferredOwner = transferredCampaign.characters.find(
+          character => character.id === deletedOwner.id,
+        );
+        assert.ok(transferredOwner, 'the transferred character is restored from campaign storage');
+        assert.deepEqual(transferredCampaign.customPerks, [], 'the deleted definition remains absent');
+        const transferredPerk = transferredOwner.perks[0];
+        assert.equal(transferredPerk.customPerkNameSnapshot, 'Trained Specialist',
+          'the deleted perk label survives import and cold reload');
+        assert.equal(transferredPerk.rank, 2, 'both owned ranks survive import and cold reload');
+        assert.deepEqual(transferredPerk.appliedCustomPerkGrants, deletedOwner.perks[0].appliedCustomPerkGrants,
+          'all recorded grant targets and amounts survive import and cold reload');
+
+        const partialRefund = reverseCustomPerkOneTimeGrantsAboveRank({
+          ...transferredOwner,
+          perks: transferredOwner.perks.map(perk => perk.perkId === deletedPerkId
+            ? { ...perk, rank: 1 }
+            : perk),
+        }, deletedPerkId, 1);
+        assert.deepEqual(partialRefund.special, { ...transferredOwner.special, strength: 7 },
+          'one-rank refund reverses only rank two');
+        assert.deepEqual(partialRefund.skills, {
+          ...deletedOwner.skills,
+          meleeWeapons: deletedOwner.skills.meleeWeapons - 2,
+          unarmed: deletedOwner.skills.unarmed - 2,
+        }, 'only skills derived from the removed Strength point are rebased');
+        assert.deepEqual(computeCustomPerkEffects(partialRefund, []).skillBonuses, { smallGuns: 4 },
+          'the remaining rank keeps its recorded skill bonus without a definition');
+
+        const allGrantsReversed = reverseCustomPerkOneTimeGrants(transferredOwner, deletedPerkId);
+        const fullRefund = {
+          ...allGrantsReversed,
+          perks: refundPerk(allGrantsReversed.perks, deletedPerkId).perks,
+        };
+        assert.deepEqual(fullRefund.special, { ...transferredOwner.special, strength: 6 },
+          'all-ranks refund reverses both recorded SPECIAL grants');
+        assert.deepEqual(fullRefund.skills, {
+          ...deletedOwner.skills,
+          meleeWeapons: deletedOwner.skills.meleeWeapons - 4,
+          unarmed: deletedOwner.skills.unarmed - 4,
+        }, 'all-ranks refund changes only skills derived from reversed grants');
+        assert.equal(fullRefund.perks.length, 0, 'all-ranks refund removes the deleted perk');
+        assert.deepEqual(computeCustomPerkEffects(fullRefund, []).skillBonuses, {},
+          'all recorded skill bonuses are removed without the definition');
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+      } finally {
+        if (renderer) {
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+        }
+        campaign = undefined;
+        storage.set(STORAGE_KEY, persistedRaw);
+        reads.splice(readsBeforeTransfer);
+        writes.splice(writesBeforeTransfer);
+      }
+    });
 
     const lifecycleReadCount = reads.length;
     const lifecycleWriteCount = writes.length;
