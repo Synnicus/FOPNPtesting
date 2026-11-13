@@ -3944,6 +3944,113 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('successfully imported custom vehicle portraits remain readable after reload', async () => {
+      storage.clear();
+      campaign = undefined;
+
+      try {
+        const empty = await mount();
+        assert.equal(empty.loaded, true);
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+        const importedVehicle: VehicleProfile = {
+          ...vehicleSpawn.vehicle!,
+          id: 'portable-portrait-vehicle',
+          name: 'Portable Portrait Vehicle',
+          isCustom: true,
+        };
+        const asset = vehiclePortraitAsset(importedVehicle.id, 'image/png', 'AQID');
+        assert.ok(asset, 'the portable campaign contains a valid embedded vehicle portrait');
+        const bundle = createCampaignBundle({
+          ...fixture,
+          campaignName: 'Portable vehicle portrait campaign',
+          currentRound: 0,
+          combatActive: false,
+          activeEntryId: null,
+          customVehicles: [importedVehicle],
+        }, [asset]);
+        const parsed = parseCampaignFile(JSON.stringify(bundle));
+        assert.ok(parsed.ok && parsed.source === 'portable', 'the portable campaign parses successfully');
+        if (!parsed.ok || parsed.source !== 'portable') return;
+
+        const restoredPortraitUri = 'file:///campaign-import/portable-portrait-vehicle.png';
+        const portraitFiles = new Map<string, string>();
+        const writesBeforeImport = writes.length;
+        let outcome: Awaited<ReturnType<typeof restoreAndCommitCampaign>> | undefined;
+        await act(async () => {
+          outcome = await restoreAndCommitCampaign(
+            parsed.bundle,
+            async restoredAsset => {
+              assert.equal(restoredAsset.kind, 'vehicle-portrait');
+              portraitFiles.set(restoredPortraitUri, restoredAsset.base64);
+              return restoredPortraitUri;
+            },
+            importedState => current().importCampaign(JSON.stringify(importedState)),
+            () => portraitFiles.clear(),
+            failures => ({
+              ok: false,
+              message: campaignPortraitRestoreFailureMessage(failures),
+            }),
+          );
+        });
+
+        assert.ok(outcome, 'vehicle portrait restoration and campaign import complete');
+        assert.equal(outcome.restoration.restored, 1);
+        assert.equal(outcome.restoration.failed, 0);
+        assert.deepEqual(outcome.result, { ok: true }, 'the imported campaign saves successfully');
+        assert.equal(writes.length, writesBeforeImport + 1, 'the import writes the campaign once');
+        assert.equal(
+          current().customVehicles?.find(vehicle => vehicle.id === importedVehicle.id)?.portrait,
+          restoredPortraitUri,
+          'the active campaign references the restored vehicle portrait',
+        );
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).customVehicles[0].portrait,
+          restoredPortraitUri,
+          'the saved campaign contains the restored vehicle portrait reference',
+        );
+        assert.equal(portraitFiles.get(restoredPortraitUri), asset.base64,
+          'the restored portrait file remains available after a successful commit');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const readsBeforeReload = reads.length;
+        const reloaded = await mount();
+        const reloadedVehicle = reloaded.customVehicles?.find(vehicle => vehicle.id === importedVehicle.id);
+        assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY],
+          'a fresh provider reads the imported campaign save');
+        assert.equal(reloadedVehicle?.portrait, restoredPortraitUri,
+          'a fresh provider reload still references the restored vehicle portrait');
+        assert.equal(portraitFiles.get(reloadedVehicle!.portrait!), asset.base64,
+          'the reloaded vehicle portrait URI still resolves to the restored file contents');
+
+        const exportedAsset = await readPortablePortraitAsset(
+          reloadedVehicle!.id,
+          reloadedVehicle!.portrait,
+          vehiclePortraitAsset,
+          async uri => {
+            const base64 = portraitFiles.get(uri);
+            return base64 ? { mimeType: 'image/png', base64 } : null;
+          },
+        );
+        assert.ok(exportedAsset, 'the remounted campaign can read the vehicle portrait for export');
+        assert.equal(exportedAsset.base64, asset.base64,
+          'the later export reads the vehicle portrait bytes originally imported');
+        const exportedAgain = createCampaignBundle(
+          JSON.parse(reloaded.exportCampaign()) as CampaignStateSnapshot,
+          [exportedAsset],
+        );
+        assert.deepEqual(exportedAgain.assets, [asset],
+          'the later portable campaign bundle embeds the original vehicle picture');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+      }
+    });
+
     await t.test('campaign portrait restoration failure keeps the current and saved campaign after reload', async () => {
       storage.clear();
       campaign = undefined;
