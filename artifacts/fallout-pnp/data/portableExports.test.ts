@@ -3518,6 +3518,89 @@ test('imported character gear tags survive keep or replace choices and campaign 
   }
 });
 
+test('keeping an existing character still imports newly linked tagged gear', async () => {
+  const importFlow = sourceBetween(
+    campaignScreen,
+    'const importIndividualJson = async',
+    'const importJsonFile = async',
+  );
+  const characterImportFlow = sourceBetween(importFlow, 'const willImportCharacter =', 'const characterNote =');
+  assert.match(
+    characterImportFlow,
+    /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/,
+    'the keep choice is passed with the decision not to replace the character',
+  );
+
+  const existingCharacter = { ...character, name: 'Current Courier' };
+  const newWeapon: Weapon = {
+    ...customWeapon,
+    id: 'new-linked-import-weapon',
+    name: 'New Linked Rifle',
+    tags: ['new-weapon-tag', 'two-handed'],
+  };
+  const newArmor: Armor = {
+    ...customArmor,
+    id: 'new-linked-import-armor',
+    name: 'New Linked Coat',
+    tags: ['new-armor-tag', 'reinforced'],
+  };
+  const importedCharacter = {
+    ...character,
+    name: 'Imported Courier',
+    equippedWeaponId: newWeapon.id,
+    inventoryWeaponIds: [newWeapon.id, 'built-in-pistol'],
+    equippedBodyArmorId: newArmor.id,
+  };
+  const parsed = parseIndividualFile(JSON.stringify(
+    createCharacterBundle(importedCharacter, [newWeapon], [newArmor]),
+  ));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.kind !== 'character') return;
+
+  const current: CampaignStateSnapshot & {
+    customAmmo: AmmoType[];
+    campaignRaceTags: CampaignRaceTag[];
+  } = {
+    ...state,
+    characters: [existingCharacter],
+    customWeapons: [],
+    customArmor: [],
+    customAmmo: [],
+    campaignRaceTags: [],
+  };
+  const imported = applyPortableCharacterBundle(
+    current,
+    parsed.bundle,
+    'keep',
+    false,
+    () => {
+      assert.fail('keeping the existing character must not prepare or replace it');
+    },
+  );
+
+  const snapshots = new Map<string, string>();
+  const storage = {
+    setItem: async (key: string, value: string) => { snapshots.set(key, value); },
+    getItem: async (key: string) => snapshots.get(key) ?? null,
+  };
+  assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(imported)), true);
+  const savedCampaign = await loadCampaignSnapshot(storage, 'campaign');
+  assert.ok(savedCampaign, 'the campaign with newly imported gear can be reloaded');
+
+  const reloaded = JSON.parse(savedCampaign) as typeof imported;
+  assert.deepEqual(reloaded.characters, [existingCharacter], 'the existing character remains unchanged');
+  assert.deepEqual(
+    reloaded.customWeapons.find(item => item.id === newWeapon.id),
+    newWeapon,
+    'the new linked weapon and its tags persist after reload',
+  );
+  assert.deepEqual(
+    reloaded.customArmor.find(item => item.id === newArmor.id),
+    newArmor,
+    'the new linked armor and its tags persist after reload',
+  );
+});
+
 test('malformed standalone equipment tags are filtered or omitted without rejecting the file', () => {
   const exported = createCharacterBundle(character, [customWeapon], [customArmor]);
   const malformedCharacterBundle = {
