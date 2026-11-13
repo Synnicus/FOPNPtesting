@@ -2283,6 +2283,45 @@ test('portable campaigns retain low-HP perk triggers and their below-threshold b
   'the effect activates below the configured threshold after transfer and reload');
 });
 
+test('portable campaign imports reject invalid low-HP perk thresholds and accept the full valid range', () => {
+  const customPerk: CustomPerkDefinition = {
+    id: 'low-health-import-check',
+    name: 'Low Health Import Check',
+    description: 'A perk used to validate imported HP thresholds.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { hpBelowPercent: 50 },
+    effects: [{ id: 'low-health-import-effect', kind: 'toHit', value: 1 }],
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    customPerks: [customPerk],
+  }, []);
+
+  for (const hpBelowPercent of [0, 101, 50.5, '50', null]) {
+    const malformed = JSON.parse(JSON.stringify(bundle)) as typeof bundle;
+    (malformed.state.customPerks![0].conditions as unknown as Record<string, unknown>)
+      .hpBelowPercent = hpBelowPercent;
+    assert.equal(
+      parseCampaignFile(JSON.stringify(malformed)).ok,
+      false,
+      `campaign import rejects HP threshold ${String(hpBelowPercent)}`,
+    );
+  }
+
+  for (let hpBelowPercent = 1; hpBelowPercent <= 100; hpBelowPercent += 1) {
+    const valid = JSON.parse(JSON.stringify(bundle)) as typeof bundle;
+    valid.state.customPerks![0].conditions!.hpBelowPercent = hpBelowPercent;
+    assert.equal(
+      parseCampaignFile(JSON.stringify(valid)).ok,
+      true,
+      `campaign import accepts HP threshold ${hpBelowPercent}`,
+    );
+  }
+});
+
 test('portable campaigns preserve custom rule tag definitions and mod/perk references', () => {
   const campaignRuleTags: CampaignRuleTag[] = [
     { id: 'campaign-ranged', label: 'Renamed Campaign Ranged', appliesTo: 'weapon' },
