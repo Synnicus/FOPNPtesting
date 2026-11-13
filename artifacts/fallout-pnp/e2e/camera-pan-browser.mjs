@@ -396,7 +396,7 @@ async function middleDrag(dx, dy, xRatio = 0.5, yRatio = 0.5) {
   return rect.height;
 }
 
-async function projectBoardCell(pose, cell) {
+async function projectBoardCell(pose, cell, grid = 'hex') {
   const rect = await evaluate(`(() => {
     const element = document.querySelector('[data-testid="tactical-3d-board-input"]');
     if (!element) return null;
@@ -406,7 +406,9 @@ async function projectBoardCell(pose, cell) {
   assert.ok(rect && rect.width > 0 && rect.height > 0, 'Expected the rendered 3D board input to be visible');
 
   const target = { x: pose.x, y: 0, z: pose.z };
-  const world = { x: cell.q + cell.r / 2, y: 0, z: cell.r * Math.sqrt(3) / 2 };
+  const world = grid === 'square'
+    ? { x: cell.q, y: 0, z: cell.r }
+    : { x: cell.q + cell.r / 2, y: 0, z: cell.r * Math.sqrt(3) / 2 };
   const horizontal = pose.distance * Math.cos(pose.phi);
   const camera = {
     x: pose.x + horizontal * Math.sin(pose.theta),
@@ -437,7 +439,7 @@ async function projectBoardCell(pose, cell) {
   };
 }
 
-async function assertObstacleVisible(description, cameraPose) {
+async function assertObstacleVisible(description, cameraPose, grid = 'hex') {
   const cells = JSON.parse(await evaluate(
     `document.querySelector('[data-testid="camera-test-obstacle-cells"]')?.textContent`,
   ));
@@ -447,20 +449,20 @@ async function assertObstacleVisible(description, cameraPose) {
   await delay(250);
   const image = await captureScreenshot();
   for (const cell of cells) {
-    const position = await projectBoardCell(cameraPose, cell);
+    const position = await projectBoardCell(cameraPose, cell, grid);
     const pixels = brownPixelsNear(image, position);
     assert.ok(pixels > 0,
       `${description}: the obstacle should remain visible at occupied cell ${cell.q},${cell.r} (${pixels} matching pixels)`);
   }
 }
 
-async function dragTokenToCell(targetCell, description) {
+async function dragTokenToCell(targetCell, description, grid = 'hex') {
   const current = (await evaluate(
     `document.querySelector('[data-testid="camera-test-token-cell"]')?.textContent`,
   )).split(',').map(Number);
   const startPose = await pose();
-  const start = await projectBoardCell(startPose, { q: current[0], r: current[1] });
-  const end = await projectBoardCell(startPose, targetCell);
+  const start = await projectBoardCell(startPose, { q: current[0], r: current[1] }, grid);
+  const end = await projectBoardCell(startPose, targetCell, grid);
   assert.ok(Math.hypot(end.x - start.x, end.y - start.y) > 8,
     `${description}: target cell should be distinct from the combatant's current cell`);
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
@@ -1061,6 +1063,56 @@ try {
     `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().width > 800; })()`,
     'the camera test board to return to a wide browser viewport',
   );
+
+  // The square-grid fixture must use square world coordinates for both the
+  // obstacle-pixel projection and the ground-plane placement gesture.
+  await click('camera-test-use-square-grid');
+  await waitFor(
+    `document.querySelector('[data-testid="camera-test-grid"]')?.textContent === 'square'`,
+    'the square-grid obstacle fixture',
+  );
+  await click('camera-test-reset');
+  await waitFor(
+    `(() => { const text = document.querySelector('[data-testid="camera-test-pose"]')?.textContent; return text && Math.abs(JSON.parse(text).phi - Math.PI / 2) < 1e-6; })()`,
+    'the top-down camera pose for square-grid alignment checks',
+  );
+  await assertObstacleVisible('wide square-grid fixture', await pose(), 'square');
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 400, height: 800, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().height > element.getBoundingClientRect().width; })()`,
+    'the square-grid board to resize into phone portrait',
+  );
+  await assertRendererViewportSynced('square-grid phone portrait resize');
+  await assertObstacleVisible('square-grid phone portrait', await pose(), 'square');
+  await dragTokenToCell({ q: 10, r: 10 }, 'Square-grid portrait placement', 'square');
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 800, height: 400, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().width > element.getBoundingClientRect().height; })()`,
+    'the square-grid board to resize into phone landscape',
+  );
+  await assertRendererViewportSynced('square-grid phone landscape resize');
+  await assertObstacleVisible('square-grid phone landscape', await pose(), 'square');
+  await dragTokenToCell({ q: 11, r: 10 }, 'Square-grid landscape placement', 'square');
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
+  await waitFor(
+    `(() => { const element = document.querySelector('[data-testid="tactical-3d-board-input"]'); return element && element.getBoundingClientRect().width > 800; })()`,
+    'the camera test board to return to a wide browser viewport after square-grid checks',
+  );
+  await click('camera-test-use-square-grid');
+  await waitFor(
+    `document.querySelector('[data-testid="camera-test-grid"]')?.textContent === 'hex'`,
+    'the hex-grid fixture before the overlap test',
+  );
+
   await click('camera-test-orbit');
   await click('camera-test-reset');
   await waitFor(
@@ -1079,7 +1131,7 @@ try {
     return !!canvas && (!!canvas.getContext('webgl2') || !!canvas.getContext('webgl') || !!canvas.getContext('experimental-webgl'));
   })()`);
   assert.equal(webglAvailable, true, 'The browser test must use a live WebGL canvas');
-  console.log('Browser camera tests passed: touch and mouse pan/zoom, angled combatant placement, placement lock, obstacle/token grid alignment across mounted portrait and landscape resizes, and health/AP occlusion through standee alpha.');
+  console.log('Browser camera tests passed: touch and mouse pan/zoom, angled combatant placement, placement lock, hex and square obstacle/token alignment across portrait and landscape resizes, and health/AP occlusion through standee alpha.');
 } catch (error) {
   failWithServerOutput(error);
 } finally {

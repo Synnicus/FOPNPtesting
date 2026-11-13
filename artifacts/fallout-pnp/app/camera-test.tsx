@@ -105,6 +105,9 @@ export default function CameraTestScreen() {
         <Text testID="camera-test-drop-count" style={{ color: 'white', alignSelf: 'center' }}>
           {dropCount}
         </Text>
+        <Text testID="camera-test-grid" style={{ color: 'white', alignSelf: 'center' }}>
+          {testBoard.grid}
+        </Text>
         <Text testID="camera-test-glb-loaded" style={{ position: 'absolute', left: -1000, top: -1000 }}>
           {transparentGlbLoaded ? 'glb' : 'loading'}
         </Text>
@@ -149,6 +152,17 @@ export default function CameraTestScreen() {
           style={{ position: 'absolute', zIndex: 3, top: 48, left: 8, backgroundColor: '#263b4d', padding: 10, borderRadius: 6 }}
         >
           <Text style={{ color: 'white', fontSize: 13 }}>Overlap fixture</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          testID="camera-test-use-square-grid"
+          accessibilityRole="button"
+          onPress={() => setTestBoard(current => ({
+            ...current,
+            grid: current.grid === 'square' ? 'hex' : 'square',
+          }))}
+          style={{ position: 'absolute', left: -1000, top: -1000 }}
+        >
+          <Text>Toggle square-grid fixture</Text>
         </TouchableOpacity>
       </View>
       <Board3DCanvas
