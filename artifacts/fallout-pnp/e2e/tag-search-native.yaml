@@ -219,6 +219,174 @@ appId: ${APP_ID}
     id: custom-perk-armor-tag-menu-option-combat-armor
     selected: true
 - tapOn:
+    id: custom-perk-armor-tag-menu
+- scrollUntilVisible:
+    element:
+      id: custom-perk-name
+    direction: UP
+- tapOn:
+    id: custom-perk-name
+- inputText: "${TEST_NAME} Tag Condition Perk"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: custom-perk-weapon-tag-menu
+    direction: DOWN
+- tapOn:
+    id: custom-perk-weapon-tag-menu
+- tapOn:
+    id: custom-perk-weapon-tag-menu-search
+- inputText: "Small Guns"
+- tapOn:
+    id: custom-perk-weapon-tag-menu-option-small-guns
+- tapOn:
+    id: custom-perk-weapon-tag-menu-search
+- eraseText: 40
+- inputText: "Pistol"
+- tapOn:
+    id: custom-perk-weapon-tag-menu-option-pistol
+- tapOn:
+    id: custom-perk-weapon-tag-menu-clear-search
+- hideKeyboard
+- assertVisible:
+    id: custom-perk-weapon-tag-menu-option-small-guns
+    selected: true
+- assertVisible:
+    id: custom-perk-weapon-tag-menu-option-pistol
+    selected: true
+- tapOn:
+    id: custom-perk-weapon-tag-menu
+- scrollUntilVisible:
+    element:
+      id: custom-perk-create
+    direction: DOWN
+- tapOn:
+    id: custom-perk-create
+- scrollUntilVisible:
+    element: "${TEST_NAME} Tag Condition Perk"
+    direction: DOWN
+- assertVisible: "${TEST_NAME} Tag Condition Perk"
+- tapOn:
+    text: "Edit custom perk ${TEST_NAME} Tag Condition Perk"
+- scrollUntilVisible:
+    element:
+      id: custom-perk-weapon-tag-menu
+    direction: DOWN
+- tapOn:
+    id: custom-perk-weapon-tag-menu
+- tapOn:
+    id: custom-perk-weapon-tag-menu-search
+- inputText: "Small Guns"
+- assertVisible:
+    id: custom-perk-weapon-tag-menu-option-small-guns
+    selected: true
+- tapOn:
+    id: custom-perk-weapon-tag-menu-search
+- eraseText: 40
+- inputText: "Pistol"
+- assertVisible:
+    id: custom-perk-weapon-tag-menu-option-pistol
+    selected: true
+- tapOn:
+    id: custom-perk-weapon-tag-menu-option-pistol
+- assertVisible:
+    id: custom-perk-weapon-tag-menu-option-pistol
+    selected: false
+- tapOn:
+    id: custom-perk-weapon-tag-menu-clear-search
+- hideKeyboard
+- tapOn:
+    id: custom-perk-weapon-tag-menu
+- scrollUntilVisible:
+    element:
+      id: custom-perk-armor-tag-menu
+    direction: DOWN
+- tapOn:
+    id: custom-perk-armor-tag-menu
+- tapOn:
+    id: custom-perk-armor-tag-menu-search
+- inputText: "Body Armor"
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-body-armor
+    selected: true
+- tapOn:
+    id: custom-perk-armor-tag-menu-search
+- eraseText: 40
+- inputText: "Combat Armor"
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-combat-armor
+    selected: true
+- tapOn:
+    id: custom-perk-armor-tag-menu-clear-search
+- hideKeyboard
+- tapOn:
+    id: custom-perk-armor-tag-menu
+- scrollUntilVisible:
+    element:
+      id: custom-perk-save
+    direction: DOWN
+- tapOn:
+    id: custom-perk-save
+- scrollUntilVisible:
+    element: "${TEST_NAME} Tag Condition Perk"
+    direction: DOWN
+- tapOn:
+    text: "Edit custom perk ${TEST_NAME} Tag Condition Perk"
+- scrollUntilVisible:
+    element:
+      id: custom-perk-weapon-tag-menu
+    direction: DOWN
+- tapOn:
+    id: custom-perk-weapon-tag-menu
+- tapOn:
+    id: custom-perk-weapon-tag-menu-search
+- inputText: "Small Guns"
+- assertVisible:
+    id: custom-perk-weapon-tag-menu-option-small-guns
+    selected: true
+- tapOn:
+    id: custom-perk-weapon-tag-menu-search
+- eraseText: 40
+- inputText: "Pistol"
+- assertVisible:
+    id: custom-perk-weapon-tag-menu-option-pistol
+    selected: false
+- tapOn:
+    id: custom-perk-weapon-tag-menu-clear-search
+- hideKeyboard
+- tapOn:
+    id: custom-perk-weapon-tag-menu
+- scrollUntilVisible:
+    element:
+      id: custom-perk-armor-tag-menu
+    direction: DOWN
+- tapOn:
+    id: custom-perk-armor-tag-menu
+- tapOn:
+    id: custom-perk-armor-tag-menu-search
+- inputText: "Body Armor"
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-body-armor
+    selected: true
+- tapOn:
+    id: custom-perk-armor-tag-menu-search
+- eraseText: 40
+- inputText: "Combat Armor"
+- assertVisible:
+    id: custom-perk-armor-tag-menu-option-combat-armor
+    selected: true
+- tapOn:
+    id: custom-perk-armor-tag-menu-clear-search
+- hideKeyboard
+- tapOn:
+    id: custom-perk-armor-tag-menu
+- scrollUntilVisible:
+    element: "Delete custom perk ${TEST_NAME} Tag Condition Perk"
+    direction: DOWN
+- tapOn:
+    text: "Delete custom perk ${TEST_NAME} Tag Condition Perk"
+- tapOn: "DELETE"
+- tapOn:
     id: custom-perk-manager-close
 - tapOn:
     id: character-editor-close
