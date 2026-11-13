@@ -833,11 +833,32 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       JSON.parse(current().exportCampaign()) as CampaignStateSnapshot,
       [],
     );
+    const orphanedCrash = {
+      ...pendingCrash,
+      id: `${pendingCrash.id}-orphan`,
+      vehicleCharacterId: 'removed-vehicle-character',
+      vehicleName: 'Removed vehicle',
+    };
+    portableCampaign.state.pendingVehicleTreadCrashes = [
+      ...(portableCampaign.state.pendingVehicleTreadCrashes ?? []),
+      orphanedCrash,
+    ];
+    portableCampaign.state.campaignName = 'Campaign with an orphaned crash';
     const parsedPortableCampaign = parseCampaignFile(JSON.stringify(portableCampaign));
     assert.equal(parsedPortableCampaign.ok, true, 'campaign backup containing an unfinished crash is valid');
     if (!parsedPortableCampaign.ok || parsedPortableCampaign.source !== 'portable') {
       throw new Error('Expected a portable campaign backup.');
     }
+    assert.equal(
+      parsedPortableCampaign.bundle.state.pendingVehicleTreadCrashes?.some(event => event.id === orphanedCrash.id),
+      false,
+      'import parsing discards a crash whose vehicle character was removed',
+    );
+    assert.equal(
+      parsedPortableCampaign.bundle.state.pendingVehicleTreadCrashes?.some(event => event.id === pendingCrash.id),
+      true,
+      'discarding the orphan leaves the valid vehicle crash intact',
+    );
     assert.deepEqual(
       parsedPortableCampaign.bundle.state.pendingVehicleTreadCrashes?.find(event => event.id === pendingCrash.id),
       current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id),
@@ -848,6 +869,13 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       portableImport = await current().importCampaign(JSON.stringify(parsedPortableCampaign.bundle.state));
     });
     assert.equal(portableImport.ok, true, 'the portable campaign backup imports');
+    assert.equal(current().campaignName, 'Campaign with an orphaned crash',
+      'valid campaign data still imports when an orphaned crash is discarded');
+    assert.equal(
+      current().pendingVehicleTreadCrashes.some(event => event.id === orphanedCrash.id),
+      false,
+      'an orphaned crash draft is not restored into the campaign',
+    );
     const restoredCrash = current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id);
     assert.ok(restoredCrash, 'unfinished crash event restores from a campaign backup');
     assert.equal(restoredCrash.dismissed, true, 'the restored crash prompt remains dismissed');
