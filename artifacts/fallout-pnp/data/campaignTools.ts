@@ -26,7 +26,7 @@ export type CampaignMapImportResult =
   | { ok: true; map: CampaignMap }
   | { ok: false; reason: 'file-too-large' | 'invalid-json' | 'unsupported-format' | 'unsupported-version' | 'invalid-map' };
 
-const MAX_CAMPAIGN_MAP_IMPORT_JSON_LENGTH =
+export const MAX_CAMPAIGN_MAP_IMPORT_JSON_LENGTH =
   MAX_CAMPAIGN_MAP_IMAGE_URI_LENGTH
   + MAX_CAMPAIGN_MAP_MARKER_ICONS * MAX_CAMPAIGN_MAP_MARKER_ICON_URI_LENGTH
   + 1_000_000;

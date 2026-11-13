@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
+import { MAX_CAMPAIGN_MAP_IMPORT_JSON_LENGTH } from './campaignTools.ts';
 import type { CampaignMap } from '../context/types.ts';
 
 type PickerFile = { text: () => Promise<string> };
@@ -166,6 +167,17 @@ const validMapJson = JSON.stringify({
   format: 'fallout-pnp-map',
   version: 1,
   map: { id: 'imported-map', name: 'Imported outpost', locations: [], party: [] },
+});
+const oversizedMapJson = JSON.stringify({
+  format: 'fallout-pnp-map',
+  version: 1,
+  map: {
+    id: 'oversized-map',
+    name: 'Oversized map',
+    imageDataUri: `data:image/png;base64,${'a'.repeat(MAX_CAMPAIGN_MAP_IMPORT_JSON_LENGTH)}`,
+    locations: [],
+    party: [],
+  },
 });
 const revisedMapJson = JSON.stringify({
   format: 'fallout-pnp-map',
@@ -457,6 +469,27 @@ test('cancelling the browser picker or native picker leaves the campaign unchang
 });
 
 for (const platform of ['web', 'ios'] as const) {
+  test(`an oversized selected map file on ${platform} leaves the campaign unchanged and reports the size limit`, async () => {
+    const ui = await renderPanel(platform);
+    try {
+      if (platform === 'web') {
+        await ui.openMapImport();
+        ui.input!.files = [{ text: async () => oversizedMapJson }];
+        await act(async () => ui.input!.onchange?.());
+      } else {
+        globals.__campaignMapPickResult = { text: async () => oversizedMapJson };
+        await ui.openMapImport();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+
+      assertUnchanged(ui);
+      assertImportError(ui, 'This map file is too large to import.');
+    } finally {
+      globals.__campaignMapPickResult = undefined;
+      await ui.unmount();
+    }
+  });
+
   test(`an unreadable selected map file on ${platform} leaves the campaign unchanged and reports an error`, async () => {
     const ui = await renderPanel(platform);
     try {
