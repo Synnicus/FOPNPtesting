@@ -4121,7 +4121,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({
       ...s,
       customVehicles: s.customVehicles.map(existing => existing.id === vehicle.id
-        ? { ...vehicle, isCustom: true }
+        ? {
+          ...vehicle,
+          isCustom: true,
+          repairHistory: [
+            ...(existing.repairHistory ?? []),
+            ...(vehicle.repairHistory ?? []).filter(record =>
+              !(existing.repairHistory ?? []).some(existingRecord => existingRecord.id === record.id)),
+          ],
+        }
         : existing),
     }));
   }, []);

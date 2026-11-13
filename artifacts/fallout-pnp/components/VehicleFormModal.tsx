@@ -219,6 +219,10 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
     const optionalNumber = (key: string) => numericValue(key, true);
     const output: VehicleProfile = {
       ...draft,
+      repairHistory: (initial?.repairHistory ?? draft.repairHistory ?? []).map(record => ({
+        ...record,
+        repairDice: [...record.repairDice],
+      })),
       name: draft.name.trim(),
       topSpeedKph: optionalNumber('topSpeedKph'),
       accelerationKphPerRound: optionalNumber('accelerationKphPerRound'),

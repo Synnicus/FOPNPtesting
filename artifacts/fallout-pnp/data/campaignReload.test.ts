@@ -1478,13 +1478,14 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       const assertCustomVehicle = (
         state: Pick<ReturnType<typeof useApp>, 'customVehicles'>,
         stage: string,
+        expectedProfile: VehicleProfile = customVehicle,
       ) => {
         const imported = state.customVehicles.find(vehicle => vehicle.id === customVehicle.id);
         assert.ok(imported, `${stage}: custom vehicle remains in catalog`);
         assert.equal(imported.isCustom, true, `${stage}: custom vehicle classification`);
         assert.deepEqual(
           imported.enhancements,
-          customVehicle.enhancements,
+          expectedProfile.enhancements,
           `${stage}: multiple selected enhancements remain available`,
         );
         assert.equal(imported.nitrousTanksAvailable, true, `${stage}: Nitrous availability is retained`);
@@ -1510,9 +1511,9 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assert.equal(resolvedPerformance.accelerationKphPerRound, 47);
         assert.equal(resolvedPerformance.rangeKm, 270);
         assert.equal(imported.systems.find(system => system.id === 'engine')?.currentHp, 17, `${stage}: engine condition`);
-        assert.deepEqual(imported.weaponSlots, customVehicle.weaponSlots, `${stage}: structured mounted weapons`);
-        assert.deepEqual(imported.mountedWeapons, customVehicle.mountedWeapons, `${stage}: mounted weapon names`);
-        assert.deepEqual(imported.notes, customVehicle.notes, `${stage}: vehicle notes`);
+        assert.deepEqual(imported.weaponSlots, expectedProfile.weaponSlots, `${stage}: structured mounted weapons`);
+        assert.deepEqual(imported.mountedWeapons, expectedProfile.mountedWeapons, `${stage}: mounted weapon names`);
+        assert.deepEqual(imported.notes, expectedProfile.notes, `${stage}: vehicle notes`);
         assert.deepEqual(imported.repairHistory, customVehicle.repairHistory, `${stage}: vehicle repair history`);
       };
 
@@ -1528,11 +1529,42 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         assertCustomVehicle(currentCampaign(), 'live imported state');
         assertCustomVehicle(JSON.parse(storage.get(STORAGE_KEY)!), 'saved campaign storage');
 
+        const editedVehicle: VehicleProfile = {
+          ...customVehicle,
+          name: 'Updated Campaign Highwayman',
+          description: 'Updated profile details retained after editing.',
+          portrait: 'file:///campaign-highwayman-updated.png',
+          mountedWeapons: ['Updated campaign turret'],
+          weaponSlots: [{ id: 'updated-campaign-turret', name: 'Updated campaign turret', quantity: 1 }],
+          repairHistory: [],
+        };
+        await act(async () => currentCampaign().updateCustomVehicle(editedVehicle));
+        const editedLiveVehicle = currentCampaign().customVehicles.find(vehicle => vehicle.id === customVehicle.id)!;
+        assert.equal(editedLiveVehicle.name, editedVehicle.name, 'edited vehicle name is applied');
+        assert.equal(editedLiveVehicle.description, editedVehicle.description, 'edited profile details are applied');
+        assert.equal(editedLiveVehicle.portrait, editedVehicle.portrait, 'edited portrait is applied');
+        assert.deepEqual(editedLiveVehicle.repairHistory, customVehicle.repairHistory,
+          'an edit payload with an empty repair history cannot erase existing entries');
+        const savedEditedVehicle = JSON.parse(storage.get(STORAGE_KEY)!)
+          .customVehicles.find((vehicle: VehicleProfile) => vehicle.id === customVehicle.id);
+        assert.equal(savedEditedVehicle.name, editedVehicle.name, 'updated name is saved');
+        assert.deepEqual(savedEditedVehicle.repairHistory, customVehicle.repairHistory,
+          'repair history is saved alongside updated profile details');
+
         await act(async () => renderer!.unmount());
         renderer = undefined;
         campaign = undefined;
 
-        assertCustomVehicle(await mount(), 'remounted provider');
+        const reloadedCampaign = await mount();
+        assertCustomVehicle(reloadedCampaign, 'remounted provider', editedVehicle);
+        const reloadedEditedVehicle = reloadedCampaign.customVehicles.find(vehicle => vehicle.id === customVehicle.id)!;
+        assert.equal(reloadedEditedVehicle.name, editedVehicle.name, 'updated name survives campaign reload');
+        assert.equal(reloadedEditedVehicle.description, editedVehicle.description,
+          'updated profile details survive campaign reload');
+        assert.equal(reloadedEditedVehicle.portrait, editedVehicle.portrait,
+          'updated portrait survives campaign reload');
+        assert.deepEqual(reloadedEditedVehicle.repairHistory, customVehicle.repairHistory,
+          'repair entries survive campaign reload after editing');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
