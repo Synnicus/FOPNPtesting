@@ -583,7 +583,7 @@ function VehicleCrashResolutionModalForEvent(props: Props) {
                       </Text>
                       <Text testID={`tread-crash-result-details-${occupant.id}`} style={{ color: colors.mutedForeground, fontSize: 10 }}>
                         Head-wound roll {result.limbCheck}: {result.headWound ? `head wound · HP to 10 · unconscious for ${headWoundRounds(occupant)} rounds` : 'no head wound'}.
-                        {' '}Broken-limb roll {result.brokenLimbRoll}: {result.brokenLimb ? 'broken limb' : 'no break'} · chance {chance}%{restrainedIds.includes(occupant.id) ? ' restrained' : ''}.
+                        {' '}Broken-limb roll {result.brokenLimbRoll}: {result.brokenLimb ? 'broken limb' : 'no break'} · chance {chance}%{restrainedIds.includes(occupant.id) && !result.headWound ? ' restrained' : ''}.
                       </Text>
                       {result.brokenLimb ? (
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>

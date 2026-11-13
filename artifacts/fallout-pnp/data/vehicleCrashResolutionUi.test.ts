@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { URL } from 'node:url';
 import React from 'react';
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
@@ -44,6 +44,10 @@ const stubModules: Record<string, string> = {
     export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
   `,
 };
+
+function textContent(instance: ReactTestInstance): string {
+  return instance.children.map(child => typeof child === 'string' ? child : textContent(child)).join('');
+}
 
 test('web crash resolution applies crew and frame damage once and records escape timing', async () => {
   const storageUrl = 'test:vehicle-crash-storage';
@@ -189,15 +193,15 @@ test('web crash resolution applies crew and frame damage once and records escape
       current().updatePendingVehicleTreadCrash(crash.id, {
         speedText: '10',
         occupantIds: [pilot.id, passenger.id],
-        restrainedIds: [pilot.id],
+        restrainedIds: [pilot.id, passenger.id],
         crashRolls: {
           [pilot.id]: {
             damageDice: [4], limbCheck: 5, headWound: true,
-            brokenLimb: true, brokenLimbRoll: 1, brokenLimbChance: 10,
+            brokenLimb: true, brokenLimbRoll: 5, brokenLimbChance: 10,
           },
           [passenger.id]: {
             damageDice: [6], limbCheck: 50, headWound: false,
-            brokenLimb: false, brokenLimbRoll: 50, brokenLimbChance: 10,
+            brokenLimb: false, brokenLimbRoll: 50, brokenLimbChance: 5,
           },
         },
         frameRolls: [7],
@@ -207,6 +211,14 @@ test('web crash resolution applies crew and frame damage once and records escape
 
     let submit = renderer!.root.findByProps({ testID: 'tread-crash-apply-results' });
     assert.equal(submit.props.disabled, false, 'the completed roll can be applied');
+    const headWoundDetails = renderer!.root.findByProps({ testID: `tread-crash-result-details-${pilot.id}` });
+    assert.match(textContent(headWoundDetails), /Head-wound roll 5: head wound/);
+    assert.match(textContent(headWoundDetails), /Broken-limb roll 5: broken limb · chance 10%/);
+    assert.doesNotMatch(textContent(headWoundDetails), /chance 10% restrained/,
+      'the head-wound follow-up is identified as unrestrained');
+    const ordinaryDetails = renderer!.root.findByProps({ testID: `tread-crash-result-details-${passenger.id}` });
+    assert.match(textContent(ordinaryDetails), /Broken-limb roll 50: no break · chance 5% restrained/,
+      'ordinary limb checks retain the restraint modifier');
 
     await act(async () => {
       (renderer!.root.findByProps({ testID: 'tread-crash-close' }).props.onPress as () => void)();
