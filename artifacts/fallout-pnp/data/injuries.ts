@@ -89,8 +89,10 @@ export function updateInjuryCause(
   cause: string,
 ): Injury[] {
   const trimmedCause = cause.trim();
-  return injuries.map(injury => {
-    if (injury.id !== injuryId) return injury;
+  const targetIndex = injuries.findIndex(injury => injury.id === injuryId);
+  if (targetIndex === -1) return injuries;
+  return injuries.map((injury, index) => {
+    if (index !== targetIndex) return injury;
     if (trimmedCause) return { ...injury, source: trimmedCause };
     const { source: _source, ...sourceLessInjury } = injury;
     return sourceLessInjury;

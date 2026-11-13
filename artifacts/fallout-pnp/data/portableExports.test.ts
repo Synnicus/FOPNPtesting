@@ -1940,6 +1940,38 @@ test('editing and clearing one injury cause preserves other injuries through cha
   assert.equal(getInjuryCauseText(clearedImport.bundle.character.injuries[1].source), null);
 });
 
+test('editing a cause changes only one injury when IDs are duplicated', () => {
+  const injuries: Injury[] = [
+    {
+      id: 'duplicate-injury-id',
+      location: 'rightArm',
+      severity: 'broken',
+      description: 'The right arm was injured.',
+      toHitPenalty: -2,
+      skillPenalty: { smallGuns: -2 },
+      movementPenalty: 0,
+      isActive: true,
+      source: 'Original cause one',
+    },
+    {
+      id: 'duplicate-injury-id',
+      location: 'leftLeg',
+      severity: 'crippled',
+      description: 'The left leg was injured.',
+      toHitPenalty: -1,
+      skillPenalty: { sneak: -1 },
+      movementPenalty: -1,
+      isActive: true,
+      source: 'Original cause two',
+    },
+  ];
+
+  const updated = updateInjuryCause(injuries, 'duplicate-injury-id', 'Corrected cause');
+  assert.equal(updated[0].source, 'Corrected cause');
+  assert.strictEqual(updated[1], injuries[1]);
+  assert.equal(updated[1].source, 'Original cause two');
+});
+
 test('individual character imports accept older injuries without source attribution', () => {
   const { source: _source, ...olderInjury } = {
     id: 'injury-character-legacy',
@@ -2015,6 +2047,45 @@ test('individual character imports reject malformed injury attribution', () => {
   malformed.character.injuries[0].source = 42;
 
   assert.equal(parseIndividualFile(JSON.stringify(malformed)).ok, false);
+});
+
+test('character and campaign imports reject duplicate injury IDs', () => {
+  const duplicateInjuries: Injury[] = [
+    {
+      id: 'duplicate-portable-injury',
+      location: 'leftArm',
+      severity: 'crippled',
+      description: 'The left arm is crippled.',
+      toHitPenalty: -2,
+      skillPenalty: { smallGuns: -2 },
+      movementPenalty: 0,
+      isActive: true,
+      source: 'Raider with Hunting Rifle',
+    },
+    {
+      id: 'duplicate-portable-injury',
+      location: 'rightLeg',
+      severity: 'broken',
+      description: 'The right leg is broken.',
+      toHitPenalty: -1,
+      skillPenalty: { sneak: -1 },
+      movementPenalty: -1,
+      isActive: true,
+      source: 'Fall from a damaged catwalk',
+    },
+  ];
+  const characterBundle = createCharacterBundle(
+    { ...character, injuries: duplicateInjuries },
+    [],
+    [],
+  );
+  const campaignBundle = createCampaignBundle({
+    ...state,
+    characters: [{ ...character, injuries: duplicateInjuries }],
+  }, []);
+
+  assert.equal(parseIndividualFile(JSON.stringify(characterBundle)).ok, false);
+  assert.equal(parseCampaignFile(JSON.stringify(campaignBundle)).ok, false);
 });
 
 test('character and campaign imports reject malformed injury skill penalties without mutating active data', async () => {

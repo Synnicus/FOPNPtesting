@@ -974,6 +974,7 @@ function isCharacterRecord(value: unknown): value is Character {
       && isFiniteNumber(injury.movementPenalty)
       && (injury.source === undefined || typeof injury.source === 'string')
       && typeof injury.isActive === 'boolean')
+    && new Set(value.injuries.map(injury => (injury as Record<string, unknown>).id)).size === value.injuries.length
     && typeof value.isKnockedOut === 'boolean'
     && (value.vehicle === undefined || isVehicleProfileRecord(value.vehicle))
     && (value.vehicleCrew === undefined || isRecord(value.vehicleCrew)
