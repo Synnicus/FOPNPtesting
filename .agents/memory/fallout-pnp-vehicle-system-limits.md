@@ -19,7 +19,9 @@ Sea vehicles use a separate crash result: no standard impact damage or broken-li
 
 **Why:** Vehicle profiles track only moving/stopped state, and crew/inventory records do not reliably establish actual occupants, restraints, secured gear, or complete flotation weight. Use recorded speed and explicit GM choices instead of inventing those values.
 
-**How to apply:** Preserve the normal vehicle initiative: queue the route on the pilot's turn, resolve its Pilot check and crash on the vehicle's turn, then apply escape time only across a conscious character's own full turn. Keep disabled-system effects and the sea exception distinct from ground crash handling. Preserve captured movement facts separately from later GM-entered resolution values.
+**How to apply:** Preserve the normal vehicle initiative: queue the route on the pilot's turn, resolve its Pilot check and crash on the vehicle's turn, then apply escape time only across a conscious character's own full turn. A capsized vehicle skips route and collision resolution when its turn ends, but still advances initiative. Keep disabled-system effects and the sea exception distinct from ground crash handling. Preserve captured movement facts separately from later GM-entered resolution values.
+
+**Why:** A capsized boat cannot maneuver, but its existing vehicle initiative entry still needs to end normally after the crew and vehicle are updated.
 
 For a failed queued Pilot check, the vehicle completes the full route and crashes at its destination. Nudging is the exception: both drivers roll immediately with −5% per 10 KPH, and each failed driver crashes at the collision point. Running down a pedestrian calls for an immediate Agility roll unless the GM marks the target completely blindsided. A failed dodge uses crash damage (1d10 per full 10 KPH), then normal torso DT/DR; knock the target prone, with standing up costing 4 AP. The optional broken-limb chance equals vehicle speed. Driver attacks apply −25% to weapon To-Hit and −20% to the end-of-round Pilot check. Ground crash exits default to automatic, with campaign options to prompt or never force exit.
 

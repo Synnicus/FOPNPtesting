@@ -45,7 +45,9 @@ export default function CombatToolPanelsTestScreen() {
   const searchParams = Platform.OS === 'web' && typeof window !== 'undefined'
     ? new URLSearchParams(window.location.search)
     : null;
-  const pilotCrashFixture = searchParams?.get('pilotCrash') === '1';
+  const pilotCrashMode = searchParams?.get('pilotCrash');
+  const pilotCrashFixture = pilotCrashMode === '1' || pilotCrashMode === 'boat';
+  const boatCrashFixture = pilotCrashMode === 'boat';
   const initialSelectedId = pilotCrashFixture
     ? PILOT_CRASH_VEHICLE_ID
     : searchParams?.get('selectCharacter') === '1'
@@ -133,13 +135,17 @@ export default function CombatToolPanelsTestScreen() {
     seeded.current = true;
     if (pilotCrashFixture) {
       const sample = PREMADE_CHARACTERS.find(character => character.premadeId === 'maverick');
-      const humvee = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
-      if (!sample || !humvee) throw new Error('The Pilot crash browser fixture requires Maverick and the Humvee.');
+      const vehicleModel = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === (boatCrashFixture ? 'canoe' : 'humvee'));
+      if (!sample || !vehicleModel) throw new Error('The Pilot crash browser fixture requires Maverick and its test vehicle.');
       const pilot = {
         ...createCharacterFromPremade(sample, PILOT_CRASH_PILOT_ID),
         name: 'Browser Crash Pilot',
+        ...(boatCrashFixture ? {
+          inventoryWeaponIds: ['10mm_pistol'],
+          inventoryWeaponCounts: { '10mm_pistol': 1 },
+        } : {}),
       };
-      const spawnedVehicle = spawnVehicleCharacter(humvee, PILOT_CRASH_VEHICLE_ID);
+      const spawnedVehicle = spawnVehicleCharacter(vehicleModel, PILOT_CRASH_VEHICLE_ID);
       const vehicle = {
         ...spawnedVehicle,
         vehicleCrew: { pilotCharacterId: pilot.id },
@@ -250,7 +256,7 @@ export default function CombatToolPanelsTestScreen() {
         })) : []),
       ],
     }));
-  }, [app.loaded, fitEdgesEnabled, pilotCrashFixture, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture, vehicleBlastTestId]);
+  }, [app.loaded, boatCrashFixture, fitEdgesEnabled, pilotCrashFixture, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture, vehicleBlastTestId]);
 
   useEffect(() => {
     if (!pilotCrashFixtureReady || pilotCrashCombatStarted.current
@@ -443,7 +449,10 @@ export default function CombatToolPanelsTestScreen() {
               cause, vehicleCharacterId,
             })),
             pilotHp: app.characters.find(character => character.id === PILOT_CRASH_PILOT_ID)?.currentHp,
+            pilotSwimming: app.characters.find(character => character.id === PILOT_CRASH_PILOT_ID)?.isSwimming ?? false,
+            pilotWeaponIds: app.characters.find(character => character.id === PILOT_CRASH_PILOT_ID)?.inventoryWeaponIds ?? [],
             vehicleHp: app.characters.find(character => character.id === PILOT_CRASH_VEHICLE_ID)?.currentHp,
+            vehicleCapsized: app.characters.find(character => character.id === PILOT_CRASH_VEHICLE_ID)?.vehicle?.capsized ?? false,
             crashResolved: app.tacticalBoard.tokens.find(token => token.characterId === PILOT_CRASH_VEHICLE_ID)
               ?.path?.crashResolved ?? false,
           })}

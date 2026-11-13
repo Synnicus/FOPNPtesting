@@ -7,6 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const port = Number(process.env.VEHICLE_PILOT_CRASH_TEST_PORT ?? 8097);
 const baseUrl = process.env.VEHICLE_PILOT_CRASH_TEST_BASE_URL ?? `http://127.0.0.1:${port}`;
+const boatCrash = process.argv.includes('--boat');
+const pilotCrashMode = boatCrash ? 'boat' : '1';
 const chromium = process.env.CHROMIUM_BIN
   ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
 const profile = await mkdtemp(path.join(tmpdir(), 'fallout-vehicle-pilot-crash-'));
@@ -115,7 +117,7 @@ try {
     while (Date.now() < deadline) {
       if (expo.exitCode !== null) throw new Error(`Expo exited with code ${expo.exitCode}\n${serverOutput}`);
       try {
-        const response = await fetch(`${baseUrl}/combat-tool-panels-test?platform=web&pilotCrash=1`);
+        const response = await fetch(`${baseUrl}/combat-tool-panels-test?platform=web&pilotCrash=${pilotCrashMode}`);
         if (response.ok) {
           ready = true;
           break;
@@ -154,7 +156,7 @@ try {
     width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
   });
   await cdp('Page.navigate', {
-    url: `${baseUrl}/combat-tool-panels-test?platform=web&pilotCrash=1`,
+    url: `${baseUrl}/combat-tool-panels-test?platform=web&pilotCrash=${pilotCrashMode}`,
   });
 
   await waitFor(`(() => {
@@ -175,42 +177,79 @@ try {
   })()`);
   await waitFor(`(() => {
     const overlay = document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
-    return overlay && overlay.innerText.includes('FAILED PILOT CHECK');
-  })()`, 'the failed Pilot check crash sheet to open inside the visualizer');
-  await waitFor(`(() => {
-    const overlay = document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
-    const button = document.querySelector('[data-testid="tread-crash-roll-damage"]');
-    if (!overlay || !button) return false;
-    const rect = button.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) return false;
-    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    return overlay.contains(hit);
-  })()`, 'the crash roll control to receive the topmost browser hit');
+    return overlay && overlay.innerText.includes(${JSON.stringify(boatCrash ? 'SEA VEHICLE CAPSIZE' : 'FAILED PILOT CHECK')});
+  })()`, boatCrash
+    ? 'the failed Pilot check capsize sheet to open inside the visualizer'
+    : 'the failed Pilot check crash sheet to open inside the visualizer');
 
   const beforeRollState = await readState();
   assert.deepEqual(beforeRollState.pendingCrashes, [{
     cause: 'pilot-failure',
     vehicleCharacterId: 'browser-pilot-crash-vehicle',
   }], 'the failed Pilot check should queue a vehicle crash');
-  const beforePilotHp = beforeRollState.pilotHp;
-  const beforeVehicleHp = beforeRollState.vehicleHp;
-
-  await evaluate(`(() => {
-    const originalRandom = Math.random;
-    Math.random = () => 0.999999;
-    document.querySelector('[data-testid="tread-crash-roll-damage"]').click();
-    Math.random = originalRandom;
-  })()`);
-  await waitFor(`!!document.querySelector('[data-testid="tread-crash-frame-rolls"]')
-    && !!document.querySelector('[data-testid="tread-crash-result-browser-pilot-crash-pilot"]')`,
-  'rolled occupant and vehicle-frame crash results');
-  await click('tread-crash-apply-results');
-  await waitFor(`(() => {
-    const state = JSON.parse(document.querySelector('[data-testid="pilot-crash-browser-state"]')?.textContent ?? 'null');
-    return state && state.pendingCrashes.length === 0 && state.crashResolved
-      && state.pilotHp < ${beforePilotHp} && state.vehicleHp < ${beforeVehicleHp}
-      && !document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
-  })()`, 'crash damage to apply and the visualizer crash sheet to close');
+  if (boatCrash) {
+    const gearTestId = 'capsize-gear-browser-pilot-crash-pilot:firearm:10mm_pistol';
+    await waitFor(`(() => {
+      const overlay = document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
+      const gear = document.querySelector('[data-testid="${gearTestId}"]');
+      const button = document.querySelector('[data-testid="tread-crash-capsize"]');
+      if (!overlay || !gear || !button || !overlay.contains(gear)) return false;
+      const rect = gear.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) return false;
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return overlay.contains(hit) && gear.innerText.includes('SINKS');
+    })()`, 'the selected sinking-gear choice to be visible and topmost');
+    await click(gearTestId);
+    await waitFor(`document.querySelector('[data-testid="${gearTestId}"]')?.innerText.includes('SAVED')`,
+      'the gear choice to toggle to saved');
+    await click(gearTestId);
+    await waitFor(`document.querySelector('[data-testid="${gearTestId}"]')?.innerText.includes('SINKS')`,
+      'the gear choice to toggle back to sinking');
+    await waitFor(`(() => {
+      const overlay = document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
+      const button = document.querySelector('[data-testid="tread-crash-capsize"]');
+      if (!overlay || !button || !overlay.contains(button)) return false;
+      const rect = button.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) return false;
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return overlay.contains(hit);
+    })()`, 'the capsize action to receive the topmost browser hit');
+    await click('tread-crash-capsize');
+    await waitFor(`(() => {
+      const state = JSON.parse(document.querySelector('[data-testid="pilot-crash-browser-state"]')?.textContent ?? 'null');
+      return state && state.pendingCrashes.length === 0 && state.vehicleCapsized && state.pilotSwimming
+        && !state.pilotWeaponIds.includes('10mm_pistol')
+        && !document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
+    })()`, 'the capsize to update the boat, crew, and selected sinking gear');
+  } else {
+    const beforePilotHp = beforeRollState.pilotHp;
+    const beforeVehicleHp = beforeRollState.vehicleHp;
+    await waitFor(`(() => {
+      const overlay = document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
+      const button = document.querySelector('[data-testid="tread-crash-roll-damage"]');
+      if (!overlay || !button) return false;
+      const rect = button.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) return false;
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return overlay.contains(hit);
+    })()`, 'the crash roll control to receive the topmost browser hit');
+    await evaluate(`(() => {
+      const originalRandom = Math.random;
+      Math.random = () => 0.999999;
+      document.querySelector('[data-testid="tread-crash-roll-damage"]').click();
+      Math.random = originalRandom;
+    })()`);
+    await waitFor(`!!document.querySelector('[data-testid="tread-crash-frame-rolls"]')
+      && !!document.querySelector('[data-testid="tread-crash-result-browser-pilot-crash-pilot"]')`,
+    'rolled occupant and vehicle-frame crash results');
+    await click('tread-crash-apply-results');
+    await waitFor(`(() => {
+      const state = JSON.parse(document.querySelector('[data-testid="pilot-crash-browser-state"]')?.textContent ?? 'null');
+      return state && state.pendingCrashes.length === 0 && state.crashResolved
+        && state.pilotHp < ${beforePilotHp} && state.vehicleHp < ${beforeVehicleHp}
+        && !document.querySelector('[data-testid="combat-visualizer-vehicle-crash-overlay"]');
+    })()`, 'crash damage to apply and the visualizer crash sheet to close');
+  }
 
   await click('combat-hud-end-turn');
   await waitFor(`(() => {
@@ -220,7 +259,9 @@ try {
       && active === 'browser-pilot-crash-pilot';
   })()`, 'the vehicle turn to end and advance to its pilot');
 
-  console.log('Browser Pilot-crash regression passed: a failed check opened the topmost crash sheet, rolled and applied ground-crash results, and allowed the vehicle turn to end.');
+  console.log(boatCrash
+    ? 'Browser boat-capsize regression passed: the visualizer gear choice and capsize action worked, occupants became swimmers, selected gear sank, and the vehicle turn ended.'
+    : 'Browser Pilot-crash regression passed: a failed check opened the topmost crash sheet, rolled and applied ground-crash results, and allowed the vehicle turn to end.');
 } catch (error) {
   if (socket?.readyState === WebSocket.OPEN) {
     try {

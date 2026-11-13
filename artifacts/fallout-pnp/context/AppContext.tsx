@@ -3515,37 +3515,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const activeIdx = s.initiativeEntries.findIndex(e => e.id === s.activeEntryId);
       const currentActive = s.initiativeEntries[activeIdx];
       if (currentActive?.turnKind === 'vehicle' && currentActive.characterId) {
-        const collision = nextVehiclePathCollision(
-          s.tacticalBoard,
-          currentActive.characterId,
-          s.characters,
-        );
-        if (collision) {
-          return {
-            ...s,
-            pendingVehicleCollision: { ...collision, id: genId() },
-            tacticalBoard: {
-              ...s.tacticalBoard,
-              tokens: s.tacticalBoard.tokens.map(token => token.characterId === currentActive.characterId
-                ? {
-                  ...token,
-                  ...collision.impactCell,
-                  facing: token.path?.facing ?? token.facing,
-                  speedKph: collision.speedKph,
-                }
-                : token),
-            },
-          };
-        }
-        try {
-          const tacticalBoard = resolveDrivingVehicleTurn(
-            s.tacticalBoard, currentActive.characterId, s.currentRound, s.characters,
+        const activeVehicle = s.characters.find(character => character.id === currentActive.characterId);
+        if (!activeVehicle?.vehicle?.capsized) {
+          const collision = nextVehiclePathCollision(
+            s.tacticalBoard,
+            currentActive.characterId,
+            s.characters,
           );
-          s = { ...s, tacticalBoard, tacticalError: null, characters: s.characters.map(c => {
-            const token = tacticalBoard.tokens.find(t => t.characterId === c.id);
-            return c.vehicle && token ? { ...c, vehicle: { ...c.vehicle, inMotion: token.speedKph > 0 } } : c;
-          }) };
-        } catch (error) { return { ...s, tacticalError: (error as Error).message }; }
+          if (collision) {
+            return {
+              ...s,
+              pendingVehicleCollision: { ...collision, id: genId() },
+              tacticalBoard: {
+                ...s.tacticalBoard,
+                tokens: s.tacticalBoard.tokens.map(token => token.characterId === currentActive.characterId
+                  ? {
+                    ...token,
+                    ...collision.impactCell,
+                    facing: token.path?.facing ?? token.facing,
+                    speedKph: collision.speedKph,
+                  }
+                  : token),
+              },
+            };
+          }
+          try {
+            const tacticalBoard = resolveDrivingVehicleTurn(
+              s.tacticalBoard, currentActive.characterId, s.currentRound, s.characters,
+            );
+            s = { ...s, tacticalBoard, tacticalError: null, characters: s.characters.map(c => {
+              const token = tacticalBoard.tokens.find(t => t.characterId === c.id);
+              return c.vehicle && token ? { ...c, vehicle: { ...c.vehicle, inMotion: token.speedKph > 0 } } : c;
+            }) };
+          } catch (error) { return { ...s, tacticalError: (error as Error).message }; }
+        }
       }
       const activeDefenseSuppressed = currentActive?.turnKind !== 'vehicle'
         && !!s.characters.find(c => c.id === currentActive?.characterId)?.combatDefenseSuppressed;
