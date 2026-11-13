@@ -51,6 +51,33 @@ appId: ${APP_ID}
 - tapOn:
     id: combat-critical-hit-close
 
+# Check the live combat controls before leaving Combat or reloading the campaign.
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Vehicle"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-engine
+    text: "Engine: Vehicle coasts to a halt; it cannot be driven. System is destroyed and must be replaced."
+- assertVisible:
+    id: combat-attacker-vehicle-block-reason
+    text: "Engine inoperative: vehicle cannot move."
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 0/50 HP · unavailable while destroyed"
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+    text: "Engine inoperative: vehicle cannot move."
+
 # Assert the selected Engine alone is destroyed before saving.
 - tapOn: "Characters"
 - scrollUntilVisible:

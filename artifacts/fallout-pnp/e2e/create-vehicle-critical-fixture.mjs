@@ -52,6 +52,9 @@ const characters = mode === 'alternate'
       if (!profile) throw new Error('The Corvega test vehicle is missing.');
       const vehicle = spawnVehicleCharacter(profile, `${runId}-vehicle`);
       vehicle.name = `${testName} Vehicle`;
+      vehicle.vehicle.enhancements = ['NOz Booster'];
+      vehicle.vehicle.nitrousTanksAvailable = true;
+      vehicle.vehicleCrew = { pilotCharacterId: attacker.id };
       return [attacker, vehicle];
     })();
 
