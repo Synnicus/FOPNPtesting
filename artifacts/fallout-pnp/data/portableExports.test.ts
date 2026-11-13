@@ -32,6 +32,7 @@ import {
   vehicleBoardFootprint,
 } from './vehicles.ts';
 import {
+  computeAttackCustomPerkEffects,
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
   customRuleConditionMatches,
@@ -2236,6 +2237,105 @@ test('portable campaigns preserve custom equipment tags and keep imported items 
     weaponTags: ['small guns'],
     armorTags: ['power armor'],
   }), true, 'inferred weapon and armor tags still satisfy perk conditions');
+});
+
+test('standalone character imports activate custom perks from linked gear tags', () => {
+  const importedPerkId = 'linked-gear-tag-perk';
+  const importedCharacter: Character = {
+    ...character,
+    perks: [{ perkId: importedPerkId, rank: 1 }],
+  };
+  const taggedWeapon: Weapon = {
+    ...customWeapon,
+    tags: ['imported-weapon-condition-tag'],
+  };
+  const taggedArmor: Armor = {
+    ...customArmor,
+    tags: ['imported-armor-condition-tag'],
+  };
+  const perk: CustomPerkDefinition = {
+    id: importedPerkId,
+    name: 'Linked Gear Specialist',
+    description: 'A perk enabled by linked custom gear.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: {
+      weaponTags: ['imported-weapon-condition-tag'],
+      armorTags: ['imported-armor-condition-tag'],
+    },
+    effects: [{ id: 'linked-gear-to-hit', kind: 'toHit', value: 5 }],
+  };
+
+  const standaloneFile = createCharacterBundle(importedCharacter, [taggedWeapon], [taggedArmor]);
+  const parsed = parseIndividualFile(JSON.stringify(standaloneFile));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.kind !== 'character') return;
+  assert.deepEqual(parsed.bundle.customWeapons.map(item => item.id), [taggedWeapon.id]);
+  assert.deepEqual(parsed.bundle.customArmor.map(item => item.id), [taggedArmor.id]);
+
+  const current: CampaignStateSnapshot & {
+    customAmmo: AmmoType[];
+    campaignRaceTags: CampaignRaceTag[];
+  } = {
+    ...state,
+    characters: [],
+    customWeapons: [],
+    customArmor: [],
+    customAmmo: [],
+    campaignRaceTags: [],
+  };
+  const imported = applyPortableCharacterBundle(
+    current,
+    parsed.bundle,
+    'replace',
+    true,
+    (candidate, nextCharacter) => ({
+      ...candidate,
+      characters: [...candidate.characters, nextCharacter],
+    }),
+  );
+  const importedOwner = imported.characters.find(item => item.id === importedCharacter.id);
+  const importedWeapon = imported.customWeapons.find(item => item.id === taggedWeapon.id);
+  const importedArmor = imported.customArmor.find(item => item.id === taggedArmor.id);
+  assert.ok(importedOwner, 'the standalone character is added by the import transaction');
+  assert.ok(importedWeapon, 'the character-linked weapon is merged by the import transaction');
+  assert.ok(importedArmor, 'the character-linked armor is merged by the import transaction');
+  assert.deepEqual(importedWeapon.tags, taggedWeapon.tags);
+  assert.deepEqual(importedArmor.tags, taggedArmor.tags);
+
+  const evaluationContext = {
+    selectedWeapon: importedWeapon,
+    allArmor: imported.customArmor,
+    mode: 'single' as const,
+  };
+  assert.equal(
+    computeAttackCustomPerkEffects(importedOwner, [perk], evaluationContext).toHit,
+    5,
+    'the imported weapon and armor tags activate the owned custom perk',
+  );
+
+  const wrongWeaponTagPerk: CustomPerkDefinition = {
+    ...perk,
+    id: 'wrong-linked-weapon-tag-perk',
+    conditions: { weaponTags: ['imported-armor-condition-tag'] },
+  };
+  const wrongArmorTagPerk: CustomPerkDefinition = {
+    ...perk,
+    id: 'wrong-linked-armor-tag-perk',
+    conditions: { armorTags: ['imported-weapon-condition-tag'] },
+  };
+  assert.equal(
+    computeAttackCustomPerkEffects(importedOwner, [wrongWeaponTagPerk], evaluationContext).toHit,
+    0,
+    'an armor-only tag does not satisfy a weapon condition',
+  );
+  assert.equal(
+    computeAttackCustomPerkEffects(importedOwner, [wrongArmorTagPerk], evaluationContext).toHit,
+    0,
+    'a weapon-only tag does not satisfy an armor condition',
+  );
 });
 
 test('portable campaigns retain low-HP perk triggers and their below-threshold behavior', () => {
