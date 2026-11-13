@@ -1291,6 +1291,36 @@ test('a target-specific combat perk requires every populated defender condition 
   } as unknown as Character), 0, 'an inactive required chem suppresses the effect');
 });
 
+test('custom perk AP discounts apply their configured amount only to matching attacks', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'burst-ap-saver',
+    name: 'Burst AP Saver',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 3,
+    programmatic: true,
+    conditions: { weaponTags: ['ap-discount-test'], attackModes: ['burst'] },
+    effects: [{ id: 'burst-discount', kind: 'attackApDiscount', value: 2, perRank: false }],
+  };
+  const owner = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 3 }],
+  } as unknown as Character;
+  const matchingWeapon = { ...weapon, tags: ['ap-discount-test'] } as unknown as Weapon;
+  const unrelatedWeapon = { ...weapon, tags: [] } as unknown as Weapon;
+  const discount = (selectedWeapon: Weapon, mode: 'single' | 'targeted' | 'burst') =>
+    computeAttackCustomPerkEffects(owner, [perk], {
+      selectedWeapon,
+      allArmor: [],
+      mode,
+    }).apDiscount;
+
+  assert.equal(discount(matchingWeapon, 'burst'), 2, 'the configured flat discount applies once, not once per rank');
+  assert.equal(discount(unrelatedWeapon, 'burst'), 0, 'a non-matching weapon gets no discount');
+  assert.equal(discount(matchingWeapon, 'single'), 0, 'a non-matching attack mode gets no discount');
+});
+
 test('target-specific custom perk damage resolves only for matching defenders', () => {
   const perk: CustomPerkDefinition = {
     id: 'target-damage-specialist',

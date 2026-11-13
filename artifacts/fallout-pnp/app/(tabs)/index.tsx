@@ -82,6 +82,7 @@ import { computeConditionModifiers, type ConditionDefinition } from '@/data/cond
 import {
   fastShotAppliesToSkill,
 } from '@/data/effectiveRules';
+import { calculateAttackApCost } from '@/data/combatTargeting';
 import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
   TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES, tacticalAttackLightPenalty,
@@ -2431,11 +2432,15 @@ export default function CombatScreen() {
           ? (vehicleTargeting ? (wTargeted ?? wSingle) : (wTargeted as number))
           : wSingle;
   const traitAPDelta = (traitEffects.attackAPPenalty ?? 0) - (fastShotApplies ? (traitEffects.attackAPDiscount ?? 0) : 0);
-  const effectiveAPCost = burstFollowup ? 0 : Math.max(
-    1,
-    baseAPCost + traitAPDelta - perkBonuses.apDiscount - customModEffects.apDiscount
-      - (isBurst ? perkBonuses.burstApDiscount : 0),
-  );
+  const effectiveAPCost = calculateAttackApCost({
+    baseCost: baseAPCost,
+    traitDelta: traitAPDelta,
+    perkDiscount: perkBonuses.apDiscount,
+    weaponModDiscount: customModEffects.apDiscount,
+    burstDiscount: perkBonuses.burstApDiscount,
+    isBurst,
+    burstFollowup: !!burstFollowup,
+  });
   const attackerHasAP = (attackActor?.currentAP ?? 0) >= effectiveAPCost;
   const attackOutcomeReady = apSpent || rollTotal !== null || physicalHitConfirmed || manualCritFailConfirmed || !!burstFollowup;
   const attackRollReady = apSpent || !!burstFollowup;
@@ -7056,7 +7061,6 @@ export default function CombatScreen() {
       const profileSingle = slotWeapon.apSingle ?? AP_COSTS.ATTACK_SINGLE;
       const profileAimed = slotWeapon.apTargeted ?? AP_COSTS.ATTACK_AIMED;
       const profileBurst = slotWeapon.apBurst ?? AP_COSTS.ATTACK_BURST;
-      const selectedDiscount = traitAPDelta - perkBonuses.apDiscount - customModEffects.apDiscount;
       const profileDouble = AP_COSTS.ATTACK_DOUBLE_SHOT;
       const cost = (profile: number, mode: 'single' | 'aimed' | 'burst' | 'double') => {
         const base = isSelectedAttackWeapon
@@ -7066,7 +7070,14 @@ export default function CombatScreen() {
                 : profileDouble
           : profile;
         const burstDiscount = mode === 'burst' && isSelectedAttackWeapon ? perkBonuses.burstApDiscount : 0;
-        return Math.max(1, base + (isSelectedAttackWeapon ? selectedDiscount - burstDiscount : 0));
+        return calculateAttackApCost({
+          baseCost: base,
+          traitDelta: isSelectedAttackWeapon ? traitAPDelta : 0,
+          perkDiscount: isSelectedAttackWeapon ? perkBonuses.apDiscount : 0,
+          weaponModDiscount: isSelectedAttackWeapon ? customModEffects.apDiscount : 0,
+          burstDiscount,
+          isBurst: mode === 'burst',
+        });
       };
       return {
         id: slotWeapon.id,

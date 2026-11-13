@@ -269,8 +269,8 @@ test('board/calculator combat actions preserve AP, ammo, crew, queued drives, an
     assert.match(visualizerSource, /const board: TacticalBoard = app\.tacticalBoard/);
     assert.match(visualizerSource, /const chars = app\.characters/);
     assert.match(appSource, /const app = useApp\(\)/);
-    assert.match(appSource, /const effectiveAPCost = burstFollowup \? 0/);
-    assert.match(appSource, /const effectiveAPCost = burstFollowup \? 0/);
+    assert.match(appSource, /const effectiveAPCost = calculateAttackApCost\(\{/);
+    assert.match(appSource, /burstFollowup: !!burstFollowup/);
     assert.match(appSource, /const attackAmmoCostAtConfirmation = !burstFollowup && weapon && weapon\.magazineSize > 0 \? attackAmmoCost : 0/,
       'burst missed-round follow-ups do not charge AP or ammunition a second time');
     const standardAttackHandler = appSource.slice(

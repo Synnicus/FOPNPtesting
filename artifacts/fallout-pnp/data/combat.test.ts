@@ -4,7 +4,7 @@ import test from 'node:test';
 import { URL } from 'node:url';
 import type { Character, CustomPerkDefinition, Weapon } from '../context/types.ts';
 import { computeAttackCustomPerkEffects, computeCustomPerkEffects } from './customRules.ts';
-import { classifyTargetingRange } from './combatTargeting.ts';
+import { calculateAttackApCost, classifyTargetingRange } from './combatTargeting.ts';
 import {
   applyCustomCriticalDamageMultiplier,
   resolveAmmoDamageComponents,
@@ -158,6 +158,69 @@ test('combat breakdown and resolved outcomes consume custom perk totals once', (
   assert.match(combatScreen, /const physicalDmg = weaponPhysicalDmg \+ \(componentResolution\?\.totalHpDamage \?\? 0\)/);
   assert.match(combatScreen, /const finalDmg = physicalDmg/);
   assert.match(combatScreen, /Perk bonus/);
+});
+
+test('custom perk AP discounts match the shown attack cost and committed AP spend once', () => {
+  const apDiscountPerk: CustomPerkDefinition = {
+    id: 'ap-cost-specialist',
+    name: 'AP Cost Specialist',
+    description: 'Reduces the cost of matching burst attacks.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['ap-cost-test'], attackModes: ['burst'] },
+    effects: [{ id: 'ap-discount', kind: 'attackApDiscount', value: 2 }],
+  };
+  const attacker = {
+    id: 'ap-cost-attacker',
+    perks: [{ perkId: apDiscountPerk.id, rank: 1 }],
+  } as unknown as Character;
+  const matchingWeapon = { ...weapon, tags: ['ap-cost-test'] } as unknown as Weapon;
+  const unrelatedWeapon = { ...weapon, tags: [] } as unknown as Weapon;
+  const discountFor = (selectedWeapon: Weapon) => computeAttackCustomPerkEffects(
+    attacker,
+    [apDiscountPerk],
+    { selectedWeapon, allArmor: [], mode: 'burst' },
+  ).apDiscount;
+  const displayedCost = (perkDiscount: number) => calculateAttackApCost({
+    baseCost: 6,
+    perkDiscount,
+    isBurst: true,
+  });
+
+  assert.equal(discountFor(matchingWeapon), 2);
+  assert.equal(discountFor(unrelatedWeapon), 0);
+  assert.equal(displayedCost(discountFor(matchingWeapon)), 4);
+  assert.equal(displayedCost(discountFor(unrelatedWeapon)), 6);
+  assert.equal(calculateAttackApCost({ baseCost: 1, perkDiscount: 2 }), 1, 'attack costs never fall below 1 AP');
+
+  const perkAggregation = combatScreen.slice(
+    combatScreen.indexOf('const perkBonuses = computePerkBonuses('),
+    combatScreen.indexOf('const customDefenderPerkEffects', combatScreen.indexOf('const perkBonuses = computePerkBonuses(')),
+  );
+  assert.equal((perkAggregation.match(/perkBonuses\.apDiscount \+= customAttackPerkEffects\.apDiscount/g) ?? []).length, 1,
+    'custom perk discounts enter the shared perk total exactly once');
+  const attackCost = combatScreen.slice(
+    combatScreen.indexOf('const effectiveAPCost = calculateAttackApCost('),
+    combatScreen.indexOf('const attackerHasAP', combatScreen.indexOf('const effectiveAPCost = calculateAttackApCost(')),
+  );
+  assert.match(attackCost, /perkDiscount:\s*perkBonuses\.apDiscount/);
+  assert.doesNotMatch(attackCost, /customAttackPerkEffects\.apDiscount/,
+    'the resolved custom discount is not subtracted a second time');
+  assert.match(attackCost, /burstDiscount:\s*perkBonuses\.burstApDiscount/);
+  const hudCost = combatScreen.slice(
+    combatScreen.indexOf('const combatHudWeapons:'),
+    combatScreen.indexOf('const getCombatHudControlsForCharacter', combatScreen.indexOf('const combatHudWeapons:')),
+  );
+  assert.match(hudCost, /calculateAttackApCost\(\{[\s\S]*?perkDiscount:[\s\S]*?perkBonuses\.apDiscount/);
+  const confirmation = combatScreen.slice(
+    combatScreen.indexOf('const handleSpendAP = useCallback('),
+    combatScreen.indexOf('const openWeaponAreaAttack', combatScreen.indexOf('const handleSpendAP = useCallback(')),
+  );
+  assert.match(confirmation, /if \(!attackerHasAP\)[\s\S]*?needs \$\{effectiveAPCost\} AP/);
+  assert.match(confirmation, /weapon\?\.id \?\? null,\s*effectiveAPCost,\s*attackAmmoCostAtConfirmation/,
+    'the confirmation commits the same resolved cost shown to the player');
 });
 
 test('custom perk reach changes combat range and targeting eligibility once', () => {

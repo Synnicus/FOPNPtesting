@@ -5,6 +5,29 @@ export interface CombatTargetingHighlight {
   band: TargetingRangeBand;
 }
 
+export interface AttackApCostInput {
+  baseCost: number;
+  traitDelta?: number;
+  perkDiscount?: number;
+  weaponModDiscount?: number;
+  burstDiscount?: number;
+  isBurst?: boolean;
+  burstFollowup?: boolean;
+}
+
+/** Resolve the displayed and charged AP cost from the same attack modifiers. */
+export function calculateAttackApCost(input: AttackApCostInput): number {
+  if (input.burstFollowup) return 0;
+  return Math.max(
+    1,
+    input.baseCost
+      + (input.traitDelta ?? 0)
+      - (input.perkDiscount ?? 0)
+      - (input.weaponModDiscount ?? 0)
+      - (input.isBurst ? input.burstDiscount ?? 0 : 0),
+  );
+}
+
 export interface TargetingRangeProfile {
   /** Weapon range after mods and perks, in meters. */
   effectiveWeaponRange: number;
