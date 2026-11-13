@@ -296,6 +296,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       { id: 'strength-training', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
       { id: 'target-hit-bonus', kind: 'toHit', value: 7, perRank: false },
       { id: 'target-damage-bonus', kind: 'damage', damageType: 'normal', value: 5, perRank: false },
+      { id: 'target-ranked-damage-bonus', kind: 'damage', damageType: 'fire', value: 2 },
     ],
   };
   const legacyCustomPerk: CustomPerkDefinition = {
@@ -1262,8 +1263,26 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         defenderArmor: [defenderArmor],
       }).toHit, 0, 'perk does not apply when the attacker armor condition does not match');
 
-      const resolveFinalDamage = (defender: Character, targetArmor: Armor) => {
-        const combatAttacker = { ...attacker, equippedBodyArmorId: attackerArmor.id };
+      const attackerAtRank = (rank: number): Character => ({
+        ...attacker,
+        equippedBodyArmorId: attackerArmor.id,
+        perks: attacker.perks.map(owned => owned.perkId === customPerk.id ? { ...owned, rank } : owned),
+      });
+      const damageComponentsAtRank = (rank: number) => computeAttackCustomPerkEffects(
+        attackerAtRank(rank),
+        transferredCampaign.customPerks,
+        {
+          selectedWeapon: attackWeapon,
+          allArmor: [attackerArmor],
+          mode: 'single',
+          defender: matchingDefender,
+          defenderWeapon,
+          defenderArmor: [defenderArmor],
+          campaignChemTags: transferredCampaign.campaignChemTags,
+        },
+      ).damageComponents.map(({ type, dmgBonus }) => [type, dmgBonus]);
+      const resolveFinalDamage = (defender: Character, targetArmor: Armor, rank = 2) => {
+        const combatAttacker = attackerAtRank(rank);
         const perkEffects = computeAttackCustomPerkEffects(combatAttacker, transferredCampaign.customPerks, {
           selectedWeapon: attackWeapon,
           allArmor: [attackerArmor],
@@ -1312,11 +1331,24 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         dtLaser: 0,
         drLaser: 0,
       };
+      assert.deepEqual(damageComponentsAtRank(1), [
+        ['normal', 5],
+        ['fire', 2],
+      ], 'reload retains the fixed damage amount and one rank of scaled damage');
+      assert.deepEqual(damageComponentsAtRank(2), [
+        ['normal', 5],
+        ['fire', 4],
+      ], 'rank-scaled damage doubles while the fixed damage amount stays unchanged');
+      assert.deepEqual(resolveFinalDamage(matchingDefender, armoredMatchingTarget, 1), {
+        weaponDamage: 2,
+        perkDamage: 4,
+        totalDamage: 6,
+      }, 'matching target attack resolves rank-one damage after campaign import and reload');
       assert.deepEqual(resolveFinalDamage(matchingDefender, armoredMatchingTarget), {
         weaponDamage: 2,
-        perkDamage: 2,
-        totalDamage: 4,
-      }, 'matching typed perk damage is reduced by the target’s normal DT and DR before reaching final damage');
+        perkDamage: 6,
+        totalDamage: 8,
+      }, 'matching target attack resolves rank-two damage after campaign import and reload');
       assert.deepEqual(resolveFinalDamage(
         { ...matchingDefender, race: 'human' },
         lightlyArmoredNonmatchingTarget,

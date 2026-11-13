@@ -1540,25 +1540,28 @@ test('custom perk AP discounts apply their configured amount only to matching at
   assert.equal(discount(matchingWeapon, 'single'), 0, 'a non-matching attack mode gets no discount');
 });
 
-test('target-specific custom perk damage resolves only for matching defenders', () => {
+test('target-specific custom perk damage scales by rank only for matching defenders', () => {
   const perk: CustomPerkDefinition = {
     id: 'target-damage-specialist',
     name: 'Target Damage Specialist',
     description: 'Adds damage against a qualifying target.',
     category: 'combat',
     minLevel: 1,
-    maxRanks: 1,
+    maxRanks: 2,
     programmatic: true,
     conditions: { defenderRaces: ['human'] },
-    effects: [{ id: 'bonus-damage', kind: 'damage', damageType: 'fire', value: 5, perRank: false }],
+    effects: [
+      { id: 'fixed-bonus-damage', kind: 'damage', damageType: 'normal', value: 5, perRank: false },
+      { id: 'ranked-bonus-damage', kind: 'damage', damageType: 'fire', value: 2 },
+    ],
   };
-  const owner = {
+  const ownerAtRank = (rank: number) => ({
     ...character,
-    perks: [{ perkId: perk.id, rank: 1 }],
-  } as unknown as Character;
+    perks: [{ perkId: perk.id, rank }],
+  } as unknown as Character);
   const target = { ...character, race: 'human' } as Character;
-  const damageAgainst = (defender: Character) => {
-    const effects = computeAttackCustomPerkEffects(owner, [perk], {
+  const damageAgainst = (rank: number, defender: Character) => {
+    const effects = computeAttackCustomPerkEffects(ownerAtRank(rank), [perk], {
       selectedWeapon: weapon,
       allArmor: [armor],
       mode: 'single',
@@ -1572,8 +1575,11 @@ test('target-specific custom perk damage resolves only for matching defenders', 
     }).totalHpDamage;
   };
 
-  assert.equal(damageAgainst(target), 5, 'matching defender condition adds final resolved damage');
-  assert.equal(damageAgainst({ ...target, race: 'ghoul' }), 0,
+  assert.equal(damageAgainst(1, target), 7,
+    'matching target receives the fixed bonus plus one rank of scaled damage');
+  assert.equal(damageAgainst(2, target), 9,
+    'matching target receives two ranks of scaled damage while the fixed bonus remains unchanged');
+  assert.equal(damageAgainst(2, { ...target, race: 'ghoul' }), 0,
     'a defender condition mismatch adds no resolved damage');
 });
 
