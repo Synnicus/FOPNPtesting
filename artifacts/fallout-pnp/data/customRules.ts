@@ -748,6 +748,11 @@ export interface CustomPerkTotals {
   radiationResistance: number;
   poisonResistance: number;
   criticalChanceBonus: number;
+  criticalChanceContributions: Array<{
+    perkId: string;
+    perkName: string;
+    value: number;
+  }>;
   criticalDamageMultiplier: number;
   criticalOnLuckRoll: boolean;
   automaticCritical: boolean;
@@ -1017,7 +1022,7 @@ export function computeCustomPerkEffects(
   const result: CustomPerkTotals = {
     toHit: 0, damage: 0, apDiscount: 0, range: 0, armorClass: 0, maxAP: 0, maxHP: 0,
     ignoreDT: 0, damageComponents: [], damageResistance: {}, radiationResistance: 0,
-    poisonResistance: 0, criticalChanceBonus: 0, criticalDamageMultiplier: 1,
+    poisonResistance: 0, criticalChanceBonus: 0, criticalChanceContributions: [], criticalDamageMultiplier: 1,
     criticalOnLuckRoll: false, automaticCritical: false, skillBonuses: {}, specialBonuses: {},
   };
   if (!character) return result;
@@ -1078,7 +1083,14 @@ export function computeCustomPerkEffects(
         }
         case 'radiationResistance': result.radiationResistance += amount; break;
         case 'poisonResistance': result.poisonResistance += amount; break;
-        case 'criticalChance': result.criticalChanceBonus += amount; break;
+        case 'criticalChance':
+          result.criticalChanceBonus += amount;
+          result.criticalChanceContributions.push({
+            perkId: perk.id,
+            perkName: perk.name,
+            value: amount,
+          });
+          break;
         case 'criticalDamageMultiplier':
           if (effect.value > 0) result.criticalDamageMultiplier *= effect.value ** multiplier;
           break;

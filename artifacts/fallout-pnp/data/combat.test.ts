@@ -150,6 +150,9 @@ test('combat breakdown and resolved outcomes consume custom perk totals once', (
   );
   assert.equal((criticalChanceCalculation.match(/customAttackPerkEffects\.criticalChanceBonus/g) ?? []).length, 1);
   assert.equal((combatScreen.match(/applyCustomCriticalDamageMultiplier\([\s\S]*?customAttackPerkEffects\.criticalDamageMultiplier/g) ?? []).length, 1);
+  assert.match(combatScreen, /customCriticalChanceBreakdown[\s\S]*?customAttackPerkEffects\.criticalChanceContributions/);
+  assert.equal((combatScreen.match(/Custom perks: \{customCriticalChanceBreakdown\.join\(', '\)\}/g) ?? []).length, 2,
+    'both attack summaries identify active custom critical-chance perks');
 
   const damageCalculation = combatScreen.slice(
     combatScreen.indexOf('const bonusDamageComponents = ['),
@@ -317,11 +320,17 @@ test('web combat applies custom critical chance, Luck rolls, guaranteed crits, a
   });
 
   assert.equal(active.criticalChanceBonus, 5);
+  assert.deepEqual(active.criticalChanceContributions, [{
+    perkId: 'ranged-critical-specialist',
+    perkName: 'Ranged Critical Specialist',
+    value: 5,
+  }]);
   assert.equal(active.criticalOnLuckRoll, true);
   assert.equal(active.automaticCritical, true);
   assert.equal(active.criticalDamageMultiplier, 1.5);
   for (const effects of [unrelatedMode, unrelatedWeapon]) {
     assert.equal(effects.criticalChanceBonus, 0);
+    assert.deepEqual(effects.criticalChanceContributions, []);
     assert.equal(effects.criticalOnLuckRoll, false);
     assert.equal(effects.automaticCritical, false);
     assert.equal(effects.criticalDamageMultiplier, 1);

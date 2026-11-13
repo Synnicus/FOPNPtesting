@@ -2266,6 +2266,9 @@ export default function CombatScreen() {
     targetedBodyPart,
     helmetHeadCritReduction > 0,
   );
+  const customCriticalChanceBreakdown = customAttackPerkEffects.criticalChanceContributions
+    .filter(contribution => contribution.value !== 0)
+    .map(contribution => `${contribution.perkName} (${contribution.value > 0 ? '+' : '−'}${Math.abs(contribution.value)}%)`);
 
   // Perks: Sniper (ranged) / Slayer (melee+unarmed) — on a successful hit, also
   // roll 1d10; if <= Luck the hit is critical. Whether that perk applies here:
@@ -4418,6 +4421,11 @@ export default function CombatScreen() {
       <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.primary, marginTop: 2 }}>
         Critical chance: {totalCritChance}% (base {attackerBaseCrit}%{aimCritBonus > 0 ? ` + aimed ${aimCritBonus}%` : ''}{perkBonuses.critChance > 0 ? ` + perks ${perkBonuses.critChance}%` : ''}{specialCritBonus > 0 ? ` + ${specialUnarmedAttack?.name} ${specialCritBonus}%` : ''}{helmetHeadCritReduction > 0 ? ` − helmet ${helmetHeadCritReduction}%` : ''})
       </Text>
+      {customCriticalChanceBreakdown.length > 0 && (
+        <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+          Custom perks: {customCriticalChanceBreakdown.join(', ')}
+        </Text>
+      )}
       {luckPerkApplies && <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.primary }}>{sniperApplies ? 'Sniper' : 'Slayer'}: on a hit, also crit if 1d10 ≤ Luck ({attackerLuck})</Text>}
     </View>
   ) : null;
@@ -5985,6 +5993,11 @@ export default function CombatScreen() {
               <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.primary, marginTop: 2 }}>
                 Crit chance: {totalCritChance}% (base {attackerBaseCrit}%{aimCritBonus > 0 ? ` + aimed ${aimCritBonus}%` : ''}{perkBonuses.critChance > 0 ? ` + perks ${perkBonuses.critChance}%` : ''}{specialCritBonus > 0 ? ` + ${specialUnarmedAttack?.name} ${specialCritBonus}%` : ''}{helmetHeadCritReduction > 0 ? ` − helmet ${helmetHeadCritReduction}%` : ''})
               </Text>
+              {customCriticalChanceBreakdown.length > 0 && (
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                  Custom perks: {customCriticalChanceBreakdown.join(', ')}
+                </Text>
+              )}
               {luckPerkApplies && (
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.primary }}>
                   {sniperApplies ? 'Sniper' : 'Slayer'}: on a hit, also crit if 1d10 ≤ Luck ({attackerLuck})
