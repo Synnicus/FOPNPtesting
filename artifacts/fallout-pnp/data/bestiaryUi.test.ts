@@ -39,11 +39,16 @@ test('custom NPC editor edits built-in, subtype, and campaign race tags', () => 
 
 test('Bestiary exposes selectable race and subtype filters with a clear action', () => {
   assert.match(source, /getSelectableRaceTags\(\[\], campaignRaceTags, \[\], selectedRaceTagIds\)/);
+  assert.match(source, /testID="bestiary-name-search"/);
   assert.match(source, /testID="bestiary-race-tag-filter-toggle"/);
   assert.match(source, /testID=\{`bestiary-race-tag-filter-\$\{option\.id\}`\}/);
   assert.match(source, /testID="bestiary-race-tag-filter-clear"/);
   assert.match(source, /setSelectedRaceTagIds\(\[\]\)/);
   assert.match(source, /filterBestiaryTemplates\(allTemplates,\s*\{/);
+});
+
+test('Bestiary entries expose stable browser selectors', () => {
+  assert.match(source, /testID=\{`bestiary-entry-\$\{template\.id\}`\}/);
 });
 
 test('bestiary summary cards open full details and no longer expose a spawn button', () => {

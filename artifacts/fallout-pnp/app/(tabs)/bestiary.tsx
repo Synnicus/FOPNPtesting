@@ -831,6 +831,7 @@ function BestiaryCard({ template, onPress, onEdit, onDelete, allWeapons }: {
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={`Open ${template.name} details`}
+        testID={`bestiary-entry-${template.id}`}
         onPress={onPress}
         activeOpacity={0.86}
         style={{ position: 'relative', overflow: 'hidden', backgroundColor: template.portrait ? 'transparent' : colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: template.isCustom ? colors.primary + '66' : colors.border, padding: 12, paddingTop: 12, gap: 8 }}
@@ -1097,6 +1098,7 @@ export default function BestiaryScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, gap: 8 }}>
           <Feather name="search" size={16} color={colors.mutedForeground} />
           <TextInput
+            testID="bestiary-name-search"
             style={{ flex: 1, paddingVertical: mobileWebLandscape ? 5 : 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 14 }}
             placeholder="Search…" placeholderTextColor={colors.mutedForeground}
             value={search} onChangeText={setSearch}
