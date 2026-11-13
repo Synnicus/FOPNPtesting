@@ -3,9 +3,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import {
+  createCharacterBundle,
   campaignImportReviewMessage,
+  withParsedIndividualFile,
   type CampaignStateSnapshot,
 } from './portableExports.ts';
+import { applyPortableCharacterBundle } from './characterImportTransaction.ts';
+import { DEFAULT_SKILLS, type Character } from '../context/types.ts';
 
 const campaignTabSource = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
 const campaignLibrarySource = readFileSync(new URL('../components/CampaignLibraryModal.tsx', import.meta.url), 'utf8');
@@ -182,4 +186,95 @@ test('individual character import stages custom ammo before normalizing the char
     /const allAmmo = \[\.\.\.AMMO_TYPES, \.\.\.candidate\.customAmmo\]/,
     'character normalization uses the staged campaign ammo definitions',
   );
+});
+
+test('malformed individual character files cannot replace an active character or its injuries', async () => {
+  const individualFileImport = sourceBetween(
+    campaignTabSource,
+    'const individual = await withParsedIndividualFile',
+    'if (individual.ok) return;',
+  );
+  assert.match(
+    individualFileImport,
+    /withParsedIndividualFile\(trimmed,\s*async parsed =>[\s\S]*?await importIndividualJson\(parsed\)/,
+    'the screen only hands parsed, validated individual files to the import handler',
+  );
+
+  const existingInjury: Character['injuries'][number] = {
+    id: 'existing-injury',
+    location: 'leftArm',
+    severity: 'crippled',
+    description: 'The left arm is crippled.',
+    toHitPenalty: -2,
+    skillPenalty: { smallGuns: -2 },
+    movementPenalty: 0,
+    isActive: true,
+    source: 'Earlier raider attack',
+  };
+  const existingCharacter = {
+    id: 'existing-character',
+    name: 'Current Courier',
+    type: 'pc',
+    race: 'human',
+    level: 1,
+    xp: 0,
+    special: { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+    maxHp: 30,
+    currentHp: 30,
+    armorClass: 5,
+    tempAC: 0,
+    maxAP: 7,
+    currentAP: 7,
+    position: 'standing',
+    sequence: 10,
+    skills: { ...DEFAULT_SKILLS },
+    taggedSkills: [],
+    unspentSkillPoints: 0,
+    perks: [],
+    radiationResistance: 0,
+    gasResistance: 0,
+    electricityResistance: 0,
+    weaponAmmoStates: [],
+    injuries: [existingInjury],
+    isKnockedOut: false,
+    knockOutRoundsLeft: 0,
+    conditions: [],
+  } as unknown as Character;
+  const incomingBundle = createCharacterBundle({
+    ...existingCharacter,
+    name: 'Imported Courier',
+    injuries: [{
+      ...existingInjury,
+      id: 'incoming-injury',
+      source: 'Malformed source',
+    }],
+  }, [], []);
+  const malformedBundle = JSON.parse(JSON.stringify(incomingBundle)) as {
+    character: { injuries: Array<Record<string, unknown>> };
+  };
+  malformedBundle.character.injuries[0].source = 42;
+
+  const current = {
+    characters: [existingCharacter],
+    customWeapons: [],
+    customArmor: [],
+    customAmmo: [],
+    campaignRaceTags: [],
+  };
+  const before = structuredClone(current);
+  let updateCommitted = false;
+  const result = await withParsedIndividualFile(JSON.stringify(malformedBundle), parsed => {
+    if (parsed.kind !== 'character') return;
+    updateCommitted = true;
+    return applyPortableCharacterBundle(current, parsed.bundle, 'replace', true, (candidate, importedCharacter) => ({
+      ...candidate,
+      characters: candidate.characters.map(character =>
+        character.id === importedCharacter.id ? importedCharacter : character),
+    }));
+  });
+
+  assert.equal(result.ok, false, 'malformed injury attribution rejects the individual file');
+  assert.equal(updateCommitted, false, 'rejected files never reach the character-update transaction');
+  assert.deepEqual(current, before, 'the active character and its complete injury history remain unchanged');
+  assert.deepEqual(current.characters[0].injuries, [existingInjury]);
 });
