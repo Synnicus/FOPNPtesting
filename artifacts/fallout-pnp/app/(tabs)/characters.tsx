@@ -1388,6 +1388,102 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     setInjuryCauseDraft('');
   };
 
+  const renderInjuryCard = (inj: Injury) => {
+    const info = INJURY_LOCATION_INFO.find(location => location.location === inj.location);
+    const causeText = getInjuryCauseText(inj.source);
+    return (
+      <View key={inj.id} testID={`character-injury-${inj.id}`} style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: inj.isActive ? colors.destructive + '66' : colors.border, backgroundColor: colors.secondary, gap: 10 }}>
+        <TouchableOpacity
+          testID={`character-injury-toggle-${inj.id}`}
+          accessibilityRole="checkbox"
+          accessibilityLabel={`${inj.isActive ? 'Deactivate' : 'Activate'} ${inj.description}`}
+          accessibilityState={{ checked: inj.isActive }}
+          onPress={() => setChar(current => ({ ...current, injuries: current.injuries.map(item => item.id === inj.id ? { ...item, isActive: !item.isActive } : item) }))}
+          style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: inj.isActive ? colors.destructive : colors.border, backgroundColor: inj.isActive ? colors.destructive + '33' : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}
+        >
+          {inj.isActive && <Feather name="check" size={12} color={colors.destructive} />}
+        </TouchableOpacity>
+        <View style={{ flex: 1, gap: 3 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: inj.isActive ? colors.destructive : colors.mutedForeground }}>{info?.label ?? inj.location} — {inj.severity}</Text>
+            {!inj.isActive && (
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.success, backgroundColor: colors.success + '18', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 }}>
+                {translateText('Healed')}
+              </Text>
+            )}
+          </View>
+          <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{inj.description}</Text>
+          {causeText && (
+            <Text testID={`character-injury-cause-${inj.id}`} style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+              {causeText}
+            </Text>
+          )}
+          {editingInjuryCauseId === inj.id ? (
+            <View style={{ gap: 7, marginTop: 5 }}>
+              <TextInput
+                testID={`character-injury-cause-input-${inj.id}`}
+                accessibilityLabel="Injury cause"
+                style={{ backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 9, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 12 }}
+                placeholder="Attacker or weapon"
+                placeholderTextColor={colors.mutedForeground}
+                value={injuryCauseDraft}
+                onChangeText={setInjuryCauseDraft}
+                returnKeyType="done"
+                onSubmitEditing={() => saveInjuryCause(inj.id, injuryCauseDraft)}
+              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                <TouchableOpacity
+                  testID={`character-injury-cause-save-${inj.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel="Save injury cause"
+                  onPress={() => saveInjuryCause(inj.id, injuryCauseDraft)}
+                  style={{ paddingVertical: 5, paddingHorizontal: 2 }}
+                >
+                  <Feather name="check" size={17} color={colors.success} />
+                </TouchableOpacity>
+                {causeText && (
+                  <TouchableOpacity
+                    testID={`character-injury-cause-clear-${inj.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear injury cause"
+                    onPress={() => saveInjuryCause(inj.id, '')}
+                    style={{ paddingVertical: 5, paddingHorizontal: 2 }}
+                  >
+                    <Feather name="trash-2" size={15} color={colors.destructive} />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  testID={`character-injury-cause-cancel-${inj.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel injury cause edit"
+                  onPress={() => { setEditingInjuryCauseId(null); setInjuryCauseDraft(''); }}
+                  style={{ paddingVertical: 5, paddingHorizontal: 2 }}
+                >
+                  <Feather name="x" size={17} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity
+              testID={`character-injury-cause-edit-${inj.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${causeText ? 'Edit' : 'Add'} injury cause`}
+              onPress={() => { setInjuryCauseDraft(inj.source && inj.source !== 'manual' ? inj.source : ''); setEditingInjuryCauseId(inj.id); }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingVertical: 4, paddingRight: 6, marginTop: 2 }}
+            >
+              <Feather name={causeText ? 'edit-2' : 'plus'} size={11} color={colors.primary} />
+              <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.primary }}>{causeText ? 'Edit cause' : 'Add cause'}</Text>
+            </TouchableOpacity>
+          )}
+          {info && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground, lineHeight: 15 }}>{info.effectText}</Text>}
+        </View>
+        <TouchableOpacity accessibilityLabel="Remove injury" onPress={() => setChar(current => ({ ...current, injuries: current.injuries.filter(item => item.id !== inj.id) }))} style={{ padding: 4 }}>
+          <Feather name="x" size={16} color={colors.mutedForeground} />
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
   const hasUnsavedChanges = hasUnsavedCharacterChanges(initialDraftRef.current, char);
   const requestClose = () => {
     Keyboard.dismiss();
@@ -2740,101 +2836,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>ACTIVE EFFECTS</Text>
               </View>
 
-              {char.injuries.length > 0 && char.injuries.map(inj => {
-                const info = INJURY_LOCATION_INFO.find(l => l.location === inj.location);
-                const causeText = getInjuryCauseText(inj.source);
-                return (
-                  <View key={inj.id} testID={`character-injury-${inj.id}`} style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: inj.isActive ? colors.destructive + '66' : colors.border, backgroundColor: colors.secondary, gap: 10 }}>
-                    <TouchableOpacity
-                      testID={`character-injury-toggle-${inj.id}`}
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={`${inj.isActive ? 'Deactivate' : 'Activate'} ${inj.description}`}
-                      accessibilityState={{ checked: inj.isActive }}
-                      onPress={() => setChar(c => ({ ...c, injuries: c.injuries.map(i => i.id === inj.id ? { ...i, isActive: !i.isActive } : i) }))}
-                      style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: inj.isActive ? colors.destructive : colors.border, backgroundColor: inj.isActive ? colors.destructive + '33' : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}
-                    >
-                      {inj.isActive && <Feather name="check" size={12} color={colors.destructive} />}
-                    </TouchableOpacity>
-                    <View style={{ flex: 1, gap: 3 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                        <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: inj.isActive ? colors.destructive : colors.mutedForeground }}>{info?.label ?? inj.location} — {inj.severity}</Text>
-                        {!inj.isActive && (
-                          <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.success, backgroundColor: colors.success + '18', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 }}>
-                            {translateText('Healed')}
-                          </Text>
-                        )}
-                      </View>
-                      <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{inj.description}</Text>
-                      {causeText && (
-                        <Text testID={`character-injury-cause-${inj.id}`} style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-                          {causeText}
-                        </Text>
-                      )}
-                      {editingInjuryCauseId === inj.id ? (
-                        <View style={{ gap: 7, marginTop: 5 }}>
-                          <TextInput
-                            testID={`character-injury-cause-input-${inj.id}`}
-                            accessibilityLabel="Injury cause"
-                            style={{ backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, padding: 9, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 12 }}
-                            placeholder="Attacker or weapon"
-                            placeholderTextColor={colors.mutedForeground}
-                            value={injuryCauseDraft}
-                            onChangeText={setInjuryCauseDraft}
-                            returnKeyType="done"
-                            onSubmitEditing={() => saveInjuryCause(inj.id, injuryCauseDraft)}
-                          />
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-                            <TouchableOpacity
-                              testID={`character-injury-cause-save-${inj.id}`}
-                              accessibilityRole="button"
-                              accessibilityLabel="Save injury cause"
-                              onPress={() => saveInjuryCause(inj.id, injuryCauseDraft)}
-                              style={{ paddingVertical: 5, paddingHorizontal: 2 }}
-                            >
-                              <Feather name="check" size={17} color={colors.success} />
-                            </TouchableOpacity>
-                            {causeText && (
-                              <TouchableOpacity
-                                testID={`character-injury-cause-clear-${inj.id}`}
-                                accessibilityRole="button"
-                                accessibilityLabel="Clear injury cause"
-                                onPress={() => saveInjuryCause(inj.id, '')}
-                                style={{ paddingVertical: 5, paddingHorizontal: 2 }}
-                              >
-                                <Feather name="trash-2" size={15} color={colors.destructive} />
-                              </TouchableOpacity>
-                            )}
-                            <TouchableOpacity
-                              testID={`character-injury-cause-cancel-${inj.id}`}
-                              accessibilityRole="button"
-                              accessibilityLabel="Cancel injury cause edit"
-                              onPress={() => { setEditingInjuryCauseId(null); setInjuryCauseDraft(''); }}
-                              style={{ paddingVertical: 5, paddingHorizontal: 2 }}
-                            >
-                              <Feather name="x" size={17} color={colors.mutedForeground} />
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      ) : (
-                        <TouchableOpacity
-                          testID={`character-injury-cause-edit-${inj.id}`}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${causeText ? 'Edit' : 'Add'} injury cause`}
-                          onPress={() => { setInjuryCauseDraft(inj.source && inj.source !== 'manual' ? inj.source : ''); setEditingInjuryCauseId(inj.id); }}
-                          style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingVertical: 4, paddingRight: 6, marginTop: 2 }}
-                        >
-                          <Feather name={causeText ? 'edit-2' : 'plus'} size={11} color={colors.primary} />
-                          <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.primary }}>{causeText ? 'Edit cause' : 'Add cause'}</Text>
-                        </TouchableOpacity>
-                      )}
-                      {info && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground, lineHeight: 15 }}>{info.effectText}</Text>}
-                    </View>
-                    <TouchableOpacity accessibilityLabel="Remove injury" onPress={() => setChar(c => ({ ...c, injuries: c.injuries.filter(i => i.id !== inj.id) }))} style={{ padding: 4 }}>
-                      <Feather name="x" size={16} color={colors.mutedForeground} />
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
+              {char.injuries.filter(inj => inj.isActive).map(renderInjuryCard)}
 
               {postureStatus?.description && (
                 <View testID="character-posture-effects" style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary + '66', backgroundColor: colors.secondary, gap: 6 }}>
@@ -3010,7 +3012,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 </View>
               )}
 
-              {char.injuries.length === 0 && (char.effects ?? []).length === 0 && !(char.areaEffects ?? []).length && !(char.addictions ?? []).length && legacyAddictionStatuses.length === 0 && !char.isKnockedOut && !alcoholActive && !radiationEffect && !statusArmor.bodyArmor && !statusArmor.helmet ? (
+              {!char.injuries.some(inj => inj.isActive) && (char.effects ?? []).length === 0 && !(char.areaEffects ?? []).length && !(char.addictions ?? []).length && legacyAddictionStatuses.length === 0 && !char.isKnockedOut && !alcoholActive && !radiationEffect && !statusArmor.bodyArmor && !statusArmor.helmet ? (
                 <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>No active effects. Add a condition or chem, or equip armor to view its effects.</Text>
               ) : (
                 <>
@@ -3086,6 +3088,12 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                   </View>
                 ) : null}
                 </>
+              )}
+              {char.injuries.some(inj => !inj.isActive) && (
+                <View testID="character-injury-history" style={{ gap: 8, marginTop: 10, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 14 }}>
+                  <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>INJURY HISTORY</Text>
+                  {char.injuries.filter(inj => !inj.isActive).map(renderInjuryCard)}
+                </View>
               )}
             </>
           )}

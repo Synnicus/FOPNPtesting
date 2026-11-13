@@ -74,9 +74,14 @@ test('Rabid limb injuries stay out of character-editor hand restrictions and dup
   const activeEffectsEnd = characterSource.indexOf('No active effects.', activeEffectsStart);
   const injuryCards = characterSource.slice(activeEffectsStart, activeEffectsEnd);
   assert.ok(activeEffectsStart >= 0 && activeEffectsEnd > activeEffectsStart);
-  assert.match(injuryCards, /char\.injuries\.length > 0 && char\.injuries\.map/);
-  assert.match(injuryCards, /info\.effectText/);
-  assert.doesNotMatch(characterSource, />INJURIES<\/Text>/);
+  assert.match(injuryCards, /char\.injuries\.filter\(inj => inj\.isActive\)\.map\(renderInjuryCard\)/);
+  assert.doesNotMatch(injuryCards, /filter\(inj => !inj\.isActive\)/);
+  const injuryCard = characterSource.slice(
+    characterSource.indexOf('const renderInjuryCard = (inj: Injury) => {'),
+    characterSource.indexOf('const hasUnsavedChanges =', characterSource.indexOf('const renderInjuryCard = (inj: Injury) => {')),
+  );
+  assert.match(injuryCard, /info\.effectText/);
+  assert.match(characterSource, />INJURY HISTORY<\/Text>/);
 });
 
 test('combat uses shared injury results for Rabid attacks, defender stats, and blindness penalties', () => {
@@ -146,9 +151,12 @@ test('healed limb records stay inactive in editor and combat while remaining in 
   const activeEffectsStart = characterSource.indexOf('>ACTIVE EFFECTS</Text>');
   const activeEffectsEnd = characterSource.indexOf('No active effects.', activeEffectsStart);
   const injuryCards = characterSource.slice(activeEffectsStart, activeEffectsEnd);
-  assert.match(injuryCards, /char\.injuries\.length > 0 && char\.injuries\.map/);
-  assert.match(injuryCards, /!inj\.isActive/);
-  assert.match(injuryCards, /translateText\('Healed'\)/);
+  assert.match(injuryCards, /char\.injuries\.filter\(inj => inj\.isActive\)\.map\(renderInjuryCard\)/);
+  const historyStart = characterSource.indexOf('testID="character-injury-history"');
+  const historyEnd = characterSource.indexOf('</View>', historyStart);
+  const injuryHistory = characterSource.slice(historyStart, historyEnd);
+  assert.ok(historyStart >= 0 && historyEnd > historyStart);
+  assert.match(injuryHistory, /char\.injuries\.filter\(inj => !inj\.isActive\)\.map\(renderInjuryCard\)/);
 });
 
 test('healed eye records stay in character history without reducing Perception or attack accuracy', () => {
@@ -184,21 +192,26 @@ test('healed eye records stay in character history without reducing Perception o
   const activeEffectsEnd = characterSource.indexOf('No active effects.', activeEffectsStart);
   const injuryCards = characterSource.slice(activeEffectsStart, activeEffectsEnd);
   assert.ok(activeEffectsStart >= 0 && activeEffectsEnd > activeEffectsStart);
-  assert.match(injuryCards, /char\.injuries\.length > 0 && char\.injuries\.map/);
-  assert.match(injuryCards, /!inj\.isActive/);
-  assert.match(injuryCards, /translateText\('Healed'\)/);
+  assert.match(injuryCards, /char\.injuries\.filter\(inj => inj\.isActive\)\.map\(renderInjuryCard\)/);
+  const historyStart = characterSource.indexOf('testID="character-injury-history"');
+  const historyEnd = characterSource.indexOf('</View>', historyStart);
+  const injuryHistory = characterSource.slice(historyStart, historyEnd);
+  assert.ok(historyStart >= 0 && historyEnd > historyStart);
+  assert.match(injuryHistory, /char\.injuries\.filter\(inj => !inj\.isActive\)\.map\(renderInjuryCard\)/);
 });
 
 test('injury status toggle retains cause text and pairs inactive status with healed marker', () => {
-  const injuryCardStart = characterSource.indexOf('char.injuries.map(inj => {');
-  const injuryCardEnd = characterSource.indexOf('testID={`character-injury-cause-input-${inj.id}`}', injuryCardStart);
+  const injuryCardStart = characterSource.indexOf('const renderInjuryCard = (inj: Injury) => {');
+  const injuryCardEnd = characterSource.indexOf('const hasUnsavedChanges =', injuryCardStart);
   const injuryCard = characterSource.slice(injuryCardStart, injuryCardEnd);
 
   assert.ok(injuryCardStart >= 0 && injuryCardEnd > injuryCardStart);
-  assert.match(injuryCard, /i => i\.id === inj\.id \? \{ \.\.\.i, isActive: !i\.isActive \} : i/);
+  assert.match(injuryCard, /item\.id === inj\.id \? \{ \.\.\.item, isActive: !item\.isActive \} : item/);
   assert.match(injuryCard, /!\s*inj\.isActive && \([\s\S]*?translateText\('Healed'\)/);
   assert.match(injuryCard, /const causeText = getInjuryCauseText\(inj\.source\)/);
+  assert.match(injuryCard, /inj\.description/);
   assert.match(injuryCard, /causeText && \([\s\S]*?character-injury-cause-\$\{inj\.id\}/);
+  assert.match(injuryCard, /character-injury-cause-edit-\$\{inj\.id\}/);
 });
 
 test('non-Rabid characters retain normal arm, leg, and weapon restrictions in both screens', () => {

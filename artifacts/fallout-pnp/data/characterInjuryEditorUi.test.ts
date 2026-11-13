@@ -23,10 +23,13 @@ test('injury controls live in Conditions and injury cards live in Active Effects
   assert.match(addInjuryButton, /Feather name="plus" size=\{13\} color=\{colors\.primary\}/);
   assert.match(addInjuryButton, /fontSize: 11, fontFamily: 'Inter_700Bold', color: colors\.primary/);
   assert.match(conditionsSection, /testID="character-submit-injury"/);
-  assert.match(activeEffectsSection, /char\.injuries\.length > 0 && char\.injuries\.map/);
-  assert.match(activeEffectsSection, /testID=\{`character-injury-\$\{inj\.id\}`\}/);
-  assert.match(activeEffectsSection, /info\.effectText/);
-  assert.match(characters, /char\.injuries\.length === 0 && \(char\.effects \?\? \[\]\)\.length === 0/);
+  assert.match(activeEffectsSection, /char\.injuries\.filter\(inj => inj\.isActive\)\.map\(renderInjuryCard\)/);
+  assert.match(activeEffectsSection, /char\.injuries\.filter\(inj => !inj\.isActive\)\.map\(renderInjuryCard\)/);
+  assert.match(activeEffectsSection, /testID="character-injury-history"/);
+  assert.match(activeEffectsSection, />INJURY HISTORY<\/Text>/);
+  assert.match(characters, /testID=\{`character-injury-\$\{inj\.id\}`\}/);
+  assert.match(characters, /info\.effectText/);
+  assert.match(characters, /!\s*char\.injuries\.some\(inj => inj\.isActive\)\s*&&\s*\(char\.effects \?\? \[\]\)\.length === 0/);
   assert.doesNotMatch(characters, />INJURIES<\/Text>/);
   assert.doesNotMatch(characters, /No injuries/);
 });
