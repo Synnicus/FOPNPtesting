@@ -130,3 +130,54 @@ appId: ${APP_ID}
 - assertVisible:
     id: robot-repair-target-hp
     text: "40/40"
+
+# Repair restores HP without reviving the knocked-out robot. Its separate
+# robot-eligible Heal Fallen action remains available in the same skill sheet.
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Knocked-out Robot"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME} Knocked-out Robot"
+- scrollUntilVisible:
+    element: "USE SKILL"
+    direction: DOWN
+- tapOn: "USE SKILL"
+- assertVisible: "REPAIR ROBOT HP"
+- assertVisible:
+    id: combat-skill-target-status
+    text: ".*UNCONSCIOUS.*"
+- tapOn:
+    id: robot-repair-auto-success
+- assertVisible:
+    id: robot-repair-result
+    text: ".*SUCCESS.*RESTORED [0-9]+ HP.*"
+- assertVisible:
+    id: robot-repair-target-hp
+    text: "2[2-9]/40|3[0-9]/40|40/40"
+- assertVisible:
+    id: combat-skill-target-status
+    text: ".*UNCONSCIOUS.*"
+- assertVisible:
+    id: heal-fallen-action
+- scrollUntilVisible:
+    element:
+      id: combat-skill-repair
+    direction: DOWN
+- tapOn:
+    id: combat-skill-repair
+- scrollUntilVisible:
+    element:
+      id: combat-skill-auto-success
+    direction: DOWN
+- assertVisible:
+    id: combat-skill-auto-success
+- tapOn:
+    id: close-combat-skill
+- scrollUntilVisible:
+    element:
+      id: combat-defender-knockout-status
+    direction: DOWN
+- assertVisible:
+    id: combat-defender-knockout-status
+    text: "KO · 3 turn(s)"

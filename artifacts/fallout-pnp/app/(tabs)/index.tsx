@@ -5341,7 +5341,7 @@ export default function CombatScreen() {
                         <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{helmet?.name ?? (bodyArmor?.integratedHelmet ? bodyArmor.name : 'No Helmet')}</Text>
                       </>
                     )}
-                    {defender.isKnockedOut && <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.destructive }}>KO · {defender.knockOutRoundsLeft} turn(s)</Text>}
+                    {defender.isKnockedOut && <Text testID="combat-defender-knockout-status" style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.destructive }}>KO · {defender.knockOutRoundsLeft} turn(s)</Text>}
                     {defenderInjury && defenderInjury.notes.length > 0 && defenderInjury.notes.map((n, i) => (
                       <Text key={i} style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: '#f59e0b' }}>⚠ {n}</Text>
                     ))}
@@ -8526,7 +8526,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
               <>
                 <View style={{ padding: 10, gap: 3, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}>
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>TARGET TYPE</Text>
-                  <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
+                  <Text testID="combat-skill-target-status" style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.foreground }}>
                     {target.name} · {isRobot ? 'ROBOT' : 'LIVING'}
                     {isUnconscious ? ' · UNCONSCIOUS' : ''}
                   </Text>
@@ -8565,7 +8565,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
                 </View>
 
                 {isUnconscious && (
-                  <View style={{ gap: 7, padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive, backgroundColor: colors.destructive + '12' }}>
+                  <View testID="heal-fallen-action" style={{ gap: 7, padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive, backgroundColor: colors.destructive + '12' }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                       <View>
                         <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.destructive, letterSpacing: 1 }}>HEAL FALLEN</Text>

@@ -43,7 +43,7 @@ const lowRepairMechanic = {
   skills: { ...DEFAULT_SKILLS, repair: 0 },
 };
 
-function robot(suffix, label, currentHp, maxHp, traits = []) {
+function robot(suffix, label, currentHp, maxHp, traits = [], isKnockedOut = false) {
   return {
     ...mechanic,
     id: `native-robot-repair-${suffix}-${runId}`,
@@ -52,7 +52,10 @@ function robot(suffix, label, currentHp, maxHp, traits = []) {
     currentHp,
     maxHp,
     currentAP: 0,
+    position: isKnockedOut ? "prone" : mechanic.position,
     traits,
+    isKnockedOut,
+    knockOutRoundsLeft: isKnockedOut ? 3 : 0,
   };
 }
 
@@ -65,6 +68,7 @@ const bundle = createCampaignBundle(
       robot("failure", "Failure Robot", 20, 40),
       robot("rolled-failure", "Rolled Failure Robot", 20, 40),
       robot("success", "Success Robot", 20, 40),
+      robot("knocked-out", "Knocked-out Robot", 20, 40, [], true),
       robot("tight-nuts", "Tight Nuts Robot", 20, 40, ["tight_nuts"]),
       robot("capped", "Capped Robot", 39, 40),
     ],
