@@ -40,6 +40,7 @@ test('normal weapon attacks pass imported EMP ammo and the selected vehicle syst
   assert.match(combatSource, /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?selectedVehicleDamageSystem\?\.id, attacker\?\.id, empAttack, explosiveVehicleAttack, firePackHit\)/);
   assert.match(combatSource, /if \(defender\?\.vehicle && empAttack\s*&&\s*\(!selectedVehicleDamageSystem \|\| !isVehicleSystemElectronic\(selectedVehicleDamageSystem\)\)\) return;/);
   assert.match(combatSource, /const vehicleSystemSelectionValid = !vehicleTargeting\s*\|\|\s*\(!!selectedVehicleSystem && \(!empAttack \|\| isVehicleSystemElectronic\(selectedVehicleSystem\)\)\);/);
+  assert.match(combatSource, /if \(shot\.isCrit\) \{[\s\S]*?critMult = critMult \* 1\.5|if \(shot\.isCrit\) \{[\s\S]*?critMult = fx\.damageMultiplier/);
 });
 
 test('combat area selection passes its zone and multiple vehicle systems to AppContext', () => {
@@ -953,6 +954,47 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       currentEmpVehicle(),
       empControls.id,
       'normal weapon attack with imported EMP ammunition',
+    );
+
+    const criticalTarget = {
+      ...importedTarget,
+      id: 'imported-emp-critical-target',
+      name: 'Imported EMP Critical Target',
+      vehicle: {
+        ...importedTarget.vehicle!,
+        systems: importedTarget.vehicle!.systems.map(system => ({ ...system })),
+      },
+    };
+    await act(async () => current().addCharacter(criticalTarget));
+    const beforeCriticalWeaponAttack = criticalTarget.vehicle!;
+    const criticalResolvedDamage = weaponAttackDamage * 3;
+    await act(async () => {
+      applyImportedEmpWeaponAttack(
+        criticalTarget.id,
+        empControls.id,
+        'imported-emp-critical-weapon-attack',
+        !!importedEmpWeapon.emp || !!selectedRound.emp,
+        true,
+        criticalResolvedDamage,
+      );
+    });
+    const afterCriticalWeaponAttack = current().characters
+      .find(character => character.id === criticalTarget.id)!.vehicle!;
+    const expectedCriticalSystemDamage = Math.min(
+      criticalResolvedDamage,
+      beforeCriticalWeaponAttack.systems.find(system => system.id === empControls.id)!.currentHp,
+    );
+    assert.equal(
+      beforeCriticalWeaponAttack.systems.find(system => system.id === empControls.id)!.currentHp
+        - afterCriticalWeaponAttack.systems.find(system => system.id === empControls.id)!.currentHp,
+      expectedCriticalSystemDamage,
+      'critical EMP attack applies resolved damage to the selected electronic system, capped at its remaining HP',
+    );
+    assertOnlySelectedSystemChanged(
+      beforeCriticalWeaponAttack,
+      afterCriticalWeaponAttack,
+      empControls.id,
+      'critical normal weapon attack with imported EMP ammunition',
     );
 
     const tireTarget = spawnVehicleCharacter(

@@ -2326,9 +2326,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           damageReceiptIds: [...(s.damageReceiptIds ?? []), requestId].slice(-64),
         };
       }
-      const updatedVehicle = explosiveAttack
-        ? applyVehicleBlastDamage(target.vehicle, damage, systemId, empAttack)
-        : applyVehicleSystemDamage(target.vehicle, systemId, damage);
+      // EMP damage is always confined to its selected electronic system,
+      // regardless of whether the caller also classified the attack as explosive.
+      const updatedVehicle = empAttack
+        ? applyVehicleBlastDamage(target.vehicle, damage, systemId, true)
+        : explosiveAttack
+          ? applyVehicleBlastDamage(target.vehicle, damage, systemId)
+          : applyVehicleSystemDamage(target.vehicle, systemId, damage);
       const structure = updatedVehicle.systems.find(system => system.kind === 'structure') ?? updatedVehicle.systems[0];
       const characters = s.characters.map(character => character.id === characterId
         ? {
