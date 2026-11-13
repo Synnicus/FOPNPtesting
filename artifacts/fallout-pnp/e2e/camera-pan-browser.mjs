@@ -443,6 +443,8 @@ async function assertObstacleVisible(description, cameraPose) {
   ));
   assert.deepEqual(cells, [{ q: 7, r: 10 }, { q: 8, r: 10 }],
     `${description}: the obstacle should retain its two authored occupied cells`);
+  // Camera-pose updates can precede the next completed WebGL frame.
+  await delay(250);
   const image = await captureScreenshot();
   for (const cell of cells) {
     const position = await projectBoardCell(cameraPose, cell);
@@ -918,13 +920,15 @@ try {
     && Math.abs(angledPose.phi - Math.PI / 2) > 0.1, 'Placement test must use a genuinely angled camera');
   assert.equal(angledPose.x, poseBeforeAngledDrag.x, 'Orbit before placement should preserve focus x');
   assert.equal(angledPose.z, poseBeforeAngledDrag.z, 'Orbit before placement should preserve focus z');
+  await assertObstacleVisible('angled camera orbit', angledPose);
+  await dragTokenToCell({ q: 11, r: 9 }, 'Angled camera orbit placement');
 
   let zoomStart = await pose();
   await pinch(100, 200);
   let zoomedPose = await waitForPoseChange(zoomStart, 'zooming in before angled placement');
   assertPoseNear(zoomedPose, { ...zoomStart, distance: zoomStart.distance / 2 }, 'Angled placement zoom-in');
   assert.ok(zoomedPose.distance < poseBeforeAngledDrag.distance, 'First placement drag must be zoomed in');
-  await dragTokenToCell({ q: 11, r: 9 }, 'Angled zoomed-in placement');
+  await dragTokenToCell({ q: 10, r: 9 }, 'Angled zoomed-in placement');
 
   // Two zoom-out pinches put the view beyond its starting distance.
   zoomStart = await pose();
