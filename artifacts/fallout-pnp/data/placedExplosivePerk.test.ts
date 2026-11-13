@@ -228,6 +228,7 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     const target = character('mine-blast-target', 'Blast Target');
 
     await act(async () => {
+      current().addCustomWeapon(customTrap);
       [expertSetter, ordinarySetter, laterExpert, firstMine, secondMine,
         transferredExpertMine, transferredOrdinaryMine,
         customExpertSetter, customOrdinarySetter, customExpertTrap, customOrdinaryTrap, gmCustomTrap, target]
@@ -255,6 +256,10 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
       'portable export retains the custom trap setter with Demolition Expert');
     assert.equal(portableOrdinaryTrap.combatDevice?.ownerCharacterId, customOrdinarySetter.id,
       'portable export retains the custom trap setter without Demolition Expert');
+    const portableCustomTrap = parsedPortableCampaign.bundle.state.customWeapons
+      .find(weapon => weapon.id === customTrap.id);
+    assert.ok(portableCustomTrap, 'portable export retains the custom trap weapon definition');
+    assert.deepEqual(portableCustomTrap.customAreaEffects, customTrap.customAreaEffects);
     await act(async () => {
       assert.deepEqual(
         await current().importCampaign(JSON.stringify(parsedPortableCampaign.bundle.state)),
@@ -268,6 +273,9 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     app = undefined;
     await mount();
     const reloadedCharacters = current().characters;
+    const reloadedCustomTrap = current().allWeapons.find(weapon => weapon.id === customTrap.id);
+    assert.ok(reloadedCustomTrap, 'reload restores the custom trap weapon definition');
+    assert.deepEqual(reloadedCustomTrap.customAreaEffects, customTrap.customAreaEffects);
     const reloadedExpertMine = reloadedCharacters.find(record => record.id === transferredExpertMine.id)!;
     const reloadedOrdinaryMine = reloadedCharacters.find(record => record.id === transferredOrdinaryMine.id)!;
     const reloadedExpertTrap = reloadedCharacters.find(record => record.id === customExpertTrap.id)!;
@@ -349,9 +357,11 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     assert.equal(savedCustomOrdinaryTrap.combatDevice?.ownerCharacterId, customOrdinarySetter.id);
     assert.deepEqual(savedCustomExpertTrap.perks, [], 'the custom trap must not carry copied perks');
 
-    const customExpertBlast = deviceAttack(savedCustomExpertTrap, customTrap, current().characters, getPerkById);
+    const customExpertBlast = deviceAttack(
+      savedCustomExpertTrap, reloadedCustomTrap, current().characters, getPerkById,
+    );
     assert.equal(customExpertBlast.owner?.id, customExpertSetter.id);
-    assert.equal(customExpertBlast.attack.profileId, 'custom-weapon:custom-authored-explosive-trap');
+    assert.equal(customExpertBlast.attack.profileId, `custom-weapon:${reloadedCustomTrap.id}`);
     assert.equal(customExpertBlast.attack.damageMultiplier, 1.5);
     assert.equal(customExpertBlast.attack.detonationTimingGuaranteed, true);
     assert.match(customExpertBlast.attack.notes.join(' '), /damage ×1\.5; detonation timing guaranteed/i);
@@ -363,7 +373,9 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     assert.ok(receipt.results.find(result => result.targetId === target.id)?.notes
       .some(note => /set explosive detonates on time/i.test(note)));
 
-    const customOrdinaryBlast = deviceAttack(savedCustomOrdinaryTrap, customTrap, current().characters, getPerkById);
+    const customOrdinaryBlast = deviceAttack(
+      savedCustomOrdinaryTrap, reloadedCustomTrap, current().characters, getPerkById,
+    );
     assert.equal(customOrdinaryBlast.owner?.id, customOrdinarySetter.id);
     assert.equal(customOrdinaryBlast.attack.damageMultiplier, 1);
     assert.equal(customOrdinaryBlast.attack.detonationTimingGuaranteed, false);
