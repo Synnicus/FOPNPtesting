@@ -12,6 +12,7 @@ import type {
   Character,
   CharacterInventoryCategory,
   CharacterInventoryItem,
+  CampaignRuleTag,
   CustomConsumable,
   CustomToolProfile,
   Weapon,
@@ -29,6 +30,7 @@ import {
   type InventoryCatalog,
 } from '@/data/inventory';
 import { BUILT_IN_TOOLS, type ToolProfile } from '@/data/tools';
+import { getCampaignRuleTagDisplayLabels } from '@/data/customRules';
 
 type PickerCategory = 'weapon' | CharacterInventoryCategory;
 
@@ -38,6 +40,7 @@ interface Props {
   carryCapacity: number;
   weapons: readonly Weapon[];
   armor: readonly Armor[];
+  campaignRuleTags: readonly CampaignRuleTag[];
   ammo: readonly AmmoType[];
   customConsumables: readonly CustomConsumable[];
   customTools: readonly CustomToolProfile[];
@@ -54,6 +57,7 @@ export function CharacterInventoryPanel({
   carryCapacity,
   weapons,
   armor,
+  campaignRuleTags,
   ammo,
   customConsumables,
   customTools,
@@ -112,6 +116,8 @@ export function CharacterInventoryPanel({
       ...customConsumables.map(item => ({ id: item.id, name: item.name, detail: 'Custom consumable · set weight below' })),
     ];
   }, [picker, weapons, armor, ammo, customConsumables, tools]);
+  const getGearTagLabels = (item: Pick<Weapon | Armor, 'tags' | 'tagLabels'> | undefined) =>
+    getCampaignRuleTagDisplayLabels(item?.tags, campaignRuleTags, item?.tagLabels);
 
   const knownWeightFor = (category: CharacterInventoryCategory, itemId: string) => {
     if (category === 'ammo') return 0;
@@ -374,10 +380,11 @@ export function CharacterInventoryPanel({
           ? <EmptyInventoryText />
           : inventoryWeapons.map(weapon => {
             const count = weaponCounts[weapon.id] ?? 1;
+            const weaponTagLabels = getGearTagLabels(weapon);
             const equipped = normalizedCharacter.leftHandWeaponId === weapon.id
               || normalizedCharacter.rightHandWeaponId === weapon.id;
             return (
-              <InventoryRow key={weapon.id} title={`${weapon.name}${count > 1 ? ` × ${count}` : ''}`} subtitle={`${weapon.weight} lb each · ${Number((weapon.weight * count).toFixed(2))} lb total${equipped ? ' · EQUIPPED' : ''}`}>
+              <InventoryRow key={weapon.id} title={`${weapon.name}${count > 1 ? ` × ${count}` : ''}`} subtitle={`${weapon.weight} lb each · ${Number((weapon.weight * count).toFixed(2))} lb total${equipped ? ' · EQUIPPED' : ''}${weaponTagLabels.length ? ` · TAGS: ${weaponTagLabels.join(', ')}` : ''}`}>
                 <QuantityControl
                   colors={colors}
                   onMinus={() => removeWeapon(weapon.id)}
@@ -407,6 +414,10 @@ export function CharacterInventoryPanel({
                 const customTool = item.category === 'tool'
                   ? customTools.find(tool => tool.id === item.itemId)
                   : undefined;
+                const armorItem = item.category === 'armor'
+                  ? armor.find(entry => entry.id === item.itemId)
+                  : undefined;
+                const armorTagLabels = getGearTagLabels(armorItem);
                 const finiteUses = customTool?.behavior.kind === 'automaticSuccess'
                   && customTool.behavior.usesPerItem !== null
                   ? item.toolUsesRemaining ?? item.quantity * customTool.behavior.usesPerItem
@@ -415,7 +426,7 @@ export function CharacterInventoryPanel({
                   <InventoryRow
                     key={`${item.category}:${item.itemId}`}
                     title={`${getItemName(item)}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`}
-                    subtitle={`${weightLabel(unitWeight)}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}${worn ? ' · WORN' : ''}${customTool?.behavior.kind === 'automaticSuccess' ? ` · ${finiteUses === undefined ? '∞' : finiteUses} USES LEFT` : ''}`}
+                    subtitle={`${weightLabel(unitWeight)}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}${worn ? ' · WORN' : ''}${customTool?.behavior.kind === 'automaticSuccess' ? ` · ${finiteUses === undefined ? '∞' : finiteUses} USES LEFT` : ''}${armorTagLabels.length ? ` · TAGS: ${armorTagLabels.join(', ')}` : ''}`}
                   >
                     {customTool?.behavior.kind === 'automaticSuccess' && (
                       <TouchableOpacity
@@ -528,6 +539,12 @@ export function CharacterInventoryPanel({
                       ? BUILT_IN_TOOLS.find(profile => profile.id === item.id)?.weight
                       : undefined;
                 const disabled = !canCarryAdditionalWeight(estimated);
+                const tagItem = picker === 'weapon'
+                  ? weapons.find(profile => profile.id === item.id)
+                  : picker === 'armor'
+                    ? armor.find(profile => profile.id === item.id)
+                    : undefined;
+                const tagLabels = getGearTagLabels(tagItem);
                 return (
                   <TouchableOpacity
                     key={item.id}
@@ -548,6 +565,11 @@ export function CharacterInventoryPanel({
                     <Text style={{ fontSize: 9, color: colors.mutedForeground, marginTop: 2 }}>
                       {disabled ? 'Exceeds carry capacity' : item.detail}
                     </Text>
+                    {tagLabels.length > 0 && (
+                      <Text style={{ fontSize: 9, color: colors.mutedForeground, marginTop: 2 }}>
+                        TAGS: {tagLabels.join(', ')}
+                      </Text>
+                    )}
                   </TouchableOpacity>
                 );
               })}

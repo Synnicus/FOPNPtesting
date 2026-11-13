@@ -392,6 +392,15 @@ export function getCampaignRuleTagDisplayLabel(
   return campaignTag.retired ? `${campaignTag.label} · RETIRED` : campaignTag.label;
 }
 
+export function getCampaignRuleTagDisplayLabels(
+  selectedTagIds: readonly string[] = [],
+  campaignTags: readonly CampaignRuleTag[] = [],
+  retainedLabels: Readonly<Record<string, string>> = {},
+): string[] {
+  return [...new Set(selectedTagIds)].map(tagId =>
+    getCampaignRuleTagDisplayLabel(tagId, campaignTags, retainedLabels));
+}
+
 /** Keep labels only for selected references, preferring live definitions over snapshots. */
 export function snapshotSelectedRuleTagLabels(
   selectedTagIds: readonly string[] = [],

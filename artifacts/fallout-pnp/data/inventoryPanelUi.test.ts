@@ -6,7 +6,7 @@ import { URL } from 'node:url';
 import React, { useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
-import type { Character } from '../context/types.ts';
+import type { Armor, CampaignRuleTag, Character, Weapon } from '../context/types.ts';
 import type { AmmoWeightProfile } from './ammo.ts';
 
 const ammo = {
@@ -127,6 +127,7 @@ test('editing shared ammunition weights updates every character carry total', as
         carryCapacity: 1000,
         weapons: [],
         armor: [],
+        campaignRuleTags: [],
         ammo: [ammo],
         customConsumables: [],
         customTools: [],
@@ -159,6 +160,81 @@ test('editing shared ammunition weights updates every character carry total', as
       'character inventory no longer owns the campaign ammo profile controls');
     assert.ok(renderer!.root.findAllByProps({ testID: `inventory-add-ammo-box-${ammo.id}` }).length > 0,
       'characters can still add a full box using the campaign profile');
+  } finally {
+    if (renderer) await act(async () => renderer!.unmount());
+    globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});
+
+test('weapon and armor inventory rows and picker choices display retained tag labels', async () => {
+  const { CharacterInventoryPanel } = await loadInventoryPanel();
+  const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let renderer: ReactTestRenderer | undefined;
+  const weapon = {
+    id: 'tagged-weapon',
+    name: 'Tagged Weapon',
+    weight: 4,
+    tags: ['missing-weapon-tag'],
+    tagLabels: { 'missing-weapon-tag': 'Pulse Weapon' },
+  } as unknown as Weapon;
+  const armorItem = {
+    id: 'tagged-armor',
+    name: 'Tagged Armor',
+    slot: 'body',
+    weight: 5,
+    tags: ['retired-armor-tag'],
+    tagLabels: { 'retired-armor-tag': 'Ceramic Armor' },
+  } as unknown as Armor;
+  const campaignRuleTags = [
+    { id: 'retired-armor-tag', label: 'Retired Campaign Armor', appliesTo: 'armor', retired: true },
+  ] satisfies CampaignRuleTag[];
+  const character = {
+    id: 'tagged-character',
+    inventoryWeaponIds: [weapon.id],
+    inventoryItems: [{ category: 'armor', itemId: armorItem.id, quantity: 1 }],
+  } as Character;
+
+  const texts = () => {
+    const flatten = (value: unknown): string => Array.isArray(value)
+      ? value.map(flatten).join('')
+      : typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+    return renderer!.root.findAll(node => node.props.children !== undefined)
+      .map(node => flatten(node.props.children));
+  };
+
+  try {
+    await act(async () => {
+      renderer = create(React.createElement(CharacterInventoryPanel, {
+        character,
+        setCharacter: () => {},
+        carryCapacity: 1000,
+        weapons: [weapon],
+        armor: [armorItem],
+        campaignRuleTags,
+        ammo: [],
+        customConsumables: [],
+        customTools: [],
+        ammoWeightProfiles: {},
+      }));
+    });
+    assert.ok(texts().some(text => text.includes('Pulse Weapon · RETIRED')),
+      'carried weapons show a retained missing-tag label');
+    assert.ok(texts().some(text => text.includes('Retired Campaign Armor · RETIRED')),
+      `carried armor shows a retained retired-tag label; rendered text: ${JSON.stringify(texts())}`);
+
+    await act(async () => {
+      renderer!.root.findByProps({ testID: 'inventory-add-weapon' }).props.onPress();
+    });
+    assert.ok(texts().some(text => text === 'TAGS: Pulse Weapon · RETIRED'),
+      'weapon picker options show retained tag labels');
+
+    await act(async () => {
+      renderer!.root.findByProps({ testID: 'inventory-add-armor' }).props.onPress();
+    });
+    assert.ok(texts().some(text => text === 'TAGS: Retired Campaign Armor · RETIRED'),
+      'armor picker options show retained tag labels');
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;

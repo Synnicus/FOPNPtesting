@@ -24,6 +24,7 @@ import {
   customRuleConditionMatches,
   customPerkAsPerk,
   getCampaignRuleTagDisplayLabel,
+  getCampaignRuleTagDisplayLabels,
   getUniqueCampaignRuleTagId,
   getSelectableArmorTags,
   getSelectableChemTags,
@@ -710,6 +711,20 @@ test('removed tag references keep their label without making the retired tag ava
   assert.equal(
     getCampaignRuleTagDisplayLabel('legacy-pulse', [], { 'legacy-pulse': 'Pulse Weapon' }),
     'Pulse Weapon · RETIRED',
+  );
+});
+
+test('equipment tag labels show current names and mark retired or missing references', () => {
+  assert.deepEqual(
+    getCampaignRuleTagDisplayLabels(
+      ['live-tag', 'retired-tag', 'missing-tag', 'live-tag'],
+      [
+        { id: 'live-tag', label: 'Campaign Weapon', appliesTo: 'weapon' },
+        { id: 'retired-tag', label: 'Old Armor', appliesTo: 'armor', retired: true },
+      ],
+      { 'missing-tag': 'Remembered Tag' },
+    ),
+    ['Campaign Weapon', 'Old Armor · RETIRED', 'Remembered Tag · RETIRED'],
   );
 });
 
