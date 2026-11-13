@@ -43,6 +43,7 @@ function RootLayoutNav() {
         <Stack.Screen name="defender-trait-perk-test" options={{ headerShown: false }} />
         <Stack.Screen name="bestiary-identity-test" options={{ headerShown: false }} />
         <Stack.Screen name="character-critical-test" options={{ headerShown: false }} />
+        <Stack.Screen name="character-injury-language-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-shot-tracers-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-burst-audio-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-weapon-sound-test" options={{ headerShown: false }} />

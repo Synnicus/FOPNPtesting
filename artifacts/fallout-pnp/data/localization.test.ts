@@ -594,6 +594,18 @@ test('healed injury marker is translated in every supported non-English locale',
   }
 });
 
+test('open character injury cards receive locale changes without changing saved injury data', () => {
+  const characterEditorSource = readFileSync(new URL("../app/(tabs)/characters.tsx", import.meta.url), 'utf8');
+  const injuryCardStart = characterEditorSource.indexOf('const renderInjuryCard = (inj: Injury) => {');
+  const injuryCardEnd = characterEditorSource.indexOf('const hasUnsavedChanges =', injuryCardStart);
+  const injuryCard = characterEditorSource.slice(injuryCardStart, injuryCardEnd);
+
+  assert.match(characterEditorSource, /const \{ locale \} = useLocalization\(\)/);
+  assert.match(injuryCard, /<HealedInjuryMarker injury=\{inj\} locale=\{locale\} colors=\{colors\} \/>/);
+  assert.match(characterEditorSource, /char\.injuries\.filter\(inj => !inj\.isActive\)\.map\(renderInjuryCard\)/);
+  assert.doesNotMatch(injuryCard, /locale[\s\S]{0,100}(?:setChar|updateInjuryCause)/);
+});
+
 test('status-cleanup prompt text is translated for every supported non-English locale', () => {
   const promptText = [
     'Remove All Status Effects',
