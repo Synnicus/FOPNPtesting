@@ -5159,7 +5159,7 @@ export default function CombatScreen() {
                           MOUNTED: {attacker.vehicle.mountedWeapons.length ? attacker.vehicle.mountedWeapons.join(' · ') : 'No weapons assigned'}
                         </Text>
                         {attackerVehiclePerformance && (
-                          <Text style={{ fontSize: 8, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>
+                          <Text testID="combat-attacker-vehicle-performance" style={{ fontSize: 8, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>
                             {vehiclePerformanceSummary(attacker.vehicle)}
                           </Text>
                         )}
@@ -5227,7 +5227,7 @@ export default function CombatScreen() {
                                   USE NOz BOOST · ENGINE −5 HP
                                 </Text>
                               </TouchableOpacity>
-                              <Text style={{ fontSize: 8, color: canUseBooster ? colors.mutedForeground : colors.destructive }}>
+                              <Text testID="combat-attacker-noz-engine-status" style={{ fontSize: 8, color: canUseBooster ? colors.mutedForeground : colors.destructive }}>
                                 Engine {engine?.currentHp ?? 0}/{engine?.maxHp ?? 0} HP
                                 {!engine ? ' · no engine system' : engine.currentHp <= 0 ? ' · unavailable while destroyed' : ''}
                                 {attacker.vehicle!.nitrousTanksAvailable !== true ? ' · Nitrous tanks unavailable' : ''}

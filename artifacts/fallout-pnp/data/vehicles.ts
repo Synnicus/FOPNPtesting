@@ -748,7 +748,8 @@ export function useVehicleNozBooster(vehicle: VehicleProfile): VehicleProfile | 
   if (vehicleNozBoosterBlockReason(vehicle) || !vehicleCanStartMoving(vehicle)) return null;
   const engine = vehicle.systems.find(system => system.kind === 'engine');
   if (!engine || engine.currentHp <= 0) return null;
-  return applyVehicleSystemDamage(vehicle, engine.id, 5);
+  const boosted = applyVehicleSystemDamage(vehicle, engine.id, 5);
+  return { ...boosted, inMotion: !vehicleIsForcedToHalt(boosted) };
 }
 
 export function vehicleWithDefaults(vehicle: VehicleProfile): VehicleProfile {

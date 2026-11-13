@@ -360,6 +360,95 @@ appId: ${APP_ID}
     id: combat-attacker-noz-boost
     enabled: true
 
+# NOz starts a stopped vehicle, reaches its top speed, and damages the engine once.
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- scrollUntilVisible:
+    element:
+      id: vehicle-moving-target-toggle
+    direction: DOWN
+- tapOn:
+    id: vehicle-moving-target-toggle
+- assertVisible: "0% stationary penalty"
+
+- scrollUntilVisible:
+    element:
+      id: combat-defender-card
+    direction: UP
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 50/50 HP"
+- assertVisible:
+    id: combat-attacker-vehicle-performance
+    text: "Speed 160 km/h · Accel 60 km/h/round · Brake 50 km/h/round · Turn 5 m · Range 480 km · Pilot +0%"
+- tapOn:
+    id: combat-attacker-noz-boost
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 45/50 HP"
+- assertVisible:
+    id: combat-attacker-vehicle-performance
+    text: "Speed 160 km/h · Accel 60 km/h/round · Brake 50 km/h/round · Turn 5 m · Range 480 km · Pilot +0%"
+
+# The boost leaves the vehicle moving; confirm the damage and motion survive tab navigation.
+- scrollUntilVisible:
+    element:
+      id: combat-defender-card
+    direction: UP
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Moving (−10% to hit)"
+- scrollUntilVisible:
+    element:
+      id: combat-defender-card
+    direction: UP
+- tapOn: "Characters"
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Moving (−10% to hit)"
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 45/50 HP"
+
 # Engine failure stops movement, blocks Pilot and NOz, and removes the moving-target penalty.
 - tapOn: "Characters"
 - scrollUntilVisible:
