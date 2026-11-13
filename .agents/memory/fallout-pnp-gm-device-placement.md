@@ -9,6 +9,12 @@ Mine and trap placement from the Combat Visualizer is a GM action: it does not r
 
 **How to apply:** Keep the two placement paths distinct. Use a non-character owner for board-menu devices, preserve their manually confirmed success/failure flow, and do not alter the AP or owner behavior of the character-driven Lay Mine action. Stage successful devices as movable previews and persist them only on placement confirmation. Browser coverage of character Lay Mine must use the real calculator action menu; the isolated visualizer fixture exercises the GM-owned path and cannot validate character AP spending.
 
+Treat the `gm-placement:` owner marker as permanently non-character-owned during perk resolution, including if a campaign character happens to share that ID. Triggered board devices must use the shared owner resolver rather than falling back to the currently selected combatant.
+
+**Why:** GM-placed devices have no setter, so a selected combatant's Demolition Expert must not change their blast damage or timing.
+
+**How to apply:** Keep GM ownership distinct from character setter IDs and test the triggered area attack with an expert character present.
+
 ## Arming state
 
 GM-placed devices and devices placed after a successful character Traps check start armed. A character who fails the Traps check still places the device, but it starts disarmed; it can later be armed or disarmed from the selected-device controls. A triggered device is spent and cannot be rearmed.

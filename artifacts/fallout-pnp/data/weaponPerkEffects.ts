@@ -32,6 +32,7 @@ export function getWeaponPerkOwner(
 ): Character | null {
   if (!attacker) return null;
   if (!attacker.combatDevice) return attacker;
+  if (attacker.combatDevice.ownerCharacterId.startsWith('gm-placement:')) return null;
   return characters.find(character => character.id === attacker.combatDevice?.ownerCharacterId) ?? null;
 }
 

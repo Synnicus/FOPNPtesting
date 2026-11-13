@@ -89,6 +89,26 @@ function placedDevice(setter: Character, id: string, weapon: Weapon, kind: 'mine
   };
 }
 
+function gmPlacedDevice(id: string, weapon: Weapon): Character {
+  const template = PREMADE_CHARACTERS[0];
+  assert.ok(template, 'the regression fixture requires a character template');
+  return {
+    ...createCharacterFromPremade(template, id),
+    id,
+    name: `GM-placed ${weapon.name}`,
+    type: 'npc',
+    perks: [],
+    equippedWeaponId: weapon.id,
+    inventoryWeaponIds: [weapon.id],
+    combatDevice: {
+      kind: 'trap',
+      weaponId: weapon.id,
+      ownerCharacterId: `gm-placement:${id}`,
+      status: 'armed',
+    },
+  };
+}
+
 function deviceAttack(
   device: Character,
   weapon: Weapon,
@@ -204,12 +224,13 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     const customOrdinarySetter = character('custom-trap-setter-ordinary', 'Custom Ordinary Setter');
     const customExpertTrap = placedDevice(customExpertSetter, 'custom-trap-set-by-expert', customTrap, 'trap');
     const customOrdinaryTrap = placedDevice(customOrdinarySetter, 'custom-trap-set-by-ordinary', customTrap, 'trap');
+    const gmCustomTrap = gmPlacedDevice('gm-custom-trap', customTrap);
     const target = character('mine-blast-target', 'Blast Target');
 
     await act(async () => {
       [expertSetter, ordinarySetter, laterExpert, firstMine, secondMine,
         transferredExpertMine, transferredOrdinaryMine,
-        customExpertSetter, customOrdinarySetter, customExpertTrap, customOrdinaryTrap, target]
+        customExpertSetter, customOrdinarySetter, customExpertTrap, customOrdinaryTrap, gmCustomTrap, target]
         .forEach(record => current().addCharacter(record));
     });
 
@@ -355,6 +376,23 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
       .some(note => /set explosive detonates on time/i.test(note)));
     assert.equal(current().characters.find(record => record.id === customExpertTrap.id)?.combatDevice?.status, 'triggered');
     assert.equal(current().characters.find(record => record.id === customOrdinaryTrap.id)?.combatDevice?.status, 'triggered');
+
+    const savedGmCustomTrap = current().characters.find(record => record.id === gmCustomTrap.id)!;
+    assert.equal(savedGmCustomTrap.combatDevice?.ownerCharacterId, `gm-placement:${gmCustomTrap.id}`);
+    assert.deepEqual(savedGmCustomTrap.perks, [], 'the GM-placed trap must not carry copied perks');
+    const gmCustomBlast = deviceAttack(savedGmCustomTrap, customTrap, current().characters, getPerkById);
+    assert.equal(gmCustomBlast.owner, null, 'a GM-placed trap must not resolve the selected expert as its setter');
+    assert.equal(gmCustomBlast.attack.damageMultiplier, 1);
+    assert.equal(gmCustomBlast.attack.detonationTimingGuaranteed, false);
+    assert.ok(!gmCustomBlast.attack.notes.some(note => /Demolition Expert/i.test(note)));
+    await act(async () => {
+      current().applyAreaAttack(gmCustomBlast.attack, [target.id], savedGmCustomTrap.id, customTrap.name);
+    });
+    receipt = current().areaAttackReceipt!;
+    assert.equal(receipt.results.find(result => result.targetId === target.id)?.damage, 100);
+    assert.ok(!receipt.results.find(result => result.targetId === target.id)?.notes
+      .some(note => /set explosive detonates on time/i.test(note)));
+    assert.equal(current().characters.find(record => record.id === gmCustomTrap.id)?.combatDevice?.status, 'triggered');
   } finally {
     await act(async () => renderer?.unmount());
     delete globals.__placedExplosiveStorage;
@@ -366,6 +404,7 @@ test('character-laid devices retain their setter while GM-placed devices have no
   const placementStart = combatSource.indexOf('const resolveLayDeviceAttempt');
   const placementEnd = combatSource.indexOf('// Defend:', placementStart);
   const placement = combatSource.slice(placementStart, placementEnd);
+  assert.match(placement, /const placementActor = gmPlacement \? null : attacker/);
   assert.match(placement, /deviceOwnerCharacterId = placementActor\?\.id \?\? `gm-placement:\$\{id\}`/);
   assert.match(placement, /ownerCharacterId:\s*deviceOwnerCharacterId/);
 
@@ -381,7 +420,7 @@ test('character-laid devices retain their setter while GM-placed devices have no
   const visualizerStart = combatSource.indexOf('const openVisualizerDeviceDetonation');
   const visualizerEnd = combatSource.indexOf('const handleAreaAttackApply', visualizerStart);
   const visualizerDetonation = combatSource.slice(visualizerStart, visualizerEnd);
-  assert.match(visualizerDetonation, /device\.combatDevice\?\.ownerCharacterId/);
+  assert.match(visualizerDetonation, /getWeaponPerkOwner\(device,\s*characters\)/);
   assert.match(visualizerDetonation, /computeWeaponPerkEffects\(owner,\s*deviceWeapon,\s*getPerkById\)/);
   assert.match(visualizerDetonation, /damageMultiplier:\s*perkEffects\.setExplosiveDamageMultiplier/);
   assert.match(visualizerDetonation, /detonationTimingGuaranteed:\s*true/);

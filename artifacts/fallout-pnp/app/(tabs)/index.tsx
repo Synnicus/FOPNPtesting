@@ -3302,7 +3302,7 @@ export default function CombatScreen() {
           Object.entries(unfilteredTargetZones).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
         )
       : undefined;
-    const owner = characters.find(character => character.id === device.combatDevice?.ownerCharacterId) ?? null;
+    const owner = getWeaponPerkOwner(device, characters);
     const perkEffects = computeWeaponPerkEffects(owner, deviceWeapon, getPerkById);
     const attack: AreaAttack = {
       ...deviceAreaAttack,
