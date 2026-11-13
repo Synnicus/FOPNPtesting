@@ -224,8 +224,16 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
       .find(record => record.id === transferredExpertMine.id)!;
     const portableOrdinaryMine = parsedPortableCampaign.bundle.state.characters
       .find(record => record.id === transferredOrdinaryMine.id)!;
+    const portableExpertTrap = parsedPortableCampaign.bundle.state.characters
+      .find(record => record.id === customExpertTrap.id)!;
+    const portableOrdinaryTrap = parsedPortableCampaign.bundle.state.characters
+      .find(record => record.id === customOrdinaryTrap.id)!;
     assert.equal(portableExpertMine.combatDevice?.ownerCharacterId, expertSetter.id);
     assert.equal(portableOrdinaryMine.combatDevice?.ownerCharacterId, ordinarySetter.id);
+    assert.equal(portableExpertTrap.combatDevice?.ownerCharacterId, customExpertSetter.id,
+      'portable export retains the custom trap setter with Demolition Expert');
+    assert.equal(portableOrdinaryTrap.combatDevice?.ownerCharacterId, customOrdinarySetter.id,
+      'portable export retains the custom trap setter without Demolition Expert');
     await act(async () => {
       assert.deepEqual(
         await current().importCampaign(JSON.stringify(parsedPortableCampaign.bundle.state)),
@@ -241,10 +249,16 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     const reloadedCharacters = current().characters;
     const reloadedExpertMine = reloadedCharacters.find(record => record.id === transferredExpertMine.id)!;
     const reloadedOrdinaryMine = reloadedCharacters.find(record => record.id === transferredOrdinaryMine.id)!;
+    const reloadedExpertTrap = reloadedCharacters.find(record => record.id === customExpertTrap.id)!;
+    const reloadedOrdinaryTrap = reloadedCharacters.find(record => record.id === customOrdinaryTrap.id)!;
     assert.equal(reloadedExpertMine.combatDevice?.ownerCharacterId, expertSetter.id,
       'reload retains the Demolition Expert setter ID');
     assert.equal(reloadedOrdinaryMine.combatDevice?.ownerCharacterId, ordinarySetter.id,
       'reload retains the ordinary setter ID despite another character having Demolition Expert');
+    assert.equal(reloadedExpertTrap.combatDevice?.ownerCharacterId, customExpertSetter.id,
+      'reload retains the custom trap setter with Demolition Expert');
+    assert.equal(reloadedOrdinaryTrap.combatDevice?.ownerCharacterId, customOrdinarySetter.id,
+      'reload retains the custom trap setter without Demolition Expert');
 
     const transferredExpertBlast = deviceAttack(reloadedExpertMine, mine, reloadedCharacters, getPerkById);
     assert.equal(transferredExpertBlast.owner?.id, expertSetter.id);

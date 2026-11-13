@@ -512,6 +512,97 @@ const state = {
   activeEntryId: null,
 };
 
+test('portable campaign transfers preserve custom trap setter references', () => {
+  const expertSetter: Character = {
+    ...character,
+    id: 'trap-setter-expert',
+    name: 'Expert Trap Setter',
+    perks: [{ perkId: 'demolition_expert', rank: 1 }],
+  };
+  const ordinarySetter: Character = {
+    ...character,
+    id: 'trap-setter-ordinary',
+    name: 'Ordinary Trap Setter',
+    perks: [],
+  };
+  const expertTrap: Character = {
+    ...character,
+    id: 'custom-trap-set-by-expert',
+    name: 'Expert Setter Trap',
+    type: 'npc',
+    perks: [],
+    equippedWeaponId: 'custom-trap',
+    inventoryWeaponIds: ['custom-trap'],
+    combatDevice: {
+      kind: 'trap',
+      weaponId: 'custom-trap',
+      ownerCharacterId: expertSetter.id,
+      status: 'armed',
+    },
+  };
+  const ordinaryTrap: Character = {
+    ...expertTrap,
+    id: 'custom-trap-set-by-ordinary',
+    name: 'Ordinary Setter Trap',
+    combatDevice: {
+      ...expertTrap.combatDevice!,
+      ownerCharacterId: ordinarySetter.id,
+    },
+  };
+  const customTrap: Weapon = {
+    ...weaponTemplate,
+    id: 'custom-trap',
+    name: 'Campaign Trap',
+    category: 'minesTraps',
+    hasBlastRadius: true,
+    areaRangeUnit: 'hex',
+    customAreaEffects: [{
+      id: 'blast',
+      label: 'Blast',
+      kind: 'explosion',
+      damageType: 'explosion',
+      damageDieCount: 0,
+      damageDie: 0,
+      damageBonus: 0,
+      radius: 3,
+    }],
+  };
+
+  const portable = createCampaignBundle({
+    ...state,
+    characters: [expertSetter, ordinarySetter, expertTrap, ordinaryTrap],
+    customWeapons: [customTrap],
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(portable));
+  assert.equal(imported.ok, true);
+  if (!imported.ok || imported.source !== 'portable') {
+    assert.fail('Expected the campaign file to import as a portable bundle.');
+  }
+
+  const importedExpertTrap = imported.bundle.state.characters.find(item => item.id === expertTrap.id)!;
+  const importedOrdinaryTrap = imported.bundle.state.characters.find(item => item.id === ordinaryTrap.id)!;
+  assert.equal(importedExpertTrap.combatDevice?.ownerCharacterId, expertSetter.id,
+    'import retains the custom trap setter who has Demolition Expert');
+  assert.equal(importedOrdinaryTrap.combatDevice?.ownerCharacterId, ordinarySetter.id,
+    'import retains the custom trap setter without Demolition Expert');
+
+  const reloaded = parseCampaignFile(JSON.stringify(createCampaignBundle(imported.bundle.state, [])));
+  assert.equal(reloaded.ok, true);
+  if (!reloaded.ok || reloaded.source !== 'portable') {
+    assert.fail('Expected the reloaded campaign to remain a portable bundle.');
+  }
+  assert.equal(
+    reloaded.bundle.state.characters.find(item => item.id === expertTrap.id)?.combatDevice?.ownerCharacterId,
+    expertSetter.id,
+    're-export and reload keep the expert trap linked to its setter',
+  );
+  assert.equal(
+    reloaded.bundle.state.characters.find(item => item.id === ordinaryTrap.id)?.combatDevice?.ownerCharacterId,
+    ordinarySetter.id,
+    're-export and reload keep the ordinary trap linked to its setter',
+  );
+});
+
 test('portable campaign transfers preserve deleted custom perk refunds', () => {
   const deletedPerkId = 'deleted-perk-transfer';
   const deletedOwner: Character = {
