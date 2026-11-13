@@ -2,12 +2,58 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   compactCampaignSnapshotState,
+  createCampaignSaveAttemptTracker,
   loadCampaignSnapshot,
   restoreCampaignBoardAppearances,
   saveCampaignSnapshot,
 } from './campaignPersistence.ts';
 import type { Character } from '../context/types.ts';
 import type { TacticalBoard } from './tacticalBoard.ts';
+
+async function withFailedIndexedDbWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const transaction = {
+    error: new Error('IndexedDB write failed.'),
+    objectStore: () => ({
+      put: () => queueMicrotask(() => transaction.onerror?.({} as Event)),
+    }),
+    onabort: null,
+    oncomplete: null,
+    onerror: null,
+  } as unknown as IDBTransaction;
+  const database = {
+    close: () => {},
+    transaction: () => transaction,
+  } as unknown as IDBDatabase;
+  const request = {
+    error: null,
+    result: database,
+    onblocked: null,
+    onerror: null,
+    onupgradeneeded: null,
+    onsuccess: null,
+  } as unknown as IDBOpenDBRequest;
+  const factory = {
+    open: () => {
+      queueMicrotask(() => request.onsuccess?.({} as Event));
+      return request;
+    },
+  } as unknown as IDBFactory;
+
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: factory,
+  });
+  try {
+    return await operation();
+  } finally {
+    if (previousDescriptor) {
+      Object.defineProperty(globalThis, 'indexedDB', previousDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'indexedDB');
+    }
+  }
+}
 
 function boardWithToken(modelDataUri?: string): TacticalBoard {
   return {
@@ -73,6 +119,49 @@ test('campaign snapshot save reports rejected storage writes', async () => {
   };
 
   assert.equal(await saveCampaignSnapshot(storage, 'campaign', '{"campaignName":"Test"}'), false);
+});
+
+test('campaign snapshot save falls back to platform storage after an IndexedDB write fails', async () => {
+  const writes: string[] = [];
+  let reportedSaved: boolean | null = null;
+  const tracker = createCampaignSaveAttemptTracker(saved => { reportedSaved = saved; });
+  const attempt = tracker.begin();
+  const storage = {
+    setItem: async (key: string, value: string) => {
+      writes.push(`${key}:${value}`);
+    },
+  };
+
+  const saved = await withFailedIndexedDbWrite(() =>
+    saveCampaignSnapshot(storage, 'campaign', '{"campaignName":"Fallback campaign"}'));
+  tracker.complete(attempt, saved);
+
+  assert.equal(saved, true, 'a successful platform-storage fallback reports the campaign as saved');
+  assert.equal(reportedSaved, true, 'the successful fallback reaches the save-status tracker');
+  assert.deepEqual(writes, ['campaign:{"campaignName":"Fallback campaign"}']);
+});
+
+test('campaign snapshot save preserves the previous snapshot when both stores reject', async () => {
+  const lastSavedSnapshot = '{"campaignName":"Last saved campaign"}';
+  let storedSnapshot = lastSavedSnapshot;
+  let platformStorageFails = true;
+  let reportedSaved: boolean | null = null;
+  const tracker = createCampaignSaveAttemptTracker(saved => { reportedSaved = saved; });
+  const attempt = tracker.begin();
+  const storage = {
+    setItem: async (_key: string, value: string) => {
+      if (platformStorageFails) throw new Error('Platform storage is unavailable.');
+      storedSnapshot = value;
+    },
+  };
+
+  const saved = await withFailedIndexedDbWrite(() =>
+    saveCampaignSnapshot(storage, 'campaign', '{"campaignName":"Unsaved campaign"}'));
+  tracker.complete(attempt, saved);
+
+  assert.equal(saved, false);
+  assert.equal(reportedSaved, false, 'the failed save reaches the warning-status tracker');
+  assert.equal(storedSnapshot, lastSavedSnapshot, 'the previous saved snapshot remains intact');
 });
 
 test('campaign snapshot save reports successful storage writes', async () => {
