@@ -215,6 +215,43 @@ appId: ${APP_ID}
 - tapOn:
     id: character-backstory-close
 
+# A backstory draft in the nested editor belongs to the character form until
+# Save is pressed; discarding the form must leave the saved biography untouched.
+- tapOn: ${TEST_NAME}-Alpha
+- scrollUntilVisible:
+    element:
+      id: character-biography-editor-open
+    direction: DOWN
+- tapOn:
+    id: character-biography-editor-open
+- tapOn:
+    id: character-backstory-input
+- inputText: "${TEST_NAME} discarded backstory draft"
+- hideKeyboard
+- tapOn:
+    id: character-backstory-close
+- assertVisible:
+    id: character-biography-preview
+    text: "${TEST_NAME} discarded backstory draft"
+- tapOn:
+    id: character-editor-close
+- assertVisible:
+    id: character-unsaved-changes-prompt
+- tapOn:
+    id: character-unsaved-discard
+- assertNotVisible:
+    id: character-unsaved-changes-prompt
+- tapOn: ${TEST_NAME}-Alpha
+- scrollUntilVisible:
+    element:
+      id: character-biography-preview
+    direction: DOWN
+- assertVisible:
+    id: character-biography-preview
+    text: "Tap to write a backstory…"
+- tapOn:
+    id: character-editor-close
+
 # Cancel and confirm both storage transitions, checking that the character stays
 # in its original section on cancel and changes sections only after confirmation.
 - tapOn: "Store ${TEST_NAME}-Alpha"

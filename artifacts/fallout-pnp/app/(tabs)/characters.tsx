@@ -1829,10 +1829,10 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
               </View>
 
               {/* Biography */}
-              <TouchableOpacity onPress={() => setShowBioEditor(true)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
+              <TouchableOpacity testID="character-biography-editor-open" onPress={() => setShowBioEditor(true)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>BIOGRAPHY</Text>
-                  <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: char.biography ? colors.foreground : colors.mutedForeground, marginTop: 2 }} numberOfLines={2}>
+                  <Text testID="character-biography-preview" style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: char.biography ? colors.foreground : colors.mutedForeground, marginTop: 2 }} numberOfLines={2}>
                     {char.biography ? char.biography.replace(/\n+/g, ' ') : 'Tap to write a backstory…'}
                   </Text>
                 </View>
@@ -3463,6 +3463,7 @@ function BioEditorModal({ visible, name, value, onClose }: {
         </View>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
           <TextInput
+            testID="character-backstory-input"
             style={{ minHeight: 400, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 22, textAlignVertical: 'top' }}
             multiline
             placeholder="Write this character's backstory, notes, and history…"
