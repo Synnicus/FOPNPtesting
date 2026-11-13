@@ -3417,6 +3417,96 @@ test('standalone equipment imports keep tags active for matching custom perk con
   ), 3, 'an unrelated armor tag does not activate the armor condition');
 });
 
+test('replacing standalone gear updates its custom perk tag matches', () => {
+  const importFlow = sourceBetween(
+    campaignScreen,
+    'const importIndividualJson = async',
+    'const importJsonFile = async',
+  );
+  const equipmentImportFlow = sourceBetween(
+    importFlow,
+    "if (parsed.kind === 'equipment')",
+    'const { bundle, ignoredAssets } = parsed;',
+  );
+  assert.match(
+    equipmentImportFlow,
+    /if \(existing\) \{\s*choice = await requestConflictChoice\(\s*'Equipment ID already exists'/,
+    'a same-ID standalone equipment import asks whether to replace the existing item',
+  );
+  assert.match(equipmentImportFlow, /if \(choice === 'keep'\) \{\s*showStatus/,
+    'choosing replace continues past the keep-existing branch');
+  assert.match(
+    equipmentImportFlow,
+    /if \(existing\) updateCustomWeapon\(weapon\);\s*else addCustomWeapon\(weapon\);/,
+    'replacement updates the existing weapon record with the imported item',
+  );
+
+  const existingWeapon: Weapon = {
+    ...customWeapon,
+    id: 'replace-tagged-import-weapon',
+    tags: ['retired-weapon-tag'],
+  };
+  const importedWeapon: Weapon = {
+    ...existingWeapon,
+    name: 'Updated Imported Rifle',
+    tags: ['replacement-weapon-tag'],
+  };
+  const parsed = parseIndividualFile(JSON.stringify(createEquipmentBundle('weapon', importedWeapon)));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.kind !== 'equipment') return;
+  const incomingWeapon = parsed.bundle.item as Weapon;
+  assert.equal(incomingWeapon.id, existingWeapon.id, 'the imported weapon conflicts by ID');
+
+  const replaceChoice: 'replace' = 'replace';
+  const campaignWeapons = [existingWeapon].map(current =>
+    replaceChoice === 'replace' && current.id === incomingWeapon.id ? incomingWeapon : current);
+  assert.deepEqual(campaignWeapons, [incomingWeapon],
+    'choosing replace stores the imported record in place of the matching item');
+
+  const newTagPerk: CustomPerkDefinition = {
+    id: 'replace-import-new-tag-perk',
+    name: 'Replacement Tag Perk',
+    description: 'A bonus for the replacement weapon tag.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['replacement-weapon-tag'] },
+    effects: [{ id: 'replacement-tag-bonus', kind: 'toHit', value: 4 }],
+  };
+  const oldTagPerk: CustomPerkDefinition = {
+    id: 'replace-import-old-tag-perk',
+    name: 'Retired Tag Perk',
+    description: 'A bonus for the previous weapon tag.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['retired-weapon-tag'] },
+    effects: [{ id: 'retired-tag-bonus', kind: 'toHit', value: 6 }],
+  };
+  const owner: Character = {
+    ...character,
+    perks: [
+      { perkId: newTagPerk.id, rank: 1 },
+      { perkId: oldTagPerk.id, rank: 1 },
+    ],
+  };
+  const evaluateWeapon = (weapon: Weapon) => computeCustomPerkEffects(
+    owner,
+    [newTagPerk, oldTagPerk],
+    { weapon, armor: [], mode: 'single' },
+  );
+
+  assert.equal(evaluateWeapon(existingWeapon).toHit, 6,
+    'the existing weapon initially matches only its old-tag condition');
+  const replacedTotals = evaluateWeapon(campaignWeapons[0]);
+  assert.equal(replacedTotals.toHit, 4,
+    'the replacement tag activates its perk and the old-tag perk no longer applies');
+  assert.equal(evaluateWeapon({ ...incomingWeapon, tags: ['unrelated-weapon-tag'] }).toHit, 0,
+    'an unrelated tag does not activate either perk condition');
+});
+
 test('standalone weapon imports resolve sound-profile conflicts before saving', () => {
   const importFlow = sourceBetween(
     campaignScreen,
