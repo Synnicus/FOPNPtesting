@@ -919,6 +919,7 @@ export default function BestiaryScreen() {
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [selectedRaceTagIds, setSelectedRaceTagIds] = useState<string[]>([]);
   const [showRaceTagFilters, setShowRaceTagFilters] = useState(false);
+  const [raceTagFilterSearch, setRaceTagFilterSearch] = useState('');
   const manualFiltersApplied = useRef(false);
   const { manualSearch, manualAll } = useLocalSearchParams<{
     manualSearch?: string;
@@ -962,6 +963,10 @@ export default function BestiaryScreen() {
   const searchingAllCategories = searchQuery.length > 0;
   const filteringAllCategories = searchingAllCategories || selectedRaceTagIds.length > 0;
   const raceTagFilterOptions = getSelectableRaceTags([], campaignRaceTags, [], selectedRaceTagIds);
+  const raceTagFilterSearchQuery = raceTagFilterSearch.trim().toLocaleLowerCase();
+  const visibleRaceTagFilterOptions = raceTagFilterSearchQuery
+    ? raceTagFilterOptions.filter(option => option.label.toLocaleLowerCase().includes(raceTagFilterSearchQuery))
+    : raceTagFilterOptions;
   const filteredTemplates = filterBestiaryTemplates(allTemplates, {
     category: activeCategory,
     search,
@@ -1125,31 +1130,61 @@ export default function BestiaryScreen() {
             )}
           </View>
           {showRaceTagFilters && (
-            <ScrollView
-              testID="bestiary-race-tag-filter-options"
-              nestedScrollEnabled
-              style={{ maxHeight: 112, marginTop: 6, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.secondary }}
-              contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', padding: 6 }}
-            >
-              {raceTagFilterOptions.map(option => {
-                const selected = selectedRaceTagIds.includes(option.id);
-                return (
+            <View style={{ marginTop: 6, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, backgroundColor: colors.secondary }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                <Feather name="search" size={14} color={colors.mutedForeground} />
+                <TextInput
+                  testID="bestiary-race-tag-filter-search"
+                  accessibilityLabel="Search race and subtype options"
+                  style={{ flex: 1, paddingVertical: 8, color: colors.foreground, fontFamily: 'Inter_400Regular', fontSize: 12 }}
+                  placeholder="Search race or subtype…"
+                  placeholderTextColor={colors.mutedForeground}
+                  value={raceTagFilterSearch}
+                  onChangeText={setRaceTagFilterSearch}
+                />
+                {raceTagFilterSearch ? (
                   <TouchableOpacity
-                    key={option.id}
-                    testID={`bestiary-race-tag-filter-${option.id}`}
+                    testID="bestiary-race-tag-filter-search-clear"
                     accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Filter Bestiary by ${option.label}`}
-                    onPress={() => setSelectedRaceTagIds(current => current.includes(option.id)
-                      ? current.filter(tagId => tagId !== option.id)
-                      : [...current, option.id])}
-                    style={{ marginRight: 5, marginBottom: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? `${colors.primary}22` : 'transparent' }}
+                    accessibilityLabel="Clear race and subtype search"
+                    onPress={() => setRaceTagFilterSearch('')}
+                    hitSlop={8}
                   >
-                    <Text style={{ color: selected ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>{option.label}</Text>
+                    <Feather name="x" size={15} color={colors.mutedForeground} />
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+                ) : null}
+              </View>
+              <ScrollView
+                testID="bestiary-race-tag-filter-options"
+                nestedScrollEnabled
+                style={{ maxHeight: 112 }}
+                contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', padding: 6 }}
+              >
+                {visibleRaceTagFilterOptions.map(option => {
+                  const selected = selectedRaceTagIds.includes(option.id);
+                  return (
+                    <TouchableOpacity
+                      key={option.id}
+                      testID={`bestiary-race-tag-filter-${option.id}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`Filter Bestiary by ${option.label}`}
+                      onPress={() => setSelectedRaceTagIds(current => current.includes(option.id)
+                        ? current.filter(tagId => tagId !== option.id)
+                        : [...current, option.id])}
+                      style={{ marginRight: 5, marginBottom: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? `${colors.primary}22` : 'transparent' }}
+                    >
+                      <Text style={{ color: selected ? colors.primary : colors.foreground, fontSize: 10, fontFamily: 'Inter_600SemiBold' }}>{option.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                {visibleRaceTagFilterOptions.length === 0 && (
+                  <Text style={{ padding: 8, color: colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_400Regular' }}>
+                    No race or subtype options match.
+                  </Text>
+                )}
+              </ScrollView>
+            </View>
           )}
         </View>
 
