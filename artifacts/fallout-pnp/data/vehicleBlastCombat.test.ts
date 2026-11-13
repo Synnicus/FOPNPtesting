@@ -20,7 +20,7 @@ import {
 import { submitAreaAttackOnce } from './areaAttackSubmission.ts';
 import { resolveEquippedAmmoType } from './ammo.ts';
 import { resolveAmmoDamageComponents } from './attackResolution.ts';
-import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
+import { applyVehicleBlastDamage, BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
 import { makeBoardToken } from './tacticalBoard.ts';
@@ -33,6 +33,35 @@ import type { AmmoType } from './ammo.ts';
 import { EMPTY_NATURAL_PROTECTION, type Character, type Weapon } from '../context/types.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+
+test('vehicle blast overkill reduces Structure and every selected system to zero HP', () => {
+  const humvee = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
+  assert.ok(humvee);
+  const spawned = spawnVehicleCharacter(humvee, 'vehicle-blast-overkill');
+  const structure = spawned.vehicle!.systems.find(system => system.kind === 'structure')!;
+  const engine = spawned.vehicle!.systems.find(system => system.kind === 'engine')!;
+  const tire = spawned.vehicle!.systems.find(system => system.kind === 'tire')!;
+  const selectedSystemIds = [engine.id, tire.id];
+  const vehicle = {
+    ...spawned.vehicle!,
+    systems: spawned.vehicle!.systems.map(system => ({
+      ...system,
+      currentHp: system.id === structure.id ? 4
+        : selectedSystemIds.includes(system.id) ? 2
+          : system.currentHp,
+    })),
+  };
+
+  const damaged = applyVehicleBlastDamage(vehicle, 500, selectedSystemIds);
+
+  for (const systemId of [structure.id, ...selectedSystemIds]) {
+    assert.equal(
+      damaged.systems.find(system => system.id === systemId)?.currentHp,
+      0,
+      `system ${systemId} cannot have negative HP after excess blast damage`,
+    );
+  }
+});
 
 test('normal weapon attacks pass imported EMP ammo and the selected vehicle system to AppContext', () => {
   assert.match(combatSource, /const loadedAmmo: AmmoType \| null = resolveEquippedAmmoType\(weapon, ammoTypeId, allAmmo\) \?\? null;/);
