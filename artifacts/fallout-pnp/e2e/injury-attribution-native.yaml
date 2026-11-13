@@ -21,6 +21,40 @@ appId: ${APP_ID}
 - scrollUntilVisible:
     element: "${TEST_NAME}"
     direction: DOWN
+
+# Copy the character and confirm attributed and source-less injuries survive.
+- tapOn: "Copy ${TEST_NAME}"
+- tapOn:
+    id: character-action-confirmation-confirm
+- assertVisible: "${TEST_NAME} (Clone)"
+- tapOn: "${TEST_NAME} (Clone)"
+- scrollUntilVisible:
+    element:
+      id: character-editor-tab-effects
+    direction: RIGHT
+- tapOn:
+    id: character-editor-tab-effects
+- scrollUntilVisible:
+    element:
+      id: character-injury-cause-${TEST_CHARACTER_ID}-attributed
+    direction: DOWN
+- assertVisible: "Caused by: Raider with Hunting Rifle"
+- assertVisible: "A raider shot the character in the right arm."
+- scrollUntilVisible:
+    element: "The left arm was already crippled in an older export."
+    direction: DOWN
+- assertNotVisible:
+    id: character-injury-cause-${TEST_CHARACTER_ID}-legacy
+- tapOn:
+    id: character-editor-close
+- tapOn: "Delete ${TEST_NAME} (Clone)"
+- tapOn:
+    id: character-delete-confirmation-confirm
+
+# Continue checking and editing the original character after removing the copy.
+- scrollUntilVisible:
+    element: "${TEST_NAME}"
+    direction: DOWN
 - tapOn: "${TEST_NAME}"
 - scrollUntilVisible:
     element:

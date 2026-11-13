@@ -2222,6 +2222,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...source,
         id: genId(),
         name: `${source.name} (Clone)`,
+        injuries: (source.injuries ?? []).map(injury => ({ ...injury })),
       });
       return { ...s, characters };
     });
