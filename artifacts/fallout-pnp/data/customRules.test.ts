@@ -291,6 +291,57 @@ test('combat defensive perk HP thresholds follow the defender without changing a
   }
 });
 
+test('low-HP custom resistance reduces only its selected damage type', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'low-hp-fire-guard',
+    name: 'Low-HP Fire Guard',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { hpBelowPercent: 50 },
+    effects: [{ id: 'fire-resistance', kind: 'damageResistance', damageType: 'fire', value: 25 }],
+  };
+  const defender = {
+    ...character,
+    id: 'low-hp-fire-guard-defender',
+    maxHp: 100,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+
+  const damageTaken = (target: Character, damageType: 'fire' | 'normal') => {
+    const effects = computeCustomPerkEffects(target, [perk], { defender: target });
+    const protection = resolveDamageProtection({
+      baseDT: 0,
+      baseDR: 10,
+      defenderDRModifier: effects.damageResistance[damageType] ?? 0,
+    });
+    return resolveDamagePipeline({
+      initialDiceDamage: 20,
+      flatDamageBonus: 0,
+      criticalMultiplier: 1,
+      damageThreshold: protection.effectiveDT,
+      damageResistance: protection.effectiveDR,
+    }).finalDamage;
+  };
+  const woundedDefender = { ...defender, currentHp: 49 } as Character;
+  const woundedEffects = computeCustomPerkEffects(woundedDefender, [perk], { defender: woundedDefender });
+
+  assert.deepEqual(woundedEffects.damageResistance, { fire: 25 });
+  assert.equal(damageTaken(woundedDefender, 'fire'), 13, 'matching fire damage includes the custom resistance');
+  assert.equal(damageTaken(woundedDefender, 'normal'), 18, 'normal damage keeps only its base resistance');
+
+  for (const currentHp of [50, 51]) {
+    const recoveredDefender = { ...defender, currentHp } as Character;
+    const recoveredEffects = computeCustomPerkEffects(recoveredDefender, [perk], { defender: recoveredDefender });
+    assert.equal(recoveredEffects.damageResistance.fire, undefined,
+      `${currentHp} HP should remove the selected resistance at or above the threshold`);
+    assert.equal(damageTaken(recoveredDefender, 'fire'), 18,
+      `${currentHp} HP should resolve fire damage with only its base resistance`);
+  }
+});
+
 test('custom perk critical effects are rank-aware, conditional, and leave unrelated attacks unchanged', () => {
   const effects: CustomPerkDefinition = {
     id: 'custom-perk',
