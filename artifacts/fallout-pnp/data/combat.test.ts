@@ -412,3 +412,113 @@ test('web combat applies custom critical chance, Luck rolls, guaranteed crits, a
   assert.match(combatScreen, /Shot \{i \+ 1\}[\s\S]*?dmg\.critMultiplier[\s\S]*?= \{dmg\.finalDmg\}/);
   assert.match(combatScreen, /TOTAL DAMAGE[\s\S]*?totalDamage/);
 });
+
+test('burst-only custom critical perks resolve eligible shots and matching damage totals', () => {
+  const burstCriticalPerk: CustomPerkDefinition = {
+    id: 'burst-critical-specialist',
+    name: 'Burst Critical Specialist',
+    description: 'Improves critical hits with a matching burst weapon.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['burst-critical-test'], attackModes: ['burst'] },
+    effects: [
+      { id: 'chance', kind: 'criticalChance', value: 5 },
+      { id: 'guaranteed', kind: 'automaticCritical', value: 1, perRank: false },
+      { id: 'damage', kind: 'criticalDamageMultiplier', value: 1.5 },
+    ],
+  };
+  const attacker = {
+    id: 'burst-critical-attacker',
+    perks: [{ perkId: burstCriticalPerk.id, rank: 1 }],
+  } as unknown as Character;
+  const matchingWeapon = { ...weapon, tags: ['burst-critical-test'] } as unknown as Weapon;
+  const otherWeapon = { ...weapon, tags: [] } as unknown as Weapon;
+  const effectsFor = (selectedWeapon: Weapon, mode: 'single' | 'burst') =>
+    computeAttackCustomPerkEffects(attacker, [burstCriticalPerk], {
+      selectedWeapon,
+      allArmor: [],
+      mode,
+    });
+  const active = effectsFor(matchingWeapon, 'burst');
+  const wrongMode = effectsFor(matchingWeapon, 'single');
+  const wrongWeapon = effectsFor(otherWeapon, 'burst');
+
+  assert.equal(active.criticalChanceBonus, 5);
+  assert.equal(active.automaticCritical, true);
+  assert.equal(active.criticalDamageMultiplier, 1.5);
+  for (const effects of [wrongMode, wrongWeapon]) {
+    assert.equal(effects.criticalChanceBonus, 0);
+    assert.equal(effects.automaticCritical, false);
+    assert.equal(effects.criticalDamageMultiplier, 1);
+  }
+
+  const hitChances = [60, 20, 10];
+  const burstRoll = 12;
+  const hits = hitChances.map(chance => burstRoll <= chance);
+  const chanceOnlyCrits = hits.map(hit => resolveAttackCritical({
+    hit,
+    attackRoll: burstRoll,
+    criticalChance: 10 + active.criticalChanceBonus,
+  }));
+  const baseChanceCrits = hits.map(hit => resolveAttackCritical({
+    hit,
+    attackRoll: burstRoll,
+    criticalChance: 10,
+  }));
+  assert.deepEqual(hits, [true, true, false]);
+  assert.deepEqual(chanceOnlyCrits, [true, true, false],
+    'the custom chance upgrades only hit shots and does not turn a miss into a critical');
+  assert.deepEqual(baseChanceCrits, [false, false, false],
+    'without the matching burst perk, the same rolls stay below the base critical chance');
+  assert.equal(resolveAttackCritical({
+    hit: true,
+    attackRoll: 99,
+    criticalChance: 15,
+    automaticCritical: active.automaticCritical,
+  }), true, 'the matching burst perk guarantees criticals even above the chance threshold');
+  assert.equal(resolveAttackCritical({
+    hit: false,
+    attackRoll: 1,
+    criticalChance: 100,
+    automaticCritical: active.automaticCritical,
+  }), false, 'a guaranteed critical never changes a miss');
+
+  const criticalMultiplier = applyCustomCriticalDamageMultiplier(2, true, active.criticalDamageMultiplier);
+  const ordinaryMultiplier = applyCustomCriticalDamageMultiplier(1, false, active.criticalDamageMultiplier);
+  const criticalDamage = resolveDamagePipeline({
+    initialDiceDamage: 10,
+    flatDamageBonus: 0,
+    criticalMultiplier,
+    damageThreshold: 1,
+    damageResistance: 0,
+  }).finalDamage;
+  const ordinaryDamage = resolveDamagePipeline({
+    initialDiceDamage: 10,
+    flatDamageBonus: 0,
+    criticalMultiplier: ordinaryMultiplier,
+    damageThreshold: 1,
+    damageResistance: 0,
+  }).finalDamage;
+  const perShotDamage = [criticalDamage, ordinaryDamage, null];
+  const totalDamage = perShotDamage.reduce<number>((total, damage) => total + (damage ?? 0), 0);
+  assert.equal(criticalMultiplier, 3, 'the burst critical multiplier combines with the critical table');
+  assert.equal(ordinaryMultiplier, 1, 'the critical-only perk does not multiply an ordinary hit');
+  assert.deepEqual(perShotDamage, [29, 9, null]);
+  assert.equal(totalDamage, 38);
+
+  const burstCriticalResolution = combatScreen.slice(
+    combatScreen.indexOf('const shotResults: ShotResult[]'),
+    combatScreen.indexOf('const selectedAttackModeAvailable', combatScreen.indexOf('const shotResults: ShotResult[]')),
+  );
+  assert.match(burstCriticalResolution, /resolveAttackCritical\(\{[\s\S]*?criticalChance: totalCritChance,[\s\S]*?automaticCritical: customAttackPerkEffects\.automaticCritical/);
+  const burstDamageResolution = combatScreen.slice(
+    combatScreen.indexOf('const calculateDamage = useCallback'),
+    combatScreen.indexOf('const totalDamage =', combatScreen.indexOf('const calculateDamage = useCallback')),
+  );
+  assert.match(burstDamageResolution, /if \(shot\.isCrit\)[\s\S]*?applyCustomCriticalDamageMultiplier\([\s\S]*?customAttackPerkEffects\.criticalDamageMultiplier/);
+  assert.match(burstDamageResolution, /const finalDmg = physicalDmg/);
+  assert.match(combatScreen, /Shot \{i \+ 1\}[\s\S]*?dmg\.finalDmg/);
+  assert.match(combatScreen, /const totalDamage = shotDamages \? shotDamages\.reduce\(\(s, d\) => s \+ \(d\?\.finalDmg \?\? 0\), 0\) : 0/);
+});
