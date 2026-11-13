@@ -42,6 +42,7 @@ import {
   createVehicleBundle,
   missingCustomWeaponMountsForVehicleExport,
   missingCustomWeaponMountsForCampaignExport,
+  findOtherVehicleWeaponReferences,
   resolveVehicleImportChoices,
   parseCampaignFile,
   parseIndividualFile,
@@ -487,9 +488,20 @@ export default function CampaignScreen() {
       }
       let weaponChoice: 'replace' | 'keep' | 'cancel' = 'replace';
       if (choice !== 'cancel' && !(existing && choice === 'keep') && weaponConflicts.length > 0) {
+        const otherVehicleReferences = findOtherVehicleWeaponReferences({
+          importedVehicleId: vehicle.id,
+          importedWeapons: weaponConflicts,
+          characters,
+          customVehicles,
+        });
+        const sharedWeaponWarning = otherVehicleReferences.length > 0
+          ? ` Replacing changes each matching weapon definition for every vehicle that mounts it:\n${otherVehicleReferences
+            .map(reference => `"${reference.weaponName}" affects ${reference.vehicleLabels.map(label => `"${label}"`).join(', ')}`)
+            .join('\n')}\nKeep Existing leaves those weapon definitions unchanged.`
+          : '';
         weaponChoice = await requestConflictChoice(
           'Weapon IDs already exist',
-          `${weaponConflicts.map(item => `"${item.name}"`).join(', ')} ${weaponConflicts.length === 1 ? 'has' : 'have'} matching IDs. Replace matching weapons or keep the current versions?`,
+          `${weaponConflicts.map(item => `"${item.name}"`).join(', ')} ${weaponConflicts.length === 1 ? 'has' : 'have'} matching IDs. Replace matching weapons or keep the current versions?${sharedWeaponWarning}`,
         );
       }
       const resolution = resolveVehicleImportChoices({

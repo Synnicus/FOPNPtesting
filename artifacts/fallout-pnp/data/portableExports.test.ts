@@ -62,6 +62,7 @@ import {
   createVehicleBundle,
   missingCustomWeaponMountsForVehicleExport,
   missingCustomWeaponMountsForCampaignExport,
+  findOtherVehicleWeaponReferences,
   resolveVehicleImportChoices,
   portableFileNeedsSizeWarning,
   PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES,
@@ -4849,6 +4850,46 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
     assert.ok(replacedWeaponState.some(weapon => weapon.id === slot.weaponId),
       `${slot.name} remains aligned with its resolved weapon ID`);
   }
+});
+
+test('shared linked weapon references identify other campaign vehicles', () => {
+  const importedWeapon = { ...customWeapon, id: 'shared-import-weapon', name: 'Imported Cannon' };
+  const importedVehicleId = 'vehicle-being-imported';
+  const campaignVehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'campaign-truck',
+    name: 'Campaign Truck',
+    weaponSlots: [{ id: 'truck-cannon', name: 'Cannon', weaponId: importedWeapon.id, quantity: 1 }],
+  };
+  const characterVehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'character-tank',
+    name: 'Character Tank',
+    weaponSlots: [{ id: 'tank-cannon', name: 'Cannon', weaponId: importedWeapon.id, quantity: 1 }],
+  };
+  const importedVehicle: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: importedVehicleId,
+    name: 'Imported Vehicle',
+    weaponSlots: [{ id: 'imported-cannon', name: 'Cannon', weaponId: importedWeapon.id, quantity: 1 }],
+  };
+
+  assert.deepEqual(findOtherVehicleWeaponReferences({
+    importedVehicleId,
+    importedWeapons: [importedWeapon],
+    characters: [{ ...DEFAULT_SKILLS, id: 'driver', name: 'Rae', type: 'pc', vehicle: characterVehicle } as unknown as Character],
+    customVehicles: [campaignVehicle, importedVehicle],
+  }), [{
+    weaponId: importedWeapon.id,
+    weaponName: importedWeapon.name,
+    vehicleLabels: ['Campaign Truck', 'Rae — Character Tank'],
+  }]);
+  assert.deepEqual(findOtherVehicleWeaponReferences({
+    importedVehicleId,
+    importedWeapons: [importedWeapon],
+    characters: [],
+    customVehicles: [importedVehicle],
+  }), [], 'the vehicle being imported is not reported as another vehicle');
 });
 
 test('standalone vehicle files preserve Nitrous availability and accept legacy files', () => {

@@ -641,6 +641,52 @@ export function createVehicleBundle(
 
 export type ImportConflictChoice = 'replace' | 'keep' | 'cancel';
 
+export interface OtherVehicleWeaponReference {
+  weaponId: string;
+  weaponName: string;
+  vehicleLabels: string[];
+}
+
+export function findOtherVehicleWeaponReferences({
+  importedVehicleId,
+  importedWeapons,
+  characters,
+  customVehicles,
+}: {
+  importedVehicleId: string;
+  importedWeapons: readonly Weapon[];
+  characters: readonly Character[];
+  customVehicles: readonly VehicleProfile[];
+}): OtherVehicleWeaponReference[] {
+  const referencedIds = new Set(importedWeapons.map(weapon => weapon.id));
+  const labelsByWeaponId = new Map<string, Set<string>>();
+  const addVehicleReferences = (vehicle: VehicleProfile, label: string) => {
+    const mounts = vehicle.weaponSlots ?? vehicleWeaponSlotsFromNames(vehicle.mountedWeapons ?? []);
+    for (const mount of mounts) {
+      if (!mount.weaponId || !referencedIds.has(mount.weaponId)) continue;
+      const labels = labelsByWeaponId.get(mount.weaponId) ?? new Set<string>();
+      labels.add(label);
+      labelsByWeaponId.set(mount.weaponId, labels);
+    }
+  };
+
+  for (const vehicle of customVehicles) {
+    if (vehicle.id !== importedVehicleId) addVehicleReferences(vehicle, vehicle.name);
+  }
+  for (const character of characters) {
+    if (character.vehicle) {
+      addVehicleReferences(character.vehicle, `${character.name} — ${character.vehicle.name}`);
+    }
+  }
+
+  return importedWeapons.flatMap(weapon => {
+    const vehicleLabels = labelsByWeaponId.get(weapon.id);
+    return vehicleLabels?.size
+      ? [{ weaponId: weapon.id, weaponName: weapon.name, vehicleLabels: [...vehicleLabels] }]
+      : [];
+  });
+}
+
 export type VehicleImportResolution =
   | { kind: 'cancel' }
   | { kind: 'keep' }

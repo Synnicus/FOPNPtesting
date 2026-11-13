@@ -163,6 +163,10 @@ test('individual vehicle import applies the tested conflict resolution before mu
     'the UI replaces only linked weapons approved by the resolver');
   assert.match(individualVehicleImport, /for \(const weapon of resolution\.weaponsToAdd\) addCustomWeapon\(weapon\)/,
     'the UI adds only linked weapons approved by the resolver');
+  assert.match(individualVehicleImport, /findOtherVehicleWeaponReferences\(\{[\s\S]*?importedWeapons: weaponConflicts,[\s\S]*?characters,[\s\S]*?customVehicles,/,
+    'the weapon prompt checks other campaign vehicles that mount conflicting weapons');
+  assert.match(individualVehicleImport, /Replacing changes each matching weapon definition for every vehicle that mounts it:[\s\S]*?Keep Existing leaves those weapon definitions unchanged/,
+    'the prompt explains the impact on shared mounts and the keep choice');
 });
 
 test('individual character import stages custom ammo before normalizing the character', () => {
