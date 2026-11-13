@@ -360,6 +360,51 @@ appId: ${APP_ID}
     id: combat-attacker-noz-boost
     enabled: true
 
+# Disabling tank availability in the vehicle editor must lock NOz again.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-nitrous-tanks-available
+    direction: DOWN
+- tapOn:
+    id: vehicle-nitrous-tanks-available
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+    text: "NOz Booster requires Nitrous tanks to be installed and available."
+
+# Restore tank availability so the following boost test can use NOz.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-nitrous-tanks-available
+    direction: DOWN
+- tapOn:
+    id: vehicle-nitrous-tanks-available
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+
 # NOz starts a stopped vehicle, reaches its top speed, and damages the engine once.
 - tapOn:
     id: combat-defender-card
