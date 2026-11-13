@@ -4,6 +4,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { useAudioPlayer } from 'expo-audio';
 import { Feather } from '@expo/vector-icons';
 import {
+  LocalizedAlert as Alert,
+  localizedConfirm,
   LocalizedText as Text,
   LocalizedTextInput as TextInput,
   LocalizedTouchableOpacity as TouchableOpacity,
@@ -14,6 +16,7 @@ import { DEFAULT_VEHICLE_BOARD_FOOTPRINTS, createUniqueVehicleWeaponSlotId, ensu
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
 import { VEHICLE_COMBAT_SOUND_PROFILES, getVehicleCombatSoundProfileId } from '@/data/vehicleCombatSoundProfiles';
 import { getVehicleCombatSoundAssets } from '@/data/vehicleCombatSoundAssets';
+import { requestVehicleWeaponSlotRemovalConfirmation } from '@/data/vehicleMountRemovalConfirmation';
 
 const DAMAGE_TYPES = [
   { id: 'normal', label: 'Normal' },
@@ -187,6 +190,17 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
     ...current,
     weaponSlots: (current.weaponSlots ?? []).filter(slot => slot.id !== id),
   } : current);
+  const confirmRemoveWeaponSlot = (slot: NonNullable<VehicleProfile['weaponSlots']>[number]) => {
+    const assignedWeapon = allVehicleWeapons.find(weapon => weapon.id === slot.weaponId);
+    requestVehicleWeaponSlotRemovalConfirmation({
+      platform: Platform.OS === 'web' ? 'web' : 'native',
+      slot,
+      weaponName: assignedWeapon?.name,
+      confirmWeb: localizedConfirm,
+      showNativeAlert: (alertTitle, message, buttons) => Alert.alert(alertTitle, message, buttons),
+      onConfirm: () => removeWeaponSlot(slot.id),
+    });
+  };
 
   const previewVehicleIdle = () => {
     if (idlePreviewPlaying) {
@@ -523,7 +537,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                             {assignedWeapon?.name ?? 'CHOOSE WEAPON'}
                           </Text>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => removeWeaponSlot(slot.id)} accessibilityLabel={`Remove ${slot.name}`}>
+                        <TouchableOpacity onPress={() => confirmRemoveWeaponSlot(slot)} accessibilityLabel={`Remove ${slot.name}`}>
                           <Feather name="x" size={17} color={colors.destructive} />
                         </TouchableOpacity>
                       </View>
