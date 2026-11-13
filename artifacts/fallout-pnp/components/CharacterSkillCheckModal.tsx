@@ -14,6 +14,7 @@ export interface CharacterSkillCheckProfile {
   carriedToolBonus: number;
   carriedToolDetails: string[];
   customPerkBonus: number;
+  customPerkBonusDetails: Array<{ perkName: string; bonus: number }>;
   target: number;
 }
 
@@ -146,7 +147,11 @@ export default function CharacterSkillCheckModal({ visible, characterName, profi
                   <ModifierRow
                     label="Custom perk bonus"
                     value={selectedProfile.customPerkBonus}
-                    detail="Applicable custom-perk skill effects"
+                    detail={selectedProfile.customPerkBonusDetails.length
+                      ? selectedProfile.customPerkBonusDetails
+                        .map(contribution => `${contribution.perkName} ${contribution.bonus >= 0 ? '+' : ''}${contribution.bonus}%`)
+                        .join(', ')
+                      : 'No active custom-perk skill bonus'}
                     colors={colors}
                   />
                   <View style={{ borderTopWidth: 1, borderColor: colors.border, paddingTop: 9, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

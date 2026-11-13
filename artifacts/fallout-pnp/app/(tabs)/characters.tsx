@@ -3880,11 +3880,11 @@ export default function CharactersScreen() {
     const equippedArmor = allArmor.filter(armor =>
       armor.id === character.equippedBodyArmorId || armor.id === character.equippedHelmetId);
     const equippedWeapon = allWeapons.find(weapon => weapon.id === character.equippedWeaponId);
-    const customPerkBonuses = computeCustomPerkEffects(character, customPerks, {
+    const customPerkEffects = computeCustomPerkEffects(character, customPerks, {
       weapon: equippedWeapon,
       armor: equippedArmor,
       mode: null,
-    }).skillBonuses;
+    });
     const toolProfiles = [...BUILT_IN_TOOLS, ...customTools];
     const carriedBonuses = getCarriedToolSkillBonuses(character, toolProfiles);
     const carriedIds = new Set((character.inventoryItems ?? [])
@@ -3896,7 +3896,10 @@ export default function CharactersScreen() {
       const buildModifier = Math.floor((sheet.effectiveSkills[skill] ?? 0) - savedSkill);
       const injuryPenalty = computeInjurySkillPenalty(character, skill);
       const carriedToolBonus = carriedBonuses[skill] ?? 0;
-      const customPerkBonus = customPerkBonuses[skill] ?? 0;
+      const customPerkBonus = customPerkEffects.skillBonuses[skill] ?? 0;
+      const customPerkBonusDetails = customPerkEffects.skillBonusContributions
+        .filter(contribution => contribution.skill === skill)
+        .map(contribution => ({ perkName: contribution.perkName, bonus: contribution.value }));
       const carriedToolDetails = toolProfiles
         .filter(tool => carriedIds.has(tool.id)
           && tool.behavior?.kind === 'skillBonus'
@@ -3910,6 +3913,7 @@ export default function CharactersScreen() {
         carriedToolBonus,
         carriedToolDetails,
         customPerkBonus,
+        customPerkBonusDetails,
         target: calculateSkillCheckTarget(
           sheet.effectiveSkills[skill] ?? 0,
           injuryPenalty,

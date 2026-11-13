@@ -1934,7 +1934,11 @@ test('status-based skill-check targets refresh from the current status and match
     perks: [{ perkId: perk.id, rank: 1 }],
   } as unknown as Character;
   const profileFor = (current: Character) => {
-    const customPerkBonus = computeCustomPerkEffects(current, [perk]).skillBonuses.smallGuns ?? 0;
+    const effects = computeCustomPerkEffects(current, [perk]);
+    const customPerkBonus = effects.skillBonuses.smallGuns ?? 0;
+    const customPerkBonusDetails = effects.skillBonusContributions
+      .filter(contribution => contribution.skill === 'smallGuns')
+      .map(({ perkName, value }) => ({ perkName, bonus: value }));
     const injuryPenalty = -5;
     const carriedToolBonus = 4;
     const target = calculateSkillCheckTarget(
@@ -1945,6 +1949,7 @@ test('status-based skill-check targets refresh from the current status and match
     );
     return {
       customPerkBonus,
+      customPerkBonusDetails,
       injuryPenalty,
       carriedToolBonus,
       target,
@@ -1954,6 +1959,7 @@ test('status-based skill-check targets refresh from the current status and match
 
   assert.deepEqual(profileFor(owner), {
     customPerkBonus: 0,
+    customPerkBonusDetails: [],
     injuryPenalty: -5,
     carriedToolBonus: 4,
     target: 34,
@@ -1962,6 +1968,7 @@ test('status-based skill-check targets refresh from the current status and match
   const poisoned = { ...owner, conditions: ['poisoned'] } as Character;
   assert.deepEqual(profileFor(poisoned), {
     customPerkBonus: 10,
+    customPerkBonusDetails: [{ perkName: 'Steady Nerves', bonus: 10 }],
     injuryPenalty: -5,
     carriedToolBonus: 4,
     target: 44,
@@ -1969,14 +1976,72 @@ test('status-based skill-check targets refresh from the current status and match
   });
   const poisonedAndHidden = { ...poisoned, conditions: ['poisoned', 'hidden'] } as Character;
   assert.equal(profileFor(poisonedAndHidden).customPerkBonus, 10);
+  assert.deepEqual(profileFor(poisonedAndHidden).customPerkBonusDetails, [
+    { perkName: 'Steady Nerves', bonus: 10 },
+  ]);
   assert.equal(profileFor({ ...poisonedAndHidden, conditions: ['hidden'] } as Character).target, 44);
   assert.deepEqual(profileFor({ ...poisonedAndHidden, conditions: [] } as Character), {
     customPerkBonus: 0,
+    customPerkBonusDetails: [],
     injuryPenalty: -5,
     carriedToolBonus: 4,
     target: 34,
     resolvedTarget: 34,
   });
+});
+
+test('skill-check perk breakdown attributes stacked and saved custom bonuses', () => {
+  const steadyNerves: CustomPerkDefinition = {
+    id: 'skill-check-steady-nerves',
+    name: 'Steady Nerves',
+    description: 'Improves Small Guns.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 2,
+    programmatic: true,
+    effects: [{ id: 'small-guns-rank-bonus', kind: 'skillBonus', skill: 'smallGuns', value: 5 }],
+  };
+  const focused: CustomPerkDefinition = {
+    id: 'skill-check-focused',
+    name: 'Focused',
+    description: 'Improves Small Guns.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    effects: [{ id: 'small-guns-bonus', kind: 'skillBonus', skill: 'smallGuns', value: 4, perRank: false }],
+  };
+  const owner = {
+    ...character,
+    skills: { ...DEFAULT_SKILLS, smallGuns: 35 },
+    perks: [
+      { perkId: steadyNerves.id, rank: 2 },
+      {
+        perkId: focused.id,
+        rank: 1,
+        appliedCustomPerkGrants: [{
+          effectId: 'saved-small-guns-bonus',
+          rank: 1,
+          kind: 'skillBonus',
+          skill: 'smallGuns',
+          amount: 2,
+        }],
+      },
+    ],
+  } as unknown as Character;
+  const effects = computeCustomPerkEffects(owner, [steadyNerves, focused]);
+  const contributions = effects.skillBonusContributions
+    .filter(contribution => contribution.skill === 'smallGuns');
+  const customPerkBonus = effects.skillBonuses.smallGuns ?? 0;
+  const target = calculateSkillCheckTarget(owner.skills.smallGuns, -5, 4, customPerkBonus);
+
+  assert.deepEqual(contributions.map(({ perkName, value }) => ({ perkName, value })), [
+    { perkName: 'Steady Nerves', value: 10 },
+    { perkName: 'Focused', value: 6 },
+  ]);
+  assert.equal(contributions.reduce((sum, contribution) => sum + contribution.value, 0), customPerkBonus);
+  assert.equal(target, 50);
+  assert.equal(resolveSkillCheck(50, target).target, target);
 });
 
 test('defender status perks update AC and damage resistance as the target recovers', () => {

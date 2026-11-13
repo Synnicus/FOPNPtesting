@@ -812,6 +812,12 @@ export interface CustomPerkTotals {
   criticalOnLuckRoll: boolean;
   automaticCritical: boolean;
   skillBonuses: Partial<Record<SkillType, number>>;
+  skillBonusContributions: Array<{
+    perkId: string;
+    perkName: string;
+    skill: SkillType;
+    value: number;
+  }>;
   specialBonuses: Partial<Record<string, number>>;
 }
 
@@ -1078,17 +1084,29 @@ export function computeCustomPerkEffects(
     toHit: 0, damage: 0, apDiscount: 0, range: 0, armorClass: 0, maxAP: 0, maxHP: 0,
     ignoreDT: 0, damageComponents: [], damageResistance: {}, radiationResistance: 0,
     poisonResistance: 0, criticalChanceBonus: 0, criticalChanceContributions: [], criticalDamageMultiplier: 1,
-    criticalOnLuckRoll: false, automaticCritical: false, skillBonuses: {}, specialBonuses: {},
+    criticalOnLuckRoll: false, automaticCritical: false, skillBonuses: {},
+    skillBonusContributions: [], specialBonuses: {},
   };
   if (!character) return result;
   const equipped = new Map(definitions.map(definition => [definition.id, definition]));
+  const addSkillBonus = (perkId: string, perkName: string, skill: SkillType, value: number) => {
+    result.skillBonuses[skill] = (result.skillBonuses[skill] ?? 0) + value;
+    const existing = result.skillBonusContributions.find(contribution =>
+      contribution.perkId === perkId && contribution.skill === skill);
+    if (existing) {
+      existing.value += value;
+    } else {
+      result.skillBonusContributions.push({ perkId, perkName, skill, value });
+    }
+  };
   for (const owned of character.perks ?? []) {
+    const perk = equipped.get(owned.perkId);
+    const perkName = perk?.name ?? owned.customPerkNameSnapshot ?? 'Unknown perk';
     for (const grant of owned.appliedCustomPerkGrants ?? []) {
       if (grant.kind === 'skillBonus' && grant.skill) {
-        result.skillBonuses[grant.skill] = (result.skillBonuses[grant.skill] ?? 0) + grant.amount;
+        addSkillBonus(owned.perkId, perkName, grant.skill, grant.amount);
       }
     }
-    const perk = equipped.get(owned.perkId);
     if (!perk?.programmatic
       || !customRuleConditionMatches(
         character, context.weapon, context.armor ?? [],
@@ -1152,7 +1170,7 @@ export function computeCustomPerkEffects(
         case 'criticalOnLuckRoll': result.criticalOnLuckRoll ||= effect.value > 0; break;
         case 'automaticCritical': result.automaticCritical ||= effect.value > 0; break;
         case 'skillBonus':
-          if (effect.skill) result.skillBonuses[effect.skill] = (result.skillBonuses[effect.skill] ?? 0) + amount;
+          if (effect.skill) addSkillBonus(perk.id, perk.name, effect.skill, amount);
           break;
         case 'specialBonus':
           if (effect.special) result.specialBonuses[effect.special] = (result.specialBonuses[effect.special] ?? 0) + amount;
