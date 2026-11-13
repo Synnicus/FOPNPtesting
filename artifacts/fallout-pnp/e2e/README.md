@@ -302,6 +302,8 @@ COMBAT_BURST_AUDIO_TEST_BASE_URL=https://$REPLIT_EXPO_DEV_DOMAIN pnpm --filter @
 
 The browser flow opens the development-only `combat-burst-audio-test` route and plays four shots from the built-in 6.4-second rocket-launcher cue through Expo's browser audio players and the production burst scheduler. It confirms the first three shots use separate players and the fourth only reuses the first player after the original cue has reached its tail. This is a web playback check and does not require native-device testing.
 
+Run `pnpm --filter @workspace/fallout-pnp run test:combat-weapon-sound-browser` to exercise a real single-shot attack in a fresh Chromium profile. The browser selects the seeded attacker and defender, confirms and rolls the attack with the built-in 10mm pistol, then verifies that the expected heavy-pistol MP3 is loaded and playing in an active Expo browser audio player. This is web-only coverage.
+
 # Browser tutorial navigation and dialog regression
 
 Run from the repository root using:
