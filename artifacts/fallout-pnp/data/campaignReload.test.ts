@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { URL } from 'node:url';
@@ -343,11 +343,17 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       if (specifier === '@react-native-async-storage/async-storage') {
         return { url: storageUrl, shortCircuit: true };
       }
+      if (specifier === '@expo/vector-icons') {
+        return { url: 'test:expo-vector-icons', shortCircuit: true };
+      }
       if (specifier === 'react-native' || specifier === 'expo-file-system') {
         return { url: `test:${specifier}`, shortCircuit: true };
       }
       if (specifier.startsWith('@/')) {
-        const url = new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href;
+        const tsUrl = new URL(`../${specifier.slice(2)}.ts`, import.meta.url);
+        const url = existsSync(tsUrl)
+          ? tsUrl.href
+          : new URL(`../${specifier.slice(2)}.tsx`, import.meta.url).href;
         return nextResolve(url, context);
       }
       if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
@@ -363,7 +369,14 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         };
       }
       if (url === 'test:react-native') {
-        return { format: 'module', shortCircuit: true, source: "export const Platform = { OS: 'web' };" };
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: "export const Platform = { OS: 'web' }; export const useColorScheme = () => 'light'; export const Text = 'Text'; export const TouchableOpacity = 'TouchableOpacity'; export const View = 'View';",
+        };
+      }
+      if (url === 'test:expo-vector-icons') {
+        return { format: 'module', shortCircuit: true, source: "export const Feather = 'Feather';" };
       }
       if (url === 'test:expo-file-system') {
         return { format: 'module', shortCircuit: true, source: 'export class Directory {} export const Paths = {};' };
@@ -373,7 +386,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         return {
           format: 'module', shortCircuit: true,
           source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
-            compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React },
+            compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
           }).outputText,
         };
       }
@@ -412,15 +425,23 @@ test('AppProvider campaign storage lifecycle', async (t) => {
   let renderer: ReactTestRenderer | undefined;
   try {
     const { AppProvider, useApp } = await import('../context/AppContext.tsx');
+    const { default: CampaignSaveWarning } = await import('../components/CampaignSaveWarning.tsx');
     let campaign: ReturnType<typeof useApp> | undefined;
     const currentCampaign = () => campaign as ReturnType<typeof useApp>;
     function Consumer() {
       campaign = useApp();
       return null;
     }
-    const mount = async () => {
+    const mount = async (showSaveWarning = false) => {
       await act(async () => {
-        renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
+        renderer = create(React.createElement(
+          AppProvider,
+          null,
+          React.createElement(React.Fragment, null,
+            React.createElement(Consumer),
+            showSaveWarning ? React.createElement(CampaignSaveWarning) : null,
+          ),
+        ));
       });
       assert.ok(campaign);
       return campaign;
@@ -1132,11 +1153,13 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     await t.test('ordinary campaign save failures are visible and retry saves the latest state', async () => {
       storage.clear();
       campaign = undefined;
-      await mount();
+      await mount(true);
       const current = () => {
         assert.ok(campaign);
         return campaign;
       };
+      const renderedSaveStatus = (testID: string) =>
+        renderer!.root.findAllByProps({ testID }).length > 0;
       const storedBefore = storage.get(STORAGE_KEY);
       assert.ok(storedBefore, 'the initial campaign save completed');
       rejectNextWrite = true;
@@ -1147,6 +1170,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.equal(current().campaignSaveError, true, 'a rejected autosave is exposed to the app');
       assert.equal(current().campaignSaveSucceeded, false, 'a rejected write never reports a successful save');
       assert.equal(storage.get(STORAGE_KEY), storedBefore, 'a failed autosave does not replace the previous saved campaign');
+      assert.equal(renderedSaveStatus('campaign-save-warning'), true,
+        'the rendered warning appears when the local write fails');
 
       rejectNextWrite = true;
       await act(async () => {
@@ -1156,14 +1181,29 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.equal(current().campaignSaveError, true, 'a newer edit remains unsaved while storage continues to reject writes');
       assert.equal(storage.get(STORAGE_KEY), storedBefore, 'repeated failures keep the last confirmed campaign intact');
 
+      await act(async () => new Promise(resolve => setTimeout(resolve, 2600)));
+      assert.equal(renderedSaveStatus('campaign-save-warning'), true,
+        'the failure warning remains visible beyond the success message lifetime');
+
       await act(async () => {
         assert.equal(await current().retryCampaignSave(), true, 'retry reports a successful write');
       });
       assert.equal(current().campaignSaveError, false, 'successful retry clears the warning');
       assert.equal(current().campaignSaveSucceeded, true, 'successful retry confirms the local campaign write');
+      assert.equal(renderedSaveStatus('campaign-save-warning'), false,
+        'a successful retry clears the rendered failure warning');
+      assert.equal(renderedSaveStatus('campaign-save-success'), true,
+        'the rendered success confirmation appears after the local write completes');
       const savedAfterRetry = JSON.parse(storage.get(STORAGE_KEY)!);
       assert.equal(savedAfterRetry.hardcoreRadiationRules, true, 'retry persists the original pending campaign change');
       assert.equal(savedAfterRetry.mutantGhoulRadiationRules, true, 'retry includes newer changes made after the first failed save');
+
+      await act(async () => new Promise(resolve => setTimeout(resolve, 2400)));
+      assert.equal(renderedSaveStatus('campaign-save-success'), true,
+        'the rendered success confirmation remains visible just before 2.5 seconds');
+      await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
+      assert.equal(renderedSaveStatus('campaign-save-success'), false,
+        'the rendered success confirmation disappears after its brief display period');
 
       holdNextWrite = true;
       await act(async () => {
