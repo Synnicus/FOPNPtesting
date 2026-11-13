@@ -136,7 +136,47 @@ appId: ${APP_ID}
 - tapOn:
     id: character-refund-perk-rank-earlier_sequence
 - assertVisible: "Remove 1 rank of Earlier Sequence and refund 1 perk point?"
+- tapOn:
+    id: character-perk-refund-cancel
+- assertNotVisible: "Remove 1 rank of Earlier Sequence and refund 1 perk point?"
+- assertVisible:
+    id: character-active-perk-rank-earlier_sequence
+    text: "Rank 3/3"
+- scrollUntilVisible:
+    element:
+      id: character-perk-points-remaining
+    direction: UP
+- assertVisible:
+    id: character-perk-points-remaining
+    text: "0"
+- scrollUntilVisible:
+    element:
+      id: character-refund-perk-rank-earlier_sequence
+    direction: DOWN
+- tapOn:
+    id: character-refund-perk-rank-earlier_sequence
+- assertVisible: "Remove 1 rank of Earlier Sequence and refund 1 perk point?"
 - tapOn: "REFUND 1 RANK"
+- assertVisible:
+    id: character-active-perk-rank-earlier_sequence
+    text: "Rank 2/3"
+- scrollUntilVisible:
+    element:
+      id: character-perk-points-remaining
+    direction: UP
+- assertVisible:
+    id: character-perk-points-remaining
+    text: "1"
+- scrollUntilVisible:
+    element:
+      id: character-refund-all-perk-ranks-earlier_sequence
+    direction: DOWN
+- tapOn:
+    id: character-refund-all-perk-ranks-earlier_sequence
+- assertVisible: "Remove 2 ranks of Earlier Sequence and refund 2 perk points?"
+- tapOn:
+    id: character-perk-refund-cancel
+- assertNotVisible: "Remove 2 ranks of Earlier Sequence and refund 2 perk points?"
 - assertVisible:
     id: character-active-perk-rank-earlier_sequence
     text: "Rank 2/3"

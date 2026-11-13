@@ -3138,6 +3138,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
         <ConfirmModal
           visible={perkRefundId !== null}
+          testIDPrefix="character-perk-refund"
           title={perkRefundMode === 'one' ? 'REFUND ONE PERK RANK?' : 'REFUND PERK?'}
           message={(() => {
             const owned = char.perks.find(p => p.perkId === perkRefundId);
@@ -3153,7 +3154,10 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
             return `Remove ${rank} ${rankLabel} of ${perkName} and refund ${rank} ${pointLabel}?`;
           })()}
           confirmLabel={perkRefundMode === 'one' ? 'REFUND 1 RANK' : 'REFUND ALL'}
-          onCancel={() => setPerkRefundId(null)}
+          onCancel={() => {
+            setPerkRefundId(null);
+            setPerkRefundMode('all');
+          }}
           onConfirm={confirmPerkRefund}
         />
 
