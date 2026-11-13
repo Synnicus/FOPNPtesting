@@ -2827,7 +2827,7 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
     ['Explosive DR', performance.damageResistance.explosion],
   ];
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose} testID={`vehicle-details-${vehicle.id}`}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.78)' }}>
         <View style={{ maxHeight: '92%', paddingTop: Math.max(insets.top, 12), paddingBottom: insets.bottom + 12, backgroundColor: colors.background, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1, borderColor: colors.border }}>
@@ -2837,7 +2837,7 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
                 {VEHICLE_CATEGORIES[vehicle.category]} · AC {vehicle.armorClass} · Structure {structure?.maxHp ?? 0} HP
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close vehicle details" style={{ padding: 8 }}>
+            <TouchableOpacity testID="vehicle-details-close" onPress={onClose} accessibilityRole="button" accessibilityLabel="Close vehicle details" style={{ padding: 8 }}>
               <Feather name="x" size={20} color={colors.mutedForeground} />
             </TouchableOpacity>
           </View>
@@ -2918,10 +2918,10 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
             )}
           </ScrollView>
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
-            {onEdit && <TouchableOpacity onPress={onEdit} style={{ paddingHorizontal: 12, justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
+            {onEdit && <TouchableOpacity testID="vehicle-details-edit" onPress={onEdit} style={{ paddingHorizontal: 12, justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
               <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>EDIT</Text>
             </TouchableOpacity>}
-            <TouchableOpacity onPress={onCopy} style={{ paddingHorizontal: 12, justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
+            <TouchableOpacity testID="vehicle-details-copy" onPress={onCopy} style={{ paddingHorizontal: 12, justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
               <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>CUSTOMIZE COPY</Text>
             </TouchableOpacity>
             <TouchableOpacity testID="vehicle-catalog-spawn" onPress={onSpawn} style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 12, borderRadius: colors.radius, backgroundColor: colors.primary }}>

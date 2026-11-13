@@ -311,3 +311,13 @@ pnpm --filter @workspace/fallout-pnp run test:campaign-review-cancel-browser
 ```
 
 The fresh-browser flow cancels the review summary for both a direct campaign import and a saved Campaign Library load, confirming the active campaign remains unchanged. It then confirms portable and legacy imports and checks that the active campaign's name and record counts match the selected fixture and its review summary. Finally, it gives a saved Campaign Library entry a different name from its bundle and verifies that the entry name is shown during review and becomes the active campaign name. This is web-only and does not require native-device testing.
+
+# Browser vehicle-copy NOz availability regression
+
+Run from the repository root using:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:vehicle-copy-noz-browser
+```
+
+The browser flow copies two NOz-equipped vehicles, one with tanks available and one unavailable. It checks the copied form and catalog details, edits each copy, and reopens its details to confirm the saved status remains correct. This is web-only and does not require native-device testing.
