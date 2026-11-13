@@ -3139,7 +3139,7 @@ export default function CombatScreen() {
       }
     }
     setShotDamages(damages); setDamageApplied(false);
-  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, aimedCritTarget, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, poisonStreamAmmo, poisonStreamTargetCharacters, isBurst, primaryIsCrit, recordAttackOutcome]);
+  }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, aimedCritTarget, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, customDefenderPerkEffects, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, poisonStreamAmmo, poisonStreamTargetCharacters, isBurst, primaryIsCrit, recordAttackOutcome]);
 
   const totalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.finalDmg ?? 0), 0) : 0;
   const totalPhysicalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.physicalDmg ?? 0), 0) : 0;

@@ -135,6 +135,81 @@ test('matching custom combat perks change hit, damage, and DT outcomes exactly o
   assert.equal(criticalWeaponDamage + criticalPerkDamage, 17);
 });
 
+test('defender HP changes refresh custom defense for damage resolution without changing attacker effects', () => {
+  const defense: CustomPerkDefinition = {
+    id: 'combat-low-hp-defense',
+    name: 'Last Stand',
+    description: 'Defensive bonuses while below half health.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { hpBelowPercent: 50 },
+    effects: [
+      { id: 'ac', kind: 'armorClass', value: 5 },
+      { id: 'dr', kind: 'damageResistance', damageType: 'normal', value: 15 },
+    ],
+  };
+  const attackerPerk: CustomPerkDefinition = {
+    id: 'combat-steady-aim',
+    name: 'Steady Aim',
+    description: 'A constant attacker bonus.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    effects: [{ id: 'aim', kind: 'toHit', value: 3 }],
+  };
+  const attacker = {
+    id: 'combat-attacker',
+    currentHp: 80,
+    maxHp: 100,
+    perks: [{ perkId: attackerPerk.id, rank: 1 }],
+  } as unknown as Character;
+  const defender = {
+    id: 'combat-defender',
+    maxHp: 100,
+    perks: [{ perkId: defense.id, rank: 1 }],
+  } as unknown as Character;
+  const resolve = (currentHp: number) => {
+    const target = { ...defender, currentHp } as Character;
+    return {
+      defense: computeCustomPerkEffects(target, [defense], { defender: target }),
+      attack: computeAttackCustomPerkEffects(attacker, [attackerPerk], {
+        selectedWeapon: weapon,
+        allArmor: [],
+        mode: 'single',
+        defender: target,
+      }),
+    };
+  };
+
+  const beforeHealing = resolve(49);
+  assert.equal(beforeHealing.defense.armorClass, 5);
+  assert.equal(beforeHealing.defense.damageResistance.normal, 15);
+  assert.equal(beforeHealing.attack.toHit, 3);
+
+  const afterHealing = resolve(50);
+  assert.equal(afterHealing.defense.armorClass, 0);
+  assert.equal(afterHealing.defense.damageResistance.normal, undefined);
+  assert.equal(afterHealing.attack.toHit, 3);
+
+  const defenseCalculation = combatScreen.slice(
+    combatScreen.indexOf('const customDefenderPerkEffects'),
+    combatScreen.indexOf('const effectiveRange', combatScreen.indexOf('const customDefenderPerkEffects')),
+  );
+  assert.match(defenseCalculation, /computeCustomPerkEffects\(defender, customPerks/);
+  assert.match(defenseCalculation, /ac: builtinDefenderPerkDef\.ac \+ customDefenderPerkEffects\.armorClass/);
+  assert.match(defenseCalculation, /customDefenderPerkEffects\.damageResistance/);
+  const damageCalculation = combatScreen.slice(
+    combatScreen.indexOf('const calculateDamage = useCallback'),
+    combatScreen.indexOf('const totalDamage =', combatScreen.indexOf('const calculateDamage = useCallback')),
+  );
+  assert.match(damageCalculation, /customDefenderPerkEffects/);
+  assert.match(damageCalculation, /customDefenderPerkEffects,\s*defenderEffectMods/,
+    'the damage resolver refreshes when the target-side effects change');
+});
+
 test('combat breakdown and resolved outcomes consume custom perk totals once', () => {
   const hitChanceCalculation = combatScreen.slice(
     combatScreen.indexOf('const computeCtH ='),

@@ -274,19 +274,21 @@ test('combat defensive perk HP thresholds follow the defender without changing a
     { weapon, armor: [], mode: 'single', defender: target },
   );
 
-  for (const currentHp of [51, 50]) {
-    const target = targetAtHp(currentHp);
-    const effects = defensiveEffects(target);
-    assert.equal(effects.armorClass, 0, `${currentHp} HP should not grant defensive AC`);
-    assert.equal(effects.damageResistance.normal, undefined, `${currentHp} HP should not grant resistance`);
-    assert.equal(attackBonus(target), 3, `${currentHp} HP should not change the attacker's bonus`);
-  }
-
   const woundedTarget = targetAtHp(49);
   const woundedEffects = defensiveEffects(woundedTarget);
   assert.equal(woundedEffects.armorClass, 5);
   assert.equal(woundedEffects.damageResistance.normal, 15);
   assert.equal(attackBonus(woundedTarget), 3, 'the defender’s defensive perk must not alter the attacker’s bonus');
+
+  // Resolve the next attacks from the defender's updated state after healing.
+  for (const currentHp of [50, 51]) {
+    const healedTarget = targetAtHp(currentHp);
+    const effects = defensiveEffects(healedTarget);
+    assert.equal(effects.armorClass, 0, `${currentHp} HP should remove the defensive AC before the next attack`);
+    assert.equal(effects.damageResistance.normal, undefined,
+      `${currentHp} HP should remove resistance before the next attack`);
+    assert.equal(attackBonus(healedTarget), 3, `${currentHp} HP should not change the attacker's bonus`);
+  }
 });
 
 test('custom perk critical effects are rank-aware, conditional, and leave unrelated attacks unchanged', () => {
