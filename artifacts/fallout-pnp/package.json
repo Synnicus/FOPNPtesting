@@ -24,6 +24,7 @@
     "test:vehicle-capsize-browser": "node e2e/vehicle-pilot-crash-browser.mjs --boat",
     "test:aimed-critical-browser": "node e2e/aimed-critical-browser.mjs",
     "test:armor-tag-perk-browser": "node e2e/armor-tag-perk-browser.mjs",
+    "test:defender-trait-perk-browser": "node e2e/defender-trait-perk-browser.mjs",
     "test:bestiary-identity-browser": "node e2e/bestiary-identity-browser.mjs",
     "test:character-critical-browser": "node e2e/character-critical-browser.mjs",
     "test:status-panels-browser": "node e2e/status-panels-browser.mjs",

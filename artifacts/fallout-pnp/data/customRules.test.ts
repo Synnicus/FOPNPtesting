@@ -1438,10 +1438,19 @@ test('defender trait conditions match any selected target trait and reject misma
   };
   const owner = { ...character, perks: [{ perkId: perk.id, rank: 1 }] } as unknown as Character;
   assert.equal(validateCustomPerk(perk), true);
-  assert.equal(computeCustomPerkEffects(owner, [perk], { defender: target }).toHit, 3);
-  assert.equal(computeCustomPerkEffects(owner, [perk], {
-    defender: { ...target, traits: ['fast_shot'] },
-  }).toHit, 0);
+  const attackEffectsForTarget = (defender?: Character) => computeAttackCustomPerkEffects(
+    owner,
+    [perk],
+    { selectedWeapon: weapon, allArmor: [], mode: 'single', defender },
+  ).toHit;
+  const matchingTarget = { ...target, traits: ['night_person'] } as Character;
+  const mismatchingTarget = { ...target, traits: ['fast_shot'] } as Character;
+  assert.equal(attackEffectsForTarget(matchingTarget), 3,
+    'the selected target matching the trait condition adds the combat bonus');
+  assert.equal(attackEffectsForTarget(mismatchingTarget), 0,
+    'switching to a target without the trait immediately removes the bonus');
+  assert.equal(attackEffectsForTarget(), 0,
+    'no target means a defender-trait bonus cannot remain active');
   assert.equal(validateCustomPerk({
     ...perk,
     conditions: undefined,

@@ -40,6 +40,7 @@ function RootLayoutNav() {
         <Stack.Screen name="combat-tool-panels-test" options={{ headerShown: false }} />
         <Stack.Screen name="aimed-critical-test" options={{ headerShown: false }} />
         <Stack.Screen name="armor-tag-perk-test" options={{ headerShown: false }} />
+        <Stack.Screen name="defender-trait-perk-test" options={{ headerShown: false }} />
         <Stack.Screen name="bestiary-identity-test" options={{ headerShown: false }} />
         <Stack.Screen name="character-critical-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-shot-tracers-test" options={{ headerShown: false }} />
