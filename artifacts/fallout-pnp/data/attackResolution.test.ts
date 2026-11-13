@@ -221,6 +221,29 @@ test('custom ammunition rolls each component independently and resolves protecti
   assert.equal(result.totalRadiation, 8);
 });
 
+test('typed bonus damage uses the matching damage type protection in the damage pipeline', () => {
+  const components = [
+    { id: 'normal-bonus', label: 'Normal perk bonus', type: 'normal' as const, dmgDieCount: 0, dmgDie: 0, dmgBonus: 5 },
+    { id: 'fire-bonus', label: 'Fire perk bonus', type: 'fire' as const, dmgDieCount: 0, dmgDie: 0, dmgBonus: 5 },
+  ];
+  const resolvedTypes: string[] = [];
+  const result = resolveAmmoDamageComponents({
+    components,
+    rollDie: () => 1,
+    resolveProtection: damageType => {
+      resolvedTypes.push(damageType);
+      return damageType === 'normal'
+        ? { damageThreshold: 2, damageResistance: 50 }
+        : { damageThreshold: 1, damageResistance: 25 };
+    },
+  });
+
+  assert.deepEqual(resolvedTypes, ['normal', 'fire']);
+  assert.deepEqual(result.components.map(component => component.finalHp), [2, 3],
+    'each typed perk component uses DT first, then its matching DR');
+  assert.equal(result.totalHpDamage, 5);
+});
+
 test('single-shot and double-shot custom ammunition repeat each shell component flat bonus', () => {
   const component = { id: 'shell', label: 'Shell', type: 'normal' as const, dmgDieCount: 1, dmgDie: 6, dmgBonus: 3 };
   const rolledDamage = (shotCount: number) => {

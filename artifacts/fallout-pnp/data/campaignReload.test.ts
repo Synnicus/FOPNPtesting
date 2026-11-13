@@ -15,6 +15,7 @@ import type {
   Character,
   CustomPerkDefinition,
   CustomWeaponMod,
+  DamageType,
   InitiativeEntry,
   Weapon,
   VehicleProfile,
@@ -1261,7 +1262,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         defenderArmor: [defenderArmor],
       }).toHit, 0, 'perk does not apply when the attacker armor condition does not match');
 
-      const resolveFinalDamage = (defender: Character) => {
+      const resolveFinalDamage = (defender: Character, targetArmor: Armor) => {
         const combatAttacker = { ...attacker, equippedBodyArmorId: attackerArmor.id };
         const perkEffects = computeAttackCustomPerkEffects(combatAttacker, transferredCampaign.customPerks, {
           selectedWeapon: attackWeapon,
@@ -1272,26 +1273,58 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           defenderArmor: [defenderArmor],
           campaignChemTags: transferredCampaign.campaignChemTags,
         });
+        const protectionFor = (damageType: DamageType) => computeCombinedProtection(
+          targetArmor,
+          null,
+          damageType,
+        );
+        const weaponProtection = protectionFor(attackWeapon.damageType);
         const weaponDamage = resolveDamagePipeline({
           initialDiceDamage: 6,
           flatDamageBonus: 0,
           criticalMultiplier: 1,
-          damageThreshold: 0,
-          damageResistance: 0,
+          damageThreshold: weaponProtection.dt,
+          damageResistance: weaponProtection.dr,
         }).finalDamage;
         const perkDamage = perkEffects.damageComponents.length > 0
           ? resolveAmmoDamageComponents({
             components: perkEffects.damageComponents,
             rollDie: () => 1,
-            resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+            resolveProtection: damageType => {
+              const protection = protectionFor(damageType);
+              return { damageThreshold: protection.dt, damageResistance: protection.dr };
+            },
           }).totalHpDamage
           : 0;
-        return weaponDamage + perkDamage;
+        return { weaponDamage, perkDamage, totalDamage: weaponDamage + perkDamage };
       };
-      assert.equal(resolveFinalDamage(matchingDefender), 11,
-        'the matching transferred perk bonus reaches final resolved attack damage');
-      assert.equal(resolveFinalDamage({ ...matchingDefender, race: 'human' }), 6,
-        'a non-matching target receives only the base resolved attack damage');
+      const armoredMatchingTarget: Armor = {
+        ...defenderArmor,
+        dtNormal: 2,
+        drNormal: 50,
+        dtLaser: 9,
+        drLaser: 90,
+      };
+      const lightlyArmoredNonmatchingTarget: Armor = {
+        ...defenderArmor,
+        dtNormal: 1,
+        drNormal: 0,
+        dtLaser: 0,
+        drLaser: 0,
+      };
+      assert.deepEqual(resolveFinalDamage(matchingDefender, armoredMatchingTarget), {
+        weaponDamage: 2,
+        perkDamage: 2,
+        totalDamage: 4,
+      }, 'matching typed perk damage is reduced by the target’s normal DT and DR before reaching final damage');
+      assert.deepEqual(resolveFinalDamage(
+        { ...matchingDefender, race: 'human' },
+        lightlyArmoredNonmatchingTarget,
+      ), {
+        weaponDamage: 5,
+        perkDamage: 0,
+        totalDamage: 5,
+      }, 'a non-matching target with different armor receives only its protected base attack damage');
 
       await act(async () => renderer!.unmount());
       renderer = undefined;
