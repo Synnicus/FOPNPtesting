@@ -22,6 +22,18 @@ export function resolveAttackCritical(input: AttackCriticalInput): boolean {
   return input.rollLuck() <= input.luck!;
 }
 
+/** Resolve critical-only effects for a physical hit confirmed without a roll. */
+export function resolveManualPhysicalHitCritical(input: Pick<
+  AttackCriticalInput,
+  'automaticCritical' | 'luckRollApplies' | 'luck' | 'rollLuck'
+>): boolean {
+  return resolveAttackCritical({
+    hit: true,
+    criticalChance: 0,
+    ...input,
+  });
+}
+
 /** Apply a custom perk's critical-only multiplier after the table multiplier. */
 export function applyCustomCriticalDamageMultiplier(
   multiplier: number,

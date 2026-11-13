@@ -74,7 +74,7 @@ import { computeTraitEffects } from '@/data/traits';
 import { applyTightNutsDamageResistance, isCriticalFailureRoll } from '@/data/traitRules';
 import { calcMeleeDamageBonus, calcSequence } from '@/data/derived';
 import { applyProtection } from '@/data/armor';
-import { applyCustomCriticalDamageMultiplier, computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackCritical, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, type DamageProtectionBreakdown } from '@/data/attackResolution';
+import { applyCustomCriticalDamageMultiplier, computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackCritical, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, resolveManualPhysicalHitCritical, type DamageProtectionBreakdown } from '@/data/attackResolution';
 import { computeWeaponPerkEffects, getWeaponPerkOwner } from '@/data/weaponPerkEffects';
 import { getCharacterRaceDefinition, getCharacterRaceTagIds } from '@/data/races';
 import { defaultRaceStandee3D } from '@/data/raceStandees';
@@ -2842,9 +2842,7 @@ export default function CombatScreen() {
     playShotSequence(doubleShotActive ? [true, true] : [true]);
     setShotDamages(null);
     setDamageApplied(false);
-    const isCustomCritical = resolveAttackCritical({
-      hit: true,
-      criticalChance: 0,
+    const isCustomCritical = resolveManualPhysicalHitCritical({
       automaticCritical: customAttackPerkEffects.automaticCritical,
       luckRollApplies: customAttackPerkEffects.criticalOnLuckRoll,
       luck: attackerLuck,
@@ -2865,7 +2863,8 @@ export default function CombatScreen() {
     setApSpent(false);
   }, [isBurst, weaponBroken, attacker, weapon,
     customAttackPerkEffects.automaticCritical, customAttackPerkEffects.criticalOnLuckRoll,
-    attackerLuck, isAimed, targetedBodyPart, doubleShotActive, playShotSequence, recordAttackAttempt, attackOutcomeReady]);
+    attackerLuck, isAimed, targetedBodyPart, effTargetedIdx, doubleShotActive, playShotSequence,
+    recordAttackAttempt, attackOutcomeReady, rollD10]);
 
   const confirmManualCritical = useCallback((outcome: 'hit' | 'fail') => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }

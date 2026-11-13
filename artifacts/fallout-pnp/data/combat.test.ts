@@ -11,6 +11,7 @@ import {
   resolveAttackCritical,
   resolveDamagePipeline,
   resolveDamageProtection,
+  resolveManualPhysicalHitCritical,
 } from './attackResolution.ts';
 import { CRITICAL_HIT_TABLE } from './criticals.ts';
 
@@ -411,6 +412,88 @@ test('web combat applies custom critical chance, Luck rolls, guaranteed crits, a
   assert.match(combatScreen, /testID="combat-visualizer-damage-panel"/);
   assert.match(combatScreen, /Shot \{i \+ 1\}[\s\S]*?dmg\.critMultiplier[\s\S]*?= \{dmg\.finalDmg\}/);
   assert.match(combatScreen, /TOTAL DAMAGE[\s\S]*?totalDamage/);
+});
+
+test('manual physical-hit confirmation honors matching custom critical triggers and opens the right flow', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'manual-critical-test',
+    name: 'Manual Critical Test',
+    description: 'Custom critical triggers for a confirmed physical hit.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: ['manual-critical-test'], attackModes: ['single'] },
+    effects: [
+      { id: 'guaranteed', kind: 'automaticCritical', value: 1, perRank: false },
+      { id: 'luck', kind: 'criticalOnLuckRoll', value: 1, perRank: false },
+    ],
+  };
+  const attacker = {
+    id: 'manual-critical-test-attacker',
+    perks: [{ perkId: perk.id, rank: 1 }],
+    special: { luck: 5 },
+  } as unknown as Character;
+  const taggedWeapon = { ...weapon, tags: ['manual-critical-test'] } as unknown as Weapon;
+  const matchingEffects = computeAttackCustomPerkEffects(attacker, [perk], {
+    selectedWeapon: taggedWeapon,
+    allArmor: [],
+    mode: 'single',
+  });
+  const nonmatchingEffects = computeAttackCustomPerkEffects(attacker, [perk], {
+    selectedWeapon: taggedWeapon,
+    allArmor: [],
+    mode: 'burst',
+  });
+
+  assert.equal(
+    resolveManualPhysicalHitCritical({
+      automaticCritical: matchingEffects.automaticCritical,
+      luckRollApplies: false,
+      luck: 5,
+      rollLuck: () => { throw new Error('Guaranteed critical must not roll Luck'); },
+    }),
+    true,
+    'a matching guaranteed-critical perk upgrades a confirmed physical hit',
+  );
+
+  let luckRolls = 0;
+  assert.equal(
+    resolveManualPhysicalHitCritical({
+      automaticCritical: false,
+      luckRollApplies: matchingEffects.criticalOnLuckRoll,
+      luck: 5,
+      rollLuck: () => { luckRolls += 1; return 4; },
+    }),
+    true,
+    'a successful custom Luck roll upgrades a confirmed physical hit',
+  );
+  assert.equal(luckRolls, 1);
+
+  assert.equal(nonmatchingEffects.automaticCritical, false);
+  assert.equal(nonmatchingEffects.criticalOnLuckRoll, false);
+  assert.equal(
+    resolveManualPhysicalHitCritical({
+      automaticCritical: nonmatchingEffects.automaticCritical,
+      luckRollApplies: nonmatchingEffects.criticalOnLuckRoll,
+      luck: 5,
+      rollLuck: () => { throw new Error('A nonmatching condition must not roll Luck'); },
+    }),
+    false,
+    'a nonmatching perk condition leaves the confirmed physical hit ordinary',
+  );
+
+  const manualHitHandler = combatScreen.slice(
+    combatScreen.indexOf('const confirmPhysicalHit = useCallback'),
+    combatScreen.indexOf('const confirmManualCritical', combatScreen.indexOf('const confirmPhysicalHit = useCallback')),
+  );
+  assert.match(manualHitHandler, /resolveManualPhysicalHitCritical\(\{[\s\S]*?automaticCritical: customAttackPerkEffects\.automaticCritical,[\s\S]*?luckRollApplies: customAttackPerkEffects\.criticalOnLuckRoll[\s\S]*?rollLuck: rollD10/);
+  assert.match(manualHitHandler, /setPrimaryIsCrit\(isCustomCritical\)/);
+  assert.match(manualHitHandler, /setShowCritModal\(isCustomCritical && !isAimed\)/);
+  assert.match(combatScreen, /shot\.isCrit \? 'CRITICAL HIT'/,
+    'the resolved manual critical state drives the visible hit callout');
+  assert.match(combatScreen, /testID="combat-visualizer-critical-hit-table"/,
+    'a non-aimed manual critical uses the critical-table flow');
 });
 
 test('burst-only custom critical perks resolve eligible shots and matching damage totals', () => {
