@@ -1538,7 +1538,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           contentContainerStyle={{ paddingHorizontal: 8 }}
         >
           {TABS.map((t, i) => (
-            <TouchableOpacity key={t} testID={t === 'Effects' ? 'character-editor-tab-effects' : undefined} style={{ paddingHorizontal: mobileWebLandscape ? 10 : 14, paddingVertical: mobileWebLandscape ? 8 : 12, borderBottomWidth: 2, borderBottomColor: activeTab === i ? colors.primary : 'transparent' }} onPress={() => { setCropDragging(false); setActiveTab(i); }}>
+            <TouchableOpacity key={t} testID={t === 'Effects' ? 'character-editor-tab-effects' : t === 'SPECIAL' ? 'character-editor-tab-special' : t === 'Perks' ? 'character-editor-tab-perks' : undefined} style={{ paddingHorizontal: mobileWebLandscape ? 10 : 14, paddingVertical: mobileWebLandscape ? 8 : 12, borderBottomWidth: 2, borderBottomColor: activeTab === i ? colors.primary : 'transparent' }} onPress={() => { setCropDragging(false); setActiveTab(i); }}>
               <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: activeTab === i ? colors.primary : colors.mutedForeground }}>{t.toUpperCase()}</Text>
             </TouchableOpacity>
           ))}
@@ -3628,7 +3628,7 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
   ];
   return (
     <View style={{ gap: 6 }}>
-    <TouchableOpacity style={{ position: 'relative', overflow: 'hidden', backgroundColor: 'transparent', borderRadius: colors.radius, borderWidth: 1, borderColor: character.type === 'pc' ? colors.primary + '44' : colors.destructive + '44', padding: 14, gap: 10 }} onPress={onEdit} activeOpacity={0.8}>
+    <TouchableOpacity testID={`character-card-${character.id}`} style={{ position: 'relative', overflow: 'hidden', backgroundColor: 'transparent', borderRadius: colors.radius, borderWidth: 1, borderColor: character.type === 'pc' ? colors.primary + '44' : colors.destructive + '44', padding: 14, gap: 10 }} onPress={onEdit} activeOpacity={0.8}>
       <PortraitCardBackground
         uri={character.portrait}
         source={character.portrait ? undefined : defaultRaceCardBackground(

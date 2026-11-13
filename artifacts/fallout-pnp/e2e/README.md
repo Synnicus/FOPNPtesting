@@ -230,6 +230,16 @@ pnpm --filter @workspace/fallout-pnp run test:aimed-critical-browser
 
 The development-only browser fixture seeds an attacker and a defender holding a pistol and knife. Chromium selects left and right arms and legs in the real combat calculator, rolls an aimed critical, and applies each injury. It repeats all four selections through the visualizer's body-target diagram and embedded attack calculator. The browser checks each injury affects only the selected side and that both held weapons remain equipped after arm injuries. The test uses an isolated browser profile and does not alter a saved campaign.
 
+# Browser character-sheet critical summary regression
+
+Run the web-only character-sheet regression with:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:character-critical-browser
+```
+
+Chromium opens a development-only character fixture and checks that the SPECIAL sheet keeps base critical chance separate from custom bonuses, summarizes rank-scaled chance and damage plus Luck and automatic-critical triggers, and labels weapon/mode restrictions. It raises an owned perk rank and changes the character from above to below a health trigger to verify the visible summaries update. The test uses an isolated browser profile and does not modify a saved campaign.
+
 # Browser combat HUD landscape sizing regression
 
 Run from the repository root with:
