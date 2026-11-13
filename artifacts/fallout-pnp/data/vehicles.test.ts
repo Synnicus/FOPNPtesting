@@ -341,6 +341,74 @@ test('vehicle actions and warnings switch at the inoperative HP boundary and rec
   assert.equal(vehicleSystemEffectDescription(repaired.systems.find(system => system.id === engine.id)!), null);
 });
 
+test('controls and drive actions, warnings, and descriptions follow the inoperative HP boundary', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const withNoz = { ...base, enhancements: ['NOz Booster'], nitrousTanksAvailable: true };
+  const setSystemHp = (kind: 'controls' | 'drive', currentHp: number) => ({
+    ...withNoz,
+    systems: withNoz.systems.map(system => system.kind === kind
+      ? { ...system, currentHp, maxHp: 100 }
+      : system),
+  });
+
+  const controlsAt34 = setSystemHp('controls', 34);
+  const controls34System = controlsAt34.systems.find(system => system.kind === 'controls');
+  assert.ok(controls34System);
+  assert.equal(vehicleSystemStatus(controls34System), 'operational');
+  assert.equal(vehicleCanAttemptPilotCheck(controlsAt34), true);
+  assert.equal(vehicleNozBoosterBlockReason(controlsAt34), null);
+  assert.equal(vehicleSystemEffectDescription(controls34System), null);
+
+  const controlsBelowThreshold = setSystemHp('controls', 33);
+  const controls33System = controlsBelowThreshold.systems.find(system => system.kind === 'controls');
+  assert.ok(controls33System);
+  assert.equal(vehicleSystemStatus(controls33System), 'disabled');
+  assert.equal(vehicleCanAttemptPilotCheck(controlsBelowThreshold), false);
+  assert.match(vehicleMovementBlockReason(controlsBelowThreshold) ?? '', /Controls inoperative/);
+  assert.match(vehicleNozBoosterBlockReason(controlsBelowThreshold) ?? '', /Controls inoperative/);
+  assert.equal(
+    vehicleSystemEffectDescription(controls33System),
+    'Driver cannot steer or control speed.',
+  );
+
+  const controlsRepaired = setSystemHp('controls', 34);
+  assert.equal(vehicleCanAttemptPilotCheck(controlsRepaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(controlsRepaired), null);
+  assert.equal(
+    vehicleSystemEffectDescription(controlsRepaired.systems.find(system => system.kind === 'controls')!),
+    null,
+  );
+
+  const driveAt34 = setSystemHp('drive', 34);
+  const drive34System = driveAt34.systems.find(system => system.kind === 'drive');
+  assert.ok(drive34System);
+  assert.equal(vehicleSystemStatus(drive34System), 'operational');
+  assert.equal(vehicleCanAttemptPilotCheck(driveAt34), true);
+  assert.equal(vehicleNozBoosterBlockReason(driveAt34), null);
+  assert.equal(vehicleSystemEffectDescription(drive34System), null);
+
+  const driveBelowThreshold = setSystemHp('drive', 33);
+  const drive33System = driveBelowThreshold.systems.find(system => system.kind === 'drive');
+  assert.ok(drive33System);
+  assert.equal(vehicleSystemStatus(drive33System), 'disabled');
+  assert.equal(vehicleCanAttemptPilotCheck(driveBelowThreshold), true);
+  assert.match(vehicleMovementBlockReason(driveBelowThreshold) ?? '', /Drive system inoperative/);
+  assert.match(vehicleNozBoosterBlockReason(driveBelowThreshold) ?? '', /Drive system inoperative/);
+  assert.equal(
+    vehicleSystemEffectDescription(drive33System),
+    'Engine still runs, but the vehicle cannot accelerate and begins to coast.',
+  );
+
+  const driveRepaired = setSystemHp('drive', 34);
+  assert.equal(vehicleCanAttemptPilotCheck(driveRepaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(driveRepaired), null);
+  assert.equal(
+    vehicleSystemEffectDescription(driveRepaired.systems.find(system => system.kind === 'drive')!),
+    null,
+  );
+});
+
 test('crash damage uses one d10 per full 10 KPH for each occupant', () => {
   assert.equal(vehicleCrashDamageDice(0), 0);
   assert.equal(vehicleCrashDamageDice(9), 0);

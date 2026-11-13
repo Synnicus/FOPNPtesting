@@ -640,7 +640,7 @@ appId: ${APP_ID}
     text: "VEHICLE · Structure 175/175 HP · Stopped"
 - assertVisible: "Engine inoperative: vehicle cannot move."
 
-# Controls failure independently disables the Pilot check and NOz.
+# Controls stay available at 14/40 HP, disable below threshold, then recover.
 - tapOn: "Characters"
 - scrollUntilVisible:
     element:
@@ -664,7 +664,7 @@ appId: ${APP_ID}
 - tapOn:
     id: vehicle-system-current-controls
 - eraseText: 8
-- inputText: "0"
+- inputText: "14"
 - hideKeyboard
 - tapOn:
     id: vehicle-form-save
@@ -681,18 +681,16 @@ appId: ${APP_ID}
 - tapOn: "${TEST_NAME}-Driver"
 - assertVisible:
     id: combat-attacker-pilot-check
-    enabled: false
+    enabled: true
 - assertVisible:
     id: combat-attacker-noz-boost
-    enabled: false
-- assertVisible:
+    enabled: true
+- assertNotVisible:
     id: combat-attacker-vehicle-limitation-controls
-- assertVisible: "Controls: Driver cannot steer or control speed. System is destroyed and must be replaced."
-- assertVisible: "Controls inoperative: driver cannot steer or control speed."
-- assertVisible:
+- assertNotVisible:
     id: combat-attacker-noz-block-reason
 
-# Drive failure allows a Pilot check while preventing acceleration and NOz use.
+# 13/40 HP falls below the controls threshold and disables both actions.
 - tapOn: "Characters"
 - scrollUntilVisible:
     element:
@@ -707,7 +705,71 @@ appId: ${APP_ID}
 - tapOn:
     id: vehicle-system-current-controls
 - eraseText: 8
-- inputText: "40"
+- inputText: "13"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-controls
+- assertVisible: "Controls: Driver cannot steer or control speed."
+- assertVisible: "Controls inoperative: driver cannot steer or control speed."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+
+# Repairing controls to 14/40 HP clears the warning and restores both actions.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-controls
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-controls
+- eraseText: 8
+- inputText: "14"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-controls
+- assertNotVisible:
+    id: combat-attacker-noz-block-reason
+
+# Drive stays available at 14/40 HP, then disables NOz below threshold but preserves Pilot.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-controls
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-controls
+- eraseText: 8
+- inputText: "14"
 - hideKeyboard
 - scrollUntilVisible:
     element:
@@ -716,7 +778,7 @@ appId: ${APP_ID}
 - tapOn:
     id: vehicle-system-current-drive
 - eraseText: 8
-- inputText: "0"
+- inputText: "14"
 - hideKeyboard
 - tapOn:
     id: vehicle-form-save
@@ -724,18 +786,82 @@ appId: ${APP_ID}
 - assertVisible:
     id: combat-attacker-pilot-check
     enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-drive
+- assertNotVisible:
+    id: combat-attacker-noz-block-reason
+
+# 13/40 HP leaves Pilot available, but blocks NOz and shows the drive warning.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-drive
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-drive
+- eraseText: 8
+- inputText: "13"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
 - tapOn:
     id: combat-attacker-pilot-check
 - assertVisible: "PILOT CHECK TERRAIN"
 - tapOn: "Unbroken road"
 - assertVisible:
-    id: combat-attacker-noz-boost
-    enabled: false
-- assertVisible:
     id: combat-attacker-vehicle-limitation-drive
-- assertVisible: "Drive system: Engine still runs, but the vehicle cannot accelerate and begins to coast. System is destroyed and must be replaced."
+- assertVisible: "Drive system: Engine still runs, but the vehicle cannot accelerate and begins to coast."
 - assertVisible:
     id: combat-attacker-noz-block-reason
+
+# Repairing drive to 14/40 HP clears the warning and restores NOz.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-drive
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-drive
+- eraseText: 8
+- inputText: "14"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-drive
+- assertNotVisible:
+    id: combat-attacker-noz-block-reason
+
+# Pilot check remains usable after the drive is repaired.
 - tapOn:
     id: combat-attacker-card
 - tapOn:
