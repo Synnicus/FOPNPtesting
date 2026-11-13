@@ -89,7 +89,7 @@ function placedDevice(setter: Character, id: string, weapon: Weapon, kind: 'mine
   };
 }
 
-function gmPlacedDevice(id: string, weapon: Weapon): Character {
+function gmPlacedDevice(id: string, weapon: Weapon, kind: 'mine' | 'trap' = 'trap'): Character {
   const template = PREMADE_CHARACTERS[0];
   assert.ok(template, 'the regression fixture requires a character template');
   return {
@@ -101,7 +101,7 @@ function gmPlacedDevice(id: string, weapon: Weapon): Character {
     equippedWeaponId: weapon.id,
     inventoryWeaponIds: [weapon.id],
     combatDevice: {
-      kind: 'trap',
+      kind,
       weaponId: weapon.id,
       ownerCharacterId: `gm-placement:${id}`,
       status: 'armed',
@@ -225,13 +225,20 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     const customExpertTrap = placedDevice(customExpertSetter, 'custom-trap-set-by-expert', customTrap, 'trap');
     const customOrdinaryTrap = placedDevice(customOrdinarySetter, 'custom-trap-set-by-ordinary', customTrap, 'trap');
     const gmCustomTrap = gmPlacedDevice('gm-custom-trap', customTrap);
+    const gmPortableMine = gmPlacedDevice('gm-portable-mine', mine, 'mine');
+    const syntheticOwnerExpert = character(
+      `gm-placement:${gmPortableMine.id}`,
+      'Expert with a colliding synthetic owner ID',
+      true,
+    );
     const target = character('mine-blast-target', 'Blast Target');
 
     await act(async () => {
       current().addCustomWeapon(customTrap);
       [expertSetter, ordinarySetter, laterExpert, firstMine, secondMine,
         transferredExpertMine, transferredOrdinaryMine,
-        customExpertSetter, customOrdinarySetter, customExpertTrap, customOrdinaryTrap, gmCustomTrap, target]
+        customExpertSetter, customOrdinarySetter, customExpertTrap, customOrdinaryTrap,
+        gmCustomTrap, gmPortableMine, syntheticOwnerExpert, target]
         .forEach(record => current().addCharacter(record));
     });
 
@@ -280,6 +287,9 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     const reloadedOrdinaryMine = reloadedCharacters.find(record => record.id === transferredOrdinaryMine.id)!;
     const reloadedExpertTrap = reloadedCharacters.find(record => record.id === customExpertTrap.id)!;
     const reloadedOrdinaryTrap = reloadedCharacters.find(record => record.id === customOrdinaryTrap.id)!;
+    const reloadedGmMine = reloadedCharacters.find(record => record.id === gmPortableMine.id)!;
+    const reloadedSyntheticOwnerExpert = reloadedCharacters
+      .find(record => record.id === syntheticOwnerExpert.id)!;
     assert.equal(reloadedExpertMine.combatDevice?.ownerCharacterId, expertSetter.id,
       'reload retains the Demolition Expert setter ID');
     assert.equal(reloadedOrdinaryMine.combatDevice?.ownerCharacterId, ordinarySetter.id,
@@ -288,6 +298,10 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
       'reload retains the custom trap setter with Demolition Expert');
     assert.equal(reloadedOrdinaryTrap.combatDevice?.ownerCharacterId, customOrdinarySetter.id,
       'reload retains the custom trap setter without Demolition Expert');
+    assert.equal(reloadedGmMine.combatDevice?.ownerCharacterId, `gm-placement:${gmPortableMine.id}`,
+      'portable transfer and reload retain the GM-only synthetic owner marker');
+    assert.equal(reloadedSyntheticOwnerExpert.perks[0]?.perkId, 'demolition_expert',
+      'the campaign includes an expert whose ID exactly matches the mine’s synthetic owner ID');
 
     const transferredExpertBlast = deviceAttack(reloadedExpertMine, mine, reloadedCharacters, getPerkById);
     assert.equal(transferredExpertBlast.owner?.id, expertSetter.id);
@@ -405,6 +419,21 @@ test('placed mine and custom trap combat resolve Demolition Expert from their se
     assert.ok(!receipt.results.find(result => result.targetId === target.id)?.notes
       .some(note => /set explosive detonates on time/i.test(note)));
     assert.equal(current().characters.find(record => record.id === gmCustomTrap.id)?.combatDevice?.status, 'triggered');
+
+    const gmMineBlast = deviceAttack(reloadedGmMine, mine, current().characters, getPerkById);
+    assert.equal(gmMineBlast.owner, null,
+      'a synthetic owner ID never resolves to a character, even when that character has Demolition Expert');
+    assert.equal(gmMineBlast.attack.damageMultiplier, 1);
+    assert.equal(gmMineBlast.attack.detonationTimingGuaranteed, false);
+    assert.ok(!gmMineBlast.attack.notes.some(note => /Demolition Expert/i.test(note)));
+    await act(async () => {
+      current().applyAreaAttack(gmMineBlast.attack, [target.id], reloadedGmMine.id, mine.name);
+    });
+    receipt = current().areaAttackReceipt!;
+    assert.equal(receipt.results.find(result => result.targetId === target.id)?.damage, 100);
+    assert.ok(!receipt.results.find(result => result.targetId === target.id)?.notes
+      .some(note => /set explosive detonates on time/i.test(note)));
+    assert.equal(current().characters.find(record => record.id === gmPortableMine.id)?.combatDevice?.status, 'triggered');
   } finally {
     await act(async () => renderer?.unmount());
     delete globals.__placedExplosiveStorage;
