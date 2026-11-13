@@ -2240,6 +2240,8 @@ export default function CombatScreen() {
   const attackerHasAmmoForAttack = currentAmmo >= attackAmmoCostAtConfirmation;
   const burstPenalties = Array.from({ length: effectiveBurstShots }, (_, i) => i === 0 ? 0 : -i * 10);
   const shotChances = burstPenalties.map(p => computeCtH(p));
+  // The primary shot's displayed chance and hit roll share this exact value.
+  const firstShotChance = shotChances[0] ?? 1;
 
   const rollTotal = (tensFace !== null && unitsFace !== null) ? percentileRoll(tensFace, unitsFace) : null;
 
@@ -2462,7 +2464,7 @@ export default function CombatScreen() {
 
   // Streamlined burst params
   const roundedCtH = (() => {
-    const cth = shotChances[0];
+    const cth = firstShotChance;
     if (!weapon) return cth;
     const isMinigun = weapon.burstLimit >= 10;
     if (burstShots <= 5 || isMinigun) return Math.ceil(cth / 10) * 10;
@@ -2700,7 +2702,7 @@ export default function CombatScreen() {
     setDivineFavorRoll(null);
     setApSpent(false);
     const roll = percentileRoll(t, u);
-    const hitSuccess = roll <= shotChances[0];
+    const hitSuccess = roll <= firstShotChance;
     const projectileHits = isBurst && weaponCanBurst
       ? shotChances.map(chance => roll <= chance)
       : doubleShotActive
@@ -2754,7 +2756,7 @@ export default function CombatScreen() {
     }
 
     setTimeout(() => setRolling(false), 350);
-  }, [weaponBroken, attacker, weapon, shotChances, totalCritChance, isAimed, targetedBodyPart,
+  }, [weaponBroken, attacker, weapon, shotChances, firstShotChance, totalCritChance, isAimed, targetedBodyPart,
       luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
       attackerLuck, spendAP, playCombatAttackSounds, attackRollReady,
       isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost,
@@ -2798,7 +2800,7 @@ export default function CombatScreen() {
     setShowCritModal(false);
     setCritTableEntry(null);
     setCritEffectNotes([]);
-    if (roll <= shotChances[0]) {
+    if (roll <= firstShotChance) {
       const isCrit = resolveAttackCritical({
         hit: true,
         attackRoll: roll,
@@ -2818,7 +2820,7 @@ export default function CombatScreen() {
       setShowCritFailModal(true);
       recordAttackOutcome('critically fails', 0);
     } else recordAttackOutcome('misses', 0);
-  }, [divineFavorRoll, attacker, characters, updateCharacter, shotChances, totalCritChance,
+  }, [divineFavorRoll, attacker, characters, updateCharacter, shotChances, firstShotChance, totalCritChance,
     luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
     attackerLuck, isAimed, targetedBodyPart, recordAttackOutcome]);
 
@@ -4384,7 +4386,7 @@ export default function CombatScreen() {
     <View testID="combat-visualizer-to-hit-breakdown" style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 12, borderWidth: 1, borderColor: colors.border, gap: 3 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
         <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.4 }}>CHANCE TO HIT MODIFIERS</Text>
-        <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: shotChances[0] >= 60 ? '#4a8c3f' : shotChances[0] >= 35 ? colors.primary : colors.destructive }}>{shotChances[0]}%</Text>
+        <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: firstShotChance >= 60 ? '#4a8c3f' : firstShotChance >= 35 ? colors.primary : colors.destructive }}>{firstShotChance}%</Text>
       </View>
       <FormulaLine label="Base skill" value={`${baseSkill}%`} color={colors.primary} />
       {loadedAmmo && ammoAccuracyModifier && (
@@ -4413,7 +4415,7 @@ export default function CombatScreen() {
       {strReqPenalty > 0 && <FormulaLine label={`Strength requirement · ${attackerStr}/${effectiveMinStr}`} value={`−${strReqPenalty}%`} color={colors.destructive} />}
       {isBurst && effectiveBurstShots > 1 && <FormulaLine label="Burst penalties" value={burstPenalties.slice(1).map(value => `${value}%`).join(', ')} color={colors.destructive} />}
       <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
-      <FormulaLine label="Chance to hit" value={`${shotChances[0]}%`} color={shotChances[0] >= 60 ? '#4a8c3f' : shotChances[0] >= 35 ? colors.primary : colors.destructive} />
+      <FormulaLine label="Chance to hit" value={`${firstShotChance}%`} color={firstShotChance >= 60 ? '#4a8c3f' : firstShotChance >= 35 ? colors.primary : colors.destructive} />
       <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.primary, marginTop: 2 }}>
         Critical chance: {totalCritChance}% (base {attackerBaseCrit}%{aimCritBonus > 0 ? ` + aimed ${aimCritBonus}%` : ''}{perkBonuses.critChance > 0 ? ` + perks ${perkBonuses.critChance}%` : ''}{specialCritBonus > 0 ? ` + ${specialUnarmedAttack?.name} ${specialCritBonus}%` : ''}{helmetHeadCritReduction > 0 ? ` − helmet ${helmetHeadCritReduction}%` : ''})
       </Text>
@@ -5909,7 +5911,7 @@ export default function CombatScreen() {
                   <View style={{ backgroundColor: colors.secondary, borderRadius: 6, padding: 8, gap: 4 }}>
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 0.5 }}>STREAMLINED: roll {burstShots}×d10</Text>
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-                      CtH {shotChances[0]}% → rounded to {roundedCtH}%
+                      CtH {firstShotChance}% → rounded to {roundedCtH}%
                       {burstShots <= 5 ? ' (≤5 shots: round up)' : weapon.burstLimit >= 10 ? ' (minigun: always round up)' : ' (>5 shots: round down)'}
                     </Text>
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.foreground }}>
@@ -5934,7 +5936,7 @@ export default function CombatScreen() {
               </View>
             ) : effectiveBurstShots === 1 ? (
               <View style={{ alignItems: 'center', paddingVertical: 6 }}>
-                <ChanceToHitBadge value={shotChances[0]} />
+                <ChanceToHitBadge value={firstShotChance} />
               </View>
             ) : (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', paddingTop: 4 }}>
@@ -5980,7 +5982,7 @@ export default function CombatScreen() {
               {strReqPenalty > 0 && <FormulaLine label={`STR req penalty (STR ${attackerStr}/${effectiveMinStr})`} value={`−${strReqPenalty}%`} color={colors.destructive} />}
               {isBurst && effectiveBurstShots > 1 && <FormulaLine label="Burst penalties" value={burstPenalties.slice(1).map(p => `${p}%`).join(', ')} color={colors.destructive} />}
               <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
-              <FormulaLine label="= Chance to Hit" value={`${shotChances[0]}%`} color={shotChances[0] >= 60 ? '#4a8c3f' : shotChances[0] >= 35 ? colors.primary : colors.destructive} />
+              <FormulaLine label="= Chance to Hit" value={`${firstShotChance}%`} color={firstShotChance >= 60 ? '#4a8c3f' : firstShotChance >= 35 ? colors.primary : colors.destructive} />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.primary, marginTop: 2 }}>
                 Crit chance: {totalCritChance}% (base {attackerBaseCrit}%{aimCritBonus > 0 ? ` + aimed ${aimCritBonus}%` : ''}{perkBonuses.critChance > 0 ? ` + perks ${perkBonuses.critChance}%` : ''}{specialCritBonus > 0 ? ` + ${specialUnarmedAttack?.name} ${specialCritBonus}%` : ''}{helmetHeadCritReduction > 0 ? ` − helmet ${helmetHeadCritReduction}%` : ''})
               </Text>
@@ -7376,7 +7378,7 @@ export default function CombatScreen() {
       initialSelectedId={attackerId ?? undefined}
       attackerId={attackerId}
       defenderId={defenderId}
-      chanceToHit={attackActor && defender && weapon ? shotChances[0] : null}
+      chanceToHit={attackActor && defender && weapon ? firstShotChance : null}
       aimedBodyPart={isAimed && !vehicleTargeting ? targetedAimLocation : null}
       targetingArchetype={defender ? aimedTargetArchetype(defender) : 'humanoid'}
       onAttackerChange={id => {

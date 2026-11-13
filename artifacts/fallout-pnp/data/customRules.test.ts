@@ -52,6 +52,7 @@ import {
   resolveAmmoDamageComponents,
   resolveDamagePipeline,
   resolveDamageProtection,
+  resolveAttackWeapon,
 } from './attackResolution.ts';
 import { calculateSkillCheckTarget, resolveSkillCheck } from './skillChecks.ts';
 
@@ -663,6 +664,75 @@ test('campaign weapon and armor tags connect custom gear to matching custom perk
     ...owner,
     equippedBodyArmorId: untaggedCustomArmor.id,
   }), 0);
+});
+
+test('dual-wield custom perk accuracy follows the selected attack weapon', () => {
+  const campaignWeaponTag = {
+    id: 'campaign-dual-wield-focus',
+    label: 'Dual-Wield Focus',
+    appliesTo: 'weapon',
+  } as const;
+  const tagId = campaignWeaponTag.id;
+  assert.ok(getSelectableWeaponTags([campaignWeaponTag]).some(tag => tag.id === tagId));
+
+  const primaryWeapon: Weapon = {
+    ...weapon,
+    id: 'dual-wield-primary',
+    name: 'Untagged Primary',
+    tags: [],
+  };
+  const taggedOffhand: Weapon = {
+    ...weapon,
+    id: 'dual-wield-tagged-offhand',
+    name: 'Tagged Off-Hand',
+    tags: [tagId],
+  };
+  const perk: CustomPerkDefinition = {
+    id: 'campaign-dual-wield-focus-perk',
+    name: 'Dual-Wield Focus',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { weaponTags: [tagId] },
+    effects: [{ id: 'dual-wield-focus-hit', kind: 'toHit', value: 13 }],
+  };
+  const owner = {
+    ...character,
+    equippedWeaponId: primaryWeapon.id,
+    leftHandWeaponId: taggedOffhand.id,
+    rightHandWeaponId: primaryWeapon.id,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const baseChanceToHit = 55;
+  const selectedAttack = (weaponId: string) => {
+    const selectedWeapon = resolveAttackWeapon(
+      primaryWeapon,
+      weaponId,
+      [primaryWeapon, taggedOffhand],
+    );
+    assert.ok(selectedWeapon);
+    const perkToHit = computeAttackCustomPerkEffects(owner, [perk], {
+      selectedWeapon,
+      allArmor: [],
+      mode: 'single',
+    }).toHit;
+    return {
+      weapon: selectedWeapon,
+      chanceToHit: Math.max(1, Math.min(99, baseChanceToHit + perkToHit)),
+    };
+  };
+
+  const offhandAttack = selectedAttack(taggedOffhand.id);
+  assert.equal(offhandAttack.weapon.id, taggedOffhand.id);
+  assert.equal(offhandAttack.chanceToHit, 68,
+    'selecting the tagged off-hand adds its campaign perk bonus to chance to hit');
+
+  const primaryAttack = selectedAttack(primaryWeapon.id);
+  assert.equal(primaryAttack.weapon.id, primaryWeapon.id);
+  assert.equal(primaryAttack.chanceToHit, 55,
+    'selecting the untagged primary removes the off-hand campaign perk bonus');
 });
 
 test('campaign-specific defender gear tags match any worn armor piece', () => {

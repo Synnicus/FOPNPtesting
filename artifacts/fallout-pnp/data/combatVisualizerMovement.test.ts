@@ -387,7 +387,9 @@ test('targeting and range prompts float above the lower combat controls', () => 
   assert.match(prompt, /testID="combat-visualizer-hit-chance"/);
   assert.match(prompt, /tr\('CHANCE TO HIT'\)/);
   assert.match(prompt, /p\.chanceToHit\}%/);
-  assert.match(mainScreen, /chanceToHit=\{attackActor && defender && weapon \? shotChances\[0\] : null\}/);
+  assert.match(mainScreen, /const firstShotChance = shotChances\[0\] \?\? 1/);
+  assert.match(mainScreen, /const hitSuccess = roll <= firstShotChance/);
+  assert.match(mainScreen, /chanceToHit=\{attackActor && defender && weapon \? firstShotChance : null\}/);
 });
 
 test('mobile web combat log and character controls float independently without a reserved bottom band', () => {
