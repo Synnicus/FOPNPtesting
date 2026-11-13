@@ -822,6 +822,12 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       limbLocations: {},
       sinkingGearIds: ['stowed-rifle'],
     }));
+    await act(async () => current().dismissPendingVehicleTreadCrash(pendingCrash.id));
+    assert.equal(
+      current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id)?.dismissed,
+      true,
+      'the unresolved crash is dismissed before creating the campaign backup',
+    );
 
     const portableCampaign = createCampaignBundle(
       JSON.parse(current().exportCampaign()) as CampaignStateSnapshot,
@@ -835,7 +841,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.deepEqual(
       parsedPortableCampaign.bundle.state.pendingVehicleTreadCrashes?.find(event => event.id === pendingCrash.id),
       current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id),
-      'the backup preserves the captured speed and pending crash choices',
+      'the backup preserves dismissed state, captured speed, and pending crash choices',
     );
     let portableImport: { ok: boolean } = { ok: false };
     await act(async () => {
@@ -844,6 +850,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.equal(portableImport.ok, true, 'the portable campaign backup imports');
     const restoredCrash = current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id);
     assert.ok(restoredCrash, 'unfinished crash event restores from a campaign backup');
+    assert.equal(restoredCrash.dismissed, true, 'the restored crash prompt remains dismissed');
     assert.equal(restoredCrash.speedKph, null, 'captured unknown board speed stays distinct from GM speed');
     assert.equal(restoredCrash.resolution?.speedText, '37', 'GM-entered speed restores independently');
     assert.deepEqual(restoredCrash.resolution?.occupantIds, [occupant.id]);
@@ -851,6 +858,12 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.deepEqual(restoredCrash.resolution?.crashRolls?.[occupant.id], savedOccupantRoll);
     assert.deepEqual(restoredCrash.resolution?.frameRolls, [8, 4, 6]);
     assert.deepEqual(restoredCrash.resolution?.sinkingGearIds, ['stowed-rifle']);
+    await act(async () => current().reopenPendingVehicleTreadCrash(restoredCrash.id));
+    assert.equal(
+      current().pendingVehicleTreadCrashes.find(event => event.id === restoredCrash.id)?.dismissed,
+      false,
+      'the GM can deliberately reopen the restored crash prompt',
+    );
 
     assert.equal(await current().retryCampaignSave(), true, 'unfinished resolution is committed before simulated reload');
     assert.ok(storedCampaignSnapshot);
