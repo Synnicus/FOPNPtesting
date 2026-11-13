@@ -2677,6 +2677,63 @@ test('portable campaign imports require custom weapon tags for their programmati
   assert.match(combatScreen, /<FormulaLine label="Weapon modifications" value=\{`\$\{modBonuses\.toHit >= 0 \? '\+' : ''\}\$\{modBonuses\.toHit\}%`\}/);
 });
 
+test('custom weapon mod bonuses update when a required campaign tag is removed and restored', () => {
+  const tagId = 'campaign-calibrated';
+  const modId = 'campaign-calibrator';
+  const mod: CustomWeaponMod = {
+    id: modId,
+    name: 'Campaign Calibrator',
+    description: 'A campaign-specific weapon upgrade.',
+    programmatic: true,
+    appliesToTags: [tagId],
+    effects: [
+      { id: 'calibrated-hit', kind: 'toHit', value: 4 },
+      { id: 'calibrated-damage', kind: 'damage', value: 2 },
+    ],
+  };
+  const taggedWeapon: Weapon = {
+    ...customWeapon,
+    tags: [tagId],
+    mods: [modId],
+  };
+
+  const activeEffects = computeCustomWeaponModEffects(taggedWeapon.mods, [mod], taggedWeapon);
+  assert.equal(activeEffects.toHit, 4, 'the matching tag activates the to-hit bonus');
+  assert.equal(activeEffects.damageComponents[0]?.dmgBonus, 2,
+    'the matching tag activates the damage bonus');
+  assert.deepEqual(taggedWeapon.mods, [modId], 'the mod is installed before the tag changes');
+
+  const weaponWithoutTag: Weapon = { ...taggedWeapon, tags: [] };
+  const inactiveEffects = computeCustomWeaponModEffects(
+    weaponWithoutTag.mods, [mod], weaponWithoutTag,
+  );
+  assert.deepEqual(weaponWithoutTag.mods, [modId], 'removing the tag leaves the mod installed');
+  assert.equal(inactiveEffects.toHit, 0, 'removing the tag immediately removes the to-hit bonus');
+  assert.deepEqual(inactiveEffects.damageComponents, [],
+    'removing the tag immediately removes the damage bonus');
+
+  const baseChanceToHit = 45;
+  const attackRoll = 48;
+  const chanceToHit = (toHitBonus: number) =>
+    Math.max(1, Math.min(99, baseChanceToHit + toHitBonus));
+  assert.equal(attackRoll <= chanceToHit(activeEffects.toHit), true,
+    'the active displayed bonus lets the attack hit');
+  assert.equal(attackRoll <= chanceToHit(inactiveEffects.toHit), false,
+    'the current tag state removes that bonus from attack calculations');
+
+  const weaponWithRestoredTag: Weapon = { ...weaponWithoutTag, tags: [tagId] };
+  const restoredEffects = computeCustomWeaponModEffects(
+    weaponWithRestoredTag.mods, [mod], weaponWithRestoredTag,
+  );
+  assert.deepEqual(weaponWithRestoredTag.mods, [modId],
+    'restoring the tag leaves the same mod installed');
+  assert.equal(restoredEffects.toHit, 4, 'restoring the tag reactivates the to-hit bonus');
+  assert.equal(restoredEffects.damageComponents[0]?.dmgBonus, 2,
+    'restoring the tag reactivates the damage bonus');
+  assert.equal(attackRoll <= chanceToHit(restoredEffects.toHit), true,
+    'the restored bonus is reflected in attack calculations');
+});
+
 test('malformed equipment tags are discarded without rejecting the rest of an imported campaign', () => {
   const bundle = createCampaignBundle({
     ...state,
