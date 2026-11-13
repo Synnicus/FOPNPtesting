@@ -178,6 +178,7 @@ export interface PortableCharacterBundle {
   format: typeof PORTABLE_EXPORT_FORMAT;
   version: typeof PORTABLE_EXPORT_VERSION;
   kind: 'character';
+  /** Custom condition IDs resolve against the destination campaign's catalog; definitions are not transferred. */
   character: Character;
   customWeapons: Weapon[];
   customArmor: Armor[];

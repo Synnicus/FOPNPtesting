@@ -2006,6 +2006,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       choice,
       importCharacter,
       (candidate, importedCharacter, replaceExisting) => {
+        // Keep campaign-status IDs on the character; their names come only from
+        // the destination campaign's catalog, which this character transfer never replaces.
         const migratedCharacter = migrateLegacyTraitPerks(importedCharacter);
         const existingCharacter = candidate.characters.find(character => character.id === migratedCharacter.id);
         if (!existingCharacter) {

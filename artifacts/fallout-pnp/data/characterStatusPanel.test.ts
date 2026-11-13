@@ -45,4 +45,6 @@ test('character Status opens a floating panel with all injuries and character ef
   ]) {
     assert.ok(panel.includes(required), `expected character status panel to include ${required}`);
   }
+  assert.match(panel, /definition \? tr\(definition\.name\) : tr\('UNRECOGNIZED STATUS — \{0\}', id\)/,
+    'conditions without destination definitions are labeled as unresolved, not as valid names');
 });

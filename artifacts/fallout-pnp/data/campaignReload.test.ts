@@ -45,8 +45,10 @@ import { requestCombatImpact, type CombatImpactPlayer } from './combatImpact.ts'
 import { requestCombatOutcomeSound, type CombatOutcomeSoundKind, type CombatOutcomeSoundPlayers } from './combatOutcomeSounds.ts';
 import {
   createCampaignBundle,
+  createCharacterBundle,
   campaignPortraitRestoreFailureMessage,
   parseCampaignFile,
+  parseIndividualFile,
   portraitAsset,
   readPortablePortraitAsset,
   restoreAndCommitCampaign,
@@ -68,7 +70,7 @@ import {
 import { refundPerk } from './perkRefund.ts';
 import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
-import { computeConditionModifiers, getAllConditionDefinitions } from './conditions.ts';
+import { computeConditionModifiers, getAllConditionDefinitions, getConditionDefinition } from './conditions.ts';
 import { karmaGroupFor, karmaTitleFor } from './karma.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
@@ -2210,6 +2212,77 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         });
         assert.deepEqual(currentCampaign().campaignStatuses, [],
           'older imports start with an empty custom status catalog');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('individual character import uses destination status names and keeps unknown IDs explicit after reload', async () => {
+      storage.clear();
+      campaign = undefined;
+      const destinationStatus: CampaignStatusDefinition = {
+        id: 'custom-status-destination-name',
+        name: 'Destination Campaign Name',
+        description: 'Defined by the campaign receiving this character.',
+      };
+      const importedCharacter: Character = {
+        ...legacyNpc,
+        id: 'individual-status-transfer',
+        name: 'Individual Status Transfer',
+        conditions: [destinationStatus.id, 'custom-status-not-in-destination'],
+      };
+      const bundle = createCharacterBundle(importedCharacter, [], []);
+      assert.equal('campaignStatuses' in bundle, false,
+        'individual character exports do not carry or replace a campaign status catalog');
+      const parsed = parseIndividualFile(JSON.stringify(bundle));
+      assert.ok(parsed.ok && parsed.kind === 'character',
+        'the individual character file with custom status IDs parses');
+      if (!parsed.ok || parsed.kind !== 'character') {
+        throw new Error('Expected a valid individual character file');
+      }
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          empty.saveCampaignStatuses([destinationStatus]);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        await act(async () => {
+          currentCampaign().importIndividualCharacterBundle(parsed.bundle, 'keep', true);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+
+        const reloaded = await mount();
+        assert.deepEqual(reloaded.campaignStatuses, [destinationStatus],
+          'the destination catalog remains unchanged across character import and reload');
+        const restoredCharacter = reloaded.characters.find(
+          item => item.id === importedCharacter.id,
+        );
+        assert.ok(restoredCharacter, 'the individual character is saved and restored');
+        assert.deepEqual(restoredCharacter.conditions, importedCharacter.conditions,
+          'known and unknown custom status IDs remain attached to the character');
+        assert.equal(
+          getConditionDefinition(destinationStatus.id, reloaded.campaignStatuses)?.name,
+          destinationStatus.name,
+          'the matching ID resolves to the destination campaign name after reload',
+        );
+        assert.equal(
+          getConditionDefinition('custom-status-not-in-destination', reloaded.campaignStatuses),
+          undefined,
+          'an ID without a destination definition is not assigned a misleading name',
+        );
+        assert.deepEqual(
+          computeConditionModifiers(restoredCharacter, reloaded.campaignStatuses).active
+            .filter(condition => condition.id.startsWith('custom-status-'))
+            .map(condition => condition.id),
+          [destinationStatus.id],
+          'only a status defined by the destination catalog resolves as an active named condition',
+        );
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

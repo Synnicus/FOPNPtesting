@@ -261,7 +261,11 @@ export default function CharacterStatusPanel({
         })}
 
         {otherConditions.map(({ id, definition }) => (
-          <ReadoutCard key={id} title={tr(definition?.name ?? id)} testID={`combat-visualizer-condition-${id}`}>
+          <ReadoutCard
+            key={id}
+            title={definition ? tr(definition.name) : tr('UNRECOGNIZED STATUS — {0}', id)}
+            testID={`combat-visualizer-condition-${id}`}
+          >
             <DetailLines lines={[
               ...(definition ? [definition.description] : [tr('Condition details are not available.')]),
               ...(definition ? formatConditionModifiers(definition) : []),
