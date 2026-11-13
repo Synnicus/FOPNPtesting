@@ -304,6 +304,170 @@ async function runCase(kind, hits, boardMode, index, targetVehicle = false) {
   console.log(`${boardMode}: ${kind} ${hits.map(hit => hit ? 'hit' : 'miss').join('/')} passed`);
 }
 
+async function readTokenMotion(characterId, boardMode) {
+  const snapshot = await evaluate(`(() => {
+    if (${JSON.stringify(boardMode)} === '3D') {
+      const frame = (window.__combatMotionFrames ?? []).find(item =>
+        item.characterId === ${JSON.stringify(characterId)});
+      return frame ? { x: frame.x, y: frame.z } : null;
+    }
+    const token = document.querySelector('[data-testid="tactical-board-token-' + ${JSON.stringify(characterId)} + '"]');
+    const transform = token?.getAttribute('transform') ?? '';
+    const match = transform.match(/translate\\(([-\\d.e]+)[,\\s]+([-\\d.e]+)\\)/);
+    return match ? { x: Number(match[1]), y: Number(match[2]) } : null;
+  })()`);
+  assert.ok(snapshot && Number.isFinite(snapshot.x) && Number.isFinite(snapshot.y),
+    `Expected rendered ${boardMode} token motion for ${characterId}; got ${JSON.stringify(snapshot)}`);
+  return snapshot;
+}
+
+function motionDelta(before, after) {
+  return { x: after.x - before.x, y: after.y - before.y };
+}
+
+async function runCombatMotionCase(boardMode, attackType, hit) {
+  const id = `motion-${boardMode}-${attackType}-${hit ? 'hit' : 'miss'}`;
+  const now = await evaluate('Date.now()');
+  await click('combat-hud-attack');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
+    `${boardMode} ${attackType} attack popup to open`,
+  );
+  const attackerId = await evaluate(
+    `document.querySelector('[data-testid="combat-shot-test-attacker-id"]').textContent`,
+  );
+  const defenderId = await evaluate(
+    `document.querySelector('[data-testid="combat-shot-test-defender-id"]').textContent`,
+  );
+  const attackerStart = await readTokenMotion(attackerId, boardMode);
+  const defenderStart = await readTokenMotion(defenderId, boardMode);
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-scenario', {
+    detail: {
+      id: ${JSON.stringify(id)},
+      attackType: ${JSON.stringify(attackType)},
+      kind: 'ballistic',
+      hits: [${hit}],
+      boardMode: ${JSON.stringify(boardMode)},
+      now: ${now},
+      motionTiming: true,
+    },
+  }))`);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes(${JSON.stringify(id)})`,
+    `${boardMode} ${attackType} ${hit ? 'hit' : 'miss'} scenario to load`,
+  );
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-outcome-1"]')?.textContent.includes(${JSON.stringify(hit ? 'HIT' : 'MISS')})`,
+    `${attackType} attack result to appear`,
+  );
+
+  const epsilon = boardMode === '3D' ? 0.01 : 0.25;
+  if (attackType === 'ranged') {
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${now + 30} },
+    }))`);
+    const recoilSnapshot = await waitFor(
+      `(() => {
+        const id = ${JSON.stringify(attackerId)};
+        const threshold = ${epsilon};
+        if (${JSON.stringify(boardMode)} === '3D') {
+          const frame = (window.__combatMotionFrames ?? []).find(item => item.characterId === id);
+          return frame && Math.hypot(frame.x, frame.z) > threshold ? JSON.stringify({ x: frame.x, y: frame.z }) : null;
+        }
+        const token = document.querySelector('[data-testid="tactical-board-token-' + id + '"]');
+        const match = (token?.getAttribute('transform') ?? '').match(/translate\\(([-\\d.e]+)[,\\s]+([-\\d.e]+)\\)/);
+        if (!match) return null;
+        const dx = Number(match[1]) - ${attackerStart.x};
+        const dy = Number(match[2]) - ${attackerStart.y};
+        return Math.hypot(dx, dy) > threshold ? JSON.stringify({ x: dx, y: dy }) : null;
+      })()`,
+      `${boardMode} ranged ${hit ? 'hit' : 'miss'} recoil`,
+    );
+    const recoil = JSON.parse(recoilSnapshot);
+    assert.ok(recoil.x < -epsilon,
+      `${boardMode} ranged recoil should move the attacker away from the defender: ${JSON.stringify(recoil)}`);
+
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${now + 180} },
+    }))`);
+    await delay(100);
+    const beforeImpact = motionDelta(defenderStart, await readTokenMotion(defenderId, boardMode));
+    assert.ok(Math.hypot(beforeImpact.x, beforeImpact.y) <= epsilon,
+      `${boardMode} ranged defender should not shake before projectile impact: ${JSON.stringify(beforeImpact)}`);
+
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${now + 250} },
+    }))`);
+  } else {
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${now + 80} },
+    }))`);
+    const lungeSnapshot = await waitFor(
+      `(() => {
+        const id = ${JSON.stringify(attackerId)};
+        const threshold = ${epsilon};
+        if (${JSON.stringify(boardMode)} === '3D') {
+          const frame = (window.__combatMotionFrames ?? []).find(item => item.characterId === id);
+          return frame && frame.x > threshold ? JSON.stringify({ x: frame.x, y: frame.z }) : null;
+        }
+        const token = document.querySelector('[data-testid="tactical-board-token-' + id + '"]');
+        const match = (token?.getAttribute('transform') ?? '').match(/translate\\(([-\\d.e]+)[,\\s]+([-\\d.e]+)\\)/);
+        if (!match) return null;
+        const dx = Number(match[1]) - ${attackerStart.x};
+        const dy = Number(match[2]) - ${attackerStart.y};
+        return dx > threshold ? JSON.stringify({ x: dx, y: dy }) : null;
+      })()`,
+      `${boardMode} melee ${hit ? 'hit' : 'miss'} lunge`,
+    );
+    const lunge = JSON.parse(lungeSnapshot);
+    assert.ok(lunge.x > epsilon,
+      `${boardMode} melee lunge should move toward the defender: ${JSON.stringify(lunge)}`);
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${now + 150} },
+    }))`);
+    await delay(100);
+    const beforeImpact = motionDelta(defenderStart, await readTokenMotion(defenderId, boardMode));
+    assert.ok(Math.hypot(beforeImpact.x, beforeImpact.y) <= epsilon,
+      `${boardMode} melee defender should not shake before impact: ${JSON.stringify(beforeImpact)}`);
+    await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+      detail: { now: ${now + 200} },
+    }))`);
+  }
+
+  if (hit) {
+    const shakeSnapshot = await waitFor(
+      `(() => {
+        const id = ${JSON.stringify(defenderId)};
+        const threshold = ${epsilon};
+        if (${JSON.stringify(boardMode)} === '3D') {
+          const frame = (window.__combatMotionFrames ?? []).find(item => item.characterId === id);
+          return frame && Math.hypot(frame.x, frame.z) > threshold ? JSON.stringify({ x: frame.x, y: frame.z }) : null;
+        }
+        const token = document.querySelector('[data-testid="tactical-board-token-' + id + '"]');
+        const match = (token?.getAttribute('transform') ?? '').match(/translate\\(([-\\d.e]+)[,\\s]+([-\\d.e]+)\\)/);
+        if (!match) return null;
+        const dx = Number(match[1]) - ${defenderStart.x};
+        const dy = Number(match[2]) - ${defenderStart.y};
+        return Math.hypot(dx, dy) > threshold ? JSON.stringify({ x: dx, y: dy }) : null;
+      })()`,
+      `${boardMode} ${attackType} hit impact shake`,
+    );
+    const shake = JSON.parse(shakeSnapshot);
+    assert.ok(Math.abs(shake.x) <= epsilon * 2 && Math.abs(shake.y) > epsilon,
+      `${boardMode} defender shake should follow its 90-degree facing: ${JSON.stringify(shake)}`);
+  } else {
+    await delay(100);
+    const shake = motionDelta(defenderStart, await readTokenMotion(defenderId, boardMode));
+    assert.ok(Math.hypot(shake.x, shake.y) <= epsilon,
+      `${boardMode} ${attackType} miss must not shake the defender: ${JSON.stringify(shake)}`);
+  }
+
+  await closePopup();
+  await evaluate(`window.dispatchEvent(new Event('combat-shot-tracers-test-clear'))`);
+  await delay(100);
+  console.log(`${boardMode}: ${attackType} ${hit ? 'hit' : 'miss'} motion and impact timing passed`);
+}
+
 async function runCameraMovementCase() {
   const id = 'shot-camera-motion-3d';
   const shotNow = await evaluate('Date.now()');
@@ -522,6 +686,10 @@ try {
       await runCase(kind, [true], mode, 1);
       await runCase(kind, [false], mode, 2);
       await runCase(kind, [true, false, true], mode, 3);
+    }
+    for (const attackType of ['ranged', 'melee']) {
+      await runCombatMotionCase(mode, attackType, true);
+      await runCombatMotionCase(mode, attackType, false);
     }
     for (const kind of kinds) {
       await runCase(kind, [true, false], mode, 1, true);

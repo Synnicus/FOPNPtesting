@@ -72,7 +72,8 @@ import {
   CINEMATIC_ATTACKER_HOLD_MS, createCinematicShotAnimations, sampleMeleeAnimation,
   sampleShotAnimation, sampleShotImpactShake, sampleShotRecoil,
   shotAnimationDurationMs, SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
-  type BoardMeleeAnimation, type BoardRangedMotionAnimation, type BoardShotAnimation, type BoardShotRenderFrame,
+  type BoardCombatMotionFrame, type BoardMeleeAnimation, type BoardRangedMotionAnimation,
+  type BoardShotAnimation, type BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
 import {
   clampCameraPhi, fitCameraDistanceForArea, floorTextureLayout, initialCameraFocus, panCameraFocus, pinchCameraDistance, RESET_CAMERA_PHI,
@@ -108,6 +109,7 @@ interface Props {
   shotNow?: number;
   reduceMotion?: boolean;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
+  onCombatMotionFrame?: (frames: readonly BoardCombatMotionFrame[]) => void;
   cinematicCameraEnabled?: boolean;
   cinematicCameraActive?: boolean;
   onCinematicCameraActive?: (active: boolean) => void;
@@ -3753,6 +3755,13 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           propsRef.current.characters.some(character => character.id === id && !!character.vehicle));
         syncVehicleMovementActive(movingVehicle);
         updateCombatMotionAnimations(runtime, propsRef.current, now);
+        propsRef.current.onCombatMotionFrame?.(
+          [...runtime.combatMotionGroups].map(([characterId, group]) => ({
+            characterId,
+            x: group.position.x,
+            z: group.position.z,
+          })),
+        );
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         updateCameraFacingStandeeSides(runtime);
         updateAnimatedGifTextures(runtime, now);

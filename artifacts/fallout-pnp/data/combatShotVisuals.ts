@@ -78,6 +78,12 @@ export interface BoardShotRenderFrame {
   flashScreen?: { x: number; y: number };
 }
 
+export interface BoardCombatMotionFrame {
+  characterId: string;
+  x: number;
+  z: number;
+}
+
 const RANGED_GUN_CATEGORIES = new Set<Weapon['category']>(['smallGuns', 'bigGuns', 'energyWeapons']);
 export const SHOT_FLASH_DURATION_MS = 200;
 export const SHOT_MISS_FADE_MS = 130;

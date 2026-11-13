@@ -57,6 +57,7 @@ import VehicleCrashResolutionModal from './tactical/VehicleCrashResolutionModal'
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import type {
+  BoardCombatMotionFrame,
   BoardMeleeAnimation,
   BoardRangedMotionAnimation,
   BoardShotAnimation,
@@ -122,6 +123,8 @@ export interface CombatVisualizerModalProps {
   onCameraPoseChange?: (pose: { theta: number; phi: number; distance: number; x: number; z: number }) => void;
   /** Reports the rendered projectile state for browser regression checks. */
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
+  /** Reports the 3D token-art motion groups for browser regression checks. */
+  onCombatMotionFrame?: (frames: readonly BoardCombatMotionFrame[]) => void;
   /** Optional initial board selection, used by browser regression fixtures. */
   initialSelectedId?: string | null;
   /** A successful mine/trap check starts a movable board placement preview. */
@@ -1900,6 +1903,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
               rangedMotionAnimations={p.rangedMotionAnimations}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
+              onCombatMotionFrame={p.onCombatMotionFrame}
               cinematicCameraEnabled={!!board.cinematicCameraEnabled}
               onCinematicCameraActive={setCinematicCameraActive}
               onVehicleMovementActive={setVehicleMovementActive}

@@ -6,13 +6,18 @@ import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades'
 import { createTacticalBoard, makeBoardToken } from '@/data/tacticalBoard';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 import {
+  createBoardMeleeAnimation,
+  createBoardRangedMotionAnimations,
   createBoardShotAnimations,
+  type BoardCombatMotionFrame,
   type BoardShotRenderFrame,
   type ProjectileKind,
 } from '@/data/combatShotVisuals';
 
+type AttackType = 'ranged' | 'melee';
 type AttackCase = {
   id: string;
+  attackType: AttackType;
   kind: ProjectileKind;
   hits: boolean[];
   startedAt: number;
@@ -21,6 +26,7 @@ type AttackCase = {
 
 type TestWindow = Window & {
   __combatShotFrames?: readonly BoardShotRenderFrame[];
+  __combatMotionFrames?: readonly BoardCombatMotionFrame[];
   __combatShotCameraPose?: { theta: number; phi: number; distance: number; x: number; z: number };
 };
 
@@ -34,10 +40,19 @@ export default function CombatShotTracersTestScreen() {
   const [activeDefenderId, setActiveDefenderId] = useState(defenderId);
   const [attackCase, setAttackCase] = useState<AttackCase | null>(null);
   const [shotAnimations, setShotAnimations] = useState<ReturnType<typeof createBoardShotAnimations>>([]);
+  const [meleeAnimations, setMeleeAnimations] = useState<ReturnType<typeof createBoardMeleeAnimation>[]>([]);
+  const [rangedMotionAnimations, setRangedMotionAnimations] = useState<
+    ReturnType<typeof createBoardRangedMotionAnimations>
+  >([]);
   const [shotNow, setShotNow] = useState(Date.now());
   const onShotFrame = useCallback((frames: readonly BoardShotRenderFrame[]) => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       (window as TestWindow).__combatShotFrames = frames;
+    }
+  }, []);
+  const onCombatMotionFrame = useCallback((frames: readonly BoardCombatMotionFrame[]) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      (window as TestWindow).__combatMotionFrames = frames;
     }
   }, []);
   const onCameraPoseChange = useCallback((pose: {
@@ -77,7 +92,7 @@ export default function CombatShotTracersTestScreen() {
       rows: 10,
       tokens: [
         makeBoardToken(attackerId, { q: 1, r: 3 }),
-        makeBoardToken(defenderId, { q: 5, r: 3 }),
+        { ...makeBoardToken(defenderId, { q: 5, r: 3 }), facing: 90 },
         makeBoardToken(vehicleId, { q: 5, r: 6 }, true),
       ],
     }));
@@ -88,6 +103,7 @@ export default function CombatShotTracersTestScreen() {
     const handleScenario = (event: Event) => {
       const detail = (event as CustomEvent<{
         kind: ProjectileKind;
+        attackType?: AttackType;
         hits: boolean[];
         id: string;
         boardMode: '2D' | '3D';
@@ -95,8 +111,10 @@ export default function CombatShotTracersTestScreen() {
         now: number;
         reducedMotion?: boolean;
         inFlight?: boolean;
+        motionTiming?: boolean;
       }>).detail;
       if (!detail || !['ballistic', 'laser', 'plasma'].includes(detail.kind)
+        || (detail.attackType !== undefined && !['ranged', 'melee'].includes(detail.attackType))
         || !Array.isArray(detail.hits) || detail.hits.length === 0 || !detail.id
         || !['2D', '3D'].includes(detail.boardMode) || !Number.isFinite(detail.now)) {
         throw new Error('The tracer browser test received an invalid attack case.');
@@ -106,11 +124,25 @@ export default function CombatShotTracersTestScreen() {
       const targetCell = detail.targetVehicle ? { q: 5, r: 6 } : { q: 5, r: 3 };
       setActiveDefenderId(targetId);
       setShotNow(detail.now);
+      const attackType = detail.attackType ?? 'ranged';
+      setAttackCase({ ...detail, attackType, startedAt });
+      if (attackType === 'melee') {
+        setShotAnimations([]);
+        setRangedMotionAnimations([]);
+        setMeleeAnimations([createBoardMeleeAnimation({
+          id: detail.id,
+          attackerId,
+          defenderId: targetId,
+          hit: detail.hits[0],
+          startedAt,
+        })]);
+        return;
+      }
+      setMeleeAnimations([]);
       const weapon = {
         category: 'smallGuns' as const,
         damageType: detail.kind === 'ballistic' ? 'normal' as const : detail.kind,
       };
-      setAttackCase({ ...detail, startedAt });
       const animations = createBoardShotAnimations({
         id: detail.id,
         attackerId,
@@ -122,19 +154,31 @@ export default function CombatShotTracersTestScreen() {
         startedAt,
       }).map(shot => ({
         ...shot,
-        // Put hits in the defender-flash window and misses just before their
-        // overshoot endpoint so both outcomes can be asserted deterministically.
+        // Put tracer checks at their expected visual outcome. Motion checks
+        // keep the shot start time so the browser can advance to each phase.
         startedAt: detail.reducedMotion
           ? detail.now - shot.delayMs
           : detail.inFlight
             ? detail.now - shot.delayMs - shot.travelMs * 0.4
-          : detail.now - (shot.hit ? shot.travelMs + 50 : shot.travelMs + 10) - shot.delayMs,
+          : detail.motionTiming
+            ? detail.now - shot.delayMs
+            : detail.now - (shot.hit ? shot.travelMs + 50 : shot.travelMs + 10) - shot.delayMs,
       }));
       setShotAnimations(animations);
+      setRangedMotionAnimations(createBoardRangedMotionAnimations({
+        id: detail.id,
+        attackerId,
+        defenderId: targetId,
+        hits: detail.hits,
+        startedAt,
+        shots: animations,
+      }));
     };
     const handleClear = () => {
       setAttackCase(null);
       setShotAnimations([]);
+      setMeleeAnimations([]);
+      setRangedMotionAnimations([]);
       setShotNow(Date.now());
     };
     const handleAdvance = (event: Event) => {
@@ -178,6 +222,9 @@ export default function CombatShotTracersTestScreen() {
         shotAnimations={shotAnimations}
         shotNow={shotNow}
         onShotFrame={onShotFrame}
+        onCombatMotionFrame={onCombatMotionFrame}
+        meleeAnimations={meleeAnimations}
+        rangedMotionAnimations={rangedMotionAnimations}
         onCameraPoseChange={onCameraPoseChange}
         combatHudWeapons={[]}
         selectedAttackWeaponId={null}
