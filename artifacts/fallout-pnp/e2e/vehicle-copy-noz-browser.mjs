@@ -188,6 +188,14 @@ async function assertFormTankCheckbox(expected, description, availableColor) {
     `${description}: expected the saved tank state to be reflected by the checkbox border; name=${checkbox.name}; rendered control: ${checkbox.html}`);
 }
 
+async function assertFormTankCheckboxHidden(description) {
+  const isVisible = await evaluate(`Array.from(document.querySelectorAll('[data-testid="vehicle-nitrous-tanks-available"]'))
+    .some(candidate => candidate.getClientRects().length
+      && getComputedStyle(candidate).display !== 'none'
+      && getComputedStyle(candidate).visibility !== 'hidden')`);
+  assert.equal(isVisible, false, `${description}: the vehicle form tank control should be hidden`);
+}
+
 async function openCatalogDetails(vehicleId) {
   await clickTestId(`vehicle-catalog-open-${vehicleId}`);
   await waitFor(
@@ -267,6 +275,7 @@ async function verifyCopy(vehicle) {
     `${vehicle.name} enhancement editor`,
   );
   await clickTestId('vehicle-enhancement-noz_booster');
+  await assertFormTankCheckboxHidden(`${vehicle.name} form after removing NOz`);
   await clickTestId('vehicle-form-save');
   await openCatalogDetails(vehicle.id);
   assert.equal(await statusText(), null,
@@ -279,6 +288,7 @@ async function verifyCopy(vehicle) {
     `!!document.querySelector('[data-testid="vehicle-enhancement-noz_booster"]')`,
     `${vehicle.name} enhancement restoration editor`,
   );
+  await assertFormTankCheckboxHidden(`${vehicle.name} reopened form without NOz`);
   await clickTestId('vehicle-enhancement-noz_booster');
   await waitFor(
     `!!document.querySelector('[data-testid="vehicle-nitrous-tanks-available"]')`,
