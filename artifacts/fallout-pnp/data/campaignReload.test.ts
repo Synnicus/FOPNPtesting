@@ -121,6 +121,60 @@ test('campaign save status follows the newest result when writes finish in rever
     'storage retains the last successful campaign snapshot');
 });
 
+test('an older failed campaign save cannot undo a newer successful save', async () => {
+  const storage = new Map([['campaign', 'last known successful campaign']]);
+  const pendingWrites: Array<{
+    value: string;
+    succeed: () => void;
+    fail: () => void;
+  }> = [];
+  let campaignSaveError = false;
+  let campaignSaveSucceeded = false;
+  const tracker = createCampaignSaveAttemptTracker(saved => {
+    campaignSaveError = !saved;
+    campaignSaveSucceeded = saved;
+  });
+  const persist = (value: string) => {
+    const attempt = tracker.begin();
+    campaignSaveSucceeded = false;
+    const write = new Promise<boolean>(resolve => {
+      pendingWrites.push({
+        value,
+        succeed: () => {
+          storage.set('campaign', value);
+          resolve(true);
+        },
+        fail: () => resolve(false),
+      });
+    });
+    return write.then(saved => {
+      tracker.complete(attempt, saved);
+      return saved;
+    });
+  };
+
+  const olderSave = persist('older rejected snapshot');
+  const newerSave = persist('newer successful snapshot');
+  assert.deepEqual(pendingWrites.map(write => write.value), [
+    'older rejected snapshot',
+    'newer successful snapshot',
+  ], 'both campaign writes overlap in controlled storage');
+
+  pendingWrites[1].succeed();
+  assert.equal(await newerSave, true);
+  assert.equal(campaignSaveError, false, 'the newest successful write clears the warning');
+  assert.equal(campaignSaveSucceeded, true, 'the newest successful write confirms the campaign save');
+  assert.equal(storage.get('campaign'), 'newer successful snapshot',
+    'storage contains the newer successful campaign');
+
+  pendingWrites[0].fail();
+  assert.equal(await olderSave, false);
+  assert.equal(campaignSaveError, false, 'the older failure cannot restore a warning');
+  assert.equal(campaignSaveSucceeded, true, 'the older failure cannot hide the newer success');
+  assert.equal(storage.get('campaign'), 'newer successful snapshot',
+    'the older failure cannot replace the newer stored campaign');
+});
+
 test('AppProvider campaign storage lifecycle', async (t) => {
   const brahmin = MANUAL_BESTIARY.find(template => template.id === 'brahmin')!;
   const campaignChemTag: CampaignChemTag = {
