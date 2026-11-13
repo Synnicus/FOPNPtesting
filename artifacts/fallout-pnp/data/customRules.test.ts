@@ -730,6 +730,50 @@ test('campaign-specific defender gear tags activate matching custom perk effects
   assert.equal(perkToHit(untaggedDefenderWeapon, untaggedDefenderArmor), 0);
 });
 
+test('defender weapon tag perks match any carried weapon and reject unmatched targets', () => {
+  const campaignTag = 'campaign-veteran';
+  const untaggedWeapon: Weapon = { ...weapon, id: 'untagged-sidearm', name: 'Sidearm', tags: [] };
+  const taggedWeapon: Weapon = {
+    ...weapon,
+    id: 'campaign-rifle',
+    name: 'Campaign Rifle',
+    tags: [campaignTag],
+  };
+  const perk: CustomPerkDefinition = {
+    id: 'defender-carried-weapon-tag',
+    name: 'Weapon Hunter',
+    description: 'A bonus against targets carrying a campaign-tagged weapon.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderWeaponTags: [campaignTag] },
+    effects: [{ id: 'target-bonus', kind: 'toHit', value: 5 }],
+  };
+  const owner = {
+    ...character,
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+
+  assert.equal(computeAttackCustomPerkEffects(owner, [perk], {
+    selectedWeapon: weapon,
+    allArmor: [],
+    mode: 'single',
+    defender: character,
+    defenderWeapon: untaggedWeapon,
+    defenderWeapons: [untaggedWeapon, taggedWeapon],
+  }).toHit, 5, 'a matching tag on any carried weapon activates the perk');
+
+  assert.equal(computeAttackCustomPerkEffects(owner, [perk], {
+    selectedWeapon: weapon,
+    allArmor: [],
+    mode: 'single',
+    defender: character,
+    defenderWeapon: untaggedWeapon,
+    defenderWeapons: [untaggedWeapon, { ...taggedWeapon, tags: [] }],
+  }).toHit, 0, 'the perk stays inactive when no carried weapon has the required tag');
+});
+
 test('removing a campaign tag definition keeps already-selected weapon and armor tags selectable', () => {
   const removedWeaponTag = 'retired-campaign-weapon-tag';
   const removedArmorTag = 'retired-campaign-armor-tag';
