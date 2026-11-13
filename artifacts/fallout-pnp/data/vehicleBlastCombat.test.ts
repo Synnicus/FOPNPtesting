@@ -790,6 +790,21 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       hasBlastRadius: true,
       emp: true,
     };
+    const placedEmpMine = {
+      ...createCharacterFromPremade(
+        PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+        'restored-emp-mine-device',
+      ),
+      name: `${customEmpMine.name} — armed`,
+      equippedWeaponId: customEmpMine.id,
+      inventoryWeaponIds: [customEmpMine.id],
+      combatDevice: {
+        kind: 'mine' as const,
+        weaponId: customEmpMine.id,
+        ownerCharacterId: 'gm-placement:restored-emp-mine-device',
+        status: 'armed' as const,
+      },
+    };
     const campaign = JSON.parse(current().exportCampaign()) as Record<string, unknown>;
     campaign.customAmmo = [customEmpAmmo];
     campaign.customWeapons = [customEmpMine, customEmpWeapon];
@@ -798,6 +813,13 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       importedCampaign = (await current().importCampaign(JSON.stringify(campaign))).ok;
     });
     assert.equal(importedCampaign, true, 'campaign containing custom EMP ammo and mine imports');
+    await act(async () => {
+      current().addCharacter(placedEmpMine);
+      current().updateTacticalBoard(board => ({
+        ...board,
+        tokens: [...board.tokens, makeBoardToken(placedEmpMine.id, { q: 0, r: 0 })],
+      }));
+    });
     let savedCampaign = false;
     await act(async () => {
       savedCampaign = await current().retryCampaignSave();
@@ -816,6 +838,16 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       'custom EMP ammunition restores from the saved campaign');
     assert.equal(current().customWeapons.find(weapon => weapon.id === customEmpMine.id)?.emp, true,
       'custom EMP mine restores from the saved campaign');
+    const restoredPlacedMine = current().characters.find(character => character.id === placedEmpMine.id);
+    assert.equal(restoredPlacedMine?.combatDevice?.weaponId, customEmpMine.id,
+      'the placed mine retains its custom weapon reference after reload');
+    assert.equal(restoredPlacedMine?.combatDevice?.status, 'armed',
+      'the placed mine remains armed after reload');
+    assert.deepEqual(
+      current().tacticalBoard.tokens.find(token => token.characterId === placedEmpMine.id),
+      makeBoardToken(placedEmpMine.id, { q: 0, r: 0 }),
+      'the placed mine remains on the saved tactical board after reload',
+    );
 
     const importedAmmoProfile = createCustomAmmoAreaDamageProfiles(current().allAmmo)
       .find(profile => profile.id === `custom-ammo:${customEmpAmmo.id}`);
@@ -840,7 +872,11 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       system.kind === 'tire' || system.kind === 'tread');
     const currentEmpVehicle = () =>
       current().characters.find(character => character.id === importedTarget.id)!.vehicle!;
-    const makeImportedEmpAttack = (profile: NonNullable<typeof importedAmmoProfile>, systemId: string): AreaAttack => {
+    const makeImportedEmpAttack = (
+      profile: NonNullable<typeof importedAmmoProfile>,
+      systemId: string,
+      sourceDeviceId?: string,
+    ): AreaAttack => {
       const rawDamageByEffect = Object.fromEntries(
         profile.effects.map(effect => [effect.id ?? 'main', 40]),
       );
@@ -853,6 +889,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
         zones: [zone],
         targetZones: { [importedTarget.id]: zone.id },
         vehicleSystemTargets: { [importedTarget.id]: systemId },
+        ...(sourceDeviceId ? { sourceDeviceId } : {}),
       };
     };
     const assertOnlySelectedSystemChanged = (
@@ -1045,9 +1082,10 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       ['custom EMP mine', importedMineProfile, empDrive],
     ] as const) {
       const before = currentEmpVehicle();
-      const attack = makeImportedEmpAttack(profile, selectedSystem.id);
+      const sourceDeviceId = source === 'custom EMP mine' ? placedEmpMine.id : undefined;
+      const attack = makeImportedEmpAttack(profile, selectedSystem.id, sourceDeviceId);
       await act(async () => {
-        current().applyAreaAttack(attack, [importedTarget.id]);
+        current().applyAreaAttack(attack, [importedTarget.id], sourceDeviceId, customEmpMine.name);
       });
       const after = currentEmpVehicle();
       const receipt = current().areaAttackReceipt!;
@@ -1055,6 +1093,11 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
         `${source}: the selected vehicle system receives resolved EMP damage`);
       assertOnlySelectedSystemChanged(before, after, selectedSystem.id, source);
     }
+    assert.equal(
+      current().characters.find(character => character.id === placedEmpMine.id)?.combatDevice?.status,
+      'triggered',
+      'detonating the restored board mine spends it',
+    );
 
     const occupant = createCharacterFromPremade(
       PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
