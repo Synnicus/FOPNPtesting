@@ -287,14 +287,25 @@ function isCustomAmmoCatalog(value: unknown): value is AmmoType[] {
   return true;
 }
 function sanitizeEquipmentTags(value: unknown): unknown {
-  if (!isRecord(value) || !('tags' in value)) return value;
-  if (!Array.isArray(value.tags)) {
-    const { tags: _malformedTags, ...equipment } = value;
-    return equipment;
+  if (!isRecord(value)) return value;
+  let equipment = value;
+  if ('tags' in equipment && !Array.isArray(equipment.tags)) {
+    const { tags: _malformedTags, ...safeEquipment } = equipment;
+    equipment = safeEquipment;
+  } else if (Array.isArray(equipment.tags)) {
+    const validTags = equipment.tags.filter((tag): tag is string => typeof tag === 'string');
+    if (validTags.length !== equipment.tags.length) equipment = { ...equipment, tags: validTags };
   }
 
-  const validTags = value.tags.filter((tag): tag is string => typeof tag === 'string');
-  return validTags.length === value.tags.length ? value : { ...value, tags: validTags };
+  if (!('tagLabels' in equipment)) return equipment;
+  const labels = isRecord(equipment.tagLabels)
+    ? Object.fromEntries(Object.entries(equipment.tagLabels).filter(([tagId, label]) =>
+        !!tagId && typeof label === 'string' && !!label.trim()))
+    : undefined;
+  const { tagLabels: _malformedTagLabels, ...safeEquipment } = equipment;
+  return labels && Object.keys(labels).length > 0
+    ? { ...safeEquipment, tagLabels: labels }
+    : safeEquipment;
 }
 
 function sanitizeCampaignState(value: unknown): unknown {

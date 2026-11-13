@@ -3945,6 +3945,76 @@ test('malformed standalone equipment tags are filtered or omitted without reject
   }
 });
 
+test('malformed custom gear tag labels are removed without losing gear across import paths', () => {
+  const taggedWeapon: Weapon = {
+    ...customWeapon,
+    damageBonus: 11,
+    tags: ['selected-weapon-tag', 'unlabeled-weapon-tag'],
+    tagLabels: {
+      'selected-weapon-tag': 'Pulse Weapon',
+      'invalid-label': 42,
+      'blank-label': '  ',
+    } as unknown as Record<string, string>,
+  };
+  const taggedArmor: Armor = {
+    ...customArmor,
+    dtNormal: 4,
+    tags: ['selected-armor-tag'],
+    tagLabels: 'not a label map' as unknown as Record<string, string>,
+  };
+
+  const campaign = parseCampaignFile(JSON.stringify(createCampaignBundle({
+    ...state,
+    customWeapons: [taggedWeapon],
+    customArmor: [taggedArmor],
+  }, [])));
+  assert.equal(campaign.ok, true, 'malformed optional labels do not reject a campaign');
+  if (campaign.ok && campaign.source === 'portable') {
+    const [weapon] = campaign.bundle.state.customWeapons;
+    const [armor] = campaign.bundle.state.customArmor;
+    assert.deepEqual(weapon.tags, taggedWeapon.tags);
+    assert.deepEqual(weapon.tagLabels, { 'selected-weapon-tag': 'Pulse Weapon' });
+    assert.equal(weapon.damageBonus, 11);
+    assert.deepEqual(armor.tags, taggedArmor.tags);
+    assert.equal('tagLabels' in armor, false);
+    assert.equal(armor.dtNormal, 4);
+  }
+
+  const characterTransfer = parseIndividualFile(JSON.stringify(
+    createCharacterBundle(character, [taggedWeapon], [taggedArmor]),
+  ));
+  assert.equal(characterTransfer.ok, true, 'malformed optional labels do not reject a character import');
+  if (characterTransfer.ok && characterTransfer.kind === 'character') {
+    const [weapon] = characterTransfer.bundle.customWeapons;
+    const [armor] = characterTransfer.bundle.customArmor;
+    assert.deepEqual(weapon.tags, taggedWeapon.tags);
+    assert.deepEqual(weapon.tagLabels, { 'selected-weapon-tag': 'Pulse Weapon' });
+    assert.equal(weapon.damageBonus, 11);
+    assert.deepEqual(armor.tags, taggedArmor.tags);
+    assert.equal('tagLabels' in armor, false);
+    assert.equal(armor.dtNormal, 4);
+  }
+
+  for (const [equipmentType, item] of [
+    ['weapon', taggedWeapon],
+    ['armor', taggedArmor],
+  ] as const) {
+    const equipment = parseIndividualFile(JSON.stringify(createEquipmentBundle(equipmentType, item)));
+    assert.equal(equipment.ok, true, `malformed optional labels do not reject standalone ${equipmentType} imports`);
+    if (equipment.ok && equipment.kind === 'equipment') {
+      assert.deepEqual(equipment.bundle.item.tags, item.tags);
+      assert.equal('tagLabels' in equipment.bundle.item, equipmentType === 'weapon');
+      if (equipmentType === 'weapon') {
+        const weapon = equipment.bundle.item as Weapon;
+        assert.deepEqual(weapon.tagLabels, { 'selected-weapon-tag': 'Pulse Weapon' });
+        assert.equal(weapon.damageBonus, 11);
+      } else {
+        assert.equal((equipment.bundle.item as Armor).dtNormal, 4);
+      }
+    }
+  }
+});
+
 test('damaged individual character files are rejected before any portrait materialization', () => {
   const exported = createCharacterBundle(character, [customWeapon], [customArmor], null);
   const parsed = parseIndividualFile(JSON.stringify({
