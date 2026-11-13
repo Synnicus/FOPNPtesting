@@ -109,19 +109,20 @@ async function renderTagMenu(locale: string, options: Array<{ id: string; label:
   globals.__tagMenuLocale = locale;
   let renderer: ReactTestRenderer | undefined;
   const toggledTagIds: string[] = [];
+  const renderMenu = () => React.createElement(SelectableTagMenu, {
+    title: 'Equipment tags',
+    buttonLabel: 'Select tags',
+    customTagButtonLabel: 'Add custom tag',
+    testID: 'tag-search-test',
+    options,
+    selectedTagIds: [],
+    onToggle: (tagId: string) => toggledTagIds.push(tagId),
+    onAddCustomTag: () => {},
+    searchable: true,
+  });
 
   await act(async () => {
-    renderer = create(React.createElement(SelectableTagMenu, {
-      title: 'Equipment tags',
-      buttonLabel: 'Select tags',
-      customTagButtonLabel: 'Add custom tag',
-      testID: 'tag-search-test',
-      options,
-      selectedTagIds: [],
-      onToggle: (tagId: string) => toggledTagIds.push(tagId),
-      onAddCustomTag: () => {},
-      searchable: true,
-    }));
+    renderer = create(renderMenu());
   });
   await act(async () => {
     const toggle = renderer!.root.findAll(
@@ -135,6 +136,12 @@ async function renderTagMenu(locale: string, options: Array<{ id: string; label:
     async search(query: string) {
       await act(async () => {
         renderer!.root.findByProps({ testID: 'tag-search-test-search' }).props.onChangeText(query);
+      });
+    },
+    async changeLocale(nextLocale: string) {
+      globals.__tagMenuLocale = nextLocale;
+      await act(async () => {
+        renderer!.update(renderMenu());
       });
     },
     getOptionIds() {
@@ -225,6 +232,31 @@ test('search matches both translated and original built-in tag labels', async ()
 
     await ui.search('PISTOLET A BARILLET');
     assert.deepEqual(ui.getOptionIds(), ['revolver']);
+  } finally {
+    await ui.close();
+  }
+});
+
+test('open tag search follows locale changes without retaining stale translated matches', async () => {
+  const ui = await renderTagMenu('fr', [
+    { id: 'shotgun', label: 'Shotgun', appliesTo: 'weapon' as const },
+    { id: 'campaign-tag-relic', label: 'Reliquia personale', appliesTo: 'weapon' as const },
+  ]);
+  try {
+    await ui.search('Fusil à pompe');
+    assert.deepEqual(ui.getOptionIds(), ['shotgun']);
+
+    await ui.changeLocale('it');
+    assert.deepEqual(ui.getOptionIds(), [], 'the old French translation must stop matching');
+
+    await ui.search('Fucile a pompa');
+    assert.deepEqual(ui.getOptionIds(), ['shotgun'], 'the Italian translation should match');
+
+    await ui.search('Shotgun');
+    assert.deepEqual(ui.getOptionIds(), ['shotgun'], 'the original label should remain searchable');
+
+    await ui.search('Reliquia personale');
+    assert.deepEqual(ui.getOptionIds(), ['campaign-tag-relic'], 'custom campaign names should remain searchable');
   } finally {
     await ui.close();
   }
