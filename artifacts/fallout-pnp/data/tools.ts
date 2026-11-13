@@ -137,6 +137,27 @@ export function getCarriedToolSkillBonuses(
   return bonuses;
 }
 
+/** Return the current carried-tool bonus and its display breakdown for one skill. */
+export function getCarriedToolSkillCheckModifier(
+  character: Pick<Character, 'inventoryItems'>,
+  skill: SkillType,
+  tools: readonly ToolProfile[],
+): { bonus: number; details: string[] } {
+  const carried = new Set((character.inventoryItems ?? [])
+    .filter(item => item.category === 'tool' && item.quantity > 0)
+    .map(item => item.itemId));
+  const matchingTools = tools.filter(tool =>
+    carried.has(tool.id)
+    && tool.behavior?.kind === 'skillBonus'
+    && tool.behavior.skill === skill);
+  return {
+    bonus: matchingTools.reduce((sum, tool) =>
+      sum + (tool.behavior?.kind === 'skillBonus' ? tool.behavior.bonus : 0), 0),
+    details: matchingTools.map(tool =>
+      `${tool.name} +${tool.behavior?.kind === 'skillBonus' ? tool.behavior.bonus : 0}%`),
+  };
+}
+
 /** Sum defensive bonuses from tool profiles carried in a character's inventory. */
 export function getCarriedToolDefensiveBuffs(
   character: Pick<Character, 'inventoryItems'>,

@@ -50,6 +50,7 @@ import {
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
 import { BUILT_IN_ARMOR } from './armor.ts';
+import { getCarriedToolSkillCheckModifier } from './tools.ts';
 import { getCampaignChemConditionTagId } from './chems.ts';
 import {
   resolveAmmoDamageComponents,
@@ -2042,6 +2043,58 @@ test('skill-check perk breakdown attributes stacked and saved custom bonuses', (
   assert.equal(contributions.reduce((sum, contribution) => sum + contribution.value, 0), customPerkBonus);
   assert.equal(target, 50);
   assert.equal(resolveSkillCheck(50, target).target, target);
+});
+
+test('carried-tool skill-check target and breakdown refresh after inventory changes', () => {
+  const repairKit = {
+    id: 'skill-check-repair-kit',
+    name: 'Field Repair Kit',
+    weight: 2,
+    description: 'A portable repair kit.',
+    behavior: { kind: 'skillBonus', skill: 'repair', bonus: 15 },
+    isCustom: true,
+  } as const;
+  const profileFor = (current: Character) => {
+    const modifier = getCarriedToolSkillCheckModifier(current, 'repair', [repairKit]);
+    const target = calculateSkillCheckTarget(40, -5, modifier.bonus);
+    return {
+      carriedToolBonus: modifier.bonus,
+      carriedToolDetails: modifier.details,
+      target,
+      resolvedTarget: resolveSkillCheck(30, target).target,
+    };
+  };
+  const owner = {
+    ...character,
+    skills: { ...DEFAULT_SKILLS, repair: 40 },
+    inventoryItems: [],
+  } as unknown as Character;
+
+  assert.deepEqual(profileFor(owner), {
+    carriedToolBonus: 0,
+    carriedToolDetails: [],
+    target: 35,
+    resolvedTarget: 35,
+  });
+  const carryingKit = {
+    ...owner,
+    inventoryItems: [{ category: 'tool', itemId: repairKit.id, quantity: 1 }],
+  } as Character;
+  assert.deepEqual(profileFor(carryingKit), {
+    carriedToolBonus: 15,
+    carriedToolDetails: ['Field Repair Kit +15%'],
+    target: 50,
+    resolvedTarget: 50,
+  });
+  assert.deepEqual(profileFor({
+    ...carryingKit,
+    inventoryItems: [],
+  }), {
+    carriedToolBonus: 0,
+    carriedToolDetails: [],
+    target: 35,
+    resolvedTarget: 35,
+  });
 });
 
 test('defender status perks update AC and damage resistance as the target recovers', () => {

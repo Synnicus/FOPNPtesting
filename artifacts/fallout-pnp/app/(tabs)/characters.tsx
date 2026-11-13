@@ -87,7 +87,7 @@ import {
   getInventoryItemQuantity,
   normalizeCharacterInventory,
 } from '@/data/inventory';
-import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs, getCarriedToolSkillBonuses } from '@/data/tools';
+import { applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs, getCarriedToolSkillCheckModifier, getCarriedToolSkillBonuses } from '@/data/tools';
 import { calculateSkillCheckTarget } from '@/data/skillChecks';
 import { computeModEffects } from '@/data/mods';
 import {
@@ -3886,25 +3886,17 @@ export default function CharactersScreen() {
       mode: null,
     });
     const toolProfiles = [...BUILT_IN_TOOLS, ...customTools];
-    const carriedBonuses = getCarriedToolSkillBonuses(character, toolProfiles);
-    const carriedIds = new Set((character.inventoryItems ?? [])
-      .filter(item => item.category === 'tool' && item.quantity > 0)
-      .map(item => item.itemId));
 
     return ALL_SKILLS.map(skill => {
       const savedSkill = character.skills[skill] ?? 0;
       const buildModifier = Math.floor((sheet.effectiveSkills[skill] ?? 0) - savedSkill);
       const injuryPenalty = computeInjurySkillPenalty(character, skill);
-      const carriedToolBonus = carriedBonuses[skill] ?? 0;
+      const { bonus: carriedToolBonus, details: carriedToolDetails } =
+        getCarriedToolSkillCheckModifier(character, skill, toolProfiles);
       const customPerkBonus = customPerkEffects.skillBonuses[skill] ?? 0;
       const customPerkBonusDetails = customPerkEffects.skillBonusContributions
         .filter(contribution => contribution.skill === skill)
         .map(contribution => ({ perkName: contribution.perkName, bonus: contribution.value }));
-      const carriedToolDetails = toolProfiles
-        .filter(tool => carriedIds.has(tool.id)
-          && tool.behavior?.kind === 'skillBonus'
-          && tool.behavior.skill === skill)
-        .map(tool => `${tool.name} +${tool.behavior?.kind === 'skillBonus' ? tool.behavior.bonus : 0}%`);
       return {
         skill,
         savedSkill,
