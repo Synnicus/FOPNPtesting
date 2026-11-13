@@ -1706,7 +1706,7 @@ export default function CombatScreen() {
         currentAmmo: state?.currentAmmo ?? magazineSize,
         magazineSize,
         ammo,
-        reserveAmmo: ammo ? getInventoryItemQuantity(attacker?.inventoryItems, 'ammo', ammo.id) : 0,
+        reserveAmmo: ammo ? getInventoryItemQuantity(owner?.inventoryItems, 'ammo', ammo.id) : 0,
       };
     });
   const allHeldMagazinesFull = reloadableHeldWeapons.length === 0;

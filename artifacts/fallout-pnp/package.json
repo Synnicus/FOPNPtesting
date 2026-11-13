@@ -18,6 +18,7 @@
     "test:combat-panels-browser": "node e2e/combat-tool-panels-browser.mjs",
     "test:weapon-target-selection-browser": "node e2e/weapon-target-selection-browser.mjs",
     "test:combat-hud-landscape-browser": "node e2e/combat-hud-landscape-browser.mjs",
+    "test:vehicle-gunner-controls-browser": "node e2e/vehicle-gunner-controls-browser.mjs",
     "test:combat-popup-layer-browser": "node e2e/combat-popup-layer-browser.mjs",
     "test:vehicle-pilot-crash-browser": "node e2e/vehicle-pilot-crash-browser.mjs",
     "test:vehicle-capsize-browser": "node e2e/vehicle-pilot-crash-browser.mjs --boat",

@@ -49,6 +49,7 @@ export default function CombatToolPanelsTestScreen() {
   const pilotCrashFixture = pilotCrashMode === '1' || pilotCrashMode === 'boat';
   const boatCrashFixture = pilotCrashMode === 'boat';
   const weaponSelectionFixture = searchParams?.get('weaponSelection') === '1';
+  const gunnerControlsFixture = searchParams?.get('gunnerControls') === '1';
   const initialSelectedId = pilotCrashFixture
     ? PILOT_CRASH_VEHICLE_ID
     : searchParams?.get('selectCharacter') === '1'
@@ -71,6 +72,10 @@ export default function CombatToolPanelsTestScreen() {
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
   const [testPreviewAttackWeaponIds, setTestPreviewAttackWeaponIds] = useState<Record<string, string>>({});
   const [testSelectedAttackWeaponId, setTestSelectedAttackWeaponId] = useState<string | null>(null);
+  const [gunnerHudEvent, setGunnerHudEvent] = useState<{
+    reload?: { weaponId: string; characterId: string | null };
+    ammoPickerMountId?: string;
+  }>({});
   const [vehicleBlastFixtureVehicle, setVehicleBlastFixtureVehicle] = useState<Character | null>(null);
   const [vehicleBlastApplyCount, setVehicleBlastApplyCount] = useState(0);
   const [hudAmmoFixtureState, setHudAmmoFixtureState] = useState<HudAmmoFixtureState>('ready');
@@ -101,8 +106,37 @@ export default function CombatToolPanelsTestScreen() {
       modes: [{ key: 'S', name: 'Single', ap: 4 }],
     },
   ];
+  const gunnerMountSlots: CombatHudWeaponSlot[] = [
+    {
+      id: 'browser-gunner-mount-mg3',
+      hand: 'Mount 1',
+      name: 'MG3 Side Mount',
+      isMounted: true,
+      modes: [{ key: 'B', name: 'Burst', ap: 6 }],
+      currentAmmo: 12,
+      magazineSize: 50,
+      reloadApCost: 2,
+      canReload: true,
+    },
+    {
+      id: 'browser-gunner-mount-m2hb',
+      hand: 'Mount 2',
+      name: 'M2HB Roof Mount',
+      isMounted: true,
+      modes: [{ key: 'B', name: 'Burst', ap: 7 }],
+      currentAmmo: 20,
+      magazineSize: 100,
+      reloadApCost: 2,
+      canReload: true,
+    },
+  ];
+  const selectedGunnerMountId = testAttackerId?.startsWith('browser-panel-character-')
+    ? testSelectedAttackWeaponId ?? testPreviewAttackWeaponIds[testAttackerId] ?? gunnerMountSlots[0].id
+    : testPreviewAttackWeaponIds['browser-panel-character-0'] ?? gunnerMountSlots[0].id;
   const combatHudWeapons: CombatHudWeaponSlot[] = weaponSelectionFixture
-    ? testAttackerId?.startsWith('browser-panel-character-') ? previewWeaponSlots : []
+    ? testAttackerId?.startsWith('browser-panel-character-')
+      ? gunnerControlsFixture ? gunnerMountSlots : previewWeaponSlots
+      : []
     : testAttackerId === TEST_VEHICLE_ID ? [] : [{
     id: 'browser-test-ammo-weapon',
     hand: 'Both hands',
@@ -480,6 +514,15 @@ export default function CombatToolPanelsTestScreen() {
           </Text>
         </>
       ) : null}
+      {gunnerControlsFixture ? (
+        <Text testID="combat-tool-panels-gunner-state" style={{ display: 'none' }}>
+          {JSON.stringify({
+            reload: gunnerHudEvent.reload ?? null,
+            ammoPickerMountId: gunnerHudEvent.ammoPickerMountId ?? null,
+            selectedMountId: selectedGunnerMountId,
+          })}
+        </Text>
+      ) : null}
       <Text testID="combat-tool-panels-active-id" style={{ display: 'none' }}>
         {app.initiativeEntries.find(entry => entry.isActive)?.characterId ?? ''}
       </Text>
@@ -570,9 +613,10 @@ export default function CombatToolPanelsTestScreen() {
             if (!weaponSelectionFixture || !characterId.startsWith('browser-panel-character-')) {
               return { weaponSlots: [], selectedWeaponId: null };
             }
+            const availableSlots = gunnerControlsFixture ? gunnerMountSlots : previewWeaponSlots;
             return {
-              weaponSlots: previewWeaponSlots,
-              selectedWeaponId: testPreviewAttackWeaponIds[characterId] ?? previewWeaponSlots[0].id,
+              weaponSlots: availableSlots,
+              selectedWeaponId: testPreviewAttackWeaponIds[characterId] ?? availableSlots[0].id,
             };
           }}
           selectedAttackWeaponId={weaponSelectionFixture
@@ -590,9 +634,34 @@ export default function CombatToolPanelsTestScreen() {
             }
           }}
           onToggleWeapon={() => {}}
-          onReloadSelectedWeapon={() => {}}
+          onReloadSelectedWeapon={(weaponId, characterId) => {
+            if (gunnerControlsFixture && weaponId) {
+              setGunnerHudEvent(current => ({
+                ...current,
+                reload: { weaponId, characterId: characterId ?? null },
+              }));
+            }
+          }}
           onFireModeSelect={() => {}}
-          actionsPopup={null}
+          actionsPopup={gunnerControlsFixture ? (
+            <View style={{ gap: 8 }}>
+              <TouchableOpacity
+                testID="gunner-ammo-picker-open"
+                onPress={() => setGunnerHudEvent(current => ({
+                  ...current,
+                  ammoPickerMountId: selectedGunnerMountId,
+                }))}
+                style={{ padding: 10, borderWidth: 1 }}
+              >
+                <Text>CHANGE AMMO · {gunnerMountSlots.find(slot => slot.id === selectedGunnerMountId)?.name}</Text>
+              </TouchableOpacity>
+              {gunnerHudEvent.ammoPickerMountId ? (
+                <View testID="gunner-ammo-picker" style={{ padding: 10, borderWidth: 1 }}>
+                  <Text>AMMO FOR {gunnerMountSlots.find(slot => slot.id === gunnerHudEvent.ammoPickerMountId)?.name}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           attackPopup={null}
           areaAttackPopup={vehicleBlastFixture
             && showVehicleBlastSheet

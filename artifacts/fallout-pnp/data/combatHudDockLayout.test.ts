@@ -171,3 +171,34 @@ test('selected characters get capped weapon controls before choosing a defender'
   assert.match(screen, /assignedIds\.has\(mount\.id\)/);
   assert.match(screen, /weaponAmmoOwnerForCharacter\(hudActor, w\)/);
 });
+
+test('mounted gunner ammo and AP actions use the correct owners', () => {
+  assert.match(screen, /const weaponAmmoOwner = selectedMountedWeapon \? mountedWeaponVehicle : attacker/);
+  assert.match(screen, /const weaponAmmoOwnerFor = \(candidate: Weapon\) =>[\s\S]*?vehicleWeapons\.some\(mounted => mounted\.id === candidate\.id\) \? mountedWeaponVehicle : attacker/);
+  assert.match(screen, /reserveAmmo: ammo \? getInventoryItemQuantity\(owner\?\.inventoryItems, 'ammo', ammo\.id\) : 0/);
+
+  const reloadStart = screen.indexOf('const handleReloadWeapon = useCallback');
+  const reloadEnd = screen.indexOf('// Using a chem costs', reloadStart);
+  const reload = screen.slice(reloadStart, reloadEnd);
+  assert.ok(reloadStart >= 0 && reloadEnd > reloadStart);
+  assert.match(reload, /const actionActor = hudActor \?\? attackActor \?\? attacker/);
+  assert.match(reload, /weaponAmmoOwnerForCharacter\(hudActor, w\)/);
+  assert.match(reload, /spendAP\(actionActor\.id, cost\)/);
+  assert.match(reload, /reloadWeapon\(ammoOwner\.id, w\.id\)/);
+
+  const ammoPickerStart = screen.indexOf('const ammoPickerWeapon = weapon');
+  const ammoPickerEnd = screen.indexOf('const ammoPickerCompatibleTypes', ammoPickerStart);
+  const ammoPicker = screen.slice(ammoPickerStart, ammoPickerEnd);
+  assert.ok(ammoPickerStart >= 0 && ammoPickerEnd > ammoPickerStart);
+  assert.match(ammoPicker, /weaponAmmoOwnerFor\(ammoPickerWeapon\)/);
+  assert.match(ammoPicker, /ammoPickerOwner\.weaponAmmoStates/);
+
+  const ammoChangeStart = screen.indexOf('const handleSetAmmo = useCallback');
+  const ammoChangeEnd = screen.indexOf('// Equip into a specific hand', ammoChangeStart);
+  const ammoChange = screen.slice(ammoChangeStart, ammoChangeEnd);
+  assert.ok(ammoChangeStart >= 0 && ammoChangeEnd > ammoChangeStart);
+  assert.match(ammoChange, /weaponAmmoOwnerFor\(selectedWeapon\)/);
+  assert.match(ammoChange, /const apActor = attackActor \?\? attacker/);
+  assert.match(ammoChange, /spendAP\(apActor\.id, effectiveAmmoChangeCost\)/);
+  assert.match(ammoChange, /setAmmoType\(ammoOwner\.id, selectedWeapon\.id, newAmmoId\)/);
+});
