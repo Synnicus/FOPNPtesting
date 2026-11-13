@@ -204,6 +204,46 @@ appId: ${APP_ID}
 - assertVisible:
     id: character-perk-points-remaining
     text: "3"
+
+# Explorer is a single-rank perk. Its full-refund control must be available even
+# though there is no one-rank decrement control, and refunding it restores 1 point.
+- scrollUntilVisible:
+    element:
+      id: character-perk-option-explorer
+    direction: DOWN
+- tapOn:
+    id: character-perk-option-explorer
+- scrollUntilVisible:
+    element:
+      id: character-active-perk-rank-explorer
+    direction: UP
+- assertVisible:
+    id: character-active-perk-rank-explorer
+    text: "Rank 1/1"
+- scrollUntilVisible:
+    element:
+      id: character-perk-points-remaining
+    direction: UP
+- assertVisible:
+    id: character-perk-points-remaining
+    text: "2"
+- scrollUntilVisible:
+    element:
+      id: character-refund-all-perk-ranks-explorer
+    direction: DOWN
+- tapOn:
+    id: character-refund-all-perk-ranks-explorer
+- assertVisible: "Remove 1 rank of Explorer and refund 1 perk point?"
+- tapOn: "REFUND ALL"
+- assertNotVisible:
+    id: character-active-perk-explorer
+- scrollUntilVisible:
+    element:
+      id: character-perk-points-remaining
+    direction: UP
+- assertVisible:
+    id: character-perk-points-remaining
+    text: "3"
 - tapOn:
     id: character-save
 

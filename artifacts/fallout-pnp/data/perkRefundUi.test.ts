@@ -31,6 +31,14 @@ test('native character flow confirms a one-rank refund and a full refund', () =>
     'Remove 2 ranks of Earlier Sequence and refund 2 perk points?',
     'character-active-perk-earlier_sequence',
     'text: "3"',
+    'character-perk-option-explorer',
+    'character-active-perk-rank-explorer',
+    'text: "Rank 1/1"',
+    'character-refund-all-perk-ranks-explorer',
+    'Remove 1 rank of Explorer and refund 1 perk point?',
+    'character-active-perk-explorer',
+    'text: "2"',
+    'text: "3"',
   ]) {
     assert.ok(refundFlow.includes(assertion), `native refund flow checks ${assertion}`);
   }
