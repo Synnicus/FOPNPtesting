@@ -22,14 +22,17 @@ test('native custom perk grant fixture includes skill and SPECIAL source records
 
 test('native custom perk grant flow refunds one persisted rank and keeps rank-one grants after a second restart', () => {
   assert.match(nativeFlowSource, /character-perk-option-\$\{PERK_ID\}[\s\S]*?character-increase-perk-rank-\$\{PERK_ID\}/);
-  assert.match(nativeFlowSource, /# The cold restart[\s\S]*?- stopApp\s*- launchApp[\s\S]*?Rank 2\/2[\s\S]*?character-refund-perk-rank-\$\{PERK_ID\}/);
+  assert.match(nativeFlowSource, /character-perk-points-remaining[\s\S]*?text: "2"[\s\S]*?character-active-perk-rank-\$\{PERK_ID\}[\s\S]*?Rank 2\/2[\s\S]*?character-perk-points-remaining[\s\S]*?text: "0"/);
+  assert.match(nativeFlowSource, /# The cold restart[\s\S]*?- stopApp\s*- launchApp[\s\S]*?Rank 2\/2[\s\S]*?character-perk-points-remaining[\s\S]*?text: "0"[\s\S]*?character-refund-perk-rank-\$\{PERK_ID\}/);
+  assert.match(nativeFlowSource, /character-refund-perk-rank-\$\{PERK_ID\}[\s\S]*?REFUND 1 RANK[\s\S]*?Rank 1\/2[\s\S]*?character-perk-points-remaining[\s\S]*?text: "1"/);
   assert.match(nativeFlowSource, /Rank 1\/2[\s\S]*?character-special-strength-effective[\s\S]*?text: "7"/);
   assert.match(nativeFlowSource, /character-skill-smallGuns-effective[\s\S]*?text: "46%"[\s\S]*?text: "36%"/);
-  assert.match(nativeFlowSource, /# Confirm the refund[\s\S]*?- stopApp\s*- launchApp[\s\S]*?Rank 1\/2/);
+  assert.match(nativeFlowSource, /# Confirm the refund[\s\S]*?- stopApp\s*- launchApp[\s\S]*?Rank 1\/2[\s\S]*?character-perk-points-remaining[\s\S]*?text: "1"/);
   assert.match(packageSource.scripts['test:native:custom-perk-grants'] ?? '', /e2e\/custom-perk-grants-native\.yaml/);
 });
 
 test('character editor exposes stable native-test controls for grant reversal checks', () => {
+  assert.match(characterSource, /valueTestID="character-perk-points-remaining"/);
   assert.match(characterSource, /testID=\{`character-special-\$\{k\}-increase`\}/);
   assert.match(characterSource, /testID=\{`character-skill-\$\{sk\}-increase`\}/);
   assert.match(characterSource, /testID=\{`character-skill-\$\{sk\}-effective`\}/);
