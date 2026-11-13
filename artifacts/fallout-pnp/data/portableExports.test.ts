@@ -60,6 +60,7 @@ import {
   createCharacterBundle,
   createEquipmentBundle,
   createVehicleBundle,
+  findBuiltInWeaponConflictsForVehicleImport,
   missingCustomWeaponMountsForVehicleExport,
   missingCustomWeaponMountsForCampaignExport,
   findOtherVehicleWeaponReferences,
@@ -3747,6 +3748,39 @@ test('individual equipment files accept only structurally valid custom equipment
     ok: false,
     error: 'The equipment export is incomplete, damaged, or not custom equipment.',
   });
+});
+
+test('vehicle bundles reject linked custom weapons using built-in weapon IDs', () => {
+  const builtInLinkedWeapon = {
+    ...customWeapon,
+    id: BUILT_IN_VEHICLE_WEAPONS[0].id,
+    name: 'Spoofed built-in vehicle weapon',
+  };
+  const vehicle = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'vehicle-with-built-in-weapon-conflict',
+    isCustom: true,
+    weaponSlots: [{
+      id: 'built-in-weapon-mount',
+      name: 'Built-in weapon mount',
+      weaponId: builtInLinkedWeapon.id,
+      quantity: 1,
+    }],
+  };
+  const parsed = parseIndividualFile(JSON.stringify(createVehicleBundle(vehicle, [builtInLinkedWeapon])));
+  assert.equal(parsed.ok, true, 'the bundle remains parseable so the import screen can explain the collision');
+  if (!parsed.ok || parsed.kind !== 'vehicle') return;
+
+  assert.deepEqual(
+    findBuiltInWeaponConflictsForVehicleImport(parsed.bundle.customWeapons, [customWeapon]),
+    [builtInLinkedWeapon],
+    'IDs from the built-in vehicle-weapon catalog are rejected even when the bundled record claims to be custom',
+  );
+  assert.deepEqual(
+    findBuiltInWeaponConflictsForVehicleImport([customWeapon], [BUILT_IN_WEAPONS[0], ...BUILT_IN_VEHICLE_WEAPONS]),
+    [],
+    'a valid custom linked weapon remains eligible for import',
+  );
 });
 
 test('standalone character and equipment imports preserve valid weapon and armor tags', () => {

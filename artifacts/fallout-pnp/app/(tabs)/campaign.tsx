@@ -42,6 +42,7 @@ import {
   createVehicleBundle,
   missingCustomWeaponMountsForVehicleExport,
   missingCustomWeaponMountsForCampaignExport,
+  findBuiltInWeaponConflictsForVehicleImport,
   findOtherVehicleWeaponReferences,
   resolveVehicleImportChoices,
   parseCampaignFile,
@@ -469,8 +470,10 @@ export default function CampaignScreen() {
         showStatus('error', `${vehicle.name} uses an ID reserved by a built-in vehicle and cannot be imported.`);
         return;
       }
-      const builtInWeaponConflicts = parsed.bundle.customWeapons.filter(item =>
-        allWeapons.some(existing => existing.id === item.id && !existing.isCustom));
+      const builtInWeaponConflicts = findBuiltInWeaponConflictsForVehicleImport(
+        parsed.bundle.customWeapons,
+        allWeapons,
+      );
       if (builtInWeaponConflicts.length > 0) {
         showStatus('error', `Cannot import because linked weapons use built-in IDs: ${builtInWeaponConflicts.map(item => item.name).join(', ')}.`);
         return;

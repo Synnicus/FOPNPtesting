@@ -155,6 +155,26 @@ test('individual vehicle import applies the tested conflict resolution before mu
   );
   assert.match(individualVehicleImport, /resolveVehicleImportChoices\(\{/,
     'the UI uses the shared vehicle-import conflict resolver');
+  assert.match(
+    individualVehicleImport,
+    /findBuiltInWeaponConflictsForVehicleImport\(\s*parsed\.bundle\.customWeapons,\s*allWeapons,\s*\)/,
+    'linked weapons are checked against built-in weapon catalogs before conflict prompts or import changes',
+  );
+  assert.match(
+    individualVehicleImport,
+    /if \(builtInWeaponConflicts\.length > 0\)\s*\{\s*showStatus\('error', `Cannot import because linked weapons use built-in IDs:[\s\S]*?\);\s*return;/,
+    'a built-in linked weapon ID is reported as an import error and exits the import flow',
+  );
+  assert.ok(
+    individualVehicleImport.indexOf('findBuiltInWeaponConflictsForVehicleImport(')
+      < individualVehicleImport.indexOf('resolveVehicleImportChoices('),
+    'built-in ID rejection happens before vehicle or custom weapon import resolution',
+  );
+  assert.ok(
+    individualVehicleImport.indexOf("showStatus('error', `Cannot import because linked weapons use built-in IDs:")
+      < individualVehicleImport.indexOf('resolveVehicleImportChoices('),
+    'a rejected bundle exits before any vehicle or custom weapon mutation can be approved',
+  );
   assert.match(individualVehicleImport, /if \(resolution\.kind === 'cancel'\) return;/,
     'cancel exits before vehicle or weapon changes are applied');
   assert.match(individualVehicleImport, /if \(resolution\.kind === 'keep'\)[\s\S]*?return;/,

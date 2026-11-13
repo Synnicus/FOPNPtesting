@@ -734,6 +734,17 @@ const BUILT_IN_VEHICLE_EXPORT_WEAPON_IDS = new Set(
   [...BUILT_IN_WEAPONS, ...BUILT_IN_VEHICLE_WEAPONS].map(weapon => weapon.id),
 );
 
+export function findBuiltInWeaponConflictsForVehicleImport(
+  importedWeapons: readonly Weapon[],
+  existingWeapons: readonly Weapon[],
+): Weapon[] {
+  const builtInWeaponIds = new Set([
+    ...BUILT_IN_VEHICLE_EXPORT_WEAPON_IDS,
+    ...existingWeapons.filter(weapon => !weapon.isCustom).map(weapon => weapon.id),
+  ]);
+  return importedWeapons.filter(weapon => builtInWeaponIds.has(weapon.id));
+}
+
 export function missingCustomWeaponMountsForVehicleExport(
   vehicle: VehicleProfile,
   customWeapons: readonly Weapon[],
