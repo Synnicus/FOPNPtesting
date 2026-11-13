@@ -584,6 +584,9 @@ export function createCharacterBundle(
   const selectedAmmoIds = new Set((character.weaponAmmoStates ?? [])
     .map(state => state.ammoTypeId)
     .filter((id): id is string => !!id));
+  for (const item of character.inventoryItems ?? []) {
+    if (item.category === 'ammo') selectedAmmoIds.add(item.itemId);
+  }
   return {
     format: PORTABLE_EXPORT_FORMAT,
     version: PORTABLE_EXPORT_VERSION,

@@ -721,7 +721,7 @@ export default function CampaignScreen() {
         ? ` Processed ${equipmentAdded} linked custom equipment item${equipmentAdded === 1 ? '' : 's'}.`
         : '';
       const ammoNote = ammoAdded > 0
-        ? ` Added ${ammoAdded} selected custom ammo type${ammoAdded === 1 ? '' : 's'}.`
+        ? ` Added ${ammoAdded} custom ammo type${ammoAdded === 1 ? '' : 's'}.`
         : '';
       const portraitNote = restored > 0
         ? ' Portrait restored.'

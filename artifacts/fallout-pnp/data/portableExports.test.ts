@@ -351,7 +351,7 @@ test('portable campaign keeps deleted custom ammo out of reserves and preserves 
   );
 });
 
-test('individual character exports carry selected custom ammo and retain safe fallback behavior', () => {
+test('individual character exports carry selected and reserve custom ammo with safe fallback behavior', () => {
   const customRound: AmmoType = {
     id: 'character-custom-round',
     name: 'Character Custom Round',
@@ -372,14 +372,20 @@ test('individual character exports carry selected custom ammo and retain safe fa
     }],
     isCustom: true,
   };
+  const carriedRound: AmmoType = {
+    ...customRound,
+    id: 'character-carried-round',
+    name: 'Character Carried Round',
+  };
   const selectedWeapon: Weapon = {
     ...customWeapon,
-    compatibleAmmo: [customRound.id, 'arrow'],
+    compatibleAmmo: [customRound.id, carriedRound.id, 'arrow'],
   };
   const selectedCharacter: Character = {
     ...character,
     equippedWeaponId: selectedWeapon.id,
     inventoryWeaponIds: [selectedWeapon.id],
+    inventoryItems: [{ category: 'ammo', itemId: carriedRound.id, quantity: 17 }],
     weaponAmmoStates: [{
       weaponId: selectedWeapon.id,
       currentAmmo: 3,
@@ -393,14 +399,65 @@ test('individual character exports carry selected custom ammo and retain safe fa
     [],
     null,
     [],
-    [customRound, { ...customRound, id: 'unselected-round' }],
+    [customRound, carriedRound, { ...customRound, id: 'unreferenced-round' }],
   );
 
-  assert.deepEqual(exported.customAmmo, [customRound], 'only the selected custom round is included');
+  assert.deepEqual(
+    exported.customAmmo,
+    [customRound, carriedRound],
+    'selected and carried custom rounds are included, but unrelated rounds are not',
+  );
   const parsed = parseIndividualFile(JSON.stringify(exported));
   assert.equal(parsed.ok, true);
   if (!parsed.ok || parsed.kind !== 'character') return;
-  assert.deepEqual(parsed.bundle.customAmmo, [customRound]);
+  assert.deepEqual(parsed.bundle.customAmmo, [customRound, carriedRound]);
+  assert.deepEqual(
+    parsed.bundle.character.inventoryItems?.filter(item => item.category === 'ammo'),
+    [{ category: 'ammo', itemId: carriedRound.id, quantity: 17 }],
+    'the carried reserve quantity survives the character export',
+  );
+
+  const campaignRoundWithSameId: AmmoType = {
+    ...customRound,
+    name: 'Destination Campaign Round',
+  };
+  const imported = applyPortableCharacterBundle(
+    {
+      characters: [] as Character[],
+      customWeapons: [] as Weapon[],
+      customArmor: [] as Armor[],
+      customAmmo: [campaignRoundWithSameId],
+      campaignRaceTags: [] as CampaignRaceTag[],
+    },
+    parsed.bundle,
+    'keep',
+    true,
+    (candidate, importedCharacter) => ({
+      ...candidate,
+      characters: [...candidate.characters, importedCharacter],
+    }),
+  );
+  assert.deepEqual(
+    imported.customAmmo,
+    [campaignRoundWithSameId, carriedRound],
+    'import adds the missing carried round without replacing the destination round',
+  );
+  assert.equal(
+    imported.characters[0].inventoryItems?.find(item =>
+      item.category === 'ammo' && item.itemId === carriedRound.id)?.quantity,
+    17,
+    'the imported character retains its reserve stack quantity',
+  );
+  assert.equal(
+    imported.customAmmo.find(ammo => ammo.id === carriedRound.id)?.name,
+    carriedRound.name,
+    'the imported reserve ID resolves to its newly imported catalog entry',
+  );
+  assert.equal(
+    imported.customAmmo.find(ammo => ammo.id === customRound.id)?.name,
+    campaignRoundWithSameId.name,
+    'an existing selected-round definition remains unchanged',
+  );
   assert.equal(
     resolveEquippedAmmoTypeId(
       selectedWeapon,
