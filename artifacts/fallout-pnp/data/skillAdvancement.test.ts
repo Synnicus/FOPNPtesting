@@ -8,7 +8,11 @@ import {
   reconcileUnspentSkillPoints,
 } from './skillAdvancement.ts';
 import { calcBaseSkills } from './derived.ts';
-import { calculateSkillPointsPerLevel } from './effectiveRules.ts';
+import {
+  applyImmediateTraitSpecial,
+  calculateSkillPointsPerLevel,
+  calculateTotalSkillPointPool,
+} from './effectiveRules.ts';
 import {
   reverseCustomPerkOneTimeGrants,
   syncCustomPerkOneTimeGrants,
@@ -294,4 +298,101 @@ test('Intelligence-granting perk refunds restore the pool and preserve debt and 
   assert.equal(allRanksRefunded.unspentSkillPoints, -10);
   assert.equal(allRanksRefunded.skills.science, baseSkills.science + 7);
   assert.equal(allRanksRefunded.skills.science - calcBaseSkills(allRanksRefunded.special).science, 7);
+});
+
+test('one-rank Intelligence perk grants and refunds use Skilled and Gifted skill-point modifiers', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'intelligence-training-trait-test',
+    name: 'Intelligence Training',
+    description: 'A permanent Intelligence increase.',
+    category: 'utility',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    effects: [{
+      id: 'intelligence-grant',
+      kind: 'specialBonus',
+      special: 'intelligence',
+      value: 1,
+      application: 'oneTime',
+    }],
+  };
+  const traits = ['skilled', 'gifted'] as const;
+
+  for (const trait of traits) {
+    const special: SPECIALStats = {
+      strength: 5,
+      perception: 5,
+      endurance: 5,
+      charisma: 5,
+      intelligence: 5,
+      agility: 5,
+      luck: 5,
+    };
+    const baseSkills = calcBaseSkills(special);
+    const initial = {
+      special,
+      traits: [trait],
+      level: 2,
+      unspentSkillPoints: -10,
+      skills: { ...baseSkills, science: baseSkills.science + 7 },
+      perks: [],
+    } as unknown as Character;
+    const poolTotal = (character: Character) => {
+      const traitAdjusted = applyImmediateTraitSpecial(character.special, character.traits);
+      return calculateTotalSkillPointPool(
+        traitAdjusted.intelligence,
+        character.traits,
+        character.level,
+      );
+    };
+    const initialPool = poolTotal(initial);
+    const expectedInitialPool = trait === 'skilled' ? 40 : 24;
+    assert.equal(initialPool, expectedInitialPool, `${trait}: level-two pool uses trait formula`);
+    const withGrant = syncCustomPerkOneTimeGrants(
+      { ...initial, perks: [{ perkId: perk.id, rank: 1 }] },
+      perk,
+      0,
+      1,
+    );
+    const afterGrant = {
+      ...withGrant,
+      unspentSkillPoints: reconcileUnspentSkillPoints(
+        initial.unspentSkillPoints,
+        initialPool,
+        poolTotal(withGrant),
+      ),
+    };
+
+    assert.equal(afterGrant.special.intelligence, 6, `${trait}: Intelligence grant applied`);
+    assert.equal(poolTotal(afterGrant), expectedInitialPool + 4, `${trait}: granted Intelligence updates total pool`);
+    assert.equal(afterGrant.unspentSkillPoints, -6, `${trait}: signed debt preserved`);
+    assert.equal(
+      afterGrant.skills.science - calcBaseSkills(afterGrant.special).science,
+      7,
+      `${trait}: purchased skill offset preserved`,
+    );
+
+    const refunded = refundPerk(afterGrant.perks, perk.id);
+    const withoutGrant = reverseCustomPerkOneTimeGrants(afterGrant, perk.id);
+    const afterRefundBase = { ...withoutGrant, perks: refunded.perks };
+    const afterRefund = {
+      ...afterRefundBase,
+      unspentSkillPoints: reconcileUnspentSkillPoints(
+        afterGrant.unspentSkillPoints,
+        poolTotal(afterGrant),
+        poolTotal(afterRefundBase),
+      ),
+    };
+
+    assert.equal(afterRefund.perks.length, 0, `${trait}: perk rank refunded`);
+    assert.equal(afterRefund.special.intelligence, 5, `${trait}: Intelligence grant reversed`);
+    assert.equal(poolTotal(afterRefund), initialPool, `${trait}: total pool restored`);
+    assert.equal(afterRefund.unspentSkillPoints, -10, `${trait}: signed debt restored`);
+    assert.equal(
+      afterRefund.skills.science - calcBaseSkills(afterRefund.special).science,
+      7,
+      `${trait}: purchased skill offset preserved after refund`,
+    );
+  }
 });

@@ -379,6 +379,15 @@ export function calculateSkillPointsPerLevel(
   return Math.max(0, 5 + 2 * workingIntelligence + traitDelta);
 }
 
+/** Calculates the full skill-point pool from effective Intelligence and level. */
+export function calculateTotalSkillPointPool(
+  workingIntelligence: number,
+  traits: readonly string[] | undefined,
+  level: number,
+): number {
+  return calculateSkillPointsPerLevel(workingIntelligence, traits) * level;
+}
+
 /**
  * Calculates "one perk every N levels". Fear the Reaper substitutes the human
  * cadence before Skilled makes that cadence one level slower.
