@@ -318,6 +318,10 @@ export default function VehicleCrashResolutionModal(props: Props) {
 
   const applyCapsize = () => {
     if (!event || !vehicleCharacter?.vehicle || applyingRef.current) return;
+    if (vehicleCharacter.vehicle.capsized) {
+      props.onComplete(event.id);
+      return;
+    }
     applyingRef.current = true;
     setApplying(true);
     const peopleOverboard = seaOccupants;
@@ -485,7 +489,11 @@ export default function VehicleCrashResolutionModal(props: Props) {
                   onPress={applyCapsize}
                   style={{ alignItems: 'center', padding: 12, borderRadius: colors.radius, backgroundColor: colors.primary }}
                 >
-                  <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>CAPSIZE · THROW CREW OVERBOARD</Text>
+                  <Text style={{ color: colors.primaryForeground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>
+                    {vehicleCharacter?.vehicle?.capsized
+                      ? 'COMPLETE CAPSIZE RESOLUTION'
+                      : 'CAPSIZE · THROW CREW OVERBOARD'}
+                  </Text>
                 </Touch>
               </>
             ) : (

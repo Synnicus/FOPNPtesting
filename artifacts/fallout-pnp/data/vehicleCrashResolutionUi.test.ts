@@ -254,15 +254,57 @@ test('web crash resolution applies crew and frame damage once and records escape
     await act(async () => {
       current().addCharacter(sailor);
       current().addCharacter(crewedCanoe);
+      current().updateTacticalBoard(board => ({
+        ...board,
+        tokens: [...board.tokens, makeBoardToken(crewedCanoe.id, { q: 4, r: 4 }, true)],
+      }));
       current().queueVehiclePilotCrash(crewedCanoe.id, 10);
     });
     const boatCrash = current().pendingVehicleTreadCrashes.find(event => event.vehicleCharacterId === canoe.id);
     assert.ok(boatCrash, 'a sea-vehicle crash opens the capsize resolution');
+    const firearmChoiceId = `capsize-gear-${sailor.id}:firearm:${firearm.id}`;
     const sunkFirearm = renderer!.root.findByProps({
-      testID: `capsize-gear-${sailor.id}:firearm:${firearm.id}`,
+      testID: firearmChoiceId,
     });
     assert.equal(sunkFirearm.props.accessibilityState.checked, true,
       'the unsecured firearm is selected as sunk by default');
+    await act(async () => {
+      current().updatePendingVehicleTreadCrash(boatCrash.id, { sinkingGearIds: [] });
+    });
+    assert.deepEqual(
+      current().pendingVehicleTreadCrashes.find(event => event.id === boatCrash.id)!.resolution?.sinkingGearIds,
+      [],
+      'the checked firearm can be marked as saved',
+    );
+    await act(async () => {
+      assert.equal(await current().retryCampaignSave(), true, 'boat crew and gear choices are saved before reload');
+    });
+    const savedBoatResolution = current().pendingVehicleTreadCrashes.find(event => event.id === boatCrash.id)!.resolution!;
+    assert.deepEqual(savedBoatResolution.occupantIds, [sailor.id]);
+    assert.deepEqual(savedBoatResolution.sinkingGearIds, [],
+      'the deliberately unchecked firearm choice is saved');
+
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    app = undefined;
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(CrashHarness)));
+    });
+    const restoredBoatCrash = current().pendingVehicleTreadCrashes.find(event => event.id === boatCrash.id);
+    assert.ok(restoredBoatCrash, 'the unfinished boat capsize restores after provider reload');
+    assert.deepEqual(restoredBoatCrash.resolution?.occupantIds, [sailor.id],
+      'the selected crew member restores');
+    assert.deepEqual(restoredBoatCrash.resolution?.sinkingGearIds, [],
+      'the saved sinking-gear choice restores');
+    assert.equal(renderer!.root.findByProps({ testID: firearmChoiceId }).props.accessibilityState.checked, false,
+      'the restored prompt displays the saved unchecked gear choice');
+    assert.ok(renderer!.root.findByProps({ children: sailor.name }),
+      'the restored prompt still lists the saved crew member');
+    await act(async () => {
+      (renderer!.root.findByProps({ testID: firearmChoiceId }).props.onPress as () => void)();
+    });
+    const selectedResolution = current().pendingVehicleTreadCrashes.find(event => event.id === boatCrash.id)!.resolution!;
+    assert.deepEqual(selectedResolution.sinkingGearIds, [ `${sailor.id}:firearm:${firearm.id}` ]);
     await act(async () => {
       (renderer!.root.findByProps({ testID: 'tread-crash-capsize' }).props.onPress as () => void)();
     });
@@ -273,6 +315,15 @@ test('web crash resolution applies crew and frame damage once and records escape
     assert.equal(swimmingSailor.inventoryWeaponIds?.includes(firearm.id), false,
       'the selected firearm is removed from the sailor immediately');
 
+    await act(async () => {
+      current().updateTacticalBoard(board => ({
+        ...board,
+        tokens: board.tokens.map(token => token.characterId === sailor.id
+          ? { ...token, q: 7, r: 7 }
+          : token),
+      }));
+      assert.equal(await current().retryCampaignSave(), true, 'the first capsize result is persisted');
+    });
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const saved = savedCampaigns.get('@fallout_pnp_v4');
       if (saved && JSON.parse(saved).characters.some((character: { id: string; vehicle?: { capsized?: boolean } }) =>
@@ -288,6 +339,14 @@ test('web crash resolution applies crew and frame damage once and records escape
     assert.equal(persistedSailor.isSwimming, true);
     assert.equal(persistedSailor.inventoryWeaponIds?.includes(firearm.id), false);
 
+    // Model a process interruption after the capsize effects were saved but before
+    // the pending prompt was removed from the same campaign snapshot.
+    persistedState.pendingVehicleTreadCrashes = [{
+      ...boatCrash,
+      dismissed: false,
+      resolution: selectedResolution,
+    }];
+    savedCampaigns.set('@fallout_pnp_v4', JSON.stringify(persistedState));
     await act(async () => renderer!.unmount());
     renderer = undefined;
     app = undefined;
@@ -304,6 +363,43 @@ test('web crash resolution applies crew and frame damage once and records escape
     assert.equal(reloadedSailor.inventoryWeaponIds?.includes(firearm.id), false,
       'sunken gear does not return to the crew member after campaign reload');
     assert.equal(reloadedSailor.inventoryWeaponCounts?.[firearm.id], undefined);
+    const restoredAfterCapsize = current().pendingVehicleTreadCrashes.find(event => event.id === boatCrash.id);
+    assert.ok(restoredAfterCapsize, 'an interrupted capsize can restore its still-pending prompt');
+    assert.deepEqual(restoredAfterCapsize.resolution?.occupantIds, [sailor.id]);
+    assert.deepEqual(restoredAfterCapsize.resolution?.sinkingGearIds, [`${sailor.id}:firearm:${firearm.id}`]);
+    const savedSailorToken = current().tacticalBoard.tokens.find(token => token.characterId === sailor.id);
+    assert.deepEqual({ q: savedSailorToken?.q, r: savedSailorToken?.r }, { q: 7, r: 7 },
+      'the sailor has moved since the original capsize and must not be repositioned');
+    const inventoryBeforeDismiss = [
+      ...(current().characters.find(character => character.id === sailor.id)!.inventoryWeaponIds ?? []),
+    ];
+    await act(async () => {
+      (renderer!.root.findByProps({ testID: 'tread-crash-close' }).props.onPress as () => void)();
+    });
+    assert.deepEqual(current().characters.find(character => character.id === sailor.id)!.inventoryWeaponIds ?? [],
+      inventoryBeforeDismiss,
+      'dismissing a restored prompt does not apply sinking gear again');
+    assert.deepEqual(
+      current().tacticalBoard.tokens.find(token => token.characterId === sailor.id),
+      savedSailorToken,
+      'dismissing a restored prompt does not move the crew again',
+    );
+    await act(async () => {
+      current().reopenPendingVehicleTreadCrash(boatCrash.id);
+    });
+    const recoveredButton = renderer!.root.findByProps({ testID: 'tread-crash-capsize' });
+    assert.equal(recoveredButton.props.children.props.children, 'COMPLETE CAPSIZE RESOLUTION',
+      'a previously capsized boat offers completion instead of repeating the capsize');
+    await act(async () => {
+      (recoveredButton.props.onPress as () => void)();
+    });
+    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === boatCrash.id), false,
+      'completing a restored capsize removes the pending prompt');
+    assert.deepEqual(
+      current().tacticalBoard.tokens.find(token => token.characterId === sailor.id),
+      savedSailorToken,
+      'completing a restored prompt does not reposition the crew a second time',
+    );
     const canoeToken = makeBoardToken(canoe.id, { q: 0, r: 0 }, true);
     assert.throws(() => planDriving(canoeToken, reloadedCanoe.vehicle!, {
       speedKph: 0,
