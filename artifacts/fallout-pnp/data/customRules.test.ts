@@ -665,7 +665,7 @@ test('campaign weapon and armor tags connect custom gear to matching custom perk
   }), 0);
 });
 
-test('campaign-specific defender gear tags activate matching custom perk effects', () => {
+test('campaign-specific defender gear tags match any worn armor piece', () => {
   const campaignTags = [
     { id: 'campaign-defender-weapon', label: 'Arc Weapon', appliesTo: 'weapon' },
     { id: 'campaign-defender-armor', label: 'Ceramic Weave', appliesTo: 'armor' },
@@ -693,6 +693,13 @@ test('campaign-specific defender gear tags activate matching custom perk effects
     tags: [selectedArmorTag.id],
   };
   const untaggedDefenderArmor: Armor = { ...defenderArmor, tags: [] };
+  const differentlyTaggedDefenderArmor: Armor = {
+    ...defenderArmor,
+    id: 'custom-insulated-helmet',
+    name: 'Insulated Helmet',
+    slot: 'helmet',
+    tags: ['campaign-insulation'],
+  };
   const perk: CustomPerkDefinition = {
     id: 'campaign-defender-gear-specialist',
     name: 'Campaign Defender Gear Specialist',
@@ -711,7 +718,7 @@ test('campaign-specific defender gear tags activate matching custom perk effects
     ...character,
     perks: [{ perkId: perk.id, rank: 1 }],
   } as unknown as Character;
-  const perkToHit = (targetWeapon: Weapon, targetArmor: Armor) => computeCustomPerkEffects(
+  const perkToHit = (targetWeapon: Weapon, targetArmor: Armor[]) => computeCustomPerkEffects(
     attacker,
     [perk],
     {
@@ -720,14 +727,16 @@ test('campaign-specific defender gear tags activate matching custom perk effects
       mode: 'single',
       defender: character,
       defenderWeapon: targetWeapon,
-      defenderArmor: [targetArmor],
+      defenderArmor: targetArmor,
     },
   ).toHit;
 
-  assert.equal(perkToHit(defenderWeapon, defenderArmor), 4);
-  assert.equal(perkToHit(untaggedDefenderWeapon, defenderArmor), 0);
-  assert.equal(perkToHit(defenderWeapon, untaggedDefenderArmor), 0);
-  assert.equal(perkToHit(untaggedDefenderWeapon, untaggedDefenderArmor), 0);
+  assert.equal(perkToHit(defenderWeapon, [untaggedDefenderArmor, defenderArmor]), 4,
+    'a matching campaign tag on any worn piece activates the perk');
+  assert.equal(perkToHit(untaggedDefenderWeapon, [untaggedDefenderArmor, defenderArmor]), 0);
+  assert.equal(perkToHit(defenderWeapon, [untaggedDefenderArmor, differentlyTaggedDefenderArmor]), 0,
+    'unrelated tags across all worn pieces do not activate the perk');
+  assert.equal(perkToHit(untaggedDefenderWeapon, [untaggedDefenderArmor, differentlyTaggedDefenderArmor]), 0);
 });
 
 test('defender weapon tag perks match any carried weapon and reject unmatched targets', () => {
