@@ -651,7 +651,9 @@ export default function CampaignScreen() {
         `${conflicts.join(', ')} ${conflicts.length === 1 ? 'has' : 'have'} matching IDs. Replace matching records or keep the current versions? New records will still be added.`,
       );
     }
-    if (choice === 'cancel') return;
+    if (choice === 'cancel') {
+      return;
+    }
 
     const willImportCharacter = !characterExists || choice === 'replace';
     setBusyAction('import');

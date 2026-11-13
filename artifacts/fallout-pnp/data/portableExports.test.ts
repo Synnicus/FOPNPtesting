@@ -3518,6 +3518,87 @@ test('imported character gear tags survive keep or replace choices and campaign 
   }
 });
 
+test('canceling a tagged character gear conflict leaves campaign data and storage unchanged', async () => {
+  const importFlow = sourceBetween(
+    campaignScreen,
+    'const { bundle, ignoredAssets } = parsed;',
+    'const characterNote =',
+  );
+  assert.match(
+    importFlow,
+    /if \(choice === 'cancel'\) \{\s*return;\s*\}[\s\S]*?setBusyAction\('import'\)[\s\S]*?importIndividualCharacterBundle\(/,
+    'cancel exits before portrait restoration or the campaign update',
+  );
+
+  const importedWeapon: Weapon = {
+    ...customWeapon,
+    name: 'Incoming Tagged Rifle',
+    tags: ['incoming-weapon-tag'],
+  };
+  const importedArmor: Armor = {
+    ...customArmor,
+    name: 'Incoming Tagged Coat',
+    tags: ['incoming-armor-tag'],
+  };
+  const bundle = createCharacterBundle(
+    { ...character, id: 'incoming-character', name: 'Incoming Courier' },
+    [importedWeapon],
+    [importedArmor],
+  );
+  const parsed = parseIndividualFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.kind !== 'character') return;
+  assert.deepEqual(parsed.bundle.customWeapons[0].tags, importedWeapon.tags);
+  assert.deepEqual(parsed.bundle.customArmor[0].tags, importedArmor.tags);
+
+  const before: CampaignStateSnapshot & {
+    campaignName: string;
+    customAmmo: AmmoType[];
+    campaignRaceTags: CampaignRaceTag[];
+  } = {
+    ...state,
+    campaignName: 'Current campaign',
+    characters: [character],
+    customWeapons: [customWeapon],
+    customArmor: [customArmor],
+    customAmmo: [],
+    campaignRaceTags: [],
+  };
+  let activeCampaign = before;
+  const storage = new Map<string, string>([['campaign', JSON.stringify(before)]]);
+  const campaignStorage = {
+    setItem: async (key: string, value: string) => { storage.set(key, value); },
+    getItem: async (key: string) => storage.get(key) ?? null,
+  };
+
+  const result = applyPortableCharacterBundle(
+    activeCampaign,
+    parsed.bundle,
+    'cancel',
+    true,
+    () => assert.fail('a canceled character import must not prepare or replace the character'),
+  );
+  activeCampaign = result;
+
+  assert.equal(activeCampaign, before, 'cancel keeps the same in-memory campaign snapshot');
+  assert.deepEqual(activeCampaign.characters, [character], 'the current character remains unchanged');
+  assert.deepEqual(activeCampaign.customWeapons, [customWeapon], 'the conflicting custom weapon remains unchanged');
+  assert.deepEqual(activeCampaign.customArmor, [customArmor], 'the conflicting custom armor remains unchanged');
+  assert.equal(
+    storage.get('campaign'),
+    JSON.stringify(before),
+    'cancel does not write a new campaign snapshot',
+  );
+
+  const savedCampaign = await loadCampaignSnapshot(campaignStorage, 'campaign');
+  assert.ok(savedCampaign, 'the original campaign remains reloadable');
+  assert.deepEqual(
+    JSON.parse(savedCampaign),
+    before,
+    'reloading the saved campaign returns the unchanged character and equipment',
+  );
+});
+
 test('keeping an existing character still imports newly linked tagged gear', async () => {
   const importFlow = sourceBetween(
     campaignScreen,

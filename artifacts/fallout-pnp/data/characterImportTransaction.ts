@@ -23,10 +23,12 @@ export interface CharacterImportSnapshot {
 export function applyPortableCharacterBundle<T extends CharacterImportSnapshot>(
   current: T,
   bundle: PortableCharacterBundle,
-  choice: 'replace' | 'keep',
+  choice: 'replace' | 'keep' | 'cancel',
   importCharacter: boolean,
   prepareCharacter: (candidate: T, character: Character, replaceExisting: boolean) => T,
 ): T {
+  if (choice === 'cancel') return current;
+
   const mergeEquipment = <Item extends { id: string }>(
     existingItems: Item[],
     importedItems: Item[],

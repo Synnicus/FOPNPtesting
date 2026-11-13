@@ -1178,7 +1178,7 @@ interface AppContextValue extends AppState {
   updateCharacter: (char: Character) => void;
   importIndividualCharacterBundle: (
     bundle: PortableCharacterBundle,
-    choice: 'replace' | 'keep',
+    choice: 'replace' | 'keep' | 'cancel',
     importCharacter: boolean,
   ) => void;
   deleteCharacter: (id: string) => void;
@@ -1996,7 +1996,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const importIndividualCharacterBundle = useCallback((
     bundle: PortableCharacterBundle,
-    choice: 'replace' | 'keep',
+    choice: 'replace' | 'keep' | 'cancel',
     importCharacter: boolean,
   ) => {
     setState(current => applyPortableCharacterBundle(
