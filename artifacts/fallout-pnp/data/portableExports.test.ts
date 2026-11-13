@@ -2938,6 +2938,26 @@ test('portable imports accept legacy characters but reject invalid or inconsiste
   })).ok, false);
 });
 
+test('legacy character import normalizes missing Karma before resolving its level title', () => {
+  const legacyCharacter = { ...character, level: 2 };
+  const legacy = createCharacterBundle(legacyCharacter, [customWeapon], [customArmor]);
+  assert.equal('karma' in legacy.character, false);
+  assert.equal('karmaLog' in legacy.character, false);
+
+  const parsed = parseIndividualFile(JSON.stringify(legacy));
+  assert.ok(parsed.ok);
+  if (!parsed.ok || parsed.kind !== 'character') return;
+
+  const importedCharacter = {
+    ...parsed.bundle.character,
+    ...normalizeKarmaFields(parsed.bundle.character),
+  };
+  assert.equal(importedCharacter.karma, 0);
+  assert.deepEqual(importedCharacter.karmaLog, []);
+  assert.equal(karmaGroupFor(importedCharacter.karma), 'Neutral');
+  assert.equal(karmaTitleFor(importedCharacter.level, importedCharacter.karma), 'Wasteland Renegade');
+});
+
 test('faction Fame and Infamy totals and explanatory history survive portable exports and reject inconsistent records', () => {
   const factionReputations: NonNullable<Character['factionReputations']> = [{
     id: 'faction-rep-1',
