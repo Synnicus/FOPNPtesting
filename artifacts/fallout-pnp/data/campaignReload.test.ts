@@ -3711,6 +3711,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
 
         const malformedCharacter = { ...legacyNpc, conditions: {} };
         const incompleteCharacter = { id: 'incomplete-character', name: 'Incomplete Character' };
+        const validVehicle = { ...BUILT_IN_VEHICLES[0], id: 'malformed-import-test-vehicle', isCustom: true };
         for (const [label, invalidJson, expectedMessage] of [
           ['malformed JSON', '{', 'This file is not valid JSON.'],
           ['missing characters array', JSON.stringify({
@@ -3725,6 +3726,14 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           ['malformed character collection', JSON.stringify({ ...fixture, characters: [malformedCharacter] }), 'This campaign file contains invalid data.'],
           ['malformed top-level collection', JSON.stringify({ ...fixture, customWeapons: {} }), 'This campaign file contains invalid data.'],
           ['non-record collection entry', JSON.stringify({ ...fixture, customArmor: [null] }), 'This campaign file contains invalid data.'],
+          ['malformed vehicle enhancements', JSON.stringify({
+            ...fixture,
+            customVehicles: [{ ...validVehicle, enhancements: { boost: true } }],
+          }), 'This campaign file contains invalid data.'],
+          ['malformed vehicle performance', JSON.stringify({
+            ...fixture,
+            customVehicles: [{ ...validVehicle, accelerationKphPerRound: { value: 20 } }],
+          }), 'This campaign file contains invalid data.'],
         ] as const) {
           await act(async () => {
             assert.deepEqual(

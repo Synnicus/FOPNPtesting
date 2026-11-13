@@ -657,6 +657,26 @@ function hasValidCampaignImport(value: unknown): value is AppState {
     const collection = value[field];
     if (collection !== undefined && !hasRecordCollection(collection)) return false;
   }
+  if (value.customVehicles !== undefined) {
+    const performanceFields = [
+      'topSpeedKph',
+      'accelerationKphPerRound',
+      'brakingKphPerRound',
+      'turningRadiusMeters',
+      'rangeKm',
+      'fuelCharges',
+    ] as const;
+    const customVehicles = value.customVehicles;
+    if (!Array.isArray(customVehicles) || !customVehicles.every((vehicle: unknown) => {
+      if (!isRecord(vehicle)
+        || (vehicle.enhancements !== undefined && !isStringArray(vehicle.enhancements))) return false;
+      return performanceFields.every(field => {
+        const performance = vehicle[field];
+        return performance === undefined || performance === null
+          || typeof performance === 'number' && Number.isFinite(performance);
+      });
+    })) return false;
+  }
   if (value.customWeaponMods !== undefined
     && (!Array.isArray(value.customWeaponMods) || !value.customWeaponMods.every(validateCustomWeaponMod))) return false;
   if (value.customPerks !== undefined
