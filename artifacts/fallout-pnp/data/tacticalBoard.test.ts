@@ -9,7 +9,7 @@ import {
   isBoardImage, isCharacterBoardAppearance, isObstacleImage, isObstacleLibrary, isTacticalBoard, makeBoardToken, movementObstacleOnPath,
   mergeBoardTokenPatch, migratePremadeObstacleHeights, migratePremadeObstacleHeightsInCampaign, nearestObstacleOccupiedCell, pointInBurstCone,
   mergeCharacterBoardAppearance,
-  obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
+  obstacleLibraryItemFor, obstacleLibraryReferencesValidInCampaign, obstacleOccupiedCells,
   obstacleImageDataUri, obstacleLibraryItemAssetBytes,
   nearestObstacleWallEdge, obstacleWallBetweenCells, obstacleArtworkBounds, planDriving, planWalking, pointCell, previewWalking, reachableWalkingCells, facingToward, resolveBoardPickCell,
   resizeObstacleArtwork,
@@ -1308,6 +1308,119 @@ test('building library entries validate four wall textures, roofs, doorway geome
   const board = createTacticalBoard();
   assert.equal(isTacticalBoard({ ...board, roofsHidden: true }), true);
   assert.equal(isTacticalBoard({ ...board, roofsHidden: 'yes' }), false);
+});
+test('portable campaign transfer preserves shotgun shack and custom building art and placements', () => {
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2w==';
+  const webp = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==';
+  const shotgunBuilding = createBuildingDefinition();
+  shotgunBuilding.walls = {
+    north: { textureDataUri: png, repeatX: 2, repeatY: 1, repeatAtEnds: true },
+    east: { textureDataUri: png, repeatX: 2, repeatY: 1, repeatAtEnds: true },
+    south: { textureDataUri: png, repeatX: 2, repeatY: 1, repeatAtEnds: true },
+    west: { textureDataUri: png, repeatX: 2, repeatY: 1, repeatAtEnds: true },
+  };
+  shotgunBuilding.roofStyle = 'gable';
+  shotgunBuilding.roofTextureDataUri = jpeg;
+  shotgunBuilding.roofRepeatX = 2;
+  shotgunBuilding.roofRepeatY = 1;
+  shotgunBuilding.doorwaySide = 'south';
+  shotgunBuilding.doorwayWidth = 0.95;
+  shotgunBuilding.doorwayHeight = 2.1;
+  shotgunBuilding.doorwayOffset = 1.525;
+  const shotgunShack = {
+    id: 'preset-shotgun-shack',
+    name: 'Shotgun shack',
+    imageDataUri: png,
+    width: 4,
+    length: 3,
+    displayMode: 'building' as const,
+    building: shotgunBuilding,
+  };
+
+  const authoredBuilding = createBuildingDefinition();
+  authoredBuilding.walls = {
+    north: { textureDataUri: png, repeatX: 3, repeatY: 2, repeatAtEnds: true },
+    east: { textureDataUri: gif, repeatX: 1, repeatY: 4, repeatAtEnds: false },
+    south: { textureDataUri: jpeg, repeatX: 2, repeatY: 1, repeatAtEnds: true },
+    west: { textureDataUri: webp, repeatX: 5, repeatY: 3, repeatAtEnds: false },
+  };
+  authoredBuilding.roofStyle = 'gable';
+  authoredBuilding.roofTextureDataUri = gif;
+  authoredBuilding.roofRepeatX = 4;
+  authoredBuilding.roofRepeatY = 2;
+  authoredBuilding.roofModelDataUri = 'data:model/gltf-binary;base64,AAAA';
+  authoredBuilding.roofModelFormat = 'glb';
+  authoredBuilding.roofModelName = 'Custom corrugated roof';
+  authoredBuilding.roofTransform = {
+    offsetX: 0.35, offsetY: -0.2, offsetZ: 0.15,
+    rotationX: 12, rotationY: 90, rotationZ: -7, scale: 1.4,
+  };
+  const userBuilding = {
+    id: 'authored-watchtower',
+    name: 'Authored watchtower',
+    width: 2,
+    length: 2,
+    displayMode: 'building' as const,
+    building: authoredBuilding,
+  };
+  const obstacleLibrary = {
+    items: [shotgunShack, userBuilding],
+    removedPresetIds: [],
+  };
+  const placements = [
+    { id: 'placed-shotgun-shack', name: 'Shotgun shack', libraryItemId: shotgunShack.id,
+      q: 2, r: 3, width: 4, length: 3, facing: 0 },
+    { id: 'placed-watchtower', name: 'Authored watchtower', libraryItemId: userBuilding.id,
+      q: 7, r: 4, width: 2, length: 2, facing: 90 },
+  ];
+  const tacticalBoard = { ...createTacticalBoard(), grid: 'square' as const, obstacles: placements };
+  const tacticalMaps = [{
+    id: 'building-transfer-map',
+    name: 'Building transfer map',
+    board: tacticalBoard,
+    crewLinks: {},
+  }];
+  const state = {
+    campaignName: 'Building art transfer',
+    tacticalBoard,
+    tacticalMaps,
+    activeTacticalMapId: tacticalMaps[0].id,
+    obstacleLibrary,
+    characters: [driver],
+    customWeapons: [],
+    customArmor: [],
+    customBestiaryTemplates: [],
+    initiativeEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    activeEntryId: null,
+  };
+
+  const exported = createCampaignBundle(state, []);
+  const imported = parseCampaignFile(JSON.stringify(exported));
+  assert.ok(imported.ok && imported.source === 'portable', 'the campaign export can be re-imported');
+  if (!imported.ok || imported.source !== 'portable') return;
+
+  const importedLibrary = imported.bundle.state.obstacleLibrary!;
+  const importedShack = importedLibrary.items.find(item => item.id === shotgunShack.id);
+  const importedAuthoredBuilding = importedLibrary.items.find(item => item.id === userBuilding.id);
+  assert.deepEqual(importedShack?.building, shotgunBuilding,
+    'the shotgun shack keeps its wall textures, roof texture, repeats, and doorway settings');
+  assert.deepEqual(importedAuthoredBuilding?.building, authoredBuilding,
+    'all four authored wall textures, roof texture/model, repeat settings, and roof transforms survive');
+
+  for (const importedBoard of [
+    imported.bundle.state.tacticalBoard,
+    ...((imported.bundle.state.tacticalMaps ?? []).map(map => map.board)),
+  ]) {
+    assert.ok(importedBoard, 'the campaign keeps its tactical board');
+    for (const placement of importedBoard.obstacles) {
+      const expectedItem = obstacleLibrary.items.find(item => item.id === placement.libraryItemId);
+      assert.ok(expectedItem, `placement ${placement.id} has a source library item`);
+      assert.deepEqual(obstacleLibraryItemFor(placement, importedLibrary), expectedItem,
+        `placement ${placement.id} still resolves to its imported campaign library item`);
+    }
+  }
 });
 test('map obstacles can reference one reusable campaign library image and STL', () => {
   const library = {
