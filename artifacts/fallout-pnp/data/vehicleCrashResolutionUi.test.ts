@@ -122,6 +122,7 @@ test('web crash resolution applies crew and frame damage once and records escape
       import('../components/tactical/VehicleCrashResolutionModal.tsx'),
     ]);
     let app: ReturnType<typeof useApp> | undefined;
+    let capturedCapsizeSummary: { crewNames: string[]; sunkGearLabels: string[] } | undefined;
     const current = () => app as ReturnType<typeof useApp>;
     function CrashHarness() {
       app = useApp();
@@ -141,7 +142,10 @@ test('web crash resolution applies crew and frame damage once and records escape
         updateTacticalBoard: app.updateTacticalBoard,
         onComplete: app.completePendingVehicleCrash,
         onDismiss: app.dismissPendingVehicleTreadCrash,
-        updateResolution: app.updatePendingVehicleTreadCrash,
+        updateResolution: (eventId, resolution) => {
+          if (resolution.capsizeSummary) capturedCapsizeSummary = resolution.capsizeSummary;
+          app!.updatePendingVehicleTreadCrash(eventId, resolution);
+        },
       });
     }
 
@@ -414,6 +418,14 @@ test('web crash resolution applies crew and frame damage once and records escape
     );
     assert.equal(swimmingSailor.inventoryWeaponIds?.includes(firearm.id), false,
       'the selected firearm is removed from the sailor immediately');
+    assert.deepEqual(capturedCapsizeSummary, {
+      crewNames: ['Capsize Sailor'],
+      sunkGearLabels: [`Capsize Sailor · ${firearm.name}`],
+    }, 'the pending capsize snapshots the affected crew and selected gear names');
+    assert.ok(current().combatLogEntries.at(-1)?.text.includes(`${sailor.name} · ${firearm.name}`),
+      'completing the capsize records its crew and sunken gear in combat history');
+    assert.equal(current().combatLogEntries.filter(entry => entry.defenderId === canoe.id).length, 1,
+      'one completed capsize creates one combat-history entry');
 
     await act(async () => {
       current().updateTacticalBoard(board => ({
@@ -438,11 +450,21 @@ test('web crash resolution applies crew and frame damage once and records escape
     assert.equal(persistedCanoe.vehicle.capsized, true);
     assert.equal(persistedSailor.isSwimming, true);
     assert.equal(persistedSailor.inventoryWeaponIds?.includes(firearm.id), false);
+    const persistedCapsizeLog = persistedState.combatLogEntries.at(-1);
+    assert.ok(persistedCapsizeLog.text.includes(`${sailor.name} · ${firearm.name}`),
+      'the capsize summary is saved with the campaign');
+    persistedState.combatLogEntries = persistedState.combatLogEntries.filter(
+      (entry: { defenderId?: string }) => entry.defenderId !== canoe.id,
+    );
 
     // Model a process interruption after the capsize effects were saved but before
     // the pending prompt was removed from the same campaign snapshot.
     persistedState.pendingVehicleTreadCrashes = [
-      { ...boatCrash, dismissed: false, resolution: selectedResolution },
+      {
+        ...boatCrash,
+        dismissed: false,
+        resolution: { ...selectedResolution, capsizeSummary: capturedCapsizeSummary },
+      },
       ...persistedState.pendingVehicleTreadCrashes.filter((event: { id: string }) => event.id !== boatCrash.id),
     ];
     savedCampaigns.set('@fallout_pnp_v4', JSON.stringify(persistedState));
@@ -470,6 +492,8 @@ test('web crash resolution applies crew and frame damage once and records escape
       'the second boat choices survive reload after the first boat capsizes');
     assert.deepEqual(restoredAfterCapsize.resolution?.occupantIds, [sailor.id]);
     assert.deepEqual(restoredAfterCapsize.resolution?.sinkingGearIds, [`${sailor.id}:firearm:${firearm.id}`]);
+    assert.deepEqual(restoredAfterCapsize.resolution?.capsizeSummary, capturedCapsizeSummary,
+      'the crew and gear name snapshot survives an interrupted capsize and reload');
     const savedSailorToken = current().tacticalBoard.tokens.find(token => token.characterId === sailor.id);
     assert.deepEqual({ q: savedSailorToken?.q, r: savedSailorToken?.r }, { q: 7, r: 7 },
       'the sailor has moved since the original capsize and must not be repositioned');
@@ -498,6 +522,10 @@ test('web crash resolution applies crew and frame damage once and records escape
     });
     assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === boatCrash.id), false,
       'completing a restored capsize removes the pending prompt');
+    assert.equal(current().combatLogEntries.filter(entry => entry.defenderId === canoe.id).length, 1,
+      'recovered capsize completion records its own event without reapplying effects');
+    assert.ok(current().combatLogEntries.at(-1)?.text.includes(`${sailor.name} · ${firearm.name}`),
+      'recovered completion retains the original crew and gear names');
     assert.deepEqual(
       current().pendingVehicleTreadCrashes.find(event => event.id === secondBoatCrash.id)?.resolution,
       savedSecondBoatResolution,

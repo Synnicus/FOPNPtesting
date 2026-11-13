@@ -34,6 +34,11 @@ export interface VehicleTreadCrashResolution {
   frameRolls: number[] | null;
   limbLocations: Record<string, VehicleCrashLimbLocation>;
   sinkingGearIds: string[];
+  /** Name snapshots let an interrupted capsize be completed without applying it twice. */
+  capsizeSummary?: {
+    crewNames: string[];
+    sunkGearLabels: string[];
+  };
 }
 
 const VALID_VEHICLE_CATEGORIES: VehicleCategory[] = [
@@ -132,6 +137,12 @@ export function normalizeVehicleTreadCrashResolution(
     frameRolls,
     limbLocations,
     sinkingGearIds: uniqueStringArray(source.sinkingGearIds),
+    ...(isRecord(source.capsizeSummary) ? {
+      capsizeSummary: {
+        crewNames: uniqueStringArray(source.capsizeSummary.crewNames),
+        sunkGearLabels: uniqueStringArray(source.capsizeSummary.sunkGearLabels),
+      },
+    } : {}),
   };
 }
 

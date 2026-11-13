@@ -1587,8 +1587,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(current => {
       const event = current.pendingVehicleTreadCrashes.find(item => item.id === eventId);
       if (!event) return current;
+      const capsizeSummary = event.category === 'boat' ? event.resolution?.capsizeSummary : undefined;
+      const combatLogEntries = capsizeSummary
+        ? [...(current.combatLogEntries ?? []), {
+          id: genId(),
+          createdAt: Date.now(),
+          kind: 'action' as const,
+          defenderId: event.vehicleCharacterId,
+          text: `${event.vehicleName} capsized. Crew overboard: ${capsizeSummary.crewNames.join(', ') || 'none'}. `
+            + `Sunk gear: ${capsizeSummary.sunkGearLabels.join(', ') || 'none'}.`,
+        }]
+        : current.combatLogEntries;
       return {
         ...current,
+        combatLogEntries,
         tacticalBoard: event.cause === 'pilot-failure' || event.cause === 'nudge'
           ? {
             ...current.tacticalBoard,

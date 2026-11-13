@@ -322,6 +322,13 @@ function VehicleCrashResolutionModalForEvent(props: Props) {
 
   const applyCapsize = () => {
     if (!event || !vehicleCharacter?.vehicle || applyingRef.current) return;
+    const capsizeSummary = event.resolution?.capsizeSummary ?? {
+      crewNames: seaOccupants.map(character => character.name),
+      sunkGearLabels: gearCandidates
+        .filter(item => sinkingGearIds.includes(item.key))
+        .map(item => item.label),
+    };
+    updateResolution({ capsizeSummary });
     if (vehicleCharacter.vehicle.capsized) {
       props.onComplete(event.id);
       return;
