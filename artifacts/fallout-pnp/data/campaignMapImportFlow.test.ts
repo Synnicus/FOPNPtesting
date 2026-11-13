@@ -161,6 +161,7 @@ const originalCampaignMaps: CampaignMap[] = [{
   locations: [],
   party: [],
 }];
+const originalCampaignMapsSnapshot = structuredClone(originalCampaignMaps);
 const validMapJson = JSON.stringify({
   format: 'fallout-pnp-map',
   version: 1,
@@ -266,7 +267,12 @@ async function renderPanel(platform: 'web' | 'ios') {
 
 function assertUnchanged(ui: Awaited<ReturnType<typeof renderPanel>>) {
   assert.deepEqual(ui.changes, [], 'failed or cancelled imports do not update campaign state');
-  assert.deepEqual(originalCampaignMaps.map(map => map.id), ['saved-map']);
+  assert.deepEqual(originalCampaignMaps, originalCampaignMapsSnapshot, 'cancelled imports do not mutate saved maps');
+}
+
+function assertDuplicateMapConfirmationVisible(ui: Awaited<ReturnType<typeof renderPanel>>) {
+  assert.ok(ui.renderer.root.findByProps({ testID: 'campaign-map-import-cancel' }));
+  assert.ok(ui.renderer.root.findByProps({ testID: 'campaign-map-import-copy' }));
 }
 
 function assertImportError(ui: Awaited<ReturnType<typeof renderPanel>>, expectedMessage: string) {
@@ -289,6 +295,7 @@ for (const platform of ['web', 'ios'] as const) {
         await new Promise(resolve => setImmediate(resolve));
       }
 
+      assertDuplicateMapConfirmationVisible(ui);
       assert.equal(ui.changes.length, 0, 'showing the update choice does not change the campaign');
       await ui.press('campaign-map-import-update');
       assert.equal(ui.changes.length, 1);
@@ -327,6 +334,7 @@ for (const platform of ['web', 'ios'] as const) {
         await new Promise(resolve => setImmediate(resolve));
       }
 
+      assertDuplicateMapConfirmationVisible(ui);
       await ui.press('campaign-map-import-cancel');
       assertUnchanged(ui);
     } finally {
@@ -336,41 +344,53 @@ for (const platform of ['web', 'ios'] as const) {
   });
 }
 
-test('adding a copy lets the GM name it and preserves imported artwork and positions', async () => {
-  const ui = await renderPanel('web');
-  try {
-    await ui.openMapImport();
-    ui.input!.files = [{ text: async () => revisedMapJson }];
-    await act(async () => ui.input!.onchange?.());
-    await ui.press('campaign-map-import-copy');
-    assert.equal(ui.changes.length, 0, 'opening the naming prompt does not change the campaign');
+for (const platform of ['web', 'ios'] as const) {
+  test(`adding a copy on ${platform} appends one map with a distinct ID`, async () => {
+    const ui = await renderPanel(platform);
+    try {
+      if (platform === 'web') {
+        await ui.openMapImport();
+        ui.input!.files = [{ text: async () => revisedMapJson }];
+        await act(async () => ui.input!.onchange?.());
+      } else {
+        globals.__campaignMapPickResult = { text: async () => revisedMapJson };
+        await ui.openMapImport();
+        await new Promise(resolve => setImmediate(resolve));
+      }
 
-    const nameInput = ui.renderer!.root.findByProps({ testID: 'campaign-map-import-copy-name' });
-    await act(async () => nameInput.props.onChangeText('Distinct revision'));
-    await ui.press('campaign-map-import-copy-confirm');
+      assertDuplicateMapConfirmationVisible(ui);
+      await ui.press('campaign-map-import-copy');
+      assert.equal(ui.changes.length, 0, 'opening the naming prompt does not change the campaign');
 
-    assert.equal(ui.changes.length, 1);
-    assert.equal(ui.changes[0].campaignMaps.length, 2);
-    assert.equal(ui.changes[0].campaignMaps[0].id, 'saved-map');
-    assert.notEqual(ui.changes[0].campaignMaps[1].id, 'saved-map');
-    assert.deepEqual(ui.changes[0].campaignMaps[1], {
-      id: ui.changes[0].campaignMaps[1].id,
-      name: 'Distinct revision',
-      description: 'Revised export',
-      tintMarkersToTheme: false,
-      imageDataUri: 'data:image/png;base64,bmV3',
-      imageWidth: 1200,
-      imageHeight: 800,
-      markerIcons: [{ id: 'custom-marker', name: 'Custom marker', imageDataUri: 'data:image/png;base64,bWFya2Vy' }],
-      locations: [{
-        id: 'new-location', name: 'New gate', description: '', iconId: 'custom-marker', x: 0.7, y: 0.8,
-      }],
-      party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
-    });
-  } finally {
-    await ui.unmount();
-  }
-});
+      const nameInput = ui.renderer.root.findByProps({ testID: 'campaign-map-import-copy-name' });
+      await act(async () => nameInput.props.onChangeText('Distinct revision'));
+      await ui.press('campaign-map-import-copy-confirm');
+
+      assert.equal(ui.changes.length, 1);
+      assert.equal(ui.changes[0].campaignMaps.length, originalCampaignMaps.length + 1);
+      assert.deepEqual(ui.changes[0].campaignMaps[0], originalCampaignMapsSnapshot[0]);
+      assert.notEqual(ui.changes[0].campaignMaps[1].id, 'saved-map');
+      assert.notEqual(ui.changes[0].campaignMaps[1].id, 'imported-map');
+      assert.deepEqual(ui.changes[0].campaignMaps[1], {
+        id: ui.changes[0].campaignMaps[1].id,
+        name: 'Distinct revision',
+        description: 'Revised export',
+        tintMarkersToTheme: false,
+        imageDataUri: 'data:image/png;base64,bmV3',
+        imageWidth: 1200,
+        imageHeight: 800,
+        markerIcons: [{ id: 'custom-marker', name: 'Custom marker', imageDataUri: 'data:image/png;base64,bWFya2Vy' }],
+        locations: [{
+          id: 'new-location', name: 'New gate', description: '', iconId: 'custom-marker', x: 0.7, y: 0.8,
+        }],
+        party: [{ characterId: 'character-2', x: 0.5, y: 0.6 }],
+      });
+    } finally {
+      globals.__campaignMapPickResult = undefined;
+      await ui.unmount();
+    }
+  });
+}
 
 test('canceling the map-copy name prompt does not add a map', async () => {
   const ui = await renderPanel('web');
