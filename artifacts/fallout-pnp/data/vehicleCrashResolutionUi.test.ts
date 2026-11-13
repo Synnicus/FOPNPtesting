@@ -125,7 +125,7 @@ test('web crash resolution applies crew and frame damage once and records escape
     const current = () => app as ReturnType<typeof useApp>;
     function CrashHarness() {
       app = useApp();
-      const event = app.pendingVehicleTreadCrashes[0] ?? null;
+      const event = app.pendingVehicleTreadCrashes.find(item => !item.dismissed) ?? null;
       if (!event || (event.category !== 'boat' && !event.resolution?.crashRolls)) return null;
       return React.createElement(VehicleCrashResolutionModal, {
         exitMode: 'automatic',
@@ -201,8 +201,24 @@ test('web crash resolution applies crew and frame damage once and records escape
       });
     });
 
-    const submit = renderer!.root.findByProps({ testID: 'tread-crash-apply-results' });
+    let submit = renderer!.root.findByProps({ testID: 'tread-crash-apply-results' });
     assert.equal(submit.props.disabled, false, 'the completed roll can be applied');
+
+    await act(async () => {
+      (renderer!.root.findByProps({ testID: 'tread-crash-close' }).props.onPress as () => void)();
+    });
+    assert.equal(current().pendingVehicleTreadCrashes.find(event => event.id === crash.id)?.dismissed, true,
+      'closing the rolled crash hides the sheet without completing it');
+    assert.equal(renderer!.root.findAllByProps({ testID: 'tread-crash-apply-results' }).length, 0,
+      'a dismissed crash cannot be applied from the combat screen');
+    await act(async () => current().reopenPendingVehicleTreadCrash(crash.id));
+    submit = renderer!.root.findByProps({ testID: 'tread-crash-apply-results' });
+    assert.equal(submit.props.disabled, false, 'reopening restores the saved, applicable roll');
+    assert.equal(renderer!.root.findByProps({ testID: `tread-crash-result-${pilot.id}` }) !== undefined, true,
+      'the pilot roll is preserved after reopening');
+    assert.equal(renderer!.root.findByProps({ testID: 'tread-crash-frame-rolls' }) !== undefined, true,
+      'the frame roll is preserved after reopening');
+
     const apply = submit.props.onPress as () => void;
     await act(async () => {
       apply();
@@ -238,6 +254,32 @@ test('web crash resolution applies crew and frame damage once and records escape
     assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === crash.id), false,
       'successful application completes and removes the pending crash');
     assert.equal(updatedPilot.injuries.length, 1, 'repeat presses do not duplicate injuries');
+
+    await act(async () => {
+      assert.equal(await current().retryCampaignSave(), true, 'the applied crash result is saved before reload');
+      await renderer!.unmount();
+      renderer = undefined;
+      app = undefined;
+      renderer = create(React.createElement(AppProvider, null, React.createElement(CrashHarness)));
+    });
+    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === crash.id), false,
+      'an applied crash does not return when combat is revisited after reload');
+    const reloadedPilot = current().characters.find(character => character.id === pilot.id)!;
+    const reloadedPassenger = current().characters.find(character => character.id === passenger.id)!;
+    const reloadedVehicle = current().characters.find(character => character.id === vehicle.id)!;
+    assert.equal(reloadedPilot.currentHp, 10, 'the pilot damage and head-wound cap are not applied again');
+    assert.equal(reloadedPilot.injuries.filter(injury => injury.isActive && injury.location === 'leftArm').length, 1,
+      'the broken-limb injury remains recorded exactly once after reload');
+    assert.deepEqual(reloadedPilot.wreckageEscape, updatedPilot.wreckageEscape);
+    assert.equal(reloadedPassenger.currentHp, 74, 'the passenger damage remains applied exactly once after reload');
+    assert.deepEqual(reloadedPassenger.wreckageEscape, updatedPassenger.wreckageEscape);
+    assert.equal(
+      reloadedVehicle.vehicle!.systems.find(system => system.kind === 'structure')!.currentHp,
+      structureBefore.currentHp - 7,
+      'frame damage remains applied exactly once after reload',
+    );
+    assert.equal(renderer!.root.findAllByProps({ testID: 'tread-crash-apply-results' }).length, 0,
+      'revisiting combat cannot reopen an already-applied crash');
 
     const canoe = spawnVehicleCharacter(BUILT_IN_VEHICLES.find(item => item.id === 'canoe')!, 'capsize-vehicle');
     const firearm = BUILT_IN_WEAPONS.find(weapon => weapon.category === 'smallGuns')!;

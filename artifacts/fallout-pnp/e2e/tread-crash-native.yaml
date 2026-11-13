@@ -112,8 +112,29 @@ appId: ${APP_ID}
     text: ".*restrained.*"
 - assertVisible:
     id: tread-crash-result-${TEST_PASSENGER_ONE_ID}
+
+# The pilot may have a broken limb; choosing a location only when the roll
+# requires one keeps the native flow deterministic for every random result.
 - tapOn:
-    id: tread-crash-close
+    id: crash-limb-${TEST_PILOT_ONE_ID}-leftArm
+    optional: true
+- tapOn:
+    id: crash-limb-${TEST_PILOT_ONE_ID}-rightArm
+    optional: true
+- tapOn:
+    id: crash-limb-${TEST_PILOT_ONE_ID}-leftLeg
+    optional: true
+- tapOn:
+    id: crash-limb-${TEST_PILOT_ONE_ID}-rightLeg
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: tread-crash-apply-results
+    direction: DOWN
+- tapOn:
+    id: tread-crash-apply-results
+- assertNotVisible:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
 
 # Advance to the second shooter. This vehicle is moving, but its token has no
 # captured speed, so the GM must enter the speed instead.
@@ -215,6 +236,8 @@ appId: ${APP_ID}
 - tapOn: "Combat"
 - tapOn:
     id: initiative-round-tracker-toggle
+- assertNotVisible:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
 - assertVisible:
     id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
 - tapOn:
