@@ -9,6 +9,7 @@ import {
   INJURY_LOCATION_INFO,
   isInjuryLocation,
   isInjurySeverity,
+  updateInjuryCause,
 } from './injuries.ts';
 
 const injury = (
@@ -151,6 +152,72 @@ test('deactivating an injury preserves its cause and restores penalties when rea
   assert.equal(computeInjurySkillPenalty(reactivated, 'repair'), -10);
   assert.equal(computeInjuryEffects(reactivated).effectiveAgility, 5);
   assert.equal(computeInjuryEffects(reactivated).cannotUseTwoHanded, true);
+});
+
+test('editing or clearing injury causes preserves active status and combat penalties', () => {
+  const initialInjuries = [
+    {
+      ...injury('leftArm', { repair: -10 }),
+      id: 'active-arm',
+      source: 'Raider with 10mm pistol',
+    },
+    {
+      ...injury('leftLeg', { repair: -5 }, false),
+      id: 'inactive-leg',
+      source: 'Fall from a damaged catwalk',
+    },
+  ];
+  const initialCharacter = { special, traits: [], injuries: initialInjuries };
+  const initialEffects = computeInjuryEffects(initialCharacter);
+  const initialSkillPenalty = computeInjurySkillPenalty(initialCharacter, 'repair');
+  const initialEffectiveInjuryIds = getEffectiveCripplingInjuries(initialCharacter)
+    .map(({ id }) => id);
+
+  const editedInjuries = updateInjuryCause(
+    initialInjuries,
+    'active-arm',
+    '  Corrected raider attribution  ',
+  );
+  const afterEdit = { ...initialCharacter, injuries: editedInjuries };
+  assert.equal(editedInjuries[0].source, 'Corrected raider attribution');
+  assert.equal(editedInjuries[0].isActive, true);
+  assert.equal(editedInjuries[1].isActive, false);
+  assert.deepEqual(computeInjuryEffects(afterEdit), initialEffects);
+  assert.equal(computeInjurySkillPenalty(afterEdit, 'repair'), initialSkillPenalty);
+  assert.deepEqual(
+    getEffectiveCripplingInjuries(afterEdit).map(({ id }) => id),
+    initialEffectiveInjuryIds,
+  );
+
+  const editedInactiveInjuries = updateInjuryCause(
+    editedInjuries,
+    'inactive-leg',
+    'Corrected fall attribution',
+  );
+  const afterInactiveEdit = { ...initialCharacter, injuries: editedInactiveInjuries };
+  assert.equal(editedInactiveInjuries[1].source, 'Corrected fall attribution');
+  assert.equal(editedInactiveInjuries[0].isActive, true);
+  assert.equal(editedInactiveInjuries[1].isActive, false);
+  assert.deepEqual(computeInjuryEffects(afterInactiveEdit), initialEffects);
+  assert.equal(computeInjurySkillPenalty(afterInactiveEdit, 'repair'), initialSkillPenalty);
+  assert.deepEqual(
+    getEffectiveCripplingInjuries(afterInactiveEdit).map(({ id }) => id),
+    initialEffectiveInjuryIds,
+  );
+
+  const clearedActiveInjuries = updateInjuryCause(editedInactiveInjuries, 'active-arm', '');
+  const clearedInjuries = updateInjuryCause(clearedActiveInjuries, 'inactive-leg', '');
+  const afterClear = { ...initialCharacter, injuries: clearedInjuries };
+  assert.equal('source' in clearedInjuries[0], false);
+  assert.equal('source' in clearedInjuries[1], false);
+  assert.equal(clearedInjuries[0].isActive, true);
+  assert.equal(clearedInjuries[1].isActive, false);
+  assert.deepEqual(computeInjuryEffects(afterClear), initialEffects);
+  assert.equal(computeInjurySkillPenalty(afterClear, 'repair'), initialSkillPenalty);
+  assert.deepEqual(
+    getEffectiveCripplingInjuries(afterClear).map(({ id }) => id),
+    initialEffectiveInjuryIds,
+  );
 });
 
 test('Rabid still applies blindness while ignoring crippled limbs', () => {

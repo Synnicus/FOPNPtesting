@@ -217,6 +217,20 @@ test('injury status toggle retains cause text and pairs inactive status with hea
   assert.match(injuryCard, /character-injury-cause-edit-\$\{inj\.id\}/);
 });
 
+test('injury cause save and clear update attribution without replacing injury state', () => {
+  const saveCauseStart = characterSource.indexOf('const saveInjuryCause = (injuryId: string, cause: string) => {');
+  const saveCauseEnd = characterSource.indexOf('const renderInjuryCard = (inj: Injury) => {', saveCauseStart);
+  const saveCauseHandler = characterSource.slice(saveCauseStart, saveCauseEnd);
+  const injuryCardStart = characterSource.indexOf('const renderInjuryCard = (inj: Injury) => {');
+  const injuryCardEnd = characterSource.indexOf('const hasUnsavedChanges =', injuryCardStart);
+  const injuryCard = characterSource.slice(injuryCardStart, injuryCardEnd);
+
+  assert.ok(saveCauseStart >= 0 && saveCauseEnd > saveCauseStart);
+  assert.match(saveCauseHandler, /setChar\(current => \(\{[\s\S]*?injuries: updateInjuryCause\(current\.injuries, injuryId, cause\)/);
+  assert.match(injuryCard, /onPress=\{\(\) => saveInjuryCause\(inj\.id, injuryCauseDraft\)\}/);
+  assert.match(injuryCard, /onPress=\{\(\) => saveInjuryCause\(inj\.id, ''\)\}/);
+});
+
 test('non-Rabid characters retain normal arm, leg, and weapon restrictions in both screens', () => {
   const character = { special, traits: [], injuries };
   const effects = computeInjuryEffects(character);
