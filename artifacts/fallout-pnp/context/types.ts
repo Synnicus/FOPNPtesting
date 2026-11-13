@@ -153,6 +153,7 @@ export interface CampaignChemTag {
 
 /** Named, campaign-specific character status used by perk conditions. */
 export interface CampaignStatusDefinition {
+  /** Stable identity; changing the name must not change references to this status. */
   id: string;
   name: string;
   description: string;
@@ -219,6 +220,7 @@ export interface CustomRuleCondition {
   defenderWeaponTagLabels?: Record<string, string>;
   defenderArmorTags?: string[];
   defenderArmorTagLabels?: Record<string, string>;
+  /** Stable campaign status IDs and normalized built-in/legacy status values. */
   defenderStatuses?: string[];
   /** Chem profile tags, including stable per-chem tags such as chem:jet. */
   defenderChemTags?: string[];

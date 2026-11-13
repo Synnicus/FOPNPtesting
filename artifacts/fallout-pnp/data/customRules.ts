@@ -494,6 +494,16 @@ function characterRuleStatusTags(character: Character): Set<string> {
   return tags;
 }
 
+function characterHasRuleStatus(character: Character, statusId: string): boolean {
+  // Campaign status IDs are opaque stable identifiers, not display labels.
+  // Match them exactly so a rename (or a case-only ID difference) cannot
+  // change which saved perk condition applies.
+  if (statusId.startsWith('custom-status-')) {
+    return (character.conditions ?? []).includes(statusId);
+  }
+  return characterRuleStatusTags(character).has(normalizeRuleTag(statusId));
+}
+
 function characterChemTags(
   character: Character,
   campaignChemTags: readonly CampaignChemTag[] = [],
@@ -675,8 +685,7 @@ export function customRuleConditionMatches(
   if (!armorMatchesTags(wornArmor, condition.armorTags)) return false;
   if (condition.attackModes?.length && (!mode || !condition.attackModes.includes(mode))) return false;
   if (condition.statuses?.length) {
-    const active = characterRuleStatusTags(character);
-    if (!condition.statuses.some(status => active.has(normalizeRuleTag(status)))) return false;
+    if (!condition.statuses.some(status => characterHasRuleStatus(character, status))) return false;
   }
   if (condition.attackerRaces?.length
     && !condition.attackerRaces.some(race => race === character.race)) return false;
@@ -709,8 +718,7 @@ export function customRuleConditionMatches(
   if (condition.defenderArmorTags?.length
     && !armorMatchesTags(defenderContext?.armor ?? [], condition.defenderArmorTags)) return false;
   if (condition.defenderStatuses?.length) {
-    const active = new Set(defender ? characterRuleStatusTags(defender) : []);
-    if (!condition.defenderStatuses.some(status => active.has(normalizeRuleTag(status)))) return false;
+    if (!defender || !condition.defenderStatuses.some(status => characterHasRuleStatus(defender, status))) return false;
   }
   if (condition.defenderChemTags?.length) {
     const active = new Set(defender

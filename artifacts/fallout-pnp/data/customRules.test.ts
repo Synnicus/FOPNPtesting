@@ -2056,6 +2056,53 @@ test('defender status perks update AC and damage resistance as the target recove
   }, 'the bonus clears after the target loses every matching status');
 });
 
+test('renaming a custom defender status preserves its ID-based AC and resistance bonuses', () => {
+  const originalStatus = {
+    id: 'custom-status-Tagged',
+    name: 'Marked by the Ash',
+    description: '',
+  };
+  const renamedStatus = { ...originalStatus, name: 'Ashbound' };
+  const perk: CustomPerkDefinition = {
+    id: 'renamed-status-defense-perk',
+    name: 'Ashbound Guard',
+    description: 'Defensive bonuses while the custom status is active.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderStatuses: [originalStatus.id] },
+    effects: [
+      { id: 'renamed-status-ac', kind: 'armorClass', value: 4 },
+      { id: 'renamed-status-fire-resistance', kind: 'damageResistance', damageType: 'fire', value: 20 },
+    ],
+  };
+  const defender = {
+    ...character,
+    id: 'renamed-status-defender',
+    conditions: [originalStatus.id],
+    perks: [{ perkId: perk.id, rank: 1 }],
+  } as unknown as Character;
+  const defenseAfterRename = computeCustomPerkEffects(defender, [perk], { defender });
+
+  assert.notEqual(originalStatus.name, renamedStatus.name);
+  assert.equal(originalStatus.id, renamedStatus.id);
+  assert.equal(defenseAfterRename.armorClass, 4);
+  assert.equal(defenseAfterRename.damageResistance.fire, 20);
+
+  const distinctStatusWithSimilarId = {
+    ...defender,
+    conditions: ['custom-status-tagged'],
+  } as Character;
+  const mismatchedDefense = computeCustomPerkEffects(
+    distinctStatusWithSimilarId,
+    [perk],
+    { defender: distinctStatusWithSimilarId },
+  );
+  assert.equal(mismatchedDefense.armorClass, 0, 'distinct custom IDs must not match after normalization');
+  assert.equal(mismatchedDefense.damageResistance.fire, undefined);
+});
+
 test('combat perk race and trait requirements follow their owner, while defender race requirements follow the target', () => {
   const attackerPerk: CustomPerkDefinition = {
     id: 'combat-attacker-race-trait',

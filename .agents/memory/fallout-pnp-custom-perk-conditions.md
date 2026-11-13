@@ -11,6 +11,12 @@ Defender race, gear, condition, position, unconsciousness, active chem, and ongo
 
 **How to apply:** When extending custom perk conditions, use the shared condition matcher and pass the current attack target plus its resolved gear into the combat calculation.
 
+Campaign-defined status conditions use opaque stable IDs and must match the character's saved status ID exactly. Display-name edits do not change those IDs; built-in and legacy status values can retain normalized matching.
+
+**Why:** Normalizing custom IDs can merge distinct IDs that differ only by case or punctuation, making a saved perk react to the wrong status.
+
+**How to apply:** Branch custom status matching by its `custom-status-` ID prefix and compare against `Character.conditions` directly.
+
 On web, the defender chem condition menu can remain expanded while switching between creating and editing perks in the same manager. Browser tests should inspect/wait for the option state before toggling the menu.
 
 **Why:** Repeatedly clicking a toggle after the form changes may close an already-open menu and make a valid saved condition appear missing.
