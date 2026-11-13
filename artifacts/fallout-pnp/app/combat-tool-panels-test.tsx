@@ -48,6 +48,7 @@ export default function CombatToolPanelsTestScreen() {
   const pilotCrashMode = searchParams?.get('pilotCrash');
   const pilotCrashFixture = pilotCrashMode === '1' || pilotCrashMode === 'boat';
   const boatCrashFixture = pilotCrashMode === 'boat';
+  const weaponSelectionFixture = searchParams?.get('weaponSelection') === '1';
   const initialSelectedId = pilotCrashFixture
     ? PILOT_CRASH_VEHICLE_ID
     : searchParams?.get('selectCharacter') === '1'
@@ -62,12 +63,14 @@ export default function CombatToolPanelsTestScreen() {
   const vehicleBlastFixture = searchParams?.get('vehicleBlast') === '1';
   const vehicleBlastTestId = `${VEHICLE_BLAST_TEST_ID}-${searchParams?.get('vehicleBlastRun') ?? 'default'}`;
   const [showVehicleBlastSheet, setShowVehicleBlastSheet] = useState(vehicleBlastFixture);
-  const [testAttackerId, setTestAttackerId] = useState(
-    pilotCrashFixture
+  const [testAttackerId, setTestAttackerId] = useState<string | null>(weaponSelectionFixture
+    ? null
+    : pilotCrashFixture
       ? PILOT_CRASH_VEHICLE_ID
-      : landscapeHudFixture ? 'browser-panel-character-0' : TEST_VEHICLE_ID,
-  );
+      : landscapeHudFixture ? 'browser-panel-character-0' : TEST_VEHICLE_ID);
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
+  const [testPreviewAttackWeaponIds, setTestPreviewAttackWeaponIds] = useState<Record<string, string>>({});
+  const [testSelectedAttackWeaponId, setTestSelectedAttackWeaponId] = useState<string | null>(null);
   const [vehicleBlastFixtureVehicle, setVehicleBlastFixtureVehicle] = useState<Character | null>(null);
   const [vehicleBlastApplyCount, setVehicleBlastApplyCount] = useState(0);
   const [hudAmmoFixtureState, setHudAmmoFixtureState] = useState<HudAmmoFixtureState>('ready');
@@ -84,7 +87,23 @@ export default function CombatToolPanelsTestScreen() {
     actorName: string | null;
   } | null>(null);
   const nextTrapDeviceNumber = useRef(0);
-  const combatHudWeapons: CombatHudWeaponSlot[] = testAttackerId === TEST_VEHICLE_ID ? [] : [{
+  const previewWeaponSlots: CombatHudWeaponSlot[] = [
+    {
+      id: 'browser-preview-weapon-primary',
+      hand: 'Left hand',
+      name: 'Browser Preview Pistol',
+      modes: [{ key: 'S', name: 'Single', ap: 5 }],
+    },
+    {
+      id: 'browser-preview-weapon-secondary',
+      hand: 'Right hand',
+      name: 'Browser Preview Knife',
+      modes: [{ key: 'S', name: 'Single', ap: 4 }],
+    },
+  ];
+  const combatHudWeapons: CombatHudWeaponSlot[] = weaponSelectionFixture
+    ? testAttackerId?.startsWith('browser-panel-character-') ? previewWeaponSlots : []
+    : testAttackerId === TEST_VEHICLE_ID ? [] : [{
     id: 'browser-test-ammo-weapon',
     hand: 'Both hands',
     name: longHudLabelsFixture
@@ -451,6 +470,16 @@ export default function CombatToolPanelsTestScreen() {
       </Text>
       <Text testID="combat-tool-panels-attacker-id" style={{ display: 'none' }}>{testAttackerId}</Text>
       <Text testID="combat-tool-panels-defender-id" style={{ display: 'none' }}>{testDefenderId ?? ''}</Text>
+      {weaponSelectionFixture ? (
+        <>
+          <Text testID="combat-tool-panels-preview-weapon-ids" style={{ display: 'none' }}>
+            {JSON.stringify(testPreviewAttackWeaponIds)}
+          </Text>
+          <Text testID="combat-tool-panels-selected-attack-weapon-id" style={{ display: 'none' }}>
+            {testSelectedAttackWeaponId ?? ''}
+          </Text>
+        </>
+      ) : null}
       <Text testID="combat-tool-panels-active-id" style={{ display: 'none' }}>
         {app.initiativeEntries.find(entry => entry.isActive)?.characterId ?? ''}
       </Text>
@@ -526,17 +555,40 @@ export default function CombatToolPanelsTestScreen() {
           initialSelectedId={vehicleBlastFixture ? vehicleBlastTestId : initialSelectedId}
           attackerId={testAttackerId}
           defenderId={testDefenderId}
-          onAttackerChange={setTestAttackerId}
+          onAttackerChange={id => {
+            setTestAttackerId(id);
+            if (weaponSelectionFixture) {
+              setTestSelectedAttackWeaponId(testPreviewAttackWeaponIds[id] ?? null);
+            }
+          }}
           onDefenderChange={setTestDefenderId}
           combatPanel={null}
           isBurst={false}
           burstRangeCells={0}
           combatHudWeapons={combatHudWeapons}
-          selectedAttackWeaponId={combatHudWeapons[0]?.id ?? null}
+          getCombatHudControlsForCharacter={characterId => {
+            if (!weaponSelectionFixture || !characterId.startsWith('browser-panel-character-')) {
+              return { weaponSlots: [], selectedWeaponId: null };
+            }
+            return {
+              weaponSlots: previewWeaponSlots,
+              selectedWeaponId: testPreviewAttackWeaponIds[characterId] ?? previewWeaponSlots[0].id,
+            };
+          }}
+          selectedAttackWeaponId={weaponSelectionFixture
+            ? testSelectedAttackWeaponId
+            : combatHudWeapons[0]?.id ?? null}
           selectedFireMode="S"
           targetedAttackOptions={[]}
           onTargetedAttackSelect={() => {}}
-          onAttackWeaponSelect={() => {}}
+          onAttackWeaponSelect={(weaponId, characterId) => {
+            if (!weaponSelectionFixture) return;
+            if (characterId && characterId !== testAttackerId) {
+              setTestPreviewAttackWeaponIds(current => ({ ...current, [characterId]: weaponId }));
+            } else {
+              setTestSelectedAttackWeaponId(weaponId);
+            }
+          }}
           onToggleWeapon={() => {}}
           onReloadSelectedWeapon={() => {}}
           onFireModeSelect={() => {}}
