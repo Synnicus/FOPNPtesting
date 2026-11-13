@@ -120,6 +120,8 @@ test('vehicle Drive replaces Move and opens a floating route planner with a pre-
 
 test('failed Pilot crash resolution renders inside the combat visualizer instead of a competing modal', () => {
   const crashModal = readFileSync(resolve(testDirectory, '../components/tactical/VehicleCrashResolutionModal.tsx'), 'utf8');
+  const browserFixture = readFileSync(resolve(testDirectory, '../app/combat-tool-panels-test.tsx'), 'utf8');
+  const browserTest = readFileSync(resolve(testDirectory, '../e2e/vehicle-pilot-crash-browser.mjs'), 'utf8');
   assert.match(crashModal, /inline\?: boolean/);
   assert.match(crashModal, /testID="combat-visualizer-vehicle-crash-overlay"/);
   assert.match(crashModal, /if \(props\.inline\) \{\s*if \(!event\) return null/);
@@ -128,6 +130,11 @@ test('failed Pilot crash resolution renders inside the combat visualizer instead
   assert.match(mainScreen, /vehicleCrashPopup=\{vehicleCrashEvent/);
   assert.match(mainScreen, /<VehicleCrashResolutionModal inline \{\.\.\.vehicleCrashResolutionProps\} \/>/);
   assert.match(mainScreen, /\{!showBoard \? <VehicleCrashResolutionModal \{\.\.\.vehicleCrashResolutionProps\} \/> : null\}/);
+  assert.match(browserFixture, /vehicleCrashPopup=\{pilotCrashFixture[\s\S]*?<VehicleCrashResolutionModal\s+inline/);
+  assert.match(browserTest, /combat-visualizer-vehicle-crash-overlay/);
+  assert.match(browserTest, /tread-crash-roll-damage/);
+  assert.match(browserTest, /tread-crash-apply-results/);
+  assert.match(browserTest, /combat-hud-end-turn/);
 });
 
 test('capsized sea vehicles render overturned in 3D and carry a clear 2D marker', () => {

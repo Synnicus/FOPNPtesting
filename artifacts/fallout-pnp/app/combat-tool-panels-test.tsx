@@ -11,8 +11,11 @@ import type { AreaAttack, AreaDamageProfile } from '@/data/areaEffects';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 import { makeBoardToken, type BoardCell, type BoardToken } from '@/data/tacticalBoard';
+import VehicleCrashResolutionModal from '@/components/tactical/VehicleCrashResolutionModal';
 
 const TEST_VEHICLE_ID = 'browser-panel-vehicle';
+const PILOT_CRASH_VEHICLE_ID = 'browser-pilot-crash-vehicle';
+const PILOT_CRASH_PILOT_ID = 'browser-pilot-crash-pilot';
 const VEHICLE_BLAST_TEST_ID = 'browser-blast-vehicle';
 const VEHICLE_BLAST_PROFILE_ID = 'browser-vehicle-blast';
 const VEHICLE_BLAST_PROFILE: AreaDamageProfile = {
@@ -42,9 +45,12 @@ export default function CombatToolPanelsTestScreen() {
   const searchParams = Platform.OS === 'web' && typeof window !== 'undefined'
     ? new URLSearchParams(window.location.search)
     : null;
-  const initialSelectedId = searchParams?.get('selectCharacter') === '1'
-    ? 'browser-panel-character-0'
-    : searchParams?.get('selectVehicle') === '1' ? TEST_VEHICLE_ID : null;
+  const pilotCrashFixture = searchParams?.get('pilotCrash') === '1';
+  const initialSelectedId = pilotCrashFixture
+    ? PILOT_CRASH_VEHICLE_ID
+    : searchParams?.get('selectCharacter') === '1'
+      ? 'browser-panel-character-0'
+      : searchParams?.get('selectVehicle') === '1' ? TEST_VEHICLE_ID : null;
   const landscapeHudFixture = searchParams?.get('hudFit') === '1';
   const fitEdgesEnabled = searchParams?.get('fitEdges') === '1';
   const popupLayerFixture = searchParams?.get('popupLayer') === '1';
@@ -54,7 +60,9 @@ export default function CombatToolPanelsTestScreen() {
   const vehicleBlastTestId = `${VEHICLE_BLAST_TEST_ID}-${searchParams?.get('vehicleBlastRun') ?? 'default'}`;
   const [showVehicleBlastSheet, setShowVehicleBlastSheet] = useState(vehicleBlastFixture);
   const [testAttackerId, setTestAttackerId] = useState(
-    landscapeHudFixture ? 'browser-panel-character-0' : TEST_VEHICLE_ID,
+    pilotCrashFixture
+      ? PILOT_CRASH_VEHICLE_ID
+      : landscapeHudFixture ? 'browser-panel-character-0' : TEST_VEHICLE_ID,
   );
   const [testDefenderId, setTestDefenderId] = useState<string | null>(null);
   const [vehicleBlastFixtureVehicle, setVehicleBlastFixtureVehicle] = useState<Character | null>(null);
@@ -62,6 +70,8 @@ export default function CombatToolPanelsTestScreen() {
   const [hudAmmoFixtureState, setHudAmmoFixtureState] = useState<HudAmmoFixtureState>('ready');
   const [popupFixtureReady, setPopupFixtureReady] = useState(false);
   const [trapFixtureReady, setTrapFixtureReady] = useState(false);
+  const [pilotCrashFixtureReady, setPilotCrashFixtureReady] = useState(false);
+  const pilotCrashCombatStarted = useRef(false);
   const [pendingTrapCheck, setPendingTrapCheck] = useState<{ weaponId: string; cell: BoardCell } | null>(null);
   const [pendingTrapPlacement, setPendingTrapPlacement] = useState<{
     character: Character;
@@ -121,6 +131,37 @@ export default function CombatToolPanelsTestScreen() {
   useEffect(() => {
     if (!app.loaded || seeded.current) return;
     seeded.current = true;
+    if (pilotCrashFixture) {
+      const sample = PREMADE_CHARACTERS.find(character => character.premadeId === 'maverick');
+      const humvee = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
+      if (!sample || !humvee) throw new Error('The Pilot crash browser fixture requires Maverick and the Humvee.');
+      const pilot = {
+        ...createCharacterFromPremade(sample, PILOT_CRASH_PILOT_ID),
+        name: 'Browser Crash Pilot',
+      };
+      const spawnedVehicle = spawnVehicleCharacter(humvee, PILOT_CRASH_VEHICLE_ID);
+      const vehicle = {
+        ...spawnedVehicle,
+        vehicleCrew: { pilotCharacterId: pilot.id },
+        vehicle: { ...spawnedVehicle.vehicle!, inMotion: true },
+      };
+      app.addCharacter(pilot);
+      app.addCharacter(vehicle);
+      app.updateTacticalBoard(board => ({
+        ...board,
+        tokens: [
+          ...board.tokens.filter(token =>
+            token.characterId !== PILOT_CRASH_PILOT_ID && token.characterId !== PILOT_CRASH_VEHICLE_ID,
+          ),
+          {
+            ...makeBoardToken(PILOT_CRASH_VEHICLE_ID, { q: 2, r: 2 }, true),
+            speedKph: 10,
+          },
+        ],
+      }));
+      setPilotCrashFixtureReady(true);
+      return;
+    }
     if (popupLayerFixture) {
       const sample = PREMADE_CHARACTERS.find(character => character.premadeId === 'maverick');
       if (!sample) throw new Error('The browser popup-layer test requires the Maverick premade character.');
@@ -209,7 +250,74 @@ export default function CombatToolPanelsTestScreen() {
         })) : []),
       ],
     }));
-  }, [app.loaded, fitEdgesEnabled, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture, vehicleBlastTestId]);
+  }, [app.loaded, fitEdgesEnabled, pilotCrashFixture, popupLayerFixture, trapPlacementFixture, vehicleBlastFixture, vehicleBlastTestId]);
+
+  useEffect(() => {
+    if (!pilotCrashFixtureReady || pilotCrashCombatStarted.current
+      || !app.characters.some(character => character.id === PILOT_CRASH_PILOT_ID)
+      || !app.characters.some(character => character.id === PILOT_CRASH_VEHICLE_ID)
+      || !app.tacticalBoard.tokens.some(token => token.characterId === PILOT_CRASH_VEHICLE_ID)) return;
+    pilotCrashCombatStarted.current = true;
+    const pilot = app.characters.find(character => character.id === PILOT_CRASH_PILOT_ID)!;
+    const vehicle = app.characters.find(character => character.id === PILOT_CRASH_VEHICLE_ID)!;
+    app.startCombat([
+      {
+        id: 'browser-pilot-crash-pilot-entry',
+        characterId: pilot.id,
+        name: pilot.name,
+        initiative: 20,
+        sequence: pilot.sequence,
+        currentAP: pilot.maxAP,
+        maxAP: pilot.maxAP,
+        currentHp: pilot.currentHp,
+        maxHp: pilot.maxHp,
+        armorClass: pilot.armorClass,
+        tempAC: 0,
+        position: pilot.position,
+        hasActed: false,
+        isActive: false,
+      },
+      {
+        id: 'browser-pilot-crash-vehicle-entry',
+        characterId: vehicle.id,
+        turnKind: 'vehicle',
+        driverInitiative: 20,
+        hasAssignedDriver: true,
+        name: vehicle.name,
+        initiative: 20,
+        sequence: pilot.sequence,
+        currentAP: 0,
+        maxAP: 0,
+        currentHp: vehicle.currentHp,
+        maxHp: vehicle.maxHp,
+        armorClass: vehicle.armorClass,
+        tempAC: 0,
+        position: vehicle.position,
+        hasActed: false,
+        isActive: false,
+      },
+    ]);
+    app.updateTacticalBoard(board => ({
+      ...board,
+      tokens: board.tokens.map(token => token.characterId === PILOT_CRASH_VEHICLE_ID
+        ? {
+          ...token,
+          speedKph: 10,
+          path: {
+            round: 1,
+            speedKph: 10,
+            desiredSpeedKph: 10,
+            maneuver: 'straight',
+            cells: [{ q: 3, r: 2 }],
+            facing: 0,
+            check: 'pending',
+            target: 0,
+          },
+        }
+        : token),
+    }));
+    app.setActiveEntry('browser-pilot-crash-vehicle-entry');
+  }, [app.characters, app.setActiveEntry, app.startCombat, app.tacticalBoard.tokens, pilotCrashFixtureReady]);
 
   const resolveTrapCheck = (succeeded: boolean) => {
     const pending = pendingTrapCheck;
@@ -326,6 +434,21 @@ export default function CombatToolPanelsTestScreen() {
       <Text testID="combat-tool-panels-active-ap" style={{ display: 'none' }}>
         {app.initiativeEntries.find(entry => entry.isActive)?.currentAP ?? ''}
       </Text>
+      {pilotCrashFixture && pilotCrashFixtureReady ? (
+        <Text testID="pilot-crash-browser-state" style={{ display: 'none' }}>
+          {JSON.stringify({
+            activeEntryId: app.activeEntryId,
+            currentRound: app.currentRound,
+            pendingCrashes: app.pendingVehicleTreadCrashes.map(({ cause, vehicleCharacterId }) => ({
+              cause, vehicleCharacterId,
+            })),
+            pilotHp: app.characters.find(character => character.id === PILOT_CRASH_PILOT_ID)?.currentHp,
+            vehicleHp: app.characters.find(character => character.id === PILOT_CRASH_VEHICLE_ID)?.currentHp,
+            crashResolved: app.tacticalBoard.tokens.find(token => token.characterId === PILOT_CRASH_VEHICLE_ID)
+              ?.path?.crashResolved ?? false,
+          })}
+        </Text>
+      ) : null}
       <Text testID="combat-tool-panels-ammo-ap" style={{ display: 'none' }}>
         {selectedCombatantAp ?? ''}
       </Text>
@@ -414,6 +537,27 @@ export default function CombatToolPanelsTestScreen() {
                 receipt={app.areaAttackReceipt}
               />
             ) : null}
+          vehicleCrashPopup={pilotCrashFixture && app.pendingVehicleTreadCrashes.some(event => !event.dismissed) ? (
+            <VehicleCrashResolutionModal
+              inline
+              event={app.pendingVehicleTreadCrashes.find(event => !event.dismissed) ?? null}
+              exitMode={app.vehicleCrashExitMode}
+              characters={app.characters}
+              weapons={app.allWeapons}
+              armor={app.allArmor}
+              supplyNames={Object.fromEntries(
+                [...app.allAmmo, ...app.customTools, ...app.customConsumables].map(item => [item.id, item.name]),
+              )}
+              applyDamage={app.applyDamage}
+              updateCharacter={app.updateCharacter}
+              addInjury={app.addInjury}
+              setKnockedOut={app.setKnockedOut}
+              updateTacticalBoard={app.updateTacticalBoard}
+              onComplete={app.completePendingVehicleCrash}
+              onDismiss={app.dismissPendingVehicleTreadCrash}
+              updateResolution={app.updatePendingVehicleTreadCrash}
+            />
+          ) : null}
           onAreaAttack={() => {}}
           areaProfiles={[]}
           pendingTrapPlacement={trapPlacementFixture ? pendingTrapPlacement : null}
