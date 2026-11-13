@@ -175,6 +175,75 @@ test('an older failed campaign save cannot undo a newer successful save', async 
     'the older failure cannot replace the newer stored campaign');
 });
 
+test('campaign reload refunds original custom perk grants after the perk is edited', () => {
+  const originalPerk: CustomPerkDefinition = {
+    id: 'reload-edited-grant-perk',
+    name: 'Saved Training',
+    description: 'One-time skill and SPECIAL grants.',
+    category: 'utility',
+    minLevel: 1,
+    maxRanks: 2,
+    programmatic: true,
+    effects: [
+      { id: 'skill-grant', kind: 'skillBonus', skill: 'smallGuns', value: 4, application: 'oneTime' },
+      { id: 'special-grant', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
+    ],
+  };
+  const editedPerk: CustomPerkDefinition = {
+    ...originalPerk,
+    effects: [
+      { id: 'skill-grant', kind: 'skillBonus', skill: 'energyWeapons', value: 9, application: 'oneTime' },
+      { id: 'special-grant', kind: 'specialBonus', special: 'endurance', value: 3, application: 'oneTime' },
+    ],
+  };
+  const originalCharacter = {
+    ...spawnBestiaryTemplate(MANUAL_BESTIARY.find(template => template.id === 'brahmin')!, BUILT_IN_WEAPONS, 'Grant Owner', 'grant-owner'),
+    perks: [{ perkId: originalPerk.id, rank: 2 }],
+  };
+  const rankTwo = syncCustomPerkOneTimeGrants(originalCharacter, originalPerk, 0, 2);
+  const editedAfterGrant = {
+    ...rankTwo,
+    special: {
+      ...rankTwo.special,
+      strength: rankTwo.special.strength + 2,
+      agility: rankTwo.special.agility + 1,
+    },
+  };
+  const storage = JSON.stringify({
+    customPerks: [editedPerk],
+    characters: [editedAfterGrant],
+  });
+  const restored = JSON.parse(storage) as {
+    customPerks: CustomPerkDefinition[];
+    characters: Character[];
+  };
+  const restoredPerk = restored.customPerks[0];
+  const restoredCharacter = restored.characters[0];
+  assert.deepEqual(restoredCharacter.perks[0].appliedCustomPerkGrants, [
+    { effectId: 'skill-grant', rank: 1, kind: 'skillBonus', amount: 4, skill: 'smallGuns' },
+    { effectId: 'special-grant', rank: 1, kind: 'specialBonus', amount: 1, special: 'strength' },
+    { effectId: 'skill-grant', rank: 2, kind: 'skillBonus', amount: 4, skill: 'smallGuns' },
+    { effectId: 'special-grant', rank: 2, kind: 'specialBonus', amount: 1, special: 'strength' },
+  ], 'campaign storage retains each grant’s original rank, target, and amount');
+
+  const partialRefund = syncCustomPerkOneTimeGrants(restoredCharacter, restoredPerk, 2, 1);
+  assert.equal(partialRefund.special.strength, originalCharacter.special.strength + 1 + 2,
+    'rank-two refund removes its original Strength point while preserving the later edit');
+  assert.equal(partialRefund.special.endurance, originalCharacter.special.endurance);
+  assert.equal(partialRefund.special.agility, originalCharacter.special.agility + 1);
+  assert.deepEqual(computeCustomPerkEffects(partialRefund, [restoredPerk]).skillBonuses, {
+    smallGuns: 4,
+  }, 'remaining rank still grants the original skill target and amount');
+
+  const fullRefund = reverseCustomPerkOneTimeGrants(partialRefund, restoredPerk.id);
+  assert.equal(fullRefund.special.strength, originalCharacter.special.strength + 2,
+    'the remaining recorded Strength point is reversed');
+  assert.equal(fullRefund.special.endurance, originalCharacter.special.endurance);
+  assert.equal(fullRefund.special.agility, originalCharacter.special.agility + 1);
+  assert.deepEqual(computeCustomPerkEffects(fullRefund, [restoredPerk]).skillBonuses, {},
+    'all recorded skill grants are removed without applying the edited effect');
+});
+
 test('AppProvider campaign storage lifecycle', async (t) => {
   const brahmin = MANUAL_BESTIARY.find(template => template.id === 'brahmin')!;
   const campaignChemTag: CampaignChemTag = {

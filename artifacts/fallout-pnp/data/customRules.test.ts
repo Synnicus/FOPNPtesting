@@ -1919,6 +1919,78 @@ test('custom perk one-time skill and SPECIAL grants are recorded per rank and re
   assert.equal(ongoing.specialBonuses.luck, 1);
 });
 
+test('edited one-time perk effects refund their recorded targets and amounts', () => {
+  const originalPerk: CustomPerkDefinition = {
+    id: 'edited-grant-perk',
+    name: 'Focused Training',
+    description: 'Permanent skill and SPECIAL grants.',
+    category: 'utility',
+    minLevel: 1,
+    maxRanks: 2,
+    programmatic: true,
+    effects: [
+      { id: 'skill-grant', kind: 'skillBonus', skill: 'smallGuns', value: 4, application: 'oneTime' },
+      { id: 'special-grant', kind: 'specialBonus', special: 'strength', value: 1, application: 'oneTime' },
+    ],
+  };
+  const editedPerk: CustomPerkDefinition = {
+    ...originalPerk,
+    effects: [
+      { id: 'skill-grant', kind: 'skillBonus', skill: 'energyWeapons', value: 9, application: 'oneTime' },
+      { id: 'special-grant', kind: 'specialBonus', special: 'endurance', value: 3, application: 'oneTime' },
+    ],
+  };
+  const original = {
+    ...character,
+    special: { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+    skills: { ...DEFAULT_SKILLS },
+    perks: [{ perkId: originalPerk.id, rank: 0 }],
+  } as Character;
+  const rankTwo = syncCustomPerkOneTimeGrants(original, originalPerk, 0, 2);
+  const laterEdits = {
+    ...rankTwo,
+    special: {
+      ...rankTwo.special,
+      strength: rankTwo.special.strength + 2,
+      agility: rankTwo.special.agility + 1,
+    },
+    skills: { ...rankTwo.skills, smallGuns: rankTwo.skills.smallGuns + 6 },
+  };
+
+  // A saved campaign keeps the edited definition and the character's original grant snapshots.
+  const reloaded = JSON.parse(JSON.stringify({
+    customPerk: editedPerk,
+    character: laterEdits,
+  })) as { customPerk: CustomPerkDefinition; character: Character };
+  const afterPartialRefund = syncCustomPerkOneTimeGrants(
+    reloaded.character,
+    reloaded.customPerk,
+    2,
+    1,
+  );
+
+  assert.equal(afterPartialRefund.special.strength, 8,
+    'rank-two refund removes its original +1 Strength, not the edited +3 Endurance');
+  assert.equal(afterPartialRefund.special.endurance, 5);
+  assert.equal(afterPartialRefund.special.agility, 6, 'unrelated SPECIAL edits remain');
+  assert.equal(afterPartialRefund.skills.smallGuns, laterEdits.skills.smallGuns,
+    'unrelated skill edits remain');
+  assert.deepEqual(computeCustomPerkEffects(afterPartialRefund, [reloaded.customPerk]).skillBonuses, {
+    smallGuns: 4,
+  }, 'the remaining rank keeps its original skill target and amount');
+  assert.equal(afterPartialRefund.perks[0].appliedCustomPerkGrants?.length, 2,
+    'only rank-one grant snapshots remain');
+
+  const afterFullRefund = syncCustomPerkOneTimeGrants(afterPartialRefund, reloaded.customPerk, 1, 0);
+  assert.equal(afterFullRefund.special.strength, 7,
+    'full refund removes rank one using its recorded +1 Strength');
+  assert.equal(afterFullRefund.special.endurance, 5);
+  assert.equal(afterFullRefund.special.agility, 6);
+  assert.equal(afterFullRefund.skills.smallGuns, laterEdits.skills.smallGuns);
+  assert.deepEqual(computeCustomPerkEffects(afterFullRefund, [reloaded.customPerk]).skillBonuses, {},
+    'full refund removes the original skill grant source without applying the edited effect');
+});
+
 test('deleted custom perk rank refunds reverse only grants from removed ranks', () => {
   const deletedPerkId = 'deleted-custom-perk';
   const characterWithDeletedPerk = {
