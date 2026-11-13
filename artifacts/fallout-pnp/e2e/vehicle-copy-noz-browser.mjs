@@ -260,6 +260,38 @@ async function verifyCopy(vehicle) {
     `${vehicle.name}: changing the source should update its tank status`);
   await clickTestId('vehicle-details-close');
 
+  await openCatalogDetails(vehicle.id);
+  await clickTestId('vehicle-details-edit');
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-enhancement-noz_booster"]')`,
+    `${vehicle.name} enhancement editor`,
+  );
+  await clickTestId('vehicle-enhancement-noz_booster');
+  await clickTestId('vehicle-form-save');
+  await openCatalogDetails(vehicle.id);
+  assert.equal(await statusText(), null,
+    `${vehicle.name}: tank status should be hidden while NOz is removed`);
+  await clickTestId('vehicle-details-close');
+
+  await openCatalogDetails(vehicle.id);
+  await clickTestId('vehicle-details-edit');
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-enhancement-noz_booster"]')`,
+    `${vehicle.name} enhancement restoration editor`,
+  );
+  await clickTestId('vehicle-enhancement-noz_booster');
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-nitrous-tanks-available"]')`,
+    `${vehicle.name} restored NOz tank control`,
+  );
+  await assertFormTankCheckbox(changedSourceStatus === 'Available',
+    `${vehicle.name} restored NOz form`, tankAvailableColor);
+  await clickTestId('vehicle-form-save');
+  await openCatalogDetails(vehicle.id);
+  assert.equal(await statusText(), changedSourceStatus,
+    `${vehicle.name}: restoring NOz should restore the saved tank status in details`);
+  await clickTestId('vehicle-details-close');
+
   await openCatalogDetails(copyTestId.replace('vehicle-catalog-open-', ''));
   assert.equal(await statusText(), vehicle.nitrousTanksAvailable ? 'Available' : 'Unavailable',
     `${copyName}: changing the source should not change the copied tank status`);
