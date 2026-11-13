@@ -44,6 +44,8 @@ pnpm --filter @workspace/fallout-pnp run test:native:character-actions
 
 The flow adds four uniquely named characters and deletes only its own Beta copy. It verifies canceling and confirming healing, storage/return, copying, reordering, and deletion. It edits Delta's name and Endurance through the character form, closes the form, cancels the discard prompt, confirms the Endurance 6 edit remains available, and saves it. It then raises Endurance to 7, confirms discard, and verifies the saved Endurance remains 6 with Max HP 32. Before and after a cold app restart, it confirms the saved Endurance and derived Max HP, plus the edited name, unrelated Beta character, healed and stored Alpha, surviving Alpha copy, deleted Beta copy, and Gamma-before-Beta order. The canceled Gamma copy, canceled storage return, canceled reorder, and discarded Endurance edit remain unapplied. Backstory opens without an action prompt. Use a disposable campaign because the test characters remain in the campaign after the run. This must run on a native device or simulator; the rule test covers the shared web/native modal wiring but does not replace device interaction testing.
 
+The same flow creates a uniquely named skill-test character, purchases one Small Guns point at Agility 5, then raises Agility to 6 and saves. It checks that Small Guns is 30% (new base 29 plus the purchased point), and that the `Base 29 +1 pts` detail remains after a cold app restart. The test character remains in the campaign; use a disposable campaign/device. Run this on a native device or simulator because browser previews and source-level tests do not verify native persistence.
+
 # Native imported injury attribution regression
 
 Run against an installed, launchable Android or iOS build using:

@@ -22,6 +22,54 @@ appId: ${APP_ID}
 - tapOn:
     id: character-save
 
+# Buy one Small Guns point, then raise Agility. The new base is 29 and the
+# purchased point must remain, so the saved skill value is 30.
+- tapOn: "NEW"
+- tapOn:
+    id: character-name-input
+- inputText: ${TEST_NAME}-Skill
+- hideKeyboard
+- tapOn: "Skills"
+- scrollUntilVisible:
+    element:
+      id: character-skill-smallGuns-increase
+    direction: DOWN
+- assertVisible:
+    id: character-skill-smallGuns-details
+    text: "Base 25"
+- tapOn:
+    id: character-skill-smallGuns-increase
+- assertVisible:
+    id: character-skill-smallGuns-details
+    text: "Base 25 +1 pts"
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "26%"
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-agility-increase
+    direction: DOWN
+- tapOn:
+    id: character-special-agility-increase
+- assertVisible:
+    id: character-special-agility-effective
+    text: "6"
+- tapOn: "Skills"
+- scrollUntilVisible:
+    element:
+      id: character-skill-smallGuns-increase
+    direction: DOWN
+- assertVisible:
+    id: character-skill-smallGuns-details
+    text: "Base 29 +1 pts"
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "30%"
+- tapOn:
+    id: character-save
+- assertVisible: ${TEST_NAME}-Skill
+
 # The separate rank control refunds one point; the full-refund control clears
 # every remaining rank and returns all of its points.
 - tapOn: "NEW"
@@ -355,6 +403,27 @@ appId: ${APP_ID}
 - stopApp
 - launchApp
 - tapOn: "Characters"
+- scrollUntilVisible:
+    element: ${TEST_NAME}-Skill
+    direction: DOWN
+- tapOn: ${TEST_NAME}-Skill
+- tapOn: "SPECIAL"
+- assertVisible:
+    id: character-special-agility-effective
+    text: "6"
+- tapOn: "Skills"
+- scrollUntilVisible:
+    element:
+      id: character-skill-smallGuns-increase
+    direction: DOWN
+- assertVisible:
+    id: character-skill-smallGuns-details
+    text: "Base 29 +1 pts"
+- assertVisible:
+    id: character-skill-smallGuns-effective
+    text: "30%"
+- tapOn:
+    id: character-save
 - scrollUntilVisible:
     element: "${TEST_NAME}-Alpha (Clone)"
     direction: DOWN

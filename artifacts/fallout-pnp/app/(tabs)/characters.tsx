@@ -2009,7 +2009,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                         </TouchableOpacity>
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 13, fontFamily: 'Inter_500Medium', color: isTagged ? colors.primary : colors.foreground }} numberOfLines={1}>{SKILL_LABELS[sk]}</Text>
-                          <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                          <Text testID={`character-skill-${sk}-details`} style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
                             Base {base}{offset > 0 ? ` +${offset} pts` : ''}{freeTag ? ' +20 Ham Fisted (locked)' : isTagged ? ' +20 tagged' : ''}
                           </Text>
                         </View>
