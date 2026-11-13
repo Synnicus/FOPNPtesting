@@ -2284,6 +2284,49 @@ test('portable campaigns retain low-HP perk triggers and their below-threshold b
   'the effect activates below the configured threshold after transfer and reload');
 });
 
+test('portable campaigns retain defender-trait perk conditions and behavior after reload', () => {
+  const customPerk: CustomPerkDefinition = {
+    id: 'trait-target-bonus',
+    name: 'Trait Target Bonus',
+    description: 'A bonus against targets with selected traits.',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    conditions: { defenderTraits: ['gifted', 'night_person'] },
+    effects: [{ id: 'trait-target-hit', kind: 'toHit', value: 4 }],
+  };
+  const owner: Character = {
+    ...character,
+    perks: [{ perkId: customPerk.id, rank: 1 }],
+  };
+  const exported = createCampaignBundle({
+    ...state,
+    characters: [owner],
+    customPerks: [customPerk],
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(exported));
+
+  assert.equal(imported.ok, true);
+  if (!imported.ok || imported.source !== 'portable') return;
+  assert.deepEqual(imported.bundle.state.customPerks?.[0].conditions, customPerk.conditions);
+
+  const reloadedBundle = createCampaignBundle(imported.bundle.state, []);
+  const reloaded = parseCampaignFile(JSON.stringify(reloadedBundle));
+  assert.equal(reloaded.ok, true);
+  if (!reloaded.ok || reloaded.source !== 'portable') return;
+
+  const transferredPerk = reloaded.bundle.state.customPerks?.[0];
+  const transferredOwner = reloaded.bundle.state.characters[0];
+  assert.deepEqual(transferredPerk?.conditions, customPerk.conditions);
+  assert.equal(computeCustomPerkEffects(transferredOwner, [transferredPerk!], {
+    defender: { ...character, traits: ['fast_shot', 'night_person'] },
+  }).toHit, 4, 'a transferred condition matches a selected defender trait');
+  assert.equal(computeCustomPerkEffects(transferredOwner, [transferredPerk!], {
+    defender: { ...character, traits: ['fast_shot'] },
+  }).toHit, 0, 'a transferred condition rejects a defender without a selected trait');
+});
+
 test('portable campaign imports reject invalid low-HP perk thresholds and accept the full valid range', () => {
   const customPerk: CustomPerkDefinition = {
     id: 'low-health-import-check',
