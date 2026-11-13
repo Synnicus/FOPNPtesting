@@ -47,6 +47,7 @@ import {
   campaignPortraitRestoreFailureMessage,
   parseCampaignFile,
   portraitAsset,
+  readPortablePortraitAsset,
   restoreAndCommitCampaign,
   vehiclePortraitAsset,
   type CampaignStateSnapshot,
@@ -3918,6 +3919,25 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           'a fresh provider reload still references the restored portrait');
         assert.equal(portraitFiles.get(reloadedCharacter!.portrait!), asset.base64,
           'the reloaded portrait URI still resolves to the restored file contents');
+
+        const exportedAsset = await readPortablePortraitAsset(
+          reloadedCharacter!.id,
+          reloadedCharacter!.portrait,
+          portraitAsset,
+          async uri => {
+            const base64 = portraitFiles.get(uri);
+            return base64 ? { mimeType: 'image/png', base64 } : null;
+          },
+        );
+        assert.ok(exportedAsset, 'the remounted campaign can read the restored local portrait for export');
+        assert.equal(exportedAsset.base64, asset.base64,
+          'the later export reads the portrait bytes originally imported');
+        const exportedAgain = createCampaignBundle(
+          JSON.parse(reloaded.exportCampaign()) as CampaignStateSnapshot,
+          [exportedAsset],
+        );
+        assert.deepEqual(exportedAgain.assets, [asset],
+          'the later portable campaign bundle embeds the restored portrait with its original image data');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

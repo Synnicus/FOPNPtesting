@@ -44,9 +44,9 @@ import {
   resolveVehicleImportChoices,
   parseCampaignFile,
   parseIndividualFile,
-  parsePortraitDataUri,
   portraitAsset,
   portraitDataUri,
+  readPortablePortraitAsset,
   restoreAndCommitCampaign,
   vehiclePortraitAsset,
   restoreCharacterPortrait,
@@ -138,62 +138,31 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-async function readPortrait(character: Character): Promise<PortablePortraitAsset | null> {
-  if (!character.portrait) return null;
-  const embedded = parsePortraitDataUri(character.portrait);
-  if (embedded) return portraitAsset(character.id, embedded.mimeType, embedded.base64);
-
-  try {
-    if (Platform.OS === 'web') {
-      const response = await fetch(character.portrait);
-      if (!response.ok) return null;
-      const blob = await response.blob();
-      return portraitAsset(
-        character.id,
-        mimeTypeForUri(character.portrait, blob.type),
-        arrayBufferToBase64(await blob.arrayBuffer()),
-      );
-    }
-
-    const file = new ExpoFile(character.portrait);
-    if (!file.exists) return null;
-    return portraitAsset(
-      character.id,
-      mimeTypeForUri(character.portrait, file.type),
-      await file.base64(),
-    );
-  } catch {
-    return null;
+async function readLocalPortrait(uri: string): Promise<{ mimeType: string; base64: string } | null> {
+  if (Platform.OS === 'web') {
+    const response = await fetch(uri);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return {
+      mimeType: mimeTypeForUri(uri, blob.type),
+      base64: arrayBufferToBase64(await blob.arrayBuffer()),
+    };
   }
+
+  const file = new ExpoFile(uri);
+  if (!file.exists) return null;
+  return {
+    mimeType: mimeTypeForUri(uri, file.type),
+    base64: await file.base64(),
+  };
+}
+
+async function readPortrait(character: Character): Promise<PortablePortraitAsset | null> {
+  return readPortablePortraitAsset(character.id, character.portrait, portraitAsset, readLocalPortrait);
 }
 
 async function readVehiclePortrait(vehicle: VehicleProfile): Promise<PortablePortraitAsset | null> {
-  if (!vehicle.portrait) return null;
-  const embedded = parsePortraitDataUri(vehicle.portrait);
-  if (embedded) return vehiclePortraitAsset(vehicle.id, embedded.mimeType, embedded.base64);
-
-  try {
-    if (Platform.OS === 'web') {
-      const response = await fetch(vehicle.portrait);
-      if (!response.ok) return null;
-      const blob = await response.blob();
-      return vehiclePortraitAsset(
-        vehicle.id,
-        mimeTypeForUri(vehicle.portrait, blob.type),
-        arrayBufferToBase64(await blob.arrayBuffer()),
-      );
-    }
-
-    const file = new ExpoFile(vehicle.portrait);
-    if (!file.exists) return null;
-    return vehiclePortraitAsset(
-      vehicle.id,
-      mimeTypeForUri(vehicle.portrait, file.type),
-      await file.base64(),
-    );
-  } catch {
-    return null;
-  }
+  return readPortablePortraitAsset(vehicle.id, vehicle.portrait, vehiclePortraitAsset, readLocalPortrait);
 }
 
 async function collectPortraitAssets(

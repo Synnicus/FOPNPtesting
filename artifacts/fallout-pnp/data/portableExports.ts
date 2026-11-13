@@ -374,6 +374,24 @@ export function parsePortraitDataUri(uri: string): { mimeType: string; base64: s
   return base64 ? { mimeType: match[1].toLowerCase(), base64 } : null;
 }
 
+export async function readPortablePortraitAsset<T extends PortablePortraitAsset>(
+  ownerId: string,
+  uri: string | undefined,
+  createAsset: (ownerId: string, mimeType: string, base64: string) => T | null,
+  readLocalPortrait: (uri: string) => Promise<{ mimeType: string; base64: string } | null>,
+): Promise<T | null> {
+  if (!uri) return null;
+  const embedded = parsePortraitDataUri(uri);
+  if (embedded) return createAsset(ownerId, embedded.mimeType, embedded.base64);
+
+  try {
+    const local = await readLocalPortrait(uri);
+    return local ? createAsset(ownerId, local.mimeType, local.base64) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function portraitAsset(
   characterId: string,
   mimeType: string,
