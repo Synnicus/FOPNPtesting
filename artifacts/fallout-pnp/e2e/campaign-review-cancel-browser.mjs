@@ -10,6 +10,18 @@ const baseUrl = process.env.CAMPAIGN_REVIEW_CANCEL_TEST_BASE_URL ?? `http://127.
 const chromium = process.env.CHROMIUM_BIN
   ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
 const profile = await mkdtemp(path.join(tmpdir(), 'fallout-campaign-review-cancel-'));
+const reviewFixtureName = 'Portable Review Payload Name';
+const reviewFixtureResult = spawnSync(
+  'node',
+  ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--experimental-strip-types',
+    'e2e/create-campaign-review-fixture.mjs', reviewFixtureName],
+  { encoding: 'utf8' },
+);
+if (reviewFixtureResult.status !== 0) {
+  throw new Error(`Could not create the campaign review fixture:\n${reviewFixtureResult.stderr}`);
+}
+const reviewFixtureJson = reviewFixtureResult.stdout;
+const reviewFixtureBundle = JSON.parse(reviewFixtureJson);
 let expo;
 let chrome;
 let socket;
@@ -162,6 +174,40 @@ async function readSavedCampaigns() {
   return evaluate(savedCampaignsExpression);
 }
 
+async function updateSavedCampaign(id, name, campaignJson) {
+  await evaluate(`(async () => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('fallout-pnp-campaign-library', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction('campaigns', 'readwrite');
+        const store = transaction.objectStore('campaigns');
+        const request = store.get(${JSON.stringify(id)});
+        request.onsuccess = () => {
+          if (!request.result) {
+            reject(new Error('Saved campaign entry disappeared.'));
+            return;
+          }
+          store.put({
+            ...request.result,
+            name: ${JSON.stringify(name)},
+            campaignJson: ${JSON.stringify(campaignJson)},
+          });
+        };
+        request.onerror = () => reject(request.error);
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      database.close();
+    }
+  })()`);
+}
+
 function assertCampaignRestored(actual, expected, description) {
   assert.equal(actual?.campaignName, expected.campaignName, `${description}: campaign name`);
   assert.deepEqual(
@@ -182,6 +228,41 @@ function assertCampaignRestored(actual, expected, description) {
   }
 }
 
+function expectedCampaignReview(state, campaignName = state.campaignName) {
+  const equipmentCount = ['customWeapons', 'customArmor', 'customVehicles', 'customAmmo', 'customConsumables']
+    .reduce((count, field) => count + (state[field]?.length ?? 0), 0);
+  return [
+    `Campaign: ${campaignName?.trim() || 'Unnamed campaign'}`,
+    `Characters: ${state.characters.length}`,
+    `Custom NPCs: ${state.characters.filter(character => character.type === 'npc').length}`,
+    `Equipment: ${equipmentCount}`,
+    `Maps: ${state.campaignMaps?.length ?? 0}`,
+    '',
+    'Replacing will discard unsaved changes in the current campaign.',
+  ].join('\n');
+}
+
+function assertCampaignActivated(actual, expected, campaignName, description) {
+  assert.equal(actual?.campaignName, campaignName, `${description}: active campaign name`);
+  assert.deepEqual(
+    actual?.characters?.map(({ id, name, type }) => ({ id, name, type })),
+    expected.characters.map(({ id, name, type }) => ({ id, name, type })),
+    `${description}: active characters`,
+  );
+  for (const field of [
+    'customWeapons', 'customArmor', 'customVehicles', 'customAmmo', 'customConsumables', 'campaignMaps',
+  ]) {
+    const actualRecords = actual?.[field] ?? [];
+    const expectedRecords = expected[field] ?? [];
+    assert.equal(actualRecords.length, expectedRecords.length, `${description}: active ${field} count`);
+    assert.deepEqual(
+      actualRecords.map(record => record.id),
+      expectedRecords.map(record => record.id),
+      `${description}: active ${field} IDs`,
+    );
+  }
+}
+
 async function armReviewCancellation() {
   await evaluate(`(() => {
     window.__campaignReviewPrompts = [];
@@ -192,16 +273,24 @@ async function armReviewCancellation() {
   })()`);
 }
 
-async function assertReviewWasShown(expectedName) {
+async function armReviewConfirmation() {
+  await evaluate(`(() => {
+    window.__campaignReviewPrompts = [];
+    window.confirm = message => {
+      window.__campaignReviewPrompts.push(String(message));
+      return true;
+    };
+  })()`);
+}
+
+async function assertReviewWasShown(expectedState, expectedName = expectedState.campaignName) {
   const prompt = await waitFor(
     `window.__campaignReviewPrompts?.[window.__campaignReviewPrompts.length - 1]`,
     `the review summary for ${expectedName}`,
   );
   assert.ok(prompt.includes('Review campaign before replacing'), `Unexpected review title: ${prompt}`);
-  assert.ok(prompt.includes(`Campaign: ${expectedName}`), `The summary must identify ${expectedName}: ${prompt}`);
-  assert.match(prompt, /Characters: \d+/, 'The review summary must show its character count');
-  assert.ok(prompt.includes('Replacing will discard unsaved changes'),
-    'The review summary must explain that replacement discards current changes');
+  assert.ok(prompt.includes(expectedCampaignReview(expectedState, expectedName)),
+    `The summary must match the selected campaign name and counts: ${prompt}`);
   return prompt;
 }
 
@@ -249,6 +338,28 @@ async function resumeCampaignAfterReload(description) {
     `!!document.querySelector('[data-testid="landscape-screen-campaign"]')`,
     `${description} after reload`,
   );
+}
+
+async function importCampaignFromPaste(json, expectedState, expectedName = expectedState.campaignName) {
+  await cdp('Page.navigate', { url: `${baseUrl}/?platform=web` });
+  await waitFor(`!!document.querySelector('[data-testid="continue-campaign"]')`, 'the active campaign');
+  await clickTestId('continue-campaign');
+  await clickByLabel('Campaign');
+  await waitFor(`!!document.querySelector('[data-testid="landscape-screen-campaign"]')`,
+    'the Campaign tab for file import');
+  await clickExactText('PASTE JSON INSTEAD');
+  await waitFor(`!!document.querySelector('[data-testid="campaign-import-json-input"]')`,
+    'the paste-JSON form');
+  await fillInput('[data-testid="campaign-import-json-input"]', json);
+  await armReviewConfirmation();
+  await clickTestId('campaign-import-json-submit');
+  await assertReviewWasShown(expectedState, expectedName);
+  await waitFor(
+    `(${activeStateExpression}).then(state => state?.campaignName === ${JSON.stringify(expectedName)})`,
+    `${expectedName} to become the active campaign`,
+  );
+  assertCampaignActivated(await readActiveState(), expectedState, expectedName,
+    `Confirming the review for ${expectedName}`);
 }
 
 async function clickExactText(text) {
@@ -381,7 +492,7 @@ try {
   const directImportBaseline = await readActiveState();
   await armReviewCancellation();
   await clickTestId('campaign-import-json-submit');
-  await assertReviewWasShown(savedCandidateName);
+  await assertReviewWasShown(savedCandidateState.state, savedCandidateName);
   assert.deepEqual(await readActiveState(), directImportBaseline,
     'Canceling a direct import must not change the active campaign or persisted snapshot');
   await clickByLabel('Close import');
@@ -409,7 +520,7 @@ try {
   const libraryLoadBaseline = await readActiveState();
   await armReviewCancellation();
   await clickTestId(`load-campaign-${candidate.id}`);
-  await assertReviewWasShown(savedCandidateName);
+  await assertReviewWasShown(savedCandidateState.state, savedCandidateName);
   assert.deepEqual(await readActiveState(), libraryLoadBaseline,
     'Canceling a saved-library load must not change the active campaign or persisted snapshot');
   await clickTestId('close-campaign-library');
@@ -420,7 +531,37 @@ try {
     'Reloading after a canceled library load must restore the active campaign');
   await assertCharacterVisible(currentCharacter);
 
-  console.log('Campaign review-cancel browser regression passed: direct import and saved-library load both preserved active state, storage, visible characters, and reload behavior.');
+  // Confirmed portable and legacy imports must activate exactly the campaign
+  // whose name and counts were shown in the review summary.
+  await importCampaignFromPaste(reviewFixtureJson, reviewFixtureBundle.state);
+  const legacyFixtureState = structuredClone(reviewFixtureBundle.state);
+  legacyFixtureState.campaignName = 'Legacy Review Payload Name';
+  await importCampaignFromPaste(JSON.stringify(legacyFixtureState), legacyFixtureState);
+
+  // A saved-library label is authoritative even when the portable payload
+  // contains a different campaignName.
+  const renamedLibraryEntry = 'Renamed Review Library Entry';
+  await updateSavedCampaign(candidate.id, renamedLibraryEntry, reviewFixtureJson);
+  await clickTestId('campaign-save-button');
+  await waitFor(`!!document.querySelector('[data-testid="campaign-library-modal"]')`,
+    'the renamed saved campaign');
+  const renamedRecord = (await readSavedCampaigns()).find(record => record.id === candidate.id);
+  assert.equal(renamedRecord?.name, renamedLibraryEntry, 'The saved entry should have its renamed library label');
+  await armReviewConfirmation();
+  await clickTestId(`load-campaign-${candidate.id}`);
+  await assertReviewWasShown(reviewFixtureBundle.state, renamedLibraryEntry);
+  await waitFor(
+    `(${activeStateExpression}).then(state => state?.campaignName === ${JSON.stringify(renamedLibraryEntry)})`,
+    'the renamed library entry name to become active',
+  );
+  assertCampaignActivated(
+    await readActiveState(),
+    reviewFixtureBundle.state,
+    renamedLibraryEntry,
+    'Confirming the renamed library entry',
+  );
+
+  console.log('Campaign review browser regression passed: canceled imports preserved the current campaign, while confirmed portable, legacy, and renamed library reviews activated the campaign and counts shown.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
@@ -428,5 +569,5 @@ try {
   socket?.close();
   await stopProcess(chrome);
   await stopProcess(expo);
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

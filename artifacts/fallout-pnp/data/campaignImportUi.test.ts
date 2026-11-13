@@ -132,6 +132,11 @@ test('campaign review shows the imported name and key campaign counts', () => {
     /Campaign: Library display name/,
     'saved campaign reviews use the name that will become active',
   );
+  assert.match(
+    campaignImportReviewMessage(state, '  Library display name  '),
+    /Campaign: Library display name/,
+    'saved campaign names are displayed in the same trimmed form used for activation',
+  );
 });
 
 test('individual vehicle import applies the tested conflict resolution before mutations', () => {
