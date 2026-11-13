@@ -9,8 +9,10 @@ import {
   requestCombatImpact,
   type CombatImpactPlayer,
 } from './combatImpact.ts';
+import { applyRabidKillAPReward } from './combatRewards.ts';
 
 const combatScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+const appContext = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
 const campaignOptionsModal = readFileSync(
   new URL('../components/CampaignOptionsModal.tsx', import.meta.url),
   'utf8',
@@ -49,6 +51,72 @@ test('direct and area impacts require positive HP damage', () => {
   assert.equal(hasAreaCombatDamage([{ damage: 0 }]), false);
   assert.equal(hasAreaCombatDamage([{ damage: 0, radiationExposure: 8 }]), false);
   assert.equal(hasAreaCombatDamage([{ damage: 0 }, { damage: 3 }]), true);
+});
+
+test('Rabid earns 5 AP for each lethal combat hit, mirrored and capped', () => {
+  const attacker = { id: 'attacker', currentHp: 12, currentAP: 2, traits: ['rabid'] };
+  const firstTarget = { id: 'first-target', currentHp: 0, currentAP: 0 };
+  const secondTarget = { id: 'second-target', currentHp: 0, currentAP: 0 };
+  const firstEntry = { characterId: attacker.id, currentAP: attacker.currentAP };
+
+  const firstKill = applyRabidKillAPReward(
+    [attacker, firstTarget],
+    [firstEntry],
+    firstTarget.id,
+    3,
+    attacker.id,
+    () => 20,
+  );
+  assert.ok(firstKill);
+  assert.equal(firstKill.characters[0].currentAP, 7);
+  assert.equal(firstKill.initiativeEntries[0].currentAP, 7);
+
+  const secondKill = applyRabidKillAPReward(
+    [firstKill.characters[0], secondTarget],
+    [{ ...firstKill.initiativeEntries[0] }],
+    secondTarget.id,
+    1,
+    attacker.id,
+    () => 20,
+  );
+  assert.ok(secondKill);
+  assert.equal(secondKill.characters[0].currentAP, 12, 'each separate kill awards another 5 AP');
+  assert.equal(secondKill.initiativeEntries[0].currentAP, 12);
+
+  const cappedTarget = { id: 'capped-target', currentHp: 0, currentAP: 0 };
+  const cappedKill = applyRabidKillAPReward(
+    [{ ...secondKill.characters[0], currentAP: 18 }, cappedTarget],
+    [secondKill.initiativeEntries[0]],
+    cappedTarget.id,
+    1,
+    attacker.id,
+    () => 20,
+  );
+  assert.ok(cappedKill);
+  assert.equal(cappedKill.characters[0].currentAP, 20);
+  assert.equal(cappedKill.initiativeEntries[0].currentAP, 20);
+});
+
+test('nonlethal damage and non-Rabid kills award no AP', () => {
+  const target = { id: 'target', currentHp: 0, currentAP: 0 };
+  const initiativeEntries = [{ characterId: 'attacker', currentAP: 3 }];
+  const rabid = { id: 'attacker', currentHp: 10, currentAP: 3, traits: ['rabid'] };
+  const nonRabid = { ...rabid, traits: [] };
+
+  assert.equal(
+    applyRabidKillAPReward([rabid, { ...target, currentHp: 4 }], initiativeEntries, target.id, 5, rabid.id, () => 20),
+    null,
+    'nonlethal damage is not a kill',
+  );
+  assert.equal(
+    applyRabidKillAPReward([nonRabid, target], initiativeEntries, target.id, 5, nonRabid.id, () => 20),
+    null,
+    'a non-Rabid attacker receives no kill reward',
+  );
+});
+
+test('combat damage applies the Rabid reward helper to the lethal target transition', () => {
+  assert.match(appContext, /applyRabidKillAPReward\([\s\S]*?characterId,[\s\S]*?target\.currentHp,[\s\S]*?attackerCharacterId/);
 });
 
 test('disabled Combat Sounds skips audio work; enabled Combat Sounds plays one impact', async () => {

@@ -59,6 +59,7 @@ import { isBestiaryTemplateRecord } from '@/data/portableExports';
 import type { PortableCharacterBundle } from '@/data/portableExports';
 import { applyPortableCharacterBundle } from '@/data/characterImportTransaction';
 import { AP_COSTS } from '@/data/apCosts';
+import { applyRabidKillAPReward } from '@/data/combatRewards';
 import {
   advanceCombatSkillTurn,
   advanceKnockoutTimer,
@@ -2254,23 +2255,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 : character),
             }
           : equipmentDamageState;
-        const damagedTarget = damagedState.characters.find(character => character.id === characterId);
-        const attacker = attackerCharacterId
-          ? damagedState.characters.find(character => character.id === attackerCharacterId)
-          : undefined;
-        if (!attacker || target.currentHp <= 0 || damagedTarget?.currentHp !== 0
-          || !(attacker.traits ?? []).includes('rabid')) return damagedState;
-        const maximumAP = charMaxAP(attacker, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules);
-        const nextAP = Math.min(maximumAP, attacker.currentAP + 5);
-        return {
-          ...damagedState,
-          characters: damagedState.characters.map(character => character.id === attacker.id
-            ? { ...character, currentAP: nextAP }
-            : character),
-          initiativeEntries: damagedState.initiativeEntries.map(entry => entry.characterId === attacker.id
-            ? { ...entry, currentAP: nextAP }
-            : entry),
-        };
+        const reward = applyRabidKillAPReward(
+          damagedState.characters,
+          damagedState.initiativeEntries,
+          characterId,
+          target.currentHp,
+          attackerCharacterId,
+          character => charMaxAP(character, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules),
+        );
+        return reward ? { ...damagedState, ...reward } : damagedState;
       }
       const systemId = target.vehicle.systems.some(system => system.id === vehicleSystemId)
         ? vehicleSystemId!
