@@ -61,6 +61,10 @@ function generatedInjuryId() {
 }
 
 export default function VehicleCrashResolutionModal(props: Props) {
+  return <VehicleCrashResolutionModalForEvent key={props.event?.id ?? 'no-event'} {...props} />;
+}
+
+function VehicleCrashResolutionModalForEvent(props: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [speedText, setSpeedText] = useState('');
