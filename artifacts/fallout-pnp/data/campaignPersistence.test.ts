@@ -207,6 +207,40 @@ test('custom gear tag labels survive campaign snapshot save and reload', async (
   assert.deepEqual(restored.customArmor[0].tagLabels, campaign.customArmor[0].tagLabels);
 });
 
+test('manual derived combat stats survive campaign snapshot save and reload', async () => {
+  const manualDerivedStats = {
+    armorClass: 27,
+    maxAP: 8,
+    sequence: 29,
+    criticalChance: 13,
+    baseMaxHp: 37,
+  };
+  const campaign = {
+    characters: [{
+      id: 'manual-stats-character',
+      manualDerivedStats,
+    } as Character],
+    tacticalBoard: boardWithToken(),
+    tacticalMaps: [{ id: 'arena', board: boardWithToken() }],
+  };
+  let saved: string | null = null;
+  const storage = {
+    setItem: async (_key: string, value: string) => { saved = value; },
+    getItem: async (_key: string) => saved,
+  };
+
+  const compact = compactCampaignSnapshotState(campaign);
+  assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(compact)), true);
+  const reloaded = await loadCampaignSnapshot(storage, 'campaign');
+  assert.ok(reloaded);
+  const restored = JSON.parse(reloaded);
+  assert.deepEqual(
+    restored.characters[0].manualDerivedStats,
+    manualDerivedStats,
+    'the complete manual combat-stat override remains attached to its character',
+  );
+});
+
 test('campaign snapshot loading falls back to platform storage when IndexedDB is unavailable', async () => {
   const storedValue = '{"campaignName":"Existing campaign"}';
   const storage = {

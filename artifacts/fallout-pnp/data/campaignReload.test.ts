@@ -721,6 +721,123 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('portable campaign import preserves manual derived combat-stat overrides after reload', async () => {
+      const readsBeforeTransfer = reads.length;
+      const writesBeforeTransfer = writes.length;
+      const manualDerivedStats = {
+        armorClass: 27,
+        maxAP: 8,
+        sequence: 29,
+        criticalChance: 13,
+        baseMaxHp: 37,
+      };
+      const manualCharacter: Character = {
+        ...printedNpc,
+        id: 'portable-manual-derived-stats-character',
+        name: 'Portable Manual Derived Stats',
+        manualDerivedStats,
+        usesDerivedArmorClass: false,
+        armorClass: manualDerivedStats.armorClass,
+        maxHp: manualDerivedStats.baseMaxHp,
+        currentHp: manualDerivedStats.baseMaxHp,
+        maxAP: manualDerivedStats.maxAP,
+        currentAP: manualDerivedStats.maxAP,
+        sequence: manualDerivedStats.sequence,
+      };
+      const portable = createCampaignBundle({
+        ...fixture,
+        characters: [manualCharacter],
+        currentRound: 1,
+        combatActive: false,
+        activeEntryId: null,
+      }, []);
+      const parsed = parseCampaignFile(JSON.stringify(portable));
+      assert.ok(parsed.ok && parsed.source === 'portable',
+        'the manual character exports as a portable campaign');
+      if (!parsed.ok || parsed.source !== 'portable') {
+        throw new Error('Expected a valid portable campaign transfer');
+      }
+
+      storage.clear();
+      campaign = undefined;
+      try {
+        const emptyCampaign = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await emptyCampaign.importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'the portable campaign with manual combat stats imports successfully',
+          );
+        });
+        const importedCharacter = currentCampaign().characters.find(
+          character => character.id === manualCharacter.id,
+        );
+        assert.ok(importedCharacter, 'the imported character remains in the campaign');
+        assert.deepEqual(importedCharacter.manualDerivedStats, manualDerivedStats,
+          'campaign normalization retains every manual derived-stat override');
+
+        await act(async () => {
+          currentCampaign().updateCharacter({
+            ...importedCharacter,
+            manualDerivedStats: {
+              ...manualDerivedStats,
+              armorClass: 41,
+              maxAP: 10,
+              sequence: 43,
+              criticalChance: 19,
+              baseMaxHp: 45,
+            },
+            armorClass: 41,
+            maxHp: 45,
+            currentHp: 45,
+            maxAP: 10,
+            currentAP: 10,
+            sequence: 43,
+          });
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        const changedCharacter = currentCampaign().characters.find(
+          character => character.id === manualCharacter.id,
+        )!;
+        assert.equal(changedCharacter.manualDerivedStats?.armorClass, 41,
+          'the live manual AC changes after the portable campaign is saved');
+
+        await act(async () => {
+          assert.deepEqual(
+            await currentCampaign().importCampaign(JSON.stringify(parsed.bundle.state)),
+            { ok: true },
+            'loading the saved portable campaign succeeds',
+          );
+        });
+        const restoredCharacter = currentCampaign().characters.find(
+          character => character.id === manualCharacter.id,
+        )!;
+        assert.deepEqual(restoredCharacter.manualDerivedStats, manualDerivedStats,
+          'the portable import restores the original complete override');
+        assert.equal(restoredCharacter.maxHp, manualDerivedStats.baseMaxHp);
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloadedCampaign = await mount();
+        const reloadedCharacter = reloadedCampaign.characters.find(
+          character => character.id === manualCharacter.id,
+        );
+        assert.ok(reloadedCharacter, 'the character remains after a fresh provider reload');
+        assert.deepEqual(reloadedCharacter.manualDerivedStats, manualDerivedStats,
+          'all manual derived-stat overrides survive campaign storage reload');
+      } finally {
+        if (renderer) {
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+        }
+        campaign = undefined;
+        storage.set(STORAGE_KEY, persistedRaw);
+        reads.splice(readsBeforeTransfer);
+        writes.splice(writesBeforeTransfer);
+      }
+    });
+
     for (const reload of ['legacy load', 'repaired save reload']) {
       const restored = await mount();
       assert.equal(restored.customBestiaryTemplates.length, 1, reload);

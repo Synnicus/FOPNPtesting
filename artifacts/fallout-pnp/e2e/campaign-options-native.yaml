@@ -692,3 +692,32 @@ appId: ${APP_ID}
 - assertVisible:
     id: character-special-max-hp
     text: "32"
+- tapOn:
+    id: character-editor-close
+
+# The campaign saved above also contains a disposable NPC with manually
+# entered HP, AP, AC, and Sequence. Reopen it after the portable campaign
+# reload and verify the manual values are still displayed.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element: "Manual Override Regression Character"
+    direction: DOWN
+- tapOn: "Manual Override Regression Character"
+- tapOn: "SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: character-special-max-hp
+      text: "37"
+    direction: DOWN
+- assertVisible:
+    id: character-special-max-hp
+    text: "37"
+- assertVisible:
+    id: character-special-max-ap
+    text: "8"
+- assertVisible:
+    id: character-special-armor-class
+    text: "27"
+- assertVisible:
+    id: character-special-sequence
+    text: "29"

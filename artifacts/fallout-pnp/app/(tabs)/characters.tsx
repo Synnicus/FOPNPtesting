@@ -1982,7 +1982,13 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 })().map(([l, v]) => (
                   <View key={l} style={{ paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}>
                     <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>{l}</Text>
-                    <Text testID={l === 'Max HP' ? 'character-special-max-hp' : undefined} style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary }}>{v}</Text>
+                    <Text testID={
+                      l === 'Max HP' ? 'character-special-max-hp'
+                        : l === 'Max AP' ? 'character-special-max-ap'
+                          : l === 'AC' ? 'character-special-armor-class'
+                            : l === 'Sequence' ? 'character-special-sequence'
+                              : undefined
+                    } style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary }}>{v}</Text>
                   </View>
                 ))}
               </View>

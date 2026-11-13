@@ -554,6 +554,16 @@ function hasRecordCollection(value: unknown): value is Record<string, unknown>[]
   return Array.isArray(value) && value.every(isRecord);
 }
 
+function hasValidManualDerivedStats(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const requiredFields = ['armorClass', 'maxAP', 'sequence'];
+  const optionalFields = ['criticalChance', 'baseMaxHp'];
+  return requiredFields.every(field =>
+    typeof value[field] === 'number' && Number.isFinite(value[field]))
+    && optionalFields.every(field =>
+      value[field] === undefined || typeof value[field] === 'number' && Number.isFinite(value[field]));
+}
+
 function hasValidCharacterRecord(value: unknown): value is Character {
   if (!isRecord(value)) return false;
   const character = value;
@@ -573,6 +583,8 @@ function hasValidCharacterRecord(value: unknown): value is Character {
   ].some(field => !finiteNumber(field))) return false;
   if (character.ghoulRadiationHealingRemainder !== undefined
     && !isValidGhoulRadiationHealingRemainder(character.ghoulRadiationHealingRemainder)) return false;
+  if (character.manualDerivedStats !== undefined
+    && !hasValidManualDerivedStats(character.manualDerivedStats)) return false;
 
   const specialKeys = ['strength', 'perception', 'endurance', 'charisma', 'intelligence', 'agility', 'luck'];
   const skillKeys = [
