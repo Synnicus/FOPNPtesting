@@ -26,8 +26,10 @@ import {
   normalizePendingVehicleTreadCrashes,
   createUniqueVehicleWeaponSlotId,
   ensureUniqueVehicleWeaponSlotIds,
+  resolveMountedVehicleWeaponChoices,
 } from './vehicles.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
+import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { getWeaponAreaAttack } from './weapons.ts';
 import { DEFAULT_SKILLS } from '../context/types.ts';
 
@@ -679,6 +681,31 @@ test('mounted vehicle weapons resolve to combat weapons, including duplicate mou
     BUILT_IN_VEHICLE_WEAPONS.some(weapon => weapon.id === slot.weaponId)
       || slot.weaponId === 'm2hb'
       || slot.weaponId === 'tow_ii_missile_defense_system'));
+});
+
+test('mounted weapon choices retain distinct mount labels, assignments, and quantities', () => {
+  const vehicle = {
+    mountedWeapons: [],
+    weaponSlots: [
+      { id: 'roof', name: 'Roof turret', weaponId: 'm2hb', quantity: 2 },
+      { id: 'side', name: 'Passenger-side pintle', weaponId: 'm2hb', quantity: 1 },
+    ],
+  };
+  const weapons = [...BUILT_IN_WEAPONS, ...BUILT_IN_VEHICLE_WEAPONS];
+  const choices = resolveMountedVehicleWeaponChoices(vehicle, weapons);
+
+  assert.deepEqual(
+    choices.map(({ mount, weapon }) => [mount.id, mount.name, weapon.id, mount.quantity]),
+    [
+      ['roof', 'Roof turret', 'm2hb', 2],
+      ['side', 'Passenger-side pintle', 'm2hb', 1],
+    ],
+  );
+  assert.deepEqual(
+    resolveMountedVehicleWeaponChoices(vehicle, weapons, ['side'])
+      .map(choice => choice.mount.id),
+    ['side'],
+  );
 });
 
 test('repeated weapon mount additions receive unique IDs even when generated candidates collide', () => {

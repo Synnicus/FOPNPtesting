@@ -112,6 +112,7 @@ import {
   vehicleRequiresImmediatePilotCheck,
   vehicleSystemLimitations,
   vehicleWeaponSlotsFromNames,
+  resolveMountedVehicleWeaponChoices,
   resolveVehicleCrewAssignments,
   useVehicleNozBooster,
   PILOT_TERRAINS,
@@ -1577,16 +1578,14 @@ export default function CombatScreen() {
   ) : null;
   // Empty hands still make a normal Unarmed attack. Treat them as the built-in
   // Fists and Feet profile without mutating the character's carried inventory.
-  const vehicleWeapons = mountedWeaponVehicle?.vehicle
-    ? (() => {
-      const slots = mountedWeaponVehicle.vehicle!.weaponSlots
-        ?? vehicleWeaponSlotsFromNames(mountedWeaponVehicle.vehicle!.mountedWeapons);
-      const selectedSlotIds = new Set(mountedWeaponVehicle.vehicleCrew?.gunnerWeaponSlotIds ?? slots.map(slot => slot.id));
-      return slots.filter(slot => selectedSlotIds.has(slot.id))
-        .map(slot => [...allWeapons, ...BUILT_IN_VEHICLE_WEAPONS].find(candidate => candidate.id === slot.weaponId))
-        .filter((candidate): candidate is Weapon => !!candidate);
-    })()
+  const mountedWeaponChoices = mountedWeaponVehicle?.vehicle
+    ? resolveMountedVehicleWeaponChoices(
+      mountedWeaponVehicle.vehicle,
+      [...allWeapons, ...BUILT_IN_VEHICLE_WEAPONS],
+      mountedWeaponVehicle.vehicleCrew?.gunnerWeaponSlotIds,
+    )
     : [];
+  const vehicleWeapons = mountedWeaponChoices.map(choice => choice.weapon);
   const carriedActiveWeapon = attacker
     ? (attacker.equippedWeaponId
         ? allWeapons.find(w => w.id === attacker.equippedWeaponId) ?? null
@@ -7037,7 +7036,11 @@ export default function CombatScreen() {
   );
   const combatHudWeapons: CombatHudWeaponSlot[] = (() => {
     const equippedSlots: { slotWeapon: Weapon; hand: string; isMounted?: boolean }[] = attacker?.vehicle || selectedMountedWeapon
-      ? vehicleWeapons.map((slotWeapon, index) => ({ slotWeapon, hand: tr('Mount {0}', index + 1), isMounted: true }))
+      ? mountedWeaponChoices.map(({ mount, weapon: slotWeapon }, index) => ({
+          slotWeapon,
+          hand: mount.name.trim() || tr('Mount {0}', index + 1),
+          isMounted: true,
+        }))
       : bothHandsSameWeapon
         ? [{ slotWeapon: leftWeapon!, hand: tr('Both hands') }]
       : dualWielding
@@ -7129,16 +7132,14 @@ export default function CombatScreen() {
 
     const gunnerVehicle = characters.find(candidate => candidate.vehicle
       && candidate.vehicleCrew?.gunnerCharacterId === character.id);
-    const mountedWeapons = gunnerVehicle?.vehicle
-      ? (() => {
-        const mounts = gunnerVehicle.vehicle!.weaponSlots
-          ?? vehicleWeaponSlotsFromNames(gunnerVehicle.vehicle!.mountedWeapons);
-        const assignedIds = new Set(gunnerVehicle.vehicleCrew?.gunnerWeaponSlotIds ?? mounts.map(mount => mount.id));
-        return mounts.filter(mount => assignedIds.has(mount.id))
-          .map(mount => [...allWeapons, ...BUILT_IN_VEHICLE_WEAPONS].find(candidate => candidate.id === mount.weaponId))
-          .filter((candidate): candidate is Weapon => !!candidate);
-      })()
+    const mountedChoices = gunnerVehicle?.vehicle
+      ? resolveMountedVehicleWeaponChoices(
+        gunnerVehicle.vehicle,
+        [...allWeapons, ...BUILT_IN_VEHICLE_WEAPONS],
+        gunnerVehicle.vehicleCrew?.gunnerWeaponSlotIds,
+      )
       : [];
+    const mountedWeapons = mountedChoices.map(choice => choice.weapon);
     const left = character.leftHandWeaponId
       ? allWeapons.find(candidate => candidate.id === character.leftHandWeaponId) ?? null
       : null;
@@ -7159,7 +7160,11 @@ export default function CombatScreen() {
               ? [{ slotWeapon: carriedActive, hand: getWeaponHands(carriedActive) === 2 ? tr('Both hands') : tr('Weapon') }]
               : [];
     const equippedSlots: { slotWeapon: Weapon; hand: string; isMounted?: boolean }[] = [
-      ...mountedWeapons.map((slotWeapon, index) => ({ slotWeapon, hand: tr('Mount {0}', index + 1), isMounted: true })),
+      ...mountedChoices.map(({ mount, weapon: slotWeapon }, index) => ({
+        slotWeapon,
+        hand: mount.name.trim() || tr('Mount {0}', index + 1),
+        isMounted: true,
+      })),
       ...carriedSlots.map(slot => ({ ...slot, isMounted: false })),
     ];
     const defaultWeaponId = mountedWeapons[0]?.id ?? carriedActive?.id ?? null;

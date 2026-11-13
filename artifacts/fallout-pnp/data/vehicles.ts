@@ -1,5 +1,5 @@
 import type {
-  Character, DamageType, NaturalProtection, VehicleCategory, VehicleProfile, VehicleRepairRecord, VehicleSystem, VehicleWeaponSlot,
+  Character, DamageType, NaturalProtection, VehicleCategory, VehicleProfile, VehicleRepairRecord, VehicleSystem, VehicleWeaponSlot, Weapon,
 } from '../context/types';
 
 export interface VehicleTreadCrashEvent {
@@ -259,6 +259,22 @@ export function vehicleWeaponSlotsFromNames(names: string[]): VehicleWeaponSlot[
       quantity,
     };
   });
+}
+
+export function resolveMountedVehicleWeaponChoices(
+  vehicle: Pick<VehicleProfile, 'weaponSlots' | 'mountedWeapons'>,
+  weapons: readonly Weapon[],
+  assignedMountIds?: readonly string[],
+): { mount: VehicleWeaponSlot; weapon: Weapon }[] {
+  const mounts = vehicle.weaponSlots ?? vehicleWeaponSlotsFromNames(vehicle.mountedWeapons);
+  const assignedIds = new Set(assignedMountIds ?? mounts.map(mount => mount.id));
+  const weaponsById = new Map(weapons.map(weapon => [weapon.id, weapon]));
+  return mounts
+    .filter(mount => assignedIds.has(mount.id))
+    .flatMap(mount => {
+      const weapon = mount.weaponId ? weaponsById.get(mount.weaponId) : undefined;
+      return weapon ? [{ mount, weapon }] : [];
+    });
 }
 
 export function createUniqueVehicleWeaponSlotId(existingIds: Iterable<string>, candidateId = `mount-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`): string {

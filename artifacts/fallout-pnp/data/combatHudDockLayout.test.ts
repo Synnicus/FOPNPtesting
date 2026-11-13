@@ -168,8 +168,10 @@ test('selected characters get capped weapon controls before choosing a defender'
   assert.doesNotMatch(previewSelect, /setAttackerId/);
   assert.match(screen, /onAttackerChange=\{id => \{[\s\S]*?setAttackWeaponId\(previewAttackWeaponIds\[id\] \?\? null\)/);
   assert.match(screen, /const getCombatHudControlsForCharacter = \(characterId: string\)/);
-  assert.match(screen, /assignedIds\.has\(mount\.id\)/);
+  assert.equal((screen.match(/hand: mount\.name\.trim\(\) \|\| tr\('Mount \{0\}', index \+ 1\)/g) ?? []).length, 2);
+  assert.match(screen, /resolveMountedVehicleWeaponChoices\([\s\S]*?gunnerVehicle\.vehicleCrew\?\.gunnerWeaponSlotIds/);
   assert.match(screen, /weaponAmmoOwnerForCharacter\(hudActor, w\)/);
+  assert.match(dock, /\{slot\.hand\.toUpperCase\(\)\}[\s\S]*?testID="combat-hud-weapon-name"[\s\S]*?\{slot\.name\}/);
 });
 
 test('mounted gunner ammo and AP actions use the correct owners', () => {
