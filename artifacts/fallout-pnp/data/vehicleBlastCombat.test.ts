@@ -29,7 +29,7 @@ import {
   type CampaignStateSnapshot,
 } from './portableExports.ts';
 import type { AmmoType } from './ammo.ts';
-import type { Weapon } from '../context/types.ts';
+import type { Character, Weapon } from '../context/types.ts';
 
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
@@ -221,6 +221,165 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
     });
     assert.ok(app);
+
+    const wreckageVehicle = {
+      ...spawnVehicleCharacter(
+        BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee')!,
+        'wreckage-escape-vehicle',
+      ),
+    };
+    const otherVehicle = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee')!,
+      'wreckage-escape-other-vehicle',
+    );
+    const trapped = {
+      ...createCharacterFromPremade(
+        PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+        'wreckage-escape-trapped',
+      ),
+      wreckageEscape: {
+        vehicleCharacterId: wreckageVehicle.id,
+        roundsRemaining: 3,
+        brokenLimb: true,
+      },
+    };
+    const injuredHelper = {
+      ...createCharacterFromPremade(
+        PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+        'wreckage-escape-injured-helper',
+      ),
+      injuries: [{
+        id: 'wreckage-escape-helper-injury',
+        location: 'leftArm' as const,
+        severity: 'crippled' as const,
+        description: 'Injured helper',
+        toHitPenalty: 0,
+        skillPenalty: {},
+        movementPenalty: 0,
+        isActive: true,
+      }],
+    };
+    const otherVehicleHelper = createCharacterFromPremade(
+      PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+      'wreckage-escape-other-vehicle-helper',
+    );
+    const eligibleHelper = createCharacterFromPremade(
+      PREMADE_CHARACTERS.find(premade => premade.premadeId === 'maverick')!,
+      'wreckage-escape-eligible-helper',
+    );
+    wreckageVehicle.vehicleCrew = {
+      pilotCharacterId: eligibleHelper.id,
+      passengerCharacterIds: { '1': trapped.id, '2': injuredHelper.id },
+      restrainedCharacterIds: [trapped.id],
+    };
+    otherVehicle.vehicleCrew = { pilotCharacterId: otherVehicleHelper.id };
+    await act(async () => {
+      current().addCharacter(wreckageVehicle);
+      current().addCharacter(otherVehicle);
+      current().addCharacter(trapped);
+      current().addCharacter(injuredHelper);
+      current().addCharacter(otherVehicleHelper);
+      current().addCharacter(eligibleHelper);
+    });
+    const makeCharacterTurnEntry = (character: Character, initiative: number) => ({
+      id: `wreckage-escape-entry-${character.id}`,
+      characterId: character.id,
+      name: character.name,
+      initiative,
+      sequence: character.sequence,
+      currentAP: character.maxAP,
+      maxAP: character.maxAP,
+      currentHp: character.currentHp,
+      maxHp: character.maxHp,
+      armorClass: character.armorClass,
+      tempAC: 0,
+      position: character.position,
+      hasActed: false,
+      isActive: false,
+    });
+    await act(async () => current().startCombat([
+      makeCharacterTurnEntry(trapped, 40),
+      makeCharacterTurnEntry(injuredHelper, 30),
+      makeCharacterTurnEntry(otherVehicleHelper, 20),
+      makeCharacterTurnEntry(eligibleHelper, 10),
+    ]));
+    assert.equal(current().activeEntryId, `wreckage-escape-entry-${trapped.id}`);
+    let helpResult = true;
+    await act(async () => {
+      helpResult = current().helpWreckageCrew(eligibleHelper.id, trapped.id);
+    });
+    assert.equal(helpResult, false, 'an eligible ally cannot help outside their own turn');
+    assert.equal(
+      current().characters.find(character => character.id === trapped.id)?.wreckageEscape?.roundsRemaining,
+      3,
+      'an out-of-turn attempt leaves the escape countdown unchanged',
+    );
+
+    await act(async () => current().nextTurn());
+    assert.equal(current().activeEntryId, `wreckage-escape-entry-${injuredHelper.id}`);
+    assert.equal(
+      current().characters.find(character => character.id === trapped.id)?.wreckageEscape?.roundsRemaining,
+      2,
+      'the trapped survivor uses one escape round when their turn ends',
+    );
+    helpResult = true;
+    await act(async () => {
+      helpResult = current().helpWreckageCrew(injuredHelper.id, trapped.id);
+    });
+    assert.equal(helpResult, false, 'a same-vehicle ally with an active injury cannot help');
+    assert.equal(
+      current().characters.find(character => character.id === trapped.id)?.wreckageEscape?.roundsRemaining,
+      2,
+      'an injured helper leaves the countdown unchanged',
+    );
+
+    await act(async () => current().nextTurn());
+    assert.equal(current().activeEntryId, `wreckage-escape-entry-${otherVehicleHelper.id}`);
+    helpResult = true;
+    await act(async () => {
+      helpResult = current().helpWreckageCrew(otherVehicleHelper.id, trapped.id);
+    });
+    assert.equal(helpResult, false, 'an ally in a different vehicle cannot help');
+    assert.equal(
+      current().characters.find(character => character.id === trapped.id)?.wreckageEscape?.roundsRemaining,
+      2,
+      'a helper from another vehicle leaves the countdown unchanged',
+    );
+
+    await act(async () => current().nextTurn());
+    assert.equal(current().activeEntryId, `wreckage-escape-entry-${eligibleHelper.id}`);
+    helpResult = false;
+    await act(async () => {
+      helpResult = current().helpWreckageCrew(eligibleHelper.id, trapped.id);
+    });
+    assert.equal(helpResult, true, 'an uninjured same-vehicle ally can help on their active turn');
+    assert.equal(
+      current().characters.find(character => character.id === trapped.id)?.wreckageEscape,
+      undefined,
+      'help frees the survivor before the remaining escape rounds elapse',
+    );
+    assert.equal(
+      current().characters.find(character => character.id === eligibleHelper.id)?.currentAP,
+      0,
+      'help spends the helper’s full turn',
+    );
+    assert.equal(
+      current().initiativeEntries.find(entry => entry.characterId === eligibleHelper.id)?.currentAP,
+      0,
+      'the helper’s initiative entry also records the spent turn',
+    );
+    const updatedWreckageVehicle = current().characters.find(character => character.id === wreckageVehicle.id)!;
+    assert.equal(
+      Object.values(updatedWreckageVehicle.vehicleCrew?.passengerCharacterIds ?? {}).includes(trapped.id),
+      false,
+      'help removes the survivor from their vehicle seat',
+    );
+    assert.equal(
+      updatedWreckageVehicle.vehicleCrew?.restrainedCharacterIds?.includes(trapped.id),
+      false,
+      'help removes the survivor from the vehicle restraint list',
+    );
+    await act(async () => current().endCombat());
 
     const humvee = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
     assert.ok(humvee);
