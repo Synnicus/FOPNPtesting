@@ -9,7 +9,11 @@ import {
 } from './skillAdvancement.ts';
 import { calcBaseSkills } from './derived.ts';
 import { calculateSkillPointsPerLevel } from './effectiveRules.ts';
-import { syncCustomPerkOneTimeGrants } from './customRules.ts';
+import {
+  reverseCustomPerkOneTimeGrants,
+  syncCustomPerkOneTimeGrants,
+} from './customRules.ts';
+import { refundPerk } from './perkRefund.ts';
 import type { Character, CustomPerkDefinition, SPECIALStats } from '../context/types.ts';
 
 test('normal skill spends one point for +1%', () => {
@@ -192,7 +196,7 @@ test('pool reductions preserve overspend debt so refunds cannot mint points', ()
   assert.equal(canChangeSkillTags([skillValue], [oldBase]), true);
 });
 
-test('refunding one Intelligence-granting perk rank restores the pool and preserves debt and skill offsets', () => {
+test('Intelligence-granting perk refunds restore the pool and preserve debt and skill offsets', () => {
   const perk: CustomPerkDefinition = {
     id: 'intelligence-training',
     name: 'Intelligence Training',
@@ -270,4 +274,24 @@ test('refunding one Intelligence-granting perk rank restores the pool and preser
   assert.equal(refunded.unspentSkillPoints, -6);
   assert.equal(refunded.skills.science, baseSkills.science + 4 + 7);
   assert.equal(refunded.skills.science - calcBaseSkills(refunded.special).science, 7);
+  // Match the all-ranks refund flow: reverse recorded grants, remove the perk,
+  // then reconcile the old and new pools without clamping signed debt.
+  const removedPerk = refundPerk(rankTwo.perks, perk.id);
+  const withoutGrants = reverseCustomPerkOneTimeGrants(rankTwo, perk.id);
+  const updatedWithoutPerk = { ...withoutGrants, perks: removedPerk.perks };
+  const allRanksRefunded = {
+    ...updatedWithoutPerk,
+    unspentSkillPoints: reconcileUnspentSkillPoints(
+      rankTwo.unspentSkillPoints,
+      poolTotal(rankTwo),
+      poolTotal(updatedWithoutPerk),
+    ),
+  };
+
+  assert.equal(allRanksRefunded.perks.some(owned => owned.perkId === perk.id), false);
+  assert.equal(allRanksRefunded.special.intelligence, 5);
+  assert.equal(poolTotal(allRanksRefunded), 30);
+  assert.equal(allRanksRefunded.unspentSkillPoints, -10);
+  assert.equal(allRanksRefunded.skills.science, baseSkills.science + 7);
+  assert.equal(allRanksRefunded.skills.science - calcBaseSkills(allRanksRefunded.special).science, 7);
 });
