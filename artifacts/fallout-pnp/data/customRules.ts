@@ -704,6 +704,7 @@ export function computeCustomWeaponModEffects(
     toHit: 0, damage: 0, range: 0, apDiscount: 0, ignoreDT: 0, magazineMult: 1, damageComponents: [],
   };
   for (const mod of definitions) {
+    // Tag retirement limits new selections only; existing references keep matching by stable tag ID.
     if (!modIds.includes(mod.id) || !mod.programmatic
       || (mod.appliesToTags?.length && !weaponMatchesTags(weapon, mod.appliesToTags))) continue;
     for (const effect of mod.effects) {

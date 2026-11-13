@@ -2545,7 +2545,7 @@ test('portable imports ignore malformed custom mod and perk tag labels', () => {
   }).damageComponents[0]?.dmgBonus, 3);
 });
 
-test('portable campaign imports require custom weapon tags for their programmatic mods', () => {
+test('portable campaign imports keep matching weapon mod effects when a campaign tag is retired', () => {
   const taggedWeapon: Weapon = {
     ...customWeapon,
     tags: ['vault-tech'],
@@ -2556,7 +2556,7 @@ test('portable campaign imports require custom weapon tags for their programmati
     mods: ['vault-tech-mod'],
   };
   const campaignRuleTags: CampaignRuleTag[] = [
-    { id: 'vault-tech', label: 'Vault Tech', appliesTo: 'weapon' },
+    { id: 'vault-tech', label: 'Vault Tech', appliesTo: 'weapon', retired: true },
   ];
   const customTagMod: CustomWeaponMod = {
     id: 'vault-tech-mod',
@@ -2597,16 +2597,22 @@ test('portable campaign imports require custom weapon tags for their programmati
   assert.deepEqual(importedWeapon.mods, ['vault-tech-mod', 'small-guns-mod']);
   assert.deepEqual(importedUntaggedWeapon.mods, ['vault-tech-mod']);
   assert.deepEqual(parsed.bundle.state.campaignRuleTags, campaignRuleTags);
+  assert.deepEqual(parsed.bundle.state.campaignRuleTags?.[0], {
+    id: 'vault-tech',
+    label: 'Vault Tech',
+    appliesTo: 'weapon',
+    retired: true,
+  }, 'the retired campaign tag keeps its stable ID and definition in the export');
   assert.equal(importedUntaggedWeapon.tags?.includes('vault-tech') ?? false, false);
 
   assert.equal(computeCustomWeaponModEffects(
-    importedWeapon.mods, [customTagMod], importedWeapon,
+    importedWeapon.mods, importedMods, importedWeapon,
   ).toHit, 4, 'the imported custom tag still enables its mod effect');
   assert.equal(computeCustomWeaponModEffects(
-    importedWeapon.mods, [customTagMod], importedWeapon,
+    importedWeapon.mods, importedMods, importedWeapon,
   ).damageComponents[0]?.dmgBonus, 2, 'the imported custom tag still enables its damage effect');
   const untaggedTotals = computeCustomWeaponModEffects(
-    importedUntaggedWeapon.mods, [customTagMod], importedUntaggedWeapon,
+    importedUntaggedWeapon.mods, importedMods, importedUntaggedWeapon,
   );
   assert.equal(untaggedTotals.toHit, 0, 'the imported weapon without the custom tag receives no to-hit bonus');
   assert.deepEqual(untaggedTotals.damageComponents, [],
