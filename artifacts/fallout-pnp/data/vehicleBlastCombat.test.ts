@@ -859,6 +859,11 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       true,
       'discarding the orphan leaves the valid vehicle crash intact',
     );
+    assert.equal(
+      parsedPortableCampaign.bundle.state.pendingVehicleTreadCrashes?.filter(event => event.id === pendingCrash.id).length,
+      1,
+      'the portable campaign contains exactly one copy of the pending crash',
+    );
     assert.deepEqual(
       parsedPortableCampaign.bundle.state.pendingVehicleTreadCrashes?.find(event => event.id === pendingCrash.id),
       current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id),
@@ -871,6 +876,11 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.equal(portableImport.ok, true, 'the portable campaign backup imports');
     assert.equal(current().campaignName, 'Campaign with an orphaned crash',
       'valid campaign data still imports when an orphaned crash is discarded');
+    assert.equal(
+      current().pendingVehicleTreadCrashes.filter(event => event.id === pendingCrash.id).length,
+      1,
+      'importing the portable campaign restores exactly one pending crash',
+    );
     assert.equal(
       current().pendingVehicleTreadCrashes.some(event => event.id === orphanedCrash.id),
       false,

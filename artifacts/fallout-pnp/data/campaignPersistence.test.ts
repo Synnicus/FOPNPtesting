@@ -9,6 +9,7 @@ import {
 } from './campaignPersistence.ts';
 import type { Character } from '../context/types.ts';
 import type { TacticalBoard } from './tacticalBoard.ts';
+import type { VehicleTreadCrashEvent } from './vehicles.ts';
 
 async function withFailedIndexedDbWrite<T>(operation: () => Promise<T>): Promise<T> {
   const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
@@ -239,6 +240,57 @@ test('manual derived combat stats survive campaign snapshot save and reload', as
     manualDerivedStats,
     'the complete manual combat-stat override remains attached to its character',
   );
+});
+
+test('dismissed rolled vehicle crashes survive campaign snapshot save and reload once', async () => {
+  const occupantRoll = {
+    damageDice: [3, 7, 2],
+    limbCheck: 50,
+    headWound: false,
+    brokenLimb: false,
+    brokenLimbRoll: 50,
+    brokenLimbChance: 19,
+  };
+  const crash: VehicleTreadCrashEvent = {
+    id: 'portable-crash',
+    vehicleCharacterId: 'crash-vehicle',
+    vehicleName: 'Captured Speed',
+    category: 'car',
+    speedKph: 37,
+    wasMoving: true,
+    cause: 'tread-failure',
+    dismissed: true,
+    resolution: {
+      speedText: '37',
+      occupantIds: ['crash-pilot', 'crash-passenger'],
+      restrainedIds: ['crash-pilot'],
+      crashRolls: { 'crash-pilot': occupantRoll },
+      frameRolls: [8, 4, 6],
+      limbLocations: {},
+      sinkingGearIds: [],
+    },
+  };
+  const campaign = {
+    characters: [] as Character[],
+    tacticalBoard: boardWithToken(),
+    tacticalMaps: [{ id: 'arena', board: boardWithToken() }],
+    pendingVehicleTreadCrashes: [crash],
+  };
+  let saved: string | null = null;
+  const storage = {
+    setItem: async (_key: string, value: string) => { saved = value; },
+    getItem: async (_key: string) => saved,
+  };
+
+  const compact = compactCampaignSnapshotState(campaign);
+  assert.equal(await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(compact)), true);
+  const reloaded = await loadCampaignSnapshot(storage, 'campaign');
+  assert.ok(reloaded);
+  const restored = JSON.parse(reloaded) as typeof campaign;
+
+  assert.equal(restored.pendingVehicleTreadCrashes.length, 1, 'the pending crash is not duplicated');
+  assert.deepEqual(restored.pendingVehicleTreadCrashes[0], crash,
+    'dismissal, speed, crew, restraints, and the original rolls all survive reload');
 });
 
 test('campaign snapshot loading falls back to platform storage when IndexedDB is unavailable', async () => {

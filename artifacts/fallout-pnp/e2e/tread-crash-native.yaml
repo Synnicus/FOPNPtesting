@@ -200,6 +200,65 @@ appId: ${APP_ID}
     id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
 - assertVisible:
     id: campaign-save-success
+
+# Save a portable campaign copy with both dismissed, rolled crashes, then load
+# that copy through the campaign library before checking the saved results.
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: "${TEST_NAME} Crash Round Trip"
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+- tapOn:
+    id: close-campaign-library
+- tapOn:
+    id: campaign-save-button
+- tapOn: "Load ${TEST_NAME} Crash Round Trip"
+- assertVisible: "Review campaign before replacing"
+- tapOn: "Replace Campaign"
+- waitForAnimationToEnd
+- tapOn: "Combat"
+- tapOn:
+    id: initiative-round-tracker-toggle
+- assertVisible:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
+- assertVisible:
+    id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- tapOn:
+    id: reopen-vehicle-crash-${TEST_CAPTURED_VEHICLE_ID}
+- assertVisible:
+    id: tread-crash-speed
+    text: "37 KPH"
+- assertVisible:
+    id: tread-crash-result-details-${TEST_PILOT_ONE_ID}
+    text: ".*restrained.*"
+- assertVisible:
+    id: tread-crash-result-name-${TEST_PASSENGER_ONE_ID}
+- assertVisible:
+    id: tread-crash-frame-rolls
+- tapOn:
+    id: tread-crash-close
+- tapOn:
+    id: reopen-vehicle-crash-${TEST_MANUAL_VEHICLE_ID}
+- assertVisible:
+    id: tread-crash-speed
+    text: "26"
+- assertVisible:
+    id: tread-crash-result-details-${TEST_PILOT_TWO_ID}
+    text: ".*restrained.*"
+- assertVisible:
+    id: tread-crash-result-name-${TEST_PASSENGER_TWO_ID}
+- assertVisible:
+    id: tread-crash-frame-rolls
+- tapOn:
+    id: tread-crash-close
+
 - stopApp
 - launchApp:
     clearState: false
