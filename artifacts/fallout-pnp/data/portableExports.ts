@@ -62,6 +62,10 @@ import {
 } from './combatWeaponSoundProfiles.ts';
 import { AMMO_TYPES, sanitizeAmmoWeightProfiles, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
 import {
+  normalizePendingVehicleTreadCrashes,
+  type VehicleTreadCrashEvent,
+} from './vehicles.ts';
+import {
   isCatalogImageDataUri,
   normalizeCatalogPortraitMap,
   normalizeCatalogPortraitSettingsMap,
@@ -125,6 +129,7 @@ export interface CampaignStateSnapshot {
   removedBuiltInBestiaryTemplateIds?: string[];
   initiativeEntries: InitiativeEntry[];
   combatLogEntries?: CombatLogEntry[];
+  pendingVehicleTreadCrashes?: VehicleTreadCrashEvent[];
   currentRound: number;
   combatActive: boolean;
   activeEntryId: string | null;
@@ -310,6 +315,14 @@ function sanitizeCampaignState(value: unknown): unknown {
     ...(tacticalBoard !== undefined ? { tacticalBoard } : {}),
     ...(tacticalMaps !== undefined ? { tacticalMaps } : {}),
     areaProfileRangeOverrides: normalizeAreaProfileRangeOverrides(value.areaProfileRangeOverrides),
+    ...(Array.isArray(value.pendingVehicleTreadCrashes) && Array.isArray(value.characters)
+      ? {
+          pendingVehicleTreadCrashes: normalizePendingVehicleTreadCrashes(
+            value.pendingVehicleTreadCrashes,
+            value.characters as Character[],
+          ),
+        }
+      : {}),
     ...(Array.isArray(value.customWeapons)
       ? { customWeapons: value.customWeapons.map(sanitizeEquipmentTags) }
       : {}),
@@ -483,6 +496,10 @@ export function createCampaignBundle(
         return {
           ...portableState,
           customAmmo: state.customAmmo ?? [],
+          pendingVehicleTreadCrashes: normalizePendingVehicleTreadCrashes(
+            state.pendingVehicleTreadCrashes,
+            state.characters,
+          ),
           hardcoreRadiationRules: state.hardcoreRadiationRules !== undefined
             ? state.hardcoreRadiationRules
             : state.fallout3RadiationDebuffs === true,
@@ -1106,6 +1123,8 @@ function isCompletePortableCampaignState(value: unknown): value is CampaignState
     || (value.radioStations !== undefined && !Array.isArray(value.radioStations))
     || (value.combatLogEntries !== undefined
       && (!Array.isArray(value.combatLogEntries) || !value.combatLogEntries.every(isCombatLogEntryRecord)))
+    || (value.pendingVehicleTreadCrashes !== undefined
+      && !Array.isArray(value.pendingVehicleTreadCrashes))
     || !isValidAreaProfileRangeOverrides(value.areaProfileRangeOverrides)
     || !isCatalogPortraitMap(value.bestiaryPortraits)
     || !isCatalogPortraitMap(value.vehicleCatalogPortraits)

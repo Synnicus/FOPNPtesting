@@ -23,6 +23,11 @@ import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
 import { makeBoardToken } from './tacticalBoard.ts';
+import {
+  createCampaignBundle,
+  parseCampaignFile,
+  type CampaignStateSnapshot,
+} from './portableExports.ts';
 import type { AmmoType } from './ammo.ts';
 import type { Weapon } from '../context/types.ts';
 
@@ -817,6 +822,36 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       limbLocations: {},
       sinkingGearIds: ['stowed-rifle'],
     }));
+
+    const portableCampaign = createCampaignBundle(
+      JSON.parse(current().exportCampaign()) as CampaignStateSnapshot,
+      [],
+    );
+    const parsedPortableCampaign = parseCampaignFile(JSON.stringify(portableCampaign));
+    assert.equal(parsedPortableCampaign.ok, true, 'campaign backup containing an unfinished crash is valid');
+    if (!parsedPortableCampaign.ok || parsedPortableCampaign.source !== 'portable') {
+      throw new Error('Expected a portable campaign backup.');
+    }
+    assert.deepEqual(
+      parsedPortableCampaign.bundle.state.pendingVehicleTreadCrashes?.find(event => event.id === pendingCrash.id),
+      current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id),
+      'the backup preserves the captured speed and pending crash choices',
+    );
+    let portableImport: { ok: boolean } = { ok: false };
+    await act(async () => {
+      portableImport = await current().importCampaign(JSON.stringify(parsedPortableCampaign.bundle.state));
+    });
+    assert.equal(portableImport.ok, true, 'the portable campaign backup imports');
+    const restoredCrash = current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id);
+    assert.ok(restoredCrash, 'unfinished crash event restores from a campaign backup');
+    assert.equal(restoredCrash.speedKph, null, 'captured unknown board speed stays distinct from GM speed');
+    assert.equal(restoredCrash.resolution?.speedText, '37', 'GM-entered speed restores independently');
+    assert.deepEqual(restoredCrash.resolution?.occupantIds, [occupant.id]);
+    assert.deepEqual(restoredCrash.resolution?.restrainedIds, [occupant.id]);
+    assert.deepEqual(restoredCrash.resolution?.crashRolls?.[occupant.id], savedOccupantRoll);
+    assert.deepEqual(restoredCrash.resolution?.frameRolls, [8, 4, 6]);
+    assert.deepEqual(restoredCrash.resolution?.sinkingGearIds, ['stowed-rifle']);
+
     assert.equal(await current().retryCampaignSave(), true, 'unfinished resolution is committed before simulated reload');
     assert.ok(storedCampaignSnapshot);
 
@@ -826,20 +861,20 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     await act(async () => {
       renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
     });
-    const restoredCrash = current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id);
-    assert.ok(restoredCrash, 'unfinished crash event restores after provider reload');
-    assert.equal(restoredCrash.speedKph, null, 'captured unknown board speed remains unknown');
-    assert.equal(restoredCrash.resolution?.speedText, '37', 'GM-entered speed restores independently');
-    assert.deepEqual(restoredCrash.resolution?.occupantIds, [occupant.id]);
-    assert.deepEqual(restoredCrash.resolution?.restrainedIds, [occupant.id]);
-    assert.deepEqual(restoredCrash.resolution?.crashRolls?.[occupant.id], savedOccupantRoll);
-    assert.deepEqual(restoredCrash.resolution?.frameRolls, [8, 4, 6]);
-    assert.deepEqual(restoredCrash.resolution?.sinkingGearIds, ['stowed-rifle']);
+    const reloadedCrash = current().pendingVehicleTreadCrashes.find(event => event.id === pendingCrash.id);
+    assert.ok(reloadedCrash, 'unfinished crash event restores after provider reload');
+    assert.equal(reloadedCrash.speedKph, null, 'captured unknown board speed remains unknown');
+    assert.equal(reloadedCrash.resolution?.speedText, '37', 'GM-entered speed restores independently');
+    assert.deepEqual(reloadedCrash.resolution?.occupantIds, [occupant.id]);
+    assert.deepEqual(reloadedCrash.resolution?.restrainedIds, [occupant.id]);
+    assert.deepEqual(reloadedCrash.resolution?.crashRolls?.[occupant.id], savedOccupantRoll);
+    assert.deepEqual(reloadedCrash.resolution?.frameRolls, [8, 4, 6]);
+    assert.deepEqual(reloadedCrash.resolution?.sinkingGearIds, ['stowed-rifle']);
 
     const treadHpBeforeCompletion = current().characters.find(character => character.id === areaTarget.id)!
       .vehicle!.systems.find(system => system.kind === 'tread')!.currentHp;
-    await act(async () => current().completePendingVehicleCrash(restoredCrash.id));
-    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === restoredCrash.id), false);
+    await act(async () => current().completePendingVehicleCrash(reloadedCrash.id));
+    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === reloadedCrash.id), false);
     assert.equal(current().characters.find(character => character.id === areaTarget.id)!
       .vehicle!.systems.find(system => system.kind === 'tread')!.currentHp, treadHpBeforeCompletion,
     'completing the pending prompt does not replay the tread damage');
@@ -850,7 +885,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     await act(async () => {
       renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
     });
-    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === restoredCrash.id), false,
+    assert.equal(current().pendingVehicleTreadCrashes.some(event => event.id === reloadedCrash.id), false,
       'completed event does not return after another reload');
 
     const fireTarget = {
