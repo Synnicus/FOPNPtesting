@@ -168,16 +168,22 @@ appId: ${APP_ID}
     id: combat-skill-repair
 - scrollUntilVisible:
     element:
-      id: combat-skill-auto-success
+      id: heal-fallen-auto-success
     direction: DOWN
 - assertVisible:
-    id: combat-skill-auto-success
+    id: heal-fallen-auto-success
 - tapOn:
-    id: close-combat-skill
+    id: heal-fallen-auto-success
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: combat-defender-knockout-status
+      id: combat-defender-hp
     direction: DOWN
 - assertVisible:
+    id: combat-defender-hp
+    text: ".*HP 1/40.*"
+- assertNotVisible:
     id: combat-defender-knockout-status
-    text: "KO · 3 turn(s)"
+- assertVisible:
+    id: combat-defender-name
+    text: "${TEST_NAME} Knocked-out Robot"

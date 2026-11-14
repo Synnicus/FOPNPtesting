@@ -3832,7 +3832,7 @@ export default function CombatScreen() {
         );
       }
     }
-    setShowCombatSkill(false);
+    if (request.action !== 'robotRepair') setShowCombatSkill(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   }, [
     attacker, defender, combatActive, initiativeEntries, pendingCombatSkillActions, characters,
@@ -5351,7 +5351,7 @@ export default function CombatScreen() {
                       </>
                     ) : (
                       <>
-                        <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                        <Text testID="combat-defender-hp" style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
                           {defenderPos === 'standing' ? 'Standing' : defenderPos === 'crouching' ? 'Crouching' : 'Prone'}{defender.special ? ` · HP ${defender.currentHp}/${defender.maxHp}` : ''}
                         </Text>
                         <Text style={{ fontSize: 9, fontFamily: 'Inter_400Regular', color: colors.foreground }}>{defenderWeapon?.name ?? 'No Weapon'}</Text>
@@ -8704,7 +8704,7 @@ function CombatSkillModal({ visible, actor, target, effectiveSkills, customTools
                     <TouchableOpacity testID="combat-skill-roll-d100" disabled={!selected.valid || !!outcome || !canResolveOutcome} onPress={rollSkill} style={{ flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, backgroundColor: selected.valid && !outcome && canResolveOutcome ? colors.primary : colors.border, opacity: selected.valid && !outcome && canResolveOutcome ? 1 : 0.5 }}>
                       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: selected.valid && !outcome && canResolveOutcome ? colors.primaryForeground : colors.mutedForeground }}>{isCompletion ? 'ROLL d100 · RESOLVE' : `ROLL d100 · ${healFallenAPCost} AP`}</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity testID="combat-skill-auto-success" disabled={!selected.valid || !!outcome || !canResolveOutcome} onPress={() => resolveSkill('success', 'automaticSuccess')} style={{ flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, opacity: selected.valid && !outcome && canResolveOutcome ? 1 : 0.4 }}>
+                    <TouchableOpacity testID={isUnconscious ? 'heal-fallen-auto-success' : 'combat-skill-auto-success'} disabled={!selected.valid || !!outcome || !canResolveOutcome} onPress={() => resolveSkill('success', 'automaticSuccess')} style={{ flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, opacity: selected.valid && !outcome && canResolveOutcome ? 1 : 0.4 }}>
                       <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>AUTOMATIC SUCCESS</Text>
                     </TouchableOpacity>
                     <TouchableOpacity testID="combat-skill-auto-failure" disabled={!selected.valid || !!outcome || !canResolveOutcome} onPress={() => resolveSkill('failure', 'automaticFailure')} style={{ flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive, opacity: selected.valid && !outcome && canResolveOutcome ? 1 : 0.4 }}>
