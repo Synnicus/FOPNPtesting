@@ -4974,7 +4974,7 @@ export default function CombatScreen() {
                 <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: combatSkillReceipt.status === 'rejected' ? colors.destructive : colors.primary, letterSpacing: 1 }}>
                   {combatSkillReceipt.kind === 'healFallen' ? 'HEAL FALLEN' : 'GM SKILL'} · {combatSkillReceipt.status.toUpperCase()}
                 </Text>
-                <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                <Text testID="combat-skill-receipt-result" style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
                   {combatSkillReceipt.reason
                     ?? `${combatSkillReceipt.spentAP} AP spent${combatSkillReceipt.status === 'pending' && combatSkillReceipt.completesOnRound ? ` · resolves at the actor’s turn in round ${combatSkillReceipt.completesOnRound}` : ''}${combatSkillReceipt.success === true ? ' · revival successful' : combatSkillReceipt.success === false ? ' · no revival' : ''}`}
                 </Text>
