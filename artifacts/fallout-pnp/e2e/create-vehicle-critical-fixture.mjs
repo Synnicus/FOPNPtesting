@@ -1,6 +1,6 @@
 import { DEFAULT_SKILLS } from '../context/types.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '../data/vehicles.ts';
-import { createTacticalBoard } from '../data/tacticalBoard.ts';
+import { createTacticalBoard, makeBoardToken } from '../data/tacticalBoard.ts';
 
 const [runId, testName, mode = 'target'] = process.argv.slice(2);
 if (!runId || !testName) throw new Error('Pass a unique run ID and test name.');
@@ -58,6 +58,37 @@ const characters = mode === 'alternate'
       return [attacker, vehicle];
     })();
 
+const tacticalBoard = createTacticalBoard();
+const activeEntry = mode !== 'alternate'
+  ? (() => {
+      const pilot = characters.find(candidate => !candidate.vehicle);
+      if (!pilot) throw new Error('The critical fixture pilot is missing.');
+      return {
+        id: `init-${pilot.id}`,
+        characterId: pilot.id,
+        name: pilot.name,
+        initiative: 30,
+        sequence: pilot.sequence,
+        currentAP: pilot.currentAP,
+        maxAP: pilot.maxAP,
+        currentHp: pilot.currentHp,
+        maxHp: pilot.maxHp,
+        armorClass: pilot.armorClass,
+        tempAC: 0,
+        position: pilot.position,
+        hasActed: false,
+        isActive: true,
+      };
+    })()
+  : null;
+if (mode !== 'alternate') {
+  const vehicle = characters.find(candidate => candidate.vehicle);
+  if (!vehicle) throw new Error('The critical fixture vehicle is missing.');
+  tacticalBoard.tokens = [
+    { ...makeBoardToken(vehicle.id, { q: 10, r: 0 }, true), speedKph: 35 },
+  ];
+}
+
 process.stdout.write(JSON.stringify({
   campaignName: testName,
   characters,
@@ -65,6 +96,9 @@ process.stdout.write(JSON.stringify({
   customArmor: [],
   customAmmo: [],
   customBestiaryTemplates: [],
-  initiativeEntries: [],
-  tacticalBoard: createTacticalBoard(),
+  initiativeEntries: activeEntry ? [activeEntry] : [],
+  activeEntryId: activeEntry?.id ?? null,
+  currentRound: 1,
+  combatActive: !!activeEntry,
+  tacticalBoard,
 }));

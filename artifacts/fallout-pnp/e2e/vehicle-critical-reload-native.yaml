@@ -28,12 +28,12 @@ appId: ${APP_ID}
     id: combat-defender-card
 - tapOn: "${TEST_NAME} Vehicle"
 
-# Choose Engine explicitly; the Instant Death result must not fall back to
+# Choose Controls explicitly; the Instant Death result must not fall back to
 # Structure or mutate any of the other Corvega systems.
 - tapOn:
     id: combat-target-vehicle-system
 - tapOn:
-    id: combat-vehicle-system-option-engine
+    id: combat-vehicle-system-option-controls
 - scrollUntilVisible:
     element:
       id: combat-confirm-attack-spend
@@ -51,7 +51,7 @@ appId: ${APP_ID}
 - tapOn:
     id: combat-critical-hit-close
 
-# Check the live combat controls before leaving Combat or reloading the campaign.
+# Check the live Pilot and movement controls before leaving Combat or reloading.
 - tapOn:
     id: combat-defender-card
 - tapOn:
@@ -66,19 +66,51 @@ appId: ${APP_ID}
     id: combat-attacker-noz-boost
     enabled: false
 - assertVisible:
-    id: combat-attacker-vehicle-limitation-engine
-    text: "Engine: Vehicle coasts to a halt; it cannot be driven. System is destroyed and must be replaced."
+    id: combat-attacker-vehicle-limitation-controls
+    text: "Controls: Driver cannot steer or control speed. System is destroyed and must be replaced."
 - assertVisible:
     id: combat-attacker-vehicle-block-reason
-    text: "Engine inoperative: vehicle cannot move."
+    text: "Controls inoperative: driver cannot steer or control speed."
 - assertVisible:
     id: combat-attacker-noz-engine-status
-    text: "Engine 0/50 HP · unavailable while destroyed"
+    text: "Engine 50/50 HP"
 - assertVisible:
     id: combat-attacker-noz-block-reason
-    text: "Engine inoperative: vehicle cannot move."
+    text: "Controls inoperative: driver cannot steer or control speed."
 
-# Assert the selected Engine alone is destroyed before saving.
+# The pilot's vehicle view blocks turning and speed changes immediately.
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Attacker"
+- tapOn:
+    id: open-combat-visualizer
+- tapOn:
+    id: combat-hud-drive
+- assertVisible:
+    id: driving-controls-inoperative
+    text: "Controls are inoperative: steering and voluntary speed changes are blocked."
+- assertVisible:
+    id: driving-maneuver-left
+    enabled: false
+- assertVisible:
+    id: driving-maneuver-right
+    enabled: false
+- assertVisible:
+    id: driving-maneuver-straight
+    enabled: true
+- assertVisible:
+    id: driving-speed-minus
+    enabled: false
+- assertVisible:
+    id: driving-speed-plus
+    enabled: false
+- assertVisible:
+    id: driving-queue-path
+    enabled: true
+- tapOn:
+    id: combat-visualizer-return-to-calculator
+
+# Assert the selected Controls alone are destroyed before saving.
 - tapOn: "Characters"
 - scrollUntilVisible:
     element:
@@ -89,10 +121,10 @@ appId: ${APP_ID}
     text: "175/175 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
-    text: "0/50 HP · DESTROYED"
+    text: "50/50 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
-    text: "40/40 HP · OPERATIONAL"
+    text: "0/40 HP · DESTROYED"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-drive
     text: "40/40 HP · OPERATIONAL"
@@ -155,10 +187,10 @@ appId: ${APP_ID}
     text: "175/175 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
-    text: "0/50 HP · DESTROYED"
+    text: "50/50 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
-    text: "40/40 HP · OPERATIONAL"
+    text: "0/40 HP · DESTROYED"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-drive
     text: "40/40 HP · OPERATIONAL"
@@ -186,10 +218,10 @@ appId: ${APP_ID}
     text: "175/175 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
-    text: "0/50 HP · DESTROYED"
+    text: "50/50 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
-    text: "40/40 HP · OPERATIONAL"
+    text: "0/40 HP · DESTROYED"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-drive
     text: "40/40 HP · OPERATIONAL"

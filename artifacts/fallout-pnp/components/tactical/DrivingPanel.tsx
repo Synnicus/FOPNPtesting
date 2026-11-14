@@ -14,7 +14,12 @@ import {
   type DrivingInput,
   type TacticalBoard,
 } from '@/data/tacticalBoard';
-import { DEFAULT_PILOT_TERRAIN_ID, PILOT_TERRAINS, resolveVehiclePerformance } from '@/data/vehicles';
+import {
+  DEFAULT_PILOT_TERRAIN_ID,
+  PILOT_TERRAINS,
+  resolveVehiclePerformance,
+  vehicleSystemStatus,
+} from '@/data/vehicles';
 import { tr } from './i18n';
 import { translateText } from '@/data/localization';
 import { Btn, Label, Note, NumInput, Row, Section } from './ui';
@@ -61,6 +66,8 @@ export default function DrivingPanel(props: SharedProps & {
   const pilot = props.characters.find(character => character.id === vehicleCharacter?.vehicleCrew?.pilotCharacterId);
   const vehicle = vehicleCharacter?.vehicle;
   const performance = vehicle ? resolveVehiclePerformance(vehicle) : undefined;
+  const controlsSystem = performance?.systems.find(system => system.kind === 'controls');
+  const controlsOperational = !controlsSystem || vehicleSystemStatus(controlsSystem) === 'operational';
   const terrain = PILOT_TERRAINS.find(item => item.id === (board.pilotTerrainId ?? DEFAULT_PILOT_TERRAIN_ID))
     ?? PILOT_TERRAINS.find(item => item.id === DEFAULT_PILOT_TERRAIN_ID)!;
   const [desiredSpeed, setDesiredSpeed] = useState(token?.speedKph ?? 0);
@@ -186,11 +193,19 @@ export default function DrivingPanel(props: SharedProps & {
               label={translateText(value === 'straight' ? 'STRAIGHT' : value === 'left' ? 'LEFT MANEUVER' : 'RIGHT MANEUVER')}
               active={maneuver === value}
               testID={`driving-maneuver-${value}`}
+              disabled={value !== 'straight' && !controlsOperational}
               icon={value === 'left' ? 'corner-up-left' : value === 'right' ? 'corner-up-right' : 'arrow-up'}
               onPress={() => setManeuver(value)}
             />
           ))}
         </Row>
+        {!controlsOperational ? (
+          <View testID="driving-controls-inoperative">
+            <Note tone="error">
+              {tr('Controls are inoperative: steering and voluntary speed changes are blocked.')}
+            </Note>
+          </View>
+        ) : null}
 
         <Label>{tr('DESIRED SPEED')}</Label>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -199,7 +214,7 @@ export default function DrivingPanel(props: SharedProps & {
             icon="minus"
             label="5"
             testID="driving-speed-minus"
-            disabled={desiredSpeed <= 0 || !!queued}
+            disabled={!controlsOperational || desiredSpeed <= 0 || !!queued}
             onPress={() => adjustDesiredSpeed(-5)}
           />
           <View style={{ minWidth: 105, alignItems: 'center' }}>
@@ -210,7 +225,7 @@ export default function DrivingPanel(props: SharedProps & {
             icon="plus"
             label="5"
             testID="driving-speed-plus"
-            disabled={desiredSpeed >= (topSpeed ?? 2000) || !!queued}
+            disabled={!controlsOperational || desiredSpeed >= (topSpeed ?? 2000) || !!queued}
             onPress={() => adjustDesiredSpeed(5)}
           />
           <Note>{tr('{0} until desired speed', turnsLabel)}</Note>

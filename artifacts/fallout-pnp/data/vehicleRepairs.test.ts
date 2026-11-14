@@ -217,6 +217,32 @@ test('vehicle instant death zeros only the selected system in the saved combatan
   );
 });
 
+test('vehicle instant death on Controls disables steering while leaving Engine operational', () => {
+  const defender = spawnVehicleCharacter(
+    BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman')!,
+    'critical-controls-instant-death',
+  );
+  const controlsBefore = defender.vehicle!.systems.find(system => system.kind === 'controls')!;
+  const engineBefore = defender.vehicle!.systems.find(system => system.kind === 'engine')!;
+  const otherSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== controlsBefore.id);
+  const instantDeath = CRITICAL_HIT_TABLE.find(entry => entry.roll === 10)!;
+  const result = resolveVehicleCriticalHit(defender, instantDeath, controlsBefore.id);
+
+  assert.ok(result);
+  assert.equal(result.targetSystem.id, controlsBefore.id);
+  assert.equal(result.character.vehicle?.systems.find(system => system.id === controlsBefore.id)?.currentHp, 0);
+  assert.deepEqual(
+    result.character.vehicle?.systems.filter(system => system.id !== controlsBefore.id),
+    otherSystemsBefore,
+    'Engine, Structure, and unrelated systems are unchanged',
+  );
+  assert.deepEqual(
+    result.character.vehicle?.systems.find(system => system.kind === 'engine'),
+    engineBefore,
+    'Engine remains operational after Controls is destroyed',
+  );
+});
+
 test('vehicle instant death on a tread stops the vehicle and preserves every other system', () => {
   const profile = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'm60a2');
   assert.ok(profile, 'the tracked tank test profile exists');
