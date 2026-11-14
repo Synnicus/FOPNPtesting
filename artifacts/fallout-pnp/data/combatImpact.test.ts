@@ -204,12 +204,16 @@ test('replaying a lethal receipt does not award Rabid AP twice', async () => {
     });
     const firstTarget = combatant(`${id}-first`, { currentHp: 3, maxHp: 3 });
     const secondTarget = combatant(`${id}-second`, { currentHp: 3, maxHp: 3 });
+    const effectTarget = combatant(`${id}-effect`, { currentHp: 3, maxHp: 3 });
+    const expiredEffectTarget = combatant(`${id}-expired-effect`, { currentHp: 3, maxHp: 3 });
     await act(async () => {
       app!.addCharacter(attacker);
       app!.addCharacter(firstTarget);
       app!.addCharacter(secondTarget);
+      app!.addCharacter(effectTarget);
+      app!.addCharacter(expiredEffectTarget);
     });
-    const characters = [attacker, firstTarget, secondTarget].map(character =>
+    const characters = [attacker, firstTarget, secondTarget, effectTarget, expiredEffectTarget].map(character =>
       app!.characters.find(candidate => candidate.id === character.id)!,
     );
     await act(async () => characters.forEach(character => app!.addInitiativeEntry(initiativeEntry(character))));
@@ -229,6 +233,28 @@ test('replaying a lethal receipt does not award Rabid AP twice', async () => {
     const afterSecondKill = app!.characters.find(character => character.id === attacker.id)!;
     assert.equal(afterSecondKill.currentAP, 10, 'a distinct lethal receipt awards another 5 AP');
     assert.equal(attackerEntry().currentAP, 10, 'the initiative AP stays synchronized after the distinct kill');
+
+    await act(async () => app!.addEffect(attacker.id, {
+      id: `${id}-agility-effect`,
+      kind: 'other',
+      name: 'Combat Agility',
+      statMods: { agility: 2 },
+      isActive: true,
+    }));
+    assert.equal(attackerEntry().maxAP, 10, 'adding a generic effect does not refresh the stored initiative maximum');
+
+    await act(async () => applyLethalReceipt(`${id}-receipt-effect`, effectTarget.id));
+    const afterEffectKill = app!.characters.find(character => character.id === attacker.id)!;
+    assert.equal(afterEffectKill.currentAP, 11, 'the kill caps its reward at the effect-adjusted maximum AP');
+    assert.equal(attackerEntry().currentAP, 11, 'the initiative entry receives the same capped AP total');
+    assert.equal(attackerEntry().maxAP, 11, 'the initiative maximum refreshes to match the active combat effect');
+
+    await act(async () => app!.removeEffect(attacker.id, `${id}-agility-effect`));
+    await act(async () => applyLethalReceipt(`${id}-receipt-expired-effect`, expiredEffectTarget.id));
+    const afterExpiredEffectKill = app!.characters.find(character => character.id === attacker.id)!;
+    assert.equal(afterExpiredEffectKill.currentAP, 10, 'the next kill respects the lower maximum after the effect expires');
+    assert.equal(attackerEntry().currentAP, 10, 'the initiative entry mirrors AP after the maximum decreases');
+    assert.equal(attackerEntry().maxAP, 10, 'the initiative maximum refreshes after the effect expires');
   } finally {
     await act(async () => renderer?.unmount());
     hooks.deregister();

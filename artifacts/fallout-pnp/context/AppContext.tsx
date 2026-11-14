@@ -2323,7 +2323,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           characterId,
           target.currentHp,
           attackerCharacterId,
-          character => charMaxAP(character, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules),
+          character => charMaxAP(
+            character, [...BUILT_IN_ARMOR, ...s.customArmor], s.hardcoreRadiationRules,
+            s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
+          ),
         );
         return reward ? { ...damagedState, ...reward } : damagedState;
       }

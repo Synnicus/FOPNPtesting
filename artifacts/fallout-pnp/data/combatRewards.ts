@@ -8,6 +8,7 @@ export interface CombatRewardCharacter {
 export interface CombatRewardInitiativeEntry {
   characterId?: string;
   currentAP: number;
+  maxAP?: number;
 }
 
 /**
@@ -32,13 +33,14 @@ export function applyRabidKillAPReward<
     : undefined;
   if (target?.currentHp !== 0 || !attacker?.traits?.includes('rabid')) return null;
 
-  const nextAP = Math.min(getMaximumAP(attacker), attacker.currentAP + 5);
+  const maxAP = getMaximumAP(attacker);
+  const nextAP = Math.min(maxAP, attacker.currentAP + 5);
   return {
     characters: characters.map(character => character.id === attacker.id
       ? { ...character, currentAP: nextAP }
       : character),
     initiativeEntries: initiativeEntries.map(entry => entry.characterId === attacker.id
-      ? { ...entry, currentAP: nextAP }
+      ? { ...entry, ...(entry.maxAP === undefined ? {} : { maxAP }), currentAP: nextAP }
       : entry),
   };
 }
