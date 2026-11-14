@@ -155,12 +155,14 @@ test('vehicle critical resolution skips character-only effects but retains damag
   assert.equal(armorBypass?.character, defender, 'Bypasses Armor changes damage protection, not vehicle condition');
   assert.deepEqual(armorBypass?.character.vehicle?.systems, defender.vehicle?.systems);
   assert.equal(armorBypass?.bypassesArmor, true);
+  assert.equal(armorBypass?.targetSystem.id, 'engine');
+  const bypassProtection = resolveDamageProtection({
+    baseDT: 5,
+    baseDR: 50,
+    bypassesArmor: armorBypass?.bypassesArmor,
+  });
   assert.deepEqual(
-    resolveDamageProtection({
-      baseDT: 5,
-      baseDR: 50,
-      bypassesArmor: armorBypass?.bypassesArmor,
-    }),
+    bypassProtection,
     {
       baseDT: 5,
       baseDR: 50,
@@ -172,6 +174,25 @@ test('vehicle critical resolution skips character-only effects but retains damag
       effectiveDR: 0,
       bypassesArmor: true,
     },
+  );
+  const bypassDamage = resolveDamagePipeline({
+    initialDiceDamage: 10,
+    flatDamageBonus: 0,
+    criticalMultiplier: 1,
+    damageThreshold: bypassProtection.effectiveDT,
+    damageResistance: bypassProtection.effectiveDR,
+  }).finalDamage;
+  const bypassDamagedVehicle = applyVehicleSystemDamage(
+    armorBypass!.character.vehicle!, armorBypass!.targetSystem.id, bypassDamage,
+  );
+  assert.equal(
+    bypassDamagedVehicle.systems.find(system => system.id === armorBypass!.targetSystem.id)?.currentHp,
+    armorBypass!.targetSystem.currentHp - bypassDamage,
+  );
+  assert.deepEqual(
+    bypassDamagedVehicle.systems.filter(system => system.id !== armorBypass!.targetSystem.id),
+    defender.vehicle!.systems.filter(system => system.id !== armorBypass!.targetSystem.id),
+    'armor bypass applies its damage only to the selected system, including leaving Structure unchanged',
   );
 });
 

@@ -1200,7 +1200,7 @@ interface AppContextValue extends AppState {
   moveCharacter: (characterId: string, targetCharacterId: string) => void;
 
   applyDamage: (characterId: string, damage: number) => void;
-  applyCombatDamage: (requestId: string, characterId: string, damage: number, damagingHits: number, location?: string, vehicleSystemId?: string, attackerCharacterId?: string, empAttack?: boolean, explosiveAttack?: boolean, firePackHit?: boolean) => void;
+  applyCombatDamage: (requestId: string, characterId: string, damage: number, damagingHits: number, location?: string, vehicleSystemId?: string, attackerCharacterId?: string, empAttack?: boolean, explosiveAttack?: boolean, firePackHit?: boolean, armorBypassCritical?: boolean) => void;
   healCharacter: (characterId: string, amount: number) => void;
   adjustRadiation: (characterId: string, delta: number) => void;
   hardcoreRadiationRules: boolean;
@@ -2289,6 +2289,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     empAttack = false,
     explosiveAttack = false,
     firePackHit = false,
+    armorBypassCritical = false,
   ) => {
     const before = latestState.current;
     const fireEffect = firePackHit ? {
@@ -2341,7 +2342,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // regardless of whether the caller also classified the attack as explosive.
       const updatedVehicle = empAttack
         ? applyVehicleBlastDamage(target.vehicle, damage, systemId, true)
-        : explosiveAttack
+        : explosiveAttack && !armorBypassCritical
           ? applyVehicleBlastDamage(target.vehicle, damage, systemId)
           : applyVehicleSystemDamage(target.vehicle, systemId, damage);
       const structure = updatedVehicle.systems.find(system => system.kind === 'structure') ?? updatedVehicle.systems[0];

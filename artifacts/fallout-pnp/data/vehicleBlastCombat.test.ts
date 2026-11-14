@@ -68,7 +68,7 @@ test('normal weapon attacks pass imported EMP ammo and the selected vehicle syst
   assert.match(combatSource, /const loadedAmmo: AmmoType \| null = resolveEquippedAmmoType\(weapon, ammoTypeId, allAmmo\) \?\? null;/);
   assert.match(combatSource, /const empAttack = !!weapon\?\.emp \|\| !!loadedAmmo\?\.emp;/);
   assert.match(combatSource, /const explosiveVehicleAttack = !!weapon && \([\s\S]*?loadedAmmo\?\.components\?\.some\(component => component\.type === 'explosion'\)/);
-  assert.match(combatSource, /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?selectedVehicleDamageSystem\?\.id, attacker\?\.id, empAttack, explosiveVehicleAttack, firePackHit\)/);
+  assert.match(combatSource, /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?selectedVehicleDamageSystem\?\.id, attacker\?\.id, empAttack, explosiveVehicleAttack, firePackHit,\s*!!critTableEntry\?\.bypassesArmor\)/);
   assert.match(combatSource, /if \(defender\?\.vehicle && empAttack\s*&&\s*\(!selectedVehicleDamageSystem \|\| !isVehicleSystemElectronic\(selectedVehicleDamageSystem\)\)\) return;/);
   assert.match(combatSource, /const vehicleSystemSelectionValid = !vehicleTargeting\s*\|\|\s*\(!!selectedVehicleSystem && \(!empAttack \|\| isVehicleSystemElectronic\(selectedVehicleSystem\)\)\);/);
   assert.match(combatSource, /if \(shot\.isCrit\) \{[\s\S]*?critMult = critMult \* 1\.5|if \(shot\.isCrit\) \{[\s\S]*?critMult = fx\.damageMultiplier/);
@@ -899,6 +899,74 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       current().pendingVehicleTreadCrashes.some(event => event.id === criticalCrash.id),
       false,
       'the focused critical regression leaves no extra pending crash in the rest of the combat test',
+    );
+
+    const armorBypassTarget = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'humvee')!,
+      'armor-bypass-critical-target',
+    );
+    const selectedEngine = armorBypassTarget.vehicle!.systems.find(system => system.kind === 'engine')!;
+    const structureBeforeArmorBypass = armorBypassTarget.vehicle!.systems.find(system => system.kind === 'structure')!;
+    const otherSystemsBeforeArmorBypass = armorBypassTarget.vehicle!.systems.filter(
+      system => system.id !== selectedEngine.id,
+    );
+    await act(async () => current().addCharacter(armorBypassTarget));
+    await act(async () => current().applyCombatDamage(
+      'armor-bypass-critical-explosive',
+      armorBypassTarget.id,
+      17,
+      1,
+      undefined,
+      selectedEngine.id,
+      undefined,
+      false,
+      true,
+      false,
+      true,
+    ));
+    let armorBypassUpdated = current().characters.find(character => character.id === armorBypassTarget.id)!;
+    assert.equal(
+      armorBypassUpdated.vehicle?.systems.find(system => system.id === selectedEngine.id)?.currentHp,
+      selectedEngine.currentHp - 17,
+      'armor-bypass critical damage reaches the combat-selected Engine',
+    );
+    assert.deepEqual(
+      armorBypassUpdated.vehicle?.systems.filter(system => system.id !== selectedEngine.id),
+      otherSystemsBeforeArmorBypass,
+      'Structure and all other systems remain unchanged even when the attack is explosive',
+    );
+    assert.deepEqual(
+      armorBypassUpdated.vehicle?.systems.find(system => system.kind === 'structure'),
+      structureBeforeArmorBypass,
+    );
+
+    const selectedStructure = armorBypassUpdated.vehicle!.systems.find(system => system.kind === 'structure')!;
+    const systemsBeforeStructureHit = armorBypassUpdated.vehicle!.systems.filter(
+      system => system.id !== selectedStructure.id,
+    );
+    await act(async () => current().applyCombatDamage(
+      'armor-bypass-critical-structure',
+      armorBypassTarget.id,
+      11,
+      1,
+      undefined,
+      selectedStructure.id,
+      undefined,
+      false,
+      true,
+      false,
+      true,
+    ));
+    armorBypassUpdated = current().characters.find(character => character.id === armorBypassTarget.id)!;
+    assert.equal(
+      armorBypassUpdated.vehicle?.systems.find(system => system.id === selectedStructure.id)?.currentHp,
+      selectedStructure.currentHp - 11,
+      'Structure receives damage when it is the selected system',
+    );
+    assert.deepEqual(
+      armorBypassUpdated.vehicle?.systems.filter(system => system.id !== selectedStructure.id),
+      systemsBeforeStructureHit,
+      'selecting Structure leaves every subsystem unchanged',
     );
 
     const areaTarget = spawnVehicleCharacter(

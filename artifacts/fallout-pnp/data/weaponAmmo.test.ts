@@ -335,7 +335,7 @@ test('a successful Fire Pack hit adds its separate manual fire effect without re
   );
   assert.match(
     combatSource,
-    /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?empAttack, explosiveVehicleAttack, firePackHit\)/,
+    /applyCombatDamage\(attackReceipt\.current, defender\.id, totalDamage,[\s\S]*?empAttack, explosiveVehicleAttack, firePackHit,\s*!!critTableEntry\?\.bypassesArmor\)/,
     'the ongoing effect is attached to the already-rolled hit damage rather than another fuel roll',
   );
 });

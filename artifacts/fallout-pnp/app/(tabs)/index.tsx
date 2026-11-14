@@ -4087,7 +4087,8 @@ export default function CombatScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     if (totalDamage > 0 || firePackHit) applyCombatDamage(attackReceipt.current, defender.id, totalDamage,
       shotDamages?.filter(d => d && d.physicalDmg > 0).length ?? 0, targetedBodyPart ?? undefined,
-      selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, firePackHit);
+      selectedVehicleDamageSystem?.id, attacker?.id, empAttack, explosiveVehicleAttack, firePackHit,
+      !!critTableEntry?.bypassesArmor);
     if (hasDirectCombatDamage(totalDamage)) playCombatImpact();
     if (totalRadiationExposure > 0 && !defender.vehicle) adjustRadiation(defender.id, totalRadiationExposure);
     if (hasAppliedPoison && !defender.vehicle) applyPoisonExposure(appliedPoisonResults);
