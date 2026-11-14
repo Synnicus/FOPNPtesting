@@ -20,6 +20,7 @@ import {
 import { submitAreaAttackOnce } from './areaAttackSubmission.ts';
 import { resolveEquippedAmmoType } from './ammo.ts';
 import { resolveAmmoDamageComponents } from './attackResolution.ts';
+import { CRITICAL_HIT_TABLE, resolveVehicleCriticalHit } from './criticals.ts';
 import { applyVehicleBlastDamage, BUILT_IN_VEHICLES, spawnVehicleCharacter } from './vehicles.ts';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from './premades.ts';
 import { createVehicleInitiativeEntry } from './initiativeSync.ts';
@@ -857,6 +858,48 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     assert.equal(current().pendingVehicleTreadCrashes[0]?.dismissed, false);
     await act(async () => current().completePendingVehicleCrash(crash!.id));
     assert.equal(current().pendingVehicleTreadCrashes.length, 0);
+
+    const criticalTreadVehicle = spawnVehicleCharacter(
+      BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm60a2')!,
+      'tread-critical-immediate-crash-target',
+    );
+    criticalTreadVehicle.vehicle = { ...criticalTreadVehicle.vehicle!, inMotion: true };
+    const criticalTread = criticalTreadVehicle.vehicle.systems.find(system => system.kind === 'tread')!;
+    await act(async () => current().addCharacter(criticalTreadVehicle));
+    await act(async () => {
+      current().updateTacticalBoard(board => ({
+        ...board,
+        tokens: [...board.tokens, { ...makeBoardToken(criticalTreadVehicle.id, { q: 8, r: 8 }, true), speedKph: 37 }],
+      }));
+    });
+    const criticalBefore = current().characters.find(character => character.id === criticalTreadVehicle.id)!;
+    const criticalResult = resolveVehicleCriticalHit(
+      criticalBefore,
+      CRITICAL_HIT_TABLE.find(entry => entry.roll === 10)!,
+      criticalTread.id,
+    );
+    assert.ok(criticalResult);
+    await act(async () => current().updateCharacter(criticalResult.character));
+    const stoppedCriticalTarget = current().characters.find(character => character.id === criticalTreadVehicle.id)!;
+    assert.equal(stoppedCriticalTarget.vehicle?.inMotion, false, 'Instant Death on a tread immediately stops the vehicle');
+    assert.deepEqual(
+      stoppedCriticalTarget.vehicle?.systems.filter(system => system.id !== criticalTread.id),
+      criticalBefore.vehicle?.systems.filter(system => system.id !== criticalTread.id),
+      'Instant Death changes only the selected tread system',
+    );
+    const criticalCrash = current().pendingVehicleTreadCrashes.find(
+      event => event.vehicleCharacterId === criticalTreadVehicle.id,
+    );
+    assert.ok(criticalCrash, 'updating the critical result queues crash handling while combat is active');
+    assert.equal(criticalCrash.cause, 'tread-failure');
+    assert.equal(criticalCrash.wasMoving, true);
+    assert.equal(criticalCrash.speedKph, 37, 'the crash keeps the speed captured before the tread stopped the vehicle');
+    await act(async () => current().completePendingVehicleCrash(criticalCrash.id));
+    assert.equal(
+      current().pendingVehicleTreadCrashes.some(event => event.id === criticalCrash.id),
+      false,
+      'the focused critical regression leaves no extra pending crash in the rest of the combat test',
+    );
 
     const areaTarget = spawnVehicleCharacter(
       BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,

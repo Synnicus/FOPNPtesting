@@ -217,6 +217,27 @@ test('vehicle instant death zeros only the selected system in the saved combatan
   );
 });
 
+test('vehicle instant death on a tread stops the vehicle and preserves every other system', () => {
+  const profile = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'm60a2');
+  assert.ok(profile, 'the tracked tank test profile exists');
+  const movingProfile = { ...profile, inMotion: true };
+  const defender = spawnVehicleCharacter(movingProfile, 'critical-tread-instant-death');
+  const selectedTread = defender.vehicle!.systems.find(system => system.id === 'tread-1')!;
+  const otherSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== selectedTread.id);
+  const instantDeath = CRITICAL_HIT_TABLE.find(entry => entry.roll === 10)!;
+  const result = resolveVehicleCriticalHit(defender, instantDeath, selectedTread.id);
+
+  assert.ok(result);
+  assert.equal(result.character.vehicle?.systems.find(system => system.id === selectedTread.id)?.currentHp, 0);
+  assert.equal(result.character.vehicle?.inMotion, false, 'destroying a tread immediately stops a moving vehicle');
+  assert.deepEqual(
+    result.character.vehicle?.systems.filter(system => system.id !== selectedTread.id),
+    otherSystemsBefore,
+    'the critical does not alter Structure, Engine, Controls, Drive, or the other tread',
+  );
+  assert.match(result.notes.join(' '), /Tread 1 destroyed by the critical hit/);
+});
+
 test('nonfatal vehicle critical damage is applied only to the combat-selected system', () => {
   const slicksVehicle = { ...BUILT_IN_VEHICLES[0], enhancements: ['Slicks'] };
   const defender = spawnVehicleCharacter(slicksVehicle, 'critical-nonfatal');

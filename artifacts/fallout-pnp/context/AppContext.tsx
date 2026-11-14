@@ -1931,6 +1931,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateCharacter = useCallback((char: Character) => {
+    const before = latestState.current;
     const migratedCharacter = migrateLegacyTraitPerks(char);
     setState(s => {
       const allArmor = [...BUILT_IN_ARMOR, ...s.customArmor];
@@ -2006,7 +2007,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         activeEntryId,
       };
     });
-  }, []);
+    const events = collectNewTreadCrashEvents(before, latestState.current);
+    if (events.length) setState(current => ({
+      ...current,
+      pendingVehicleTreadCrashes: [
+        ...current.pendingVehicleTreadCrashes,
+        ...events.filter(event => !current.pendingVehicleTreadCrashes.some(item =>
+          item.vehicleCharacterId === event.vehicleCharacterId && item.cause === event.cause,
+        )),
+      ],
+    }));
+  }, [collectNewTreadCrashEvents]);
 
   const importIndividualCharacterBundle = useCallback((
     bundle: PortableCharacterBundle,

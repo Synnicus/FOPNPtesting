@@ -1,0 +1,103 @@
+# Applying Instant Death to a selected tread must stop the moving tank and
+# open the crash resolver immediately, without damaging other systems.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- waitForAnimationToEnd
+
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Attacker"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Tank"
+
+- tapOn:
+    id: combat-target-vehicle-system
+- tapOn:
+    id: combat-vehicle-system-option-tread-1
+- scrollUntilVisible:
+    element:
+      id: combat-confirm-attack-spend
+    direction: DOWN
+- tapOn:
+    id: combat-confirm-attack-spend
+- scrollUntilVisible:
+    element: "CONFIRM CRITICAL HIT"
+    direction: DOWN
+- tapOn: "CONFIRM CRITICAL HIT"
+- assertVisible: "CRITICAL HIT!"
+- tapOn:
+    id: combat-critical-hit-entry-10
+- assertVisible:
+    id: tread-crash-vehicle-name
+    text: ".*${TEST_NAME} Tank.*"
+- assertVisible: "TREAD FAILURE · CRASH"
+- assertVisible:
+    id: tread-crash-speed
+    text: "37 KPH"
+- assertVisible:
+    id: tread-crash-dice-count
+    text: "3d10 to each occupant and the vehicle frame."
+
+# Dismiss the resolver and remain in Combat to verify the vehicle is stopped.
+- tapOn:
+    id: tread-crash-close
+- tapOn:
+    id: combat-critical-hit-close
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Tank"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-tread-1
+    text: "Tread 1: Vehicle stops immediately; treat this as a crash for everyone inside. System is destroyed and must be replaced."
+- assertVisible:
+    id: combat-attacker-vehicle-block-reason
+    text: "Treads inoperative: vehicle is stopped and occupants face a crash."
+
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-${TEST_VEHICLE_ID}
+    direction: DOWN
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-structure
+    text: "500/500 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
+    text: "75/75 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
+    text: "30/30 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-drive
+    text: "30/30 HP · OPERATIONAL"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tread-1
+    text: "0/60 HP · DESTROYED"
+- assertVisible:
+    id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tread-2
+    text: "60/60 HP · OPERATIONAL"
