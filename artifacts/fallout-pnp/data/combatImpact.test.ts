@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { URL } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import ts from 'typescript';
+import { DEFAULT_SKILLS, type Character, type InitiativeEntry } from '../context/types.ts';
 import {
   createCombatImpactPlayback,
   hasAreaCombatDamage,
@@ -41,6 +46,28 @@ const flushPromises = async () => {
   await Promise.resolve();
   await Promise.resolve();
 };
+
+function combatant(id: string, overrides: Partial<Character> = {}): Character {
+  return {
+    id, name: id, type: 'pc', race: 'human', level: 1, xp: 0,
+    special: { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+    maxHp: 30, currentHp: 30, armorClass: 5, tempAC: 0, maxAP: 7, currentAP: 7,
+    position: 'standing', sequence: 10, skills: { ...DEFAULT_SKILLS },
+    taggedSkills: [], unspentSkillPoints: 0, perks: [], radiationResistance: 0,
+    gasResistance: 0, electricityResistance: 0, weaponAmmoStates: [], injuries: [],
+    isKnockedOut: false, knockOutRoundsLeft: 0, conditions: [],
+    ...overrides,
+  };
+}
+
+function initiativeEntry(character: Character): InitiativeEntry {
+  return {
+    id: `entry-${character.id}`, characterId: character.id, name: character.name,
+    initiative: 10, sequence: character.sequence, currentAP: character.currentAP, maxAP: character.maxAP,
+    currentHp: character.currentHp, maxHp: character.maxHp, armorClass: character.armorClass,
+    tempAC: 0, position: character.position, hasActed: false, isActive: false,
+  };
+}
 
 test('direct and area impacts require positive HP damage', () => {
   assert.equal(hasDirectCombatDamage(4), true);
@@ -117,6 +144,97 @@ test('nonlethal damage and non-Rabid kills award no AP', () => {
 
 test('combat damage applies the Rabid reward helper to the lethal target transition', () => {
   assert.match(appContext, /applyRabidKillAPReward\([\s\S]*?characterId,[\s\S]*?target\.currentHp,[\s\S]*?attackerCharacterId/);
+});
+
+test('replaying a lethal receipt does not award Rabid AP twice', async () => {
+  const id = `rabid-receipt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const storageUrl = `test:${id}-storage`;
+  const storageGlobal = `__${id.replaceAll('-', '_')}Storage`;
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === '@react-native-async-storage/async-storage') return { url: storageUrl, shortCircuit: true };
+      if (specifier === 'react-native' || specifier === 'expo-file-system') return { url: `test:${specifier}`, shortCircuit: true };
+      if (specifier.startsWith('@/')) return nextResolve(new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, context);
+      if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) return nextResolve(`${specifier}.ts`, context);
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url === storageUrl) return { format: 'module', shortCircuit: true, source: `export default globalThis.${storageGlobal};` };
+      if (url === 'test:react-native') return { format: 'module', shortCircuit: true, source: "export const Platform = { OS: 'web' };" };
+      if (url === 'test:expo-file-system') return { format: 'module', shortCircuit: true, source: 'export class Directory {} export const Paths = {};' };
+      if (url.startsWith(new URL('../', import.meta.url).href) && /\.tsx?$/.test(url)) {
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: ts.transpileModule(readFileSync(fileURLToPath(new URL(url)), 'utf8'), {
+            compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React },
+          }).outputText,
+        };
+      }
+      return nextLoad(url, context);
+    },
+  });
+  const globals = globalThis as typeof globalThis & {
+    IS_REACT_ACT_ENVIRONMENT?: boolean;
+    [key: string]: unknown;
+  };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  globals[storageGlobal] = {
+    async getItem() { return null; },
+    async setItem() {},
+  };
+
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    const { AppProvider, useApp } = await import('../context/AppContext.tsx');
+    let app: ReturnType<typeof useApp> | undefined;
+    function Consumer() {
+      app = useApp();
+      return null;
+    }
+    await act(async () => {
+      renderer = create(React.createElement(AppProvider, null, React.createElement(Consumer)));
+    });
+
+    const attacker = combatant(`${id}-attacker`, {
+      currentAP: 0,
+      traits: ['rabid'],
+      special: { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 10, luck: 5 },
+    });
+    const firstTarget = combatant(`${id}-first`, { currentHp: 3, maxHp: 3 });
+    const secondTarget = combatant(`${id}-second`, { currentHp: 3, maxHp: 3 });
+    await act(async () => {
+      app!.addCharacter(attacker);
+      app!.addCharacter(firstTarget);
+      app!.addCharacter(secondTarget);
+    });
+    const characters = [attacker, firstTarget, secondTarget].map(character =>
+      app!.characters.find(candidate => candidate.id === character.id)!,
+    );
+    await act(async () => characters.forEach(character => app!.addInitiativeEntry(initiativeEntry(character))));
+
+    const applyLethalReceipt = (receiptId: string, targetId: string) => {
+      app!.applyCombatDamage(receiptId, targetId, 3, 1, undefined, undefined, attacker.id);
+    };
+    await act(async () => applyLethalReceipt(`${id}-receipt-one`, firstTarget.id));
+    await act(async () => applyLethalReceipt(`${id}-receipt-one`, firstTarget.id));
+
+    const afterReplay = app!.characters.find(character => character.id === attacker.id)!;
+    const attackerEntry = () => app!.initiativeEntries.find(entry => entry.characterId === attacker.id)!;
+    assert.equal(afterReplay.currentAP, 5, 'replaying the same lethal receipt awards the 5 AP bonus only once');
+    assert.equal(attackerEntry().currentAP, 5, 'the initiative AP mirrors the character after the replay');
+
+    await act(async () => applyLethalReceipt(`${id}-receipt-two`, secondTarget.id));
+    const afterSecondKill = app!.characters.find(character => character.id === attacker.id)!;
+    assert.equal(afterSecondKill.currentAP, 10, 'a distinct lethal receipt awards another 5 AP');
+    assert.equal(attackerEntry().currentAP, 10, 'the initiative AP stays synchronized after the distinct kill');
+  } finally {
+    await act(async () => renderer?.unmount());
+    hooks.deregister();
+    globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+    delete globals[storageGlobal];
+  }
 });
 
 test('disabled Combat Sounds skips audio work; enabled Combat Sounds plays one impact', async () => {
