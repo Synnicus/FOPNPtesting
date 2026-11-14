@@ -33,6 +33,7 @@ import {
   resolveVehiclePerformance,
   resolveVehicleRepairAttempt,
   spawnVehicleCharacter,
+  vehicleNozBoosterBlockReason,
 } from './vehicles.ts';
 import { resolveArmorAwareSheet } from './armorEffects.ts';
 import { armorHits, setArmorHits } from './armorCondition.ts';
@@ -2517,6 +2518,56 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           'reopening does not reactivate any healed injury');
         assert.equal(computeInjurySkillPenalty(restored, 'smallGuns'), 0,
           'healed injuries do not reapply their skill penalties after reopening');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('campaign reload keeps NOz locked when nitrous tanks are unavailable', async () => {
+      storage.clear();
+      campaign = undefined;
+      const baseVehicle = BUILT_IN_VEHICLES[0];
+      const customVehicle: VehicleProfile = {
+        ...baseVehicle,
+        id: 'campaign-unavailable-noz-tanks',
+        name: 'Unavailable NOz Tanks Vehicle',
+        isCustom: true,
+        enhancements: ['NOz Booster'],
+        nitrousTanksAvailable: false,
+      };
+      const assertNozRemainsLocked = (
+        state: Pick<ReturnType<typeof useApp>, 'customVehicles'>,
+        stage: string,
+      ) => {
+        const savedVehicle = state.customVehicles.find(vehicle => vehicle.id === customVehicle.id);
+        assert.ok(savedVehicle, `${stage}: NOz-equipped vehicle remains in the campaign`);
+        assert.equal(savedVehicle.nitrousTanksAvailable, false, `${stage}: unavailable tanks stay unavailable`);
+        assert.equal(
+          vehicleNozBoosterBlockReason(savedVehicle),
+          'NOz Booster requires Nitrous tanks to be installed and available.',
+          `${stage}: NOz remains blocked for the tank requirement`,
+        );
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify({ ...fixture, customVehicles: [customVehicle] })),
+            { ok: true },
+            'campaign with an unavailable-tank NOz vehicle imports',
+          );
+        });
+        assertNozRemainsLocked(currentCampaign(), 'active campaign');
+        assertNozRemainsLocked(JSON.parse(storage.get(STORAGE_KEY)!), 'saved campaign storage');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloaded = await mount();
+        assertNozRemainsLocked(reloaded, 'reloaded campaign');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

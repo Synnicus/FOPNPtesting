@@ -384,6 +384,59 @@ appId: ${APP_ID}
     id: combat-attacker-noz-block-reason
     text: "NOz Booster requires Nitrous tanks to be installed and available."
 
+# Save the unavailable-tank state, leave the campaign, and reload its saved copy.
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- tapOn:
+    id: save-current-campaign
+- tapOn:
+    id: new-campaign-name
+- inputText: "${TEST_NAME} NOz Tanks"
+- hideKeyboard
+- tapOn:
+    id: confirm-save-campaign
+- assertVisible: "Campaign saved."
+- tapOn:
+    id: close-campaign-library
+- tapOn:
+    id: campaign-main-menu-button
+- tapOn: "New Campaign"
+- tapOn:
+    id: new-campaign-name
+- eraseText: 40
+- inputText: "${TEST_NAME} Temporary"
+- hideKeyboard
+- tapOn:
+    id: new-campaign-confirm
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-main-menu-button
+- tapOn: "Load Campaign"
+- scrollUntilVisible:
+    element: "Load ${TEST_NAME} NOz Tanks"
+    direction: DOWN
+- tapOn: "Load ${TEST_NAME} NOz Tanks"
+- tapOn: "Load"
+- waitForAnimationToEnd
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+    text: "NOz Booster requires Nitrous tanks to be installed and available."
+
 # Restore tank availability so the following boost test can use NOz.
 - tapOn: "Characters"
 - scrollUntilVisible:
