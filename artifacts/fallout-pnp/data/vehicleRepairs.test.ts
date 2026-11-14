@@ -322,6 +322,43 @@ test('nonfatal vehicle critical damage is applied only to the combat-selected sy
   );
 });
 
+test('Better Criticals applies its multiplied vehicle damage only to the selected system', () => {
+  const defender = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'critical-better-criticals');
+  const selectedSystem = resolveVehiclePerformance(defender.vehicle!).systems.find(system => system.id === 'engine')!;
+  const unselectedSystemsBefore = defender.vehicle!.systems.filter(system => system.id !== selectedSystem.id);
+  const critical = resolveVehicleCriticalHit(
+    defender, CRITICAL_HIT_TABLE.find(entry => entry.roll === 3)!, selectedSystem.id,
+  );
+
+  assert.ok(critical);
+  assert.equal(critical.targetSystem.id, selectedSystem.id, 'the critical retains combat’s selected vehicle system');
+  assert.equal(critical.damageMultiplier, 3);
+
+  const damage = resolveDamagePipeline({
+    initialDiceDamage: 4,
+    flatDamageBonus: 0,
+    criticalMultiplier: critical.damageMultiplier * 1.5,
+    damageThreshold: 0,
+    damageResistance: 0,
+  }).finalDamage;
+  assert.equal(damage, 18, 'Better Criticals multiplies the nonfatal critical damage by ×1.5');
+
+  const damagedVehicle = applyVehicleSystemDamage(
+    critical.character.vehicle!, selectedSystem.id, damage,
+  );
+
+  assert.equal(
+    damagedVehicle.systems.find(system => system.id === selectedSystem.id)?.currentHp,
+    selectedSystem.currentHp - damage,
+    'the selected system receives the final Better Criticals damage',
+  );
+  assert.deepEqual(
+    damagedVehicle.systems.filter(system => system.id !== selectedSystem.id),
+    unselectedSystemsBefore,
+    'every unselected system, including Structure, retains its prior HP',
+  );
+});
+
 test('nonfatal vehicle critical damage changes Structure only when Structure is selected', () => {
   const defender = spawnVehicleCharacter(BUILT_IN_VEHICLES[0], 'critical-selected-structure');
   const selectedStructure = resolveVehiclePerformance(defender.vehicle!).systems.find(system => system.kind === 'structure')!;
