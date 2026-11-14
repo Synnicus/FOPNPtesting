@@ -1,5 +1,5 @@
-# Applies a 150% damage critical to a selected vehicle system, then verifies
-# selected and unrelated system HP survives campaign reload and app restart.
+# Applies the character-only Blindness critical to a selected vehicle system,
+# then verifies no human effects or vehicle damage survive into saved state.
 appId: ${APP_ID}
 ---
 - launchApp
@@ -45,28 +45,16 @@ appId: ${APP_ID}
 - tapOn: "CONFIRM CRITICAL HIT"
 - assertVisible: "CRITICAL HIT!"
 - tapOn:
-    id: combat-critical-hit-entry-5
-- assertVisible: "150% Damage"
+    id: combat-critical-hit-entry-8
+- assertVisible: "Blindness"
 - tapOn:
     id: combat-critical-hit-close
+- assertVisible: "Character-only injury or condition effects are not applied to vehicles."
+- assertNotVisible: "Blind: PE 1, attacks at total-darkness penalty"
+- assertNotVisible:
+    id: combat-defender-knockout-status
 
-# Base damage is 5 + 9 = 14; critical damage is 21 before the vehicle's 10% DR,
-# so the exact damage applied to the Engine is 19 HP.
-- scrollUntilVisible:
-    element:
-      id: combat-visualizer-damage-override
-    direction: DOWN
-- tapOn:
-    id: combat-visualizer-damage-override
-- inputText: "5"
-- hideKeyboard
-- tapOn:
-    id: combat-visualizer-roll-damage
-- assertVisible: "= 19 damage"
-- tapOn:
-    id: combat-visualizer-apply-damage
-
-# Verify Engine alone loses 19 HP before saving.
+# The character-only result must not create an injury, condition, or system damage.
 - tapOn: "Characters"
 - scrollUntilVisible:
     element:
@@ -77,7 +65,7 @@ appId: ${APP_ID}
     text: "175/175 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
-    text: "31/50 HP · OPERATIONAL"
+    text: "50/50 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
     text: "40/40 HP · OPERATIONAL"
@@ -132,7 +120,7 @@ appId: ${APP_ID}
 - tapOn: "Load"
 - waitForAnimationToEnd
 
-# Verify every system after library reload and cold app restart.
+# Verify every system after library reload.
 - tapOn: "Characters"
 - scrollUntilVisible:
     element:
@@ -143,7 +131,7 @@ appId: ${APP_ID}
     text: "175/175 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
-    text: "31/50 HP · OPERATIONAL"
+    text: "50/50 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
     text: "40/40 HP · OPERATIONAL"
@@ -162,6 +150,24 @@ appId: ${APP_ID}
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-4
     text: "10/10 HP · OPERATIONAL"
+
+# The loaded vehicle still has no blindness injury or knockout condition.
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Attacker"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Vehicle"
+- assertNotVisible: "Blind: PE 1, attacks at total-darkness penalty"
+- assertNotVisible:
+    id: combat-defender-knockout-status
+
+# Verify all systems again after a cold app restart.
 - stopApp
 - launchApp
 - tapOn: "Characters"
@@ -174,7 +180,7 @@ appId: ${APP_ID}
     text: "175/175 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-engine
-    text: "31/50 HP · OPERATIONAL"
+    text: "50/50 HP · OPERATIONAL"
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-controls
     text: "40/40 HP · OPERATIONAL"
@@ -193,3 +199,18 @@ appId: ${APP_ID}
 - assertVisible:
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-4
     text: "10/10 HP · OPERATIONAL"
+
+- tapOn: "Combat"
+- scrollUntilVisible:
+    element:
+      id: combat-attacker-card
+    direction: DOWN
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME} Attacker"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME} Vehicle"
+- assertNotVisible: "Blind: PE 1, attacks at total-darkness penalty"
+- assertNotVisible:
+    id: combat-defender-knockout-status
