@@ -414,6 +414,51 @@ test('controls and drive actions, warnings, and descriptions follow the inoperat
   );
 });
 
+test('stopped vehicles cannot restart with failed controls or drive, and repairs restore distinct actions', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const stoppedWithNoz = {
+    ...base,
+    enhancements: ['NOz Booster'],
+    nitrousTanksAvailable: true,
+    inMotion: false,
+  };
+  const setSystemHp = (vehicle: typeof stoppedWithNoz, kind: 'controls' | 'drive', currentHp: number) => ({
+    ...vehicle,
+    systems: vehicle.systems.map(system => system.kind === kind
+      ? { ...system, currentHp, maxHp: 100 }
+      : system),
+  });
+
+  const controlsOut = setSystemHp(stoppedWithNoz, 'controls', 33);
+  assert.equal(vehicleCanStartMoving(controlsOut), false);
+  assert.equal(vehicleCanAttemptPilotCheck(controlsOut), false);
+  assert.match(vehicleNozBoosterBlockReason(controlsOut) ?? '', /Controls inoperative/);
+  assert.equal(useVehicleNozBooster(controlsOut), null);
+
+  const controlsRepaired = setSystemHp(controlsOut, 'controls', 34);
+  assert.equal(vehicleCanStartMoving(controlsRepaired), true);
+  assert.equal(vehicleCanAttemptPilotCheck(controlsRepaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(controlsRepaired), null);
+  const controlsNozStart = useVehicleNozBooster(controlsRepaired);
+  assert.ok(controlsNozStart);
+  assert.equal(controlsNozStart.inMotion, true);
+
+  const driveOut = setSystemHp(stoppedWithNoz, 'drive', 33);
+  assert.equal(vehicleCanStartMoving(driveOut), false);
+  assert.equal(vehicleCanAttemptPilotCheck(driveOut), true);
+  assert.match(vehicleNozBoosterBlockReason(driveOut) ?? '', /Drive system inoperative/);
+  assert.equal(useVehicleNozBooster(driveOut), null);
+
+  const driveRepaired = setSystemHp(driveOut, 'drive', 34);
+  assert.equal(vehicleCanStartMoving(driveRepaired), true);
+  assert.equal(vehicleCanAttemptPilotCheck(driveRepaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(driveRepaired), null);
+  const driveNozStart = useVehicleNozBooster(driveRepaired);
+  assert.ok(driveNozStart);
+  assert.equal(driveNozStart.inMotion, true);
+});
+
 test('simultaneous controls and drive failures keep both warnings and restrictions until repaired', () => {
   const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
   assert.ok(base);

@@ -851,6 +851,46 @@ appId: ${APP_ID}
 - assertNotVisible:
     id: combat-attacker-noz-block-reason
 
+# Stop the working vehicle before checking whether damaged controls block restart.
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Moving (−10% to hit)"
+- scrollUntilVisible:
+    element:
+      id: vehicle-moving-target-toggle
+    direction: DOWN
+- tapOn:
+    id: vehicle-moving-target-toggle
+- assertVisible: "0% stationary penalty"
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+
 # 13/40 HP falls below the controls threshold and disables both actions.
 - tapOn: "Characters"
 - scrollUntilVisible:
@@ -884,6 +924,47 @@ appId: ${APP_ID}
 - assertVisible:
     id: combat-attacker-noz-block-reason
 
+# A stopped vehicle with disabled controls cannot be started from the target panel.
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Stopped"
+- scrollUntilVisible:
+    element:
+      id: vehicle-moving-target-toggle
+    direction: DOWN
+- assertVisible:
+    id: vehicle-moving-target-toggle
+    enabled: false
+- assertVisible: "Controls inoperative: driver cannot steer or control speed."
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+
 # Repairing controls to 14/40 HP clears the warning and restores both actions.
 - tapOn: "Characters"
 - scrollUntilVisible:
@@ -914,6 +995,49 @@ appId: ${APP_ID}
     id: combat-attacker-vehicle-limitation-controls
 - assertNotVisible:
     id: combat-attacker-noz-block-reason
+
+# Repaired controls allow restarting; stopping again prepares the Drive check.
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- scrollUntilVisible:
+    element:
+      id: vehicle-moving-target-toggle
+    direction: DOWN
+- assertVisible:
+    id: vehicle-moving-target-toggle
+    enabled: true
+- tapOn:
+    id: vehicle-moving-target-toggle
+- assertVisible: "−10% chance to hit"
+- tapOn:
+    id: vehicle-moving-target-toggle
+- assertVisible: "0% stationary penalty"
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
 
 # Drive stays available at 14/40 HP, then disables NOz below threshold but preserves Pilot.
 - tapOn: "Characters"
@@ -991,6 +1115,47 @@ appId: ${APP_ID}
 - assertVisible:
     id: combat-attacker-noz-block-reason
 
+# A stopped vehicle with disabled Drive cannot be started, though Pilot remains available.
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- assertVisible:
+    id: combat-defender-vehicle-movement-status
+    text: "VEHICLE · Structure 175/175 HP · Stopped"
+- scrollUntilVisible:
+    element:
+      id: vehicle-moving-target-toggle
+    direction: DOWN
+- assertVisible:
+    id: vehicle-moving-target-toggle
+    enabled: false
+- assertVisible: "Drive system inoperative: vehicle cannot accelerate from a stop."
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Driver"
+
 # Repairing drive to 14/40 HP clears the warning and restores NOz.
 - tapOn: "Characters"
 - scrollUntilVisible:
@@ -1021,6 +1186,32 @@ appId: ${APP_ID}
     id: combat-attacker-vehicle-limitation-drive
 - assertNotVisible:
     id: combat-attacker-noz-block-reason
+
+# Start the repaired vehicle so the following Pilot check verifies its moving state.
+- tapOn:
+    id: combat-attacker-card
+- tapOn:
+    id: combat-character-picker-clear-attacker
+- tapOn:
+    id: combat-defender-card
+- tapOn:
+    id: combat-character-picker-clear-defender
+- tapOn:
+    id: combat-attacker-card
+- tapOn: "${TEST_NAME}-Driver"
+- tapOn:
+    id: combat-defender-card
+- tapOn: "${TEST_NAME}-Vehicle"
+- scrollUntilVisible:
+    element:
+      id: vehicle-moving-target-toggle
+    direction: DOWN
+- assertVisible:
+    id: vehicle-moving-target-toggle
+    enabled: true
+- tapOn:
+    id: vehicle-moving-target-toggle
+- assertVisible: "−10% chance to hit"
 
 # Both failed systems keep their individual warnings visible and block NOz.
 - tapOn: "Characters"
