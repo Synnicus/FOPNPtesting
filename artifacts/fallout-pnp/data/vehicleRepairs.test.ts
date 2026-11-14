@@ -101,6 +101,19 @@ test('vehicle repair respects the Slicks tire HP cap and changes no other system
     5,
     'repaired pre-damaged tire stops at the Slicks-adjusted maximum',
   );
+  const slicksRemoved = {
+    ...result.vehicle,
+    enhancements: result.vehicle.enhancements.filter(name => name !== 'Slicks'),
+  };
+  const restoredTire = resolveVehiclePerformance(slicksRemoved).systems.find(system => system.id === tireId);
+  assert.equal(restoredTire?.currentHp, 5, 'removing Slicks preserves the tire HP restored under its cap');
+  assert.equal(restoredTire?.maxHp, 10, 'removing Slicks restores the tire base maximum');
+  assert.equal(slicksRemoved.systems.find(system => system.id === tireId)?.maxHp, 10, 'repair keeps the saved base maximum');
+  assert.deepEqual(
+    slicksRemoved.systems.filter(system => system.id !== tireId),
+    otherSystemsBefore,
+    'removing Slicks leaves every other system unchanged',
+  );
   assert.deepEqual(
     result.vehicle.systems.filter(system => system.id !== tireId),
     otherSystemsBefore,
