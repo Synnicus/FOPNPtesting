@@ -10,6 +10,7 @@ import {
   vehicleMovementBlockReason,
   vehicleRequiresImmediatePilotCheck,
   vehicleSystemEffectDescription,
+  vehicleSystemLimitations,
   resolveVehiclePerformance,
   spawnVehicleCharacter,
   vehicleProtectionForDamageType,
@@ -411,6 +412,39 @@ test('controls and drive actions, warnings, and descriptions follow the inoperat
     vehicleSystemEffectDescription(driveRepaired.systems.find(system => system.kind === 'drive')!),
     null,
   );
+});
+
+test('simultaneous controls and drive failures keep both warnings and restrictions until repaired', () => {
+  const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'corvega_highwayman');
+  assert.ok(base);
+  const withNoz = { ...base, enhancements: ['NOz Booster'], nitrousTanksAvailable: true };
+  const setSystemHp = (vehicle: typeof withNoz, kind: 'controls' | 'drive', currentHp: number) => ({
+    ...vehicle,
+    systems: vehicle.systems.map(system => system.kind === kind
+      ? { ...system, currentHp, maxHp: 100 }
+      : system),
+  });
+
+  const bothFailed = setSystemHp(setSystemHp(withNoz, 'controls', 33), 'drive', 33);
+  assert.deepEqual(
+    vehicleSystemLimitations(bothFailed).map(({ system }) => system.kind),
+    ['controls', 'drive'],
+  );
+  assert.equal(vehicleCanAttemptPilotCheck(bothFailed), false);
+  assert.equal(vehicleNozBoosterBlockReason(bothFailed), 'Controls inoperative: driver cannot steer or control speed.');
+
+  const controlsRepaired = setSystemHp(bothFailed, 'controls', 34);
+  assert.deepEqual(
+    vehicleSystemLimitations(controlsRepaired).map(({ system }) => system.kind),
+    ['drive'],
+  );
+  assert.equal(vehicleCanAttemptPilotCheck(controlsRepaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(controlsRepaired), 'Drive system inoperative: vehicle cannot accelerate from a stop.');
+
+  const bothRepaired = setSystemHp(controlsRepaired, 'drive', 34);
+  assert.deepEqual(vehicleSystemLimitations(bothRepaired), []);
+  assert.equal(vehicleCanAttemptPilotCheck(bothRepaired), true);
+  assert.equal(vehicleNozBoosterBlockReason(bothRepaired), null);
 });
 
 test('tire Pilot checks begin at the inoperative boundary and clear after repair without blocking NOz', () => {

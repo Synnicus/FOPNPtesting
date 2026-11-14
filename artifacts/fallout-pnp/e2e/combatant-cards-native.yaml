@@ -1022,6 +1022,119 @@ appId: ${APP_ID}
 - assertNotVisible:
     id: combat-attacker-noz-block-reason
 
+# Both failed systems keep their individual warnings visible and block NOz.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-controls
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-controls
+- eraseText: 8
+- inputText: "13"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-drive
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-drive
+- eraseText: 8
+- inputText: "13"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: false
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-controls
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-drive
+- assertVisible: "Controls: Driver cannot steer or control speed."
+- assertVisible: "Drive system: Engine still runs, but the vehicle cannot accelerate and begins to coast."
+- assertVisible: "Controls inoperative: driver cannot steer or control speed."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+
+# Repairing controls clears only its warning; drive still blocks NOz.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-controls
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-controls
+- eraseText: 8
+- inputText: "14"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: false
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-controls
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-drive
+- assertVisible: "Drive system: Engine still runs, but the vehicle cannot accelerate and begins to coast."
+- assertVisible:
+    id: combat-attacker-noz-block-reason
+- assertNotVisible: "Controls inoperative: driver cannot steer or control speed."
+
+# Repairing drive clears its remaining warning and restores NOz.
+- tapOn: "Characters"
+- scrollUntilVisible:
+    element:
+      id: vehicle-character-card-corvega_highwayman
+    direction: DOWN
+- tapOn:
+    id: vehicle-character-card-corvega_highwayman
+- scrollUntilVisible:
+    element:
+      id: vehicle-system-current-drive
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-drive
+- eraseText: 8
+- inputText: "14"
+- hideKeyboard
+- tapOn:
+    id: vehicle-form-save
+- tapOn: "Combat"
+- assertVisible:
+    id: combat-attacker-pilot-check
+    enabled: true
+- assertVisible:
+    id: combat-attacker-noz-boost
+    enabled: true
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-controls
+- assertNotVisible:
+    id: combat-attacker-vehicle-limitation-drive
+- assertNotVisible:
+    id: combat-attacker-noz-block-reason
+
 # Pilot check remains usable after the drive is repaired.
 - tapOn:
     id: combat-attacker-card
