@@ -6791,11 +6791,16 @@ export default function CombatScreen() {
         onSelect={key => {
           const terrain = PILOT_TERRAINS[Number(key)];
           const vehicle = attacker?.vehicle;
-          if (!terrain || !vehicle) return;
+          const vehicleCharacterId = attacker?.id;
+          if (!terrain || !vehicle || !vehicleCharacterId) return;
           const modifier = vehiclePilotTerrainModifier(vehicle, terrain);
           const chance = Math.max(0, Math.min(100, (pilotSkills?.pilot ?? 0) + modifier));
           const roll = Math.floor(Math.random() * 100) + 1;
           setPilotRollResult(`${translateText(terrain.label)} · ${roll} vs ${chance}% — ${roll <= chance ? 'SUCCESS' : 'FAILURE'}`);
+          if (roll > chance && vehicleRequiresImmediatePilotCheck(vehicle)) {
+            const currentSpeed = app.tacticalBoard.tokens.find(token => token.characterId === vehicleCharacterId)?.speedKph ?? null;
+            app.queueVehiclePilotCrash(vehicleCharacterId, currentSpeed);
+          }
           setShowPilotTerrainPicker(false);
           Haptics.notificationAsync(roll <= chance
             ? Haptics.NotificationFeedbackType.Success

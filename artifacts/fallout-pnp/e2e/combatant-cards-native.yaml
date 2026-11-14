@@ -1427,7 +1427,42 @@ appId: ${APP_ID}
 - tapOn:
     id: combat-attacker-pilot-check
 - assertVisible: "PILOT CHECK TERRAIN"
-- tapOn: "Unbroken road"
+- scrollUntilVisible:
+    element: "Rockiest ground"
+    direction: DOWN
+- tapOn: "Rockiest ground"
+- assertVisible: "FAILED PILOT CHECK · CRASH"
+- assertVisible:
+    id: tread-crash-vehicle-name
+    text: "${TEST_NAME}-Vehicle · Moving before failure"
+- tapOn:
+    id: tread-crash-speed
+- inputText: "37"
+- hideKeyboard
+- assertVisible:
+    id: tread-crash-dice-count
+    text: "3d10 to each occupant and the vehicle frame."
+- assertVisible: "${TEST_NAME}-Driver"
+- tapOn:
+    id: tread-crash-roll-damage
+- assertVisible: ".*${TEST_NAME}-Driver · .* damage"
+- assertVisible:
+    id: tread-crash-frame-rolls
+- tapOn:
+    id: tread-crash-close
+- assertVisible:
+    id: combat-attacker-pilot-result
+    text: ".*vs 0%.*FAILURE"
+- assertVisible: "REOPEN CRASH RESOLUTION · ${TEST_NAME}-Vehicle"
+- tapOn: "REOPEN CRASH RESOLUTION · ${TEST_NAME}-Vehicle"
+- assertVisible:
+    id: tread-crash-speed
+    text: "37"
+- assertVisible: ".*${TEST_NAME}-Driver · .* damage"
+- assertVisible:
+    id: tread-crash-frame-rolls
+- tapOn:
+    id: tread-crash-close
 - assertVisible:
     id: combat-attacker-noz-boost
     enabled: true

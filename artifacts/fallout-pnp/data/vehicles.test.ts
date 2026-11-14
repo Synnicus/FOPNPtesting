@@ -110,6 +110,39 @@ test('pending tread crash details and original rolls survive a saved-state round
   assert.equal(restored.length, 1, 'a repeated copy of the pending crash is not restored twice');
 });
 
+test('failed Pilot crashes preserve their captured speed and assigned occupants', () => {
+  const vehicle = spawnVehicleCharacter(
+    BUILT_IN_VEHICLES.find(candidate => candidate.id === 'corvega_highwayman')!,
+    'pilot-failure-crash-vehicle',
+  );
+  const pilot = { id: 'pilot-failure-crash-pilot' };
+  const characters = [pilot, vehicle] as unknown as Parameters<typeof normalizePendingVehicleTreadCrashes>[1];
+  const [crash] = normalizePendingVehicleTreadCrashes([{
+    id: 'failed-pilot-crash',
+    vehicleCharacterId: vehicle.id,
+    vehicleName: vehicle.name,
+    category: vehicle.vehicle!.category,
+    speedKph: 37,
+    wasMoving: true,
+    cause: 'pilot-failure',
+    resolution: {
+      speedText: '37',
+      occupantIds: [pilot.id],
+      restrainedIds: [],
+      crashRolls: null,
+      frameRolls: null,
+      limbLocations: {},
+      sinkingGearIds: [],
+    },
+  }], characters);
+
+  assert.ok(crash);
+  assert.equal(crash.cause, 'pilot-failure');
+  assert.equal(crash.speedKph, 37);
+  assert.deepEqual(crash.resolution?.occupantIds, [pilot.id]);
+  assert.equal(crash.resolution?.speedText, '37');
+});
+
 test('automatic-success repair tools bypass the check but still roll the repair amount', () => {
   const base = BUILT_IN_VEHICLES.find(vehicle => vehicle.id === 'humvee');
   assert.ok(base);
@@ -550,6 +583,7 @@ test('crash damage uses one d10 per full 10 KPH for each occupant', () => {
   assert.equal(vehicleCrashDamageDice(9), 0);
   assert.equal(vehicleCrashDamageDice(10), 1);
   assert.equal(vehicleCrashDamageDice(29), 2);
+  assert.equal(vehicleCrashDamageDice(37), 3);
   assert.equal(vehicleCrashDamageDice(95), 9);
   assert.equal(vehicleCrashDamageDice(-10), 0);
 });

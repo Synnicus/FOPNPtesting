@@ -1161,7 +1161,7 @@ interface AppContextValue extends AppState {
   completePendingVehicleCrash: (eventId: string) => void;
   queueVehiclePilotCrash: (
     vehicleCharacterId: string,
-    speedKph: number,
+    speedKph: number | null,
     cause?: 'pilot-failure' | 'nudge',
     impactCell?: BoardCell,
   ) => void;
@@ -1519,7 +1519,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [setState]);
   const queueVehiclePilotCrash = useCallback((
     vehicleCharacterId: string,
-    speedKph: number,
+    speedKph: number | null,
     cause: 'pilot-failure' | 'nudge' = 'pilot-failure',
     impactCell?: BoardCell,
   ) => {
@@ -1553,8 +1553,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       vehicleCharacterId,
       vehicleName: vehicleCharacter.name,
       category: vehicleCharacter.vehicle.category,
-      speedKph: Math.max(0, speedKph),
-      wasMoving: speedKph > 0,
+      speedKph: speedKph === null ? null : Math.max(0, speedKph),
+      wasMoving: speedKph === null ? vehicleCharacter.vehicle.inMotion : speedKph > 0,
       cause,
     };
     setState(current => {
@@ -1586,7 +1586,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? {
             ...current.tacticalBoard,
             tokens: current.tacticalBoard.tokens.map(item => item.characterId === vehicleCharacterId
-              ? { ...item, ...impactCell, speedKph }
+              ? { ...item, ...impactCell, ...(speedKph === null ? {} : { speedKph }) }
               : item),
           }
           : current.tacticalBoard;

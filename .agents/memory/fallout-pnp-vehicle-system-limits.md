@@ -5,6 +5,12 @@ description: Manual-derived behavior for disabled vehicle systems, crashes, wrec
 
 Apply the manual's per-system consequences when a vehicle system becomes inoperative: engine failure halts the vehicle, controls prevent steering/speed control, drive failure prevents acceleration but permits coasting, tread failure stops the vehicle, and tire failure requires an immediate Pilot check and reduces top speed to 25%. Structural failure remains descriptive.
 
+A failed immediate tire Pilot check must open the crash resolver. Use the vehicle token's captured speed when available; if it is unknown, leave it unset for GM entry rather than substituting top speed. Preselect the assigned crew, while allowing the GM to adjust the occupants.
+
+**Why:** The immediate roll is to avoid a crash, and resolving it without the crash sheet would leave the failure outcome incomplete. Vehicle profiles do not store exact speed, occupants, or restraint state.
+
+**How to apply:** When the failed tire check occurs outside the tactical map, preserve `speedKph` as unknown so the crash resolver requests a speed. Continue using the selected occupant and restraint choices for the actual resolution.
+
 For ground crashes, use the recorded positive tactical-board speed; never substitute top speed. The actual occupants and vehicle frame each take one d10 per full 10 KPH. A restrained occupant's limb-break chance is half speed, rounded up; a d100 result of 5 or less is a head wound and triggers a second, unrestrained limb roll. A head wound caps HP at 10 and knocks the character out for 15 minus Endurance rounds. Uninjured survivors spend one full round escaping wreckage; a broken-limb survivor spends three, unless an uninjured ally spends a full turn helping.
 
 During an active character's wreckage-escape turn, keep that initiative character in the lower HUD even if board focus differs. Disable and gray out their action controls while leaving End Turn available; show the escape countdown in the floating prompt bar above the HUD.
