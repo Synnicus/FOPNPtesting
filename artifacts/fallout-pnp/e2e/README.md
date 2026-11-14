@@ -114,7 +114,7 @@ Run against an installed, launchable Android or iOS build using:
 pnpm --filter @workspace/fallout-pnp run test:native:vehicle-critical-nonfatal-reload
 ```
 
-The flow imports a disposable campaign, selects the Corvega's Engine, manually confirms a critical, applies the Bypasses Armor table result, and applies fixed base dice damage. With the fixture weapon's +9 damage bonus, it verifies Engine is 36/50 HP and every unrelated system remains at full HP after saving to the Campaign Library, switching campaigns, reloading, and cold-restarting the app. It does not select performance upgrades. Campaign import replaces active campaign data; use a disposable campaign/device. Run on native; browser previews and source-level checks do not verify native persistence.
+The flow imports a disposable campaign, selects the Corvega's Engine, manually confirms a critical, applies the 150% Damage table result, and enters fixed base dice damage. The fixture weapon's +9 damage bonus makes the 14 base damage become 21 before the vehicle's 10% normal DR, for 19 final damage and 31/50 Engine HP. Every unrelated system must remain at full HP after saving to the Campaign Library, switching campaigns, reloading, and cold-restarting the app. It does not select performance upgrades. Campaign import replaces active campaign data; use a disposable campaign/device. Run on native; browser previews and source-level checks do not verify native persistence.
 
 # Native manual catalog navigation regression
 
