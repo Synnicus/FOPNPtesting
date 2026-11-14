@@ -524,6 +524,18 @@ test('tire Pilot checks begin at the inoperative boundary and clear after repair
     'An immediate Pilot roll is required to avoid a crash; top speed is reduced to 25% of normal.',
   );
 
+  const boosted = useVehicleNozBooster({ ...inoperative, inMotion: false });
+  assert.ok(boosted);
+  assert.equal(boosted.systems.find(system => system.kind === 'engine')?.currentHp, 45);
+  assert.equal(boosted.inMotion, true);
+  assert.equal(boosted.systems.find(system => system.id === tire.id)?.currentHp, 3);
+  assert.equal(vehicleRequiresImmediatePilotCheck(boosted), true);
+  assert.equal(
+    vehicleSystemEffectDescription(boosted.systems.find(system => system.id === tire.id)!),
+    'An immediate Pilot roll is required to avoid a crash; top speed is reduced to 25% of normal.',
+  );
+  assert.equal(resolveVehiclePerformance(boosted).topSpeedKph, base.topSpeedKph! * 0.25);
+
   const repaired = setTireHp(4);
   const repairedTire = repaired.systems.find(system => system.id === tire.id);
   assert.ok(repairedTire);

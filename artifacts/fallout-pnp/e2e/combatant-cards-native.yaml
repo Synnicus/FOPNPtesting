@@ -1401,6 +1401,15 @@ appId: ${APP_ID}
     id: vehicle-character-card-corvega_highwayman
 - scrollUntilVisible:
     element:
+      id: vehicle-system-current-engine
+    direction: DOWN
+- tapOn:
+    id: vehicle-system-current-engine
+- eraseText: 8
+- inputText: "50"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
       id: vehicle-system-current-tire-1
     direction: DOWN
 - tapOn:
@@ -1422,6 +1431,17 @@ appId: ${APP_ID}
 - assertVisible:
     id: combat-attacker-noz-boost
     enabled: true
+- assertVisible:
+    id: combat-attacker-vehicle-limitation-tire-1
+- assertVisible: "Tire 1: An immediate Pilot roll is required to avoid a crash; top speed is reduced to 25% of normal."
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 50/50 HP"
+- tapOn:
+    id: combat-attacker-noz-boost
+- assertVisible:
+    id: combat-attacker-noz-engine-status
+    text: "Engine 45/50 HP"
 - assertVisible:
     id: combat-attacker-vehicle-limitation-tire-1
 - assertVisible: "Tire 1: An immediate Pilot roll is required to avoid a crash; top speed is reduced to 25% of normal."
