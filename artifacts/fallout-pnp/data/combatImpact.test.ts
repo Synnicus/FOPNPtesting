@@ -6,7 +6,8 @@ import { URL, fileURLToPath } from 'node:url';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
-import { DEFAULT_SKILLS, type Character, type InitiativeEntry } from '../context/types.ts';
+import { DEFAULT_SKILLS, type Armor, type Character, type InitiativeEntry } from '../context/types.ts';
+import { BUILT_IN_ARMOR } from './armor.ts';
 import {
   createCombatImpactPlayback,
   hasAreaCombatDamage,
@@ -255,6 +256,65 @@ test('replaying a lethal receipt does not award Rabid AP twice', async () => {
     assert.equal(afterExpiredEffectKill.currentAP, 10, 'the next kill respects the lower maximum after the effect expires');
     assert.equal(attackerEntry().currentAP, 10, 'the initiative entry mirrors AP after the maximum decreases');
     assert.equal(attackerEntry().maxAP, 10, 'the initiative maximum refreshes after the effect expires');
+
+    const armorId = `${id}-rabid-armor`;
+    const armorBase = BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!;
+    const armorWithoutAgility: Armor = {
+      ...armorBase,
+      id: armorId,
+      name: 'Rabid AP Test Armor',
+      effects: { special: {}, skills: {} },
+      isCustom: true,
+    };
+    const armorWithAgility: Armor = {
+      ...armorWithoutAgility,
+      effects: { special: { agility: 2 }, skills: {} },
+    };
+    const armorAttacker = combatant(`${id}-armor-attacker`, {
+      currentAP: 0,
+      traits: ['rabid'],
+      special: { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+      equippedBodyArmorId: armorId,
+    });
+    const armorTargets = [
+      combatant(`${id}-armor-target-one`, { currentHp: 3, maxHp: 3 }),
+      combatant(`${id}-armor-target-two`, { currentHp: 3, maxHp: 3 }),
+      combatant(`${id}-armor-target-three`, { currentHp: 3, maxHp: 3 }),
+    ];
+    await act(async () => {
+      app!.addCustomArmor(armorWithoutAgility);
+      app!.addCharacter(armorAttacker);
+      armorTargets.forEach(target => app!.addCharacter(target));
+    });
+    const armorCharacters = [armorAttacker, ...armorTargets].map(character =>
+      app!.characters.find(candidate => candidate.id === character.id)!,
+    );
+    await act(async () => armorCharacters.forEach(character => app!.addInitiativeEntry(initiativeEntry(character))));
+    const armorAttackerEntry = () => app!.initiativeEntries.find(entry => entry.characterId === armorAttacker.id)!;
+    const applyArmorKill = (receiptId: string, targetId: string) => {
+      app!.applyCombatDamage(receiptId, targetId, 3, 1, undefined, undefined, armorAttacker.id);
+    };
+
+    await act(async () => applyArmorKill(`${id}-armor-kill-one`, armorTargets[0].id));
+    assert.equal(app!.characters.find(character => character.id === armorAttacker.id)!.currentAP, 5);
+    assert.equal(armorAttackerEntry().currentAP, 5, 'initiative AP mirrors the first reward at the unmodified armor cap');
+
+    await act(async () => app!.updateCustomArmor(armorWithAgility));
+    const increasedArmorMaxAP = armorAttackerEntry().maxAP;
+    assert.equal(increasedArmorMaxAP, 8, 'worn armor Agility raises the maximum AP during combat');
+    await act(async () => applyArmorKill(`${id}-armor-kill-two`, armorTargets[1].id));
+    assert.equal(app!.characters.find(character => character.id === armorAttacker.id)!.currentAP, increasedArmorMaxAP);
+    assert.equal(armorAttackerEntry().currentAP, increasedArmorMaxAP, 'the kill uses the increased armor-adjusted cap');
+    assert.equal(armorAttackerEntry().maxAP, increasedArmorMaxAP);
+
+    await act(async () => app!.updateCustomArmor(armorWithoutAgility));
+    const decreasedArmorMaxAP = armorAttackerEntry().maxAP;
+    assert.equal(decreasedArmorMaxAP, 7, 'removing the worn armor Agility lowers the maximum AP during combat');
+    assert.equal(app!.characters.find(character => character.id === armorAttacker.id)!.currentAP, decreasedArmorMaxAP);
+    await act(async () => applyArmorKill(`${id}-armor-kill-three`, armorTargets[2].id));
+    assert.equal(app!.characters.find(character => character.id === armorAttacker.id)!.currentAP, decreasedArmorMaxAP);
+    assert.equal(armorAttackerEntry().currentAP, decreasedArmorMaxAP, 'the kill remains capped after the armor maximum falls');
+    assert.equal(armorAttackerEntry().maxAP, decreasedArmorMaxAP);
   } finally {
     await act(async () => renderer?.unmount());
     hooks.deregister();
