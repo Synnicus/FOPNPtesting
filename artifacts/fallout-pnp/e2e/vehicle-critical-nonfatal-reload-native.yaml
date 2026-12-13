@@ -1,5 +1,5 @@
-# Applies the character-only Blindness critical to a selected vehicle system,
-# then verifies no human effects or vehicle damage survive into saved state.
+# Applies an aimed critical to a selected vehicle system, then verifies the
+# aimed-effect path adds no human injuries, conditions, or vehicle damage.
 appId: ${APP_ID}
 ---
 - launchApp
@@ -28,7 +28,7 @@ appId: ${APP_ID}
     id: combat-defender-card
 - tapOn: "${TEST_NAME} Vehicle"
 
-# Select the Engine explicitly; the nonfatal critical must not destroy it.
+# Select the Engine explicitly; the aimed critical must not injure a vehicle.
 - tapOn:
     id: combat-target-vehicle-system
 - tapOn:
@@ -40,21 +40,23 @@ appId: ${APP_ID}
 - tapOn:
     id: combat-confirm-attack-spend
 - scrollUntilVisible:
-    element: "CONFIRM CRITICAL HIT"
+    element:
+      id: combat-confirm-physical-hit
     direction: DOWN
-- tapOn: "CONFIRM CRITICAL HIT"
-- assertVisible: "CRITICAL HIT!"
 - tapOn:
-    id: combat-critical-hit-entry-8
-- assertVisible: "Blindness"
+    id: combat-confirm-physical-hit
+- assertVisible:
+    id: combat-aimed-critical-panel
+- assertVisible: "AIMED CRITICAL — TORSO"
 - tapOn:
-    id: combat-critical-hit-close
-- assertVisible: "Character-only injury or condition effects are not applied to vehicles."
+    id: combat-apply-aimed-critical
+- assertVisible: "Vehicle critical targets Engine; character-only targeted effects are not applied."
 - assertNotVisible: "Blind: PE 1, attacks at total-darkness penalty"
+- assertNotVisible: "Crippled"
 - assertNotVisible:
     id: combat-defender-knockout-status
 
-# The character-only result must not create an injury, condition, or system damage.
+# The aimed critical must not create an injury, condition, or system damage.
 - tapOn: "Characters"
 - scrollUntilVisible:
     element:
@@ -151,7 +153,7 @@ appId: ${APP_ID}
     id: vehicle-character-system-status-${TEST_VEHICLE_ID}-tire-4
     text: "10/10 HP · OPERATIONAL"
 
-# The loaded vehicle still has no blindness injury or knockout condition.
+# The loaded vehicle still has no aimed injury or knockout condition.
 - tapOn: "Combat"
 - scrollUntilVisible:
     element:
@@ -164,6 +166,7 @@ appId: ${APP_ID}
     id: combat-defender-card
 - tapOn: "${TEST_NAME} Vehicle"
 - assertNotVisible: "Blind: PE 1, attacks at total-darkness penalty"
+- assertNotVisible: "Crippled"
 - assertNotVisible:
     id: combat-defender-knockout-status
 
@@ -212,5 +215,6 @@ appId: ${APP_ID}
     id: combat-defender-card
 - tapOn: "${TEST_NAME} Vehicle"
 - assertNotVisible: "Blind: PE 1, attacks at total-darkness penalty"
+- assertNotVisible: "Crippled"
 - assertNotVisible:
     id: combat-defender-knockout-status

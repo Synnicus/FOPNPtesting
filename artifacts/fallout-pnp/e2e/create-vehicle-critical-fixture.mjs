@@ -2,8 +2,19 @@ import { DEFAULT_SKILLS } from '../context/types.ts';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '../data/vehicles.ts';
 import { createTacticalBoard, makeBoardToken } from '../data/tacticalBoard.ts';
 
-const [runId, testName, mode = 'target'] = process.argv.slice(2);
+const [runId, testName, mode = 'target', aimedCritical = ''] = process.argv.slice(2);
 if (!runId || !testName) throw new Error('Pass a unique run ID and test name.');
+
+const aimedCriticalPerk = {
+  id: 'native-guaranteed-aimed-critical',
+  name: 'Native Aimed Critical Test',
+  description: 'Ensures the native regression can exercise aimed critical effects.',
+  category: 'combat',
+  minLevel: 1,
+  maxRanks: 1,
+  programmatic: true,
+  effects: [{ id: 'guaranteed-critical', kind: 'automaticCritical', value: 1, perRank: false }],
+};
 
 function character(id, name, shooter = false) {
   return {
@@ -25,7 +36,7 @@ function character(id, name, shooter = false) {
     skills: { ...DEFAULT_SKILLS, smallGuns: shooter ? 100 : 50 },
     taggedSkills: [],
     unspentSkillPoints: 0,
-    perks: [],
+    perks: shooter && aimedCritical === 'aimed' ? [{ perkId: aimedCriticalPerk.id, rank: 1 }] : [],
     radiationResistance: 0,
     gasResistance: 0,
     electricityResistance: 0,
@@ -92,6 +103,7 @@ if (mode !== 'alternate') {
 process.stdout.write(JSON.stringify({
   campaignName: testName,
   characters,
+  customPerks: mode !== 'alternate' && aimedCritical === 'aimed' ? [aimedCriticalPerk] : [],
   customWeapons: [],
   customArmor: [],
   customAmmo: [],

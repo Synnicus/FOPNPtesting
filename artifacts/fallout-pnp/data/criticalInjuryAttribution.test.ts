@@ -35,6 +35,25 @@ test('aimed criticals cripple the specifically targeted arm or leg without dropp
   assert.doesNotMatch(aimedEffectHandler, /drop.*weapon|weapon.*drop/i);
 });
 
+test('aimed vehicle criticals skip every character-only injury and condition effect', () => {
+  const aimedEffectHandler = combatSource.slice(
+    combatSource.indexOf('const applyAimedCritEffect = useCallback'),
+    combatSource.indexOf('const applyCritEntry = useCallback'),
+  );
+  const vehicleBranch = aimedEffectHandler.indexOf('if (defender.vehicle)');
+  const effectLookup = aimedEffectHandler.indexOf('const fx = TARGETED_CRIT_EFFECTS[aimedCritPart]');
+  assert.ok(vehicleBranch >= 0 && effectLookup > vehicleBranch);
+  assert.match(aimedEffectHandler.slice(vehicleBranch, effectLookup), /return;/);
+  for (const effect of [
+    "addInjury(defender.id, makeInjury(loc, 'Crippled arm'))",
+    "addInjury(defender.id, makeInjury(loc, 'Crippled leg'))",
+    "addInjury(defender.id, makeInjury('eyes', 'Blindness'))",
+    'setKnockedOut(defender.id, turns)',
+  ]) {
+    assert.ok(aimedEffectHandler.indexOf(effect) > effectLookup, `${effect} should be unreachable for vehicles`);
+  }
+});
+
 test('critical-table injuries use the same attacker-and-weapon attribution factory', () => {
   const injury = createCombatInjury(
     'table-injury',
