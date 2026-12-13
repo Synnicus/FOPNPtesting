@@ -2430,6 +2430,105 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('individual character transfer keeps each custom weapon paired with its selected round', async () => {
+      storage.clear();
+      campaign = undefined;
+      const otherCustomAmmo: AmmoType = {
+        ...customEmpAmmo,
+        id: 'individual-transfer-other-ammo',
+        name: 'Individual Transfer Other Round',
+      };
+      const bow: Weapon = {
+        ...BUILT_IN_WEAPONS.find(weapon => weapon.id === 'wooden_bow')!,
+        id: 'individual-transfer-bow',
+        name: 'Individual Transfer Bow',
+        compatibleAmmo: [customEmpAmmo.id, otherCustomAmmo.id, 'arrow'],
+        isCustom: true,
+      };
+      const crossbow: Weapon = {
+        ...BUILT_IN_WEAPONS.find(weapon => weapon.id === 'wooden_crossbow')!,
+        id: 'individual-transfer-crossbow',
+        name: 'Individual Transfer Crossbow',
+        compatibleAmmo: [customEmpAmmo.id, otherCustomAmmo.id, 'arrow'],
+        isCustom: true,
+      };
+      const importedCharacter: Character = {
+        ...legacyNpc,
+        id: 'individual-transfer-two-custom-ammo-weapons',
+        name: 'Individual Transfer Two Custom Ammo Weapons',
+        type: 'pc',
+        equippedWeaponId: bow.id,
+        inventoryWeaponIds: [bow.id, crossbow.id],
+        inventoryItems: legacyNpc.inventoryItems ?? [],
+        weaponAmmoStates: [
+          { weaponId: bow.id, currentAmmo: 1, conditionBoxes: 0, ammoTypeId: customEmpAmmo.id },
+          { weaponId: crossbow.id, currentAmmo: 1, conditionBoxes: 0, ammoTypeId: otherCustomAmmo.id },
+        ],
+      };
+      const exported = createCharacterBundle(
+        importedCharacter,
+        [bow, crossbow],
+        [],
+        null,
+        [],
+        [customEmpAmmo, otherCustomAmmo],
+      );
+      assert.deepEqual(exported.customAmmo, [customEmpAmmo, otherCustomAmmo],
+        'both selected custom rounds are included in the character-only export');
+      const parsed = parseIndividualFile(JSON.stringify(exported));
+      assert.ok(parsed.ok && parsed.kind === 'character',
+        'the two-weapon character export parses as an individual character bundle');
+      if (!parsed.ok || parsed.kind !== 'character') {
+        throw new Error('Expected a valid individual character transfer');
+      }
+
+      const expectedSelections = {
+        [bow.id]: customEmpAmmo.id,
+        [crossbow.id]: otherCustomAmmo.id,
+      };
+      const assertWeaponRoundPairings = (characters: readonly Character[], stage: string) => {
+        const character = characters.find(item => item.id === importedCharacter.id);
+        assert.ok(character, `${stage}: the transferred character remains present`);
+        assert.deepEqual(
+          Object.fromEntries(
+            character.weaponAmmoStates
+              .filter(state => state.weaponId in expectedSelections)
+              .map(state => [state.weaponId, state.ammoTypeId]),
+          ),
+          expectedSelections,
+          `${stage}: each weapon retains its own selected custom round`,
+        );
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          currentCampaign().importIndividualCharacterBundle(parsed.bundle, 'keep', true);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        assertWeaponRoundPairings(currentCampaign().characters, 'individual character import');
+        assert.deepEqual(
+          currentCampaign().customAmmo
+            .filter(ammo => ammo.id === customEmpAmmo.id || ammo.id === otherCustomAmmo.id),
+          [customEmpAmmo, otherCustomAmmo],
+          'the transfer adds both custom round definitions to the destination campaign',
+        );
+
+        const saved = JSON.parse(storage.get(STORAGE_KEY)!) as CampaignStateSnapshot;
+        assertWeaponRoundPairings(saved.characters, 'saved campaign');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const restored = await mount();
+        assertWeaponRoundPairings(restored.characters, 'provider reload');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('individual character import keeps multiple healed injuries after save and reload', async () => {
       storage.clear();
       campaign = undefined;
