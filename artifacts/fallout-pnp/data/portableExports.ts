@@ -1474,13 +1474,7 @@ function isPortablePortraitAsset(value: unknown): value is PortablePortraitAsset
     && bytes <= MAX_PORTRAIT_BYTES;
 }
 
-export function parseIndividualFile(json: string): IndividualFileParseResult {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch {
-    return { ok: false, error: 'The selected file is not valid JSON.' };
-  }
+function parseIndividualFileValue(parsed: unknown): IndividualFileParseResult {
   if (!isRecord(parsed)
     || parsed.format !== PORTABLE_EXPORT_FORMAT
     || parsed.version !== PORTABLE_EXPORT_VERSION) {
@@ -1598,14 +1592,15 @@ export function parseIndividualFile(json: string): IndividualFileParseResult {
   return { ok: false, error: 'The selected file is not an individual Fallout PnP export.' };
 }
 
-export function parseCampaignFile(json: string): CampaignParseResult {
-  let parsed: unknown;
+export function parseIndividualFile(json: string): IndividualFileParseResult {
   try {
-    parsed = JSON.parse(json);
+    return parseIndividualFileValue(JSON.parse(json));
   } catch {
     return { ok: false, error: 'The selected file is not valid JSON.' };
   }
+}
 
+function parseCampaignFileValue(parsed: unknown): CampaignParseResult {
   if (!isRecord(parsed)) {
     return { ok: false, error: 'The selected file does not contain campaign data.' };
   }
@@ -1688,11 +1683,121 @@ export function parseCampaignFile(json: string): CampaignParseResult {
   };
 }
 
+export function parseCampaignFile(json: string): CampaignParseResult {
+  try {
+    return parseCampaignFileValue(JSON.parse(json));
+  } catch {
+    return { ok: false, error: 'The selected file is not valid JSON.' };
+  }
+}
+
+const LARGE_CAMPAIGN_PARSE_WORKER_THRESHOLD = 256 * 1024;
+
+function parseJsonInBrowserWorker(json: string): Promise<unknown> | null {
+  if (typeof window === 'undefined'
+    || typeof Worker === 'undefined'
+    || typeof Blob === 'undefined'
+    || typeof URL === 'undefined'
+    || typeof URL.createObjectURL !== 'function') return null;
+
+  const workerSource = `
+    self.onmessage = event => {
+      try {
+        self.postMessage({ ok: true, value: JSON.parse(event.data) });
+      } catch {
+        self.postMessage({ ok: false });
+      }
+    };
+  `;
+  const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+  let worker: Worker;
+  try {
+    worker = new Worker(workerUrl);
+  } catch {
+    URL.revokeObjectURL(workerUrl);
+    return null;
+  }
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      worker.terminate();
+      URL.revokeObjectURL(workerUrl);
+    };
+    worker.onmessage = event => {
+      cleanup();
+      if (event.data?.ok) resolve(event.data.value);
+      else reject(new SyntaxError('Invalid JSON'));
+    };
+    worker.onerror = () => {
+      cleanup();
+      reject(new Error('Campaign parsing worker failed.'));
+    };
+    try {
+      worker.postMessage(json);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+}
+
+async function parseJsonForLargeFile(
+  json: string,
+): Promise<{ ok: true; value: unknown } | { ok: false }> {
+  if (json.length >= LARGE_CAMPAIGN_PARSE_WORKER_THRESHOLD) {
+    const workerParse = parseJsonInBrowserWorker(json);
+    if (workerParse) {
+      try {
+        return { ok: true, value: await workerParse };
+      } catch (error) {
+        if (error instanceof SyntaxError) return { ok: false };
+      }
+    }
+  }
+  try {
+    return { ok: true, value: JSON.parse(json) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function parseIndividualFileAsync(json: string): Promise<IndividualFileParseResult> {
+  const parsed = await parseJsonForLargeFile(json);
+  if (!parsed.ok) return { ok: false, error: 'The selected file is not valid JSON.' };
+  await yieldToUi();
+  try {
+    return parseIndividualFileValue(parsed.value);
+  } catch {
+    return { ok: false, error: 'The selected file is not an individual Fallout PnP export.' };
+  }
+}
+
+export async function parseCampaignFileAsync(
+  json: string,
+  onProgress?: (message: string) => void,
+): Promise<CampaignParseResult> {
+  onProgress?.('Checking campaign file…');
+  if (json.length >= LARGE_CAMPAIGN_PARSE_WORKER_THRESHOLD && typeof Worker !== 'undefined') {
+    onProgress?.('Reading large campaign file…');
+  }
+  const jsonParse = await parseJsonForLargeFile(json);
+  if (!jsonParse.ok) return { ok: false, error: 'The selected file is not valid JSON.' };
+
+  onProgress?.('Checking campaign structure…');
+  await yieldToUi();
+  try {
+    return parseCampaignFileValue(jsonParse.value);
+  } catch {
+    return { ok: false, error: 'The selected file is not a campaign export.' };
+  }
+}
+
 export async function withParsedCampaignFile<TResult>(
   json: string,
   commit: (parsed: Extract<CampaignParseResult, { ok: true }>) => TResult | Promise<TResult>,
+  onProgress?: (message: string) => void,
 ): Promise<{ ok: false; error: string } | { ok: true; result: TResult }> {
-  const parsed = parseCampaignFile(json);
+  const parsed = await parseCampaignFileAsync(json, onProgress);
   if (!parsed.ok) return parsed;
   return { ok: true, result: await commit(parsed) };
 }
@@ -1701,7 +1806,7 @@ export async function withParsedIndividualFile<TResult>(
   json: string,
   commit: (parsed: Extract<IndividualFileParseResult, { ok: true }>) => TResult | Promise<TResult>,
 ): Promise<{ ok: false; error: string } | { ok: true; result: TResult }> {
-  const parsed = parseIndividualFile(json);
+  const parsed = await parseIndividualFileAsync(json);
   if (!parsed.ok) return parsed;
   return { ok: true, result: await commit(parsed) };
 }

@@ -1,6 +1,6 @@
 import {
   createCampaignBundle,
-  parseCampaignFile,
+  parseCampaignFileAsync,
   type CampaignStateSnapshot,
   type PortablePortraitAsset,
 } from './portableExports.ts';
@@ -53,7 +53,7 @@ export async function importCampaignFileToLibrary(
   onProgress?: (message: string) => void,
 ): Promise<SavedCampaignRecord> {
   onProgress?.('Checking campaign file…');
-  const parsed = parseCampaignFile(json.trim());
+  const parsed = await parseCampaignFileAsync(json.trim(), onProgress);
   if (!parsed.ok) throw new Error(campaignLibraryImportErrorMessage(parsed.error));
 
   const state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
@@ -66,7 +66,7 @@ export async function importCampaignFileToLibrary(
   onProgress?.('Building campaign archive…');
 
   const campaignJson = JSON.stringify(createCampaignBundle(state, assets));
-  const validated = parseCampaignFile(campaignJson);
+  const validated = await parseCampaignFileAsync(campaignJson, onProgress);
   if (!validated.ok || validated.source !== 'portable') {
     throw new Error('This campaign file contains invalid data.');
   }

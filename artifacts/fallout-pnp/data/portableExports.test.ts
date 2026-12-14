@@ -68,6 +68,7 @@ import {
   portableFileNeedsSizeWarning,
   PORTABLE_FILE_SIZE_WARNING_THRESHOLD_BYTES,
   parseCampaignFile,
+  parseCampaignFileAsync,
   parseIndividualFile,
   portraitAsset,
   restoreAndCommitCampaign,
@@ -2599,7 +2600,28 @@ test('character and campaign imports reject malformed injury skill penalties wit
   );
   assert.match(campaignScreen, /withParsedCampaignFile\(trimmed/);
   assert.match(campaignScreen, /withParsedIndividualFile\(trimmed/);
-  assert.match(campaignLibrary, /withParsedCampaignFile\(record\.campaignJson/);
+  assert.match(campaignLibrary, /withParsedCampaignFile\(\s*record\.campaignJson/);
+});
+
+test('large campaign-file checks report their stages and reject invalid data before commit', async () => {
+  const progress: string[] = [];
+  const valid = await parseCampaignFileAsync(
+    JSON.stringify(createCampaignBundle(state, [])),
+    message => progress.push(message),
+  );
+  assert.equal(valid.ok, true);
+  assert.ok(progress.includes('Checking campaign file…'));
+  assert.ok(progress.includes('Checking campaign structure…'));
+
+  let commitCalled = false;
+  const invalid = await withParsedCampaignFile(
+    JSON.stringify({ format: 'fallout-pnp-portable', version: 1, kind: 'campaign', state: {}, assets: [] }),
+    () => {
+      commitCalled = true;
+    },
+  );
+  assert.equal(invalid.ok, false);
+  assert.equal(commitCalled, false, 'invalid files never reach campaign replacement');
 });
 
 test('portable campaign exports round-trip theme, audio, and mutant radiation preferences', () => {

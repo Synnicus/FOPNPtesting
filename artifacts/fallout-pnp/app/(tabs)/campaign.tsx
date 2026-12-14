@@ -788,7 +788,7 @@ export default function CampaignScreen() {
       );
       if (!confirmed) return;
       await importCampaignJson(parsed);
-    });
+    }, setOperationProgress);
     if (campaign.ok) return;
     const individual = await withParsedIndividualFile(trimmed, async parsed => {
       setBusyAction(null);

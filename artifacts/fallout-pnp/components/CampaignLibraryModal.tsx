@@ -30,6 +30,7 @@ import {
   campaignImportReviewMessage,
   createCampaignBundle,
   parseCampaignFile,
+  parseCampaignFileAsync,
   parsePortraitDataUri,
   portraitAsset,
   portraitDataUri,
@@ -244,7 +245,7 @@ async function makePortableCampaignJson(
 ): Promise<string> {
   onProgress?.('Checking campaign data…');
   if (onProgress) await yieldToUi();
-  const parsed = parseCampaignFile(json);
+  const parsed = await parseCampaignFileAsync(json, onProgress);
   if (!parsed.ok) throw new Error('Could not save campaign.');
   const state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
   onProgress?.('Collecting campaign portraits…');
@@ -491,7 +492,7 @@ export default function CampaignLibraryModal({
     setOperationProgress('Checking saved campaign…');
     try {
       await yieldToUi();
-      const parsed = parseCampaignFile(record.campaignJson);
+      const parsed = await parseCampaignFileAsync(record.campaignJson, setOperationProgress);
       if (!parsed.ok) throw new Error(parsed.error);
       const state = parsed.source === 'portable' ? parsed.bundle.state : parsed.state;
       setOperationProgress('Collecting campaign portraits…');
@@ -573,7 +574,11 @@ export default function CampaignLibraryModal({
       let importSession: ReturnType<typeof createPortraitImportSession> | null = null;
       try {
         await yieldToUi();
-        const validated = await withParsedCampaignFile(record.campaignJson, parsed => parsed);
+        const validated = await withParsedCampaignFile(
+          record.campaignJson,
+          parsed => parsed,
+          setOperationProgress,
+        );
         if (!validated.ok) {
           setStatus(validated.error);
           return;
