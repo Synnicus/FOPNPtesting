@@ -1864,6 +1864,8 @@ export default function CombatScreen() {
     defender, defenderWeapon: defenderRuleWeapon, defenderWeapons: defenderRuleWeapons, defenderArmor: defenderRuleArmor,
     campaignChemTags,
   });
+  const defenderRadiationResistance = (defenderSheet?.radiationResistance ?? 0)
+    + customDefenderPerkEffects.radiationResistance;
 
   // Effective magazine size after mods (extended/drum magazines).
   const effectiveMagazine = weapon
@@ -3057,8 +3059,7 @@ export default function CombatScreen() {
         ? resolveAmmoDamageComponents({
             components: bonusDamageComponents,
             rollDie,
-            radiationResistance: (defenderSheet?.radiationResistance ?? 0)
-              + customDefenderPerkEffects.radiationResistance,
+            radiationResistance: defenderRadiationResistance,
             criticalMultiplier: critMult,
             postProtectionMultiplier: traitEffects.damageMultiplier ?? 1,
             resolveProtection: damageType => {
@@ -3087,7 +3088,7 @@ export default function CombatScreen() {
           ? `${critMult !== 1 ? ` · crit ×${critMult}` : ''}${(traitEffects.damageMultiplier ?? 1) !== 1 ? ` · trait ×${traitEffects.damageMultiplier}` : ''}`
           : '';
         return component.component.type === 'radiation'
-          ? `${component.component.label}: ${rolled} = ${component.rawDamage} incoming radiation; ${defenderSheet?.radiationResistance ?? 0}% resistance → ${component.finalRadiation ?? 0} applied`
+          ? `${component.component.label}: ${rolled} = ${component.rawDamage} incoming radiation; ${defenderRadiationResistance}% resistance → ${component.finalRadiation ?? 0} applied`
           : `${component.component.label} (${component.component.type}): ${rolled} = ${component.rawDamage}${multipliers}; DT ${component.protection?.damageThreshold ?? 0} / DR ${component.protection?.damageResistance ?? 0}% → ${component.finalHp ?? 0} HP`;
       }) ?? [];
       const physicalDmg = weaponPhysicalDmg + (componentResolution?.totalHpDamage ?? 0);
@@ -4538,7 +4539,7 @@ export default function CombatScreen() {
         const componentResult = resolveAmmoDamageComponents({
           components: scaleAmmoDamageComponents(loadedAmmo.components, doubleShotActive ? 2 : 1),
           rollDie,
-          radiationResistance: defenderSheet?.radiationResistance ?? 0,
+          radiationResistance: defenderRadiationResistance,
           resolveProtection: damageType => {
             const typed = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
             const typedPerks = computeDefensivePerkBonuses(defender, damageType, getPerkById);
@@ -4549,6 +4550,7 @@ export default function CombatScreen() {
               ammoDRModifier: loadedAmmo.drMod,
               ignoredDT: perkBonuses.ignoreDT,
               defenderDRModifier: typedPerks.dr + (defenderEffectMods?.drMod ?? 0)
+                + (customDefenderPerkEffects.damageResistance[damageType] ?? 0)
                 + empShieldingResistance(defender, loadedAmmo, empAttack),
               damageResistanceCap: defender?.manualDerivedStats ? 100 : 90,
             });
@@ -4560,7 +4562,7 @@ export default function CombatScreen() {
         componentResult.components.forEach(component => {
           componentBreakdown.push(
             `Hit ${hitIndex + 1} · ${component.component.label}: ${component.rawDamage} ${component.component.type === 'radiation'
-              ? `radiation; ${defenderSheet?.radiationResistance ?? 0}% resistance → ${component.finalRadiation ?? 0} applied`
+              ? `radiation; ${defenderRadiationResistance}% resistance → ${component.finalRadiation ?? 0} applied`
               : `${component.component.type} → ${component.finalHp ?? 0} HP`}`,
           );
         });
@@ -6244,7 +6246,7 @@ export default function CombatScreen() {
                     const componentResult = resolveAmmoDamageComponents({
                       components: scaleAmmoDamageComponents(loadedAmmo.components, doubleShotActive ? 2 : 1),
                       rollDie,
-                      radiationResistance: defenderSheet?.radiationResistance ?? 0,
+                      radiationResistance: defenderRadiationResistance,
                       resolveProtection: damageType => {
                         const typed = combinedProtectionFor(damageType, bodyArmor as any, helmet as any, defenderNatural, defenderShield.prot, defenderSheet?.carriedToolDefensiveBuffs);
                         const typedPerks = computeDefensivePerkBonuses(defender, damageType, getPerkById);
@@ -6254,6 +6256,7 @@ export default function CombatScreen() {
                           ammoIgnoresDT: loadedAmmo.ignoresDT, ammoDRModifier: loadedAmmo.drMod,
                           ignoredDT: perkBonuses.ignoreDT,
                           defenderDRModifier: typedPerks.dr + (defenderEffectMods?.drMod ?? 0)
+                            + (customDefenderPerkEffects.damageResistance[damageType] ?? 0)
                             + empShieldingResistance(defender, loadedAmmo, empAttack),
                           damageResistanceCap: defender?.manualDerivedStats ? 100 : 90,
                         });
@@ -6265,7 +6268,7 @@ export default function CombatScreen() {
                     componentResult.components.forEach(component => {
                       componentBreakdown.push(
                         `Hit ${hitIndex + 1} · ${component.component.label}: ${component.rawDamage} ${component.component.type === 'radiation'
-                          ? `radiation; ${defenderSheet?.radiationResistance ?? 0}% resistance → ${component.finalRadiation ?? 0} applied`
+                          ? `radiation; ${defenderRadiationResistance}% resistance → ${component.finalRadiation ?? 0} applied`
                           : `${component.component.type} → ${component.finalHp ?? 0} HP`}`,
                       );
                     });

@@ -366,6 +366,69 @@ test('component launcher rounds replace legacy dice and apply once in both damag
   assert.deepEqual(damagePathResults, [20, 20], 'standard and streamlined damage keep the flat bonus and apply the component once');
 });
 
+test('mixed-type custom launcher components use matching protection and keep radiation out of HP in both paths', () => {
+  const customRound: AmmoType = {
+    id: 'mixed-component-launcher-round',
+    name: 'Mixed Component Round',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 0,
+    dmgDie: 0,
+    dmgBonus: 0,
+    volume: 1,
+    components: [
+      { id: 'kinetic', label: 'Kinetic', type: 'normal', dmgDieCount: 0, dmgDie: 0, dmgBonus: 20 },
+      { id: 'thermal', label: 'Thermal', type: 'fire', dmgDieCount: 0, dmgDie: 0, dmgBonus: 20 },
+      { id: 'radiation', label: 'Radiation', type: 'radiation', dmgDieCount: 0, dmgDie: 0, dmgBonus: 20 },
+    ],
+  };
+  const targetProtection = {
+    normal: { damageThreshold: 4, damageResistance: 25 },
+    fire: { damageThreshold: 10, damageResistance: 50 },
+  } as const;
+  const results = (['standard', 'streamlined'] as const).map(path => {
+    const resolvedTypes: string[] = [];
+    const componentDamage = resolveAmmoDamageComponents({
+      components: customRound.components!,
+      rollDie: () => 1,
+      radiationResistance: 75,
+      resolveProtection: type => {
+        resolvedTypes.push(type);
+        return targetProtection[type as keyof typeof targetProtection];
+      },
+    });
+    assert.deepEqual(resolvedTypes, ['normal', 'fire'], `${path} requests each HP component's own protection`);
+    assert.deepEqual(
+      componentDamage.components.map(component => component.finalHp),
+      [12, 5, undefined],
+      `${path} applies each component's matching DT/DR without treating radiation as HP`,
+    );
+    assert.deepEqual(
+      componentDamage.components.map(component => component.finalRadiation),
+      [undefined, undefined, 5],
+      `${path} applies radiation resistance only to radiation exposure`,
+    );
+    assert.equal(componentDamage.totalHpDamage, 17, `${path} sums only protected HP components`);
+    assert.equal(componentDamage.totalRadiation, 5, `${path} separately reports radiation exposure`);
+    return { hp: componentDamage.totalHpDamage, radiation: componentDamage.totalRadiation };
+  });
+
+  assert.deepEqual(results, [{ hp: 17, radiation: 5 }, { hp: 17, radiation: 5 }],
+    'standard and streamlined damage paths agree for the same mixed round');
+
+  assert.equal(
+    (combatSource.match(/radiationResistance: defenderRadiationResistance/g) ?? []).length,
+    3,
+    'the standard and both streamlined component resolvers use base plus custom radiation resistance',
+  );
+  assert.equal(
+    (combatSource.match(/\+\s*\(customDefenderPerkEffects\.damageResistance\[damageType\] \?\? 0\)/g) ?? []).length,
+    3,
+    'the standard and both streamlined component resolvers include matching custom per-type resistance',
+  );
+});
+
 test('flamethrower damage comes only from the selected fuel pack', () => {
   const weapon = weaponById('flamer');
   assert.deepEqual(
