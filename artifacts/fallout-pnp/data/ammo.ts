@@ -367,6 +367,26 @@ export function resolveEquippedAmmoTypeId(
   return resolveEquippedAmmoType(weapon, ammoTypeId, catalog)?.id;
 }
 
+/** Discard a weapon's loaded rounds when its selected ammo is no longer compatible. */
+export function reconcileLoadedAmmoForWeaponCompatibility<
+  T extends { weaponId: string; ammoTypeId?: string; currentAmmo: number },
+>(
+  states: readonly T[],
+  weapon: Pick<Weapon, 'id' | 'compatibleAmmo'>,
+  catalog: readonly AmmoType[] = AMMO_TYPES,
+): T[] {
+  return states.map(state => {
+    if (state.weaponId !== weapon.id) return state;
+    const resolvedAmmoTypeId = resolveEquippedAmmoTypeId(weapon, state.ammoTypeId, catalog);
+    if (resolvedAmmoTypeId === state.ammoTypeId) return state;
+    return {
+      ...state,
+      currentAmmo: state.currentAmmo > 0 ? 0 : state.currentAmmo,
+      ammoTypeId: resolvedAmmoTypeId,
+    };
+  });
+}
+
 export function validateCustomAmmo(ammo: AmmoType, catalog: readonly AmmoType[] = AMMO_TYPES): string[] {
   const errors: string[] = [];
   const id = typeof ammo?.id === 'string' ? ammo.id.trim() : '';

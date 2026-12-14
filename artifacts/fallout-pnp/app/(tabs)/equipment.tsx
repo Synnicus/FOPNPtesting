@@ -1224,6 +1224,11 @@ function WeaponFormModal({ visible, onClose, onSave, editWeapon, initialCategory
                     <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
                       Select the ammo types this weapon can load. Leave empty for a weapon that uses no ammo types.
                     </Text>
+                    {isEditing && (
+                      <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                        Saving removes loaded rounds of any ammo type you deselect; those rounds will not be converted to another type.
+                      </Text>
+                    )}
                     <View style={{ maxHeight: 240, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
                       <ScrollView nestedScrollEnabled>
                         {allAmmo.map(ammo => {

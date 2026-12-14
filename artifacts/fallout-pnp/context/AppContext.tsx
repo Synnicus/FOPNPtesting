@@ -101,7 +101,7 @@ import {
 } from '@/data/areaEffects';
 import { consolidatePoisonedEffects } from '@/data/poisonEffects';
 import { clearUnconsciousness, setUnconsciousness } from '@/data/unconsciousness';
-import { AMMO_TYPES, filterCompatibleAmmoIds, resolveEquippedAmmoTypeId, sanitizeAmmoWeightProfiles, sanitizeCustomAmmoCatalog, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from '@/data/ammo';
+import { AMMO_TYPES, filterCompatibleAmmoIds, reconcileLoadedAmmoForWeaponCompatibility, resolveEquippedAmmoTypeId, sanitizeAmmoWeightProfiles, sanitizeCustomAmmoCatalog, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from '@/data/ammo';
 import { sanitizeCustomAreaEffects } from '@/data/customAreaEffects';
 import {
   planPortraitImportCleanup,
@@ -4033,7 +4033,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, customWeapons: [...s.customWeapons, w] }));
   }, []);
   const updateCustomWeapon = useCallback((w: Weapon) => {
-    setState(s => ({ ...s, customWeapons: s.customWeapons.map(x => x.id === w.id ? w : x) }));
+    setState(s => ({
+      ...s,
+      customWeapons: s.customWeapons.map(x => x.id === w.id ? w : x),
+      characters: s.characters.map(character => ({
+        ...character,
+        weaponAmmoStates: reconcileLoadedAmmoForWeaponCompatibility(
+          character.weaponAmmoStates,
+          w,
+          [...AMMO_TYPES, ...s.customAmmo],
+        ),
+      })),
+    }));
   }, []);
   const deleteCustomWeapon = useCallback((id: string) => {
     setState(s => ({ ...s, customWeapons: s.customWeapons.filter(w => w.id !== id) }));

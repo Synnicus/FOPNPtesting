@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
-import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
+import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, reconcileLoadedAmmoForWeaponCompatibility, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
 import { getInventoryItemQuantity } from './inventory.ts';
 import { createTacticalBoard, makeBoardToken } from './tacticalBoard.ts';
@@ -535,6 +535,41 @@ test('editing custom ammo updates combat effects for rounds already loaded by ID
     ammoTypeId: ammoId,
     loadedRounds: 5,
   }, 'the same loaded rounds use the edited definition without changing magazine count');
+});
+
+test('removing loaded ammo compatibility discards rounds instead of applying fallback ammo effects', () => {
+  const removedAmmo: AmmoType = {
+    id: 'removed-ammo', name: 'Removed Ammo', value: 0, acMod: -30, drMod: -40,
+    dmgDieCount: 2, dmgDie: 10, dmgBonus: 7, volume: 1, emp: true,
+  };
+  const fallbackAmmo: AmmoType = {
+    id: 'fallback-ammo', name: 'Fallback Ammo', value: 0, acMod: 5, drMod: 10,
+    dmgDieCount: 1, dmgDie: 4, dmgBonus: 0, volume: 1,
+  };
+  const weapon = { id: 'custom-weapon', compatibleAmmo: [fallbackAmmo.id] };
+  const magazine = {
+    weaponId: weapon.id,
+    ammoTypeId: removedAmmo.id,
+    currentAmmo: 6,
+    conditionBoxes: 0,
+  };
+  const otherMagazine = {
+    weaponId: 'another-weapon',
+    ammoTypeId: removedAmmo.id,
+    currentAmmo: 3,
+    conditionBoxes: 1,
+  };
+  const reconciled = reconcileLoadedAmmoForWeaponCompatibility(
+    [magazine, otherMagazine],
+    weapon,
+    [removedAmmo, fallbackAmmo],
+  );
+
+  assert.equal(reconciled[0].ammoTypeId, fallbackAmmo.id, 'the selection returns to the remaining compatible type');
+  assert.equal(reconciled[0].currentAmmo, 0, 'rounds of the removed type are discarded');
+  assert.equal(resolveEquippedAmmoType(weapon, reconciled[0].ammoTypeId, [removedAmmo, fallbackAmmo])?.id, fallbackAmmo.id);
+  assert.equal(spendLoadedAmmo(reconciled[0].currentAmmo, 1), null, 'the fallback type cannot spend the removed rounds');
+  assert.deepEqual(reconciled[1], otherMagazine, 'other weapons keep their magazine contents');
 });
 
 test('double-shot custom ammo repeats component flat damage in detailed and streamlined damage', () => {
