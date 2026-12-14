@@ -595,12 +595,17 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       BUILT_IN_VEHICLES.find(candidate => candidate.id === 'm1a1_abrams')!,
       'multi-vehicle-blast-target',
     );
+    const unassignedBlastVehicle = spawnVehicleCharacter(humvee, 'unassigned-area-blast-target');
     const secondBlastStructure = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'structure')!;
     const secondBlastEngine = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'engine')!;
     const secondBlastTread = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'tread')!;
     const secondBlastControls = secondBlastVehicle.vehicle!.systems.find(system => system.kind === 'controls')!;
-    await act(async () => current().addCharacter(secondBlastVehicle));
-    const multiVehicleTargets = [vehicle.id, secondBlastVehicle.id];
+    await act(async () => {
+      current().addCharacter(secondBlastVehicle);
+      current().addCharacter(unassignedBlastVehicle);
+    });
+    const multiVehicleTargets = [vehicle.id, secondBlastVehicle.id, unassignedBlastVehicle.id];
+    const assignedVehicleTargets = [vehicle.id, secondBlastVehicle.id];
     const multiVehicleBefore = Object.fromEntries(multiVehicleTargets.map(targetId => {
       const target = current().characters.find(character => character.id === targetId)!;
       return [targetId, target.vehicle!];
@@ -612,6 +617,7 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
         targetZones: {
           [vehicle.id]: blastZone.id,
           [secondBlastVehicle.id]: secondBlastZone.id,
+          [unassignedBlastVehicle.id]: 'removed-zone-from-old-area-profile',
         },
         vehicleSystemTargets: {
           [vehicle.id]: [engine.id, tire.id],
@@ -623,8 +629,8 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
     const multiVehicleReceipt = current().areaAttackReceipt!;
     assert.deepEqual(
       multiVehicleReceipt.results.map(result => result.targetId).sort(),
-      [...multiVehicleTargets].sort(),
-      'one blast request produces exactly one result for each assigned vehicle',
+      [...assignedVehicleTargets].sort(),
+      'one blast request produces results only for vehicles assigned to valid zones',
     );
     const multiVehicleDamage = new Map(
       multiVehicleReceipt.results.map(result => [result.targetId, result.damage]),
@@ -662,6 +668,37 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
         `${after.name}'s combatant HP follows Structure without duplicate damage`,
       );
     }
+    const unassignedAfter = current().characters.find(character => character.id === unassignedBlastVehicle.id)!;
+    assert.equal(
+      multiVehicleDamage.has(unassignedBlastVehicle.id),
+      false,
+      'a vehicle assigned to a removed zone is absent from the area-attack receipt',
+    );
+    assert.deepEqual(
+      unassignedAfter.vehicle!.systems,
+      multiVehicleBefore[unassignedBlastVehicle.id]!.systems,
+      'a vehicle without a valid zone assignment takes no blast damage',
+    );
+    assert.equal(
+      unassignedAfter.currentHp,
+      multiVehicleBefore[unassignedBlastVehicle.id]!.systems.find(system => system.kind === 'structure')!.currentHp,
+      'the unassigned vehicle combatant HP remains aligned with its unchanged Structure',
+    );
+
+    const beforeEmptyZoneAttack = current().characters.find(character => character.id === vehicle.id)!.vehicle!;
+    await act(async () => {
+      current().applyAreaAttack({ ...assignedBlast, zones: [] }, [vehicle.id]);
+    });
+    assert.deepEqual(
+      current().areaAttackReceipt!.results,
+      [],
+      'an explicitly empty zone list cannot fall back to generic area damage',
+    );
+    assert.deepEqual(
+      current().characters.find(character => character.id === vehicle.id)!.vehicle!.systems,
+      beforeEmptyZoneAttack.systems,
+      'an empty zone list leaves the vehicle systems unchanged',
+    );
 
     const structureSelectedVehicle = spawnVehicleCharacter(humvee, 'structure-selected-blast-target');
     const structureSelected = structureSelectedVehicle.vehicle!.systems.find(system => system.kind === 'structure')!;

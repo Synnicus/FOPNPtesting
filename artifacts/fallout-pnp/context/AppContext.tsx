@@ -2758,7 +2758,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!c) return [];
         const zoneId = attack.targetZones?.[id];
         const zone = attack.zones?.find(candidate => candidate.id === zoneId);
-        if (attack.zones?.length && !zone) return [];
+        if (attack.zones !== undefined && !zone) return [];
         if (attack.nonBiologicalOnly && c.race !== 'robot' && !c.vehicle) {
           return [{
             targetId: c.id,
