@@ -74,7 +74,7 @@ import { computeTraitEffects } from '@/data/traits';
 import { applyTightNutsDamageResistance, isCriticalFailureRoll } from '@/data/traitRules';
 import { calcMeleeDamageBonus, calcSequence } from '@/data/derived';
 import { applyProtection } from '@/data/armor';
-import { applyCustomCriticalDamageMultiplier, computeDefensivePerkBonuses, describeAmmoProtectionModifier, resolveAmmoDamageComponents, resolveAttackCritical, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, resolveManualPhysicalHitCritical, type DamageProtectionBreakdown } from '@/data/attackResolution';
+import { applyCustomCriticalDamageMultiplier, computeDefensivePerkBonuses, describeAmmoProtectionModifier, empShieldingResistance, resolveAmmoDamageComponents, resolveAttackCritical, resolveAttackWeapon, resolveDamagePipeline, resolveDamageProtection, resolveManualPhysicalHitCritical, type DamageProtectionBreakdown } from '@/data/attackResolution';
 import { computeWeaponPerkEffects, getWeaponPerkOwner } from '@/data/weaponPerkEffects';
 import { getCharacterRaceDefinition, getCharacterRaceTagIds } from '@/data/races';
 import { defaultRaceStandee3D } from '@/data/raceStandees';
@@ -462,15 +462,6 @@ function computePerkBonuses(char: Character | null, weapon: Weapon | null, isRan
     if (perk.id === 'steady_arm' && fx.combatNote) { result.burstApDiscount += 1; result.notes.push(`${perk.name}: burst attacks −1 AP`); }
   }
   return result;
-}
-
-function empShieldingResistance(defender: Character | null, ammo?: { id: string; name?: string; emp?: boolean } | null, empAttack = false): number {
-  const empAmmo = empAttack || !!ammo?.emp || `${ammo?.id ?? ''} ${ammo?.name ?? ''}`.toLowerCase().includes('emp');
-  return defender?.race === 'robot'
-    && (defender.traits ?? []).includes('emp_shielding')
-    && empAmmo
-    ? 30
-    : 0;
 }
 
 function tightNutsAdjustedDR(

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
-import { resolveAmmoDamageComponents, resolveDamagePipeline, resolveDamageProtection } from './attackResolution.ts';
+import { empShieldingResistance, resolveAmmoDamageComponents, resolveDamagePipeline, resolveDamageProtection } from './attackResolution.ts';
 import { applyProtection } from './armor.ts';
 import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, reconcileLoadedAmmoForWeaponCompatibility, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
@@ -240,6 +240,65 @@ test('AP and EMP rockets use only the selected payload damage in both combat pat
       );
     }
   }
+});
+
+test('EMP rocket shielding changes robot protection without changing its damage profile', () => {
+  const weapon = weaponById('law_80_rocket_launcher');
+  const ammo = AMMO_TYPES.find(candidate => candidate.id === 'rocket_emp');
+  assert.ok(ammo, 'missing EMP rocket ammo');
+  const shieldedRobot = { race: 'robot' as const, traits: ['emp_shielding'] };
+  const unshieldedRobot = { race: 'robot' as const, traits: [] };
+
+  const resolveAgainst = (defender: typeof shieldedRobot | typeof unshieldedRobot) => {
+    const rolledSides: number[] = [];
+    const roll = rollWeaponAmmoDamage(weapon, ammo, sides => {
+      rolledSides.push(sides);
+      return sides;
+    });
+    const protection = resolveDamageProtection({
+      baseDT: 0,
+      baseDR: 20,
+      ammoIgnoresDT: ammo.ignoresDT,
+      ammoDRModifier: ammo.drMod,
+      defenderDRModifier: empShieldingResistance(defender, ammo),
+      damageResistanceCap: 100,
+    });
+    const damage = resolveDamagePipeline({
+      initialDiceDamage: roll.diceDamage,
+      flatDamageBonus: roll.profile.weaponBonus + roll.profile.ammoBonus,
+      criticalMultiplier: 1,
+      damageThreshold: protection.effectiveDT,
+      damageResistance: protection.effectiveDR,
+      damageResistanceCap: 100,
+    });
+    return { rolledSides, roll, protection, damage };
+  };
+
+  const shielded = resolveAgainst(shieldedRobot);
+  const unshielded = resolveAgainst(unshieldedRobot);
+  for (const result of [shielded, unshielded]) {
+    assert.deepEqual(result.rolledSides, [20, 20, 20], 'EMP rockets roll only their selected 3d20 payload');
+    assert.deepEqual(
+      result.roll.profile,
+      {
+        weaponDiceCount: 0,
+        weaponDie: 0,
+        weaponBonus: 30,
+        ammoDiceCount: 3,
+        ammoDie: 20,
+        ammoBonus: 0,
+      },
+      'the launcher +30 and selected EMP dice stay separate and are each included once',
+    );
+    assert.equal(result.damage.baseDamage, 90, 'shielding does not alter rolled or flat damage');
+  }
+
+  assert.equal(shielded.protection.defenderDRModifier, 30, 'robot EMP shielding is recorded as a protection modifier');
+  assert.equal(shielded.protection.effectiveDR, 50, 'EMP shielding adds 30 DR to the robot once');
+  assert.equal(shielded.damage.finalDamage, 45, 'shielded robot takes damage after its adjusted protection');
+  assert.equal(unshielded.protection.defenderDRModifier, 0, 'a robot without EMP shielding gets no modifier');
+  assert.equal(unshielded.protection.effectiveDR, 20, 'unshielded robot keeps its original DR');
+  assert.equal(unshielded.damage.finalDamage, 72, 'unshielded robot takes damage using only its original protection');
 });
 
 test('component launcher rounds replace legacy dice and apply once in both damage paths', () => {

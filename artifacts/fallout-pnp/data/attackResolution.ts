@@ -3,6 +3,20 @@ import type { AmmoDamageComponent } from './ammo.ts';
 
 export type AmmoDieRoller = (sides: number) => number;
 
+/** EMP shielding raises a robot's resistance only against EMP attacks or ammo. */
+export function empShieldingResistance(
+  defender: Pick<Character, 'race' | 'traits'> | null,
+  ammo?: { id: string; name?: string; emp?: boolean } | null,
+  empAttack = false,
+): number {
+  const empAmmo = empAttack || !!ammo?.emp || `${ammo?.id ?? ''} ${ammo?.name ?? ''}`.toLowerCase().includes('emp');
+  return defender?.race === 'robot'
+    && (defender.traits ?? []).includes('emp_shielding')
+    && empAmmo
+    ? 30
+    : 0;
+}
+
 export interface AttackCriticalInput {
   hit: boolean;
   attackRoll?: number | null;
