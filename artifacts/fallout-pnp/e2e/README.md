@@ -316,7 +316,7 @@ Run `pnpm --filter @workspace/fallout-pnp run test:combat-weapon-sound-browser` 
 
 # Browser double-shot low-ammo warning regression
 
-Run `pnpm --filter @workspace/fallout-pnp run test:combat-double-shot-ammo-browser` from the repository root. The flow opens the real combat calculator with a built-in double-shot shotgun, selects the fixture attacker and defender, and checks the warning and attack-confirmation gate with zero, one, and two loaded rounds. The warning must state the actual count for zero and one, and disappear with two. This is web-only coverage.
+Run `pnpm --filter @workspace/fallout-pnp run test:combat-double-shot-ammo-browser` from the repository root. The flow opens the real combat calculator with a built-in double-shot shotgun, selects the fixture attacker and defender, and checks that the selector states its two-round requirement. It verifies the warning and attack-confirmation gate with zero and one loaded round, uses the real reload control to clear the warning at two rounds, and spends one round through a single attack to confirm the warning returns without reopening combat. This is web-only coverage.
 
 # Browser tutorial navigation and dialog regression
 

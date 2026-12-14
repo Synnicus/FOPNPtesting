@@ -5540,6 +5540,7 @@ export default function CombatScreen() {
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {reloadableHeldWeapons.length > 0 && (
                     <TouchableOpacity
+                      testID="combat-calculator-reload"
                       disabled={allHeldMagazinesFull}
                       style={{ flex: 1, minWidth: 0, paddingHorizontal: 8, paddingVertical: 9, borderRadius: colors.radius, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, opacity: allHeldMagazinesFull ? 0.4 : 1 }}
                       onPress={() => {

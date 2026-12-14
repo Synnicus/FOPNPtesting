@@ -185,6 +185,14 @@ try {
     'the double-shot control to render',
   );
   await click('combat-calculator-shot-double');
+  const doubleShotGuidance = await evaluate(
+    `document.querySelector('[data-testid="combat-calculator-shot-double"]')?.textContent ?? ''`,
+  );
+  assert.match(
+    doubleShotGuidance,
+    /2 loaded rounds/,
+    'The double-shot selector should continue to state its two-round requirement',
+  );
 
   for (const rounds of [0, 1]) {
     await evaluate(`window.dispatchEvent(new CustomEvent('combat-double-shot-ammo-set', { detail: { rounds: ${rounds} } }))`);
@@ -207,22 +215,39 @@ try {
     );
   }
 
-  await evaluate(`window.dispatchEvent(new CustomEvent('combat-double-shot-ammo-set', { detail: { rounds: 2 } }))`);
+  await click('combat-calculator-reload');
   await waitFor(
     `JSON.parse(document.querySelector('[data-testid="combat-double-shot-ammo-fixture-state"]').textContent).loadedRounds === 2`,
-    '2 loaded rounds to update',
+    'the real reload control to fill the double-shot magazine',
   );
   assert.equal(
     await evaluate(`document.querySelector('[data-testid="combat-calculator-double-shot-ammo-warning"]') === null`),
     true,
-    'A double-shot with two loaded rounds must not show the low-ammo warning',
+    'Reloading to two rounds must clear the low-ammo warning without reopening combat',
   );
   assert.equal(
     await evaluate(`document.querySelector('[data-testid="combat-confirm-attack-spend"]')?.disabled`),
     false,
     'A double-shot with two loaded rounds should be confirmable',
   );
-  console.log('Double-shot ammo warning passed in Chromium for 0, 1, and 2 loaded rounds; insufficient ammo is blocked before attack resolution.');
+
+  await click('combat-calculator-shot-single');
+  await click('combat-confirm-attack-spend');
+  await waitFor(
+    `JSON.parse(document.querySelector('[data-testid="combat-double-shot-ammo-fixture-state"]').textContent).loadedRounds === 1`,
+    'a single attack to spend one loaded round',
+  );
+  await click('combat-calculator-shot-double');
+  await waitFor(
+    `document.querySelector('[data-testid="combat-calculator-double-shot-ammo-warning"]')?.textContent.trim() === 'Double-shot needs 2 loaded rounds; only 1 loaded.'`,
+    'the low-ammo warning to return at one loaded round',
+  );
+  assert.equal(
+    await evaluate(`document.querySelector('[data-testid="combat-confirm-attack-spend"]')?.disabled`),
+    true,
+    'A double-shot with one loaded round must not be confirmable',
+  );
+  console.log('Double-shot ammo guidance passed in Chromium: real reload clears the warning; spending one round restores it in the same combat.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
