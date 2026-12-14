@@ -15,6 +15,10 @@ export interface RadioStation {
   songs: RadioStationSong[];
 }
 
+export function relinkRadioStationSong(song: RadioStationSong, file: string): RadioStationSong {
+  return { ...song, file };
+}
+
 export const DEFAULT_RADIO_STATION_ID = 'vault-radio';
 export const MAX_RADIO_STATIONS = 50;
 export const MAX_RADIO_STATION_SONGS = 100;

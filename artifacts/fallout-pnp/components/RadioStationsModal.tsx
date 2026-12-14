@@ -18,6 +18,7 @@ import {
   createRadioStationId,
   DEFAULT_RADIO_STATION_ID,
   MAX_RADIO_STATIONS,
+  relinkRadioStationSong,
   type RadioStation,
   type RadioStationSong,
 } from '@/data/radioStations';
@@ -197,12 +198,14 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
 
   const selectAudioFile = (songId: string, file: string) => {
     const track = availableTracks.find(item => item.file === file);
-    updateSong(songId, song => ({
-      ...song,
-      file,
-      title: song.title.trim() ? song.title : track?.title ?? '',
-      artist: song.artist ?? track?.artist ?? null,
-    }));
+    updateSong(songId, song => song.file
+      ? relinkRadioStationSong(song, file)
+      : {
+        ...song,
+        file,
+        title: song.title.trim() ? song.title : track?.title ?? '',
+        artist: song.artist ?? track?.artist ?? null,
+      });
     setPickerSongId(null);
     setMode('editor');
   };

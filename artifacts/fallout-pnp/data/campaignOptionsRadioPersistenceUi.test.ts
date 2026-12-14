@@ -22,6 +22,9 @@ test('native campaign-options cold restart restores custom station, playlist ord
   assert.match(beforeRestart, /radio-station-edit-restart-check-radio[\s\S]*radio-song-up-1/);
   assert.match(beforeRestart, /radio-song-title-0[\s\S]*eraseText: 40[\s\S]*inputText: "Restarted Playlist Song"/);
   assert.match(beforeRestart, /radio-song-artist-0[\s\S]*eraseText: 40[\s\S]*inputText: "Native Restart Artist"/);
+  assert.match(beforeRestart, /radio-song-file-2[\s\S]*radio-audio-file-9684-Aint-misbehavin\.mp3/);
+  assert.match(beforeRestart, /radio-song-title-2[\s\S]*text: "Campaign Relink Song"/);
+  assert.match(beforeRestart, /radio-song-artist-2[\s\S]*text: "Campaign Relink Artist"/);
   assert.match(beforeRestart, /radio-station-save/);
   assert.match(afterRestart, /- launchApp[\s\S]*assertVisible: "Radio volume: 75%"/);
   assert.match(afterRestart, /radio-station-name-restart-check-radio/);
@@ -34,6 +37,8 @@ test('native campaign-options cold restart restores custom station, playlist ord
   assert.match(coldRestart, /radio-song-title-0[\s\S]*text: "Restarted Playlist Song"/);
   assert.match(coldRestart, /radio-song-artist-0[\s\S]*text: "Native Restart Artist"/);
   assert.match(coldRestart, /radio-song-title-1[\s\S]*text: "Ain't Misbehavin'"/);
+  assert.match(coldRestart, /radio-song-title-2[\s\S]*text: "Campaign Relink Song"/);
+  assert.match(coldRestart, /radio-song-artist-2[\s\S]*text: "Campaign Relink Artist"/);
 });
 
 test('native campaign-options removal falls back to playable Vault Radio across restart', () => {

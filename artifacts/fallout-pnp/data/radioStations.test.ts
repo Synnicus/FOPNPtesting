@@ -5,6 +5,7 @@ import {
   DEFAULT_RADIO_STATION_ID,
   isRadioStationRecord,
   normalizeRadioStations,
+  relinkRadioStationSong,
   type RadioStation,
 } from './radioStations.ts';
 
@@ -31,6 +32,30 @@ test('radio station normalization preserves metadata and missing-file slots with
   assert.equal(normalized[0].id, DEFAULT_RADIO_STATION_ID);
   assert.deepEqual(normalized.find(station => station.id === custom.id), custom);
   assert.equal(JSON.stringify(normalized).includes('data:audio/'), false);
+});
+
+test('relinking a missing recording changes only its file and preserves labels after normalization', () => {
+  const missingSong = {
+    id: 'slot-relink',
+    file: 'recording-no-longer-available.mp3',
+    title: 'Campaign Song Title',
+    artist: 'Campaign Song Artist',
+  };
+  const relinkedSong = relinkRadioStationSong(missingSong, 'available-recording.mp3');
+
+  assert.deepEqual(relinkedSong, {
+    ...missingSong,
+    file: 'available-recording.mp3',
+  });
+
+  const station: RadioStation = {
+    id: 'station-relink',
+    name: 'Roadside Radio',
+    description: '',
+    songs: [relinkedSong],
+  };
+  const reopened = normalizeRadioStations([station]).find(item => item.id === station.id);
+  assert.deepEqual(reopened?.songs[0], relinkedSong);
 });
 
 test('radio station records reject paths, duplicate song IDs, excessive fields, and invalid song metadata', () => {

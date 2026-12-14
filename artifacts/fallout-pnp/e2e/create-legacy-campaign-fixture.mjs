@@ -14,9 +14,9 @@ const radioSongs = [
   },
   {
     id: 'rhapsody-in-blue',
-    file: 'Rhapsody in Blue.mp3',
-    title: 'Rhapsody in Blue',
-    artist: 'George Gershwin',
+    file: 'missing-relink-test-track.mp3',
+    title: 'Campaign Relink Song',
+    artist: 'Campaign Relink Artist',
   },
   {
     id: 'alabamy-bound',

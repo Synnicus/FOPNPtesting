@@ -109,6 +109,21 @@ appId: ${APP_ID}
 - eraseText: 40
 - inputText: "Native Restart Artist"
 - hideKeyboard
+# Relinking the missing third recording must preserve its campaign-authored labels.
+- scrollUntilVisible:
+    element:
+      id: radio-song-file-2
+    direction: DOWN
+- tapOn:
+    id: radio-song-file-2
+- tapOn:
+    id: radio-audio-file-9684-Aint-misbehavin.mp3
+- assertVisible:
+    id: radio-song-title-2
+    text: "Campaign Relink Song"
+- assertVisible:
+    id: radio-song-artist-2
+    text: "Campaign Relink Artist"
 - scrollUntilVisible:
     element:
       id: radio-station-save
@@ -216,6 +231,12 @@ appId: ${APP_ID}
 - assertVisible:
     id: radio-song-title-1
     text: "Ain't Misbehavin'"
+- assertVisible:
+    id: radio-song-title-2
+    text: "Campaign Relink Song"
+- assertVisible:
+    id: radio-song-artist-2
+    text: "Campaign Relink Artist"
 - tapOn:
     id: radio-stations-close
 
