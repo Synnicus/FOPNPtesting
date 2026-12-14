@@ -55,6 +55,20 @@ test('native campaign-options removal falls back to playable Vault Radio across 
   assert.match(removalFlow, /assertNotVisible:[\s\S]*radio-station-name-restart-check-radio/);
 });
 
+test('native campaign-options removal preserves another playing custom station across restart', () => {
+  const removalFlow = nativeFlowSource
+    .split('# Removing a different custom station must not interrupt the playing station.')[1]
+    ?.split('# Removing the selected custom station must select Vault Radio immediately.')[0] ?? '';
+
+  assert.match(removalFlow, /radio-station-edit-removable-check-radio[\s\S]*radio-station-remove/);
+  assert.match(removalFlow, /radio-station-status-restart-check-radio[\s\S]*text: "Currently playing"/);
+  assert.match(removalFlow, /radio-station-name-removable-check-radio/);
+  assert.match(removalFlow, /- stopApp[\s\S]*- launchApp/);
+  assert.match(removalFlow, /radio-toggle[\s\S]*checked: true/);
+  assert.match(removalFlow, /radio-station-name-restart-check-radio[\s\S]*Currently playing/);
+  assert.match(removalFlow, /assertNotVisible:[\s\S]*radio-station-name-removable-check-radio/);
+});
+
 test('legacy campaign-options fixture includes a selectable non-default radio station', () => {
   const fixture = JSON.parse(execFileSync(
     process.execPath,
@@ -66,10 +80,13 @@ test('legacy campaign-options fixture includes a selectable non-default radio st
   };
 
   assert.equal(fixture.activeRadioStationId, 'vault-radio');
-  assert.equal(fixture.radioStations.length, 2);
+  assert.equal(fixture.radioStations.length, 3);
   assert.ok(fixture.radioStations.every(isRadioStationRecord));
   assert.ok(fixture.radioStations.some(station =>
     isRadioStationRecord(station) && station.id === 'restart-check-radio' && station.songs.length >= 2,
+  ));
+  assert.ok(fixture.radioStations.some(station =>
+    isRadioStationRecord(station) && station.id === 'removable-check-radio' && station.songs.length >= 2,
   ));
 });
 

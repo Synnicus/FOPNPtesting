@@ -240,6 +240,48 @@ appId: ${APP_ID}
 - tapOn:
     id: radio-stations-close
 
+# Removing a different custom station must not interrupt the playing station.
+- tapOn:
+    id: radio-station-edit-removable-check-radio
+- scrollUntilVisible:
+    element:
+      id: radio-station-remove
+    direction: DOWN
+- tapOn:
+    id: radio-station-remove
+- tapOn: "Remove station"
+- waitForAnimationToEnd
+- assertVisible:
+    id: radio-station-status-restart-check-radio
+    text: "Currently playing"
+- assertNotVisible:
+    id: radio-station-name-removable-check-radio
+- tapOn:
+    id: radio-stations-close
+- tapOn: "Close campaign options"
+- stopApp
+- launchApp
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-options-button
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: true
+    direction: DOWN
+- assertVisible:
+    id: radio-toggle
+    checked: true
+- tapOn:
+    id: radio-station-change
+- assertVisible:
+    id: radio-station-name-restart-check-radio
+- assertVisible:
+    id: radio-station-status-restart-check-radio
+    text: "Currently playing"
+- assertNotVisible:
+    id: radio-station-name-removable-check-radio
+
 # Removing the selected custom station must select Vault Radio immediately.
 - tapOn:
     id: radio-station-edit-restart-check-radio

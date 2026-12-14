@@ -55,12 +55,18 @@ const restartCheckStation = {
   name: 'Restart Check Radio',
   songs: radioSongs.map(song => ({ ...song })),
 };
+const removableCheckStation = {
+  ...defaultStation,
+  id: 'removable-check-radio',
+  name: 'Removable Check Radio',
+  songs: radioSongs.map(song => ({ ...song })),
+};
 
 process.stdout.write(JSON.stringify({
   campaignName,
   characters: [],
   customWeapons: [],
   customArmor: [],
-  radioStations: [defaultStation, restartCheckStation],
+  radioStations: [defaultStation, restartCheckStation, removableCheckStation],
   activeRadioStationId: 'vault-radio',
 }));
