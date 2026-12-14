@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Armor, Character, Weapon } from '../context/types.ts';
-import type { AmmoType } from './ammo.ts';
+import type { AmmoType, AmmoWeightProfile } from './ammo.ts';
 import {
   calculateInventoryWeight,
   consumeInventoryItem,
@@ -135,6 +135,44 @@ test('campaign ammo profiles apply consistently and override legacy stack values
     });
     assert.equal(summary.totalWeight, character.inventoryItems![0].quantity * 0.25);
   }
+});
+
+test('campaign ammo profiles keep each round type weight independent', () => {
+  const secondAmmo = { id: 'second-test-round', name: 'Second Test Round' } as AmmoType;
+  const character = {
+    inventoryItems: [
+      { category: 'ammo', itemId: ammo.id, quantity: 10 },
+      { category: 'ammo', itemId: secondAmmo.id, quantity: 5 },
+    ],
+  } as Character;
+  let profiles: Record<string, AmmoWeightProfile> = {
+    [ammo.id]: { mode: 'round', weightPerRound: 0.1 },
+    [secondAmmo.id]: { mode: 'box', weightPerBox: 8, roundsPerBox: 20 },
+  } as const;
+  const calculate = () => calculateInventoryWeight(character, {
+    weapons: [],
+    armor: [],
+    ammo: [ammo, secondAmmo],
+    ammoWeightProfiles: profiles,
+    tools: BUILT_IN_TOOLS,
+  });
+
+  assert.equal(calculate().totalWeight, 3);
+  profiles = {
+    ...profiles,
+    [ammo.id]: { mode: 'round', weightPerRound: 0.2 },
+  };
+  assert.equal(calculate().totalWeight, 4);
+  assert.equal(getAmmoRoundWeight(character.inventoryItems![1], profiles[secondAmmo.id]), 0.4,
+    'editing one round type leaves the other profile unchanged');
+
+  profiles = {
+    ...profiles,
+    [secondAmmo.id]: { mode: 'box', weightPerBox: 12, roundsPerBox: 20 },
+  };
+  assert.equal(calculate().totalWeight, 5);
+  assert.equal(getAmmoRoundWeight(character.inventoryItems![0], profiles[ammo.id]), 0.2,
+    'editing the other round type leaves the first profile unchanged');
 });
 
 test('legacy ammo weights migrate once using campaign character order', () => {

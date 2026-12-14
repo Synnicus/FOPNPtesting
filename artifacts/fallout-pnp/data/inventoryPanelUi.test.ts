@@ -20,9 +20,22 @@ const ammo = {
   dmgBonus: 0,
   volume: 1,
 };
+const secondAmmo = { ...ammo, id: 'second-shared-test-round', name: 'Second Shared Test Round' };
 const characters = [
-  { id: 'first-character', inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 20 }] },
-  { id: 'second-character', inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 40 }] },
+  {
+    id: 'first-character',
+    inventoryItems: [
+      { category: 'ammo', itemId: ammo.id, quantity: 20 },
+      { category: 'ammo', itemId: secondAmmo.id, quantity: 10 },
+    ],
+  },
+  {
+    id: 'second-character',
+    inventoryItems: [
+      { category: 'ammo', itemId: ammo.id, quantity: 40 },
+      { category: 'ammo', itemId: secondAmmo.id, quantity: 30 },
+    ],
+  },
 ] as Character[];
 
 const stubModules: Record<string, string> = {
@@ -104,7 +117,7 @@ async function loadInventoryPanel() {
   return componentPromise;
 }
 
-test('editing shared ammunition weights updates every character carry total', async () => {
+test('editing one shared ammunition profile leaves other round types unchanged', async () => {
   const { CharacterInventoryPanel } = await loadInventoryPanel();
   const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
   const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
@@ -115,6 +128,7 @@ test('editing shared ammunition weights updates every character carry total', as
   function SharedInventoryPanels() {
     const [profiles, setProfiles] = useState<Record<string, AmmoWeightProfile>>({
       [ammo.id]: { mode: 'box', weightPerBox: 10, roundsPerBox: 20 },
+      [secondAmmo.id]: { mode: 'box', weightPerBox: 12, roundsPerBox: 24 },
     });
     updateProfile = (ammoId, profile) => setProfiles(previous => ({ ...previous, [ammoId]: profile }));
     return React.createElement(
@@ -128,7 +142,7 @@ test('editing shared ammunition weights updates every character carry total', as
         weapons: [],
         armor: [],
         campaignRuleTags: [],
-        ammo: [ammo],
+        ammo: [ammo, secondAmmo],
         customConsumables: [],
         customTools: [],
         ammoWeightProfiles: profiles,
@@ -139,23 +153,28 @@ test('editing shared ammunition weights updates every character carry total', as
   const totals = () => renderer!.root.findAllByProps({ testID: 'inventory-total-weight' })
     .map(node => Array.isArray(node.props.children) ? node.props.children.join('') : String(node.props.children))
     .filter((value, index, values) => values.indexOf(value) === index);
+  const ammoWeightLines = () => renderer!.root.findAll(node =>
+    typeof node.props.children === 'string' && node.props.children.includes('lb per round ·'),
+  ).map(node => node.props.children as string);
   try {
     await act(async () => {
       renderer = create(React.createElement(SharedInventoryPanels));
     });
-    assert.deepEqual(totals(), ['10 lb / 1000 lb', '20 lb / 1000 lb']);
+    assert.deepEqual(totals(), ['15 lb / 1000 lb', '35 lb / 1000 lb']);
+    assert.ok(ammoWeightLines().includes('0.5 lb per round · 10 lb total'));
+    assert.ok(ammoWeightLines().includes('0.5 lb per round · 5 lb total'));
 
     await act(async () => updateProfile?.(ammo.id, { mode: 'box', weightPerBox: 14, roundsPerBox: 20 }));
-    assert.deepEqual(totals(), ['14 lb / 1000 lb', '28 lb / 1000 lb'],
-      'changing box weight updates both characters immediately');
+    assert.deepEqual(totals(), ['19 lb / 1000 lb', '43 lb / 1000 lb'],
+      'changing the first profile updates its stacks in both characters');
+    assert.ok(ammoWeightLines().includes('0.5 lb per round · 5 lb total'),
+      'the second profile keeps its original weight after the first profile changes');
 
-    await act(async () => updateProfile?.(ammo.id, { mode: 'box', weightPerBox: 14, roundsPerBox: 10 }));
-    assert.deepEqual(totals(), ['28 lb / 1000 lb', '56 lb / 1000 lb'],
-      'changing rounds per box updates both characters immediately');
-
-    await act(async () => updateProfile?.(ammo.id, { mode: 'round', weightPerRound: 0.5 }));
-    assert.deepEqual(totals(), ['10 lb / 1000 lb', '20 lb / 1000 lb'],
-      'changing per-round weight updates both characters immediately');
+    await act(async () => updateProfile?.(secondAmmo.id, { mode: 'round', weightPerRound: 0.4 }));
+    assert.deepEqual(totals(), ['18 lb / 1000 lb', '40 lb / 1000 lb'],
+      'changing the second profile updates only its stacks in both characters');
+    assert.ok(ammoWeightLines().includes('0.7 lb per round · 14 lb total'),
+      'the first profile keeps its edited weight after the second profile changes');
     assert.equal(renderer!.root.findAllByProps({ testID: `ammo-weight-mode-${ammo.id}-round` }).length, 0,
       'character inventory no longer owns the campaign ammo profile controls');
     assert.ok(renderer!.root.findAllByProps({ testID: `inventory-add-ammo-box-${ammo.id}` }).length > 0,
