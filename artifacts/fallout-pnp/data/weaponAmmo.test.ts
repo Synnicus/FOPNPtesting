@@ -369,6 +369,61 @@ test('component launcher rounds replace legacy dice and apply once in both damag
   assert.deepEqual(damagePathResults, [20, 20], 'standard and streamlined damage keep the flat bonus and apply the component once');
 });
 
+test('double-shot negative custom-ammo components match in detailed and streamlined damage', () => {
+  const weapon = weaponById('winchester_sawed_off_shotgun');
+  const customRound: AmmoType = {
+    id: 'negative-component-double-shot-round',
+    name: 'Negative Component Round',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 0,
+    dmgDie: 0,
+    dmgBonus: 0,
+    volume: 1,
+    components: [
+      { id: 'shell', label: 'Shell', type: 'normal', dmgDieCount: 1, dmgDie: 6, dmgBonus: -3 },
+    ],
+  };
+
+  const results = ([1, 2] as const).map(shotCount => {
+    const roll = rollWeaponAmmoDamage(
+      weapon,
+      customRound,
+      () => 5,
+      { shotCountMultiplier: shotCount },
+    );
+    const componentDamage = resolveAmmoDamageComponents({
+      components: scaleAmmoDamageComponents(customRound.components!, shotCount),
+      rollDie: () => 5,
+      resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+    });
+    const detailedDamage = resolveDamagePipeline({
+      initialDiceDamage: roll.diceDamage,
+      flatDamageBonus: roll.profile.weaponBonus + roll.profile.ammoBonus,
+      criticalMultiplier: 1,
+      damageThreshold: 0,
+      damageResistance: 0,
+    }).finalDamage + componentDamage.totalHpDamage;
+    const streamlinedDamage = roll.totalDamage + componentDamage.totalHpDamage;
+
+    assert.equal(componentDamage.components[0].component.dmgBonus, -3 * shotCount);
+    assert.equal(componentDamage.totalHpDamage, 2 * shotCount,
+      `the ${shotCount}-shell component applies its negative flat bonus per shell`);
+    assert.equal(detailedDamage, streamlinedDamage);
+    return { detailedDamage, streamlinedDamage };
+  });
+
+  assert.deepEqual(results[0], {
+    detailedDamage: weapon.damageBonus + 2,
+    streamlinedDamage: weapon.damageBonus + 2,
+  });
+  assert.deepEqual(results[1], {
+    detailedDamage: weapon.damageBonus * 2 + 4,
+    streamlinedDamage: weapon.damageBonus * 2 + 4,
+  });
+});
+
 test('critical component launcher damage applies its multiplier once without restoring replaced dice', () => {
   const launcher = {
     ...weaponById('m_78_grenade_launcher'),

@@ -264,6 +264,26 @@ test('single-shot and double-shot custom ammunition repeat each shell component 
   assert.deepEqual(rolledDamage(2), { damage: 13, rollCount: 2 });
 });
 
+test('single-shot and double-shot custom ammunition repeat each shell component penalty', () => {
+  const component = { id: 'shell', label: 'Shell', type: 'normal' as const, dmgDieCount: 1, dmgDie: 6, dmgBonus: -3 };
+  const rolledDamage = (shotCount: number) => {
+    const rolls = [5, 5];
+    const scaledComponents = scaleAmmoDamageComponents([component], shotCount);
+    const result = resolveAmmoDamageComponents({
+      components: scaledComponents,
+      rollDie: () => rolls.shift()!,
+      resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+    });
+    return {
+      bonus: result.components[0].component.dmgBonus,
+      damage: result.totalHpDamage,
+    };
+  };
+
+  assert.deepEqual(rolledDamage(1), { bonus: -3, damage: 2 });
+  assert.deepEqual(rolledDamage(2), { bonus: -6, damage: 4 });
+});
+
 test('concussion uses explosion DR but ignores DT, while radiation never deals HP damage', () => {
   const calls: string[] = [];
   const result = resolveAmmoDamageComponents({
