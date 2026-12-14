@@ -509,8 +509,8 @@ appId: ${APP_ID}
     direction: DOWN
 - assertVisible: "35%"
 
-# Import a partial portable campaign and ensure omitted audio preferences keep
-# their compatibility defaults without replacing the explicit system setting.
+# Import a partial portable campaign with a custom combat volume but no
+# combat-sounds toggle; omitted settings keep their defaults.
 - tapOn: "Close campaign options"
 - scrollUntilVisible:
     element: "PASTE JSON INSTEAD"
@@ -553,7 +553,7 @@ appId: ${APP_ID}
     element:
       id: combat-sounds-volume
     direction: DOWN
-- assertVisible: "100%"
+- assertVisible: "35%"
 - scrollUntilVisible:
     element:
       id: radio-toggle
@@ -599,7 +599,7 @@ appId: ${APP_ID}
     element:
       id: combat-sounds-volume
     direction: DOWN
-- assertVisible: "100%"
+- assertVisible: "35%"
 - scrollUntilVisible:
     element:
       id: radio-toggle

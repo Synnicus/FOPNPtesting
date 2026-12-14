@@ -157,9 +157,9 @@ test('portable campaign-options native flow imports a vehicle portrait and reapp
   assert.equal(parsed.bundle.state.combatSoundsVolume, 0.35);
 });
 
-test('partial portable audio preferences retain compatibility defaults immediately and after relaunch', () => {
+test('partial portable audio preferences retain the omitted toggle default and custom volume after relaunch', () => {
   const importFlow = nativeFlowSource
-    .split('# Import a partial portable campaign and ensure omitted audio preferences keep')[1]
+    .split('# Import a partial portable campaign with a custom combat volume but no')[1]
     ?.split('# Partial audio preferences must remain selected after a cold app restart')[0] ?? '';
   const restartFlow = nativeFlowSource
     .split('# Partial audio preferences must remain selected after a cold app restart')[1] ?? '';
@@ -168,13 +168,13 @@ test('partial portable audio preferences retain compatibility defaults immediate
   assert.match(importFlow, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(importFlow, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(importFlow, /combat-sounds-toggle[\s\S]*?checked: true/);
-  assert.match(importFlow, /combat-sounds-volume[\s\S]*?assertVisible: "100%"/);
+  assert.match(importFlow, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
   assert.match(importFlow, /radio-toggle[\s\S]*?checked: false/);
   assert.match(restartFlow, /- stopApp[\s\S]*?- launchApp:[\s\S]*?clearState: false/);
   assert.match(restartFlow, /theme-option-eastern[\s\S]*?checked: true/);
   assert.match(restartFlow, /system-sounds-toggle[\s\S]*?checked: false/);
   assert.match(restartFlow, /combat-sounds-toggle[\s\S]*?checked: true/);
-  assert.match(restartFlow, /combat-sounds-volume[\s\S]*?assertVisible: "100%"/);
+  assert.match(restartFlow, /combat-sounds-volume[\s\S]*?assertVisible: "35%"/);
   assert.match(restartFlow, /radio-toggle[\s\S]*?checked: false/);
 
   const fixtureJson = execFileSync(
@@ -197,13 +197,14 @@ test('partial portable audio preferences retain compatibility defaults immediate
   assert.equal(state.visualTheme, 'eastern');
   assert.equal(state.systemSoundsEnabled, false);
   assert.equal(state.combatSoundsEnabled, undefined);
-  assert.equal(state.combatSoundsVolume, undefined);
+  assert.equal(state.combatSoundsVolume, 0.35);
   assert.equal(state.musicEnabled, undefined);
   assert.equal(state.musicVolume, undefined);
   assert.deepEqual(normalizeCampaignOptions(state), {
     ...DEFAULT_CAMPAIGN_OPTIONS,
     visualTheme: 'eastern',
     systemSoundsEnabled: false,
+    combatSoundsVolume: 0.35,
   });
 });
 

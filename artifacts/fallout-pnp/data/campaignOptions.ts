@@ -55,6 +55,8 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     systemSoundsEnabled: typeof options.systemSoundsEnabled === 'boolean'
       ? options.systemSoundsEnabled
       : DEFAULT_CAMPAIGN_OPTIONS.systemSoundsEnabled,
+    // A partial import can save a custom volume without a toggle value; keep
+    // the toggle's default independent from the saved volume.
     combatSoundsEnabled: typeof options.combatSoundsEnabled === 'boolean'
       ? options.combatSoundsEnabled
       : DEFAULT_CAMPAIGN_OPTIONS.combatSoundsEnabled,

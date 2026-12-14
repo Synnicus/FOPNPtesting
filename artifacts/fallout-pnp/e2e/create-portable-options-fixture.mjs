@@ -66,7 +66,7 @@ const character = {
 };
 
 const audioPreferences = mode === 'partial-audio'
-  ? { systemSoundsEnabled: false }
+  ? { systemSoundsEnabled: false, combatSoundsVolume: 0.35 }
   : mode === 'radio-without-volume'
     ? {
         systemSoundsEnabled: false,
