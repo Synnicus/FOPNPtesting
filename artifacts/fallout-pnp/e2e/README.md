@@ -356,7 +356,7 @@ Run from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:vehicle-target-campaign-switch-browser
 ```
 
-The fresh-browser flow selects Engine on a vehicle, loads another campaign that reuses the vehicle and character IDs, then selects that vehicle again. The new selection must start at Structure rather than retaining Engine. This is web-only and does not require native-device testing.
+The fresh-browser flow selects Engine on a vehicle, loads another campaign that reuses the vehicle and character IDs, then selects that vehicle again. The new selection must start at Structure rather than retaining Engine. It also opens the system picker before storing and restoring the vehicle; reselecting it must leave the picker closed. This is web-only and does not require native-device testing.
 
 # Browser vehicle-copy NOz availability regression
 

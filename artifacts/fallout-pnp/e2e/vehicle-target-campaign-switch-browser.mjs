@@ -217,6 +217,42 @@ async function selectVehicleWithoutChangingTarget() {
     ?.textContent.includes('TARGET: Structure')`, 'the new vehicle Structure target');
 }
 
+async function assertVehicleSystemPickerClosedAfterReselect() {
+  await waitFor(`document.querySelector('[data-testid="combat-target-vehicle-system"]')
+    ?.textContent.includes('TARGET: Structure')`, 'the reselected vehicle defender');
+  await delay(300);
+  assert.equal(
+    await evaluate(`(() => {
+      const title = document.querySelector('[data-testid="combat-vehicle-system-picker-title"]');
+      return !!title && title.getClientRects().length > 0
+        && getComputedStyle(title).visibility !== 'hidden';
+    })()`),
+    false,
+    'Reselecting a vehicle after storage and restore must not reopen the system picker',
+  );
+}
+
+async function storeAndRestoreVehicleDefenderWhilePickerIsOpen() {
+  const vehicleName = 'Vehicle Target Destination Corvega';
+  await clickTestId('combat-target-vehicle-system');
+  await waitFor(`!!document.querySelector('[data-testid="combat-vehicle-system-picker-title"]')`,
+    'the vehicle system picker before storage');
+  await clickByLabel('Characters');
+  await waitFor(`!!document.querySelector('[data-testid="landscape-screen-characters"]')`,
+    'the Characters screen');
+  await clickByLabel(`Store ${vehicleName}`);
+  await clickTestId('character-action-confirmation-confirm');
+  await clickTestId('character-storage-toggle');
+  await clickByLabel(`Restore ${vehicleName}`);
+  await clickTestId('character-action-confirmation-confirm');
+  await clickByLabel('Combat');
+  await waitFor(`!!document.querySelector('[data-testid="landscape-screen-combat-calculator"]')`,
+    'the Combat screen after restoring the vehicle');
+  await clickTestId('combat-defender-card');
+  await clickTestId('combat-character-picker-option-vehicle-target-shared-vehicle');
+  await assertVehicleSystemPickerClosedAfterReselect();
+}
+
 try {
   if (!process.env.VEHICLE_TARGET_SWITCH_TEST_BASE_URL) {
     expo = spawn('pnpm', ['exec', 'expo', 'start', '--web', '--localhost', '--port', String(port)], {
@@ -289,8 +325,9 @@ try {
     'TARGET: Structure',
     'Loading the second campaign must reset the target even when vehicle and character IDs are reused',
   );
+  await storeAndRestoreVehicleDefenderWhilePickerIsOpen();
 
-  console.log('Vehicle target campaign-switch browser regression passed: loading a campaign with reused character and vehicle IDs reset the selected vehicle system to Structure.');
+  console.log('Vehicle target browser regression passed: campaign changes reset the target, and storing then restoring a defender does not reopen the system picker.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

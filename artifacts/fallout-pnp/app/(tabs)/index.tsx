@@ -2568,10 +2568,14 @@ export default function CombatScreen() {
     const activeCharacterIds = new Set(characters.filter(character => !character.inStorage).map(character => character.id));
     setAttackerId(current => current && !activeCharacterIds.has(current) ? null : current);
     setDefenderId(current => current && !activeCharacterIds.has(current) ? null : current);
+    if (!defenderId || !activeCharacterIds.has(defenderId)
+      || !characters.some(character => character.id === defenderId && !!character.vehicle)) {
+      setShowVehicleSystemPicker(false);
+    }
     setSelectedVehicleSystemSelection(current =>
       current && !activeCharacterIds.has(current.defenderId) ? null : current,
     );
-  }, [characters]);
+  }, [characters, defenderId]);
 
   // Auto-switch the attacker to the active initiative entry's character while combat is active.
   // The user can still manually change the attacker afterwards.
@@ -6572,7 +6576,7 @@ export default function CombatScreen() {
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.78)' }}>
           <View style={{ maxHeight: '72%', backgroundColor: colors.card, borderTopLeftRadius: 15, borderTopRightRadius: 15, borderWidth: 1, borderColor: colors.border }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 15, borderBottomWidth: 1, borderColor: colors.border }}>
-              <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.3 }}>TARGET VEHICLE SYSTEM</Text>
+              <Text testID="combat-vehicle-system-picker-title" style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.3 }}>TARGET VEHICLE SYSTEM</Text>
               <TouchableOpacity onPress={() => setShowVehicleSystemPicker(false)} accessibilityLabel="Close vehicle system picker"><Feather name="x" size={20} color={colors.mutedForeground} /></TouchableOpacity>
             </View>
             <FlatList
@@ -6606,7 +6610,7 @@ export default function CombatScreen() {
           setDefenderId(id);
           setSelectedVehicleSystemSelection(null);
         }}
-        onClear={() => { setDefenderId(null); setSelectedVehicleSystemSelection(null); }}
+        onClear={() => { setDefenderId(null); setSelectedVehicleSystemSelection(null); setShowVehicleSystemPicker(false); }}
         clearRole="Defender"
         title="SELECT DEFENDER"
         characters={activeCharacters.filter(c => c.id !== attackerId && !c.combatDevice)}
