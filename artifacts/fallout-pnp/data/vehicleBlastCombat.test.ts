@@ -1712,6 +1712,12 @@ test('AppContext applies vehicle blasts once and confines multi-vehicle EMP to c
       name: 'Fire Pack Regression Target',
       currentHp: 100,
       maxHp: 100,
+      equippedBodyArmorId: 'leather_armor_mk2',
+      naturalProtection: {
+        ...EMPTY_NATURAL_PROTECTION,
+        dtFire: 1,
+        drFire: 10,
+      },
       areaEffects: [],
     };
     await act(async () => current().addCharacter(fireTarget));
@@ -1753,19 +1759,29 @@ test('AppContext applies vehicle blasts once and confines multi-vehicle EMP to c
       'the separate ongoing effect is 1d6, not another 3d8 fuel roll',
     );
 
-    await act(async () => current().nextTurn());
+    const originalRandom = Math.random;
+    try {
+      Math.random = () => 0.999999;
+      await act(async () => current().nextTurn());
+    } finally {
+      Math.random = originalRandom;
+    }
     burning = current().characters.find(character => character.id === fireTarget.id)!;
-    const afterFirstFireTick = burning.currentHp;
-    assert.ok(afterFirstFireTick >= 70 && afterFirstFireTick <= 75,
-      'ending the character turn applies exactly one 1d6 fire tick');
+    assert.equal(burning.currentHp, 73,
+      'the initial 3d8 hit stays separate and a maximum 1d6 fire tick is reduced to 3');
     assert.equal(burning.areaEffects?.length, 1, 'fire persists until the character spends a full round extinguishing it');
 
     const burningEffect = burning.areaEffects![0]!;
     await act(async () => current().markAreaEffectForRemoval(fireTarget.id, burningEffect.id));
-    await act(async () => current().nextTurn());
+    try {
+      Math.random = () => 0.999999;
+      await act(async () => current().nextTurn());
+    } finally {
+      Math.random = originalRandom;
+    }
     const extinguished = current().characters.find(character => character.id === fireTarget.id)!;
-    assert.ok(extinguished.currentHp >= afterFirstFireTick - 6 && extinguished.currentHp <= afterFirstFireTick - 1,
-      'the extinguishing turn still takes its final 1d6 fire tick');
+    assert.equal(extinguished.currentHp, 70,
+      'the final maximum 1d6 fire tick is reduced by body armor and natural fire protection too');
     assert.deepEqual(extinguished.areaEffects, [], 'fire is removed after the extinguishing turn tick');
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
