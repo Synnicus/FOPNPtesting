@@ -609,6 +609,46 @@ appId: ${APP_ID}
     id: radio-toggle
     checked: false
 
+# A portable campaign with radio enabled but no saved volume must follow the
+# legacy compatibility rule and keep Vault Radio off after a cold restart.
+- tapOn: "Close campaign options"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${RADIO_NO_VOLUME_CAMPAIGN_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "Campaign loaded successfully. Restored 1 portrait."
+- tapOn:
+    id: campaign-options-button
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: false
+    direction: DOWN
+- assertVisible:
+    id: radio-toggle
+    checked: false
+- tapOn: "Close campaign options"
+- stopApp
+- launchApp:
+    clearState: false
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-options-button
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: false
+    direction: DOWN
+- assertVisible:
+    id: radio-toggle
+    checked: false
+
 # Export a character's edited SPECIAL score through the portable campaign
 # bundle, change it, then import the saved bundle and verify dependent skills.
 - tapOn: "Close campaign options"

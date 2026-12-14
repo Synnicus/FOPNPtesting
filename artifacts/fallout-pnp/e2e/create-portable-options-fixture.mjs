@@ -4,7 +4,7 @@ import { createCampaignBundle, vehiclePortraitAsset } from '../data/portableExpo
 
 const [runId, campaignName, mode] = process.argv.slice(2);
 if (!runId || !campaignName) throw new Error('Pass a unique run ID and campaign name.');
-if (mode !== undefined && mode !== 'partial-audio') {
+if (mode !== undefined && mode !== 'partial-audio' && mode !== 'radio-without-volume') {
   throw new Error(`Unknown fixture mode: ${mode}`);
 }
 
@@ -67,13 +67,19 @@ const character = {
 
 const audioPreferences = mode === 'partial-audio'
   ? { systemSoundsEnabled: false }
-  : {
-      systemSoundsEnabled: false,
-      combatSoundsEnabled: false,
-      combatSoundsVolume: 0.35,
-      musicEnabled: false,
-      musicVolume: 0.5,
-    };
+  : mode === 'radio-without-volume'
+    ? {
+        systemSoundsEnabled: false,
+        combatSoundsEnabled: true,
+        musicEnabled: true,
+      }
+    : {
+        systemSoundsEnabled: false,
+        combatSoundsEnabled: false,
+        combatSoundsVolume: 0.35,
+        musicEnabled: false,
+        musicVolume: 0.5,
+      };
 const bundle = createCampaignBundle({
   campaignName,
   characters: [character],

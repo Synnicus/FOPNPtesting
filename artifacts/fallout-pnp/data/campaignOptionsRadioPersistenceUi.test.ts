@@ -206,3 +206,31 @@ test('partial portable audio preferences retain compatibility defaults immediate
     systemSoundsEnabled: false,
   });
 });
+
+test('portable radio import disables legacy enabled state when saved volume is missing', () => {
+  const importFlow = nativeFlowSource
+    .split('# A portable campaign with radio enabled but no saved volume')[1] ?? '';
+  assert.match(importFlow, /RADIO_NO_VOLUME_CAMPAIGN_JSON/);
+  assert.match(importFlow, /campaign-options-button[\s\S]*?radio-toggle[\s\S]*?checked: false/);
+  assert.match(importFlow, /- stopApp[\s\S]*?- launchApp:[\s\S]*?clearState: false[\s\S]*?radio-toggle[\s\S]*?checked: false/);
+
+  const fixtureJson = execFileSync(
+    process.execPath,
+    [
+      '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
+      '--experimental-strip-types',
+      portableFixturePath,
+      'radio-no-volume-test',
+      'Radio without saved volume',
+      'radio-without-volume',
+    ],
+    { encoding: 'utf8' },
+  );
+  const parsed = parseCampaignFile(fixtureJson);
+  assert.ok(parsed.ok && parsed.source === 'portable');
+  if (!parsed.ok || parsed.source !== 'portable') return;
+
+  assert.equal(parsed.bundle.state.musicEnabled, true);
+  assert.equal(parsed.bundle.state.musicVolume, undefined);
+  assert.equal(normalizeCampaignOptions(parsed.bundle.state).musicEnabled, false);
+});
