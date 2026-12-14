@@ -3,9 +3,12 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import { empShieldingResistance, resolveAmmoDamageComponents, resolveDamagePipeline, resolveDamageProtection } from './attackResolution.ts';
-import { applyProtection } from './armor.ts';
+import { applyProtection, BUILT_IN_ARMOR } from './armor.ts';
+import { resolveArmorAwareSheet } from './armorEffects.ts';
 import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, reconcileLoadedAmmoForWeaponCompatibility, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
+import { computeCustomPerkEffects } from './customRules.ts';
+import { DEFAULT_SKILLS, type Character, type CustomPerkDefinition } from '../context/types.ts';
 import { getInventoryItemQuantity } from './inventory.ts';
 import { createTacticalBoard, makeBoardToken } from './tacticalBoard.ts';
 import { poisonStreamTargetIds, resolvePoisonStream } from './poisonEffects.ts';
@@ -644,6 +647,91 @@ test('poison fuel checks every eligible creature in the selected flamethrower st
   assert.match(combatDamage, /poisonStreamResults/);
   assert.match(combatSource, /if \(totalDamage > 0 \|\| firePackHit\) applyCombatDamage\(/);
   assert.match(combatPoisonApply, /addEffect\(result\.targetId,\s*makePoisonedEffect\(result\.poison,\s*weapon\.name\)\)/);
+});
+
+test('poison fuel combines each target’s worn armor and campaign-perk resistance', () => {
+  const poisonPack = AMMO_TYPES.find(candidate => candidate.id === 'flamer_poison_gas_pack');
+  const envArmor = BUILT_IN_ARMOR.find(candidate => candidate.id === 'brotherhood_env_armor');
+  assert.ok(poisonPack?.poison);
+  assert.ok(envArmor);
+
+  const poisonGuard: CustomPerkDefinition = {
+    id: 'stream-poison-guard',
+    name: 'Stream Poison Guard',
+    description: '',
+    category: 'defense',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    effects: [{ id: 'poison-resistance', kind: 'poisonResistance', value: 50 }],
+  };
+  const target = (id: string, armorId?: string, ownsPoisonGuard = false) => ({
+    id,
+    poisonResistance: 0,
+    equippedBodyArmorId: armorId,
+    perks: ownsPoisonGuard ? [{ perkId: poisonGuard.id, rank: 1 }] : [],
+  }) as unknown as Character;
+  const streamCharacters = [
+    target('armored-and-perked', envArmor.id, true),
+    target('perked-neighbor', undefined, true),
+    target('unprotected-neighbor'),
+  ];
+  const effectiveTargets = streamCharacters.map(character => {
+    const wornArmor = BUILT_IN_ARMOR.filter(armor => armor.id === character.equippedBodyArmorId);
+    const sheet = resolveArmorAwareSheet({
+      special: {
+        strength: 5, perception: 5, endurance: 5, charisma: 5,
+        intelligence: 5, agility: 5, luck: 5,
+      },
+      skills: DEFAULT_SKILLS,
+      poisonResistance: character.poisonResistance,
+      equippedBodyArmorId: character.equippedBodyArmorId,
+      allArmor: BUILT_IN_ARMOR,
+    });
+    const campaignPerks = computeCustomPerkEffects(character, [poisonGuard], {
+      armor: wornArmor,
+      defender: character,
+      defenderArmor: wornArmor,
+    });
+    return {
+      id: character.id,
+      poisonResistance: (sheet.poisonResistance ?? 0) + campaignPerks.poisonResistance,
+    };
+  });
+
+  assert.deepEqual(effectiveTargets.map(target => [target.id, target.poisonResistance]), [
+    ['armored-and-perked', 100],
+    ['perked-neighbor', 50],
+    ['unprotected-neighbor', 0],
+  ], 'worn environmental armor and a campaign perk both contribute to each target’s effective resistance');
+
+  const rolls: number[] = [];
+  const exposures = resolvePoisonStream(poisonPack.poison, effectiveTargets, () => {
+    const roll = [51, 1][rolls.length]!;
+    rolls.push(roll);
+    return roll;
+  });
+
+  assert.deepEqual(rolls, [51, 1], '100% resistance skips only that creature; each other stream target rolls independently');
+  assert.deepEqual(exposures.map(({ targetId, roll, applied }) => [targetId, roll, applied]), [
+    ['perked-neighbor', 51, true],
+    ['unprotected-neighbor', 1, true],
+  ], 'the protected target receives no poison result while neighboring targets still can');
+
+  const targetSetupStart = combatSource.indexOf('const poisonStreamTargetCharacters =');
+  const targetSetupEnd = combatSource.indexOf('\n  }, [\n    poisonStreamAmmo', targetSetupStart);
+  const targetSetup = combatSource.slice(targetSetupStart, targetSetupEnd);
+  assert.ok(targetSetupStart >= 0 && targetSetupEnd > targetSetupStart);
+  assert.match(targetSetup, /const targetArmor = allArmor\.filter\(armor =>[\s\S]*?target\.equippedBodyArmorId[\s\S]*?target\.equippedHelmetId/);
+  assert.match(targetSetup, /computeCustomPerkEffects\(target,\s*customPerks,\s*\{[\s\S]*?armor:\s*targetArmor[\s\S]*?defenderArmor:\s*targetArmor/);
+  assert.match(targetSetup, /poisonResistance:\s*\(sheet\.poisonResistance \?\? 0\)\s*\+\s*targetPerks\.poisonResistance/);
+
+  const combatPoisonApply = combatSource.slice(
+    combatSource.indexOf('const applyPoisonStreamExposure = useCallback'),
+    combatSource.indexOf('const handleSpendAP =', combatSource.indexOf('const applyPoisonStreamExposure = useCallback')),
+  );
+  assert.match(combatPoisonApply, /if \(result\.applied\) addEffect\(result\.targetId,/,
+    'only an applied exposure creates the poison status on that specific target');
 });
 
 test('poison fuel follows hex-grid stream cells and checks each creature independently', () => {
