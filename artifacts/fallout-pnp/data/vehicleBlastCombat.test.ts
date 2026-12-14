@@ -1759,6 +1759,29 @@ test('AppContext applies vehicle blasts once and confines multi-vehicle EMP to c
       'the separate ongoing effect is 1d6, not another 3d8 fuel roll',
     );
 
+    const missedFireTarget = {
+      ...fireTarget,
+      id: 'fire-pack-regression-miss-target',
+      name: 'Missed Fire Pack Target',
+      areaEffects: [],
+    };
+    await act(async () => current().addCharacter(missedFireTarget));
+    await act(async () => current().applyCombatDamage(
+      'fire-pack-regression-miss',
+      missedFireTarget.id,
+      0,
+      0,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+    ));
+    const missed = current().characters.find(character => character.id === missedFireTarget.id)!;
+    assert.equal(missed.currentHp, 100, 'a missed Fire Pack attack does not apply the 3d8 fuel damage');
+    assert.deepEqual(missed.areaEffects, [], 'a missed Fire Pack attack does not start a persistent fire');
+
     const originalRandom = Math.random;
     try {
       Math.random = () => 0.999999;
