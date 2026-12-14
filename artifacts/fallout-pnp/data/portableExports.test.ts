@@ -4846,6 +4846,7 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
     id: 'vehicle-import-choice-test',
     name: 'Existing Vehicle',
     isCustom: true,
+    portrait: 'file:///existing-vehicle-portrait.png',
     weaponSlots: [
       { id: 'mount-main', name: 'Main mount', weaponId: 'custom-rifle', quantity: 1 },
     ],
@@ -4853,6 +4854,7 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
   const importedVehicle: VehicleProfile = {
     ...existingVehicle,
     name: 'Imported Vehicle',
+    portrait: 'file:///incoming-vehicle-portrait.png',
     weaponSlots: [
       { id: 'mount-main', name: 'Main mount', weaponId: 'custom-rifle', quantity: 2 },
       { id: 'mount-side', name: 'Side mount', weaponId: 'custom-turret', quantity: 1 },
@@ -4883,6 +4885,9 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
     weaponChoice: 'replace',
   });
   assert.deepEqual(keptVehicle, { kind: 'keep' }, 'keeping the vehicle skips linked weapon changes too');
+  assert.equal(existingVehicle.name, 'Existing Vehicle');
+  assert.equal(existingVehicle.portrait, 'file:///existing-vehicle-portrait.png',
+    'keeping the existing vehicle leaves its portrait URI unchanged');
 
   const cancelledWeapon = resolveVehicleImportChoices({
     vehicle: importedVehicle,

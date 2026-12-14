@@ -1,0 +1,53 @@
+# Run on an installed, launchable Android or iOS build.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Campaign"
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${TEST_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "${TEST_NAME} was imported as a custom vehicle. Picture restored."
+
+# Re-import the same vehicle ID with different profile data and keep the saved copy.
+- scrollUntilVisible:
+    element: "PASTE JSON INSTEAD"
+    direction: DOWN
+- tapOn: "PASTE JSON INSTEAD"
+- tapOn:
+    id: campaign-import-json-input
+- inputText: ${CONFLICT_IMPORT_JSON}
+- hideKeyboard
+- tapOn:
+    id: campaign-import-json-submit
+- assertVisible: "Vehicle ID already exists"
+- tapOn: "KEEP EXISTING"
+- assertVisible: "Kept the existing vehicle. No changes were made."
+
+# Confirm the imported photo and original profile still load after a cold restart.
+- stopApp
+- launchApp:
+    clearState: false
+- tapOn: "Equipment"
+- tapOn:
+    id: equipment-tab-vehicles
+- tapOn:
+    id: equipment-vehicles-filter-custom
+- scrollUntilVisible:
+    element:
+      id: vehicle-catalog-open-${VEHICLE_ID}
+    direction: DOWN
+- assertVisible: "${TEST_NAME}"
+- tapOn:
+    id: vehicle-catalog-open-${VEHICLE_ID}
+- assertVisible:
+    id: vehicle-photo-${VEHICLE_ID}-crop-preview
+- assertNotVisible: "${TEST_NAME} Replacement"
+- tapOn:
+    id: vehicle-details-close
