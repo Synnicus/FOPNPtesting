@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Modal, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -26,6 +26,11 @@ export default function CampaignAmmoWeightsPanel({
   setAmmoWeightProfile,
 }: Props) {
   const colors = useColors();
+  const [search, setSearch] = useState('');
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const filteredAmmo = normalizedSearch
+    ? ammo.filter(item => item.name.toLocaleLowerCase().includes(normalizedSearch))
+    : ammo;
 
   const updateProfile = (ammoId: string, patch: Partial<AmmoWeightProfile>) => {
     setAmmoWeightProfile(ammoId, {
@@ -82,7 +87,30 @@ export default function CampaignAmmoWeightsPanel({
             keyboardShouldPersistTaps="handled"
             bottomOffset={20}
           >
-            {ammo.map(item => {
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TextInput
+                testID="campaign-ammo-weights-search"
+                accessibilityLabel="Search ammunition by name"
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search ammunition"
+                placeholderTextColor={colors.mutedForeground}
+                autoCapitalize="none"
+                style={[inputStyle(colors), { flex: 1 }]}
+              />
+              {search.length > 0 && (
+                <TouchableOpacity
+                  testID="campaign-ammo-weights-search-clear"
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear ammunition search"
+                  onPress={() => setSearch('')}
+                  style={{ padding: 8 }}
+                >
+                  <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_600SemiBold' }}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {filteredAmmo.map(item => {
               const profile = ammoWeightProfiles[item.id] ?? { mode: 'box' as const };
               const details = profile.mode === 'round'
                 ? profile.weightPerRound === undefined
@@ -180,8 +208,12 @@ export default function CampaignAmmoWeightsPanel({
                 </View>
               );
             })}
-            {ammo.length === 0 && (
-              <Text style={{ padding: 12, color: colors.mutedForeground }}>No ammunition profiles available.</Text>
+            {filteredAmmo.length === 0 && (
+              <Text testID="campaign-ammo-weights-empty" style={{ padding: 12, color: colors.mutedForeground }}>
+                {ammo.length === 0
+                  ? 'No ammunition profiles available.'
+                  : 'No ammunition names match your search.'}
+              </Text>
             )}
           </KeyboardAwareScrollViewCompat>
         </View>

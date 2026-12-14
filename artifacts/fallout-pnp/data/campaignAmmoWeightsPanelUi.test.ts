@@ -113,6 +113,7 @@ test('campaign ammunition manager edits built-in and custom profiles without inv
   const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   let renderer: ReactTestRenderer | undefined;
+  let profileWrites = 0;
 
   function ManagerHarness() {
     const [profiles, setProfiles] = useState<Record<string, AmmoWeightProfile>>({});
@@ -122,6 +123,7 @@ test('campaign ammunition manager edits built-in and custom profiles without inv
       ammo: [builtInAmmo, customAmmo],
       ammoWeightProfiles: profiles,
       setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => {
+        profileWrites += 1;
         setProfiles(previous => ({ ...previous, [ammoId]: profile }));
       },
     });
@@ -133,6 +135,27 @@ test('campaign ammunition manager edits built-in and custom profiles without inv
     });
     assert.ok(renderer!.root.findByProps({ testID: `campaign-ammo-weight-profile-${builtInAmmo.id}` }));
     assert.ok(renderer!.root.findByProps({ testID: `campaign-ammo-weight-profile-${customAmmo.id}` }));
+
+    const search = renderer!.root.findByProps({ testID: 'campaign-ammo-weights-search' });
+    await act(async () => search.props.onChangeText('cUsToM tEsT'));
+    assert.ok(renderer!.root.findByProps({ testID: `campaign-ammo-weight-profile-${customAmmo.id}` }),
+      'search matches names without case sensitivity');
+    assert.equal(renderer!.root.findAllByProps({ testID: `campaign-ammo-weight-profile-${builtInAmmo.id}` }).length, 0,
+      'search hides names that do not match');
+    assert.equal(profileWrites, 0, 'filtering does not write or modify saved profiles');
+
+    const clearSearch = renderer!.root.findByProps({ testID: 'campaign-ammo-weights-search-clear' });
+    await act(async () => clearSearch.props.onPress());
+    assert.ok(renderer!.root.findByProps({ testID: `campaign-ammo-weight-profile-${builtInAmmo.id}` }),
+      'clearing search restores built-in profiles');
+    assert.ok(renderer!.root.findByProps({ testID: `campaign-ammo-weight-profile-${customAmmo.id}` }),
+      'clearing search restores custom profiles');
+    assert.equal(profileWrites, 0, 'clearing search does not write saved profiles');
+
+    await act(async () => search.props.onChangeText('no matching ammunition'));
+    assert.ok(renderer!.root.findAllByProps({ testID: 'campaign-ammo-weights-empty' }).length > 0,
+      'an unmatched search shows an empty state');
+    await act(async () => renderer!.root.findByProps({ testID: 'campaign-ammo-weights-search-clear' }).props.onPress());
 
     const boxWeight = renderer!.root.findByProps({ testID: `campaign-ammo-weight-box-${customAmmo.id}` });
     await act(async () => boxWeight.props.onChangeText('12'));
