@@ -702,6 +702,48 @@ test('AppContext applies a direct-hit vehicle blast once to Structure and both c
       'combatant HP continues to follow Structure after the Structure-selected blast',
     );
 
+    const staleSelectionVehicle = spawnVehicleCharacter(humvee, 'stale-system-blast-target');
+    await act(async () => current().addCharacter(staleSelectionVehicle));
+    const beforeStaleSelection = current().characters.find(
+      character => character.id === staleSelectionVehicle.id,
+    )!.vehicle!;
+    await act(async () => {
+      current().applyAreaAttack({
+        ...assignedBlast,
+        targetZones: { [staleSelectionVehicle.id]: blastZone.id },
+        vehicleSystemTargets: {
+          [staleSelectionVehicle.id]: ['removed-system-from-old-vehicle-model'],
+        },
+        directHitTargetId: staleSelectionVehicle.id,
+      }, [staleSelectionVehicle.id]);
+    });
+    const afterStaleSelectionCharacter = current().characters.find(
+      character => character.id === staleSelectionVehicle.id,
+    )!;
+    const afterStaleSelection = afterStaleSelectionCharacter.vehicle!;
+    const staleSelectionDamage = current().areaAttackReceipt!.results.find(
+      result => result.targetId === staleSelectionVehicle.id,
+    )!.damage;
+    assert.ok(staleSelectionDamage > 0, 'the stale-system blast still resolves positive damage');
+    const staleSelectionStructure = beforeStaleSelection.systems.find(system => system.kind === 'structure')!;
+    assert.equal(
+      afterStaleSelection.systems.find(system => system.id === staleSelectionStructure.id)?.currentHp,
+      Math.max(0, staleSelectionStructure.currentHp - staleSelectionDamage),
+      'Structure takes the resolved blast damage exactly once despite the stale selected-system ID',
+    );
+    for (const system of beforeStaleSelection.systems.filter(system => system.kind !== 'structure')) {
+      assert.equal(
+        afterStaleSelection.systems.find(candidate => candidate.id === system.id)?.currentHp,
+        system.currentHp,
+        `stale selection leaves ${system.name} unchanged`,
+      );
+    }
+    assert.equal(
+      afterStaleSelectionCharacter.currentHp,
+      afterStaleSelection.systems.find(system => system.kind === 'structure')!.currentHp,
+      'combatant HP remains aligned with Structure after the stale-system blast',
+    );
+
     const cannonProfile = VEHICLE_CANNON_AREA_PROFILES.find(
       profile => profile.id === 'vehicle-cannon:rheinmetall_120mm_gun',
     );
