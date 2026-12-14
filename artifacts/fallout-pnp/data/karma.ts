@@ -1,5 +1,12 @@
 import type { KarmaLogEntry } from '../context/types.ts';
 
+export function sortKarmaLogEntries(entries: readonly KarmaLogEntry[]): KarmaLogEntry[] {
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => a.entry.createdAt - b.entry.createdAt || a.index - b.index)
+    .map(({ entry }) => entry);
+}
+
 export const MIN_KARMA = -1000;
 export const MAX_KARMA = 1000;
 export const MAX_KARMA_REASON_LENGTH = 500;

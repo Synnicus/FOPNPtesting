@@ -30,7 +30,7 @@ test('Karma tab exposes an accessible adjustment form, derived title, and chrono
   assert.match(trackerSource, /accessibilityLiveRegion="polite"/);
   assert.match(trackerSource, /karmaLog: \[[\s\S]*?change: preview\.appliedChange,[\s\S]*?reason: trimmedReason,[\s\S]*?createdAt,/);
   assert.match(trackerSource, /Karma change: \$\{entry\.change > 0 \? 'plus' : entry\.change < 0 \? 'minus' : 'zero'\} \$\{Math\.abs\(entry\.change\)\}\. Explanation: \$\{entry\.reason\}\. Date: \$\{dateLabel\}\./);
-  assert.match(trackerSource, /\[\.\.\.karmaLog\]\.sort\(\(a, b\) => a\.createdAt - b\.createdAt\)/);
+  assert.match(trackerSource, /sortKarmaLogEntries\(karmaLog\)\.map\(entry =>/);
   assert.match(trackerSource, /accessibilityLabel="Explanation for Karma change"/);
   assert.match(trackerSource, /Zero does not create a Karma history entry/);
   assert.match(trackerSource, /testID=\{`karma-delete-entry-\$\{entry\.id\}`\}/);

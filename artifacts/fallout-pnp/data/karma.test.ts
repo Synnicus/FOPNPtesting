@@ -9,6 +9,7 @@ import {
   normalizeKarmaFields,
   parseKarmaAdjustment,
   removeKarmaLogEntry,
+  sortKarmaLogEntries,
 } from './karma.ts';
 
 test('Karma groups use Fallout 3 boundaries, including distinct Very Good and Very Evil bands', () => {
@@ -116,6 +117,29 @@ test('deleting a Karma entry recalculates the total from the remaining log witho
   });
   assert.equal(removeKarmaLogEntry(history, 'missing'), null);
   assert.equal(history.length, 3);
+});
+
+test('deleting the middle entry with matching timestamps preserves displayed order and recalculates Karma', () => {
+  const timestamp = 1_735_689_600_000;
+  const history = [
+    { id: 'first', change: 100, reason: 'Helped a settlement', createdAt: timestamp },
+    { id: 'middle', change: -40, reason: 'Stole supplies', createdAt: timestamp },
+    { id: 'last', change: 25, reason: 'Protected a traveler', createdAt: timestamp },
+  ];
+
+  assert.deepEqual(sortKarmaLogEntries(history), history);
+
+  const result = removeKarmaLogEntry(history, 'middle');
+  assert.deepEqual(result, {
+    karma: 125,
+    karmaLog: [history[0], history[2]],
+  });
+  assert.deepEqual(sortKarmaLogEntries(result!.karmaLog), [history[0], history[2]]);
+  assert.deepEqual(history, [
+    { id: 'first', change: 100, reason: 'Helped a settlement', createdAt: timestamp },
+    { id: 'middle', change: -40, reason: 'Stole supplies', createdAt: timestamp },
+    { id: 'last', change: 25, reason: 'Protected a traveler', createdAt: timestamp },
+  ]);
 });
 
 test('deleting the final positive or negative Karma entry returns to neutral with empty history', () => {

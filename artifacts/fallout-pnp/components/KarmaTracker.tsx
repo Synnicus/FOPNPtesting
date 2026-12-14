@@ -11,6 +11,7 @@ import {
   MAX_KARMA_REASON_LENGTH,
   parseKarmaAdjustment,
   removeKarmaLogEntry,
+  sortKarmaLogEntries,
 } from '@/data/karma';
 
 interface KarmaTrackerProps {
@@ -256,7 +257,7 @@ export default function KarmaTracker({ character, onChange }: KarmaTrackerProps)
             </Text>
           </View>
         ) : (
-          [...karmaLog].sort((a, b) => a.createdAt - b.createdAt).map(entry => {
+          sortKarmaLogEntries(karmaLog).map(entry => {
             const changeColor = entry.change > 0
               ? colors.success
               : entry.change < 0
