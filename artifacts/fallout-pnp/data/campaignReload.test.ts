@@ -3293,13 +3293,20 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         isCustom: true,
       };
       const otherRoundLoadedCharacterId = 'custom-ammo-other-selected';
+      const storedCharacterId = 'custom-ammo-stored-character';
       const characterWithAmmo = (id: string, ammoTypeId?: string): Character => ({
         ...legacyNpc,
         id,
         name: id,
         type: 'pc',
-        equippedWeaponId: ammoBow.id,
-        inventoryWeaponIds: [ammoBow.id],
+        ...(id === storedCharacterId ? {
+          inStorage: true,
+          equippedWeaponId: 'hunting_rifle',
+          inventoryWeaponIds: ['hunting_rifle', ammoBow.id],
+        } : {
+          equippedWeaponId: ammoBow.id,
+          inventoryWeaponIds: [ammoBow.id],
+        }),
         inventoryItems: [
           ...(legacyNpc.inventoryItems ?? []),
           { category: 'ammo', itemId: customEmpAmmo.id, quantity: 6 },
@@ -3319,6 +3326,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         characterWithAmmo('custom-ammo-not-selected'),
         characterWithAmmo('custom-ammo-incompatible', '10mm_ap'),
         characterWithAmmo('custom-ammo-definition-missing', 'removed-custom-round'),
+        characterWithAmmo(storedCharacterId, customEmpAmmo.id),
       ];
       const portableBundle = createCampaignBundle({
         ...fixture,
@@ -3578,6 +3586,20 @@ test('AppProvider campaign storage lifecycle', async (t) => {
               `${stage}: ${character.name} uses the remaining compatible round`,
             );
           }
+          const storedCharacter = campaignState.characters.find(character => character.id === storedCharacterId);
+          assert.ok(storedCharacter, `${stage}: the stored character remains in the campaign`);
+          const storedEquipmentBeforeDeletion = expectedEquipment.find(item => item.id === storedCharacterId);
+          assert.ok(storedEquipmentBeforeDeletion, `${stage}: the stored character had equipment before deletion`);
+          assert.equal(storedCharacter.inStorage, true, `${stage}: the character remains stored`);
+          assert.equal(storedCharacter.equippedWeaponId, storedEquipmentBeforeDeletion.equippedWeaponId,
+            `${stage}: the stored character keeps its unrelated equipped weapon`);
+          assert.deepEqual(storedCharacter.inventoryWeaponIds, storedEquipmentBeforeDeletion.inventoryWeaponIds,
+            `${stage}: the stored character keeps its weapon inventory`);
+          assert.deepEqual(
+            storedCharacter.inventoryItems?.filter(item => item.category === 'ammo' && item.itemId === 'arrow'),
+            [{ category: 'ammo', itemId: 'arrow', quantity: 9 }],
+            `${stage}: the stored character keeps unrelated ammunition`,
+          );
         };
 
         const savedState = JSON.parse(currentCampaign().exportCampaign()) as CampaignStateSnapshot;
