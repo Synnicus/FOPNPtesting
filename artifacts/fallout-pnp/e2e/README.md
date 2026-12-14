@@ -34,6 +34,16 @@ pnpm --filter @workspace/fallout-pnp run test:native:karma
 
 The flow creates a uniquely named character without clearing campaign data. It checks that invalid and zero changes do not create entries, positive and negative reasons remain in order, a capped change stores only its applied amount, the Karma title follows a level change without changing the character name, and saved entries survive a cold app restart. It also deletes the final negative history entry, verifies the empty log and neutral title, then saves and confirms that state survives another cold restart. This must run on a native device or simulator; rule tests and web preview checks are not equivalent.
 
+# Browser Karma deletion regression
+
+Run the Karma delete confirmation flow in Chromium from the repository root:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:karma-delete-browser
+```
+
+The test creates a new campaign and character, records three Karma entries, and exercises the browser confirmation path. Canceling deletion must leave the history and total unchanged; confirming deletion removes only the selected entry, recalculates the total, and persists the remaining history. This specifically covers web behavior and does not replace native confirmation testing.
+
 # Native character action confirmation regression
 
 Run the character action flow against an installed, launchable Android or iOS build using:

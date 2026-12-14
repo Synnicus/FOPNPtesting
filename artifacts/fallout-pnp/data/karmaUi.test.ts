@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 const characterSource = readFileSync(new URL('../app/(tabs)/characters.tsx', import.meta.url), 'utf8');
 const trackerSource = readFileSync(new URL('../components/KarmaTracker.tsx', import.meta.url), 'utf8');
 const nativeFlowSource = readFileSync(new URL('../e2e/karma-native.yaml', import.meta.url), 'utf8');
+const browserFlowSource = readFileSync(new URL('../e2e/karma-delete-browser.mjs', import.meta.url), 'utf8');
 
 test('character editor exposes the Karma tab and connects it to the editable character', () => {
   assert.match(characterSource, /const TABS = \[[^\]]*'Effects', 'Karma & Reputation'\]/);
@@ -50,4 +51,12 @@ test('native Karma regression flow covers restart, capped values, and middle-ent
   assert.match(nativeFlowSource, /Delete Karma log entry: Protected the settlement[\s\S]*KARMA HISTORY \(0\)[\s\S]*No Karma changes recorded[\s\S]*NEUTRAL KARMA[\s\S]*Wasteland Renegade[\s\S]*character-save[\s\S]*- stopApp[\s\S]*- launchApp[\s\S]*KARMA HISTORY \(0\)/);
   assert.match(nativeFlowSource, /character-level-increase/);
   assert.match(nativeFlowSource, /not-a-number[\s\S]*Zero does not create a Karma history entry/);
+});
+
+test('browser Karma regression flow covers canceled and confirmed deletion', () => {
+  assert.match(browserFlowSource, /window\.confirm = message => \{[\s\S]*?return false;[\s\S]*?\}/);
+  assert.match(browserFlowSource, /window\.confirm = message => \{[\s\S]*?return true;[\s\S]*?\}/);
+  assert.match(browserFlowSource, /KARMA HISTORY \(3\)[\s\S]*?assertTotal\(115, 'After canceling deletion'\)/);
+  assert.match(browserFlowSource, /targetEntry\.reason[\s\S]*?KARMA HISTORY \(2\)[\s\S]*?assertTotal\(140, 'After confirming deletion'\)/);
+  assert.match(browserFlowSource, /savedCharacter\.karmaLog\.map\(entry => entry\.reason\)/);
 });
