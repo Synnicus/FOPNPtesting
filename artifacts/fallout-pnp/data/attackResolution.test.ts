@@ -264,6 +264,29 @@ test('single-shot and double-shot custom ammunition repeat each shell component 
   assert.deepEqual(rolledDamage(2), { damage: 13, rollCount: 2 });
 });
 
+test('single-shot and double-shot custom radiation ammo repeat flat exposure per shell', () => {
+  const component = { id: 'radiation', label: 'Radiation', type: 'radiation' as const, dmgDieCount: 0, dmgDie: 0, dmgBonus: 8 };
+  const resolveExposure = (shotCount: number) => resolveAmmoDamageComponents({
+    components: scaleAmmoDamageComponents([component], shotCount),
+    rollDie: () => {
+      assert.fail('flat radiation components should not roll dice');
+    },
+    resolveProtection: () => assert.fail('radiation uses its separate resistance path'),
+    radiationResistance: 25,
+  });
+
+  const singleShot = resolveExposure(1);
+  const doubleShot = resolveExposure(2);
+
+  assert.equal(singleShot.components[0].rawDamage, 8);
+  assert.equal(singleShot.totalRadiation, 6);
+  assert.equal(singleShot.totalHpDamage, 0);
+  assert.equal(doubleShot.components[0].rawDamage, 16);
+  assert.equal(doubleShot.totalRadiation, 12);
+  assert.equal(doubleShot.totalHpDamage, 0);
+  assert.equal(component.dmgBonus, 8, 'scaling leaves the original per-shell radiation amount unchanged');
+});
+
 test('single-shot and double-shot custom ammunition repeat each shell component penalty', () => {
   const component = { id: 'shell', label: 'Shell', type: 'normal' as const, dmgDieCount: 1, dmgDie: 6, dmgBonus: -3 };
   const rolledDamage = (shotCount: number) => {

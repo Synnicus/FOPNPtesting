@@ -912,6 +912,30 @@ test('custom ammunition components scale dice and flat damage per shell without 
   assert.equal(components[0].dmgBonus, 1);
 });
 
+test('custom radiation ammo keeps its saved component profile when shell counts are scaled', () => {
+  const customAmmo: AmmoType = {
+    id: 'custom-radiation-shells',
+    name: 'Custom Radiation Rounds',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 0,
+    dmgDie: 0,
+    dmgBonus: 0,
+    volume: 1,
+    components: [
+      { id: 'radiation', label: 'Radiation', type: 'radiation', dmgDieCount: 1, dmgDie: 6, dmgBonus: 8 },
+    ],
+  };
+  const savedComponents = structuredClone(customAmmo.components);
+
+  assert.deepEqual(scaleAmmoDamageComponents(customAmmo.components!, 1), savedComponents);
+  assert.deepEqual(scaleAmmoDamageComponents(customAmmo.components!, 2), [
+    { ...savedComponents![0], dmgDieCount: 2, dmgBonus: 16 },
+  ]);
+  assert.deepEqual(customAmmo.components, savedComponents, 'single- and double-shot scaling does not rewrite the saved ammo profile');
+});
+
 test('editing custom ammo updates combat effects for rounds already loaded by ID', () => {
   const ammoId = 'loaded-custom-ammo-edit';
   const originalAmmo: AmmoType = {
