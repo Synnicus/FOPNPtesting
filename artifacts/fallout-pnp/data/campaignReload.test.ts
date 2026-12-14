@@ -2993,6 +2993,72 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('deleting a legacy custom round removes only its migrated weight profile', async () => {
+      storage.clear();
+      campaign = undefined;
+      const otherCustomAmmo: AmmoType = {
+        ...customEmpAmmo,
+        id: 'legacy-other-custom-ammo-weight',
+        name: 'Legacy Other Custom Ammo Weight',
+      };
+      const legacyCharacter: Character = {
+        ...legacyNpc,
+        id: 'legacy-custom-ammo-weight-character',
+        inventoryItems: [{
+          category: 'ammo',
+          itemId: customEmpAmmo.id,
+          quantity: 24,
+          ammoWeightMode: 'box',
+          weightPerBox: 6,
+          unitsPerBox: 12,
+        }],
+      };
+      const otherCustomProfile = { mode: 'round' as const, weightPerRound: 0.5 };
+      const builtInProfile = { mode: 'round' as const, weightPerRound: 0.25 };
+      storage.set(STORAGE_KEY, JSON.stringify({
+        ...fixture,
+        characters: [legacyCharacter],
+        customAmmo: [customEmpAmmo, otherCustomAmmo],
+        ammoWeightProfiles: {
+          [otherCustomAmmo.id]: otherCustomProfile,
+          '5mm': builtInProfile,
+        },
+      }));
+
+      try {
+        await mount();
+        assert.deepEqual(currentCampaign().ammoWeightProfiles[customEmpAmmo.id], {
+          mode: 'box',
+          weightPerBox: 6,
+          roundsPerBox: 12,
+        }, 'loading the saved campaign migrates the legacy stack weight');
+        assert.ok(currentCampaign().characters[0].inventoryItems?.every(item =>
+          item.category !== 'ammo'
+            || item.itemId !== customEmpAmmo.id
+            || (!('ammoWeightMode' in item) && !('weightPerBox' in item) && !('unitsPerBox' in item)),
+        ), 'the migrated weight fields are removed from the inventory stack');
+
+        await act(async () => currentCampaign().deleteCustomAmmo(customEmpAmmo.id));
+        assert.equal(currentCampaign().ammoWeightProfiles[customEmpAmmo.id], undefined,
+          'deleting the custom round removes its migrated profile');
+        assert.deepEqual(currentCampaign().ammoWeightProfiles[otherCustomAmmo.id], otherCustomProfile,
+          'the other custom ammo profile remains unchanged');
+        assert.deepEqual(currentCampaign().ammoWeightProfiles['5mm'], builtInProfile,
+          'the built-in ammo profile remains unchanged');
+        assert.deepEqual(currentCampaign().customAmmo, [otherCustomAmmo],
+          'deleting the round leaves the other custom ammo definition intact');
+        const exported = JSON.parse(currentCampaign().exportCampaign()) as CampaignStateSnapshot;
+        assert.equal(exported.ammoWeightProfiles?.[customEmpAmmo.id], undefined,
+          'the deleted migrated profile is absent from campaign export');
+        assert.deepEqual(exported.ammoWeightProfiles?.[otherCustomAmmo.id], otherCustomProfile);
+        assert.deepEqual(exported.ammoWeightProfiles?.['5mm'], builtInProfile);
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('portable campaign transfer preserves custom ammo profiles and carry totals', async () => {
       storage.clear();
       campaign = undefined;
