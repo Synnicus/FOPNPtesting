@@ -475,6 +475,68 @@ test('custom ammunition components scale dice and flat damage per shell without 
   assert.equal(components[0].dmgBonus, 1);
 });
 
+test('editing custom ammo updates combat effects for rounds already loaded by ID', () => {
+  const ammoId = 'loaded-custom-ammo-edit';
+  const originalAmmo: AmmoType = {
+    id: ammoId,
+    name: 'Custom Test Round',
+    value: 0,
+    acMod: -10,
+    drMod: -5,
+    dmgDieCount: 1,
+    dmgDie: 4,
+    dmgBonus: 0,
+    volume: 1,
+    components: [
+      { id: 'impact', label: 'Impact', type: 'normal', dmgDieCount: 1, dmgDie: 4, dmgBonus: 1 },
+    ],
+  };
+  const editedAmmo: AmmoType = {
+    ...originalAmmo,
+    acMod: -20,
+    drMod: -15,
+    components: [
+      { id: 'impact', label: 'Impact', type: 'normal', dmgDieCount: 2, dmgDie: 6, dmgBonus: 3 },
+    ],
+  };
+  const magazine = { weaponId: 'test-weapon', ammoTypeId: ammoId, currentAmmo: 5, conditionBoxes: 0 };
+  const weapon = { compatibleAmmo: [ammoId] };
+  const originalCatalog = [originalAmmo];
+  const editedCatalog = originalCatalog.map(ammo => ammo.id === editedAmmo.id ? editedAmmo : ammo);
+
+  const readLoadedCombatEffects = (catalog: readonly AmmoType[]) => {
+    const loadedAmmo = resolveEquippedAmmoType(weapon, magazine.ammoTypeId, catalog);
+    assert.ok(loadedAmmo, 'the selected custom ammo still resolves');
+    const damage = resolveAmmoDamageComponents({
+      components: loadedAmmo.components!,
+      rollDie: sides => sides,
+      resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+    }).totalHpDamage;
+    return {
+      damage,
+      acMod: loadedAmmo.acMod,
+      drMod: loadedAmmo.drMod,
+      ammoTypeId: loadedAmmo.id,
+      loadedRounds: magazine.currentAmmo,
+    };
+  };
+
+  assert.deepEqual(readLoadedCombatEffects(originalCatalog), {
+    damage: 5,
+    acMod: -10,
+    drMod: -5,
+    ammoTypeId: ammoId,
+    loadedRounds: 5,
+  });
+  assert.deepEqual(readLoadedCombatEffects(editedCatalog), {
+    damage: 15,
+    acMod: -20,
+    drMod: -15,
+    ammoTypeId: ammoId,
+    loadedRounds: 5,
+  }, 'the same loaded rounds use the edited definition without changing magazine count');
+});
+
 test('double-shot custom ammo repeats component flat damage in detailed and streamlined damage', () => {
   const weapon = {
     ...weaponById('winchester_sawed_off_shotgun'),

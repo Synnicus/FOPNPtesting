@@ -1,10 +1,10 @@
 ---
-name: Custom ammunition deletion
-description: Loaded-magazine behavior when a custom ammunition definition is deleted or orphaned.
+name: Custom ammunition lifecycle
+description: Loaded-magazine behavior when custom ammunition definitions are edited or deleted.
 ---
 
-Deleting a custom ammunition definition discards all rounds loaded with that type. The deletion confirmation reports the loaded and carried reserve round counts before the change. Orphaned saved selections also discard loaded rounds before normalizing to a compatible ammunition type.
+Editing a custom ammunition definition keeps its stable ID, so loaded magazines immediately use the edited combat effects without changing their round count. Deleting a custom ammunition definition instead discards all rounds loaded with that type. The deletion confirmation reports the loaded and carried reserve round counts before the change. Orphaned saved selections also discard loaded rounds before normalizing to a compatible ammunition type.
 
-**Why:** otherwise a deleted custom round could silently inherit a different round's damage, protection modifiers, or special effects.
+**Why:** an edit intentionally changes what an existing custom round does, while deletion must never silently convert rounds to another type's damage, protection modifiers, or special effects.
 
-**How to apply:** preserve this behavior in future deletion, import, and normalization changes; never keep loaded counts when their ammunition ID no longer resolves to that same type.
+**How to apply:** preserve the ID when editing; discard loaded counts when deleting or when a saved ID no longer resolves to the same type.

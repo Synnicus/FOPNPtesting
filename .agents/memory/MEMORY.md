@@ -60,7 +60,7 @@
 - [Custom perk deletion](fallout-pnp-custom-perk-deletion.md) — deleting a definition stops future selection and ongoing effects, but preserves owned ranks and reversible one-time grants.
 - [Campaign status definitions](fallout-pnp-campaign-statuses.md) — custom statuses are character-state labels and perk triggers, not automatic mechanics.
 - [Campaign equipment tags](fallout-pnp-campaign-rule-tags.md) — tag IDs are stable references; rename labels only and retire definitions as portable tombstones.
-- [Custom ammo deletion](fallout-pnp-custom-ammo-deletion.md) — deleting a custom ammo definition discards rounds loaded with it before weapons fall back to another compatible type.
+- [Custom ammo lifecycle](fallout-pnp-custom-ammo-deletion.md) — edits keep the ID and update loaded rounds; deletion discards them before weapons fall back to another type.
 - [Campaign chem tags](fallout-pnp-campaign-chem-tags.md) — preserve stable tag/profile IDs and last-known labels; hide retired tags only from new perk selections.
 - [Combat one-shot audio interruptions](fallout-pnp-audio-interruptions.md) — Expo Audio may resume interrupted players at OS audio-focus recovery; explicitly cancel one-shot sounds across app lifecycle transitions.
 - [Campaign System sounds](fallout-pnp-system-sounds.md) — recheck the current campaign preference after async seek; stale callbacks must not play after switching to a silent campaign.

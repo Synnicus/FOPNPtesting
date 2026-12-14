@@ -338,8 +338,10 @@ export function getAmmoById(id: string, catalog: readonly AmmoType[] = AMMO_TYPE
 }
 
 /** Resolve a persisted selection, falling back to the weapon's first valid
- * compatible ammo type. This makes legacy/empty ammo states mechanically use
- * the same default round shown in the UI. */
+ * compatible ammo type. Saved magazines retain only this ID, so an edit to a
+ * custom definition immediately changes the effects of rounds already loaded.
+ * This also makes legacy/empty ammo states use the same default round shown in
+ * the UI. */
 export function resolveEquippedAmmoType(
   weapon: Pick<Weapon, 'compatibleAmmo'> | null | undefined,
   ammoTypeId?: string,

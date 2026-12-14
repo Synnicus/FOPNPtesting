@@ -4109,6 +4109,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const candidate = { ...ammo, isCustom: true };
       const catalog = [...AMMO_TYPES, ...s.customAmmo.filter(existing => existing.id !== ammo.id)];
       if (validateCustomAmmo(candidate, catalog).length > 0) return s;
+      // Magazine states keep the ammo ID, so replacing this definition updates
+      // the combat effects of loaded rounds without changing their count.
       return { ...s, customAmmo: s.customAmmo.map(existing => existing.id === ammo.id ? candidate : existing) };
     });
   }, []);
