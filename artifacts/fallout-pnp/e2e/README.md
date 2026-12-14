@@ -314,6 +314,10 @@ The browser flow opens the development-only `combat-burst-audio-test` route and 
 
 Run `pnpm --filter @workspace/fallout-pnp run test:combat-weapon-sound-browser` to exercise a real single-shot attack in a fresh Chromium profile. The browser selects the seeded attacker and defender, confirms and rolls the attack with the built-in 10mm pistol, then verifies that the expected heavy-pistol MP3 is loaded and playing in an active Expo browser audio player. This is web-only coverage.
 
+# Browser double-shot low-ammo warning regression
+
+Run `pnpm --filter @workspace/fallout-pnp run test:combat-double-shot-ammo-browser` from the repository root. The flow opens the real combat calculator with a built-in double-shot shotgun, selects the fixture attacker and defender, and checks the warning and attack-confirmation gate with zero, one, and two loaded rounds. The warning must state the actual count for zero and one, and disappear with two. This is web-only coverage.
+
 # Browser tutorial navigation and dialog regression
 
 Run from the repository root using:

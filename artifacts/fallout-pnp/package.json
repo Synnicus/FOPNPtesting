@@ -32,6 +32,7 @@
     "test:shot-tracers-browser": "node e2e/shot-tracers-browser.mjs",
     "test:burst-audio-browser": "node e2e/burst-audio-browser.mjs",
     "test:combat-weapon-sound-browser": "node e2e/combat-weapon-sound-browser.mjs",
+    "test:combat-double-shot-ammo-browser": "node e2e/combat-double-shot-ammo-browser.mjs",
     "test:obstacle-gestures-browser": "node e2e/obstacle-gestures-browser.mjs",
     "test:vehicle-artwork-browser": "node e2e/vehicle-artwork-browser.mjs",
     "test:vehicle-copy-noz-browser": "node e2e/vehicle-copy-noz-browser.mjs",
