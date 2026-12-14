@@ -45,9 +45,23 @@ export function createCombatAttackSoundPlayback(
     timers.clear();
   };
 
+  const interrupt = () => {
+    cancelPending();
+    playerBusyUntil.fill(0);
+    players.forEach(player => {
+      try {
+        player.pause();
+      } catch {
+        // A player can be released while the screen is unmounting.
+      }
+    });
+  };
+
   return {
     play(sequence) {
-      cancelPending();
+      // A new attack replaces the previous report sequence instead of waiting
+      // behind its queued shots or active clip tails.
+      interrupt();
       const currentSequenceId = sequenceId;
       const schedule = (callback: () => void, delayMs: number) => {
         let timer: unknown;
@@ -84,17 +98,7 @@ export function createCombatAttackSoundPlayback(
       playShot(0);
     },
     cancelPending,
-    interrupt() {
-      cancelPending();
-      playerBusyUntil.fill(0);
-      players.forEach(player => {
-        try {
-          player.pause();
-        } catch {
-          // A player can be released while the screen is unmounting.
-        }
-      });
-    },
+    interrupt,
   };
 }
 

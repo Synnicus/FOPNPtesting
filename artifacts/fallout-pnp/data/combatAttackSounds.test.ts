@@ -431,12 +431,17 @@ test('interrupting a queued burst pauses its player pool and a new attack can pl
   assert.deepEqual([...new Set(played.map(shot => shot.playerIndex))], [0, 1, 2]);
   assert.equal(timers.size, 1, 'the next queued shot waits for a player tail to finish');
 
+  const pausesBeforeInterrupt = [...pauses];
   playback.interrupt();
   const playedAtInterruption = played.length;
   assert.equal(timers.size, 0, 'interruption clears the queued shot timer');
   advanceBy(1000);
   assert.equal(played.length, playedAtInterruption, 'queued shots must not return after focus resumes');
-  assert.deepEqual(pauses, [1, 1, 1], 'each dedicated attack player is paused');
+  assert.deepEqual(
+    pauses,
+    pausesBeforeInterrupt.map(count => count + 1),
+    'interruption pauses each dedicated attack player',
+  );
 
   playback.play({ ...sequence, shotCount: 1 });
   assert.deepEqual(played.at(-1), { shotIndex: 0, playerIndex: 0 });
@@ -446,6 +451,82 @@ test('interrupting a queued burst pauses its player pool and a new attack can pl
   soundsEnabled = false;
   advanceBy(20);
   assert.equal(played.length, playedBeforeMute, 'a muted preference also suppresses queued follow-up shots');
+});
+
+test('a new attack replaces a queued burst and starts immediately without stale shots', () => {
+  const activePlayers = [false, false, false];
+  const played: Array<{ sequence: string; shotIndex: number; playerIndex: number; atMs: number }> = [];
+  let nowMs = 0;
+  let nextTimerId = 0;
+  const timers = new Map<number, { callback: () => void; dueAtMs: number }>();
+  const scheduler = {
+    now: () => nowMs,
+    setTimeout: (callback: () => void, delayMs: number) => {
+      const timerId = ++nextTimerId;
+      timers.set(timerId, { callback, dueAtMs: nowMs + delayMs });
+      return timerId;
+    },
+    clearTimeout: (timer: unknown) => { timers.delete(timer as number); },
+  };
+  const advanceBy = (durationMs: number) => {
+    const endAtMs = nowMs + durationMs;
+    while (true) {
+      const nextTimer = [...timers.entries()]
+        .filter(([, timer]) => timer.dueAtMs <= endAtMs)
+        .sort(([, left], [, right]) => left.dueAtMs - right.dueAtMs)[0];
+      if (!nextTimer) break;
+      const [timerId, timer] = nextTimer;
+      nowMs = timer.dueAtMs;
+      timers.delete(timerId);
+      timer.callback();
+    }
+    nowMs = endAtMs;
+  };
+  const playback = createCombatAttackSoundPlayback(
+    activePlayers.map((_, playerIndex) => ({
+      pause: () => { activePlayers[playerIndex] = false; },
+      isPlaying: () => activePlayers[playerIndex],
+    })),
+    scheduler,
+  );
+  const playSequence = (name: string, shotCount: number) => playback.play({
+    shotCount,
+    intervalMs: 20,
+    tailDurationMs: 500,
+    isEnabled: () => true,
+    playShot: (shotIndex, playerIndex) => {
+      activePlayers[playerIndex] = true;
+      played.push({ sequence: name, shotIndex, playerIndex, atMs: nowMs });
+    },
+  });
+
+  playSequence('first attack', 8);
+  advanceBy(60);
+  assert.deepEqual(played.map(shot => shot.sequence), [
+    'first attack', 'first attack', 'first attack',
+  ]);
+  assert.equal(timers.size, 1, 'the first attack has a queued shot waiting for a player tail');
+
+  playSequence('new attack', 2);
+  assert.deepEqual(played.at(-1), {
+    sequence: 'new attack',
+    shotIndex: 0,
+    playerIndex: 0,
+    atMs: 60,
+  }, 'the new attack starts immediately even when every prior player was active');
+  assert.equal(timers.size, 1, 'only the new attack follow-up remains queued');
+
+  advanceBy(1000);
+  assert.deepEqual(played.filter(shot => shot.sequence === 'new attack'), [
+    { sequence: 'new attack', shotIndex: 0, playerIndex: 0, atMs: 60 },
+    { sequence: 'new attack', shotIndex: 1, playerIndex: 1, atMs: 80 },
+  ]);
+  assert.equal(
+    played.filter(shot => shot.sequence === 'first attack').length,
+    3,
+    'no queued shots from the replaced attack play afterward',
+  );
+  assert.equal(timers.size, 0);
 });
 
 test('sound spacing exceeds each short effect duration for clear sequential playback', () => {
