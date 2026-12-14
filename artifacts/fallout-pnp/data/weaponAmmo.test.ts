@@ -366,6 +366,83 @@ test('component launcher rounds replace legacy dice and apply once in both damag
   assert.deepEqual(damagePathResults, [20, 20], 'standard and streamlined damage keep the flat bonus and apply the component once');
 });
 
+test('critical component launcher damage applies its multiplier once without restoring replaced dice', () => {
+  const launcher = {
+    ...weaponById('m_78_grenade_launcher'),
+    damageDieCount: 1,
+    damageDie: 8,
+    damageBonus: 12,
+  };
+  const customRound: AmmoType = {
+    id: 'critical-component-launcher-round',
+    name: 'Critical Component Round',
+    value: 0,
+    acMod: 0,
+    drMod: 0,
+    dmgDieCount: 1,
+    dmgDie: 12,
+    dmgBonus: 22,
+    volume: 1,
+    components: [
+      { id: 'blast', label: 'Blast', type: 'explosion', dmgDieCount: 1, dmgDie: 6, dmgBonus: 2 },
+    ],
+  };
+  const criticalMultiplier = 2;
+
+  const damagePathResults = (['standard', 'streamlined'] as const).map(path => {
+    const rolledSides: number[] = [];
+    const rollDie = (sides: number) => {
+      rolledSides.push(sides);
+      return sides;
+    };
+    const legacyRoll = rollWeaponAmmoDamage(launcher, customRound, rollDie);
+    const componentResult = resolveAmmoDamageComponents({
+      components: customRound.components!,
+      rollDie,
+      criticalMultiplier,
+      resolveProtection: () => ({ damageThreshold: 0, damageResistance: 0 }),
+    });
+
+    assert.deepEqual(
+      legacyRoll.profile,
+      {
+        weaponDiceCount: 0,
+        weaponDie: launcher.damageDie,
+        weaponBonus: launcher.damageBonus,
+        ammoDiceCount: 0,
+        ammoDie: 0,
+        ammoBonus: 0,
+      },
+      `${path} keeps replaced weapon and projectile dice out of the roll`,
+    );
+    assert.deepEqual(legacyRoll.weaponRolls, [], `${path} does not roll the replaced weapon die`);
+    assert.deepEqual(legacyRoll.ammoRolls, [], `${path} does not roll the replaced projectile die`);
+    assert.deepEqual(rolledSides, [6], `${path} rolls only the blast component`);
+    assert.equal(componentResult.components[0].rawDamage, 8, `${path} retains the unmultiplied 1d6+2 component roll`);
+    assert.equal(componentResult.components[0].finalHp, 16, `${path} applies the critical multiplier exactly once`);
+    assert.equal(componentResult.totalHpDamage, 16);
+
+    const totalDamage = path === 'standard'
+      ? resolveDamagePipeline({
+        initialDiceDamage: legacyRoll.diceDamage,
+        flatDamageBonus: legacyRoll.profile.weaponBonus + legacyRoll.profile.ammoBonus,
+        criticalMultiplier,
+        damageThreshold: 0,
+        damageResistance: 0,
+      }).finalDamage + componentResult.totalHpDamage
+      : legacyRoll.totalDamage * criticalMultiplier + componentResult.totalHpDamage;
+    return totalDamage;
+  });
+
+  assert.deepEqual(damagePathResults, [40, 40], 'standard and streamlined critical damage agree for the same rolls');
+  const detailedComponentPath = combatSource.slice(
+    combatSource.indexOf('const bonusDamageComponents ='),
+    combatSource.indexOf('const componentBreakdown ='),
+  );
+  assert.match(detailedComponentPath, /criticalMultiplier:\s*critMult/,
+    'the detailed attack passes its resolved critical multiplier once to component resolution');
+});
+
 test('mixed-type custom launcher components use matching protection and keep radiation out of HP in both paths', () => {
   const customRound: AmmoType = {
     id: 'mixed-component-launcher-round',
