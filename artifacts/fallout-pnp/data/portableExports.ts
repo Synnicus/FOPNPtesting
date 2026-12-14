@@ -730,7 +730,11 @@ export function resolveVehicleImportChoices({
 
   return {
     kind: 'import',
-    vehicle,
+    vehicle: {
+      ...vehicle,
+      boardHexWidth: vehicle.boardHexWidth,
+      boardHexLength: vehicle.boardHexLength,
+    },
     weaponsToAdd,
     weaponsToReplace,
   };

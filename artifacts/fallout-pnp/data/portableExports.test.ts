@@ -4941,6 +4941,8 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
   const importedVehicle: VehicleProfile = {
     ...existingVehicle,
     name: 'Imported Vehicle',
+    boardHexWidth: 7,
+    boardHexLength: 9,
     portrait: 'file:///incoming-vehicle-portrait.png',
     weaponSlots: [
       { id: 'mount-main', name: 'Main mount', weaponId: 'custom-rifle', quantity: 2 },
@@ -4952,9 +4954,14 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
   const existingRifle = { ...customWeapon, name: 'Campaign Rifle', damageDie: 4 };
   const existingWeapons = [existingRifle];
   const incoming = [importedRifle, importedTurret];
+  const parsedVehicle = parseIndividualFile(JSON.stringify(createVehicleBundle(importedVehicle, incoming)));
+  assert.ok(parsedVehicle.ok && parsedVehicle.kind === 'vehicle',
+    'the replacement scenario starts with a parsed standalone vehicle file');
+  if (!parsedVehicle.ok || parsedVehicle.kind !== 'vehicle') return;
+  const vehicleToImport = parsedVehicle.bundle.vehicle;
 
   const cancelledVehicle = resolveVehicleImportChoices({
-    vehicle: importedVehicle,
+    vehicle: vehicleToImport,
     customWeapons: incoming,
     existingVehicle,
     existingWeapons,
@@ -4964,7 +4971,7 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
   assert.deepEqual(cancelledVehicle, { kind: 'cancel' }, 'canceling the vehicle prompt performs no import');
 
   const keptVehicle = resolveVehicleImportChoices({
-    vehicle: importedVehicle,
+    vehicle: vehicleToImport,
     customWeapons: incoming,
     existingVehicle,
     existingWeapons,
@@ -4977,7 +4984,7 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
     'keeping the existing vehicle leaves its portrait URI unchanged');
 
   const cancelledWeapon = resolveVehicleImportChoices({
-    vehicle: importedVehicle,
+    vehicle: vehicleToImport,
     customWeapons: incoming,
     existingVehicle,
     existingWeapons,
@@ -4987,7 +4994,7 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
   assert.deepEqual(cancelledWeapon, { kind: 'cancel' }, 'canceling the weapon prompt prevents all import changes');
 
   const keptWeaponResolution = resolveVehicleImportChoices({
-    vehicle: importedVehicle,
+    vehicle: vehicleToImport,
     customWeapons: incoming,
     existingVehicle,
     existingWeapons,
@@ -4996,7 +5003,13 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
   });
   assert.equal(keptWeaponResolution.kind, 'import');
   if (keptWeaponResolution.kind !== 'import') return;
-  assert.equal(keptWeaponResolution.vehicle, importedVehicle);
+  assert.notEqual(keptWeaponResolution.vehicle, vehicleToImport,
+    'the resolver returns a profile snapshot for the import');
+  assert.deepEqual(
+    vehicleBoardFootprint(keptWeaponResolution.vehicle),
+    { width: 7, length: 9 },
+    'the imported footprint remains intact when linked weapons are kept',
+  );
   assert.deepEqual(keptWeaponResolution.weaponsToReplace, []);
   assert.deepEqual(keptWeaponResolution.weaponsToAdd, [importedTurret]);
   const keptWeaponState = [...existingWeapons, ...keptWeaponResolution.weaponsToAdd];
@@ -5008,7 +5021,7 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
     'the imported vehicle can still use the kept campaign weapon definition');
 
   const replacedWeaponResolution = resolveVehicleImportChoices({
-    vehicle: importedVehicle,
+    vehicle: vehicleToImport,
     customWeapons: incoming,
     existingVehicle,
     existingWeapons,
@@ -5017,6 +5030,11 @@ test('vehicle import conflict choices preserve linked weapons and mount IDs', ()
   });
   assert.equal(replacedWeaponResolution.kind, 'import');
   if (replacedWeaponResolution.kind !== 'import') return;
+  assert.deepEqual(
+    vehicleBoardFootprint(replacedWeaponResolution.vehicle),
+    { width: 7, length: 9 },
+    'replacing a vehicle keeps both custom dimensions from the imported profile',
+  );
   assert.deepEqual(replacedWeaponResolution.weaponsToReplace, [importedRifle]);
   assert.deepEqual(replacedWeaponResolution.weaponsToAdd, [importedTurret]);
   const replacedWeaponState = [
