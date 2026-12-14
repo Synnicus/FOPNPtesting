@@ -1269,6 +1269,9 @@ export default function CombatScreen() {
     defenderId: string;
     systemId: string;
   } | null>(null);
+  useEffect(() => {
+    setSelectedVehicleSystemSelection(null);
+  }, [app.campaignLoadRevision]);
   const [showVehicleSystemPicker, setShowVehicleSystemPicker] = useState(false);
   const [pilotRollResult, setPilotRollResult] = useState<string | null>(null);
   const [showPilotTerrainPicker, setShowPilotTerrainPicker] = useState(false);

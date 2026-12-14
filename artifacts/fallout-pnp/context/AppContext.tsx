@@ -1145,6 +1145,7 @@ function normalizePersistedState(parsed: AppState): AppState {
 }
 
 interface AppContextValue extends AppState {
+  campaignLoadRevision: number;
   campaignRuleTagUsage: Record<string, CampaignRuleTagUsageCounts>;
   campaignStatusUsage: Record<string, CampaignStatusUsageCounts>;
   dismissPendingVehicleTreadCrash: (eventId: string) => void;
@@ -1846,6 +1847,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   }, [setState]);
   const [loaded, setLoaded] = useState(false);
+  const [campaignLoadRevision, setCampaignLoadRevision] = useState(0);
   const skipNextPersistRef = useRef<string | null>(null);
 
   const persistCampaignSnapshot = useCallback((serialized: string) => {
@@ -4578,6 +4580,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     skipNextPersistRef.current = serialized;
     setState(importedState);
+    setCampaignLoadRevision(revision => revision + 1);
     return { ok: true };
   }, [persistCampaignSnapshot]);
 
@@ -4827,6 +4830,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppContext.Provider value={{
       ...state,
+      campaignLoadRevision,
       campaignRuleTagUsage,
       campaignStatusUsage,
       dismissPendingVehicleTreadCrash,

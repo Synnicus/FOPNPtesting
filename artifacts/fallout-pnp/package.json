@@ -39,6 +39,7 @@
     "test:vehicle-crew-badges-browser": "node e2e/vehicle-crew-badges-browser.mjs",
     "test:app-tour-browser": "node e2e/app-tour-browser.mjs",
     "test:campaign-review-cancel-browser": "node e2e/campaign-review-cancel-browser.mjs",
+    "test:vehicle-target-campaign-switch-browser": "node e2e/vehicle-target-campaign-switch-browser.mjs",
     "test:karma-delete-browser": "node e2e/karma-delete-browser.mjs",
     "check:expo-compat": "CI=1 pnpm exec expo install --check && CI=1 pnpm exec expo-doctor",
     "validate": "pnpm run typecheck && pnpm run test:rules && pnpm run test:ci-classification && pnpm run check:expo-compat",
