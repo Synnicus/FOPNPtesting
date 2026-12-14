@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { planPortraitImportCleanup } from './portraitStorageCleanup.ts';
+import {
+  getInProgressPortraitImportDirectories,
+  planPortraitImportCleanup,
+  protectPortraitImportDirectory,
+  releasePortraitImportDirectory,
+} from './portraitStorageCleanup.ts';
 
 const importedDirectory = (name: string, contentUris: string[]) => ({
   uri: `file:///documents/${name}/`,
@@ -22,6 +27,31 @@ test('startup cleanup removes orphan import folders and preserves referenced por
     directoryUris: ['file:///documents/fallout-pnp-import-old/'],
     contentUris: [],
   });
+});
+
+test('cleanup leaves a normal in-progress import folder untouched', () => {
+  const activeImport = importedDirectory('fallout-pnp-import-current', [
+    'file:///documents/fallout-pnp-import-current/first.jpg',
+  ]);
+  protectPortraitImportDirectory(activeImport.uri);
+  try {
+    assert.deepEqual(
+      getInProgressPortraitImportDirectories(),
+      new Set([activeImport.uri]),
+    );
+    assert.deepEqual(
+      planPortraitImportCleanup(
+        [activeImport],
+        new Set(),
+        getInProgressPortraitImportDirectories(),
+      ),
+      { directoryUris: [], contentUris: [] },
+    );
+  } finally {
+    releasePortraitImportDirectory(activeImport.uri);
+  }
+
+  assert.deepEqual(getInProgressPortraitImportDirectories(), new Set());
 });
 
 test('portrait replacement or character deletion removes the old import folder', () => {

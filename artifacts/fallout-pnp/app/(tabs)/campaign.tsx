@@ -57,6 +57,10 @@ import {
   withParsedCampaignFile,
   withParsedIndividualFile,
 } from '@/data/portableExports';
+import {
+  protectPortraitImportDirectory,
+  releasePortraitImportDirectory,
+} from '@/data/portraitStorageCleanup';
 
 function defaultExportName(campaignName: string) {
   const d = new Date();
@@ -203,11 +207,13 @@ function portraitExtension(mimeType: string): string {
 function createPortraitImportSession(): {
   materialize: (asset: PortablePortraitAsset) => Promise<string>;
   cleanup: () => void;
+  finish: () => void;
 } {
   if (Platform.OS === 'web') {
     return {
       materialize: async asset => portraitDataUri(asset),
       cleanup: () => {},
+      finish: () => {},
     };
   }
 
@@ -216,7 +222,16 @@ function createPortraitImportSession(): {
     `fallout-pnp-import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
   directory.create({ intermediates: true, idempotent: true });
+  protectPortraitImportDirectory(directory.uri);
   let assetIndex = 0;
+  let materializedCount = 0;
+  let registered = true;
+  const finish = () => {
+    if (!registered) return;
+    registered = false;
+    releasePortraitImportDirectory(directory.uri);
+    if (materializedCount === 0 && directory.exists) directory.delete();
+  };
   return {
     materialize: async asset => {
       const ownerId = asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
@@ -227,11 +242,17 @@ function createPortraitImportSession(): {
       );
       file.create({ overwrite: false });
       file.write(asset.base64, { encoding: 'base64' });
+      materializedCount += 1;
       return file.uri;
     },
     cleanup: () => {
-      if (directory.exists) directory.delete();
+      try {
+        if (directory.exists) directory.delete();
+      } finally {
+        finish();
+      }
     },
+    finish,
   };
 }
 
@@ -457,6 +478,7 @@ export default function CampaignScreen() {
       importSession?.cleanup();
       showStatus('error', 'The campaign file could not be restored safely.');
     } finally {
+      importSession?.finish();
       setBusyAction(null);
       setOperationProgress(null);
     }
@@ -561,6 +583,7 @@ export default function CampaignScreen() {
         importSession?.cleanup();
         showStatus('error', `Could not import ${vehicle.name}.`);
       } finally {
+        importSession?.finish();
         setBusyAction(null);
         setOperationProgress(null);
       }
@@ -739,6 +762,7 @@ export default function CampaignScreen() {
       importSession?.cleanup();
       showStatus('error', `Could not import ${bundle.character.name}.`);
     } finally {
+      importSession?.finish();
       setBusyAction(null);
       setOperationProgress(null);
     }

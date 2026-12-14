@@ -105,6 +105,7 @@ import { clearUnconsciousness, setUnconsciousness } from '@/data/unconsciousness
 import { AMMO_TYPES, filterCompatibleAmmoIds, reconcileLoadedAmmoForWeaponCompatibility, resolveEquippedAmmoTypeId, sanitizeAmmoWeightProfiles, sanitizeCustomAmmoCatalog, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from '@/data/ammo';
 import { sanitizeCustomAreaEffects } from '@/data/customAreaEffects';
 import {
+  getInProgressPortraitImportDirectories,
   planPortraitImportCleanup,
   PORTRAIT_IMPORT_DIRECTORY_PREFIX,
 } from '@/data/portraitStorageCleanup';
@@ -189,7 +190,11 @@ function cleanupUnreferencedPortraitImports(activePortraitUris: ReadonlySet<stri
           return [];
         }
       });
-    const plan = planPortraitImportCleanup(snapshots, activePortraitUris);
+    const plan = planPortraitImportCleanup(
+      snapshots,
+      activePortraitUris,
+      getInProgressPortraitImportDirectories(),
+    );
 
     for (const uri of plan.contentUris) {
       try {

@@ -1,5 +1,19 @@
 export const PORTRAIT_IMPORT_DIRECTORY_PREFIX = 'fallout-pnp-import-';
 
+const inProgressPortraitImportDirectories = new Set<string>();
+
+export function protectPortraitImportDirectory(uri: string): void {
+  inProgressPortraitImportDirectories.add(uri);
+}
+
+export function releasePortraitImportDirectory(uri: string): void {
+  inProgressPortraitImportDirectories.delete(uri);
+}
+
+export function getInProgressPortraitImportDirectories(): ReadonlySet<string> {
+  return new Set(inProgressPortraitImportDirectories);
+}
+
 export interface PortraitImportDirectorySnapshot {
   uri: string;
   name: string;
@@ -14,12 +28,14 @@ export interface PortraitImportCleanupPlan {
 export function planPortraitImportCleanup(
   directories: readonly PortraitImportDirectorySnapshot[],
   activePortraitUris: ReadonlySet<string>,
+  protectedDirectoryUris: ReadonlySet<string> = new Set(),
 ): PortraitImportCleanupPlan {
   const directoryUris: string[] = [];
   const contentUris: string[] = [];
 
   for (const directory of directories) {
     if (!directory.name.startsWith(PORTRAIT_IMPORT_DIRECTORY_PREFIX)) continue;
+    if (protectedDirectoryUris.has(directory.uri)) continue;
 
     const hasActivePortrait = directory.contentUris.some(uri => activePortraitUris.has(uri));
     if (!hasActivePortrait) {

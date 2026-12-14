@@ -46,6 +46,10 @@ import {
   type SavedCampaignRecord,
 } from '@/data/campaignLibrary';
 import { importCampaignFileToLibrary } from '@/data/campaignLibraryImport';
+import {
+  protectPortraitImportDirectory,
+  releasePortraitImportDirectory,
+} from '@/data/portraitStorageCleanup';
 
 const portraitExtension = (mimeType: string) => ({
   'image/png': 'png',
@@ -153,9 +157,10 @@ function confirmCampaignReplacement(title: string, message: string): Promise<boo
 function createPortraitImportSession(): {
   materialize: (asset: PortablePortraitAsset) => Promise<string>;
   cleanup: () => void;
+  finish: () => void;
 } {
   if (Platform.OS === 'web') {
-    return { materialize: async asset => portraitDataUri(asset), cleanup: () => {} };
+    return { materialize: async asset => portraitDataUri(asset), cleanup: () => {}, finish: () => {} };
   }
 
   const directory = new Directory(
@@ -163,7 +168,16 @@ function createPortraitImportSession(): {
     `fallout-pnp-import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
   directory.create({ intermediates: true, idempotent: true });
+  protectPortraitImportDirectory(directory.uri);
   let assetIndex = 0;
+  let materializedCount = 0;
+  let registered = true;
+  const finish = () => {
+    if (!registered) return;
+    registered = false;
+    releasePortraitImportDirectory(directory.uri);
+    if (materializedCount === 0 && directory.exists) directory.delete();
+  };
   return {
     materialize: async asset => {
       const ownerId = asset.kind === 'character-portrait' ? asset.characterId : asset.vehicleId;
@@ -174,11 +188,17 @@ function createPortraitImportSession(): {
       );
       file.create({ overwrite: false });
       file.write(asset.base64, { encoding: 'base64' });
+      materializedCount += 1;
       return file.uri;
     },
     cleanup: () => {
-      if (directory.exists) directory.delete();
+      try {
+        if (directory.exists) directory.delete();
+      } finally {
+        finish();
+      }
     },
+    finish,
   };
 }
 
@@ -607,6 +627,7 @@ export default function CampaignLibraryModal({
         importSession?.cleanup();
         setStatus('Campaign could not be loaded.');
       } finally {
+        importSession?.finish();
         setBusy(false);
         setOperationProgress(null);
       }
