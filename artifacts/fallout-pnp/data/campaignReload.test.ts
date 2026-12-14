@@ -3292,6 +3292,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         compatibleAmmo: [customEmpAmmo.id, otherCustomAmmo.id, 'arrow'],
         isCustom: true,
       };
+      const builtInAmmoWeapon = BUILT_IN_WEAPONS.find(weapon => weapon.id === '10mm_pistol')!;
       const otherRoundLoadedCharacterId = 'custom-ammo-other-selected';
       const storedCharacterId = 'custom-ammo-stored-character';
       const characterWithAmmo = (id: string, ammoTypeId?: string): Character => ({
@@ -3302,23 +3303,32 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         ...(id === storedCharacterId ? {
           inStorage: true,
           equippedWeaponId: 'hunting_rifle',
-          inventoryWeaponIds: ['hunting_rifle', ammoBow.id],
+          inventoryWeaponIds: ['hunting_rifle', ammoBow.id, builtInAmmoWeapon.id],
         } : {
           equippedWeaponId: ammoBow.id,
-          inventoryWeaponIds: [ammoBow.id],
+          inventoryWeaponIds: [ammoBow.id, builtInAmmoWeapon.id],
         }),
         inventoryItems: [
           ...(legacyNpc.inventoryItems ?? []),
           { category: 'ammo', itemId: customEmpAmmo.id, quantity: 6 },
           { category: 'ammo', itemId: otherCustomAmmo.id, quantity: 4 },
           { category: 'ammo', itemId: 'arrow', quantity: 9 },
+          { category: 'ammo', itemId: '10mm_ap', quantity: 7 },
         ],
-        weaponAmmoStates: [{
-          weaponId: ammoBow.id,
-          currentAmmo: 1,
-          conditionBoxes: 0,
-          ...(ammoTypeId ? { ammoTypeId } : {}),
-        }],
+        weaponAmmoStates: [
+          {
+            weaponId: ammoBow.id,
+            currentAmmo: 1,
+            conditionBoxes: 0,
+            ...(ammoTypeId ? { ammoTypeId } : {}),
+          },
+          {
+            weaponId: builtInAmmoWeapon.id,
+            currentAmmo: 5,
+            conditionBoxes: 0,
+            ammoTypeId: '10mm_ap',
+          },
+        ],
       });
       const importedCharacters = [
         characterWithAmmo('custom-ammo-selected', customEmpAmmo.id),
@@ -3479,11 +3489,24 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         for (const character of currentCampaign().characters) {
           assert.equal(character.weaponAmmoStates.some(state => state.ammoTypeId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion clears the saved ammo selection`);
-            assert.equal(
-              character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.currentAmmo,
-              character.id === otherRoundLoadedCharacterId ? 1 : 0,
-              `${character.name}: confirming deletion discards only the deleted round's loaded rounds`,
-            );
+          assert.equal(
+            character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.currentAmmo,
+            character.id === otherRoundLoadedCharacterId ? 1 : 0,
+            `${character.name}: confirming deletion discards only the deleted round's loaded rounds`,
+          );
+          const builtInAmmoState = character.weaponAmmoStates.find(
+            state => state.weaponId === builtInAmmoWeapon.id,
+          );
+          assert.equal(
+            builtInAmmoState?.ammoTypeId,
+            '10mm_ap',
+            `${character.name}: confirming deletion preserves the built-in ammo selection`,
+          );
+          assert.equal(
+            builtInAmmoState?.currentAmmo,
+            5,
+            `${character.name}: confirming deletion preserves the built-in magazine count`,
+          );
           assert.equal(character.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion discards the reserve rounds`);
         }
@@ -3529,6 +3552,13 @@ test('AppProvider campaign storage lifecycle', async (t) => {
               character.id === otherRoundLoadedCharacterId ? 1 : 0,
               `${stage}: ${character.name} loses only deleted-round loads and retains other-round loads`,
             );
+            const builtInAmmoState = character.weaponAmmoStates.find(
+              state => state.weaponId === builtInAmmoWeapon.id,
+            );
+            assert.equal(builtInAmmoState?.ammoTypeId, '10mm_ap',
+              `${stage}: ${character.name} keeps the built-in ammo selection`);
+            assert.equal(builtInAmmoState?.currentAmmo, 5,
+              `${stage}: ${character.name} keeps the built-in magazine count`);
           }
         };
 
