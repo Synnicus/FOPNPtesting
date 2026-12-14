@@ -197,7 +197,7 @@ export default function ObstacleLibraryModelEditor({
                   </Text>
                 </View>
               </View>
-              <Note>{modelName ? `${modelName} (STL)` : 'Choose an STL file to preview the 3D obstacle.'}</Note>
+              <Note>{modelName ? `${modelName} (${modelFormat.toUpperCase()})` : 'Choose a GLB or STL file to preview the 3D obstacle.'}</Note>
               {modelDataUri && !item.imageDataUri ? (
                 <Note>
                   {previewImageDataUri

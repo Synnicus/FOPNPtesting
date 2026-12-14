@@ -649,6 +649,7 @@ test('obstacle defaults expose per-item rules and premade presets copy active si
   const obstacleLibrary = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryManager.tsx'), 'utf8');
   const obstacleLibraryEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryItemEditor.tsx'), 'utf8');
   const obstacleModelEditor = readFileSync(resolve(testDirectory, '../components/tactical/ObstacleLibraryModelEditor.tsx'), 'utf8');
+  const obstacleBoard3D = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
   const modelPreviewSnapshot = readFileSync(resolve(testDirectory, '../components/tactical/modelPreviewSnapshot.ts'), 'utf8');
   const tacticalBoard = readFileSync(resolve(testDirectory, './tacticalBoard.ts'), 'utf8');
   assert.match(obstaclePanel, /OBSTACLE LIBRARY/);
@@ -710,6 +711,12 @@ test('obstacle defaults expose per-item rules and premade presets copy active si
   assert.match(obstacleLibraryEditor, /testID="obstacle-default-difficult-terrain"/);
   assert.match(obstacleLibraryEditor, /existing obstacles keep their current settings/);
   assert.match(obstacleModelEditor, /onPreviewSnapshot=/);
+  assert.match(obstacleModelEditor, /modelFormat: modelDataUri \? modelFormat : undefined/);
+  assert.match(obstacleModelEditor, /obstacleLibrary=\{previewLibrary\}/);
+  assert.match(obstacleModelEditor, /modelFormat\.toUpperCase\(\)/);
+  assert.match(obstacleBoard3D, /name: 'EXT_texture_webp'/);
+  assert.match(obstacleBoard3D, /libraryItem\?\.modelDataUri && libraryItem\.modelFormat === 'glb'/);
+  assert.match(obstacleBoard3D, /const imageUri = libraryItem\?\.imageDataUri \?\? obstacle\.imageDataUri/);
   assert.match(obstacleModelEditor, /SAVE 3D OBJECT/);
   assert.match(modelPreviewSnapshot, /GLView\.takeSnapshotAsync/);
   assert.match(obstacleEditor, /height: extrusionHeight/);

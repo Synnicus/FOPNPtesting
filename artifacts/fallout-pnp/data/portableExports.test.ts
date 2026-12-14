@@ -890,7 +890,7 @@ test('portable campaign export and import preserve textured board model bytes', 
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelFormat, 'glb');
 });
 
-test('portable campaign export and import preserve embedded WebP GLB textures', () => {
+test('portable campaigns preserve obstacle-library WebP models and 2D fallback artwork', () => {
   const webp = base64ToBytes('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==');
   const binary = new Uint8Array(84);
   binary.set(webp, 36);
@@ -932,13 +932,47 @@ test('portable campaign export and import preserve embedded WebP GLB textures', 
     characterId: 'webp-textured-mini', q: 2, r: 3, width: 1, length: 1, facing: 0, speedKph: 0,
     modelDataUri, modelFormat: 'glb', modelName: 'WebP-painted mini',
   });
-  const bundle = createCampaignBundle({ ...state, tacticalBoard: board }, []);
+  const fallbackImage = 'data:image/png;base64,iVBORw0KGgo=';
+  const obstacleLibraryItem = {
+    id: 'webp-painted-obstacle',
+    name: 'WebP-painted obstacle',
+    imageDataUri: fallbackImage,
+    modelPreviewDataUri: fallbackImage,
+    width: 2,
+    length: 1,
+    modelDataUri,
+    modelFormat: 'glb' as const,
+    modelName: 'WebP-painted obstacle model',
+  };
+  board.obstacles.push({
+    id: 'webp-obstacle-placement',
+    name: obstacleLibraryItem.name,
+    libraryItemId: obstacleLibraryItem.id,
+    q: 5,
+    r: 7,
+    width: obstacleLibraryItem.width,
+    length: obstacleLibraryItem.length,
+    facing: 0,
+  });
+  const bundle = createCampaignBundle({
+    ...state,
+    tacticalBoard: board,
+    obstacleLibrary: { items: [obstacleLibraryItem], removedPresetIds: [] },
+  }, []);
   const parsed = parseCampaignFile(JSON.stringify(bundle));
   assert.ok(parsed.ok);
   if (!parsed.ok || parsed.source !== 'portable') assert.fail('Expected a portable campaign');
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].modelDataUri, modelDataUri);
+  const importedLibraryItem = parsed.bundle.state.obstacleLibrary?.items[0];
+  assert.ok(importedLibraryItem, 'The portable campaign should restore the obstacle library item.');
+  assert.equal(importedLibraryItem.modelDataUri, modelDataUri);
+  assert.equal(importedLibraryItem.modelFormat, 'glb');
+  assert.equal(importedLibraryItem.modelName, obstacleLibraryItem.modelName);
+  assert.equal(importedLibraryItem.imageDataUri, fallbackImage, 'The original 2D artwork remains available as fallback.');
+  assert.equal(importedLibraryItem.modelPreviewDataUri, fallbackImage, 'The saved library preview image remains available.');
+  assert.equal(parsed.bundle.state.tacticalBoard?.obstacles[0].libraryItemId, obstacleLibraryItem.id);
   assert.deepEqual(
-    base64ToBytes(parsed.bundle.state.tacticalBoard!.tokens[0].modelDataUri!.split(',')[1]),
+    base64ToBytes(importedLibraryItem.modelDataUri!.split(',')[1]),
     glb,
   );
 });
