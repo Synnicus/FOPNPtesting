@@ -58,6 +58,10 @@ import {
   vehiclePortraitAsset,
   type CampaignStateSnapshot,
 } from './portableExports.ts';
+import {
+  applyPortableCharacterBundle,
+  type CharacterImportSnapshot,
+} from './characterImportTransaction.ts';
 import { createCampaignSaveAttemptTracker } from './campaignPersistence.ts';
 import { createSystemUiClickPlayback, playSystemUiSound } from './systemUiSounds.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
@@ -3437,6 +3441,82 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         );
         assertDeletedReservesStayRemoved(savedState.characters, savedState.customAmmo ?? [], 'saved campaign');
         assertDeletedRoundCampaign(savedState, equipmentBeforeDeletion, 'saved campaign');
+
+        const characterForIndividualExport = savedState.characters.find(
+          character => character.id === 'custom-ammo-selected',
+        );
+        assert.ok(characterForIndividualExport, 'the character that carried the deleted round remains available');
+        const individualBundle = createCharacterBundle(
+          characterForIndividualExport,
+          savedState.customWeapons ?? [],
+          [],
+          null,
+          [],
+          savedState.customAmmo ?? [],
+        );
+        assert.equal(
+          individualBundle.customAmmo?.some(ammo => ammo.id === customEmpAmmo.id) ?? false,
+          false,
+          'the individual character file omits the deleted custom round definition',
+        );
+        assert.equal(
+          individualBundle.character.inventoryItems?.some(
+            item => item.category === 'ammo' && item.itemId === customEmpAmmo.id,
+          ),
+          false,
+          'the individual character file omits the deleted reserve stack',
+        );
+        const parsedIndividual = parseIndividualFile(JSON.stringify(individualBundle));
+        assert.ok(parsedIndividual.ok && parsedIndividual.kind === 'character',
+          'the individual character file remains importable after round deletion');
+        if (!parsedIndividual.ok || parsedIndividual.kind !== 'character') {
+          throw new Error('Expected a valid individual character file after custom-ammo deletion');
+        }
+        const individualImportTarget: CharacterImportSnapshot = {
+          characters: [],
+          customWeapons: [],
+          customArmor: [],
+          customAmmo: [otherCustomAmmo],
+          campaignRaceTags: [],
+        };
+        const importedIndividual = applyPortableCharacterBundle(
+          individualImportTarget,
+          parsedIndividual.bundle,
+          'keep',
+          true,
+          (candidate, importedCharacter) => ({
+            ...candidate,
+            characters: [...candidate.characters, importedCharacter],
+          }),
+        );
+        const reimportedCharacter = importedIndividual.characters.find(
+          character => character.id === characterForIndividualExport.id,
+        );
+        assert.ok(reimportedCharacter, 'the character imports successfully');
+        assert.equal(
+          reimportedCharacter.inventoryItems?.some(
+            item => item.category === 'ammo' && item.itemId === customEmpAmmo.id,
+          ),
+          false,
+          'the deleted reserve stack does not return on individual import',
+        );
+        assert.equal(
+          reimportedCharacter.inventoryItems?.find(
+            item => item.category === 'ammo' && item.itemId === 'arrow',
+          )?.quantity,
+          9,
+          'the character keeps its unrelated arrow reserve after import',
+        );
+        assert.equal(
+          reimportedCharacter.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.ammoTypeId,
+          'arrow',
+          'the valid compatible round remains selected after import',
+        );
+        assert.deepEqual(
+          importedIndividual.customAmmo,
+          [otherCustomAmmo],
+          'an unrelated custom round in the destination campaign remains unchanged',
+        );
 
         await act(async () => {
           await new Promise(resolve => setTimeout(resolve, 0));
