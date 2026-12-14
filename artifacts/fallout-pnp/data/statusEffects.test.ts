@@ -229,3 +229,39 @@ test('cleaned statuses and healed injuries survive switching saved campaigns', (
   assert.equal(reloadedCharacter.currentHp, 6);
   assert.equal(reloadedCharacter.equippedBodyArmorId, 'combat-armor');
 });
+
+test('stored character effects and injuries survive a portable campaign round trip', () => {
+  const active = makeCharacter();
+  const stored = makeCharacter({ id: 'stored-character', inStorage: true });
+  const storedBeforeExport = JSON.parse(JSON.stringify(stored)) as Character;
+  const state = {
+    campaignName: 'Portable effects campaign',
+    characters: clearTemporaryEffectsFromActiveCharacters([active, stored]),
+    customWeapons: [],
+    customArmor: [],
+    customBestiaryTemplates: [],
+    initiativeEntries: [],
+    currentRound: 1,
+    combatActive: false,
+    activeEntryId: null,
+    lootTables: [],
+  };
+
+  const exported = createCampaignBundle(state, []);
+  assert.deepEqual(exported.state.characters.map(character => character.id), [
+    active.id,
+    stored.id,
+  ]);
+  assert.deepEqual(exported.state.characters[0].effects, []);
+  assert.deepEqual(exported.state.characters[0].injuries, active.injuries);
+  assert.deepEqual(exported.state.characters[1], storedBeforeExport);
+
+  const imported = parseCampaignFile(JSON.stringify(exported));
+  assert.equal(imported.ok, true);
+  if (!imported.ok || imported.source !== 'portable') return;
+
+  const [importedActive, importedStored] = imported.bundle.state.characters;
+  assert.deepEqual(importedActive.effects, []);
+  assert.deepEqual(importedActive.injuries, active.injuries);
+  assert.deepEqual(importedStored, storedBeforeExport);
+});
