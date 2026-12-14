@@ -285,8 +285,8 @@ export default function RadioStationsModal({ visible, onClose }: RadioStationsMo
               Choose a station to play or edit its name, description, and track list.
             </Text>
             {radioStations.map(station => {
-              const isSelected = musicEnabled && activeRadioStationId === station.id;
-              const isPlaying = isSelected && isRadioPlaying;
+              const isSelected = activeRadioStationId === station.id;
+              const isPlaying = musicEnabled && isSelected && isRadioPlaying;
               const availableCount = station.songs.filter(song =>
                 !!song.file && availableTracks.some(track => track.file === song.file),
               ).length;

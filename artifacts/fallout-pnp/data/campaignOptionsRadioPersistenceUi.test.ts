@@ -10,8 +10,19 @@ const nativeFlowSource = readFileSync(
   new URL('../e2e/campaign-options-native.yaml', import.meta.url).pathname,
   'utf8',
 );
+const campaignOptionsSource = readFileSync(
+  new URL('../components/CampaignOptionsModal.tsx', import.meta.url).pathname,
+  'utf8',
+);
 const fixturePath = new URL('../e2e/create-legacy-campaign-fixture.mjs', import.meta.url).pathname;
 const portableFixturePath = new URL('../e2e/create-portable-options-fixture.mjs', import.meta.url).pathname;
+
+test('radio station management remains available while playback is off', () => {
+  assert.match(
+    campaignOptionsSource,
+    /\{musicEnabled && \([\s\S]*?VaultRadioNowPlaying[\s\S]*?\)\}\s*<TouchableOpacity[\s\S]*?testID="radio-station-change"/,
+  );
+});
 
 test('native campaign-options cold restart restores custom station, playlist order, labels, and volume', () => {
   const beforeRestart = nativeFlowSource.split('- stopApp')[0];
@@ -41,17 +52,22 @@ test('native campaign-options cold restart restores custom station, playlist ord
   assert.match(coldRestart, /radio-song-artist-2[\s\S]*text: "Campaign Relink Artist"/);
 });
 
-test('native campaign-options removal falls back to playable Vault Radio across restart', () => {
+test('native campaign-options removal preserves the off state and selects Vault Radio across restart', () => {
   const removalFlow = nativeFlowSource
-    .split('# Removing the selected custom station must select Vault Radio immediately.')[1]
+    .split('# Removing the selected custom station while the radio is off')[1]
     ?.split('# Re-importing the older campaign')[0] ?? '';
 
+  assert.match(removalFlow, /radio-toggle[\s\S]*?checked: false[\s\S]*?radio-station-change/);
+  assert.match(removalFlow, /radio-station-play-restart-check-radio[\s\S]*?selected: true/);
+  assert.match(removalFlow, /radio-station-status-restart-check-radio[\s\S]*?text: "Paused"/);
   assert.match(removalFlow, /radio-station-edit-restart-check-radio[\s\S]*radio-station-remove/);
   assert.match(removalFlow, /tapOn: "Remove station"/);
   assert.match(removalFlow, /radio-station-name-vault-radio/);
-  assert.match(removalFlow, /radio-station-status-vault-radio[\s\S]*text: "Currently playing"/);
+  assert.match(removalFlow, /radio-station-status-vault-radio[\s\S]*text: "Paused"/);
+  assert.match(removalFlow, /radio-station-play-vault-radio[\s\S]*?selected: true/);
   assert.match(removalFlow, /- stopApp[\s\S]*- launchApp/);
-  assert.match(removalFlow, /radio-toggle[\s\S]*checked: true/);
+  assert.match(removalFlow, /radio-toggle[\s\S]*checked: false/);
+  assert.match(removalFlow, /radio-station-status-vault-radio[\s\S]*text: "Paused"/);
   assert.match(removalFlow, /assertNotVisible:[\s\S]*radio-station-name-restart-check-radio/);
 });
 

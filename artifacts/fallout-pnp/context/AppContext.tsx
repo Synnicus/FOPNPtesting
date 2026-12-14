@@ -4762,7 +4762,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const activeRadioStationId = radioStations.some(station => station.id === s.activeRadioStationId)
         ? s.activeRadioStationId
         : DEFAULT_RADIO_STATION_ID;
-      return { ...s, radioStations, activeRadioStationId };
+      return { ...s, radioStations, activeRadioStationId, musicEnabled: s.musicEnabled };
     });
   }, []);
 

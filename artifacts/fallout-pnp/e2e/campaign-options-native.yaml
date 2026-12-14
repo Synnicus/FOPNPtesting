@@ -282,7 +282,23 @@ appId: ${APP_ID}
 - assertNotVisible:
     id: radio-station-name-removable-check-radio
 
-# Removing the selected custom station must select Vault Radio immediately.
+# Removing the selected custom station while the radio is off must keep the
+# radio off and select Vault Radio as the saved fallback.
+- tapOn:
+    id: radio-stations-close
+- tapOn:
+    id: radio-toggle
+- assertVisible:
+    id: radio-toggle
+    checked: false
+- tapOn:
+    id: radio-station-change
+- assertVisible:
+    id: radio-station-play-restart-check-radio
+    selected: true
+- assertVisible:
+    id: radio-station-status-restart-check-radio
+    text: "Paused"
 - tapOn:
     id: radio-station-edit-restart-check-radio
 - scrollUntilVisible:
@@ -297,15 +313,26 @@ appId: ${APP_ID}
     id: radio-station-name-vault-radio
 - assertVisible:
     id: radio-station-status-vault-radio
-    text: "Currently playing"
+    text: "Paused"
+- assertVisible:
+    id: radio-station-play-vault-radio
+    selected: true
 - assertNotVisible:
     id: radio-station-name-restart-check-radio
 - tapOn:
     id: radio-stations-close
+- scrollUntilVisible:
+    element:
+      id: radio-toggle
+      checked: false
+    direction: UP
+- assertVisible:
+    id: radio-toggle
+    checked: false
 - tapOn: "Close campaign options"
 
 # Removing the selected custom station must keep Vault Radio selected and
-# playable after a full stop and relaunch.
+# playback off after a full stop and relaunch.
 - stopApp
 - launchApp
 - tapOn: "Campaign"
@@ -314,18 +341,21 @@ appId: ${APP_ID}
 - scrollUntilVisible:
     element:
       id: radio-toggle
-      checked: true
+      checked: false
     direction: DOWN
 - assertVisible:
     id: radio-toggle
-    checked: true
+    checked: false
 - tapOn:
     id: radio-station-change
 - assertVisible:
     id: radio-station-name-vault-radio
 - assertVisible:
     id: radio-station-status-vault-radio
-    text: "Currently playing"
+    text: "Paused"
+- assertVisible:
+    id: radio-station-play-vault-radio
+    selected: true
 - assertNotVisible:
     id: radio-station-name-restart-check-radio
 - tapOn:

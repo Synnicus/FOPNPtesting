@@ -1172,29 +1172,6 @@ export default function CampaignOptionsModal({
                   onPrevious={skipPrevious}
                   onNext={skipNext}
                 />
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Change Radio Station"
-                  testID="radio-station-change"
-                  onPress={() => setShowRadioStations(true)}
-                  style={{
-                    minHeight: 46,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 9,
-                    paddingHorizontal: 12,
-                    borderWidth: 1,
-                    borderColor: palette.border,
-                    borderRadius: palette.radius,
-                    backgroundColor: palette.secondary,
-                  }}
-                >
-                  <Feather name="radio" size={15} color={palette.primary} />
-                  <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: palette.primary, letterSpacing: 0.5 }}>
-                    Change Radio Station
-                  </Text>
-                </TouchableOpacity>
                 <PreferenceSliderRow
                   label="Radio volume"
                   description="Set the radio volume."
@@ -1204,6 +1181,29 @@ export default function CampaignOptionsModal({
                 />
               </>
             )}
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Change Radio Station"
+              testID="radio-station-change"
+              onPress={() => setShowRadioStations(true)}
+              style={{
+                minHeight: 46,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 9,
+                paddingHorizontal: 12,
+                borderWidth: 1,
+                borderColor: palette.border,
+                borderRadius: palette.radius,
+                backgroundColor: palette.secondary,
+              }}
+            >
+              <Feather name="radio" size={15} color={palette.primary} />
+              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: palette.primary, letterSpacing: 0.5 }}>
+                Change Radio Station
+              </Text>
+            </TouchableOpacity>
             {musicEnabled && hasPlaybackError && (
               <Text accessibilityRole="alert" style={{ fontSize: 11, lineHeight: 16, fontFamily: 'Inter_600SemiBold', color: palette.destructive }}>
                 Unable to load this station. Check the connection and audio files.
