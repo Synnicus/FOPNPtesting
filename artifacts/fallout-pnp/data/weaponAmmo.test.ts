@@ -646,6 +646,55 @@ test('poison fuel checks every eligible creature in the selected flamethrower st
   assert.match(combatPoisonApply, /addEffect\(result\.targetId,\s*makePoisonedEffect\(result\.poison,\s*weapon\.name\)\)/);
 });
 
+test('poison fuel follows hex-grid stream cells and checks each creature independently', () => {
+  const poisonPack = AMMO_TYPES.find(candidate => candidate.id === 'flamer_poison_gas_pack');
+  assert.ok(poisonPack?.poison);
+
+  const board = createTacticalBoard();
+  board.grid = 'hex';
+  const source = makeBoardToken('hex-flamer-attacker', { q: 5, r: 5 });
+  const aim = makeBoardToken('hex-stream-aim', { q: 8, r: 12 });
+  const streamTargets = [
+    makeBoardToken('hex-stream-a', { q: 5, r: 6 }),
+    makeBoardToken('hex-stream-b', { q: 6, r: 6 }),
+    makeBoardToken('hex-stream-c', { q: 6, r: 7 }),
+    makeBoardToken('hex-stream-d', { q: 6, r: 8 }),
+    makeBoardToken('hex-adjacent', { q: 5, r: 7 }),
+    makeBoardToken('hex-past-four-cells', { q: 7, r: 8 }),
+  ];
+  const targetIds = poisonStreamTargetIds(source, aim, board, streamTargets);
+  assert.deepEqual(
+    targetIds,
+    ['hex-stream-a', 'hex-stream-b', 'hex-stream-c', 'hex-stream-d'],
+    'the four hexes traced from the selected aim include stream creatures and exclude adjacent or out-of-range creatures',
+  );
+
+  const resistanceByTarget: Record<string, number> = {
+    'hex-stream-a': 0,
+    'hex-stream-b': 25,
+    'hex-stream-c': 50,
+    'hex-stream-d': 75,
+  };
+  const rolls: number[] = [];
+  const exposures = resolvePoisonStream(
+    poisonPack.poison,
+    targetIds.map(id => ({ id, poisonResistance: resistanceByTarget[id]! })),
+    () => {
+      const roll = [1, 25, 51, 76][rolls.length]!;
+      rolls.push(roll);
+      return roll;
+    },
+  );
+
+  assert.deepEqual(rolls, [1, 25, 51, 76], 'each of the four selected stream targets receives a separate resistance roll');
+  assert.deepEqual(exposures.map(({ targetId, roll, applied }) => [targetId, roll, applied]), [
+    ['hex-stream-a', 1, true],
+    ['hex-stream-b', 25, false],
+    ['hex-stream-c', 51, true],
+    ['hex-stream-d', 76, true],
+  ]);
+});
+
 test('double-shot profiles multiply weapon and legacy ammunition damage without changing a single shot', () => {
   const weapon = weaponById('winchester_sawed_off_shotgun');
   const ammo = AMMO_TYPES.find(candidate => candidate.id === '12ga_buckshot');
