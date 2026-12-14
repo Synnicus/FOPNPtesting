@@ -107,6 +107,15 @@ function getWeaponSoundAssetFiles(): Map<string, string> {
     .map(([, profileId, assetPath]) => [profileId, assetPath]));
 }
 
+function getLegacyAttackSoundAssetFiles(): Map<string, string> {
+  const mapStart = combatSoundAssets.indexOf('export const COMBAT_LEGACY_ATTACK_SOUND_ASSETS');
+  const mapEnd = combatSoundAssets.indexOf('\n};', mapStart);
+  assert.ok(mapStart >= 0 && mapEnd >= 0, 'Expected the legacy attack sound asset map');
+  const mapSource = combatSoundAssets.slice(mapStart, mapEnd);
+  return new Map([...mapSource.matchAll(/^\s*(\w+): require\('\.\.\/assets\/([^']+\.(?:wav|mp3))'\),?$/gm)]
+    .map(([, family, assetPath]) => [family, assetPath]));
+}
+
 test('attack sounds map explosive attacks, thrown items, and existing weapon families', () => {
   assert.equal(getCombatAttackSoundFamily({
     category: 'smallGuns', damageType: 'normal', name: 'Pipe Rifle',
@@ -228,6 +237,78 @@ test('double-shot playback emits both mapped shotgun reports without changing bu
     'burst report count and timing stay unchanged',
   );
   assert.equal(burst.intervalMs, doubleShot.intervalMs);
+});
+
+test('double-shot fallback plays two legacy firearm reports while single and burst counts stay unchanged', () => {
+  const missingProfile = getCombatWeaponSoundProfile(undefined);
+  assert.equal(missingProfile, undefined, 'The fallback path has no mapped weapon profile');
+
+  const legacyAssetFiles = getLegacyAttackSoundAssetFiles();
+  const firearmAssetPath = legacyAssetFiles.get('firearm');
+  assert.equal(firearmAssetPath, 'combat-firearm-shot.wav');
+  assert.ok(existsSync(new URL(`../assets/${firearmAssetPath}`, import.meta.url)), 'The legacy firearm cue exists');
+
+  const played: Array<{ shotIndex: number; source: string; atMs: number }> = [];
+  let nowMs = 0;
+  let nextTimerId = 0;
+  const timers = new Map<number, { callback: () => void; dueAtMs: number }>();
+  const scheduler = {
+    now: () => nowMs,
+    setTimeout: (callback: () => void, delayMs: number) => {
+      const timerId = ++nextTimerId;
+      timers.set(timerId, { callback, dueAtMs: nowMs + delayMs });
+      return timerId;
+    },
+    clearTimeout: (timer: unknown) => { timers.delete(timer as number); },
+  };
+  const playback = createCombatAttackSoundPlayback(
+    [{ pause: () => {} }, { pause: () => {} }, { pause: () => {} }],
+    scheduler,
+  );
+  const legacySource = firearmAssetPath;
+  const playFallbackSequence = (shotCount: number) => {
+    played.length = 0;
+    nowMs = 0;
+    timers.clear();
+    playback.play({
+      shotCount,
+      intervalMs: getCombatAttackSoundIntervalMs('firearm'),
+      tailDurationMs: 1000,
+      isEnabled: () => true,
+      playShot: shotIndex => played.push({ shotIndex, source: legacySource, atMs: nowMs }),
+    });
+
+    while (timers.size > 0) {
+      const [timerId, timer] = [...timers.entries()]
+        .sort(([, left], [, right]) => left.dueAtMs - right.dueAtMs)[0];
+      nowMs = timer.dueAtMs;
+      timers.delete(timerId);
+      timer.callback();
+    }
+    return [...played];
+  };
+
+  const singleShot = playFallbackSequence(getCombatAttackSoundShotCount({
+    isBurst: false, burstShots: 6, doubleShotActive: false,
+  }));
+  assert.deepEqual(singleShot.map(shot => shot.source), [firearmAssetPath]);
+
+  const doubleShot = playFallbackSequence(getCombatAttackSoundShotCount({
+    isBurst: false, burstShots: 6, doubleShotActive: true,
+  }));
+  assert.deepEqual(doubleShot, [
+    { shotIndex: 0, source: firearmAssetPath, atMs: 0 },
+    { shotIndex: 1, source: firearmAssetPath, atMs: getCombatAttackSoundIntervalMs('firearm') },
+  ], 'a double-shot plays the legacy firearm cue once for each barrel');
+
+  const burst = playFallbackSequence(getCombatAttackSoundShotCount({
+    isBurst: true, burstShots: 6, doubleShotActive: false,
+  }));
+  assert.deepEqual(burst.map(shot => shot.source), Array(6).fill(firearmAssetPath));
+  assert.deepEqual(burst.map(shot => shot.shotIndex), [0, 1, 2, 3, 4, 5]);
+
+  assert.match(combatScreen, /const source = profile\s*\?\s*getCombatWeaponSoundAsset\(profile\.id,\s*customCombatWeaponSoundProfiles\)\s*:\s*fallbackSource;/);
+  assert.match(combatScreen, /playShot: \(_shotIndex, playerIndex\) => playCombatSfx\(\s*source,/);
 });
 
 test('burst players stay reserved through each tail and queue instead of replacing an active cue', () => {
