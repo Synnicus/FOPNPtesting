@@ -3154,13 +3154,19 @@ test('AppProvider campaign storage lifecycle', async (t) => {
     await t.test('portable campaign import and reload preserve compatible custom ammo selections', async () => {
       storage.clear();
       campaign = undefined;
+      const otherCustomAmmo: AmmoType = {
+        ...customEmpAmmo,
+        id: 'campaign-other-ammo',
+        name: 'Campaign Other Round',
+      };
       const ammoBow: Weapon = {
         ...BUILT_IN_WEAPONS.find(weapon => weapon.id === 'wooden_bow')!,
         id: 'campaign-custom-ammo-bow',
         name: 'Campaign Custom Ammo Bow',
-        compatibleAmmo: [customEmpAmmo.id, 'arrow'],
+        compatibleAmmo: [customEmpAmmo.id, otherCustomAmmo.id, 'arrow'],
         isCustom: true,
       };
+      const otherRoundLoadedCharacterId = 'custom-ammo-other-selected';
       const characterWithAmmo = (id: string, ammoTypeId?: string): Character => ({
         ...legacyNpc,
         id,
@@ -3171,6 +3177,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         inventoryItems: [
           ...(legacyNpc.inventoryItems ?? []),
           { category: 'ammo', itemId: customEmpAmmo.id, quantity: 6 },
+          { category: 'ammo', itemId: otherCustomAmmo.id, quantity: 4 },
           { category: 'ammo', itemId: 'arrow', quantity: 9 },
         ],
         weaponAmmoStates: [{
@@ -3182,15 +3189,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       });
       const importedCharacters = [
         characterWithAmmo('custom-ammo-selected', customEmpAmmo.id),
+        characterWithAmmo(otherRoundLoadedCharacterId, otherCustomAmmo.id),
         characterWithAmmo('custom-ammo-not-selected'),
         characterWithAmmo('custom-ammo-incompatible', '10mm_ap'),
         characterWithAmmo('custom-ammo-definition-missing', 'removed-custom-round'),
       ];
-      const otherCustomAmmo: AmmoType = {
-        ...customEmpAmmo,
-        id: 'campaign-other-ammo',
-        name: 'Campaign Other Round',
-      };
       const portableBundle = createCampaignBundle({
         ...fixture,
         characters: importedCharacters,
@@ -3230,6 +3233,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             selectionFor(characters.find(character => character.id === 'custom-ammo-selected')!),
             customEmpAmmo.id,
             `${stage}: compatible custom round remains selected`,
+          );
+          assert.equal(
+            selectionFor(characters.find(character => character.id === otherRoundLoadedCharacterId)!),
+            otherCustomAmmo.id,
+            `${stage}: the other custom round remains selected`,
           );
           for (const id of [
             'custom-ammo-not-selected',
@@ -3330,13 +3338,18 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await act(async () => nativeButtons[1]?.onPress?.());
         assert.equal(currentCampaign().customAmmo.some(ammo => ammo.id === customEmpAmmo.id), false,
           'confirming deletion removes the custom ammo definition');
-        assert.equal(currentCampaign().customWeapons[0]?.compatibleAmmo?.includes(customEmpAmmo.id), false,
-          'confirming deletion removes the round from custom weapon compatibility');
+        assert.deepEqual(currentCampaign().customAmmo, [otherCustomAmmo],
+          'confirming deletion preserves the other custom ammo definition unchanged');
+        assert.deepEqual(currentCampaign().customWeapons[0]?.compatibleAmmo, [otherCustomAmmo.id, 'arrow'],
+          'confirming deletion removes only that round from custom weapon compatibility');
         for (const character of currentCampaign().characters) {
           assert.equal(character.weaponAmmoStates.some(state => state.ammoTypeId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion clears the saved ammo selection`);
-          assert.equal(character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.currentAmmo, 0,
-            `${character.name}: confirming deletion discards rounds loaded with the deleted custom ammo`);
+            assert.equal(
+              character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.currentAmmo,
+              character.id === otherRoundLoadedCharacterId ? 1 : 0,
+              `${character.name}: confirming deletion discards only the deleted round's loaded rounds`,
+            );
           assert.equal(character.inventoryItems?.some(item => item.category === 'ammo' && item.itemId === customEmpAmmo.id), false,
             `${character.name}: confirming deletion discards the reserve rounds`);
         }
@@ -3364,15 +3377,23 @@ test('AppProvider campaign storage lifecycle', async (t) => {
               [{ category: 'ammo', itemId: 'arrow', quantity: 9 }],
               `${stage}: ${character.name} keeps the unrelated arrow reserve unchanged`,
             );
+            assert.deepEqual(
+              character.inventoryItems?.filter(item => item.category === 'ammo' && item.itemId === otherCustomAmmo.id),
+              [{ category: 'ammo', itemId: otherCustomAmmo.id, quantity: 4 }],
+              `${stage}: ${character.name} keeps the other custom-round reserve unchanged`,
+            );
             assert.equal(
               character.weaponAmmoStates.some(state => state.ammoTypeId === customEmpAmmo.id),
               false,
               `${stage}: ${character.name} has no combat reserve selected for the deleted round`,
             );
+            const weaponAmmoState = character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id);
+            assert.equal(weaponAmmoState?.ammoTypeId, otherCustomAmmo.id,
+              `${stage}: ${character.name} retains a compatible custom round selection`);
             assert.equal(
-              character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.currentAmmo,
-              0,
-              `${stage}: ${character.name} has no loaded combat reserve from the deleted round`,
+              weaponAmmoState?.currentAmmo,
+              character.id === otherRoundLoadedCharacterId ? 1 : 0,
+              `${stage}: ${character.name} loses only deleted-round loads and retains other-round loads`,
             );
           }
         };
@@ -3409,7 +3430,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           );
           assert.deepEqual(
             campaignState.customWeapons?.[0]?.compatibleAmmo,
-            ['arrow'],
+            [otherCustomAmmo.id, 'arrow'],
             `${stage}: the custom weapon keeps its remaining ammo compatibility`,
           );
           for (const character of campaignState.characters) {
@@ -3427,7 +3448,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
             );
             assert.equal(
               character.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.ammoTypeId,
-              'arrow',
+              otherCustomAmmo.id,
               `${stage}: ${character.name} uses the remaining compatible round`,
             );
           }
@@ -3509,8 +3530,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         );
         assert.equal(
           reimportedCharacter.weaponAmmoStates.find(state => state.weaponId === ammoBow.id)?.ammoTypeId,
-          'arrow',
-          'the valid compatible round remains selected after import',
+          otherCustomAmmo.id,
+          'the valid remaining custom round stays selected after import',
         );
         assert.deepEqual(
           importedIndividual.customAmmo,
@@ -3559,6 +3580,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           portableImport.bundle.state.customAmmo ?? [],
           'portable export',
         );
+        assertDeletedRoundCampaign(
+          portableImport.bundle.state,
+          equipmentBeforeDeletion,
+          'portable export',
+        );
         assertDeletedAmmoSettingsStayRemoved(
           portableImport.bundle.state.ammoWeightProfiles ?? {},
           portableImport.bundle.state.areaProfileRangeOverrides ?? {},
@@ -3576,6 +3602,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           currentCampaign().customAmmo,
           'portable import',
         );
+        assertDeletedRoundCampaign(
+          currentCampaign(),
+          equipmentBeforeDeletion,
+          'portable import',
+        );
         assertDeletedAmmoSettingsStayRemoved(
           currentCampaign().ammoWeightProfiles,
           currentCampaign().areaProfileRangeOverrides,
@@ -3586,6 +3617,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         renderer = undefined;
         campaign = undefined;
         const restoredAfterDeletion = await mount();
+        assertDeletedRoundCampaign(
+          restoredAfterDeletion,
+          equipmentBeforeDeletion,
+          'storage reload after portable import',
+        );
         assertDeletedReservesStayRemoved(
           restoredAfterDeletion.characters,
           restoredAfterDeletion.customAmmo,
