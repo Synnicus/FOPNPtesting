@@ -1438,6 +1438,59 @@ test('an unreadable portrait does not block the rest of a campaign import', asyn
   assert.equal(restored.state.characters.length, 2);
 });
 
+test('a failed vehicle portrait does not block other campaign portraits', async () => {
+  const characterAsset = portraitAsset(character.id, 'image/png', 'AQID');
+  const brokenVehicle = { ...BUILT_IN_VEHICLES[0], id: 'broken-photo-vehicle', name: 'Broken Photo Vehicle', isCustom: true };
+  const validVehicle = { ...BUILT_IN_VEHICLES[0], id: 'valid-photo-vehicle', name: 'Valid Photo Vehicle', isCustom: true };
+  const brokenVehicleAsset = vehiclePortraitAsset(brokenVehicle.id, 'image/png', 'BAUG');
+  const validVehicleAsset = vehiclePortraitAsset(validVehicle.id, 'image/png', 'BwgJ');
+  assert.ok(characterAsset && brokenVehicleAsset && validVehicleAsset);
+
+  const source = createCampaignBundle(
+    { ...state, customVehicles: [brokenVehicle, validVehicle] },
+    [characterAsset, brokenVehicleAsset, validVehicleAsset],
+  );
+  const parsed = parseCampaignFile(JSON.stringify(source));
+  assert.ok(parsed.ok && parsed.source === 'portable');
+  if (!parsed.ok || parsed.source !== 'portable') return;
+
+  let committedState: CampaignStateSnapshot | undefined;
+  const outcome = await restoreAndCommitCampaign<{ ok: boolean; message?: string }>(
+    parsed.bundle,
+    async asset => {
+      if (asset.kind === 'vehicle-portrait' && asset.vehicleId === brokenVehicle.id) {
+        throw new Error('simulated vehicle portrait restoration failure');
+      }
+      return `restored://${portraitOwnerId(asset)}`;
+    },
+    async importedState => {
+      committedState = importedState;
+      return { ok: true };
+    },
+    () => {},
+    (failures): { ok: boolean; message?: string } => ({
+      ok: false,
+      message: `${failures.length} portrait restoration failed.`,
+    }),
+    undefined,
+    { allowPartialRestore: true },
+  );
+
+  assert.equal(outcome.result.ok, true, 'the campaign commits when partial portrait restoration is allowed');
+  assert.equal(outcome.restoration.restored, 2);
+  assert.equal(outcome.restoration.failed, 1);
+  assert.deepEqual(outcome.restoration.failures, [{ kind: 'vehicle', name: brokenVehicle.name }]);
+  assert.equal(committedState?.characters[0]?.portrait, `restored://${character.id}`);
+  assert.equal(
+    committedState?.customVehicles?.find(vehicle => vehicle.id === validVehicle.id)?.portrait,
+    `restored://${validVehicle.id}`,
+  );
+  assert.equal(
+    committedState?.customVehicles?.find(vehicle => vehicle.id === brokenVehicle.id)?.portrait,
+    undefined,
+  );
+});
+
 test('failed character preparation leaves the active campaign and saved snapshot unchanged', () => {
   const importedTag: CampaignRaceTag = { id: 'new-race-tag', label: 'New Race Tag' };
   const importedCharacter = {

@@ -425,6 +425,7 @@ export default function CampaignScreen() {
           progress => setOperationProgress(progress.stage === 'commit'
             ? 'Saving campaign…'
             : `Restoring campaign portraits (${progress.completed}/${progress.total})…`),
+          { allowPartialRestore: true },
         );
         restored = outcome.restoration.restored;
         failed = outcome.restoration.failed;

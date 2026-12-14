@@ -47,6 +47,10 @@ test('campaign import explanations reach localized status messages in both scree
 
   assert.match(tabImport, /if \(!result\.ok\)\s*\{\s*showStatus\('error', result\.message\)/,
     'the campaign tab preserves the importer’s specific rejection or save-failure explanation');
+  assert.match(tabImport, /allowPartialRestore:\s*true/,
+    'a campaign import continues when an embedded portrait cannot be restored');
+  assert.match(tabImport, /failed > 0[\s\S]*?could not be restored/,
+    'a successful campaign import reports portraits that could not be restored');
   assert.match(tabFileImport, /const error = campaign\.error\.includes\('individual asset file'\)\s*\? individual\.error\s*:\s*campaign\.error;\s*showStatus\('error', error\)/,
     'campaign-file parsing errors are not replaced with a generic message');
   assert.match(savedCampaignLoad, /if \(!validated\.ok\)\s*\{\s*setStatus\(validated\.error\)/,
