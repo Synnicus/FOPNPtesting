@@ -125,6 +125,32 @@ test('cleared statuses and active injuries persist through a campaign save/reloa
   assert.deepEqual(reloadedStored, storedBeforeCleanup);
 });
 
+test('clears active characters but preserves combat devices with temporary effects exactly', () => {
+  const active = makeCharacter();
+  const combatDevice = makeCharacter({
+    id: 'combat-device',
+    name: 'Placed Mine',
+    combatDevice: {
+      kind: 'mine',
+      weaponId: 'frag-mine',
+      ownerCharacterId: active.id,
+      status: 'armed',
+    },
+  });
+  const combatDeviceBeforeCleanup = JSON.parse(JSON.stringify(combatDevice));
+
+  const [cleanedActive, preservedCombatDevice] =
+    clearTemporaryEffectsFromActiveCharacters([active, combatDevice]);
+
+  assert.deepEqual(cleanedActive.effects, []);
+  assert.deepEqual(cleanedActive.conditions, []);
+  assert.equal(cleanedActive.isKnockedOut, false);
+  assert.equal(cleanedActive.knockOutRoundsLeft, 0);
+  assert.equal(cleanedActive.combatDefenseSuppressed, false);
+  assert.deepEqual(cleanedActive.areaEffects, []);
+  assert.deepEqual(preservedCombatDevice, combatDeviceBeforeCleanup);
+});
+
 test('healed injuries remain inactive after a campaign save/reload round trip', () => {
   const attributedInjury = createCombatInjury(
     'broken-arm',
