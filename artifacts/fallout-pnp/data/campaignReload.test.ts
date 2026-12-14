@@ -80,6 +80,12 @@ import { getCampaignChemConditionTagId } from './chems.ts';
 import { computeInjurySkillPenalty } from './injuries.ts';
 import { computeConditionModifiers, getAllConditionDefinitions, getConditionDefinition } from './conditions.ts';
 import { karmaGroupFor, karmaTitleFor } from './karma.ts';
+import {
+  recoverNativeCampaigns,
+  saveNativeCampaign,
+  type CampaignArchiveFiles,
+} from './nativeCampaignLibrary.ts';
+import { type RadioStation } from './radioStations.ts';
 
 const STORAGE_KEY = '@fallout_pnp_v4';
 
@@ -6706,6 +6712,147 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         renderer = undefined;
         campaign = undefined;
       }
+    });
+
+    await t.test('saved campaigns restore independent radio selections, playlists, and labels', async () => {
+      storage.clear();
+      if (renderer) await act(async () => renderer!.unmount());
+      renderer = undefined;
+      campaign = undefined;
+      await mount();
+
+      const archives = new Map<string, string>();
+      const files: CampaignArchiveFiles = {
+        names: () => [...archives.keys()],
+        read: name => archives.get(name) ?? null,
+        write: (name, text) => { archives.set(name, text); },
+        move: (from, to) => {
+          const text = archives.get(from);
+          if (text === undefined || archives.has(to)) throw new Error('Invalid archive move.');
+          archives.set(to, text);
+          archives.delete(from);
+        },
+        remove: name => { archives.delete(name); },
+      };
+      const alphaStation: RadioStation = {
+        id: 'campaign-alpha-station',
+        name: 'Dusty Trails',
+        description: 'Alpha campaign songs',
+        songs: [
+          { id: 'alpha-song-2', file: 'alpha-two.mp3', title: 'Second Dusty Song', artist: 'Alpha Artist' },
+          { id: 'alpha-song-1', file: 'alpha-one.mp3', title: 'First Dusty Song', artist: 'Alpha Artist' },
+        ],
+      };
+      const betaStation: RadioStation = {
+        id: 'campaign-beta-station',
+        name: 'Neon Highway',
+        description: 'Beta campaign songs',
+        songs: [
+          { id: 'beta-song-1', file: 'beta-one.mp3', title: 'Neon Opening', artist: 'Beta Artist' },
+          { id: 'beta-song-2', file: 'beta-two.mp3', title: 'Neon Finale', artist: 'Beta Artist' },
+        ],
+      };
+      let updatedAt = 1;
+      const saveActiveCampaign = (id: string, name: string) => {
+        const campaignJson = JSON.stringify(createCampaignBundle(
+          JSON.parse(currentCampaign().exportCampaign()),
+          [],
+        ));
+        saveNativeCampaign(files, {
+          id,
+          name,
+          description: '',
+          updatedAt: updatedAt++,
+          campaignJson,
+        });
+      };
+      const loadSavedCampaign = async (id: string, name: string) => {
+        const record = recoverNativeCampaigns(files).find(item => item.id === id);
+        assert.ok(record, `${name} exists in the saved campaign library`);
+        const parsed = parseCampaignFile(record.campaignJson);
+        assert.ok(parsed.ok && parsed.source === 'portable', `${name} has a valid saved campaign bundle`);
+        if (!parsed.ok || parsed.source !== 'portable') throw new Error(`Could not parse ${name}.`);
+        await act(async () => {
+          assert.deepEqual(
+            await currentCampaign().importCampaign(JSON.stringify({
+              ...parsed.bundle.state,
+              campaignName: record.name,
+            })),
+            { ok: true },
+          );
+        });
+      };
+
+      await act(async () => {
+        currentCampaign().saveRadioStations([alphaStation]);
+        currentCampaign().selectRadioStation(alphaStation.id);
+      });
+      saveActiveCampaign('campaign-alpha', 'Alpha campaign');
+      await act(async () => {
+        currentCampaign().saveRadioStations([betaStation]);
+        currentCampaign().selectRadioStation(betaStation.id);
+      });
+      saveActiveCampaign('campaign-beta', 'Beta campaign');
+
+      await act(async () => {
+        const stations = currentCampaign().radioStations.map(station => station.id === betaStation.id
+          ? {
+            ...station,
+            name: 'Neon Highway: After Dark',
+            description: 'Beta campaign, revised playlist',
+            songs: [...station.songs].reverse(),
+          }
+          : station);
+        currentCampaign().saveRadioStations(stations);
+      });
+      const betaEdited = currentCampaign().radioStations.find(station => station.id === betaStation.id)!;
+      saveActiveCampaign('campaign-beta', 'Beta campaign');
+
+      await loadSavedCampaign('campaign-alpha', 'Alpha campaign');
+      assert.equal(currentCampaign().activeRadioStationId, alphaStation.id,
+        'loading Alpha restores its selected custom station');
+      assert.deepEqual(
+        currentCampaign().radioStations.find(station => station.id === alphaStation.id),
+        alphaStation,
+        'loading Alpha restores its station name, description, song labels, and order',
+      );
+
+      const alphaEdited: RadioStation = {
+        ...alphaStation,
+        name: 'Dusty Trails: Revisited',
+        description: 'Alpha campaign, updated songs',
+        songs: [
+          { ...alphaStation.songs[1], title: 'Revised First Dusty Song' },
+          alphaStation.songs[0],
+        ],
+      };
+      await act(async () => {
+        currentCampaign().saveRadioStations(currentCampaign().radioStations.map(station =>
+          station.id === alphaEdited.id ? alphaEdited : station));
+      });
+      saveActiveCampaign('campaign-alpha', 'Alpha campaign');
+
+      await loadSavedCampaign('campaign-beta', 'Beta campaign');
+      assert.equal(currentCampaign().activeRadioStationId, betaStation.id,
+        'loading Beta restores its own selected custom station');
+      assert.deepEqual(
+        currentCampaign().radioStations.find(station => station.id === betaStation.id),
+        betaEdited,
+        'loading Beta restores its edited labels and reordered songs',
+      );
+      assert.notDeepEqual(
+        currentCampaign().radioStations.find(station => station.id === alphaStation.id),
+        alphaEdited,
+        'Alpha edits are not copied into the separate Beta archive',
+      );
+
+      await loadSavedCampaign('campaign-alpha', 'Alpha campaign');
+      assert.equal(currentCampaign().activeRadioStationId, alphaStation.id);
+      assert.deepEqual(
+        currentCampaign().radioStations.find(station => station.id === alphaStation.id),
+        alphaEdited,
+        'saving and reloading Alpha preserves its later edits independently',
+      );
     });
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
