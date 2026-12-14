@@ -202,18 +202,36 @@ async function stopProcess(child) {
   });
 }
 
+const expectedBaseKinds = {
+  'base-fallback': 'fallback',
+  'base-portrait': 'portrait',
+  'base-stl': 'stl',
+  'base-glb': 'glb',
+  'base-glb-rotated-offset': 'glb',
+  'base-textured-glb': 'glb',
+  'base-shared-textured-glb': 'glb',
+  'base-invalid-model': 'portrait',
+  'base-invalid-stl': 'portrait',
+};
+
+function baseContactsReadyExpression() {
+  return `(() => {
+    const text = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
+    if (!text) return false;
+    let contacts;
+    try { contacts = JSON.parse(text); } catch { return false; }
+    return Object.entries(${JSON.stringify(expectedBaseKinds)}).every(([characterId, expectedKind]) => {
+      const contact = contacts[characterId];
+      return contact
+        && contact.kind === expectedKind
+        && Number.isFinite(contact.visibleBottom)
+        && Number.isFinite(contact.baseTop);
+    });
+  })()`;
+}
+
 function assertBaseContacts(contacts, label) {
-  for (const [characterId, expectedKind] of Object.entries({
-    'base-fallback': 'fallback',
-    'base-portrait': 'portrait',
-    'base-stl': 'stl',
-    'base-glb': 'glb',
-    'base-glb-rotated-offset': 'glb',
-    'base-textured-glb': 'glb',
-    'base-shared-textured-glb': 'glb',
-    'base-invalid-model': 'portrait',
-    'base-invalid-stl': 'portrait',
-  })) {
+  for (const [characterId, expectedKind] of Object.entries(expectedBaseKinds)) {
     const contact = contacts[characterId];
     assert.ok(contact, `${label}: ${characterId} should render in the browser`);
     assert.equal(contact.kind, expectedKind, `${label}: ${characterId} should use its intended artwork`);
@@ -310,8 +328,7 @@ try {
   await waitFor(
     `(() => {
       const canvas = document.querySelector('canvas');
-      const results = document.querySelector('[data-testid="character-base-contact-results"]')?.textContent;
-      return canvas && canvas.width > 0 && canvas.height > 0 && results && Object.keys(JSON.parse(results)).length === 9;
+      return canvas && canvas.width > 0 && canvas.height > 0 && ${baseContactsReadyExpression()};
     })()`,
     'fallback, portrait, STL, and transformed GLB figures including an embedded-texture model in the live WebGL scene',
   );
@@ -330,35 +347,6 @@ try {
     initialModels.find(model => model.characterId === 'base-textured-glb')?.modelDataUri,
     'Both textured combatants should use the exact same embedded GLB data',
   );
-  assertBaseContacts(initialContacts, 'Default artwork scale');
-  const alphaTrace = JSON.parse(await evaluate(`JSON.stringify({
-    draws: window.__characterBaseAlphaDraws,
-    reads: window.__characterBaseAlphaReads,
-  })`));
-  assert.deepEqual(alphaTrace.draws, [{
-    sourceWidth: 2048,
-    sourceHeight: 4096,
-    sampleWidth: 256,
-    sampleHeight: 512,
-  }], 'The large portrait should be drawn into a proportionally scaled alpha sample');
-  assert.ok(alphaTrace.reads.some(({ width, height }) => width === 256 && height === 512),
-    'The large portrait should use its expected bounded alpha sample');
-  assert.ok(alphaTrace.reads.every(({ width, height }) => width <= 512 && height <= 512),
-    'Alpha detection should keep every pixel buffer within the bounded sample dimensions');
-  assert.ok(Math.abs(initialContacts['base-portrait'].visibleAlphaTopInset - 512) <= 8,
-    'The scaled scan should preserve the large portrait top margin in source pixels');
-  assert.ok(Math.abs(initialContacts['base-portrait'].visibleAlphaBottomInset - 512) <= 8,
-    'The scaled scan should preserve the large portrait bottom margin in source pixels');
-  assert.ok(initialContacts['base-portrait'].visibleAlphaTopInset >= 1,
-    'The portrait fixture should have transparent pixels above its visible artwork');
-  assert.ok(initialContacts['base-portrait'].visibleAlphaBottomInset >= 1,
-    'The portrait fixture should have transparent pixels below its visible artwork');
-  assert.equal(initialContacts['base-portrait'].imageScale, 1,
-    'The portrait fixture should begin at its default zoom');
-  for (const characterId of ['base-glb', 'base-glb-rotated-offset', 'base-textured-glb', 'base-shared-textured-glb']) {
-    assert.equal(initialContacts[characterId].modelScale, 1,
-      `The ${characterId} fixture should begin at its default model scale`);
-  }
   await waitFor(
     `document.querySelector('[data-testid="character-base-texture-board-status"]')?.textContent === '1/1'`,
     'the combat board to render the embedded GLB texture through its material map',
@@ -392,6 +380,35 @@ try {
     `!document.querySelector('[data-testid="board-model-manager"]')`,
     'the model manager preview to close before board interactions continue',
   );
+  assertBaseContacts(initialContacts, 'Default artwork scale');
+  const alphaTrace = JSON.parse(await evaluate(`JSON.stringify({
+    draws: window.__characterBaseAlphaDraws,
+    reads: window.__characterBaseAlphaReads,
+  })`));
+  assert.deepEqual(alphaTrace.draws, [{
+    sourceWidth: 2048,
+    sourceHeight: 4096,
+    sampleWidth: 256,
+    sampleHeight: 512,
+  }], 'The large portrait should be drawn into a proportionally scaled alpha sample');
+  assert.ok(alphaTrace.reads.some(({ width, height }) => width === 256 && height === 512),
+    'The large portrait should use its expected bounded alpha sample');
+  assert.ok(alphaTrace.reads.every(({ width, height }) => width <= 512 && height <= 512),
+    'Alpha detection should keep every pixel buffer within the bounded sample dimensions');
+  assert.ok(Math.abs(initialContacts['base-portrait'].visibleAlphaTopInset - 512) <= 8,
+    'The scaled scan should preserve the large portrait top margin in source pixels');
+  assert.ok(Math.abs(initialContacts['base-portrait'].visibleAlphaBottomInset - 512) <= 8,
+    'The scaled scan should preserve the large portrait bottom margin in source pixels');
+  assert.ok(initialContacts['base-portrait'].visibleAlphaTopInset >= 1,
+    'The portrait fixture should have transparent pixels above its visible artwork');
+  assert.ok(initialContacts['base-portrait'].visibleAlphaBottomInset >= 1,
+    'The portrait fixture should have transparent pixels below its visible artwork');
+  assert.equal(initialContacts['base-portrait'].imageScale, 1,
+    'The portrait fixture should begin at its default zoom');
+  for (const characterId of ['base-glb', 'base-glb-rotated-offset', 'base-textured-glb', 'base-shared-textured-glb']) {
+    assert.equal(initialContacts[characterId].modelScale, 1,
+      `The ${characterId} fixture should begin at its default model scale`);
+  }
   const glbInitial = await openModelPreview(
     'character-base-preview-target-glb',
     'base-glb',
