@@ -4927,6 +4927,39 @@ test('custom vehicle profiles export as importable individual files with portrai
   }
 });
 
+test('standalone vehicle files reject malformed custom board footprints', () => {
+  const source: VehicleProfile = {
+    ...BUILT_IN_VEHICLES[0],
+    id: 'invalid-footprint-vehicle-file',
+    name: 'Invalid Footprint Vehicle File',
+    isCustom: true,
+    boardHexWidth: 2,
+    boardHexLength: 3,
+  };
+  const bundle = createVehicleBundle(source);
+
+  for (const dimension of ['boardHexWidth', 'boardHexLength'] as const) {
+    for (const invalidValue of ['wide', 1.5, 0, 13]) {
+      const malformedBundle = {
+        ...bundle,
+        vehicle: { ...bundle.vehicle, [dimension]: invalidValue },
+      };
+      assert.equal(
+        parseIndividualFile(JSON.stringify(malformedBundle)).ok,
+        false,
+        `${dimension} value ${invalidValue} is rejected`,
+      );
+    }
+  }
+
+  const boundaryBundle = {
+    ...bundle,
+    vehicle: { ...bundle.vehicle, boardHexWidth: 1, boardHexLength: 12 },
+  };
+  const parsedBoundaries = parseIndividualFile(JSON.stringify(boundaryBundle));
+  assert.equal(parsedBoundaries.ok, true, 'the supported minimum and maximum dimensions remain valid');
+});
+
 test('vehicle import conflict choices preserve linked weapons and mount IDs', () => {
   const existingVehicle: VehicleProfile = {
     ...BUILT_IN_VEHICLES[0],

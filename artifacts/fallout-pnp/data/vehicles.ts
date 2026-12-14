@@ -220,13 +220,16 @@ export const DEFAULT_VEHICLE_BOARD_FOOTPRINTS: Record<VehicleCategory, { width: 
   artillery: { width: 3, length: 4 },
 };
 
+export const MIN_VEHICLE_BOARD_FOOTPRINT_SIZE = 1;
+export const MAX_VEHICLE_BOARD_FOOTPRINT_SIZE = 12;
+
 export function vehicleBoardFootprint(
   vehicle: Pick<VehicleProfile, 'category' | 'boardHexWidth' | 'boardHexLength'>,
 ) {
   const fallback = DEFAULT_VEHICLE_BOARD_FOOTPRINTS[vehicle.category];
   return {
-    width: Math.max(1, Math.min(12, Math.round(vehicle.boardHexWidth ?? fallback.width))),
-    length: Math.max(1, Math.min(12, Math.round(vehicle.boardHexLength ?? fallback.length))),
+    width: Math.max(MIN_VEHICLE_BOARD_FOOTPRINT_SIZE, Math.min(MAX_VEHICLE_BOARD_FOOTPRINT_SIZE, Math.round(vehicle.boardHexWidth ?? fallback.width))),
+    length: Math.max(MIN_VEHICLE_BOARD_FOOTPRINT_SIZE, Math.min(MAX_VEHICLE_BOARD_FOOTPRINT_SIZE, Math.round(vehicle.boardHexLength ?? fallback.length))),
   };
 }
 

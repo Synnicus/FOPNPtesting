@@ -63,6 +63,8 @@ import {
 } from './combatWeaponSoundProfiles.ts';
 import { AMMO_TYPES, sanitizeAmmoWeightProfiles, validateCustomAmmo, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
 import {
+  MAX_VEHICLE_BOARD_FOOTPRINT_SIZE,
+  MIN_VEHICLE_BOARD_FOOTPRINT_SIZE,
   normalizePendingVehicleTreadCrashes,
   vehicleWeaponSlotsFromNames,
   type VehicleTreadCrashEvent,
@@ -975,6 +977,16 @@ function isVehicleProfileRecord(value: unknown): value is VehicleProfile {
         && ['car', 'truck', 'motorcycle', 'boat', 'aircraft', 'apc', 'tank', 'trailer', 'artillery']
           .includes(value.combatSoundProfileId))
     && isFiniteNumber(value.armorClass)
+    && (value.boardHexWidth === undefined
+      || Number.isInteger(value.boardHexWidth)
+        && isFiniteNumber(value.boardHexWidth)
+        && value.boardHexWidth >= MIN_VEHICLE_BOARD_FOOTPRINT_SIZE
+        && value.boardHexWidth <= MAX_VEHICLE_BOARD_FOOTPRINT_SIZE)
+    && (value.boardHexLength === undefined
+      || Number.isInteger(value.boardHexLength)
+        && isFiniteNumber(value.boardHexLength)
+        && value.boardHexLength >= MIN_VEHICLE_BOARD_FOOTPRINT_SIZE
+        && value.boardHexLength <= MAX_VEHICLE_BOARD_FOOTPRINT_SIZE)
     && typeof value.passengers === 'string'
     && typeof value.carryingWeightLb === 'string'
     && ['topSpeedKph', 'accelerationKphPerRound', 'brakingKphPerRound', 'turningRadiusMeters', 'rangeKm', 'fuelCharges']
