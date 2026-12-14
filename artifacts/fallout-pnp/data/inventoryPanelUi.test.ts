@@ -65,9 +65,15 @@ const stubModules: Record<string, string> = {
     export const ScrollView = Host('ScrollView');
     export const View = Host('View');
   `,
+  'test:inventory-panel-keyboard-scroll': `
+    const React = globalThis.__inventoryPanelTestReact;
+    export const KeyboardAwareScrollViewCompat = ({ children, ...props }) =>
+      React.createElement('ScrollView', props, children);
+  `,
 };
 
 let componentPromise: Promise<typeof import('../components/CharacterInventoryPanel.tsx')> | undefined;
+let campaignAmmoWeightsPanelPromise: Promise<typeof import('../components/CampaignAmmoWeightsPanel.tsx')> | undefined;
 
 async function loadInventoryPanel() {
   if (!componentPromise) {
@@ -79,6 +85,9 @@ async function loadInventoryPanel() {
         if (specifier === '@expo/vector-icons') return { url: 'test:inventory-panel-icons', shortCircuit: true };
         if (specifier === '@/components/LocalizedText') return { url: 'test:inventory-panel-localized', shortCircuit: true };
         if (specifier === '@/hooks/useColors') return { url: 'test:inventory-panel-colors', shortCircuit: true };
+        if (specifier === '@/components/KeyboardAwareScrollViewCompat') {
+          return { url: 'test:inventory-panel-keyboard-scroll', shortCircuit: true };
+        }
         if (specifier.startsWith('@/')) {
           return nextResolve(new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, context);
         }
@@ -110,11 +119,18 @@ async function loadInventoryPanel() {
     try {
       componentPromise = import('../components/CharacterInventoryPanel.tsx');
       await componentPromise;
+      campaignAmmoWeightsPanelPromise = import('../components/CampaignAmmoWeightsPanel.tsx');
+      await campaignAmmoWeightsPanelPromise;
     } finally {
       hooks.deregister();
     }
   }
   return componentPromise;
+}
+
+async function loadCampaignAmmoWeightsPanel() {
+  await loadInventoryPanel();
+  return campaignAmmoWeightsPanelPromise!;
 }
 
 test('editing one shared ammunition profile leaves other round types unchanged', async () => {
@@ -179,6 +195,112 @@ test('editing one shared ammunition profile leaves other round types unchanged',
       'character inventory no longer owns the campaign ammo profile controls');
     assert.ok(renderer!.root.findAllByProps({ testID: `inventory-add-ammo-box-${ammo.id}` }).length > 0,
       'characters can still add a full box using the campaign profile');
+  } finally {
+    if (renderer) await act(async () => renderer!.unmount());
+    globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});
+
+test('campaign ammo edits update every carried total without changing reserve rounds', async () => {
+  const [{ default: CampaignAmmoWeightsPanel }, { CharacterInventoryPanel }] = await Promise.all([
+    loadCampaignAmmoWeightsPanel(),
+    loadInventoryPanel(),
+  ]);
+  const globals = globalThis as typeof globalThis & {
+    IS_REACT_ACT_ENVIRONMENT?: boolean;
+    __inventoryPanelTestReact?: typeof React;
+  };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let renderer: ReactTestRenderer | undefined;
+  let visibleCharacters = characters;
+
+  function CampaignInventoryHarness() {
+    const [profiles, setProfiles] = useState<Record<string, AmmoWeightProfile>>({
+      [ammo.id]: { mode: 'box', weightPerBox: 10, roundsPerBox: 20 },
+      [secondAmmo.id]: { mode: 'box', weightPerBox: 12, roundsPerBox: 24 },
+    });
+    const [currentCharacters, setCharacters] = useState<Character[]>(characters);
+    visibleCharacters = currentCharacters;
+    const updateCharacter: React.Dispatch<React.SetStateAction<Character>> = update =>
+      setCharacters(previous => previous.map(character => {
+        const updated = typeof update === 'function' ? update(character) : update;
+        return updated.id === character.id ? updated : character;
+      }));
+
+    return React.createElement(
+      'View',
+      null,
+      React.createElement(CampaignAmmoWeightsPanel, {
+        visible: true,
+        onClose: () => {},
+        ammo: [ammo, secondAmmo],
+        ammoWeightProfiles: profiles,
+        setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => {
+          setProfiles(previous => ({ ...previous, [ammoId]: profile }));
+        },
+      }),
+      ...currentCharacters.map(character => React.createElement(CharacterInventoryPanel, {
+        key: character.id,
+        character,
+        setCharacter: updateCharacter,
+        carryCapacity: 1000,
+        weapons: [],
+        armor: [],
+        campaignRuleTags: [],
+        ammo: [ammo, secondAmmo],
+        customConsumables: [],
+        customTools: [],
+        ammoWeightProfiles: profiles,
+      })),
+    );
+  }
+
+  const totals = () => renderer!.root.findAllByProps({ testID: 'inventory-total-weight' })
+    .map(node => Array.isArray(node.props.children) ? node.props.children.join('') : String(node.props.children))
+    .filter((value, index, values) => values.indexOf(value) === index);
+  const reserveQuantities = () => visibleCharacters.map(character => ({
+    ammo: character.inventoryItems?.find(item => item.category === 'ammo' && item.itemId === ammo.id)?.quantity,
+    secondAmmo: character.inventoryItems?.find(item => item.category === 'ammo' && item.itemId === secondAmmo.id)?.quantity,
+  }));
+
+  try {
+    await act(async () => {
+      renderer = create(React.createElement(CampaignInventoryHarness));
+    });
+    assert.deepEqual(totals(), ['15 lb / 1000 lb', '35 lb / 1000 lb']);
+    assert.deepEqual(reserveQuantities(), [
+      { ammo: 20, secondAmmo: 10 },
+      { ammo: 40, secondAmmo: 30 },
+    ]);
+
+    await act(async () => {
+      renderer!.root.findByProps({ testID: `campaign-ammo-weight-mode-${ammo.id}-round` }).props.onPress();
+    });
+    await act(async () => {
+      renderer!.root.findByProps({ testID: `campaign-ammo-weight-round-${ammo.id}` }).props.onChangeText('0.25');
+    });
+    assert.deepEqual(totals(), ['10 lb / 1000 lb', '25 lb / 1000 lb'],
+      'editing per-round weight updates both characters’ totals');
+
+    await act(async () => {
+      renderer!.root.findByProps({ testID: `campaign-ammo-weight-mode-${ammo.id}-box` }).props.onPress();
+    });
+    await act(async () => {
+      renderer!.root.findByProps({ testID: `campaign-ammo-weight-box-${ammo.id}` }).props.onChangeText('18');
+    });
+    assert.deepEqual(totals(), ['23 lb / 1000 lb', '51 lb / 1000 lb'],
+      'editing box weight updates both characters’ totals');
+
+    await act(async () => {
+      renderer!.root.findByProps({ testID: `campaign-ammo-rounds-box-${ammo.id}` }).props.onChangeText('30');
+    });
+    assert.deepEqual(totals(), ['17 lb / 1000 lb', '39 lb / 1000 lb'],
+      'editing rounds per box updates both characters’ totals');
+    assert.deepEqual(reserveQuantities(), [
+      { ammo: 20, secondAmmo: 10 },
+      { ammo: 40, secondAmmo: 30 },
+    ], 'campaign profile edits leave every reserve quantity unchanged');
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
     globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
