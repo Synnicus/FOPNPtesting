@@ -27,6 +27,7 @@ import { applyBestiaryCatalogPortraits, BUILT_IN_BESTIARY, MANUAL_BESTIARY, reso
 import { BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
 import { BUILT_IN_WEAPONS } from './weapons.ts';
 import { getCharacterRaceDefinition } from './races.ts';
+import { calculateInventoryWeight } from './inventory.ts';
 import {
   applyVehicleSystemDamage,
   BUILT_IN_VEHICLES,
@@ -2985,6 +2986,86 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
+      }
+    });
+
+    await t.test('portable campaign transfer preserves custom ammo profiles and carry totals', async () => {
+      storage.clear();
+      campaign = undefined;
+      const secondCustomAmmo: AmmoType = {
+        ...customEmpAmmo,
+        id: 'portable-round-weighted-custom-ammo',
+        name: 'Portable Round-Weighted Ammo',
+      };
+      const customCharacter: Character = {
+        ...legacyNpc,
+        id: 'portable-custom-ammo-weight-character',
+        inventoryItems: [
+          { category: 'ammo', itemId: customEmpAmmo.id, quantity: 24 },
+          { category: 'ammo', itemId: secondCustomAmmo.id, quantity: 20 },
+        ],
+      };
+      const expectedProfiles = {
+        [customEmpAmmo.id]: { mode: 'box' as const, weightPerBox: 6, roundsPerBox: 12 },
+        [secondCustomAmmo.id]: { mode: 'round' as const, weightPerRound: 0.25 },
+      };
+      const carryWeight = (character: Character) => calculateInventoryWeight(character, {
+        weapons: [],
+        armor: [],
+        ammo: currentCampaign().customAmmo,
+        ammoWeightProfiles: currentCampaign().ammoWeightProfiles,
+        tools: [],
+      });
+
+      try {
+        await mount();
+        await act(async () => {
+          assert.equal((await currentCampaign().importCampaign(JSON.stringify({
+            ...fixture,
+            characters: [customCharacter],
+            customAmmo: [customEmpAmmo, secondCustomAmmo],
+            ammoWeightProfiles: expectedProfiles,
+            initiativeEntries: [],
+          }))).ok, true, 'the source campaign imports both custom rounds and profiles');
+        });
+        const sourceCharacter = currentCampaign().characters[0];
+        const sourceWeight = carryWeight(sourceCharacter);
+        assert.equal(sourceWeight.totalWeight, 17,
+          'the source total combines 24 rounds by box weight and 20 by per-round weight');
+
+        const portableBundle = createCampaignBundle(
+          JSON.parse(currentCampaign().exportCampaign()) as CampaignStateSnapshot,
+          [],
+        );
+        const parsedPortable = parseCampaignFile(JSON.stringify(portableBundle));
+        assert.ok(parsedPortable.ok && parsedPortable.source === 'portable',
+          'the campaign export parses as a portable transfer');
+        if (!parsedPortable.ok || parsedPortable.source !== 'portable') return;
+
+        assert.deepEqual(parsedPortable.bundle.state.ammoWeightProfiles, expectedProfiles,
+          'portable export and parse retain both custom ammo weight modes');
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        storage.clear();
+
+        const destination = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await destination.importCampaign(JSON.stringify(parsedPortable.bundle.state)),
+            { ok: true },
+            'the portable campaign imports into the destination',
+          );
+        });
+        assert.deepEqual(currentCampaign().ammoWeightProfiles, expectedProfiles,
+          'both custom ammo profiles are restored in the destination campaign');
+        const importedCharacter = currentCampaign().characters[0];
+        assert.deepEqual(carryWeight(importedCharacter), sourceWeight,
+          'the destination carry total matches the source campaign');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
       }
     });
 

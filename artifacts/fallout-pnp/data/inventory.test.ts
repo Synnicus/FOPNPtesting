@@ -175,6 +175,30 @@ test('campaign ammo profiles keep each round type weight independent', () => {
     'editing the other round type leaves the first profile unchanged');
 });
 
+test('custom ammo carry totals use the campaign profile after transfer', () => {
+  const customAmmo = { id: 'custom-transfer-round', name: 'Custom Transfer Round', isCustom: true } as AmmoType;
+  const character = {
+    inventoryItems: [{ category: 'ammo', itemId: customAmmo.id, quantity: 24 }],
+  } as Character;
+  const profile: AmmoWeightProfile = {
+    mode: 'box',
+    weightPerBox: 6,
+    roundsPerBox: 12,
+  };
+
+  const summary = calculateInventoryWeight(character, {
+    weapons: [],
+    armor: [],
+    ammo: [customAmmo],
+    ammoWeightProfiles: { [customAmmo.id]: profile },
+    tools: [],
+  });
+
+  assert.equal(summary.totalWeight, 12,
+    '24 custom rounds weigh two configured boxes after campaign transfer');
+  assert.equal(summary.unknownWeightCount, 0);
+});
+
 test('legacy ammo weights migrate once using campaign character order', () => {
   const characters = [
     { inventoryItems: [{ category: 'ammo', itemId: ammo.id, quantity: 4 }] },

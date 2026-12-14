@@ -517,6 +517,9 @@ export function createCampaignBundle(
         return {
           ...portableState,
           customAmmo: state.customAmmo ?? [],
+          ...(state.ammoWeightProfiles !== undefined
+            ? { ammoWeightProfiles: sanitizeAmmoWeightProfiles(state.ammoWeightProfiles) }
+            : {}),
           pendingVehicleTreadCrashes: normalizePendingVehicleTreadCrashes(
             state.pendingVehicleTreadCrashes,
             state.characters,
@@ -1657,6 +1660,9 @@ export function parseCampaignFile(json: string): CampaignParseResult {
       kind: 'campaign',
       state: {
         ...stateWithRecoveredGear,
+        ...(campaignState.ammoWeightProfiles !== undefined
+          ? { ammoWeightProfiles: sanitizeAmmoWeightProfiles(campaignState.ammoWeightProfiles) }
+          : {}),
         characters: campaignState.characters.map(character => characterForBundle(character)),
         customVehicles: (campaignState.customVehicles ?? []).map(vehicleForBundle),
       },
