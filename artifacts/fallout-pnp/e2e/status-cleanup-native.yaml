@@ -145,6 +145,22 @@ appId: ${APP_ID}
 - assertVisible: "${TEST_DESCRIPTION}"
 - tapOn:
     id: close-campaign-library
+
+# Confirm the overwritten entry's identifying metadata survives a cold restart.
+- stopApp
+- launchApp:
+    clearState: false
+- tapOn: "Campaign"
+- tapOn:
+    id: campaign-save-button
+- scrollUntilVisible:
+    element: "Load ${TEST_NAME}"
+    direction: UP
+- assertVisible: "${TEST_NAME}"
+- assertVisible: "${TEST_DESCRIPTION}"
+- tapOn:
+    id: close-campaign-library
+
 - tapOn:
     id: campaign-save-button
 - scrollUntilVisible:
