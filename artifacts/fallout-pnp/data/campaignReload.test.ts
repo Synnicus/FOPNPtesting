@@ -3151,6 +3151,66 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('editing custom ammunition removes obsolete blast ranges and preserves remaining campaign ranges', async () => {
+      storage.clear();
+      campaign = undefined;
+      const otherCustomAmmo: AmmoType = {
+        ...customEmpAmmo,
+        id: 'campaign-other-ammo',
+        name: 'Campaign Other Round',
+      };
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(
+            await empty.importCampaign(JSON.stringify({
+              ...fixture,
+              customAmmo: [customEmpAmmo, otherCustomAmmo],
+              areaProfileRangeOverrides: {
+                ...fixture.areaProfileRangeOverrides,
+                [`custom-ammo:${customEmpAmmo.id}`]: { blast: 25, concussion: 8, removed: 44 },
+                [`custom-ammo:${otherCustomAmmo.id}`]: { blast: 17 },
+              },
+            })),
+            { ok: true },
+          );
+        });
+
+        const editedAmmo = {
+          ...customEmpAmmo,
+          areaEffects: customEmpAmmo.areaEffects!.filter(effect => effect.id !== 'concussion'),
+        };
+        await act(async () => currentCampaign().updateCustomAmmo(editedAmmo));
+        const expectedOverrides = {
+          'ammo:rocket_explosive': { main: 38 },
+          'ammo:51mm_explosive_mortar': { main: 999 },
+          [`custom-ammo:${customEmpAmmo.id}`]: { blast: 25 },
+          [`custom-ammo:${otherCustomAmmo.id}`]: { blast: 17 },
+        };
+        assert.deepEqual(currentCampaign().areaProfileRangeOverrides, expectedOverrides,
+          'only obsolete ranges from the edited round are removed');
+
+        const exported = JSON.parse(currentCampaign().exportCampaign()) as CampaignStateSnapshot;
+        assert.deepEqual(exported.areaProfileRangeOverrides, expectedOverrides,
+          'campaign export contains the cleaned ranges');
+        assert.deepEqual(exported.customAmmo?.find(ammo => ammo.id === customEmpAmmo.id)?.areaEffects,
+          editedAmmo.areaEffects, 'the edited zone list is exported');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const restored = await mount();
+        assert.deepEqual(restored.areaProfileRangeOverrides, expectedOverrides,
+          'cleaned overrides survive campaign storage reload');
+        assert.deepEqual(restored.customAmmo.find(ammo => ammo.id === customEmpAmmo.id)?.areaEffects,
+          editedAmmo.areaEffects, 'the edited zone list survives campaign storage reload');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('portable campaign import and reload preserve compatible custom ammo selections', async () => {
       storage.clear();
       campaign = undefined;

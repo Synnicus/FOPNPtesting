@@ -844,6 +844,27 @@ export function areaProfileRange(profile: AreaDamageProfile, effect: AreaAttackC
   return effect.radius ?? overrides[profile.id]?.[effect.id ?? 'main'];
 }
 
+/** Remove saved distances for zones that no longer exist in one area profile. */
+export function pruneAreaProfileRangeOverrides(
+  overrides: AreaProfileRangeOverrides,
+  profileId: string,
+  validEffectIds: readonly string[],
+): AreaProfileRangeOverrides {
+  const profileOverrides = overrides[profileId];
+  if (!profileOverrides) return overrides;
+
+  const validIds = new Set(validEffectIds);
+  const retainedOverrides = Object.fromEntries(
+    Object.entries(profileOverrides).filter(([effectId]) => validIds.has(effectId)),
+  );
+  if (Object.keys(retainedOverrides).length === Object.keys(profileOverrides).length) return overrides;
+
+  const nextOverrides = { ...overrides };
+  if (Object.keys(retainedOverrides).length) nextOverrides[profileId] = retainedOverrides;
+  else delete nextOverrides[profileId];
+  return nextOverrides;
+}
+
 export function missingAreaProfileRanges(profile: AreaDamageProfile, overrides: AreaProfileRangeOverrides): AreaAttackComponent[] {
   return profile.effects.filter(effect => areaProfileRange(profile, effect, overrides) === undefined);
 }

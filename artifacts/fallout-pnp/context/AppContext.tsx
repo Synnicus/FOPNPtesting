@@ -95,6 +95,7 @@ import {
   AreaResolution,
   isValidAreaProfileRangeOverrides,
   normalizeAreaProfileRangeOverrides,
+  pruneAreaProfileRangeOverrides,
   resolveAreaTarget,
   resolveAreaZoneTarget,
   type AreaProfileRangeOverrides,
@@ -4122,7 +4123,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (validateCustomAmmo(candidate, catalog).length > 0) return s;
       // Magazine states keep the ammo ID, so replacing this definition updates
       // the combat effects of loaded rounds without changing their count.
-      return { ...s, customAmmo: s.customAmmo.map(existing => existing.id === ammo.id ? candidate : existing) };
+      const areaProfileRangeOverrides = pruneAreaProfileRangeOverrides(
+        s.areaProfileRangeOverrides,
+        `custom-ammo:${ammo.id}`,
+        candidate.hasBlastRadius === false
+          ? []
+          : sanitizeCustomAreaEffects(candidate.areaEffects).map(effect => effect.id),
+      );
+      return {
+        ...s,
+        customAmmo: s.customAmmo.map(existing => existing.id === ammo.id ? candidate : existing),
+        areaProfileRangeOverrides,
+      };
     });
   }, []);
   const deleteCustomAmmo = useCallback((id: string) => {

@@ -10,6 +10,7 @@ import {
   EXPLOSIVE_AMMO_AREA_PROFILES,
   formatAreaResolution,
   normalizeAreaProfileRangeOverrides,
+  pruneAreaProfileRangeOverrides,
   resolveAreaTarget,
 } from './areaEffects.ts';
 
@@ -120,6 +121,29 @@ test('unconscious and ongoing counters expire automatically without going negati
   assert.deepEqual(countdownStatus(2, true), { roundsLeft: 1, isActive: true });
   assert.deepEqual(countdownStatus(1, true), { roundsLeft: 0, isActive: false });
   assert.deepEqual(countdownStatus(0, true), { roundsLeft: 0, isActive: false });
+});
+
+test('pruning area ranges removes only deleted effect IDs from the selected profile', () => {
+  const overrides = {
+    'custom-ammo:edited': { blast: 25, removed: 8 },
+    'custom-ammo:other': { blast: 17 },
+    'ammo:rocket_explosive': { main: 38 },
+  };
+  assert.deepEqual(
+    pruneAreaProfileRangeOverrides(overrides, 'custom-ammo:edited', ['blast']),
+    {
+      'custom-ammo:edited': { blast: 25 },
+      'custom-ammo:other': { blast: 17 },
+      'ammo:rocket_explosive': { main: 38 },
+    },
+  );
+  assert.deepEqual(
+    pruneAreaProfileRangeOverrides(overrides, 'custom-ammo:edited', []),
+    {
+      'custom-ammo:other': { blast: 17 },
+      'ammo:rocket_explosive': { main: 38 },
+    },
+  );
 });
 
 test('blast range overrides normalize malformed values and never replace printed distances', () => {
