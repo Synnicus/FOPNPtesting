@@ -168,3 +168,17 @@ test('neutral ammo has no separate protection line and leaves effective DT/DR un
   assert.equal(describeAmmoProtectionModifier(protection, neutralAmmo.name), null);
   assert.deepEqual([protection.effectiveDT, protection.effectiveDR], [4, 25]);
 });
+
+test('AP rockets bypass armor threshold while retaining the defender resistance', () => {
+  const apRocket = getAmmoById('rocket_ap');
+  assert.ok(apRocket);
+
+  const protection = resolveDamageProtection({
+    baseDT: 9,
+    baseDR: 35,
+    ammoIgnoresDT: apRocket.ignoresDT,
+    ammoDRModifier: apRocket.drMod,
+  });
+
+  assert.deepEqual([protection.effectiveDT, protection.effectiveDR], [0, 35]);
+});

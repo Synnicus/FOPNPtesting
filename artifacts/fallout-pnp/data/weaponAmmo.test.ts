@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
-import { resolveAmmoDamageComponents, resolveDamagePipeline } from './attackResolution.ts';
+import { resolveAmmoDamageComponents, resolveDamagePipeline, resolveDamageProtection } from './attackResolution.ts';
+import { applyProtection } from './armor.ts';
 import { AMMO_TYPES, discardLoadedAmmoForDeletedType, filterCompatibleAmmoIds, getAmmoReferenceEffects, getAttackAmmoCost, getCustomAmmoReferenceUsage, getWeaponAmmoDamageProfile, reconcileLoadedAmmoForWeaponCompatibility, resolveEquippedAmmoType, resolveEquippedAmmoTypeId, rollWeaponAmmoDamage, sanitizeCustomAmmoCatalog, scaleAmmoDamageComponents, spendLoadedAmmo, validateCustomAmmo, type AmmoType } from './ammo.ts';
 import { BUILT_IN_WEAPONS, formatWeaponAP, formatWeaponCapacity, weaponCategorySupportsAmmo } from './weapons.ts';
 import { getInventoryItemQuantity } from './inventory.ts';
@@ -163,6 +164,30 @@ test('AP and EMP rockets use only the selected payload damage in both combat pat
     const ammo = AMMO_TYPES.find(candidate => candidate.id === ammoId);
     assert.ok(ammo, `missing selected rocket ammo ${ammoId}`);
 
+    if (ammoId === 'rocket_ap') {
+      const detailedCombat = combatSource.slice(
+        combatSource.indexOf('const calculateDamage ='),
+        combatSource.indexOf('// Roll on the Critical Failure table'),
+      );
+      assert.ok(detailedCombat.length > 0, 'detailed damage handler is present');
+      assert.match(detailedCombat, /ammoIgnoresDT:\s*loadedAmmo\?\.ignoresDT/);
+      assert.match(detailedCombat, /damageThreshold:\s*dt/);
+
+      const streamlinedStart = combatSource.indexOf('const applyStreamlinedBurstDamage =');
+      const streamlinedEnd = combatSource.indexOf('const streamlinedBurstPopup', streamlinedStart);
+      const streamlinedCombat = combatSource.slice(streamlinedStart, streamlinedEnd);
+      assert.ok(streamlinedStart >= 0 && streamlinedEnd > streamlinedStart, 'streamlined damage handler is present');
+      assert.match(streamlinedCombat, /ammoIgnoresDT:\s*loadedAmmo\?\.ignoresDT/);
+      assert.match(streamlinedCombat, /applyProtection\(raw,\s*protection\.effectiveDT,\s*protection\.effectiveDR\)/);
+
+      const inlineStreamlinedStart = combatSource.indexOf('const burstProt =', combatSource.indexOf('streamlinedRolled && streamlinedHits > 0 && weapon'));
+      const inlineStreamlinedEnd = combatSource.indexOf('setStreamlinedDmgResult({', inlineStreamlinedStart);
+      const inlineStreamlinedCombat = combatSource.slice(inlineStreamlinedStart, inlineStreamlinedEnd);
+      assert.ok(inlineStreamlinedStart >= 0 && inlineStreamlinedEnd > inlineStreamlinedStart, 'visible streamlined damage action is present');
+      assert.match(inlineStreamlinedCombat, /ammoIgnoresDT:\s*loadedAmmo\?\.ignoresDT/);
+      assert.match(inlineStreamlinedCombat, /applyProtection\(raw,\s*protection\.effectiveDT,\s*protection\.effectiveDR\)/);
+    }
+
     const standardRollSides: number[] = [];
     const standardRoll = rollWeaponAmmoDamage(weapon, ammo, sides => {
       standardRollSides.push(sides);
@@ -177,14 +202,28 @@ test('AP and EMP rockets use only the selected payload damage in both combat pat
       ammoBonus: 0,
     }, `${ammo.name} keeps its selected dice and the LAW-80 flat bonus`);
     assert.deepEqual(standardRollSides, Array(diceCount).fill(die), `${ammo.name} does not reuse explosive-rocket dice`);
+
+    const protection = resolveDamageProtection({
+      baseDT: ammoId === 'rocket_ap' ? 9 : 0,
+      baseDR: ammoId === 'rocket_ap' ? 25 : 0,
+      ammoIgnoresDT: ammo.ignoresDT,
+      ammoDRModifier: ammo.drMod,
+      damageResistanceCap: 100,
+    });
     const standardDamage = resolveDamagePipeline({
       initialDiceDamage: standardRoll.diceDamage,
       flatDamageBonus: standardRoll.profile.weaponBonus + standardRoll.profile.ammoBonus,
       criticalMultiplier: 1,
-      damageThreshold: 0,
-      damageResistance: 0,
+      damageThreshold: protection.effectiveDT,
+      damageResistance: protection.effectiveDR,
+      damageResistanceCap: 100,
     });
     assert.equal(standardDamage.baseDamage, expectedDamage, `${ammo.name} detailed damage includes the LAW-80 +30 once`);
+    if (ammoId === 'rocket_ap') {
+      assert.deepEqual([protection.effectiveDT, protection.effectiveDR], [0, 25]);
+      assert.equal(standardDamage.afterDamageThreshold, 66, 'AP rocket damage is not reduced by the defender DT');
+      assert.equal(standardDamage.finalDamage, 50, 'AP rocket damage still applies defender DR after bypassing DT');
+    }
 
     const streamlinedRollSides: number[] = [];
     const streamlinedRoll = rollWeaponAmmoDamage(weapon, ammo, sides => {
@@ -193,6 +232,13 @@ test('AP and EMP rockets use only the selected payload damage in both combat pat
     });
     assert.deepEqual(streamlinedRollSides, Array(diceCount).fill(die), `${ammo.name} streamlined damage rolls the selected ammo only`);
     assert.equal(streamlinedRoll.totalDamage, expectedDamage, `${ammo.name} streamlined damage includes the LAW-80 +30 once`);
+    if (ammoId === 'rocket_ap') {
+      assert.equal(
+        applyProtection(streamlinedRoll.totalDamage, protection.effectiveDT, protection.effectiveDR),
+        50,
+        'streamlined AP rocket damage bypasses defender DT but still applies DR',
+      );
+    }
   }
 });
 
