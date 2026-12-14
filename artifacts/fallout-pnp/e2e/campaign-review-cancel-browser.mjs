@@ -390,6 +390,8 @@ const originalCharacter = 'Original Campaign Sentinel';
 const importedName = 'Canceled Import Candidate';
 const importedCharacter = 'Imported Intruder';
 const savedCandidateName = 'Saved Review Candidate';
+const renamedCandidateName = 'Renamed Saved Review Candidate';
+const savedCandidateDescription = 'Distinct description that must survive a library rename.';
 const currentName = 'Review Cancel Current';
 const currentCharacter = 'Current Campaign Sentinel';
 
@@ -469,11 +471,51 @@ try {
   await waitFor(`!!document.querySelector('[data-testid="campaign-library-modal"]')`, 'the Campaign Library');
   await clickTestId('save-current-campaign');
   await fillInput('[data-testid="new-campaign-name"]', savedCandidateName);
+  await fillInput('[data-testid="new-campaign-description"]', savedCandidateDescription);
   await clickTestId('confirm-save-campaign');
   const savedRecord = await waitFor(
     `(${savedCampaignsExpression}).then(records => records.find(record => record.name === ${JSON.stringify(savedCandidateName)}))`,
     'the saved replacement candidate',
   );
+  assert.equal(savedRecord.description, savedCandidateDescription,
+    'The campaign description should be saved before renaming');
+
+  // Rename the saved entry through the Campaign Library UI and confirm its
+  // independent description persists after closing and reopening the library.
+  await clickTestId(`rename-campaign-${savedRecord.id}`);
+  await fillInput(`[data-testid="rename-campaign-input-${savedRecord.id}"]`, renamedCandidateName);
+  await clickTestId(`rename-campaign-save-${savedRecord.id}`);
+  const renamedSavedRecord = await waitFor(
+    `(${savedCampaignsExpression}).then(records => records.find(record =>
+      record.id === ${JSON.stringify(savedRecord.id)}
+      && record.name === ${JSON.stringify(renamedCandidateName)}
+      && record.description === ${JSON.stringify(savedCandidateDescription)}))`,
+    'the renamed campaign with its original description',
+  );
+  assert.equal(renamedSavedRecord.name, renamedCandidateName);
+  assert.equal(renamedSavedRecord.description, savedCandidateDescription);
+  await clickTestId('close-campaign-library');
+  await waitFor(`!document.querySelector('[data-testid="campaign-library-modal"]')`,
+    'the Campaign Library to close');
+  await clickTestId('campaign-save-button');
+  await waitFor(`!!document.querySelector('[data-testid="campaign-library-modal"]')`,
+    'the reopened Campaign Library');
+  const reopenedLibraryState = await evaluate(`(() => {
+    const row = document.querySelector('[data-testid="saved-campaign-${savedRecord.id}"]');
+    const description = document.querySelector('[data-testid="campaign-description-${savedRecord.id}"]');
+    return {
+      nameVisible: row?.innerText.includes(${JSON.stringify(renamedCandidateName)}) ?? false,
+      description: description?.value ?? null,
+    };
+  })()`);
+  assert.equal(reopenedLibraryState.nameVisible, true,
+    'The renamed campaign name should remain visible after reopening the library');
+  assert.equal(reopenedLibraryState.description, savedCandidateDescription,
+    'The saved description should remain visible after reopening the library');
+  const reopenedRecord = (await readSavedCampaigns()).find(record => record.id === savedRecord.id);
+  assert.equal(reopenedRecord?.name, renamedCandidateName);
+  assert.equal(reopenedRecord?.description, savedCandidateDescription);
+
   const savedCandidateState = JSON.parse(savedRecord.campaignJson);
   savedCandidateState.state.campaignName = savedCandidateName;
   savedCandidateState.state.characters[0].name = importedCharacter;
@@ -515,12 +557,12 @@ try {
   await clickTestId('open-campaign-library');
   await waitFor(`!!document.querySelector('[data-testid="campaign-library-modal"]')`, 'the saved campaigns');
   const libraryRecords = await readSavedCampaigns();
-  const candidate = libraryRecords.find(record => record.name === savedCandidateName);
+  const candidate = libraryRecords.find(record => record.name === renamedCandidateName);
   assert.ok(candidate, `Expected saved campaign ${savedCandidateName} in the library`);
   const libraryLoadBaseline = await readActiveState();
   await armReviewCancellation();
   await clickTestId(`load-campaign-${candidate.id}`);
-  await assertReviewWasShown(savedCandidateState.state, savedCandidateName);
+  await assertReviewWasShown(savedCandidateState.state, renamedCandidateName);
   assert.deepEqual(await readActiveState(), libraryLoadBaseline,
     'Canceling a saved-library load must not change the active campaign or persisted snapshot');
   await clickTestId('close-campaign-library');
@@ -561,7 +603,7 @@ try {
     'Confirming the renamed library entry',
   );
 
-  console.log('Campaign review browser regression passed: canceled imports preserved the current campaign, while confirmed portable, legacy, and renamed library reviews activated the campaign and counts shown.');
+  console.log('Campaign review browser regression passed: cancellation preserved the current campaign, a UI rename retained its saved description across library reopen, and confirmed imports activated the reviewed campaign.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

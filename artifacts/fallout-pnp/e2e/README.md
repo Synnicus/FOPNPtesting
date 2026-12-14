@@ -346,7 +346,7 @@ Run from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:campaign-review-cancel-browser
 ```
 
-The fresh-browser flow cancels the review summary for both a direct campaign import and a saved Campaign Library load, confirming the active campaign remains unchanged. It then confirms portable and legacy imports and checks that the active campaign's name and record counts match the selected fixture and its review summary. Finally, it gives a saved Campaign Library entry a different name from its bundle and verifies that the entry name is shown during review and becomes the active campaign name. This is web-only and does not require native-device testing.
+The fresh-browser flow saves a campaign with a distinct description, renames the saved entry through the Campaign Library, then closes and reopens the library to verify both the new name and original description remain visible and persisted. It also cancels the review summary for both a direct campaign import and a saved Campaign Library load, confirming the active campaign remains unchanged. Finally, it confirms portable and legacy imports and checks that the active campaign's name and record counts match the selected fixture and its review summary; a renamed library entry's name is shown during review and becomes the active campaign name. This is web-only and does not require native-device testing.
 
 # Browser vehicle target campaign-switch regression
 

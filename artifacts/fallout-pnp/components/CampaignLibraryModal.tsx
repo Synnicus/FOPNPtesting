@@ -819,13 +819,20 @@ export default function CampaignLibraryModal({
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                       <TextInput
                 accessibilityLabel="Rename campaign"
+                        testID={`rename-campaign-input-${record.id}`}
                         value={renameDraft}
                         onChangeText={setRenameDraft}
                         maxLength={80}
                         autoFocus
                         style={{ flex: 1, minHeight: 40, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, color: colors.foreground, backgroundColor: colors.background }}
                       />
-                      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Save" onPress={() => void commitRename(record)} style={{ padding: 8 }}>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel="Save"
+                        testID={`rename-campaign-save-${record.id}`}
+                        onPress={() => void commitRename(record)}
+                        style={{ padding: 8 }}
+                      >
                         <Feather name="check" size={18} color={colors.primary} />
                       </TouchableOpacity>
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => setRenamingId(null)} style={{ padding: 8 }}>
@@ -840,6 +847,7 @@ export default function CampaignLibraryModal({
                       <TouchableOpacity
                         accessibilityRole="button"
                         accessibilityLabel="Rename campaign"
+                        testID={`rename-campaign-${record.id}`}
                         onPress={() => { setRenamingId(record.id); setRenameDraft(record.name); }}
                         style={{ padding: 7 }}
                       >
