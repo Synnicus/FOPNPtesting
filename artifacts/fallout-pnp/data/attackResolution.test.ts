@@ -83,6 +83,23 @@ test('physical damage resolution retains fractional armor DT and DR until final 
   );
 });
 
+test('energy damage resolution applies fractional Laser DT and DR before final rounding', () => {
+  assert.deepEqual(
+    resolveDamagePipeline({
+      initialDiceDamage: 100,
+      flatDamageBonus: 0,
+      criticalMultiplier: 1,
+      damageThreshold: 12.73,
+      damageResistance: 51.87,
+    }),
+    {
+      baseDamage: 100,
+      afterDamageThreshold: 87.27,
+      finalDamage: 42,
+    },
+  );
+});
+
 test('manual creature damage can preserve printed DR above the normal 90% cap', () => {
   assert.deepEqual(
     resolveDamagePipeline({

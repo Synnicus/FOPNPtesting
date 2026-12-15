@@ -5946,6 +5946,25 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           'combat applies the combined fractional DT before resistance');
         assert.equal(wornHit.finalDamage, 5,
           'a combat hit uses the reloaded fractional protection instead of pristine armor values');
+        const wornEnergyProtection = computeCombinedProtection(
+          reloadedSheet.bodyArmor,
+          reloadedSheet.helmet,
+          'laser',
+        );
+        assert.ok(Math.abs(wornEnergyProtection.dt - 12.73) < 1e-9
+          && Math.abs(wornEnergyProtection.dr - 51.87) < 1e-9,
+        'energy combat combines the reloaded fractional Laser protection from both worn armor pieces');
+        const wornEnergyHit = resolveDamagePipeline({
+          initialDiceDamage: 100,
+          flatDamageBonus: 0,
+          criticalMultiplier: 1,
+          damageThreshold: wornEnergyProtection.dt,
+          damageResistance: wornEnergyProtection.dr,
+        });
+        assert.ok(Math.abs(wornEnergyHit.afterDamageThreshold - 87.27) < 1e-9,
+          'energy combat applies the combined fractional Laser DT before resistance');
+        assert.equal(wornEnergyHit.finalDamage, 42,
+          'an energy hit uses reloaded worn Laser protection instead of Normal protection or pristine armor');
         const pristineProtection = computeCombinedProtection(customBodyArmor, customHelmet, 'normal');
         assert.equal(
           resolveDamagePipeline({
@@ -5957,6 +5976,18 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           }).finalDamage,
           4,
           'the same hit would deal less damage if combat silently used pristine armor',
+        );
+        const pristineEnergyProtection = computeCombinedProtection(customBodyArmor, customHelmet, 'laser');
+        assert.equal(
+          resolveDamagePipeline({
+            initialDiceDamage: 100,
+            flatDamageBonus: 0,
+            criticalMultiplier: 1,
+            damageThreshold: pristineEnergyProtection.dt,
+            damageResistance: pristineEnergyProtection.dr,
+          }).finalDamage,
+          39,
+          'the same energy hit would deal less damage if combat silently used pristine armor',
         );
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
