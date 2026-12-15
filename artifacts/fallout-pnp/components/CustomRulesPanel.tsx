@@ -186,7 +186,10 @@ function SelectableConditionMenu({
         <Text style={{ color: colors.primary, marginLeft: 8 }}>{expanded ? '−' : '+'}</Text>
       </TouchableOpacity>
       {selectedIds.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}>
+        <View
+          testID={`${testID}-selected`}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}
+        >
           {selectedIds.map((selectedId, index) => (
             <React.Fragment key={selectedId}>
               {index > 0 && <Text style={{ color: colors.mutedForeground, fontSize: 10 }}> · </Text>}
