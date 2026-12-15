@@ -25,6 +25,63 @@ import { getCharacterRaceTagIds } from './races.ts';
 import { CONDITION_DEFINITIONS } from './conditions.ts';
 import { getChemProfileChoices, CHEMS, getCampaignChemConditionTagId } from './chems.ts';
 
+export type CustomPerkConditionGroup =
+  | 'all'
+  | 'eligibility'
+  | 'weapon'
+  | 'armor'
+  | 'attacker-race'
+  | 'attacker-trait'
+  | 'attacker-status'
+  | 'hp'
+  | 'attack-mode'
+  | 'defender-race'
+  | 'defender-trait'
+  | 'defender-weapon'
+  | 'defender-armor'
+  | 'defender-status'
+  | 'defender-chem';
+
+/** Whether a saved perk uses a selected condition group. */
+export function customPerkHasConditionGroup(
+  perk: CustomPerkDefinition,
+  group: CustomPerkConditionGroup,
+): boolean {
+  if (group === 'all') return true;
+  const conditions = perk.conditions;
+  switch (group) {
+    case 'eligibility':
+      return !!(perk.requiresRaceTags?.length || perk.excludedRaceTags?.length
+        || perk.requiresRace?.length || perk.excludedRaces?.length);
+    case 'weapon':
+      return !!conditions?.weaponTags?.length;
+    case 'armor':
+      return !!conditions?.armorTags?.length;
+    case 'attacker-race':
+      return !!(conditions?.attackerRaceTags?.length || conditions?.attackerRaces?.length);
+    case 'attacker-trait':
+      return !!conditions?.attackerTraits?.length;
+    case 'attacker-status':
+      return !!conditions?.statuses?.length;
+    case 'hp':
+      return conditions?.hpBelowPercent !== undefined;
+    case 'attack-mode':
+      return !!conditions?.attackModes?.length;
+    case 'defender-race':
+      return !!(conditions?.defenderRaceTags?.length || conditions?.defenderRaces?.length);
+    case 'defender-trait':
+      return !!conditions?.defenderTraits?.length;
+    case 'defender-weapon':
+      return !!conditions?.defenderWeaponTags?.length;
+    case 'defender-armor':
+      return !!conditions?.defenderArmorTags?.length;
+    case 'defender-status':
+      return !!conditions?.defenderStatuses?.length;
+    case 'defender-chem':
+      return !!conditions?.defenderChemTags?.length;
+  }
+}
+
 /** Counts saved campaign content that references each campaign-defined equipment tag. */
 export function countCampaignRuleTagUsage(
   tags: CampaignRuleTag[],

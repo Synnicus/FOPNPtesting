@@ -38,12 +38,14 @@ import {
   getCampaignRuleTagDisplayLabel,
   getCampaignRuleTagUsageItems,
   getUniqueCampaignRuleTagId,
+  customPerkHasConditionGroup,
   archiveCustomPerkDefinition,
   restoreCustomPerkDefinition,
   normalizeRuleTag,
   snapshotSelectedRuleTagLabels,
   convertBuiltInPerkCombatEffects,
   getCampaignStatusReferencingPerks,
+  type CustomPerkConditionGroup,
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 import { translateText } from '@/data/localization';
@@ -82,6 +84,23 @@ const SKILLS: SkillType[] = [
 ];
 const SPECIALS = ['strength', 'perception', 'endurance', 'charisma', 'intelligence', 'agility', 'luck'] as const;
 const PERK_CATEGORIES: CustomPerkCategory[] = ['combat', 'defense', 'utility', 'social', 'survival', 'racial'];
+const PERK_CONDITION_FILTERS: { id: CustomPerkConditionGroup; label: string }[] = [
+  { id: 'all', label: 'All conditions' },
+  { id: 'eligibility', label: 'Race eligibility' },
+  { id: 'weapon', label: 'Attacker weapon' },
+  { id: 'armor', label: 'Attacker armor' },
+  { id: 'attacker-race', label: 'Attacker race' },
+  { id: 'attacker-trait', label: 'Attacker trait' },
+  { id: 'attacker-status', label: 'Attacker status' },
+  { id: 'hp', label: 'HP threshold' },
+  { id: 'attack-mode', label: 'Attack mode' },
+  { id: 'defender-race', label: 'Defender race' },
+  { id: 'defender-trait', label: 'Defender trait' },
+  { id: 'defender-weapon', label: 'Defender weapon' },
+  { id: 'defender-armor', label: 'Defender armor' },
+  { id: 'defender-status', label: 'Defender status' },
+  { id: 'defender-chem', label: 'Defender chem tags' },
+];
 const id = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const csv = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
 
@@ -525,6 +544,9 @@ export default function CustomRulesPanel({
   const [perkDefenderStatuses, setPerkDefenderStatuses] = useState<string[]>([]);
   const [perkDefenderChemTags, setPerkDefenderChemTags] = useState<string[]>([]);
   const [perkDefenderChemTagLabels, setPerkDefenderChemTagLabels] = useState<Record<string, string>>({});
+  const [savedPerkSearch, setSavedPerkSearch] = useState('');
+  const [savedPerkConditionFilter, setSavedPerkConditionFilter] = useState<CustomPerkConditionGroup>('all');
+  const [savedPerkFiltersExpanded, setSavedPerkFiltersExpanded] = useState(false);
   const [perkEffects, setPerkEffects] = useState<CustomRuleEffect[]>([]);
   const [perkTemplateUnsupportedEffects, setPerkTemplateUnsupportedEffects] = useState<string[]>([]);
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
@@ -634,6 +656,9 @@ export default function CustomRulesPanel({
   const visibleDefenderChemTags = getSelectableChemTags(
     perkDefenderChemTags, campaignChemTags, customConsumables, perkDefenderChemTagLabels,
   );
+  const filteredSavedPerks = customPerks.filter(perk =>
+    perk.name.toLocaleLowerCase().includes(savedPerkSearch.trim().toLocaleLowerCase())
+      && customPerkHasConditionGroup(perk, savedPerkConditionFilter));
   const visibleDefenderWeaponTags = getSelectableWeaponTags(
     campaignRuleTags, perkDefenderWeaponTags, perkDefenderWeaponTagLabels,
   );
@@ -1334,7 +1359,89 @@ export default function CustomRulesPanel({
           />
           {editingPerkId && <PanelButton label="CANCEL EDIT" onPress={resetPerk} />}
           <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>SAVED CUSTOM PERKS</Text>
-          {customPerks.map(perk => (
+          <View style={{ marginBottom: 8 }}>
+            <TextInput
+              testID="custom-perk-search"
+              accessibilityLabel="Search saved custom perks by name"
+              value={savedPerkSearch}
+              onChangeText={setSavedPerkSearch}
+              placeholder="Search perk names"
+              placeholderTextColor={colors.mutedForeground}
+              returnKeyType="search"
+              style={{
+                borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius,
+                paddingHorizontal: 10, paddingVertical: 9, color: colors.foreground,
+                backgroundColor: colors.background, minHeight: 38, marginBottom: 7,
+              }}
+            />
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+              <TouchableOpacity
+                testID="custom-perk-condition-filter-toggle"
+                accessibilityRole="button"
+                accessibilityState={{ expanded: savedPerkFiltersExpanded }}
+                onPress={() => setSavedPerkFiltersExpanded(current => !current)}
+                style={{
+                  borderWidth: 1, borderColor: colors.border, borderRadius: 6,
+                  paddingHorizontal: 9, paddingVertical: 7, marginRight: 7, marginBottom: 5,
+                }}
+              >
+                <Text style={{ color: colors.foreground, fontSize: 10 }}>
+                  Condition: {PERK_CONDITION_FILTERS.find(filter => filter.id === savedPerkConditionFilter)?.label ?? 'All conditions'}
+                </Text>
+              </TouchableOpacity>
+              {(savedPerkSearch || savedPerkConditionFilter !== 'all') && (
+                <TouchableOpacity
+                  testID="custom-perk-clear-filters"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSavedPerkSearch('');
+                    setSavedPerkConditionFilter('all');
+                    setSavedPerkFiltersExpanded(false);
+                  }}
+                  style={{ paddingHorizontal: 8, paddingVertical: 7, marginBottom: 5 }}
+                >
+                  <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>CLEAR FILTERS</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {savedPerkFiltersExpanded && (
+              <View
+                testID="custom-perk-condition-filter-options"
+                style={{
+                  flexDirection: 'row', flexWrap: 'wrap', padding: 7,
+                  borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius,
+                  marginTop: 2, marginBottom: 5,
+                }}
+              >
+                {PERK_CONDITION_FILTERS.map(filter => (
+                  <TouchableOpacity
+                    key={filter.id}
+                    testID={`custom-perk-condition-filter-${filter.id}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: savedPerkConditionFilter === filter.id }}
+                    onPress={() => {
+                      setSavedPerkConditionFilter(filter.id);
+                      setSavedPerkFiltersExpanded(false);
+                    }}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: savedPerkConditionFilter === filter.id ? colors.primary : colors.border,
+                      backgroundColor: savedPerkConditionFilter === filter.id ? `${colors.primary}22` : 'transparent',
+                      paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, marginRight: 5, marginBottom: 5,
+                    }}
+                  >
+                    <Text style={{
+                      color: savedPerkConditionFilter === filter.id ? colors.primary : colors.foreground,
+                      fontSize: 10, fontFamily: 'Inter_600SemiBold',
+                    }}>
+                      {filter.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+          {filteredSavedPerks.map(perk => (
             <View key={perk.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>{perk.name} · {perk.category}</Text>
@@ -1392,6 +1499,11 @@ export default function CustomRulesPanel({
               )}
             </View>
           ))}
+          {filteredSavedPerks.length === 0 && (
+            <Text testID="custom-perk-no-results" style={{ color: colors.mutedForeground, fontSize: 11, marginBottom: 8 }}>
+              {customPerks.length ? 'No saved custom perks match these filters.' : 'No saved custom perks yet.'}
+            </Text>
+          )}
           <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 11, marginVertical: 8 }}>
             REMOVED CUSTOM PERKS
           </Text>

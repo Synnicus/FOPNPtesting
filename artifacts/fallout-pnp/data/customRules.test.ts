@@ -14,6 +14,7 @@ import type {
 import {
   BUILT_IN_RULE_TAGS,
   archiveCustomPerkDefinition,
+  customPerkHasConditionGroup,
   computeAttackCustomPerkEffects,
   computeCustomPerkEffects,
   computeCustomWeaponModEffects,
@@ -113,6 +114,28 @@ test('archived campaign statuses remain saved until all character and perk refer
     description: 'Retained label',
     retired: true,
   };
+
+test('saved custom perk condition groups include legacy race fields and chem tags', () => {
+  const perk: CustomPerkDefinition = {
+    id: 'condition-filter-perk',
+    name: 'Condition Filter Perk',
+    description: '',
+    category: 'combat',
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: false,
+    effects: [],
+    conditions: {
+      defenderChemTags: ['campaign-chem-tag-stimulants'],
+      attackerRaces: ['ghoul'],
+    },
+  };
+
+  assert.equal(customPerkHasConditionGroup(perk, 'all'), true);
+  assert.equal(customPerkHasConditionGroup(perk, 'attacker-race'), true);
+  assert.equal(customPerkHasConditionGroup(perk, 'defender-chem'), true);
+  assert.equal(customPerkHasConditionGroup(perk, 'defender-status'), false);
+});
   const character = {
     id: 'character-one',
     conditions: [status.id, status.id],

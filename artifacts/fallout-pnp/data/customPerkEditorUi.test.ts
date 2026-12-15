@@ -58,3 +58,31 @@ test('retired campaign statuses link saved perks into the editor and back', () =
     'the editor provides navigation back to the live status reference list',
   );
 });
+
+test('saved custom perks can be searched and filtered without saving campaign changes', () => {
+  assert.match(
+    panelSource,
+    /testID="custom-perk-search"[\s\S]*?value=\{savedPerkSearch\}[\s\S]*?onChangeText=\{setSavedPerkSearch\}/,
+    'the saved-perk name search is controlled by local panel state',
+  );
+  assert.match(
+    panelSource,
+    /const filteredSavedPerks = customPerks\.filter\(perk =>[\s\S]*?perk\.name\.toLocaleLowerCase\(\)\.includes\(savedPerkSearch\.trim\(\)\.toLocaleLowerCase\(\)\)[\s\S]*?customPerkHasConditionGroup\(perk, savedPerkConditionFilter\)/,
+    'the visible list matches both the perk name and the selected condition group',
+  );
+  assert.match(
+    panelSource,
+    /\{ id: 'defender-chem', label: 'Defender chem tags' \}/,
+    'the condition filter includes saved chem-tag conditions',
+  );
+  assert.match(
+    panelSource,
+    /testID="custom-perk-clear-filters"[\s\S]*?setSavedPerkSearch\(''\)[\s\S]*?setSavedPerkConditionFilter\('all'\)/,
+    'clearing filters restores the full list using display-only state',
+  );
+  assert.match(
+    panelSource,
+    /\{filteredSavedPerks\.map\(perk => \(/,
+    'the saved-perk list renders the filtered results',
+  );
+});
