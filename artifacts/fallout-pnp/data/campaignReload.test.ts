@@ -5542,6 +5542,85 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('switching worn armor clamps current AP without refilling it when the limit rises', async () => {
+      storage.clear();
+      campaign = undefined;
+      const armorWithAPBonus: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'worn-armor-ap-bonus',
+        name: 'Worn Armor AP Bonus',
+        effects: { special: { agility: 4 }, skills: {} },
+        isCustom: true,
+      };
+      const armorWithAPPenalty: Armor = {
+        ...armorWithAPBonus,
+        id: 'worn-armor-ap-penalty',
+        name: 'Worn Armor AP Penalty',
+        effects: { special: { agility: -4 }, skills: {} },
+      };
+      const characterWithArmor: Character = {
+        ...legacyNpc,
+        id: 'worn-armor-ap-character',
+        equippedBodyArmorId: armorWithAPBonus.id,
+      };
+      const allArmor = [armorWithAPBonus, armorWithAPPenalty];
+      const initialSheet = sheet(characterWithArmor, allArmor);
+      characterWithArmor.currentAP = initialSheet.maxAP;
+      const initiativeEntry: InitiativeEntry = {
+        id: 'worn-armor-ap-entry',
+        characterId: characterWithArmor.id,
+        name: characterWithArmor.name,
+        initiative: initialSheet.sequence + 10,
+        sequence: initialSheet.sequence,
+        currentAP: initialSheet.maxAP,
+        maxAP: initialSheet.maxAP,
+        currentHp: characterWithArmor.currentHp,
+        maxHp: characterWithArmor.maxHp,
+        armorClass: initialSheet.armorClass,
+        tempAC: 0,
+        position: characterWithArmor.position,
+        hasActed: false,
+        isActive: true,
+      };
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(JSON.stringify({
+            ...fixture,
+            characters: [characterWithArmor],
+            customArmor: allArmor,
+            initiativeEntries: [initiativeEntry],
+          })), { ok: true }, 'campaign with AP-changing armor imports');
+        });
+
+        const character = () => currentCampaign().characters.find(item => item.id === characterWithArmor.id)!;
+        const entry = () => currentCampaign().initiativeEntries.find(item => item.id === initiativeEntry.id)!;
+        const reducedMaxAP = sheet({ ...character(), equippedBodyArmorId: armorWithAPPenalty.id }, allArmor).maxAP;
+        assert.ok(reducedMaxAP < initialSheet.maxAP, 'switching to the AP-reducing armor lowers maximum AP');
+
+        await act(async () => currentCampaign().updateCharacter({
+          ...character(),
+          equippedBodyArmorId: armorWithAPPenalty.id,
+        }));
+        assert.equal(character().currentAP, reducedMaxAP, 'character AP is clamped after switching to lower-AP armor');
+        assert.equal(entry().maxAP, reducedMaxAP, 'initiative maximum AP follows the newly worn armor');
+        assert.equal(entry().currentAP, reducedMaxAP, 'linked initiative AP is clamped with character AP');
+
+        await act(async () => currentCampaign().updateCharacter({
+          ...character(),
+          equippedBodyArmorId: armorWithAPBonus.id,
+        }));
+        assert.equal(entry().maxAP, initialSheet.maxAP, 'initiative maximum AP follows the higher-AP armor');
+        assert.equal(character().currentAP, reducedMaxAP, 'switching to higher-AP armor does not refill character AP');
+        assert.equal(entry().currentAP, reducedMaxAP, 'switching to higher-AP armor does not refill initiative AP');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('deleting custom armor clamps AP without refilling it when the limit rises', async () => {
       storage.clear();
       campaign = undefined;
