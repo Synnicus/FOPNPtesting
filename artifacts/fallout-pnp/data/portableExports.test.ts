@@ -92,6 +92,12 @@ import {
 import { loadCampaignSnapshot, saveCampaignSnapshot } from './campaignPersistence.ts';
 import { createTacticalBoard } from './tacticalBoard.ts';
 import { base64ToBytes, bytesToBase64 } from '../components/tactical/modelFormat.ts';
+import { getAvailableCombatAttackSoundPlayer } from './combatAttackSounds.ts';
+import {
+  COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS,
+  getCombatWeaponSoundPlaybackIntervalMs,
+  getCombatWeaponSoundProfile,
+} from './combatSoundProfiles.ts';
 import {
   karmaGroupFor,
   karmaTitleFor,
@@ -1158,6 +1164,85 @@ test('edited campaign weapon sound profiles and their validated audio survive po
   const unsafe = structuredClone(bundle);
   unsafe.state.customCombatWeaponSoundProfiles![0].audioDataUri = 'https://example.invalid/sound.mp3';
   assert.equal(parseCampaignFile(JSON.stringify(unsafe)).ok, false);
+});
+
+test('portable campaign transfers and reloads preserve custom clip durations and burst timing', async () => {
+  const customProfiles: CustomCombatWeaponSoundProfile[] = [
+    {
+      id: 'weapon_sound_short_transfer',
+      label: 'Short transfer clip',
+      audioDataUri: 'data:audio/mpeg;base64,AQID',
+      durationMs: 1200,
+    },
+    {
+      id: 'weapon_sound_long_transfer',
+      label: 'Long transfer clip',
+      audioDataUri: 'data:audio/wav;base64,BAUGBwg=',
+      durationMs: 2400,
+    },
+  ];
+  const bundle = createCampaignBundle({
+    ...state,
+    customCombatWeaponSoundProfiles: customProfiles,
+    customWeapons: [
+      { ...customWeapon, combatSoundProfileId: customProfiles[0].id },
+      { ...unrelatedWeapon, combatSoundProfileId: customProfiles[1].id },
+    ],
+  }, []);
+  const imported = parseCampaignFile(JSON.stringify(bundle));
+  assert.ok(imported.ok && imported.source === 'portable');
+  if (!imported.ok || imported.source !== 'portable') return;
+  assert.deepEqual(imported.bundle.state.customCombatWeaponSoundProfiles, customProfiles);
+
+  const snapshots = new Map<string, string>();
+  const storage = {
+    setItem: async (key: string, value: string) => { snapshots.set(key, value); },
+    getItem: async (key: string) => snapshots.get(key) ?? null,
+  };
+  assert.equal(
+    await saveCampaignSnapshot(storage, 'campaign', JSON.stringify(imported.bundle.state)),
+    true,
+  );
+  const savedCampaign = await loadCampaignSnapshot(storage, 'campaign');
+  assert.ok(savedCampaign, 'the imported campaign snapshot is available after saving');
+  const reloaded = JSON.parse(savedCampaign) as CampaignStateSnapshot;
+  const reloadedProfiles = reloaded.customCombatWeaponSoundProfiles ?? [];
+
+  for (const expected of customProfiles) {
+    const profileData = reloadedProfiles.find(profile => profile.id === expected.id);
+    assert.ok(profileData, `${expected.id} remains attached to its embedded audio`);
+    assert.equal(profileData.audioDataUri, expected.audioDataUri);
+    assert.equal(profileData.durationMs, expected.durationMs);
+
+    const soundProfile = getCombatWeaponSoundProfile(expected.id, reloadedProfiles);
+    assert.ok(soundProfile, `${expected.id} resolves after reload`);
+    assert.equal(soundProfile.tailMs, expected.durationMs);
+    const intervalMs = getCombatWeaponSoundPlaybackIntervalMs(soundProfile, 6);
+    assert.equal(intervalMs, Math.max(soundProfile.intervalMs, Math.ceil(expected.durationMs! / 3)));
+    assert.ok(
+      intervalMs * COMBAT_WEAPON_SOUND_MAX_OVERLAPPING_TAILS >= expected.durationMs!,
+      `${expected.id} burst spacing reserves playback through its measured duration`,
+    );
+    assert.deepEqual(
+      getAvailableCombatAttackSoundPlayer(
+        [expected.durationMs!, expected.durationMs!, expected.durationMs!],
+        expected.durationMs! - 1,
+      ),
+      { playerIndex: null, delayMs: 1 },
+      `${expected.id} players remain reserved until its measured tail ends`,
+    );
+  }
+
+  const olderBundle = structuredClone(bundle);
+  for (const profile of olderBundle.state.customCombatWeaponSoundProfiles ?? []) {
+    delete (profile as CustomCombatWeaponSoundProfile & { durationMs?: number }).durationMs;
+  }
+  const olderImport = parseCampaignFile(JSON.stringify(olderBundle));
+  assert.ok(olderImport.ok && olderImport.source === 'portable',
+    'campaigns created before clip durations were recorded remain importable');
+  if (olderImport.ok && olderImport.source === 'portable') {
+    assert.equal(olderImport.bundle.state.customCombatWeaponSoundProfiles?.[0].durationMs, undefined);
+  }
 });
 
 test('character exports carry only linked custom weapon sounds and resolve them on import', () => {
