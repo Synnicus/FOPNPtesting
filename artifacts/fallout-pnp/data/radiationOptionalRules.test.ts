@@ -9,6 +9,7 @@ import {
   applyGhoulRaceChange,
   applyGhoulRadiationRuleChange,
   applyRadiationGain,
+  getGhoulRadiationHealingProgress,
   ghoulRadiationHealingDivisor,
   isRadiationResistanceLocked,
   isRadiationSicknessImmune,
@@ -24,6 +25,27 @@ const skills = {
   science: 20, repair: 20, speech: 20, barter: 20, gambling: 20, outdoorsman: 20, pilot: 20,
 };
 const ghoulRules = { mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 2 as const };
+
+test('Ghoul healing progress uses the saved remainder and active campaign threshold', () => {
+  assert.deepEqual(getGhoulRadiationHealingProgress('ghoul', 7, {
+    mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 2,
+  }), { progress: 7, threshold: 10 });
+  assert.deepEqual(getGhoulRadiationHealingProgress('ghoul', 2, {
+    mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 3,
+  }), { progress: 2, threshold: 3 });
+  assert.deepEqual(getGhoulRadiationHealingProgress('ghoul', undefined, {
+    mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 4,
+  }), { progress: 0, threshold: 1 });
+  assert.equal(getGhoulRadiationHealingProgress('ghoul', 2, {
+    mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 1,
+  }), null);
+  assert.equal(getGhoulRadiationHealingProgress('ghoul', 2, {
+    mutantGhoulRadiationRules: false, ghoulRadiationHealingOption: 3,
+  }), null);
+  assert.equal(getGhoulRadiationHealingProgress('human', 2, {
+    mutantGhoulRadiationRules: true, ghoulRadiationHealingOption: 3,
+  }), null);
+});
 
 test('radiation-immune races suppress sickness and Hardcore radiation penalties', () => {
   assert.equal(isRadiationSicknessImmune('superMutant', ghoulRules), true);

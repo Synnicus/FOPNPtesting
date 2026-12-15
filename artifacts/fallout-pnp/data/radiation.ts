@@ -70,6 +70,19 @@ export function ghoulRadiationHealingDivisor(
   }
 }
 
+export function getGhoulRadiationHealingProgress(
+  race: string,
+  remainder: number | undefined,
+  rules: MutantGhoulRadiationRuleState,
+): { progress: number; threshold: number } | null {
+  const threshold = ghoulRadiationHealingDivisor(race, rules);
+  if (threshold === null) return null;
+  return {
+    progress: Math.max(0, Math.min(threshold - 1, Math.floor(remainder ?? 0))),
+    threshold,
+  };
+}
+
 export function isRadiationSicknessImmune(
   race: string,
   rules: MutantGhoulRadiationRuleState,

@@ -13,6 +13,7 @@ import { useColors } from '@/hooks/useColors';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useLocalization } from '@/context/LocalizationContext';
 import HealedInjuryMarker from '@/components/HealedInjuryMarker';
+import GhoulRadiationHealingProgress from '@/components/GhoulRadiationHealingProgress';
 import CharacterSkillCheckModal, { type CharacterSkillCheckProfile } from '@/components/CharacterSkillCheckModal';
 import { useApp } from '@/context/AppContext';
 import { useAppTour } from '@/context/AppTourContext';
@@ -1839,6 +1840,11 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 <View style={{ height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}>
                   <View style={{ height: '100%', width: `${Math.min(100, (char.accumulatedRadiation ?? 0) / 10)}%`, backgroundColor: (char.accumulatedRadiation ?? 0) >= 600 ? colors.destructive : colors.primary }} />
                 </View>
+                <GhoulRadiationHealingProgress
+                  character={char}
+                  mutantGhoulRadiationRules={mutantGhoulRadiationRules}
+                  ghoulRadiationHealingOption={ghoulRadiationHealingOption}
+                />
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TextInput testID="character-radiation-amount" style={{ flex: 1, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 12, color: colors.foreground, fontFamily: 'Inter_600SemiBold' }} keyboardType="number-pad" placeholder="Amount" placeholderTextColor={colors.mutedForeground} value={radiationInput} onChangeText={text => setRadiationInput(text.replace(/[^0-9]/g, ''))} />
                   <TouchableOpacity testID="character-radiation-subtract" accessibilityRole="button" accessibilityLabel="Subtract radiation" accessibilityHint="Subtracts the entered amount without applying radiation resistance." style={{ paddingHorizontal: 14, justifyContent: 'center', borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }} onPress={() => { const amount = parseInt(radiationInput, 10) || 0; setChar(c => ({ ...c, accumulatedRadiation: adjustRadiation(c.accumulatedRadiation ?? 0, -amount) })); setRadiationInput(''); }}><Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold' }}>SUBTRACT</Text></TouchableOpacity>
@@ -3688,6 +3694,12 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
           <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: !armorSheet.radiationSicknessImmune && (character.accumulatedRadiation ?? 0) >= 200 ? colors.destructive : colors.mutedForeground }}>
             RAD {character.accumulatedRadiation ?? 0}/{MAX_RADIATION} · {radiationSicknessLabel(character.accumulatedRadiation ?? 0, armorSheet.radiationSicknessImmune)}
           </Text>
+          <GhoulRadiationHealingProgress
+            character={character}
+            mutantGhoulRadiationRules={mutantGhoulRadiationRules}
+            ghoulRadiationHealingOption={ghoulRadiationHealingOption}
+            compact
+          />
           {hardcoreRadiationRules && !armorSheet.radiationSicknessImmune && hardcoreRadiationRule(character.accumulatedRadiation ?? 0).threshold > 0 && (
             <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.destructive }}>
               {hardcoreRadiationRule(character.accumulatedRadiation ?? 0).fatal

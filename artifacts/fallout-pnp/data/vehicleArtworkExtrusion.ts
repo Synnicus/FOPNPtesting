@@ -213,7 +213,8 @@ function artworkFromCanvasSource(
     canvas.width = width;
     canvas.height = height;
   }
-  const context = canvas?.getContext('2d', { willReadFrequently: true });
+  const context = canvas?.getContext('2d', { willReadFrequently: true }) as
+    CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!context) return null;
   context.drawImage(source, 0, 0, width, height);
   const image = context.getImageData(0, 0, width, height);

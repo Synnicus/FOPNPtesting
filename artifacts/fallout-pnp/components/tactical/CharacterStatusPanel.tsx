@@ -11,6 +11,7 @@ import { armorHits, wornArmor } from '@/data/armorCondition';
 import { hasGasMaskProtection } from '@/data/armorEffects';
 import { MAX_RADIATION, formatHardcoreRadiationPenalties, hardcoreRadiationRule, isRadiationSicknessImmune, radiationSicknessEffect, radiationSicknessLabel, type GhoulRadiationHealingOption } from '@/data/radiation';
 import { useColors } from '@/hooks/useColors';
+import GhoulRadiationHealingProgress from '@/components/GhoulRadiationHealingProgress';
 import { tr } from './i18n';
 import { Label, Note, Section } from './ui';
 
@@ -157,6 +158,11 @@ export default function CharacterStatusPanel({
         <Label>{tr('HEALTH & RADIATION')}</Label>
         <HealthMeter current={character.currentHp} max={character.maxHp} label="HEALTH" />
         <HealthMeter current={radiation} max={MAX_RADIATION} label={radiationLabel} danger={radiation >= 200 && !radiationImmune} />
+        <GhoulRadiationHealingProgress
+          character={character}
+          mutantGhoulRadiationRules={mutantGhoulRadiationRules}
+          ghoulRadiationHealingOption={ghoulRadiationHealingOption}
+        />
         {radiationEffect ? (
           <ReadoutCard title={radiationEffect.name} testID="combat-visualizer-radiation-status">
             <DetailLines lines={[radiationEffect.description]} tone="danger" />

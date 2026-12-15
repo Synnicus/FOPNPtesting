@@ -8,6 +8,8 @@ const characterSource = readFileSync(new URL('../app/(tabs)/characters.tsx', imp
 const optionsSource = readFileSync(new URL('../components/CampaignOptionsModal.tsx', import.meta.url), 'utf8');
 const combatSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const contextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
+const ghoulHealingProgressSource = readFileSync(new URL('../components/GhoulRadiationHealingProgress.tsx', import.meta.url), 'utf8');
+const characterStatusSource = readFileSync(new URL('../components/tactical/CharacterStatusPanel.tsx', import.meta.url), 'utf8');
 
 test('character editor adds radiation with an optional single resistance adjustment', () => {
   assert.match(characterSource, /if \(amount > 0\) setPendingRadiation\(amount\)/);
@@ -89,6 +91,15 @@ test('radiation meter is normalized on reload and persisted with campaign state'
     contextSource,
     /const accumulatedRadiation = normalizeRadiation\(normalized\.accumulatedRadiation\)/,
   );
+});
+
+test('Ghoul healing progress is shown in character and combat details from the saved remainder', () => {
+  assert.match(ghoulHealingProgressSource, /getGhoulRadiationHealingProgress/);
+  assert.match(ghoulHealingProgressSource, /character\.ghoulRadiationHealingRemainder/);
+  assert.doesNotMatch(ghoulHealingProgressSource, /accumulatedRadiation/);
+  assert.match(characterSource, /<GhoulRadiationHealingProgress[\s\S]*?character=\{char\}/);
+  assert.match(characterSource, /<GhoulRadiationHealingProgress[\s\S]*?character=\{character\}[\s\S]*?compact/);
+  assert.match(characterStatusSource, /<GhoulRadiationHealingProgress[\s\S]*?character=\{character\}/);
 });
 
 test('Hardcore preview open and close interactions never change the disabled campaign setting', () => {
