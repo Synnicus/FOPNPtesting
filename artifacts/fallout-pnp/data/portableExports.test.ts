@@ -215,6 +215,53 @@ test('condition survives character/campaign bundles including unequipped custom 
   if (loaded.ok && loaded.source === 'portable') assert.deepEqual(loaded.bundle.state.characters[0].armorConditionStates, wornCharacter.armorConditionStates);
 });
 
+test('individual character exports retain equipped custom body armor, helmet, and separate wear', () => {
+  const bodyArmor: Armor = {
+    ...customArmor,
+    id: 'portable-worn-body-armor',
+    slot: 'body',
+    dtNormal: 3.1,
+    drNormal: 31.2,
+  };
+  const helmet: Armor = {
+    ...customArmor,
+    id: 'portable-worn-helmet',
+    name: 'Courier Helmet',
+    slot: 'helmet',
+    compatibleBodyArmorIds: [bodyArmor.id],
+    dtNormal: 8.1,
+    drNormal: 21.2,
+  };
+  const wornCharacter: Character = {
+    ...character,
+    equippedBodyArmorId: bodyArmor.id,
+    equippedHelmetId: helmet.id,
+    armorConditionStates: [
+      { armorId: bodyArmor.id, hitSegments: 34 },
+      { armorId: helmet.id, hitSegments: 29 },
+    ],
+  };
+
+  const exported = createCharacterBundle(wornCharacter, [], [bodyArmor, helmet]);
+  assert.deepEqual(
+    exported.customArmor.map(armor => armor.id),
+    [bodyArmor.id, helmet.id],
+    'the individual file includes both equipped custom armor dependencies',
+  );
+  assert.deepEqual(exported.character.armorConditionStates, wornCharacter.armorConditionStates,
+    'body and helmet wear are independently recorded in the export');
+
+  const parsed = parseIndividualFile(JSON.stringify(exported));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.kind !== 'character') return;
+  assert.equal(parsed.bundle.character.equippedBodyArmorId, bodyArmor.id);
+  assert.equal(parsed.bundle.character.equippedHelmetId, helmet.id);
+  assert.deepEqual(parsed.bundle.character.armorConditionStates, wornCharacter.armorConditionStates,
+    'parsing keeps each worn armor value attached to its armor ID');
+  assert.deepEqual(parsed.bundle.customArmor, [bodyArmor, helmet],
+    'parsing restores both custom armor definitions');
+});
+
 test('portable campaign export and import preserve last-known addiction chem names', () => {
   const characterWithAddiction: Character = {
     ...character,

@@ -5,11 +5,15 @@ import { URL } from 'node:url';
 import {
   createCharacterBundle,
   campaignImportReviewMessage,
+  parseIndividualFile,
   withParsedIndividualFile,
   type CampaignStateSnapshot,
 } from './portableExports.ts';
-import { applyPortableCharacterBundle } from './characterImportTransaction.ts';
-import { DEFAULT_SKILLS, type Character } from '../context/types.ts';
+import {
+  applyPortableCharacterBundle,
+  type CharacterImportSnapshot,
+} from './characterImportTransaction.ts';
+import { DEFAULT_SKILLS, type Armor, type Character } from '../context/types.ts';
 
 const campaignTabSource = readFileSync(new URL('../app/(tabs)/campaign.tsx', import.meta.url), 'utf8');
 const campaignLibrarySource = readFileSync(new URL('../components/CampaignLibraryModal.tsx', import.meta.url), 'utf8');
@@ -214,6 +218,117 @@ test('individual character import stages custom ammo before normalizing the char
     /const allAmmo = \[\.\.\.AMMO_TYPES, \.\.\.candidate\.customAmmo\]/,
     'character normalization uses the staged campaign ammo definitions',
   );
+});
+
+test('individual character import keeps equipped custom armor and recorded wear together', () => {
+  const bodyArmor: Armor = {
+    id: 'ui-import-worn-body',
+    name: 'Imported Body Armor',
+    slot: 'body',
+    dtNormal: 3.1,
+    dtLaser: 0,
+    dtFire: 0,
+    dtPlasma: 0,
+    dtExplosion: 0,
+    drNormal: 31.2,
+    drLaser: 0,
+    drFire: 0,
+    drPlasma: 0,
+    drExplosion: 0,
+    acBonus: 2,
+    weight: 4,
+    isCustom: true,
+  };
+  const helmet: Armor = {
+    ...bodyArmor,
+    id: 'ui-import-worn-helmet',
+    name: 'Imported Helmet',
+    slot: 'helmet',
+    compatibleBodyArmorIds: [bodyArmor.id],
+    dtNormal: 8.1,
+    drNormal: 21.2,
+  };
+  const wornCharacter: Character = {
+    id: 'ui-import-worn-character',
+    name: 'Armor Transfer Courier',
+    type: 'pc',
+    race: 'human',
+    level: 1,
+    xp: 0,
+    special: { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+    maxHp: 30,
+    currentHp: 30,
+    armorClass: 5,
+    tempAC: 0,
+    maxAP: 7,
+    currentAP: 7,
+    position: 'standing',
+    sequence: 10,
+    skills: { ...DEFAULT_SKILLS },
+    taggedSkills: [],
+    unspentSkillPoints: 0,
+    perks: [],
+    radiationResistance: 0,
+    gasResistance: 0,
+    electricityResistance: 0,
+    weaponAmmoStates: [],
+    injuries: [],
+    isKnockedOut: false,
+    knockOutRoundsLeft: 0,
+    conditions: [],
+    equippedBodyArmorId: bodyArmor.id,
+    equippedHelmetId: helmet.id,
+    armorConditionStates: [
+      { armorId: bodyArmor.id, hitSegments: 34 },
+      { armorId: helmet.id, hitSegments: 29 },
+    ],
+  } as Character;
+  const parsed = parseIndividualFile(JSON.stringify(
+    createCharacterBundle(wornCharacter, [], [bodyArmor, helmet]),
+  ));
+  assert.ok(parsed.ok && parsed.kind === 'character',
+    'the equipped custom armor file passes individual import validation');
+  if (!parsed.ok || parsed.kind !== 'character') return;
+
+  const flow = sourceBetween(
+    campaignTabSource,
+    'const { bundle, ignoredAssets } = parsed;',
+    'const characterNote =',
+  );
+  assert.match(
+    flow,
+    /importIndividualCharacterBundle\(\s*\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter/,
+    'the UI passes the parsed armor dependencies and imported character to the campaign transaction',
+  );
+  assert.match(
+    characterImportTransactionSource,
+    /customArmor:\s*mergeEquipment\(current\.customArmor,\s*bundle\.customArmor\)[\s\S]*?return importCharacter\s*\?\s*prepareCharacter\(candidate/,
+    'both custom armor definitions are staged before the imported character is committed',
+  );
+
+  const destination: CharacterImportSnapshot = {
+    characters: [],
+    customWeapons: [],
+    customArmor: [],
+    customAmmo: [],
+    campaignRaceTags: [],
+  };
+  const imported = applyPortableCharacterBundle(
+    destination,
+    parsed.bundle,
+    'keep',
+    true,
+    (candidate, importedCharacter) => ({
+      ...candidate,
+      characters: [...candidate.characters, importedCharacter],
+    }),
+  );
+  assert.deepEqual(imported.customArmor, [bodyArmor, helmet],
+    'the destination receives both linked custom armor pieces');
+  assert.equal(imported.characters[0]?.equippedBodyArmorId, bodyArmor.id);
+  assert.equal(imported.characters[0]?.equippedHelmetId, helmet.id);
+  assert.deepEqual(imported.characters[0]?.armorConditionStates, wornCharacter.armorConditionStates,
+    'each imported wear record still points to its matching equipped armor');
 });
 
 test('individual character import resolves linked weapon sounds before committing dependencies', () => {

@@ -5772,6 +5772,163 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('individual character transfer preserves worn custom armor through reload and combat', async () => {
+      storage.clear();
+      campaign = undefined;
+      const customBodyArmor: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'individual-transfer-worn-body',
+        name: 'Transferred Worn Coat',
+        dtNormal: 3.1,
+        dtLaser: 4.2,
+        dtFire: 5.3,
+        dtPlasma: 6.4,
+        dtExplosion: 7.5,
+        drNormal: 31.2,
+        drLaser: 32.3,
+        drFire: 33.4,
+        drPlasma: 34.5,
+        drExplosion: 35.6,
+        isCustom: true,
+      };
+      const customHelmet: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'metal_helmet')!,
+        id: 'individual-transfer-worn-helmet',
+        name: 'Transferred Worn Helmet',
+        compatibleBodyArmorIds: [customBodyArmor.id],
+        dtNormal: 8.1,
+        dtLaser: 9.2,
+        dtFire: 10.3,
+        dtPlasma: 11.4,
+        dtExplosion: 12.5,
+        drNormal: 21.2,
+        drLaser: 22.3,
+        drFire: 23.4,
+        drPlasma: 24.5,
+        drExplosion: 25.6,
+        isCustom: true,
+      };
+      const transferredCharacter: Character = {
+        ...printedNpc,
+        id: 'individual-transfer-worn-character',
+        name: 'Transferred Armor Courier',
+        type: 'pc',
+        bestiaryTemplateId: undefined,
+        usesDerivedArmorClass: true,
+        manualDerivedStats: undefined,
+        equippedBodyArmorId: customBodyArmor.id,
+        equippedHelmetId: customHelmet.id,
+        armorConditionStates: [
+          { armorId: customBodyArmor.id, hitSegments: 34 },
+          { armorId: customHelmet.id, hitSegments: 34 },
+        ],
+      };
+      const parsed = parseIndividualFile(JSON.stringify(createCharacterBundle(
+        transferredCharacter,
+        [],
+        [customBodyArmor, customHelmet],
+      )));
+      assert.ok(parsed.ok && parsed.kind === 'character',
+        'the individual character export validates with both worn custom armor definitions');
+      if (!parsed.ok || parsed.kind !== 'character') {
+        throw new Error('Expected a valid individual character export');
+      }
+      assert.deepEqual(
+        parsed.bundle.customArmor.map(armor => armor.id),
+        [customBodyArmor.id, customHelmet.id],
+        'the character file includes both equipped custom armor dependencies',
+      );
+      assert.deepEqual(parsed.bundle.character.armorConditionStates, transferredCharacter.armorConditionStates,
+        'body and helmet wear remain separate in the character file');
+
+      const readsBeforeImport = reads.length;
+      let writesBeforeImport = writes.length;
+      try {
+        const destination = await mount();
+        writesBeforeImport = writes.length;
+        await act(async () => {
+          destination.importIndividualCharacterBundle(parsed.bundle, 'keep', true);
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        const saved = JSON.parse(storage.get(STORAGE_KEY)!) as {
+          characters: Character[];
+          customArmor: Armor[];
+        };
+        const savedCharacter = saved.characters.find(character => character.id === transferredCharacter.id);
+        assert.ok(savedCharacter, 'individual import saves the transferred character');
+        assert.deepEqual(saved.customArmor, [customBodyArmor, customHelmet],
+          'the destination saves both linked custom armor definitions');
+        assert.equal(savedCharacter.equippedBodyArmorId, customBodyArmor.id);
+        assert.equal(savedCharacter.equippedHelmetId, customHelmet.id);
+        assert.deepEqual(savedCharacter.armorConditionStates, transferredCharacter.armorConditionStates,
+          'the saved character keeps independent wear on both pieces');
+        assert.deepEqual(writes.slice(writesBeforeImport), [STORAGE_KEY],
+          'the character transfer commits one saved campaign snapshot');
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const readsBeforeReload = reads.length;
+        const reloaded = await mount();
+        assert.deepEqual(reads.slice(readsBeforeReload), [STORAGE_KEY],
+          'a fresh provider reload reads the destination campaign from storage');
+        const reloadedCharacter = reloaded.characters.find(
+          character => character.id === transferredCharacter.id,
+        );
+        assert.ok(reloadedCharacter, 'the imported character remains after provider reload');
+        assert.deepEqual(
+          reloaded.customArmor.map(armor => armor.id),
+          [customBodyArmor.id, customHelmet.id],
+          'both custom armor definitions remain after provider reload',
+        );
+        assert.equal(reloadedCharacter.equippedBodyArmorId, customBodyArmor.id);
+        assert.equal(reloadedCharacter.equippedHelmetId, customHelmet.id);
+        assert.equal(armorHits(reloadedCharacter.armorConditionStates, customBodyArmor.id), 34);
+        assert.equal(armorHits(reloadedCharacter.armorConditionStates, customHelmet.id), 34);
+
+        const resolved = sheet(reloadedCharacter, reloaded.customArmor);
+        assert.deepEqual(
+          [resolved.bodyArmor?.dtNormal, resolved.bodyArmor?.drNormal],
+          [customBodyArmor.dtNormal * 0.8, customBodyArmor.drNormal * 0.8],
+          'reloaded body armor resolves with fractional protection adjusted by its wear',
+        );
+        assert.deepEqual(
+          [resolved.helmet?.dtNormal, resolved.helmet?.drNormal],
+          [customHelmet.dtNormal * 0.8, customHelmet.drNormal * 0.8],
+          'reloaded helmet resolves with its own fractional wear adjustment',
+        );
+
+        const wornProtection = computeCombinedProtection(resolved.bodyArmor, resolved.helmet, 'normal');
+        const wornHit = resolveDamagePipeline({
+          initialDiceDamage: 20,
+          flatDamageBonus: 0,
+          criticalMultiplier: 1,
+          damageThreshold: wornProtection.dt,
+          damageResistance: wornProtection.dr,
+        });
+        const pristineProtection = computeCombinedProtection(customBodyArmor, customHelmet, 'normal');
+        const pristineHit = resolveDamagePipeline({
+          initialDiceDamage: 20,
+          flatDamageBonus: 0,
+          criticalMultiplier: 1,
+          damageThreshold: pristineProtection.dt,
+          damageResistance: pristineProtection.dr,
+        });
+        assert.equal(wornHit.finalDamage, 6,
+          'the combat hit applies both transferred fractional armor values');
+        assert.equal(pristineHit.finalDamage, 4,
+          'the same hit would deal less damage if the imported armor wear were lost');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        storage.set(STORAGE_KEY, persistedRaw);
+        reads.splice(readsBeforeImport);
+        writes.splice(writesBeforeImport);
+      }
+    });
+
     await t.test('portable campaign transfer preserves linked NPC custom armor wear, repairs, and fractional protection', async () => {
       storage.clear();
       campaign = undefined;
