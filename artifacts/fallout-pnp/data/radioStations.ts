@@ -27,7 +27,7 @@ export const DEFAULT_RADIO_STATION: RadioStation = {
   id: DEFAULT_RADIO_STATION_ID,
   name: 'Vault Radio',
   description: "Public Domain 1920's",
-  songs: VAULT_RADIO_TRACKS.map(track => ({
+  songs: VAULT_RADIO_TRACKS.filter(track => track.bundled).map(track => ({
     id: track.id,
     file: track.file,
     title: track.title,

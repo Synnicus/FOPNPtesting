@@ -176,15 +176,13 @@
       }
       .qr-code {
         width: 180px;
-        height: 180px;
         margin: 0 auto 16px;
         background: #fff;
         border-radius: 8px;
-        padding: 12px;
-      }
-      .qr-code canvas {
-        width: 100%;
-        height: 100%;
+        padding: 16px;
+        color: #222;
+        font: 12px/1.5 monospace;
+        overflow-wrap: anywhere;
       }
       .open-button {
         display: inline-block;
@@ -241,7 +239,6 @@
         }
         .qr-code {
           width: 200px;
-          height: 200px;
         }
       }
 
@@ -382,9 +379,9 @@
           <div class="step qr-section">
             <div class="step-header">
               <div class="step-number">2</div>
-              <h2 class="step-title">Scan QR Code</h2>
+              <h2 class="step-title">Expo Go Link</h2>
             </div>
-            <p class="step-description">Use your phone's camera or Expo Go</p>
+            <p class="step-description">Open this page on your device, or copy the link into Expo Go.</p>
             <div class="qr-code" id="qr-code"></div>
             <a href="exps://EXPS_URL_PLACEHOLDER" class="open-button"
               >Open in Expo Go</a
@@ -394,7 +391,6 @@
       </div>
     </div>
 
-    <script src="https://unpkg.com/qr-code-styling@1.6.0/lib/qr-code-styling.js"></script>
     <script>
       (function () {
         const ua = navigator.userAgent;
@@ -421,29 +417,7 @@
           storeButtonsContainer.insertBefore(playStoreBtn, appStoreBtn);
         }
 
-        const qrCode = new QRCodeStyling({
-          width: 400,
-          height: 400,
-          data: deepLink,
-          dotsOptions: {
-            color: "#333333",
-            type: "rounded",
-          },
-          backgroundOptions: {
-            color: "#ffffff",
-          },
-          cornersSquareOptions: {
-            type: "extra-rounded",
-          },
-          cornersDotOptions: {
-            type: "dot",
-          },
-          qrOptions: {
-            errorCorrectionLevel: "H",
-          },
-        });
-
-        qrCode.append(document.getElementById("qr-code"));
+        document.getElementById("qr-code").textContent = deepLink;
 
         if (isAndroid || isIOS) {
           loadingEl.style.display = "block";

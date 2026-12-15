@@ -24,7 +24,7 @@
 - [Faction reputation thresholds](fallout-pnp-faction-reputation.md) — apply shared 0/25/50/75 Fame and Infamy tiers; ignore legacy faction-specific profiles.
 - [Manual rules-reference scope](fallout-pnp-manual-reference.md) — organize all manual rules/tables by its sections; keep item and creature catalogs in their app tabs.
 - [Fallout PnP localization](fallout-pnp-localization.md) — language choice is device-local, separate from campaigns; player-authored names and notes stay unchanged.
-- [Vault Radio](fallout-pnp-vault-radio.md) — audio stays in public App Storage; station names, ordered filename slots, and song metadata travel in campaign JSON, never audio bytes.
+- [Vault Radio](fallout-pnp-vault-radio.md) — bundle the seven built-in tracks for offline playback; keep campaign station data metadata-only and remote custom tracks optional.
 - [Vault Radio interruptions](fallout-pnp-radio-interruptions.md) — background playback pauses and resumes on return; calls resume only when OS audio focus allows, without changing station or volume.
 - [ElevenLabs sound generation](elevenlabs-generation-concurrency.md) — use the connected API for effects and cap requests at four concurrent to avoid 429s.
 - [Gemini image generation](gemini-image-generation.md) — use the user's separately paid Gemini integration; do not use the Replit AI proxy for image generation.

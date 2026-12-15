@@ -24,7 +24,9 @@ import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
 import { recoverSavedCampaigns } from '@/data/campaignLibrary';
 
-setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
+if (process.env.EXPO_PUBLIC_DOMAIN?.trim()) {
+  setBaseUrl(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
+}
 if (Platform.OS !== 'web') SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient();

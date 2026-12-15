@@ -8,6 +8,7 @@ import {
   relinkRadioStationSong,
   type RadioStation,
 } from './radioStations.ts';
+import { VAULT_RADIO_TRACKS } from './vaultRadio.ts';
 
 test('the default station keeps the existing Vault Radio collection and requested descriptor', () => {
   assert.equal(DEFAULT_RADIO_STATION.id, DEFAULT_RADIO_STATION_ID);
@@ -15,6 +16,10 @@ test('the default station keeps the existing Vault Radio collection and requeste
   assert.equal(DEFAULT_RADIO_STATION.description, "Public Domain 1920's");
   assert.equal(DEFAULT_RADIO_STATION.songs.length, 7);
   assert.ok(DEFAULT_RADIO_STATION.songs.every(song => song.file && song.title));
+  assert.deepEqual(
+    DEFAULT_RADIO_STATION.songs.map(song => song.file),
+    VAULT_RADIO_TRACKS.filter(track => track.bundled).map(track => track.file),
+  );
 });
 
 test('radio station normalization preserves metadata and missing-file slots without audio blobs', () => {

@@ -10,6 +10,7 @@ import {
 
 test('Vault Radio knows the title and performer for each supplied track', () => {
   assert.equal(VAULT_RADIO_TRACKS.length, 7);
+  assert.ok(VAULT_RADIO_TRACKS.every(track => track.bundled));
   assert.deepEqual(
     VAULT_RADIO_TRACKS.map(({ title, artist }) => [title, artist]),
     [

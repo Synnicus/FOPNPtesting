@@ -21,10 +21,12 @@ import {
   type VaultRadioTrack,
   type VaultRadioTrackMetadata,
 } from '@/data/vaultRadio';
+import { VAULT_RADIO_AUDIO_ASSETS } from '@/data/vaultRadioAssets';
 
 const RADIO_FOLDER = 'vault-radio';
 const CACHE_FOLDER = 'vault-radio-cache';
 const METADATA_STORAGE_KEY = 'fallout_pnp_vault_radio_metadata_v1';
+const hasConfiguredApi = Boolean(process.env.EXPO_PUBLIC_DOMAIN?.trim());
 type VaultRadioStatus = {
   hasPlaybackError: boolean;
   isRadioPlaying: boolean;
@@ -57,17 +59,21 @@ const VaultRadioStatusContext = createContext<VaultRadioStatus>({
   skipNext: () => {},
 });
 
-function getTrackUrl(fileName: string) {
-  const configuredDomain = process.env.EXPO_PUBLIC_DOMAIN;
-  if (!configuredDomain) throw new Error('The app API domain is not configured.');
+function getTrackUrl(fileName: string): string | null {
+  const configuredDomain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
+  if (!configuredDomain) return null;
   const baseUrl = configuredDomain.startsWith('http')
     ? configuredDomain
     : `https://${configuredDomain}`;
   return `${baseUrl}/api/storage/public-objects/${RADIO_FOLDER}/${encodeURIComponent(fileName)}`;
 }
 
-async function getPlayableTrackUri(fileName: string): Promise<string> {
+async function getPlayableTrackSource(fileName: string): Promise<number | string> {
+  const bundledAsset = VAULT_RADIO_AUDIO_ASSETS[fileName];
+  if (bundledAsset !== undefined) return bundledAsset;
+
   const trackUrl = getTrackUrl(fileName);
+  if (!trackUrl) throw new Error(`No bundled recording or configured radio source exists for ${fileName}.`);
   if (Platform.OS === 'web') return trackUrl;
 
   const cacheDirectory = new Directory(Paths.document, CACHE_FOLDER);
@@ -96,7 +102,8 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
   const metadataWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const { data: trackList, isLoading: trackListLoading } = useListVaultRadioTracks({
     query: {
-      enabled: true,
+      enabled: hasConfiguredApi,
+      retry: false,
       queryKey: getListVaultRadioTracksQueryKey(),
     },
   });
@@ -123,30 +130,33 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
 
   const { radioTracks, availableTracks, customTracks } = useMemo(() => {
     const uploadedFiles = trackList?.tracks ?? [];
-    const uploadedSet = new Set(uploadedFiles);
-    const knownTracks = VAULT_RADIO_TRACKS.filter(track => uploadedSet.has(track.file));
-    const knownFiles = new Set<string>(knownTracks.map(track => track.file));
+    const bundledTracks = VAULT_RADIO_TRACKS.filter(track => track.bundled);
+    const knownFiles = new Set<string>(bundledTracks.map(track => track.file));
     const additionalFiles = uploadedFiles
       .filter(file => !knownFiles.has(file))
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
     const additionalTracks = additionalFiles
       .map(file => applyVaultRadioTrackMetadata(createVaultRadioTrack(file), trackMetadata[file]));
-    const availableTracks = [...knownTracks, ...additionalTracks];
+    const availableTracks = [...bundledTracks, ...additionalTracks];
     const station: RadioStation = radioStations.find(item => item.id === activeRadioStationId)
       ?? radioStations.find(item => item.id === DEFAULT_RADIO_STATION.id)
       ?? DEFAULT_RADIO_STATION;
     const availableByFile = new Map(availableTracks.map(track => [track.file, track]));
-    const radioTracks = station.songs.flatMap(song => {
-      if (!song.file) return [];
-      const available = availableByFile.get(song.file);
-      if (!available) return [];
-      return [{
-        ...available,
-        id: song.id,
-        title: song.title.trim() || available.title,
-        artist: song.artist,
-      }];
-    });
+    const tracksForStation = (selectedStation: RadioStation) => selectedStation.songs.flatMap(song => {
+        if (!song.file) return [];
+        const available = availableByFile.get(song.file);
+        if (!available) return [];
+        return [{
+          ...available,
+          id: song.id,
+          title: song.title.trim() || available.title,
+          artist: song.artist,
+        }];
+      });
+    const selectedTracks = tracksForStation(station);
+    const radioTracks = selectedTracks.length > 0 || station.id === DEFAULT_RADIO_STATION.id
+      ? selectedTracks
+      : tracksForStation(DEFAULT_RADIO_STATION);
     return {
       radioTracks,
       availableTracks,
@@ -206,11 +216,11 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
     const track = radioTracksRef.current[index];
     if (!track) return;
     try {
-      const uri = await getPlayableTrackUri(track.file);
+      const source = await getPlayableTrackSource(track.file);
       if (!enabledRef.current || generation.current !== playbackGeneration) return;
 
       currentTrackIndex.current = index;
-      player.replace({ uri });
+      player.replace(source);
       player.loop = false;
       player.volume = volumeRef.current;
       player.play();
@@ -277,17 +287,6 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
       };
     }
 
-    if (trackListLoading) {
-      currentTrackIndex.current = null;
-      setIsRadioPlaying(false);
-      setCurrentTrack(null);
-      player.pause();
-      setHasPlaybackError(false);
-      return () => {
-        if (generation.current === playbackGeneration) generation.current += 1;
-      };
-    }
-
     if (radioTracks.length === 0) {
       currentTrackIndex.current = null;
       setIsRadioPlaying(false);
@@ -309,7 +308,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
       if (generation.current === playbackGeneration) generation.current += 1;
       player.pause();
     };
-  }, [activeRadioStationId, musicEnabled, player, playTrack, playlistKey, radioTracks.length, trackListLoading]);
+  }, [activeRadioStationId, musicEnabled, player, playTrack, playlistKey, radioTracks.length]);
 
   return (
     <VaultRadioStatusContext.Provider value={{
@@ -322,7 +321,7 @@ export function VaultRadioProvider({ children }: { children: React.ReactNode }) 
         : null,
       availableTracks,
       customTracks,
-      isTrackListLoading: trackListLoading,
+      isTrackListLoading: hasConfiguredApi && trackListLoading,
       isMetadataLoading,
       metadataLoadFailed,
       metadataSaveFailed,
