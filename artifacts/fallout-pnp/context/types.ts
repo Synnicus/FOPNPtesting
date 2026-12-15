@@ -578,9 +578,50 @@ export interface CampaignPartyMarker {
   y: number;
 }
 
+export type GoogleMapVisibility = 'active' | 'dimmed' | 'hidden';
+
+export interface GoogleMapLayer { id: string; name: string }
+
+export interface GoogleMapIconCategory {
+  id: string;
+  name: string;
+  /** Remote source URL, kept so Re-Sync can refresh the cached image. */
+  href?: string;
+  /** Cached offline copy of the icon. */
+  imageDataUri?: string;
+  /** Fallback color, #RRGGBB. */
+  color: string;
+}
+
+export interface GoogleMapPlacemark {
+  id: string;
+  name: string;
+  description: string;
+  layerId: string;
+  iconId?: string;
+  kind: 'point' | 'line' | 'polygon';
+  /** Longitude/latitude pairs. */
+  coords: [number, number][];
+  color?: string;
+}
+
+/** Imported Google My Maps data cached inside the campaign for offline use. */
+export interface GoogleMyMapData {
+  mid?: string;
+  sourceUrl?: string;
+  syncedAt: number;
+  layers: GoogleMapLayer[];
+  icons: GoogleMapIconCategory[];
+  placemarks: GoogleMapPlacemark[];
+  /** Keys: layer id, `icon:<id>`, or placemark id. Missing = active. */
+  visibility: Record<string, GoogleMapVisibility>;
+}
+
 export interface CampaignMap {
   id: string;
   name: string;
+  /** Present when this map was imported from Google My Maps / KML. */
+  googleMap?: GoogleMyMapData;
   description: string;
   /** Whether map marker artwork follows the active interface theme accent. */
   tintMarkersToTheme?: boolean;

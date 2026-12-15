@@ -86,6 +86,10 @@ const stubModules: Record<string, string> = {
   'test:campaign-map-localization': `export const translateText = value => value;`,
   'test:campaign-map-editor': `export default () => null;`,
   'test:campaign-map-exporter': `export default () => null;`,
+  'test:campaign-map-google-import': `export default () => null;`,
+  'test:campaign-map-google-viewer': `export default () => null;`,
+  'test:campaign-map-google-client': `export async function importFromMid() { throw new Error('unused'); }`,
+  'test:campaign-map-google-data': `export function mergeResync() { throw new Error('unused'); }`,
 };
 
 let panelPromise: Promise<typeof import('../components/CampaignToolsPanel.tsx')> | undefined;
@@ -113,6 +117,10 @@ async function loadPanel() {
           '@/data/localization': 'test:campaign-map-localization',
           '@/components/CampaignMapEditorModal': 'test:campaign-map-editor',
           '@/components/CampaignMapPngExporter': 'test:campaign-map-exporter',
+          '@/components/GoogleMapImportModal': 'test:campaign-map-google-import',
+          '@/components/GoogleMapViewerModal': 'test:campaign-map-google-viewer',
+          '@/data/googleMyMapsClient': 'test:campaign-map-google-client',
+          '@/data/googleMyMaps': 'test:campaign-map-google-data',
         };
         if (specifier in aliases) return { url: aliases[specifier], shortCircuit: true };
         if (specifier === '@/data/campaignTools') {

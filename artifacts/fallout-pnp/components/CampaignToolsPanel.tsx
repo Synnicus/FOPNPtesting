@@ -28,6 +28,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateText } from '@/data/localization';
 import CampaignMapEditorModal from '@/components/CampaignMapEditorModal';
 import CampaignMapPngExporter from '@/components/CampaignMapPngExporter';
+import GoogleMapImportModal from '@/components/GoogleMapImportModal';
+import GoogleMapViewerModal from '@/components/GoogleMapViewerModal';
+import { importFromMid } from '@/data/googleMyMapsClient';
+import { mergeResync } from '@/data/googleMyMaps';
+import type { GoogleMyMapData } from '@/context/types';
 
 type ToolTab = 'home' | 'loot' | 'encounters' | 'maps';
 
@@ -72,6 +77,9 @@ export default function CampaignToolsPanel({
   const [lastRolls, setLastRolls] = useState<Record<string, { kind: ToolTab; results: CampaignTableRollResult[] }>>({});
   const [screen, setScreen] = useState<ToolTab>('home');
   const [mapEditorId, setMapEditorId] = useState<string | null>(null);
+  const [googleImportOpen, setGoogleImportOpen] = useState(false);
+  const [googleViewerId, setGoogleViewerId] = useState<string | null>(null);
+  const [googleSyncing, setGoogleSyncing] = useState(false);
   const [newMapDraft, setNewMapDraft] = useState<CampaignMap | null>(null);
   const [pendingMapImport, setPendingMapImport] = useState<CampaignMap | null>(null);
   const [isNamingMapCopy, setIsNamingMapCopy] = useState(false);
@@ -774,6 +782,15 @@ export default function CampaignToolsPanel({
           </Text>
         </TouchableOpacity>
       </View>
+      <TouchableOpacity
+        accessibilityRole="button"
+        testID="campaign-map-add-google"
+        onPress={() => setGoogleImportOpen(true)}
+        style={[buttonStyle, { width: '100%' }]}
+      >
+        <Feather name="globe" size={15} color={colors.primary} />
+        <Text style={[{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }, buttonTextStyle]}>+ ADD GOOGLE MAP</Text>
+      </TouchableOpacity>
       {campaignMaps.map(map => (
         <View key={map.id} style={panelStyle}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -798,7 +815,7 @@ export default function CampaignToolsPanel({
             <View style={{ gap: 6 }}>
               <TouchableOpacity
                 accessibilityRole="button"
-                onPress={() => setMapEditorId(map.id)}
+                onPress={() => (map.googleMap ? setGoogleViewerId(map.id) : setMapEditorId(map.id))}
                 style={[buttonStyle, { width: '100%' }]}
               >
                 <Feather name="edit-2" size={14} color={colors.primary} />
@@ -828,7 +845,7 @@ export default function CampaignToolsPanel({
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <TouchableOpacity
                 accessibilityRole="button"
-                onPress={() => setMapEditorId(map.id)}
+                onPress={() => (map.googleMap ? setGoogleViewerId(map.id) : setMapEditorId(map.id))}
                 style={[buttonStyle, { flex: 1 }]}
               >
                 <Feather name="edit-2" size={14} color={colors.primary} />
@@ -860,6 +877,30 @@ export default function CampaignToolsPanel({
       ) : null}
     </View>
   );
+
+  const updateGoogleMap = (mapId: string, googleMap: GoogleMyMapData) => {
+    onChange({
+      lootTables,
+      encounterTables,
+      campaignMaps: campaignMaps.map(item => item.id === mapId ? { ...item, googleMap } : item),
+    });
+  };
+
+  const resyncGoogleMap = async (map: CampaignMap) => {
+    const previous = map.googleMap;
+    if (!previous?.mid) return;
+    setGoogleSyncing(true);
+    try {
+      const { name: _name, description: _description, ...fresh } = await importFromMid(previous.mid);
+      updateGoogleMap(map.id, mergeResync(previous, fresh, Date.now()));
+    } catch (error) {
+      showMapImportError(error instanceof Error ? error.message : 'Re-sync failed.');
+    } finally {
+      setGoogleSyncing(false);
+    }
+  };
+
+  const googleMapBeingViewed = campaignMaps.find(map => map.id === googleViewerId && map.googleMap) ?? null;
 
   const mapBeingEdited = (newMapDraft?.id === mapEditorId ? newMapDraft : null)
     ?? campaignMaps.find(map => map.id === mapEditorId)
@@ -977,6 +1018,27 @@ export default function CampaignToolsPanel({
       </View>
       <AppTourGuideLayer layer="campaign-tool-chest-modal" />
     </Modal>
+    {visible && googleImportOpen ? (
+      <GoogleMapImportModal
+        visible
+        onClose={() => setGoogleImportOpen(false)}
+        onImported={imported => {
+          addImportedMap(imported);
+          setScreen('maps');
+          setGoogleViewerId(imported.id);
+        }}
+      />
+    ) : null}
+    {visible && googleMapBeingViewed ? (
+      <GoogleMapViewerModal
+        visible
+        map={googleMapBeingViewed}
+        syncing={googleSyncing}
+        onClose={() => setGoogleViewerId(null)}
+        onChange={data => updateGoogleMap(googleMapBeingViewed.id, data)}
+        onResync={() => void resyncGoogleMap(googleMapBeingViewed)}
+      />
+    ) : null}
     {visible && mapBeingEdited ? (
       <CampaignMapEditorModal
         visible

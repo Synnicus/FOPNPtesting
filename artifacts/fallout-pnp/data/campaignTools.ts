@@ -3,6 +3,7 @@ import type {
   CampaignMapMarkerIcon,
   CampaignTable,
 } from '@/context/types';
+import { normalizeGoogleMapData } from './googleMyMaps.ts';
 
 export const MAX_CAMPAIGN_MAP_IMAGE_URI_LENGTH = 8_000_000;
 export const MAX_CAMPAIGN_MAP_MARKER_ICONS = 24;
@@ -28,6 +29,7 @@ export type CampaignMapImportResult =
 
 export const MAX_CAMPAIGN_MAP_IMPORT_JSON_LENGTH =
   MAX_CAMPAIGN_MAP_IMAGE_URI_LENGTH
+  + 6_000_000
   + MAX_CAMPAIGN_MAP_MARKER_ICONS * MAX_CAMPAIGN_MAP_MARKER_ICON_URI_LENGTH
   + 1_000_000;
 
@@ -201,6 +203,7 @@ export function normalizeCampaignMap(value: unknown): CampaignMap | null {
     name: map.name.slice(0, 120),
     description: typeof map.description === 'string' ? map.description.slice(0, 2000) : '',
     tintMarkersToTheme: map.tintMarkersToTheme === true,
+    ...(normalizeGoogleMapData(map.googleMap) ? { googleMap: normalizeGoogleMapData(map.googleMap) } : {}),
     imageDataUri,
     ...(imageWidth ? { imageWidth } : {}),
     ...(imageHeight ? { imageHeight } : {}),
