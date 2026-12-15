@@ -3,6 +3,7 @@ import type {
   Armor,
   CampaignRaceTag,
   Character,
+  CustomCombatWeaponSoundProfile,
   Weapon,
 } from '../context/types.ts';
 import type { PortableCharacterBundle } from './portableExports.ts';
@@ -13,6 +14,26 @@ export interface CharacterImportSnapshot {
   customArmor: Armor[];
   customAmmo: AmmoType[];
   campaignRaceTags: CampaignRaceTag[];
+  customCombatWeaponSoundProfiles?: CustomCombatWeaponSoundProfile[];
+}
+
+export type CharacterSoundProfileChoices = Readonly<Record<string, 'replace' | 'keep'>>;
+
+export function mergeCharacterSoundProfiles(
+  current: readonly CustomCombatWeaponSoundProfile[],
+  incoming: readonly CustomCombatWeaponSoundProfile[] = [],
+  choices: CharacterSoundProfileChoices = {},
+): CustomCombatWeaponSoundProfile[] {
+  const merged = [...current];
+  for (const profile of incoming) {
+    const existingIndex = merged.findIndex(existing => existing.id === profile.id);
+    if (existingIndex < 0) {
+      merged.push(profile);
+    } else if (choices[profile.id] !== 'keep') {
+      merged[existingIndex] = profile;
+    }
+  }
+  return merged;
 }
 
 /**
@@ -26,6 +47,7 @@ export function applyPortableCharacterBundle<T extends CharacterImportSnapshot>(
   choice: 'replace' | 'keep' | 'cancel',
   importCharacter: boolean,
   prepareCharacter: (candidate: T, character: Character, replaceExisting: boolean) => T,
+  soundProfileChoices: CharacterSoundProfileChoices = {},
 ): T {
   if (choice === 'cancel') return current;
 
@@ -68,6 +90,11 @@ export function applyPortableCharacterBundle<T extends CharacterImportSnapshot>(
     customArmor: mergeEquipment(current.customArmor, bundle.customArmor),
     customAmmo,
     campaignRaceTags,
+    customCombatWeaponSoundProfiles: mergeCharacterSoundProfiles(
+      current.customCombatWeaponSoundProfiles ?? [],
+      bundle.customCombatWeaponSoundProfiles,
+      soundProfileChoices,
+    ),
   };
   return importCharacter
     ? prepareCharacter(candidate, bundle.character, choice === 'replace')

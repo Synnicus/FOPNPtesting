@@ -58,7 +58,10 @@ import {
 } from '@/data/bestiary';
 import { isBestiaryTemplateRecord } from '@/data/portableExports';
 import type { PortableCharacterBundle } from '@/data/portableExports';
-import { applyPortableCharacterBundle } from '@/data/characterImportTransaction';
+import {
+  applyPortableCharacterBundle,
+  type CharacterSoundProfileChoices,
+} from '@/data/characterImportTransaction';
 import { AP_COSTS } from '@/data/apCosts';
 import { applyRabidKillAPReward } from '@/data/combatRewards';
 import {
@@ -1207,6 +1210,7 @@ interface AppContextValue extends AppState {
     bundle: PortableCharacterBundle,
     choice: 'replace' | 'keep' | 'cancel',
     importCharacter: boolean,
+    soundProfileChoices?: CharacterSoundProfileChoices,
   ) => void;
   deleteCharacter: (id: string) => void;
   cloneCharacter: (id: string) => void;
@@ -2048,6 +2052,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     bundle: PortableCharacterBundle,
     choice: 'replace' | 'keep' | 'cancel',
     importCharacter: boolean,
+    soundProfileChoices: CharacterSoundProfileChoices = {},
   ) => {
     setState(current => applyPortableCharacterBundle(
       current,
@@ -2185,6 +2190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           activeEntryId,
         };
       },
+      soundProfileChoices,
     ));
   }, [setState]);
 

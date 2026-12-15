@@ -31,6 +31,7 @@ import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import {
   isCustomCombatWeaponSoundProfileCollection,
 } from '@/data/combatWeaponSoundProfiles';
+import { mergeCharacterSoundProfiles } from '@/data/characterImportTransaction';
 import {
   CampaignStateSnapshot,
   PortablePortraitAsset,
@@ -711,6 +712,34 @@ export default function CampaignScreen() {
       return;
     }
 
+    const soundProfileChoices: Record<string, 'replace' | 'keep'> = {};
+    for (const incomingSoundProfile of bundle.customCombatWeaponSoundProfiles ?? []) {
+      const existingSoundProfile = customCombatWeaponSoundProfiles.find(
+        profile => profile.id === incomingSoundProfile.id,
+      );
+      if (!existingSoundProfile
+        || (incomingSoundProfile.label === existingSoundProfile.label
+          && incomingSoundProfile.audioDataUri === existingSoundProfile.audioDataUri)) continue;
+      const soundProfileChoice = await requestConflictChoice(
+        'Weapon sound profile ID already exists',
+        `"${incomingSoundProfile.label}" has the same ID as "${existingSoundProfile.label}". Replace the existing sound profile or keep it unchanged?`,
+      );
+      if (soundProfileChoice === 'cancel') return;
+      soundProfileChoices[incomingSoundProfile.id] = soundProfileChoice;
+    }
+    const nextSoundProfiles = mergeCharacterSoundProfiles(
+      customCombatWeaponSoundProfiles,
+      bundle.customCombatWeaponSoundProfiles,
+      soundProfileChoices,
+    );
+    if (!isCustomCombatWeaponSoundProfileCollection(nextSoundProfiles)) {
+      showStatus(
+        'error',
+        'The weapon sound profiles cannot be imported because the campaign sound profile or audio storage limit would be exceeded.',
+      );
+      return;
+    }
+
     const willImportCharacter = !characterExists || choice === 'replace';
     setBusyAction('import');
     setOperationProgress('Restoring character portrait…');
@@ -735,7 +764,12 @@ export default function CampaignScreen() {
         existingAmmoIds.add(ammo.id);
         ammoAdded += 1;
       }
-      importIndividualCharacterBundle({ ...bundle, character: importedCharacter }, choice, willImportCharacter);
+      importIndividualCharacterBundle(
+        { ...bundle, character: importedCharacter },
+        choice,
+        willImportCharacter,
+        soundProfileChoices,
+      );
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       const characterNote = willImportCharacter
         ? `${bundle.character.name} was imported.`
@@ -862,7 +896,15 @@ export default function CampaignScreen() {
     try {
       setOperationProgress(`Collecting ${character.name}'s portrait…`);
       const asset = await readPortrait(character);
-      const bundle = createCharacterBundle(character, customWeapons, customArmor, asset, campaignRaceTags, customAmmo);
+      const bundle = createCharacterBundle(
+        character,
+        customWeapons,
+        customArmor,
+        asset,
+        campaignRaceTags,
+        customAmmo,
+        customCombatWeaponSoundProfiles,
+      );
       const filename = sanitizeFilename(`${character.vehicle ? 'fallout-vehicle' : 'fallout-character'}-${character.name}`);
       setOperationProgress('Building export file…');
       await yieldToUi();

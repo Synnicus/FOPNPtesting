@@ -202,8 +202,8 @@ test('individual character import stages custom ammo before normalizing the char
 
   assert.match(individualCharacterImport, /for \(const ammo of bundle\.customAmmo \?\? \[\]\)/,
     'the import summary counts custom ammo that is not already present');
-  assert.match(individualCharacterImport, /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/,
-    'all character dependencies are passed to the atomic context update');
+  assert.match(individualCharacterImport, /importIndividualCharacterBundle\(\s*\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter,\s*soundProfileChoices,?\s*\)/,
+    'the character and sound-profile conflict resolution reach the atomic context update');
   assert.match(
     characterImportTransactionSource,
     /for \(const ammo of bundle\.customAmmo \?\? \[\]\)[\s\S]*?return importCharacter\s*\?\s*prepareCharacter\(candidate/,
@@ -214,6 +214,29 @@ test('individual character import stages custom ammo before normalizing the char
     /const allAmmo = \[\.\.\.AMMO_TYPES, \.\.\.candidate\.customAmmo\]/,
     'character normalization uses the staged campaign ammo definitions',
   );
+});
+
+test('individual character import resolves linked weapon sounds before committing dependencies', () => {
+  const importFlow = sourceBetween(
+    campaignTabSource,
+    'const importIndividualJson = async',
+    'const importJsonFile = async',
+  );
+  const characterImportFlow = sourceBetween(
+    importFlow,
+    'const { bundle, ignoredAssets } = parsed;',
+    'const characterNote =',
+  );
+  assert.match(characterImportFlow, /bundle\.customCombatWeaponSoundProfiles \?\? \[\]/,
+    'older character files without sound profiles remain supported');
+  assert.match(characterImportFlow, /requestConflictChoice\(\s*'Weapon sound profile ID already exists'/,
+    'linked sound profile ID conflicts use the same explicit choices as weapon imports');
+  assert.match(characterImportFlow, /if \(soundProfileChoice === 'cancel'\) return;/,
+    'canceling a sound conflict leaves the character, weapon, and profile unchanged');
+  assert.match(characterImportFlow, /isCustomCombatWeaponSoundProfileCollection\(nextSoundProfiles\)/,
+    'the merged campaign sound count and audio size are validated before commit');
+  assert.match(characterImportFlow, /soundProfileChoices,?\s*\)/,
+    'the selected sound conflicts reach the atomic character import');
 });
 
 test('replacing a character from an individual file commits its imported injury history', () => {
@@ -231,7 +254,7 @@ test('replacing a character from an individual file commits its imported injury 
     'choosing replace enables the matching character update');
   assert.match(
     characterImportFlow,
-    /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/,
+    /importIndividualCharacterBundle\(\s*\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter,\s*soundProfileChoices,?\s*\)/,
     'the parsed file character, including its injuries, reaches the campaign update',
   );
   assert.match(

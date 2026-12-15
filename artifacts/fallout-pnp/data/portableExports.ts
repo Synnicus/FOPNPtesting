@@ -187,6 +187,8 @@ export interface PortableCharacterBundle {
   customWeapons: Weapon[];
   customArmor: Armor[];
   customAmmo?: AmmoType[];
+  /** Included only for custom sounds assigned to linked custom weapons. */
+  customCombatWeaponSoundProfiles?: CustomCombatWeaponSoundProfile[];
   campaignRaceTags?: CampaignRaceTag[];
   assets: PortablePortraitAsset[];
 }
@@ -578,6 +580,7 @@ export function createCharacterBundle(
   asset?: PortablePortraitAsset | null,
   campaignRaceTags: readonly CampaignRaceTag[] = [],
   customAmmo: readonly AmmoType[] = [],
+  customCombatWeaponSoundProfiles: readonly CustomCombatWeaponSoundProfile[] = [],
 ): PortableCharacterBundle {
   const validAsset = asset?.kind === 'character-portrait'
     && asset.characterId === character.id
@@ -586,6 +589,13 @@ export function createCharacterBundle(
     ? asset
     : null;
   const dependencies = referencedCustomEquipment(character, customWeapons, customArmor);
+  const linkedWeaponSoundProfileIds = new Set(
+    dependencies.customWeapons
+      .map(weapon => weapon.combatSoundProfileId)
+      .filter((id): id is string => !!id),
+  );
+  const linkedSoundProfiles = customCombatWeaponSoundProfiles
+    .filter(profile => linkedWeaponSoundProfileIds.has(profile.id));
   const selectedAmmoIds = new Set((character.weaponAmmoStates ?? [])
     .map(state => state.ammoTypeId)
     .filter((id): id is string => !!id));
@@ -599,6 +609,9 @@ export function createCharacterBundle(
     character: characterForBundle(character),
     ...dependencies,
     customAmmo: customAmmo.filter(ammo => ammo.isCustom && selectedAmmoIds.has(ammo.id)),
+    customCombatWeaponSoundProfiles: isCustomCombatWeaponSoundProfileCollection(linkedSoundProfiles)
+      ? linkedSoundProfiles
+      : [],
     campaignRaceTags: campaignRaceTags.filter(tag => (character.raceTags ?? []).includes(tag.id)),
     assets: validAsset ? [validAsset] : [],
   };
@@ -1416,10 +1429,15 @@ function isCompletePortableCharacterBundle(value: unknown): value is PortableCha
     || !isCharacterRecord(value.character)
     || !Array.isArray(value.customWeapons)
     || !Array.isArray(value.customArmor)
+    || (value.customCombatWeaponSoundProfiles !== undefined
+      && !isCustomCombatWeaponSoundProfileCollection(value.customCombatWeaponSoundProfiles))
     || (value.campaignRaceTags !== undefined && !Array.isArray(value.campaignRaceTags))
     || !Array.isArray(value.assets)) return false;
   return value.customWeapons.every(item => isWeaponRecord(item) && item.isCustom)
     && value.customArmor.every(item => isArmorRecord(item) && item.isCustom)
+    && ((value.customCombatWeaponSoundProfiles ?? []) as CustomCombatWeaponSoundProfile[])
+      .every(profile => (value.customWeapons as unknown[]).some((weapon: unknown) =>
+        isRecord(weapon) && weapon.combatSoundProfileId === profile.id))
     && (value.customAmmo === undefined || isCustomAmmoCatalog(value.customAmmo))
     && hasUniqueIds(value.customWeapons)
     && hasUniqueIds(value.customArmor)
@@ -1520,6 +1538,9 @@ function parseIndividualFileValue(parsed: unknown): IndividualFileParseResult {
         customWeapons: sanitized.customWeapons,
         customArmor: sanitized.customArmor,
         customAmmo: Array.isArray(sanitized.customAmmo) ? sanitized.customAmmo as AmmoType[] : [],
+        customCombatWeaponSoundProfiles: Array.isArray(sanitized.customCombatWeaponSoundProfiles)
+          ? sanitized.customCombatWeaponSoundProfiles as CustomCombatWeaponSoundProfile[]
+          : [],
         campaignRaceTags: sanitized.campaignRaceTags ?? [],
         assets: validAssets,
       },

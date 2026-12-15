@@ -81,7 +81,9 @@ import {
   type PortablePortraitAsset,
   vehiclePortraitAsset,
 } from './portableExports.ts';
-import { applyPortableCharacterBundle } from './characterImportTransaction.ts';
+import {
+  applyPortableCharacterBundle,
+} from './characterImportTransaction.ts';
 import {
   MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES,
   MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES,
@@ -1156,6 +1158,86 @@ test('edited campaign weapon sound profiles and their validated audio survive po
   const unsafe = structuredClone(bundle);
   unsafe.state.customCombatWeaponSoundProfiles![0].audioDataUri = 'https://example.invalid/sound.mp3';
   assert.equal(parseCampaignFile(JSON.stringify(unsafe)).ok, false);
+});
+
+test('character exports carry only linked custom weapon sounds and resolve them on import', () => {
+  const linkedProfile: CustomCombatWeaponSoundProfile = {
+    id: 'weapon_sound_character_rifle',
+    label: 'Courier rifle',
+    audioDataUri: 'data:audio/wav;base64,BAUGBwg=',
+  };
+  const unrelatedProfile: CustomCombatWeaponSoundProfile = {
+    id: 'weapon_sound_unrelated',
+    label: 'Unrelated weapon',
+    audioDataUri: 'data:audio/mpeg;base64,AQID',
+  };
+  const linkedWeapon: Weapon = {
+    ...customWeapon,
+    combatSoundProfileId: linkedProfile.id,
+  };
+  const unrelatedLinkedWeapon: Weapon = {
+    ...unrelatedWeapon,
+    combatSoundProfileId: unrelatedProfile.id,
+  };
+  const voicedCharacter: Character = {
+    ...character,
+    combatSoundProfileId: 'humanFemale',
+  };
+  const exported = createCharacterBundle(
+    voicedCharacter,
+    [linkedWeapon, unrelatedLinkedWeapon],
+    [],
+    null,
+    [],
+    [],
+    [linkedProfile, unrelatedProfile],
+  );
+  assert.deepEqual(exported.customCombatWeaponSoundProfiles, [linkedProfile]);
+
+  const parsed = parseIndividualFile(JSON.stringify(exported));
+  assert.ok(parsed.ok && parsed.kind === 'character');
+  if (!parsed.ok || parsed.kind !== 'character') return;
+  assert.equal(parsed.bundle.character.combatSoundProfileId, 'humanFemale');
+  assert.equal(parsed.bundle.customWeapons[0].combatSoundProfileId, linkedProfile.id);
+  assert.deepEqual(parsed.bundle.customCombatWeaponSoundProfiles, [linkedProfile]);
+
+  const invalidProfile = structuredClone(exported);
+  invalidProfile.customCombatWeaponSoundProfiles![0].audioDataUri = 'https://example.invalid/audio.wav';
+  assert.equal(parseIndividualFile(JSON.stringify(invalidProfile)).ok, false);
+  const unreferencedProfile = structuredClone(exported);
+  unreferencedProfile.customCombatWeaponSoundProfiles![0].id = unrelatedProfile.id;
+  assert.equal(parseIndividualFile(JSON.stringify(unreferencedProfile)).ok, false);
+
+  const previousProfile: CustomCombatWeaponSoundProfile = {
+    ...linkedProfile,
+    label: 'Destination rifle',
+  };
+  const current = {
+    ...state,
+    customWeapons: [customWeapon],
+    customArmor: [customArmor],
+    customAmmo: [],
+    campaignRaceTags: [],
+    customCombatWeaponSoundProfiles: [previousProfile],
+  };
+  const keepExisting = applyPortableCharacterBundle(
+    current,
+    parsed.bundle,
+    'replace',
+    true,
+    candidate => candidate,
+    { [linkedProfile.id]: 'keep' },
+  );
+  assert.deepEqual(keepExisting.customCombatWeaponSoundProfiles, [previousProfile]);
+  const replaceExisting = applyPortableCharacterBundle(
+    current,
+    parsed.bundle,
+    'replace',
+    true,
+    candidate => candidate,
+    { [linkedProfile.id]: 'replace' },
+  );
+  assert.deepEqual(replaceExisting.customCombatWeaponSoundProfiles, [linkedProfile]);
 });
 
 test('portable campaign round-trips loot and encounter ranges, weights, and map markers', () => {
@@ -3571,7 +3653,7 @@ test('an empty Karma history stays neutral through portable character export and
   );
   const characterImportFlow = sourceBetween(importFlow, 'const willImportCharacter =', 'const characterNote =');
   assert.match(campaignScreen, /withParsedIndividualFile\(trimmed/);
-  assert.match(characterImportFlow, /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/);
+  assert.match(characterImportFlow, /importIndividualCharacterBundle\(\s*\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter,\s*soundProfileChoices,?\s*\)/);
   assert.doesNotMatch(characterImportFlow, /updateCustomWeapon|addCustomWeapon|updateCustomArmor|addCustomArmor/);
   assert.match(appContextSource, /setState\(current => applyPortableCharacterBundle\(/);
   assert.match(appContextSource, /function normalizeCharacterAmmoStates\([\s\S]*?\.\.\.normalizeKarmaFields\(character\)/);
@@ -4338,7 +4420,7 @@ test('keeping an existing character still imports newly linked tagged gear', asy
   const characterImportFlow = sourceBetween(importFlow, 'const willImportCharacter =', 'const characterNote =');
   assert.match(
     characterImportFlow,
-    /importIndividualCharacterBundle\(\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter\)/,
+    /importIndividualCharacterBundle\(\s*\{\s*\.\.\.bundle,\s*character:\s*importedCharacter\s*\},\s*choice,\s*willImportCharacter,\s*soundProfileChoices,?\s*\)/,
     'the keep choice is passed with the decision not to replace the character',
   );
 
