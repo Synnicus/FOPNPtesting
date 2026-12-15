@@ -23,6 +23,22 @@ export function syncInitiativeEntrySheet(
   };
 }
 
+/** Refresh every combat row for its character while preserving row-specific turn state. */
+export function syncInitiativeEntriesForCharacters(
+  entries: readonly InitiativeEntry[],
+  characters: readonly Character[],
+  resolveSheet: (character: Character) => InitiativeSheetSnapshot,
+): InitiativeEntry[] {
+  const characterById = new Map(characters.map(character => [character.id, character]));
+  return sortInitiativeEntries(entries.map(entry => {
+    if (entry.turnKind === 'vehicle' || !entry.characterId) return entry;
+    const character = characterById.get(entry.characterId);
+    return character
+      ? syncInitiativeEntrySheet(entry, resolveSheet(character))
+      : entry;
+  }));
+}
+
 export function createVehicleInitiativeEntry(
   vehicle: Character,
   driverEntry?: InitiativeEntry,

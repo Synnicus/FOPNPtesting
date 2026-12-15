@@ -47,7 +47,7 @@ import {
   setInventoryItemQuantity,
 } from '@/data/inventory';
 import {
-  createVehicleInitiativeEntry, sortInitiativeEntries, syncInitiativeEntrySheet,
+  createVehicleInitiativeEntry, sortInitiativeEntries, syncInitiativeEntriesForCharacters, syncInitiativeEntrySheet,
   syncVehicleInitiativeEntries,
 } from '@/data/initiativeSync';
 import {
@@ -4117,14 +4117,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...s,
         customArmor,
         characters,
-        initiativeEntries: sortInitiativeEntries(s.initiativeEntries.map(entry => {
-          const character = characters.find(candidate => candidate.id === entry.characterId);
-          if (!character) return entry;
-          return syncInitiativeEntrySheet(entry, resolveCharacterArmorSheet(
+        initiativeEntries: syncInitiativeEntriesForCharacters(
+          s.initiativeEntries, characters, character => resolveCharacterArmorSheet(
             character, allArmor, false, s.hardcoreRadiationRules,
             s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
-          ));
-        })),
+          ),
+        ),
       };
     });
   }, []);
@@ -4142,14 +4140,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...s,
         customArmor,
         characters,
-        initiativeEntries: sortInitiativeEntries(s.initiativeEntries.map(entry => {
-          const character = characters.find(candidate => candidate.id === entry.characterId);
-          if (!character) return entry;
-          return syncInitiativeEntrySheet(entry, resolveCharacterArmorSheet(
+        initiativeEntries: syncInitiativeEntriesForCharacters(
+          s.initiativeEntries, characters, character => resolveCharacterArmorSheet(
             character, allArmor, false, s.hardcoreRadiationRules,
             s.mutantGhoulRadiationRules, s.ghoulRadiationHealingOption,
-          ));
-        })),
+          ),
+        ),
       };
     });
   }, []);

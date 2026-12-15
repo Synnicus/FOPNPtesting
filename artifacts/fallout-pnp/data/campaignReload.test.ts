@@ -5591,6 +5591,13 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         currentAP: 1,
         tempAC: 3,
       };
+      const secondNpc: Character = {
+        ...npc,
+        id: 'edited-linked-npc-second',
+        name: 'Edited Linked NPC Second',
+        currentAP: 2,
+        tempAC: 6,
+      };
       const savedBaseSpecial = { ...npc.special };
       const savedBaseSkills = { ...npc.skills };
       const resolvedInitiativeSheet = (character: Character, armor: Armor[]) => {
@@ -5641,14 +5648,32 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         hasActed: true,
         isActive: true,
       };
-      const initiativeRoll = initiativeEntry.initiative - initiativeEntry.sequence;
+      const secondInitialSheet = resolvedInitiativeSheet(secondNpc, [customBodyArmor, customHelmet]);
+      const secondInitiativeEntry: InitiativeEntry = {
+        ...initiativeEntry,
+        id: 'edited-linked-npc-second-entry',
+        characterId: secondNpc.id,
+        name: secondNpc.name,
+        initiative: secondInitialSheet.sequence + 3,
+        sequence: secondInitialSheet.sequence,
+        currentAP: secondNpc.currentAP,
+        maxAP: secondInitialSheet.maxAP,
+        currentHp: secondNpc.currentHp,
+        maxHp: secondNpc.maxHp,
+        armorClass: secondInitialSheet.armorClass,
+        tempAC: secondNpc.tempAC,
+        hasActed: false,
+        isActive: false,
+      };
+      const initiativeEntries = [initiativeEntry, secondInitiativeEntry];
+      const initiativeRolls = new Map(initiativeEntries.map(entry => [entry.id, entry.initiative - entry.sequence]));
       storage.set(STORAGE_KEY, JSON.stringify({
-        characters: [npc],
+        characters: [npc, secondNpc],
         customBestiaryTemplates: [template],
         customWeapons: [],
         customArmor: [customBodyArmor, customHelmet],
         customAmmo: [],
-        initiativeEntries: [initiativeEntry],
+        initiativeEntries,
         combatActive: true,
         currentRound: 4,
         activeEntryId: initiativeEntry.id,
@@ -5689,35 +5714,50 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           `${stage}: worn resistance effects resolve`,
         );
       };
-      const assertInitiativeEntry = (stage: string, expectSequenceChange: boolean) => {
+      const assertInitiativeEntries = (stage: string, expectChangedSheetValues: boolean) => {
         const state = currentCampaign();
-        const linkedNpc = state.characters.find(character => character.id === npc.id)!;
-        const entry = state.initiativeEntries.find(candidate => candidate.id === initiativeEntry.id)!;
-        const resolved = resolvedInitiativeSheet(linkedNpc, state.customArmor);
-        assert.ok(entry, `${stage}: linked NPC initiative entry remains present`);
-        assert.equal(entry.sequence, resolved.sequence, `${stage}: initiative Sequence matches the character sheet`);
-        assert.equal(entry.maxAP, resolved.maxAP, `${stage}: initiative maximum AP matches the character sheet`);
-        assert.equal(entry.armorClass, resolved.armorClass, `${stage}: initiative Armor Class matches the character sheet`);
-        assert.equal(entry.initiative - entry.sequence, initiativeRoll, `${stage}: original initiative roll is preserved`);
-        assert.equal(entry.currentAP, initiativeEntry.currentAP, `${stage}: current turn AP is preserved`);
-        assert.equal(entry.tempAC, initiativeEntry.tempAC, `${stage}: temporary AC is preserved`);
-        assert.equal(entry.hasActed, initiativeEntry.hasActed, `${stage}: acted state is preserved`);
-        assert.equal(entry.isActive, initiativeEntry.isActive, `${stage}: active state is preserved`);
+        for (const originalEntry of initiativeEntries) {
+          const linkedNpc = state.characters.find(character => character.id === originalEntry.characterId)!;
+          const entry = state.initiativeEntries.find(candidate => candidate.id === originalEntry.id)!;
+          const resolved = resolvedInitiativeSheet(linkedNpc, state.customArmor);
+          assert.ok(entry, `${stage}: ${linkedNpc.name} initiative entry remains present`);
+          assert.equal(entry.sequence, resolved.sequence, `${stage}: ${linkedNpc.name} Sequence matches the character sheet`);
+          assert.equal(entry.maxAP, resolved.maxAP, `${stage}: ${linkedNpc.name} maximum AP matches the character sheet`);
+          assert.equal(entry.armorClass, resolved.armorClass, `${stage}: ${linkedNpc.name} Armor Class matches the character sheet`);
+          assert.equal(entry.initiative - entry.sequence, initiativeRolls.get(originalEntry.id),
+            `${stage}: ${linkedNpc.name} initiative roll is preserved`);
+          assert.equal(entry.currentAP, originalEntry.currentAP, `${stage}: ${linkedNpc.name} current turn AP is preserved`);
+          assert.equal(entry.tempAC, originalEntry.tempAC, `${stage}: ${linkedNpc.name} temporary AC is preserved`);
+          assert.equal(entry.hasActed, originalEntry.hasActed, `${stage}: ${linkedNpc.name} acted state is preserved`);
+          assert.equal(entry.isActive, originalEntry.isActive, `${stage}: ${linkedNpc.name} active state is preserved`);
+          if (expectChangedSheetValues) {
+            assert.notEqual(entry.sequence, originalEntry.sequence,
+              `${stage}: ${linkedNpc.name} changed worn Perception updates Sequence`);
+            assert.notEqual(entry.armorClass, originalEntry.armorClass,
+              `${stage}: ${linkedNpc.name} edited armor refreshes Armor Class`);
+            assert.notEqual(entry.maxAP, originalEntry.maxAP,
+              `${stage}: ${linkedNpc.name} edited armor refreshes maximum AP`);
+          }
+        }
+        const firstEntry = state.initiativeEntries.find(candidate => candidate.id === initiativeEntry.id)!;
+        const secondEntry = state.initiativeEntries.find(candidate => candidate.id === secondInitiativeEntry.id)!;
+        assert.equal(firstEntry.isActive, true, `${stage}: first NPC remains the active turn`);
+        assert.equal(firstEntry.hasActed, true, `${stage}: first NPC retains its acted state`);
+        assert.equal(secondEntry.isActive, false, `${stage}: second NPC remains inactive`);
+        assert.equal(secondEntry.hasActed, false, `${stage}: second NPC retains its unacted state`);
         assert.equal(state.activeEntryId, initiativeEntry.id, `${stage}: active initiative entry is preserved`);
         assert.equal(state.currentRound, 4, `${stage}: combat round is preserved`);
         assert.equal(state.combatActive, true, `${stage}: combat remains active`);
-        if (expectSequenceChange) {
-          assert.notEqual(entry.sequence, initiativeEntry.sequence, `${stage}: changed worn perception updates Sequence`);
-        }
       };
 
       try {
         await mount();
-        assertInitiativeEntry('initial state', false);
+        assertInitiativeEntries('initial state', false);
         const editedBodyArmor: Armor = {
           ...customBodyArmor,
+          acBonus: customBodyArmor.acBonus + 2,
           effects: {
-            special: { strength: 2, agility: 4 },
+            special: { strength: 2, agility: 4, perception: 2 },
             skills: { sneak: -25 },
             gasResistance: 12,
             poisonResistance: 8,
@@ -5738,11 +5778,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         };
 
         await act(async () => currentCampaign().updateCustomArmor(editedBodyArmor));
-        assertResolvedEffects('after body armor edit', { strength: 2, perception: 1, agility: 5 }, -30, [19, 11, 13, 12]);
-        assertInitiativeEntry('after body armor edit', false);
+        assertResolvedEffects('after body armor edit', { strength: 2, perception: 3, agility: 5 }, -30, [19, 11, 13, 12]);
+        assertInitiativeEntries('after body armor edit', true);
         await act(async () => currentCampaign().updateCustomArmor(editedHelmet));
-        assertResolvedEffects('after helmet edit', { strength: 2, perception: 2, agility: 7 }, -32, [18, 13, 13, 13]);
-        assertInitiativeEntry('after helmet edit', true);
+        assertResolvedEffects('after helmet edit', { strength: 2, perception: 4, agility: 7 }, -32, [18, 13, 13, 13]);
+        assertInitiativeEntries('after helmet edit', true);
 
         const savedState = JSON.parse(storage.get(STORAGE_KEY)!);
         assert.deepEqual(savedState.characters[0].special, savedBaseSpecial, 'saved base SPECIAL is not modified');
@@ -5764,8 +5804,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await mount();
         assert.deepEqual(currentCampaign().characters[0].special, savedBaseSpecial, 'reloaded base SPECIAL remains unchanged');
         assert.deepEqual(currentCampaign().characters[0].skills, savedBaseSkills, 'reloaded base skills remain unchanged');
-        assertResolvedEffects('reloaded sheet', { strength: 2, perception: 2, agility: 7 }, -32, [18, 13, 13, 13]);
-        assertInitiativeEntry('reloaded sheet', true);
+        assertResolvedEffects('reloaded sheet', { strength: 2, perception: 4, agility: 7 }, -32, [18, 13, 13, 13]);
+        assertInitiativeEntries('reloaded sheet', true);
 
         const entryBeforeRemoval = currentCampaign().initiativeEntries.find(
           candidate => candidate.id === initiativeEntry.id,
@@ -5778,8 +5818,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           customHelmet.id,
           'the linked NPC still references the deleted armor',
         );
-        assertResolvedEffects('after helmet removal', { strength: 2, agility: 4 }, -25, [12, 8, 9, 10]);
-        assertInitiativeEntry('after helmet removal', true);
+        assertResolvedEffects('after helmet removal', { strength: 2, perception: 2, agility: 4 }, -25, [12, 8, 9, 10]);
+        assertInitiativeEntries('after helmet removal', true);
         const entryAfterRemoval = currentCampaign().initiativeEntries.find(
           candidate => candidate.id === initiativeEntry.id,
         )!;
