@@ -223,6 +223,84 @@ test('armor repair changes only the selected piece after GM confirmation', async
   }
 });
 
+test('helmet repair confirmation clears only helmet wear after cancel leaves both pieces unchanged', async () => {
+  const { ArmorConditionMeter } = await loadArmorMeter();
+  const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let currentCharacter: Character = {
+    ...character,
+    armorConditionStates: [
+      { armorId: body.id, hitSegments: 34 },
+      { armorId: helmet.id, hitSegments: 17 },
+    ],
+  };
+  let updateCount = 0;
+  let renderer: ReactTestRenderer | undefined;
+  const setChar = (update: (current: Character) => Character) => {
+    updateCount++;
+    currentCharacter = update(currentCharacter);
+  };
+  const renderText = () => renderer!.root.findAll(node => String(node.type) === 'Text')
+    .flatMap(node => node.children.filter((child): child is string => typeof child === 'string'))
+    .join(' ');
+  const getRepairButton = (accessibilityLabel: string) =>
+    renderer!.root.findByProps({ accessibilityLabel });
+
+  await act(async () => {
+    renderer = create(React.createElement(ArmorConditionMeter, {
+      char: currentCharacter,
+      armor: helmet,
+      setChar,
+    }));
+  });
+
+  try {
+    assert.match(renderText(), /17\s*\/50 hits/);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 34);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 17);
+
+    await act(async () => getRepairButton('REPAIR ARMOR').props.onPress());
+    assert.match(renderText(), /Repair succeeded and took 4 hours/);
+    assert.equal(updateCount, 0);
+
+    await act(async () => getRepairButton('Cancel armor repair').props.onPress());
+    assert.match(renderText(), /17\s*\/50 hits/);
+    assert.equal(updateCount, 0);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 34);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 17);
+
+    await act(async () => getRepairButton('REPAIR ARMOR').props.onPress());
+    await act(async () => getRepairButton('Confirm armor repair').props.onPress());
+    await act(async () => renderer!.update(React.createElement(ArmorConditionMeter, {
+      char: currentCharacter,
+      armor: helmet,
+      setChar,
+    })));
+
+    assert.equal(updateCount, 1);
+    assert.match(renderText(), /7\s*\/50 hits/);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 7);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 34);
+
+    await act(async () => getRepairButton('REPAIR ARMOR').props.onPress());
+    await act(async () => getRepairButton('Confirm armor repair').props.onPress());
+    await act(async () => renderer!.update(React.createElement(ArmorConditionMeter, {
+      char: currentCharacter,
+      armor: helmet,
+      setChar,
+    })));
+
+    assert.equal(updateCount, 2);
+    assert.match(renderText(), /0\s*\/50 hits/);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 0);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 34);
+  } finally {
+    if (renderer) await act(async () => renderer!.unmount());
+    globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});
+
 test('armor repair confirmation subtracts from latest saved wear without changing other armor', async () => {
   const { ArmorConditionMeter } = await loadArmorMeter();
   const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
