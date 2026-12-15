@@ -35,3 +35,26 @@ test('editing and reopening a custom perk keeps its HP trigger alongside other c
     'saving an edit replaces the matching perk definition',
   );
 });
+
+test('retired campaign statuses link saved perks into the editor and back', () => {
+  assert.match(
+    panelSource,
+    /getCampaignStatusReferencingPerks\(status\.id, customPerks\)/,
+    'the status manager derives listed perks from the current active custom-perk definitions',
+  );
+  assert.match(
+    panelSource,
+    /testID=\{`campaign-status-perk-reference-\$\{status\.id\}-\$\{perk\.id\}`\}[\s\S]*?editPerk\(perk\)/,
+    'selecting a listed perk loads it into the editor',
+  );
+  assert.match(
+    panelSource,
+    /if \(section === 'statuses'\) setStatusManagerPanelOverride\('perks'\)/,
+    'the status manager switches to the custom-perk editor for the selected perk',
+  );
+  assert.match(
+    panelSource,
+    /testID="campaign-status-perks-back"[\s\S]*?setStatusManagerPanelOverride\(null\)/,
+    'the editor provides navigation back to the live status reference list',
+  );
+});

@@ -25,6 +25,7 @@ import {
   customPerkAsPerk,
   getCampaignRuleTagDisplayLabel,
   getCampaignRuleTagDisplayLabels,
+  getCampaignStatusReferencingPerks,
   getUniqueCampaignRuleTagId,
   getSelectableArmorTags,
   getSelectableChemTags,
@@ -149,6 +150,42 @@ test('archived campaign statuses remain saved until all character and perk refer
 
   assert.deepEqual(
     retainReferencedCampaignStatuses([status], [], [{ ...character, conditions: [] } as Character], []),
+    [],
+  );
+});
+
+test('retired-status perk references include attacker and defender conditions and update with saved perks', () => {
+  const statusId = 'custom-status-ash-marked';
+  const attackerPerk: CustomPerkDefinition = {
+    id: 'perk-attacker', name: 'Ash Hunter', description: '', category: 'combat',
+    minLevel: 1, maxRanks: 1, programmatic: false, effects: [],
+    conditions: { statuses: [statusId] },
+  };
+  const defenderPerk: CustomPerkDefinition = {
+    id: 'perk-defender', name: 'Ash Ward', description: '', category: 'combat',
+    minLevel: 1, maxRanks: 1, programmatic: false, effects: [],
+    conditions: { defenderStatuses: [statusId] },
+  };
+  const unrelatedPerk: CustomPerkDefinition = {
+    id: 'perk-unrelated', name: 'Other Perk', description: '', category: 'combat',
+    minLevel: 1, maxRanks: 1, programmatic: false, effects: [],
+    conditions: { statuses: ['custom-status-other'] },
+  };
+  const savedPerks = [attackerPerk, defenderPerk, unrelatedPerk];
+
+  assert.deepEqual(
+    getCampaignStatusReferencingPerks(statusId, savedPerks).map(perk => perk.id),
+    ['perk-attacker', 'perk-defender'],
+  );
+  const editedPerks = savedPerks.map(perk => perk.id === attackerPerk.id
+    ? { ...perk, conditions: { statuses: ['custom-status-other'] } }
+    : perk);
+  assert.deepEqual(
+    getCampaignStatusReferencingPerks(statusId, editedPerks).map(perk => perk.id),
+    ['perk-defender'],
+  );
+  assert.deepEqual(
+    getCampaignStatusReferencingPerks(statusId, editedPerks.filter(perk => perk.id !== defenderPerk.id)),
     [],
   );
 });

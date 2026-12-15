@@ -329,7 +329,10 @@ test('campaign tag managers share one campaign-page entry and retain stable tag 
   assert.ok(toolChest >= 0 && managerButton > toolChest, 'campaign tag manager should appear below Campaign Tool Chest');
   assert.match(modPanelSource, /testID: 'campaign-tag-manager-equipment-tab'/);
   assert.match(modPanelSource, /testID: 'campaign-tag-manager-chem-tab'/);
-  assert.match(modPanelSource, /section === 'campaign-tags' \? campaignTagManagerTab : section/);
+  assert.match(
+    modPanelSource,
+    /section === 'campaign-tags'\s*\? campaignTagManagerTab\s*:\s*statusManagerPanelOverride \?\? section/,
+  );
   assert.match(modPanelSource, /CAMPAIGN EQUIPMENT TAG MANAGER/);
   assert.match(modPanelSource, /campaignRuleTags\.map\(tag =>\s*tag\.id === editingRuleTagId \? \{ \.\.\.tag, label \}/);
   assert.match(modPanelSource, /testID=\{`campaign-rule-tag-retire-\$\{tag\.id\}`\}/);

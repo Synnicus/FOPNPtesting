@@ -131,6 +131,16 @@ export function countCampaignStatusUsage(
   return counts;
 }
 
+/** Returns active saved perk definitions that still reference a campaign status. */
+export function getCampaignStatusReferencingPerks(
+  statusId: string,
+  perks: readonly CustomPerkDefinition[],
+): CustomPerkDefinition[] {
+  return perks.filter(perk =>
+    perk.conditions?.statuses?.includes(statusId)
+    || perk.conditions?.defenderStatuses?.includes(statusId));
+}
+
 /** Keeps definitions that a requested save would remove while saved references remain. */
 export function retainReferencedCampaignStatuses(
   previous: readonly CampaignStatusDefinition[],

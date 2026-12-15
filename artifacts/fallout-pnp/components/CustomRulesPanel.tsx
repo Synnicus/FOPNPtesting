@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Platform, ScrollView, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,6 +43,7 @@ import {
   normalizeRuleTag,
   snapshotSelectedRuleTagLabels,
   convertBuiltInPerkCombatEffects,
+  getCampaignStatusReferencingPerks,
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 import { translateText } from '@/data/localization';
@@ -482,7 +483,13 @@ export default function CustomRulesPanel({
     campaignStatuses, campaignStatusUsage, saveCampaignStatuses, campaignChemTags, saveCampaignChemTags,
   } = useApp();
   const [campaignTagManagerTab, setCampaignTagManagerTab] = useState<'tags' | 'chems' | 'perks'>('tags');
-  const tab = section === 'campaign-tags' ? campaignTagManagerTab : section;
+  const [statusManagerPanelOverride, setStatusManagerPanelOverride] = useState<'perks' | null>(null);
+  const tab = section === 'campaign-tags'
+    ? campaignTagManagerTab
+    : statusManagerPanelOverride ?? section;
+  useEffect(() => {
+    if (!visible) setStatusManagerPanelOverride(null);
+  }, [visible]);
   const [editingModId, setEditingModId] = useState<string | null>(null);
   const [modName, setModName] = useState('');
   const [modDescription, setModDescription] = useState('');
@@ -1484,15 +1491,50 @@ export default function CustomRulesPanel({
               {status.retired && (() => {
                 const usage = getCampaignStatusUsage(status.id);
                 const inUse = usage.characters > 0 || usage.perkConditions > 0;
+                const referencingPerks = getCampaignStatusReferencingPerks(status.id, customPerks);
                 return (
-                  <Text
-                    testID={`campaign-status-usage-${status.id}`}
-                    style={{ color: inUse ? colors.mutedForeground : colors.primary, fontSize: 9, marginTop: 3 }}
-                  >
-                    {inUse
-                      ? `Still referenced: ${usage.characters} character${usage.characters === 1 ? '' : 's'} · ${usage.perkConditions} custom perk condition${usage.perkConditions === 1 ? '' : 's'}.`
-                      : 'No saved character or custom perk references. Safe to delete permanently.'}
-                  </Text>
+                  <>
+                    <Text
+                      testID={`campaign-status-usage-${status.id}`}
+                      style={{ color: inUse ? colors.mutedForeground : colors.primary, fontSize: 9, marginTop: 3 }}
+                    >
+                      {inUse
+                        ? `Still referenced: ${usage.characters} character${usage.characters === 1 ? '' : 's'} · ${usage.perkConditions} custom perk condition${usage.perkConditions === 1 ? '' : 's'}.`
+                        : 'No saved character or custom perk references. Safe to delete permanently.'}
+                    </Text>
+                    {referencingPerks.length ? (
+                      <View testID={`campaign-status-perks-${status.id}`} style={{ marginTop: 6 }}>
+                        <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 9, marginBottom: 3 }}>
+                          REFERENCED BY {referencingPerks.length} SAVED PERK{referencingPerks.length === 1 ? '' : 'S'}
+                        </Text>
+                        {referencingPerks.map(perk => (
+                          <TouchableOpacity
+                            key={perk.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit ${perk.name}, which references removed status ${status.name}`}
+                            testID={`campaign-status-perk-reference-${status.id}-${perk.id}`}
+                            onPress={() => {
+                              if (section === 'statuses') setStatusManagerPanelOverride('perks');
+                              else setCampaignTagManagerTab('perks');
+                              editPerk(perk);
+                            }}
+                            style={{ alignSelf: 'flex-start', paddingVertical: 4 }}
+                          >
+                            <Text style={{ color: colors.primary, fontSize: 10, textDecorationLine: 'underline' }}>
+                              {perk.name} · EDIT
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    ) : (
+                      <Text
+                        testID={`campaign-status-perks-empty-${status.id}`}
+                        style={{ color: colors.mutedForeground, fontSize: 9, marginTop: 5 }}
+                      >
+                        No saved custom perks reference this status.
+                      </Text>
+                    )}
+                  </>
                 );
               })()}
             </View>
@@ -1812,22 +1854,35 @@ export default function CustomRulesPanel({
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 1.5 }}>
-                {section === 'campaign-tags' ? 'CAMPAIGN TAG MANAGER' : section === 'perks' ? 'CUSTOM PERK MANAGER' : section === 'statuses' ? 'CAMPAIGN STATUS MANAGER' : section === 'chems' ? 'CAMPAIGN CHEM TAG MANAGER' : 'CAMPAIGN EQUIPMENT TAG MANAGER'}
+                {section === 'campaign-tags' ? 'CAMPAIGN TAG MANAGER' : tab === 'perks' ? 'CUSTOM PERK MANAGER' : tab === 'statuses' ? 'CAMPAIGN STATUS MANAGER' : tab === 'chems' ? 'CAMPAIGN CHEM TAG MANAGER' : 'CAMPAIGN EQUIPMENT TAG MANAGER'}
               </Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 10, marginTop: 3 }}>
                 {section === 'campaign-tags'
                   ? 'Manage campaign equipment tags and chem condition tags.'
-                  : section === 'perks'
+                  : tab === 'perks'
                   ? 'Create, edit, and manage campaign perks.'
-                  : section === 'statuses'
+                  : tab === 'statuses'
                     ? 'Add, rename, and remove campaign-specific statuses.'
-                    : section === 'chems'
+                    : tab === 'chems'
                       ? 'Group chem profiles under reusable condition tags.'
                       : 'Rename or retire campaign weapon and armor tags.'}
               </Text>
             </View>
           </View>
           <View style={{ flex: 1, padding: 12 }}>
+            {section === 'statuses' && statusManagerPanelOverride === 'perks' && (
+              <TouchableOpacity
+                testID="campaign-status-perks-back"
+                accessibilityRole="button"
+                accessibilityLabel="Back to campaign statuses"
+                onPress={() => setStatusManagerPanelOverride(null)}
+                style={{ alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 4 }}
+              >
+                <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                  BACK TO STATUSES
+                </Text>
+              </TouchableOpacity>
+            )}
             {section === 'campaign-tags' && (
               <View testID="campaign-tag-manager-tabs" style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
                 {([
