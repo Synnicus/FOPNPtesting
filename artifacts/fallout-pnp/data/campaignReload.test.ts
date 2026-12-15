@@ -2002,6 +2002,105 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('campaign Ghoul healing rule changes clear and persist partial progress', async () => {
+      const readsBeforeRuleChange = reads.length;
+      const writesBeforeRuleChange = writes.length;
+      storage.clear();
+      campaign = undefined;
+
+      try {
+        const empty = await mount();
+        const current = () => {
+          assert.ok(campaign);
+          return campaign;
+        };
+        const ghoul: Character = {
+          ...legacyNpc,
+          id: 'rule-change-ghoul',
+          name: 'Rule Change Ghoul',
+          race: 'ghoul',
+          currentHp: 4,
+          maxHp: 10,
+          accumulatedRadiation: 0,
+          ghoulRadiationHealingRemainder: 0,
+        };
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(JSON.stringify({
+            ...fixture,
+            characters: [ghoul],
+            mutantGhoulRadiationRules: true,
+            ghoulRadiationHealingOption: 2,
+          })), { ok: true });
+        });
+
+        await act(async () => current().adjustRadiation(ghoul.id, 7));
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 7);
+        await act(async () => current().setGhoulRadiationHealingOption(3));
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, undefined,
+          'changing the healing threshold clears the previous remainder');
+        assert.equal(current().characters[0].currentHp, 4, 'changing the threshold does not alter HP');
+        assert.equal(current().characters[0].accumulatedRadiation, 7,
+          'changing the threshold does not alter accumulated radiation');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
+          undefined,
+          'autosave omits progress cleared by the threshold change',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloadedAfterOptionChange = await mount();
+        assert.equal(reloadedAfterOptionChange.ghoulRadiationHealingOption, 3);
+        assert.equal(reloadedAfterOptionChange.characters[0].ghoulRadiationHealingRemainder, undefined,
+          'reload retains the cleared remainder after the threshold change');
+        await act(async () => current().adjustRadiation(ghoul.id, 2));
+        assert.equal(current().characters[0].currentHp, 4,
+          'fresh radiation starts below the new three-point healing threshold');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 2,
+          'fresh radiation starts a new remainder under the changed threshold');
+        await act(async () => current().adjustRadiation(ghoul.id, 1));
+        assert.equal(current().characters[0].currentHp, 5,
+          'only fresh radiation under the new setting grants healing');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
+
+        await act(async () => current().adjustRadiation(ghoul.id, 2));
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 2);
+        await act(async () => current().setMutantGhoulRadiationRules(false));
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, undefined,
+          'disabling Ghoul radiation rules clears partial progress');
+        assert.equal(current().characters[0].currentHp, 5, 'disabling rules does not alter HP');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
+          undefined,
+          'autosave omits progress cleared when Ghoul radiation rules are disabled',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloadedAfterDisable = await mount();
+        assert.equal(reloadedAfterDisable.mutantGhoulRadiationRules, false);
+        assert.equal(reloadedAfterDisable.characters[0].ghoulRadiationHealingRemainder, undefined,
+          'reload retains the cleared remainder after disabling Ghoul radiation rules');
+        await act(async () => current().adjustRadiation(ghoul.id, 3));
+        assert.equal(current().characters[0].currentHp, 5,
+          'radiation under disabled Ghoul rules cannot use discarded progress to heal');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, undefined,
+          'disabled Ghoul rules do not start a healing remainder');
+        await act(async () => {
+          assert.deepEqual(await current().importCampaign(raw), { ok: true },
+            'restore the lifecycle fixture for the remaining campaign tests');
+        });
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        reads.splice(readsBeforeRuleChange);
+        writes.splice(writesBeforeRuleChange);
+      }
+    });
+
     assert.deepEqual(reads, [STORAGE_KEY, STORAGE_KEY]);
     assert.deepEqual(writes, [STORAGE_KEY, STORAGE_KEY]);
     const saved = JSON.parse(storage.get(STORAGE_KEY)!);
