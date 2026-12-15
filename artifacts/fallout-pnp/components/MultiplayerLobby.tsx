@@ -11,7 +11,6 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
 import { useMultiplayer } from '@/context/MultiplayerContext';
 import type { PlayerRequestKind } from '@/data/multiplayer';
-import { normalizeRoomCode } from '@/data/discordSession';
 
 function statusLabel(status: string, peerCount: number) {
   if (status === 'hosting') return `HOSTING · ${peerCount} PEER${peerCount === 1 ? '' : 'S'}`;
