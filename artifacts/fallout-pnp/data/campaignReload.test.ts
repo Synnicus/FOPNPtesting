@@ -5542,6 +5542,99 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       }
     });
 
+    await t.test('deleting custom armor clamps AP without refilling it when the limit rises', async () => {
+      storage.clear();
+      campaign = undefined;
+      const armorWithAPBonus: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'deleted-armor-ap-bonus',
+        name: 'Deleted AP Bonus Armor',
+        effects: { special: { agility: 4 }, skills: {} },
+        isCustom: true,
+      };
+      const armorWithAPPenalty: Armor = {
+        ...BUILT_IN_ARMOR.find(armor => armor.id === 'robe')!,
+        id: 'deleted-armor-ap-penalty',
+        name: 'Deleted AP Penalty Armor',
+        effects: { special: { agility: -4 }, skills: {} },
+        isCustom: true,
+      };
+      const bonusCharacter: Character = {
+        ...legacyNpc,
+        id: 'deleted-armor-bonus-character',
+        equippedBodyArmorId: armorWithAPBonus.id,
+      };
+      const penaltyCharacter: Character = {
+        ...legacyNpc,
+        id: 'deleted-armor-penalty-character',
+        equippedBodyArmorId: armorWithAPPenalty.id,
+      };
+      const makeInitiativeEntry = (character: Character, id: string): InitiativeEntry => {
+        const resolved = sheet(character, [armorWithAPBonus, armorWithAPPenalty]);
+        character.currentAP = resolved.maxAP;
+        return {
+          id,
+          characterId: character.id,
+          name: character.name,
+          initiative: resolved.sequence + 10,
+          sequence: resolved.sequence,
+          currentAP: resolved.maxAP,
+          maxAP: resolved.maxAP,
+          currentHp: character.currentHp,
+          maxHp: character.maxHp,
+          armorClass: resolved.armorClass,
+          tempAC: 0,
+          position: character.position,
+          hasActed: false,
+          isActive: true,
+        };
+      };
+      const bonusEntry = makeInitiativeEntry(bonusCharacter, 'deleted-armor-bonus-entry');
+      const penaltyEntry = makeInitiativeEntry(penaltyCharacter, 'deleted-armor-penalty-entry');
+      const bonusMaxAP = sheet(bonusCharacter, [armorWithAPBonus]).maxAP;
+      const penaltyMaxAP = sheet(penaltyCharacter, [armorWithAPPenalty]).maxAP;
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          assert.deepEqual(await empty.importCampaign(JSON.stringify({
+            ...fixture,
+            characters: [bonusCharacter, penaltyCharacter],
+            customArmor: [armorWithAPBonus, armorWithAPPenalty],
+            initiativeEntries: [bonusEntry, penaltyEntry],
+          })), { ok: true }, 'campaign with AP-changing custom armor imports');
+        });
+
+        const character = (id: string) => currentCampaign().characters.find(item => item.id === id)!;
+        const entry = (id: string) => currentCampaign().initiativeEntries.find(item => item.id === id)!;
+        const reducedBonusMaxAP = sheet(character(bonusCharacter.id)).maxAP;
+        assert.ok(reducedBonusMaxAP < bonusMaxAP, 'deleting the bonus armor lowers maximum AP');
+        await act(async () => currentCampaign().deleteCustomArmor(armorWithAPBonus.id));
+        assert.equal(character(bonusCharacter.id).currentAP, reducedBonusMaxAP,
+          'character AP is clamped immediately after its AP-boosting armor is deleted');
+        assert.equal(entry(bonusEntry.id).maxAP, reducedBonusMaxAP,
+          'initiative maximum AP follows the deleted AP-boosting armor');
+        assert.equal(entry(bonusEntry.id).currentAP, reducedBonusMaxAP,
+          'initiative AP is clamped with the character after armor deletion');
+
+        const raisedPenaltyMaxAP = sheet(character(penaltyCharacter.id)).maxAP;
+        assert.equal(character(penaltyCharacter.id).currentAP, penaltyMaxAP,
+          'character AP starts at the lower maximum granted by its AP-reducing armor');
+        assert.ok(raisedPenaltyMaxAP > penaltyMaxAP, 'deleting the penalty armor raises maximum AP');
+        await act(async () => currentCampaign().deleteCustomArmor(armorWithAPPenalty.id));
+        assert.equal(character(penaltyCharacter.id).currentAP, penaltyMaxAP,
+          'raising maximum AP by deleting armor does not refill character AP');
+        assert.equal(entry(penaltyEntry.id).maxAP, raisedPenaltyMaxAP,
+          'initiative maximum AP follows the deleted AP-reducing armor');
+        assert.equal(entry(penaltyEntry.id).currentAP, penaltyMaxAP,
+          'raising initiative maximum AP does not refill current AP');
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
     await t.test('editing worn custom armor immediately resolves linked NPC effects without changing saved base stats', async () => {
       storage.clear();
       campaign = undefined;
