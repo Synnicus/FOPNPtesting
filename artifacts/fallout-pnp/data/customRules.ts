@@ -850,55 +850,60 @@ export function customRuleConditionMatches(
   },
 ): boolean {
   if (!condition) return true;
-  if (condition.hpBelowPercent !== undefined
-    && (!(character.maxHp > 0)
-      || !(character.currentHp < character.maxHp * condition.hpBelowPercent / 100))) return false;
-  if (!weaponMatchesTags(weapon, condition.weaponTags)) return false;
-  if (!armorMatchesTags(wornArmor, condition.armorTags)) return false;
-  if (condition.attackModes?.length && (!mode || !condition.attackModes.includes(mode))) return false;
-  if (condition.statuses?.length) {
-    if (!condition.statuses.some(status => characterHasRuleStatus(character, status))) return false;
-  }
-  if (condition.attackerRaces?.length
-    && !condition.attackerRaces.some(race => race === character.race)) return false;
-  if (condition.attackerRaceTags?.length) {
+  // Each selected group yields one result; matchMode decides how they combine.
+  const results: boolean[] = [];
+  const group = (selected: boolean, matches: () => boolean) => {
+    if (selected) results.push(matches());
+  };
+  group(condition.hpBelowPercent !== undefined, () =>
+    character.maxHp > 0
+    && character.currentHp < character.maxHp * (condition.hpBelowPercent ?? 0) / 100);
+  group(!!condition.weaponTags?.length, () => weaponMatchesTags(weapon, condition.weaponTags));
+  group(!!condition.armorTags?.length, () => armorMatchesTags(wornArmor, condition.armorTags));
+  group(!!condition.attackModes?.length, () =>
+    !!mode && !!condition.attackModes?.includes(mode));
+  group(!!condition.statuses?.length, () =>
+    !!condition.statuses?.some(status => characterHasRuleStatus(character, status)));
+  group(!!condition.attackerRaces?.length, () =>
+    !!condition.attackerRaces?.some(race => race === character.race));
+  group(!!condition.attackerRaceTags?.length, () => {
     const raceTags = new Set(getCharacterRaceTagIds(character));
-    if (!condition.attackerRaceTags.some(tag => raceTags.has(tag))) return false;
-  }
-  if (condition.attackerTraits?.length) {
+    return !!condition.attackerRaceTags?.some(tag => raceTags.has(tag));
+  });
+  group(!!condition.attackerTraits?.length, () => {
     const traits = new Set(character.traits ?? []);
-    if (!condition.attackerTraits.some(trait => traits.has(trait))) return false;
-  }
+    return !!condition.attackerTraits?.some(trait => traits.has(trait));
+  });
   const defender = defenderContext?.character;
-  if (condition.defenderRaces?.length
-    && (!defender || !condition.defenderRaces.includes(defender.race))) return false;
-  if (condition.defenderRaceTags?.length) {
+  group(!!condition.defenderRaces?.length, () =>
+    !!defender && !!condition.defenderRaces?.includes(defender.race));
+  group(!!condition.defenderRaceTags?.length, () => {
     const raceTags = new Set(defender ? getCharacterRaceTagIds(defender) : []);
-    if (!condition.defenderRaceTags.some(tag => raceTags.has(tag))) return false;
-  }
-  if (condition.defenderTraits?.length) {
+    return !!condition.defenderRaceTags?.some(tag => raceTags.has(tag));
+  });
+  group(!!condition.defenderTraits?.length, () => {
     const traits = new Set(defender?.traits ?? []);
-    if (!condition.defenderTraits.some(trait => traits.has(trait))) return false;
-  }
-  if (condition.defenderWeaponTags?.length) {
+    return !!condition.defenderTraits?.some(trait => traits.has(trait));
+  });
+  group(!!condition.defenderWeaponTags?.length, () => {
     const defenderWeapons = [
       ...(defenderContext?.weapons ?? []),
       ...(defenderContext?.weapon ? [defenderContext.weapon] : []),
     ];
-    if (!defenderWeapons.some(candidate => weaponMatchesTags(candidate, condition.defenderWeaponTags))) return false;
-  }
-  if (condition.defenderArmorTags?.length
-    && !armorMatchesTags(defenderContext?.armor ?? [], condition.defenderArmorTags)) return false;
-  if (condition.defenderStatuses?.length) {
-    if (!defender || !condition.defenderStatuses.some(status => characterHasRuleStatus(defender, status))) return false;
-  }
-  if (condition.defenderChemTags?.length) {
+    return defenderWeapons.some(candidate => weaponMatchesTags(candidate, condition.defenderWeaponTags));
+  });
+  group(!!condition.defenderArmorTags?.length, () =>
+    armorMatchesTags(defenderContext?.armor ?? [], condition.defenderArmorTags));
+  group(!!condition.defenderStatuses?.length, () =>
+    !!defender && !!condition.defenderStatuses?.some(status => characterHasRuleStatus(defender, status)));
+  group(!!condition.defenderChemTags?.length, () => {
     const active = new Set(defender
       ? characterChemTags(defender, defenderContext?.campaignChemTags)
       : []);
-    if (!condition.defenderChemTags.some(tag => active.has(normalizeRuleTag(tag)))) return false;
-  }
-  return true;
+    return !!condition.defenderChemTags?.some(tag => active.has(normalizeRuleTag(tag)));
+  });
+  if (!results.length) return true;
+  return condition.matchMode === 'any' ? results.some(Boolean) : results.every(Boolean);
 }
 
 export interface CustomDamageComponent {
@@ -1018,7 +1023,7 @@ function readableRuleConditionValue(value: string): string {
   return value.replace(/[-_]+/g, ' ');
 }
 
-function customCriticalConditionLabels(condition: CustomRuleCondition | undefined): string[] {
+export function customCriticalConditionLabels(condition: CustomRuleCondition | undefined): string[] {
   if (!condition) return [];
   const labels: string[] = [];
   const tagLabels = (ids: string[], savedLabels?: Record<string, string>) =>
@@ -1094,7 +1099,7 @@ export function summarizeCustomCriticalEffects(
       defenderChemTags: _defenderChemTags,
       ...characterConditions
     } = condition ?? {};
-    const activeForCharacter = customRuleConditionMatches(
+    const activeForCharacter = condition?.matchMode !== "any" && customRuleConditionMatches(
       character, undefined, wornArmor, null, characterConditions,
     );
     const conditions = customCriticalConditionLabels(condition);
@@ -1491,7 +1496,8 @@ function validRuleEffect(value: unknown, kinds: Set<string>): value is CustomRul
 function validCondition(value: unknown): value is CustomRuleCondition | undefined {
   if (value === undefined) return true;
   if (!isRecord(value)) return false;
-  return isStringList(value.weaponTags)
+  return (value.matchMode === undefined || value.matchMode === "all" || value.matchMode === "any")
+    && isStringList(value.weaponTags)
     && isStringList(value.armorTags)
     && isStringList(value.statuses)
     && isStringList(value.attackerRaces)

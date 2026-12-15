@@ -200,6 +200,12 @@ export interface CustomRaceDefinition extends RaceProfile {
  *  Race matching is exact (Half-Mutant is distinct from Super Mutant), and
  *  trait requirements match traits selected on the character. */
 export interface CustomRuleCondition {
+  /**
+   * How the selected condition groups combine. Absent/'all' (legacy behavior) requires every
+   * selected group to match; 'any' needs only one selected group. Values inside a group are
+   * always "any of".
+   */
+  matchMode?: 'all' | 'any';
   weaponTags?: string[];
   /** Last-known labels for selected rule tags, retained after definitions are removed. */
   weaponTagLabels?: Record<string, string>;

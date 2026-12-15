@@ -17,6 +17,7 @@ import type {
   Character,
   CustomPerkCategory,
   CustomPerkDefinition,
+  CustomRuleCondition,
   CustomRuleEffect,
   CustomRuleEffectKind,
   CustomWeaponMod,
@@ -49,6 +50,25 @@ import {
 } from '@/data/customRules';
 import { useColors } from '@/hooks/useColors';
 import { translateText } from '@/data/localization';
+import {
+  AttackTypeChips,
+  PerkMatchModeCards,
+  PerkRequirementsEditor,
+  PerkSection,
+  PerkSummaryCard,
+  PerkTemplateChips,
+  PerkTriggerSelector,
+} from '@/components/CustomPerkBuilder';
+import {
+  countConditionGroups,
+  describeCustomRuleEffect,
+  detectPerkTrigger,
+  effectUnit,
+  scopeConditionsToTrigger,
+  summarizeCustomPerk,
+  type PerkTemplate,
+  type PerkTrigger,
+} from '@/data/customPerkBuilder';
 
 type Section = 'mods' | 'perks' | 'statuses' | 'tags' | 'chems' | 'campaign-tags';
 
@@ -74,6 +94,9 @@ const PERK_EFFECTS: { kind: CustomRuleEffectKind; label: string }[] = [
   { kind: 'radiationResistance', label: 'Radiation resistance' },
   { kind: 'poisonResistance', label: 'Poison resistance' },
   { kind: 'ignoreDT', label: 'Ignore DT' },
+  { kind: 'specialBonus', label: 'SPECIAL bonus' },
+  { kind: 'maxAP', label: 'Max Action Points' },
+  { kind: 'maxHP', label: 'Max HP' },
 ];
 const DAMAGE_TYPES: DamageType[] = ['normal', 'laser', 'fire', 'plasma', 'explosion'];
 const ATTACK_MODES: RuleAttackMode[] = ['single', 'targeted', 'burst'];
@@ -254,13 +277,15 @@ function PanelButton({ label, onPress, destructive = false, testID }: {
   );
 }
 
-function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
+function EffectEditor({ available, effects, setEffects, scaleByRank = false, maxRanks = 1 }: {
   available: { kind: CustomRuleEffectKind; label: string }[];
   effects: CustomRuleEffect[];
   setEffects: (effects: CustomRuleEffect[]) => void;
   scaleByRank?: boolean;
+  maxRanks?: number;
 }) {
   const colors = useColors();
+  const [operation, setOperation] = useState<'add' | 'subtract'>('add');
   const [kind, setKind] = useState<CustomRuleEffectKind>(available[0]?.kind ?? 'damage');
   const [value, setValue] = useState('1');
   const [diceCount, setDiceCount] = useState('0');
@@ -276,8 +301,11 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
   const needsDice = kind === 'damage' || kind === 'radiationExposure';
 
   const addEffect = () => {
-    const numericValue = Number(value);
-    if (!Number.isFinite(numericValue)) return;
+    const typed = Number(value);
+    if (!Number.isFinite(typed)) return;
+    const numericValue = isToggleEffect || kind === 'magazineMultiplier' || kind === 'criticalDamageMultiplier'
+      ? typed
+      : operation === 'subtract' ? -Math.abs(typed) : typed;
     setEffects([...effects, {
       id: id('effect'),
       kind,
@@ -321,6 +349,16 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
           {SPECIALS.map(item => <Choice key={item} label={item.toUpperCase()} selected={special === item} onPress={() => setSpecial(item)} />)}
         </View>
       )}
+      {!isToggleEffect && kind !== 'magazineMultiplier' && kind !== 'criticalDamageMultiplier' && (
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, letterSpacing: 1, marginRight: 8, marginBottom: 6 }}>CHANGE</Text>
+          <Choice label="+ ADD" selected={operation === 'add'} onPress={() => setOperation('add')} />
+          <Choice label="− SUBTRACT" selected={operation === 'subtract'} onPress={() => setOperation('subtract')} />
+        </View>
+      )}
+      {(kind === 'magazineMultiplier' || kind === 'criticalDamageMultiplier') && (
+        <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 6 }}>× MULTIPLY: the value multiplies the existing number (1.5 = +50%).</Text>
+      )}
       {isToggleEffect ? (
         <Choice
           label={`ENABLED: ${Number(value) > 0 ? 'YES' : 'NO'}`}
@@ -336,7 +374,7 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
                   : kind === 'magazineMultiplier' ? 'CAPACITY MULTIPLIER (E.G. 1.5)'
                     : kind === 'criticalChance' ? 'CRITICAL CHANCE BONUS (%)'
                       : kind === 'criticalDamageMultiplier' ? 'DAMAGE MULTIPLIER (E.G. 1.5)'
-                        : 'VALUE'}
+                        : `VALUE (${effectUnit(kind).toUpperCase()})`}
               value={value}
               onChangeText={setValue}
               placeholder="0"
@@ -364,20 +402,9 @@ function EffectEditor({ available, effects, setEffects, scaleByRank = false }: {
       <PanelButton label="ADD EFFECT" onPress={addEffect} />
       {effects.map(effect => (
         <View key={effect.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 5, borderTopWidth: 1, borderTopColor: colors.border }}>
-          <Text style={{ color: colors.foreground, fontSize: 10, flex: 1 }}>
-            {available.find(option => option.kind === effect.kind)?.label ?? effect.kind}: {
-              effect.kind === 'criticalOnLuckRoll' || effect.kind === 'automaticCritical'
-                ? effect.value > 0 ? 'enabled' : 'disabled'
-                : effect.value
-            }
-            {effect.damageType ? ` ${effect.damageType}` : ''}
-            {effect.diceCount ? ` + ${effect.diceCount}d${effect.dieSides}` : ''}
-            {effect.skill ? ` · ${effect.skill}` : ''}
-            {effect.special ? ` · ${effect.special}` : ''}
-            {effect.perRank === false ? ' · fixed' : ''}
-            {(effect.kind === 'skillBonus' || effect.kind === 'specialBonus')
-              ? effect.application === 'oneTime' ? ' · one-time grant' : ' · ongoing modifier'
-              : ''}
+          <Text testID={`custom-perk-effect-row-${effect.id}`} style={{ color: colors.foreground, fontSize: 11, flex: 1 }}>
+            {describeCustomRuleEffect(effect, scaleByRank ? maxRanks : 1)}
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{`  ·  ${available.find(option => option.kind === effect.kind)?.label ?? effect.kind}${effect.perRank === false ? ' · fixed' : ''}${(effect.kind === 'skillBonus' || effect.kind === 'specialBonus') && scaleByRank ? (effect.application === 'oneTime' ? ' · one-time grant' : ' · ongoing') : ''}`}</Text>
           </Text>
           <TouchableOpacity onPress={() => setEffects(effects.filter(item => item.id !== effect.id))}>
             <Text style={{ color: colors.destructive, paddingHorizontal: 8, fontSize: 16 }}>×</Text>
@@ -537,6 +564,8 @@ export default function CustomRulesPanel({
   const [perkTraits, setPerkTraits] = useState<string[]>([]);
   const [perkStatuses, setPerkStatuses] = useState<string[]>([]);
   const [perkHpBelowPercent, setPerkHpBelowPercent] = useState('');
+  const [perkTrigger, setPerkTrigger] = useState<PerkTrigger>('always');
+  const [perkMatchMode, setPerkMatchMode] = useState<'all' | 'any'>('all');
   const [perkModes, setPerkModes] = useState<RuleAttackMode[]>([]);
   const [perkDefenderRaceTags, setPerkDefenderRaceTags] = useState<string[]>([]);
   const [perkDefenderTraits, setPerkDefenderTraits] = useState<string[]>([]);
@@ -805,6 +834,7 @@ export default function CustomRulesPanel({
     setPerkRequiredRaceTags([]); setPerkExcludedRaceTags([]); setPerkTraits([]);
     setPerkRequirements(undefined); setPerkStatuses([]); setPerkHpBelowPercent(''); setPerkModes([]); setPerkEffects([]);
     setPerkTemplateUnsupportedEffects([]);
+    setPerkTrigger('always'); setPerkMatchMode('all');
     setPerkDefenderRaceTags([]); setPerkDefenderWeaponTags([]); setPerkDefenderArmorTags([]);
     setPerkDefenderTraits([]);
     setPerkDefenderWeaponTagLabels({}); setPerkDefenderArmorTagLabels({});
@@ -849,6 +879,40 @@ export default function CustomRulesPanel({
     setPerkDefenderChemTagLabels({ ...(perk.conditions?.defenderChemTagLabels ?? {}) });
     setPerkEffects(perk.effects);
     setPerkTemplateUnsupportedEffects([...(perk.templateUnsupportedEffects ?? [])]);
+    setPerkMatchMode(perk.conditions?.matchMode === 'any' ? 'any' : 'all');
+    setPerkTrigger(detectPerkTrigger(perk.conditions, perk.programmatic));
+  };
+  const duplicatePerk = (perk: CustomPerkDefinition) => {
+    editPerk(perk);
+    setEditingPerkId(null);
+    setPerkName(`${perk.name} (copy)`);
+  };
+  const changePerkTrigger = (trigger: PerkTrigger) => {
+    setPerkTrigger(trigger);
+    if (trigger === 'manual') setPerkProgrammatic(false);
+    else if (perkTrigger === 'manual') setPerkProgrammatic(true);
+  };
+  const applyQuickStart = (template: PerkTemplate) => {
+    resetPerk();
+    setPerkName(template.name);
+    setPerkDescription(template.description);
+    setPerkCategory(template.category);
+    setPerkLevel(String(template.minLevel));
+    setPerkMaxRanks(String(template.maxRanks));
+    setPerkProgrammatic(template.programmatic);
+    setPerkRequirements(template.requirements
+      ? {
+        ...(template.requirements.stats ? { stats: { ...template.requirements.stats } } : {}),
+        ...(template.requirements.skills ? { skills: { ...template.requirements.skills } } : {}),
+      }
+      : undefined);
+    setPerkEffects(template.effects.map(effect => ({ ...effect, id: id('effect') })));
+    const tags = template.conditions?.weaponTags ?? [];
+    setPerkWeaponTags([...tags]);
+    setPerkWeaponTagLabels(snapshotSelectedRuleTagLabels(tags, {}, BUILT_IN_RULE_TAGS));
+    setPerkHpBelowPercent(template.conditions?.hpBelowPercent === undefined
+      ? '' : String(template.conditions.hpBelowPercent));
+    setPerkTrigger(detectPerkTrigger(template.conditions, template.programmatic));
   };
   const usePerkTemplate = (template: Perk) => {
     setEditingPerkId(null);
@@ -918,19 +982,18 @@ export default function CustomRulesPanel({
     setPerkDefenderArmorTagLabels({});
     setPerkDefenderStatuses([]);
     setPerkDefenderChemTags([]);
+    setPerkMatchMode('all');
+    setPerkTrigger(detectPerkTrigger(
+      { ...(convertedEffects.conditions ?? {}), weaponTags: template.weaponTags ?? [] },
+      convertedEffects.effects.length > 0,
+    ));
     setShowTemplatePicker(false);
   };
-  const savePerk = () => {
-    if (!perkName.trim()) return;
-    const hpBelowPercent = perkHpBelowPercent.trim() === ''
-      ? undefined
-      : Number(perkHpBelowPercent);
-    if (hpBelowPercent !== undefined
-      && (!Number.isInteger(hpBelowPercent) || hpBelowPercent < 1 || hpBelowPercent > 100)) return;
+  const buildPerkConditions = (hpBelowPercent: number | undefined): CustomRuleCondition | undefined => {
     const weaponTags = perkWeaponTags;
     const armorTags = perkArmorTags;
     const statuses = perkStatuses;
-    const conditions = weaponTags.length || armorTags.length || perkRaceTags.length || perkTraits.length || statuses.length || perkModes.length
+    const raw: CustomRuleCondition | undefined = weaponTags.length || armorTags.length || perkRaceTags.length || perkTraits.length || statuses.length || perkModes.length
       || perkDefenderRaceTags.length || perkDefenderWeaponTags.length || perkDefenderArmorTags.length
       || perkDefenderTraits.length || perkDefenderStatuses.length || perkDefenderChemTags.length || hpBelowPercent !== undefined
       ? {
@@ -960,6 +1023,22 @@ export default function CustomRulesPanel({
         defenderChemTagLabels: perkDefenderChemTagLabels,
       }
       : undefined;
+    if (!raw) return undefined;
+    const scoped = scopeConditionsToTrigger(raw, perkTrigger);
+    const groups = countConditionGroups(scoped);
+    const withMode: CustomRuleCondition = perkMatchMode === 'any' && groups > 1
+      ? { ...scoped, matchMode: 'any' }
+      : scoped;
+    return groups > 0 ? withMode : undefined;
+  };
+  const savePerk = () => {
+    if (!perkName.trim()) return;
+    const hpBelowPercent = perkHpBelowPercent.trim() === ''
+      ? undefined
+      : Number(perkHpBelowPercent);
+    if (hpBelowPercent !== undefined
+      && (!Number.isInteger(hpBelowPercent) || hpBelowPercent < 1 || hpBelowPercent > 100)) return;
+    const conditions = buildPerkConditions(hpBelowPercent);
     const next: CustomPerkDefinition = {
       id: editingPerkId ?? id('custom-perk'),
       name: perkName.trim(),
@@ -1084,6 +1163,29 @@ export default function CustomRulesPanel({
     setRuleTagError('');
   };
 
+  const draftHp = perkHpBelowPercent.trim() === '' ? undefined : Number(perkHpBelowPercent);
+  const draftConditions = buildPerkConditions(
+    draftHp !== undefined && Number.isInteger(draftHp) && draftHp >= 1 && draftHp <= 100 ? draftHp : undefined,
+  );
+  const selectedTriggerGroupCount = countConditionGroups(scopeConditionsToTrigger({
+    weaponTags: perkWeaponTags, armorTags: perkArmorTags, attackModes: perkModes,
+    statuses: perkStatuses, attackerRaceTags: perkRaceTags, attackerTraits: perkTraits,
+    defenderRaceTags: perkDefenderRaceTags, defenderTraits: perkDefenderTraits,
+    defenderWeaponTags: perkDefenderWeaponTags, defenderArmorTags: perkDefenderArmorTags,
+    defenderStatuses: perkDefenderStatuses, defenderChemTags: perkDefenderChemTags,
+    ...(draftHp !== undefined ? { hpBelowPercent: draftHp } : {}),
+  }, perkTrigger));
+  const perkSummary = summarizeCustomPerk({
+    minLevel: Math.max(1, Number(perkLevel) || 1),
+    maxRanks: Math.max(1, Math.floor(Number(perkMaxRanks) || 1)),
+    programmatic: perkProgrammatic,
+    effects: perkEffects,
+    requirements: perkRequirements,
+    requiresRaceTags: perkRequiredRaceTags,
+    excludedRaceTags: perkExcludedRaceTags,
+    conditions: draftConditions,
+  });
+
   const sectionStyle = {
     backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1,
     borderColor: colors.border, padding: 14, marginBottom: 14,
@@ -1147,6 +1249,8 @@ export default function CustomRulesPanel({
 
       {tab === 'perks' && (
         <ScrollView nestedScrollEnabled style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+          <PerkSummaryCard name={perkName} summary={perkSummary} />
+          <PerkTemplateChips onSelect={applyQuickStart} />
           <PanelButton label="START FROM EXISTING PERK TEMPLATE" onPress={() => setShowTemplatePicker(true)} />
           <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 10, lineHeight: 15 }}>
             Templates copy descriptive fields, requirements, race eligibility, weapon tags, and supported automatic effects.
@@ -1172,25 +1276,21 @@ export default function CustomRulesPanel({
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {PERK_CATEGORIES.map(category => <Choice key={category} label={category.toUpperCase()} selected={perkCategory === category} onPress={() => setPerkCategory(category)} />)}
           </View>
+          <PerkSection
+            step={1}
+            testID="custom-perk-section-requirements"
+            title="REQUIREMENTS (MUST MEET ALL)"
+            subtitle="A character can only take this perk when every requirement below is met."
+          >
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <View style={{ flex: 1 }}><Field label="MINIMUM LEVEL" value={perkLevel} onChangeText={setPerkLevel} placeholder="1" /></View>
             <View style={{ flex: 1 }}><Field label="MAX RANKS" value={perkMaxRanks} onChangeText={setPerkMaxRanks} placeholder="1" /></View>
           </View>
-          <Choice label={`AUTOMATE EFFECTS: ${perkProgrammatic ? 'ON' : 'OFF (ROLEPLAY ONLY)'}`} selected={perkProgrammatic} onPress={() => setPerkProgrammatic(!perkProgrammatic)} />
-          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginVertical: 6 }}>
-            A perk activates when every selected condition group matches. Within each group, any selected value is enough. “Requires race tag” controls who may take the perk; attacker and defender conditions control when its effects apply.
-          </Text>
-          <Field
-            label="ACTIVATE BELOW HP (% OF MAXIMUM)"
-            testID="custom-perk-hp-threshold"
-            value={perkHpBelowPercent}
-            onChangeText={setPerkHpBelowPercent}
-            placeholder="Leave blank for no HP threshold"
-            keyboardType="number-pad"
+          <PerkRequirementsEditor
+            requirements={perkRequirements}
+            onChange={setPerkRequirements}
+            skills={SKILLS}
           />
-          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 8, lineHeight: 14 }}>
-            Applies to the character who owns the perk. The effect activates only when current HP is strictly below this percentage of maximum HP; exactly at the threshold it remains inactive. Enter a whole number from 1 to 100.
-          </Text>
           <SelectableTagMenu
             title="REQUIRES RACE TAG (ANY MATCH)"
             buttonLabel="SELECT RACE TAGS"
@@ -1215,6 +1315,40 @@ export default function CustomRulesPanel({
               : [...current, tagId])}
             onAddCustomTag={label => addCustomRaceTag(label, setPerkExcludedRaceTags)}
           />
+          </PerkSection>
+          <PerkSection
+            step={2}
+            testID="custom-perk-section-trigger"
+            title="WHEN DOES THIS APPLY? (TRIGGER)"
+            subtitle="Pick when the effects switch on. Requirements above decide who can take the perk; the trigger decides when it works."
+          >
+            <PerkTriggerSelector trigger={perkTrigger} onChange={changePerkTrigger} />
+            {perkTrigger !== 'manual' && perkTrigger !== 'always' && selectedTriggerGroupCount > 1 && (
+              <PerkMatchModeCards mode={perkMatchMode} onChange={setPerkMatchMode} groupCount={selectedTriggerGroupCount} />
+            )}
+            {(perkTrigger === 'threshold' || perkTrigger === 'advanced') && (
+              <>
+          <Field
+            label="ACTIVATE BELOW HP (% OF MAXIMUM)"
+            testID="custom-perk-hp-threshold"
+            value={perkHpBelowPercent}
+            onChangeText={setPerkHpBelowPercent}
+            placeholder="Leave blank for no HP threshold"
+            keyboardType="number-pad"
+          />
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 8, lineHeight: 14 }}>
+            Applies to the character who owns the perk. The effect activates only when current HP is strictly below this percentage of maximum HP; exactly at the threshold it remains inactive. Enter a whole number from 1 to 100.
+          </Text>
+              </>
+            )}
+            {(perkTrigger === 'attacking' || perkTrigger === 'advanced') && (
+              <>
+                <AttackTypeChips
+                  selectedTags={perkWeaponTags}
+                  onToggle={tag => setPerkWeaponTags(current => current.includes(tag)
+                    ? current.filter(item => item !== tag)
+                    : [...current, tag])}
+                />
           <SelectableTagMenu
             title="ATTACKER RACE TAG (ANY MATCH)"
             buttonLabel="SELECT ATTACKER RACE TAGS"
@@ -1276,10 +1410,14 @@ export default function CustomRulesPanel({
               ? current.filter(id => id !== statusId)
               : [...current, statusId])}
           />
-          <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 5 }}>When selected, every condition group above must be satisfied.</Text>
+          <Text style={{ color: colors.mutedForeground, fontSize: 10, letterSpacing: 1, marginBottom: 5 }}>ATTACK STYLE (ANY PICKED) — TARGETED = AIMED SHOT</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {ATTACK_MODES.map(mode => <Choice key={mode} label={mode.toUpperCase()} selected={perkModes.includes(mode)} onPress={() => setPerkModes(perkModes.includes(mode) ? perkModes.filter(item => item !== mode) : [...perkModes, mode])} />)}
           </View>
+              </>
+            )}
+            {(perkTrigger === 'defending' || perkTrigger === 'advanced') && (
+              <>
           <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1, marginTop: 8, marginBottom: 5 }}>
             DEFENDER IS
           </Text>
@@ -1354,7 +1492,20 @@ export default function CustomRulesPanel({
               ? current.filter(id => id !== tagId)
               : [...current, tagId])}
           />
-          {perkProgrammatic && <EffectEditor available={PERK_EFFECTS} effects={perkEffects} setEffects={setPerkEffects} scaleByRank />}
+              </>
+            )}
+          </PerkSection>
+          <PerkSection
+            step={3}
+            testID="custom-perk-section-effects"
+            title="MECHANICAL EFFECTS (WHAT CHANGES)"
+            subtitle="Add one row per change. Each row shows its target and unit, and the summary card above updates as you go."
+          >
+          <Choice label={`AUTOMATE EFFECTS: ${perkProgrammatic ? 'ON' : 'OFF (ROLEPLAY ONLY)'}`} selected={perkProgrammatic} onPress={() => setPerkProgrammatic(!perkProgrammatic)} />
+          {perkProgrammatic
+            ? <EffectEditor available={PERK_EFFECTS} effects={perkEffects} setEffects={setPerkEffects} scaleByRank maxRanks={Math.max(1, Math.floor(Number(perkMaxRanks) || 1))} />
+            : <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>Roleplay only: describe the perk in the description field. Turn automation on to add effects.</Text>}
+          </PerkSection>
           <PanelButton
             label={editingPerkId ? 'SAVE PERK' : 'CREATE PERK'}
             onPress={savePerk}
@@ -1448,6 +1599,14 @@ export default function CustomRulesPanel({
             <View key={perk.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', flex: 1 }}>{perk.name} · {perk.category}</Text>
+                <TouchableOpacity
+                  testID={`custom-perk-duplicate-${perk.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Duplicate custom perk ${perk.name}`}
+                  onPress={() => duplicatePerk(perk)}
+                >
+                  <Text style={{ color: colors.primary, paddingHorizontal: 8 }}>COPY</Text>
+                </TouchableOpacity>
                 <TouchableOpacity
                   testID={`custom-perk-edit-${perk.id}`}
                   accessibilityRole="button"

@@ -22,3 +22,9 @@ On web, the defender chem condition menu can remain expanded while switching bet
 **Why:** Repeatedly clicking a toggle after the form changes may close an already-open menu and make a valid saved condition appear missing.
 
 **How to apply:** In browser tests that edit a perk after opening its condition picker, verify the target option directly before clicking it; only toggle the picker when its current state is known.
+
+Perk builder: condition groups combine with AND by default; `conditions.matchMode: 'any'` is the opt-in OR across groups (values inside a group are always any-of). The editor groups fields as Requirements → Trigger → Effects, and saving scopes conditions to the chosen trigger card so hidden values never gate a perk.
+
+**Why:** flat AND/OR dropdowns confused GMs; legacy perks without `matchMode` must keep AND behavior.
+
+**How to apply:** new condition groups must be added to `customRuleConditionMatches` as a `group(...)` entry and to the trigger key lists in `customPerkBuilder.ts`.

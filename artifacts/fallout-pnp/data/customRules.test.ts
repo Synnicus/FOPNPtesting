@@ -64,6 +64,14 @@ import {
   resolveAttackWeapon,
 } from './attackResolution.ts';
 import { calculateSkillCheckTarget, resolveSkillCheck } from './skillChecks.ts';
+import {
+  PERK_TEMPLATES,
+  countConditionGroups,
+  describeCustomRuleEffect,
+  detectPerkTrigger,
+  scopeConditionsToTrigger,
+  summarizeCustomPerk,
+} from './customPerkBuilder.ts';
 
 const weapon = {
   id: 'rifle',
@@ -2928,4 +2936,88 @@ test('custom perk one-time classification rejects unsupported effect kinds and m
     ...savedTemplateWarning,
     templateUnsupportedEffects: ['critical chance bonus', 3],
   }), false);
+});
+
+test('matchMode "any" passes when one selected group matches while default stays "all"', () => {
+  const condition = {
+    weaponTags: ['pistol'],
+    statuses: ['poisoned'],
+  };
+  // Weapon is an assault rifle (not a pistol) but the character is poisoned.
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'burst', condition), false);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'burst', { ...condition, matchMode: 'all' }), false);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'burst', { ...condition, matchMode: 'any' }), true);
+  assert.equal(customRuleConditionMatches(
+    { ...character, conditions: [] }, weapon, [armor], 'burst', { ...condition, matchMode: 'any' },
+  ), false);
+  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'burst', { matchMode: 'any' }), true);
+  assert.equal(validateCustomPerk({
+    id: 'p', name: 'P', description: '', category: 'combat', minLevel: 1, maxRanks: 1,
+    programmatic: true, effects: [], conditions: { ...condition, matchMode: 'any' },
+  }), true);
+  assert.equal(validateCustomPerk({
+    id: 'p', name: 'P', description: '', category: 'combat', minLevel: 1, maxRanks: 1,
+    programmatic: true, effects: [], conditions: { ...condition, matchMode: 'some' },
+  }), false);
+});
+
+test('perk builder detects and scopes triggers without losing legacy conditions', () => {
+  assert.equal(detectPerkTrigger(undefined, true), 'always');
+  assert.equal(detectPerkTrigger(undefined, false), 'manual');
+  assert.equal(detectPerkTrigger({ weaponTags: ['pistol'] }, true), 'attacking');
+  assert.equal(detectPerkTrigger({ defenderStatuses: ['poisoned'] }, true), 'defending');
+  assert.equal(detectPerkTrigger({ hpBelowPercent: 40 }, true), 'threshold');
+  assert.equal(detectPerkTrigger({ hpBelowPercent: 40, weaponTags: ['pistol'] }, true), 'advanced');
+  assert.equal(detectPerkTrigger({ weaponTags: ['pistol'] }, false), 'attacking');
+  const mixed = { weaponTags: ['pistol'], defenderTraits: ['x'], hpBelowPercent: 30 };
+  assert.equal(countConditionGroups(mixed), 3);
+  assert.deepEqual(scopeConditionsToTrigger(mixed, 'attacking'), {
+    weaponTags: ['pistol'], defenderTraits: [],
+  });
+  assert.equal(scopeConditionsToTrigger(mixed, 'advanced'), mixed);
+  assert.equal(countConditionGroups(scopeConditionsToTrigger(mixed, 'always')), 0);
+});
+
+test('perk summary reads as plain English for requirements, trigger, and effects', () => {
+  const summary = summarizeCustomPerk({
+    minLevel: 1,
+    maxRanks: 1,
+    programmatic: true,
+    requirements: { stats: { agility: 6 }, skills: { smallGuns: 60 } },
+    conditions: { attackModes: ['targeted'], weaponTags: ['ranged'] },
+    effects: [{ id: 'e', kind: 'toHit', value: 10 }],
+  });
+  assert.match(summary, /^Requires Agility 6\+ and Small Guns 60%\./);
+  assert.match(summary, /Grants \+10% hit chance/);
+  assert.match(summary, /during targeted attacks/);
+  assert.equal(describeCustomRuleEffect({ id: 'e', kind: 'maxAP', value: 2 }), '+2 Action Points');
+  assert.equal(describeCustomRuleEffect({ id: 'e', kind: 'damageResistance', value: 2, damageType: 'normal' }), '+2% normal damage resistance');
+  assert.equal(describeCustomRuleEffect({ id: 'e', kind: 'toHit', value: -5 }), '−5% hit chance');
+  assert.match(summarizeCustomPerk({
+    minLevel: 4, maxRanks: 1, programmatic: false, effects: [],
+  }), /level 4\. Roleplay only/);
+  assert.match(summarizeCustomPerk({
+    minLevel: 1, maxRanks: 1, programmatic: true, effects: [{ id: 'a', kind: 'armorClass', value: 1 }],
+    conditions: { hpBelowPercent: 50, statuses: ['poisoned'], matchMode: 'any' },
+  }), /below 50% HP or while affected by poisoned/);
+});
+
+test('every quick-start perk template produces a valid saved perk', () => {
+  assert.equal(PERK_TEMPLATES.length, 5);
+  for (const template of PERK_TEMPLATES) {
+    const perk = {
+      id: `custom-${template.id}`,
+      name: template.name,
+      description: template.description,
+      category: template.category,
+      minLevel: template.minLevel,
+      maxRanks: template.maxRanks,
+      programmatic: template.programmatic,
+      effects: template.effects.map((effect, index) => ({ ...effect, id: `${template.id}-${index}` })),
+      ...(template.requirements ? { requirements: template.requirements } : {}),
+      ...(template.conditions ? { conditions: template.conditions } : {}),
+    };
+    assert.equal(validateCustomPerk(perk), true, template.id);
+    assert.ok(summarizeCustomPerk(perk).length > 10, template.id);
+  }
 });
