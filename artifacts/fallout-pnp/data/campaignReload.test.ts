@@ -5564,7 +5564,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         id: 'edited-linked-npc-helmet',
         name: 'Edited NPC Helmet',
         effects: {
-          special: { perception: 1 },
+          special: { perception: 1, agility: 1 },
           skills: { sneak: -5 },
           gasResistance: 7,
           poisonResistance: 3,
@@ -5588,7 +5588,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         traits: [],
         perks: [],
         effects: [],
-        currentAP: 4,
+        currentAP: 1,
         tempAC: 3,
       };
       const savedBaseSpecial = { ...npc.special };
@@ -5656,7 +5656,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
 
       const assertResolvedEffects = (
         stage: string,
-        expectedSpecialEffects: { strength: number; perception: number; agility: number },
+        expectedSpecialEffects: { strength: number; perception?: number; agility: number },
         expectedSneakEffect: number,
         resistanceBonuses: [number, number, number, number],
       ) => {
@@ -5677,7 +5677,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           `${stage}: body effect applies to resolved Agility`);
         assert.equal(resolved.effectiveSpecial.strength, savedBaseSpecial.strength + expectedSpecialEffects.strength,
           `${stage}: body effect applies to resolved SPECIAL`);
-        assert.equal(resolved.effectiveSpecial.perception, savedBaseSpecial.perception + expectedSpecialEffects.perception,
+        assert.equal(resolved.effectiveSpecial.perception, savedBaseSpecial.perception + (expectedSpecialEffects.perception ?? 0),
           `${stage}: helmet effect applies to resolved SPECIAL`);
         assert.equal(
           resolved.effectiveSkills.sneak,
@@ -5728,7 +5728,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const editedHelmet: Armor = {
           ...customHelmet,
           effects: {
-            special: { perception: 2 },
+            special: { perception: 2, agility: 3 },
             skills: { sneak: -7 },
             gasResistance: 6,
             poisonResistance: 5,
@@ -5738,10 +5738,10 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         };
 
         await act(async () => currentCampaign().updateCustomArmor(editedBodyArmor));
-        assertResolvedEffects('after body armor edit', { strength: 2, perception: 1, agility: 4 }, -30, [19, 11, 13, 12]);
+        assertResolvedEffects('after body armor edit', { strength: 2, perception: 1, agility: 5 }, -30, [19, 11, 13, 12]);
         assertInitiativeEntry('after body armor edit', false);
         await act(async () => currentCampaign().updateCustomArmor(editedHelmet));
-        assertResolvedEffects('after helmet edit', { strength: 2, perception: 2, agility: 4 }, -32, [18, 13, 13, 13]);
+        assertResolvedEffects('after helmet edit', { strength: 2, perception: 2, agility: 7 }, -32, [18, 13, 13, 13]);
         assertInitiativeEntry('after helmet edit', true);
 
         const savedState = JSON.parse(storage.get(STORAGE_KEY)!);
@@ -5764,8 +5764,31 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         await mount();
         assert.deepEqual(currentCampaign().characters[0].special, savedBaseSpecial, 'reloaded base SPECIAL remains unchanged');
         assert.deepEqual(currentCampaign().characters[0].skills, savedBaseSkills, 'reloaded base skills remain unchanged');
-        assertResolvedEffects('reloaded sheet', { strength: 2, perception: 2, agility: 4 }, -32, [18, 13, 13, 13]);
+        assertResolvedEffects('reloaded sheet', { strength: 2, perception: 2, agility: 7 }, -32, [18, 13, 13, 13]);
         assertInitiativeEntry('reloaded sheet', true);
+
+        const entryBeforeRemoval = currentCampaign().initiativeEntries.find(
+          candidate => candidate.id === initiativeEntry.id,
+        )!;
+        await act(async () => currentCampaign().deleteCustomArmor(customHelmet.id));
+        assert.ok(!currentCampaign().customArmor.some(armor => armor.id === customHelmet.id),
+          'the custom armor definition is removed');
+        assert.equal(
+          currentCampaign().characters.find(character => character.id === npc.id)?.equippedHelmetId,
+          customHelmet.id,
+          'the linked NPC still references the deleted armor',
+        );
+        assertResolvedEffects('after helmet removal', { strength: 2, agility: 4 }, -25, [12, 8, 9, 10]);
+        assertInitiativeEntry('after helmet removal', true);
+        const entryAfterRemoval = currentCampaign().initiativeEntries.find(
+          candidate => candidate.id === initiativeEntry.id,
+        )!;
+        assert.notEqual(entryAfterRemoval.sequence, entryBeforeRemoval.sequence,
+          'removing worn Perception effects refreshes initiative Sequence');
+        assert.notEqual(entryAfterRemoval.armorClass, entryBeforeRemoval.armorClass,
+          'removing worn armor refreshes initiative Armor Class');
+        assert.notEqual(entryAfterRemoval.maxAP, entryBeforeRemoval.maxAP,
+          'removing worn Agility effects refreshes initiative maximum AP');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;
