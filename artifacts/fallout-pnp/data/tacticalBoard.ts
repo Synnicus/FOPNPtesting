@@ -48,6 +48,25 @@ export interface VehicleCollisionEvent {
   sourcePilotFailed: boolean;
   dismissed?: boolean;
 }
+
+/** Clear a collision prompt only when its moving vehicle is newly stored. */
+export function clearPendingVehicleCollisionForStoredVehicle(
+  collision: VehicleCollisionEvent | null,
+  previousCharacter: Pick<Character, 'id' | 'inStorage' | 'vehicle'> | undefined,
+  nextCharacter: Pick<Character, 'id' | 'inStorage' | 'vehicle'>,
+): VehicleCollisionEvent | null {
+  if (!collision
+    || !previousCharacter?.vehicle
+    || previousCharacter.inStorage
+    || !nextCharacter.vehicle
+    || !nextCharacter.inStorage
+    || previousCharacter.id !== nextCharacter.id
+    || collision.vehicleCharacterId !== nextCharacter.id) {
+    return collision;
+  }
+  return null;
+}
+
 export interface BoardToken extends BoardCell {
   characterId: string;
   width: number;

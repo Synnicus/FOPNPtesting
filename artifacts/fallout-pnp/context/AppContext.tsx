@@ -12,6 +12,7 @@ import {
   MAX_BOARD_ASSET_LENGTH, MAX_BOARD_TOTAL_ASSETS, MAX_OBSTACLE_IMAGE_LENGTH, MAX_OBSTACLE_LIBRARY_TOTAL_ASSETS,
   obstacleLibraryReferencesValidInCampaign, migratePremadeObstacleHeightsInCampaign,
   planWalking, boardTokenFor, makeBoardToken, facingToward,
+  clearPendingVehicleCollisionForStoredVehicle,
   movementObstacleOnPath, resolveDrivingVehicleTurn, walkingPathCells, isCharacterBoardAppearance,
   nextVehiclePathCollision, isObstacleLibrary, type ObstacleLibrary, type TacticalBoard, type TacticalMap,
   type BoardCell, type VehicleCollisionEvent,
@@ -2019,6 +2020,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? updatedInitiativeEntries
           : updatedInitiativeEntries.map(entry => ({ ...entry, isActive: entry.id === activeEntryId })),
         activeEntryId,
+        pendingVehicleCollision: clearPendingVehicleCollisionForStoredVehicle(
+          s.pendingVehicleCollision,
+          previousCharacter,
+          characterAfterRaceChange,
+        ),
       };
     });
     const events = collectNewTreadCrashEvents(before, latestState.current);

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import type { Character, InitiativeEntry } from '../context/types.ts';
 import { createVehicleInitiativeEntry, sortInitiativeEntries, syncVehicleInitiativeEntries } from './initiativeSync.ts';
+import { clearPendingVehicleCollisionForStoredVehicle } from './tacticalBoard.ts';
 
 const driverEntry = (id: string, initiative: number, sequence = 0): InitiativeEntry => ({
   id: `init-${id}`,
@@ -230,6 +231,45 @@ test('stored vehicles leave turn order and redeploy at their current driver init
   ]);
 });
 
+test('storing the colliding vehicle clears only its pending collision', () => {
+  const collision = {
+    id: 'collision-truck',
+    vehicleCharacterId: 'truck',
+    targetCharacterId: 'pedestrian',
+    impactCell: { q: 3, r: 4 },
+    speedKph: 30,
+    targetSpeedKph: 0,
+    round: 2,
+    sourcePilotFailed: false,
+  };
+  const truck = vehicleCharacter('truck');
+  const storedTruck = { ...truck, inStorage: true };
+
+  assert.equal(
+    clearPendingVehicleCollisionForStoredVehicle(collision, truck, storedTruck),
+    null,
+    'storing the source vehicle clears the prompt that blocks turn advancement',
+  );
+  assert.equal(
+    clearPendingVehicleCollisionForStoredVehicle(
+      collision,
+      vehicleCharacter('other-truck'),
+      { ...vehicleCharacter('other-truck'), inStorage: true },
+    ),
+    collision,
+    'storing an unrelated vehicle leaves the pending collision unchanged',
+  );
+  assert.equal(
+    clearPendingVehicleCollisionForStoredVehicle(
+      collision,
+      storedTruck,
+      { ...storedTruck, inStorage: true },
+    ),
+    collision,
+    'a vehicle that was already stored does not clear the collision',
+  );
+});
+
 test('redeploying preserves a vehicle turn spent this round but not in later rounds', () => {
   const pilot = driverEntry('pilot', 12, 4);
   const vehicle = vehicleCharacter('truck', 'pilot');
@@ -263,6 +303,8 @@ test('initiative setup includes vehicles and each vehicle turn resolves on its o
   const contextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
   const initiativeSyncSource = readFileSync(new URL('./initiativeSync.ts', import.meta.url), 'utf8');
   const visualizerSource = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
+  assert.match(contextSource, /pendingVehicleCollision: clearPendingVehicleCollisionForStoredVehicle\(\s*s\.pendingVehicleCollision,\s*previousCharacter,\s*characterAfterRaceChange,/);
+  assert.match(contextSource, /if \(s\.pendingVehicleCollision\) return s;/);
   assert.match(appSource, /const initiativeSetupVehicles = activeCharacters\.filter\(c => c\.vehicle/);
   assert.match(appSource, /createVehicleInitiativeEntry\(vehicle, driverEntry\)/);
   assert.match(appSource, /END VEHICLE TURN/);
