@@ -1766,9 +1766,16 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           accumulatedRadiation: 0,
           ghoulRadiationHealingRemainder: 0,
         };
+        const secondGhoul: Character = {
+          ...ghoul,
+          id: 'persistent-ghoul-two',
+          name: 'Second Persistent Ghoul',
+          currentHp: 6,
+          ghoulRadiationHealingRemainder: 7,
+        };
         const initialCampaign = JSON.stringify({
           ...fixture,
-          characters: [ghoul],
+          characters: [ghoul, secondGhoul],
           mutantGhoulRadiationRules: true,
           ghoulRadiationHealingOption: 2,
         });
@@ -1798,10 +1805,17 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         });
         assert.equal(current().characters[0].currentHp, 4, 'partial progress does not heal early');
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 4);
+        assert.equal(current().characters[1].ghoulRadiationHealingRemainder, 7,
+          'radiation for one Ghoul does not change another Ghoul’s progress');
         assert.equal(
           JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
           4,
           'autosave includes the partial progress',
+        );
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[1].ghoulRadiationHealingRemainder,
+          7,
+          'autosave keeps the other Ghoul’s distinct progress',
         );
 
         await act(async () => renderer!.unmount());
@@ -1810,18 +1824,23 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const reloaded = await mount();
         assert.equal(reloaded.characters[0].ghoulRadiationHealingRemainder, 4, 'reload restores the exact remainder');
         assert.equal(reloaded.characters[0].currentHp, 4, 'reload does not apply the partial healing again');
+        assert.equal(reloaded.characters[1].ghoulRadiationHealingRemainder, 7,
+          'reload restores the second Ghoul’s different remainder');
+        assert.equal(reloaded.characters[1].currentHp, 6, 'reload does not replay the second Ghoul’s healing');
 
         await act(async () => {
           current().adjustRadiation(ghoul.id, 6);
         });
         assert.equal(current().characters[0].currentHp, 5, 'the threshold grants exactly one HP');
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
+        assert.equal(current().characters[1].currentHp, 6, 'healing one Ghoul does not change another Ghoul’s HP');
+        assert.equal(current().characters[1].ghoulRadiationHealingRemainder, 7);
 
         await act(async () => {
           current().adjustRadiation(ghoul.id, 9);
         });
         const portableState = {
-          characters: [current().characters[0]],
+          characters: current().characters,
           customWeapons: [],
           customArmor: [],
           customAmmo: [],
@@ -1862,6 +1881,20 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           9,
           'portable export preserves the maximum valid progress',
         );
+        assert.equal(
+          parsedPortable.bundle.state.characters[1].ghoulRadiationHealingRemainder,
+          7,
+          'portable export preserves the other Ghoul’s distinct progress',
+        );
+        for (const invalidRemainder of [-1, 9.5, 10]) {
+          const invalidPortable = structuredClone(portableBundle);
+          invalidPortable.state.characters[1].ghoulRadiationHealingRemainder = invalidRemainder;
+          assert.equal(
+            parseCampaignFile(JSON.stringify(invalidPortable)).ok,
+            false,
+            `portable campaign import rejects invalid second-Ghoul remainder ${invalidRemainder}`,
+          );
+        }
         await act(async () => {
           assert.deepEqual(
             await current().importCampaign(JSON.stringify(parsedPortable.bundle.state)),
@@ -1871,10 +1904,17 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         });
         assert.equal(current().characters[0].currentHp, 5, 'campaign transfer does not replay prior healing');
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 9);
+        assert.equal(current().characters[1].currentHp, 6);
+        assert.equal(current().characters[1].ghoulRadiationHealingRemainder, 7);
         assert.equal(
           JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
           9,
           'portable import autosaves the maximum valid progress',
+        );
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[1].ghoulRadiationHealingRemainder,
+          7,
+          'portable import autosaves the other Ghoul’s distinct progress',
         );
 
         await act(async () => renderer!.unmount());
@@ -1883,6 +1923,9 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         const transferReload = await mount();
         assert.equal(transferReload.characters[0].currentHp, 5, 'transferred save reload keeps the existing HP total');
         assert.equal(transferReload.characters[0].ghoulRadiationHealingRemainder, 9);
+        assert.equal(transferReload.characters[1].currentHp, 6);
+        assert.equal(transferReload.characters[1].ghoulRadiationHealingRemainder, 7,
+          'transferred reload keeps the second Ghoul’s progress separate');
         assert.deepEqual(transferReload.customPerks, [customPerk, legacyCustomPerk],
           'transferred save reload retains defender-specific and legacy perk conditions');
         await act(async () => {
@@ -1890,6 +1933,15 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         });
         assert.equal(current().characters[0].currentHp, 6, 'transferred remainder grants exactly one HP when completed');
         assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
+        assert.equal(current().characters[1].currentHp, 6, 'completing the first remainder does not heal the second Ghoul');
+        assert.equal(current().characters[1].ghoulRadiationHealingRemainder, 7);
+        await act(async () => {
+          current().adjustRadiation(secondGhoul.id, 3);
+        });
+        assert.equal(current().characters[0].currentHp, 6, 'the second Ghoul’s healing does not change the first Ghoul’s HP');
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, 0);
+        assert.equal(current().characters[1].currentHp, 7, 'the second Ghoul completes its own healing threshold');
+        assert.equal(current().characters[1].ghoulRadiationHealingRemainder, 0);
 
         await act(async () => {
           current().adjustRadiation(ghoul.id, 7);
