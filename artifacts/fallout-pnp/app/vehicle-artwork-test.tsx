@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
+import BoardArtworkManagerModal from '@/components/tactical/BoardArtworkManagerModal';
 import UPNG from 'upng-js';
 import { BUILT_IN_VEHICLES, spawnVehicleCharacter } from '@/data/vehicles';
 import { createTacticalBoard, makeBoardToken, type BoardCell, type TacticalBoard } from '@/data/tacticalBoard';
@@ -87,6 +88,54 @@ function createWrapArtwork(caseId: typeof VEHICLE_CASES[number]['id'], color: re
   return `data:image/png;base64,${btoa(binary)}`;
 }
 
+async function encodeWebp(pngUri: string): Promise<string> {
+  const image = new Image();
+  image.src = pngUri;
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error('Could not load the browser artwork fixture.'));
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create the browser artwork fixture canvas.');
+  context.drawImage(image, 0, 0);
+  const dataUri = canvas.toDataURL('image/webp', 1);
+  if (!dataUri.startsWith('data:image/webp;base64,')) {
+    throw new Error('This browser cannot encode the WebP artwork fixture.');
+  }
+  return dataUri;
+}
+
+function createBrokenWebpDataUri(): string {
+  const bytes = new Uint8Array(30);
+  bytes.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  new DataView(bytes.buffer).setUint32(4, 22, true);
+  bytes.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+  bytes.set([0x56, 0x50, 0x38, 0x20], 12); // VP8
+  new DataView(bytes.buffer).setUint32(16, 10, true);
+  bytes.set([0, 0, 0, 0x9d, 0x01, 0x2a, 0x60, 0, 0x60, 0], 20);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:image/webp;base64,${btoa(binary)}`;
+}
+
+function createOpaqueArtwork(): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = ART_SIZE;
+  canvas.height = ART_SIZE;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create the opaque WebP fixture canvas.');
+  context.fillStyle = '#d93625';
+  context.fillRect(0, 0, ART_SIZE, ART_SIZE);
+  const dataUri = canvas.toDataURL('image/webp', 1);
+  if (!dataUri.startsWith('data:image/webp;base64,')) {
+    throw new Error('This browser cannot encode the opaque WebP fixture.');
+  }
+  return dataUri;
+}
+
 const testCharacters = VEHICLE_CASES.map(({ id }) => {
   const vehicle = BUILT_IN_VEHICLES.find(profile => profile.id === 'corvega_highwayman');
   if (!vehicle) throw new Error('Vehicle wrap browser fixture requires the built-in Corvega profile.');
@@ -135,17 +184,62 @@ export default function VehicleArtworkTestScreen() {
   const centerRef = useRef<BoardCell>({ q: 6, r: 4 });
   const [pose, setPose] = useState<unknown>(null);
   const [board, setBoard] = useState(testBoard);
+  const [webpSkins, setWebpSkins] = useState<Record<string, string> | null>(null);
+  const [editorCase, setEditorCase] = useState<'transparent' | 'opaque' | 'broken' | null>(null);
+  const opaqueWebp = useMemo(() => Platform.OS === 'web' ? createOpaqueArtwork() : '', []);
+  const brokenWebp = useMemo(() => createBrokenWebpDataUri(), []);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    let active = true;
+    void Promise.all(VEHICLE_CASES.map(({ id, color, accent }) =>
+      encodeWebp(createWrapArtwork(id, color, accent))))
+      .then(uris => {
+        if (!active) return;
+        const skins = Object.fromEntries(VEHICLE_CASES.map(({ id }, index) => [id, uris[index]]));
+        setWebpSkins(skins);
+        setBoard(current => ({
+          ...current,
+          tokens: current.tokens.map(token => ({
+            ...token,
+            imageDataUri: skins[token.characterId.replace('vehicle-wrap-', '')] ?? token.imageDataUri,
+          })),
+        }));
+      });
+    return () => { active = false; };
+  }, []);
   const cases = VEHICLE_CASES.map(({ id, color, accent }) => ({
     id,
     sampledColor: color.map(value => value.toString(16).padStart(2, '0')).join(''),
     detailColor: accent.map(value => value.toString(16).padStart(2, '0')).join(''),
+    format: webpSkins?.[id]?.startsWith('data:image/webp;base64,') ? 'webp' : 'pending',
   }));
 
   if (!__DEV__ || Platform.OS !== 'web') return null;
+  const activeEditorUri = editorCase === 'transparent'
+    ? webpSkins?.ring
+    : editorCase === 'opaque'
+      ? opaqueWebp
+      : editorCase === 'broken'
+        ? brokenWebp
+        : undefined;
+  const editorToken = activeEditorUri ? {
+    ...testBoard.tokens[0],
+    imageDataUri: activeEditorUri,
+    mapIconDataUri: undefined,
+  } : null;
   return (
     <View style={{ flex: 1, backgroundColor: '#101820' }}>
       <Text testID="vehicle-artwork-cases" style={{ display: 'none' }}>{JSON.stringify(cases)}</Text>
       <Text testID="vehicle-artwork-camera-pose" style={{ display: 'none' }}>{JSON.stringify(pose)}</Text>
+      <Text testID="vehicle-artwork-webp-ready" style={{ display: 'none' }}>{webpSkins ? 'ready' : ''}</Text>
+      {(['transparent', 'opaque', 'broken'] as const).map(kind => (
+        <Pressable
+          key={kind}
+          testID={`vehicle-artwork-open-${kind}`}
+          onPress={() => setEditorCase(kind)}
+          style={{ display: 'none' }}
+        />
+      ))}
       <Text testID="vehicle-artwork-wall-state" style={{ display: 'none' }}>
         {JSON.stringify({
           center: WALL_CELL,
@@ -191,6 +285,15 @@ export default function VehicleArtworkTestScreen() {
         onDrop={() => {}}
         onFallback={() => {}}
       />
+      {editorCase && editorToken ? (
+        <BoardArtworkManagerModal
+          board={board}
+          character={testCharacters[0]}
+          token={editorToken}
+          onClose={() => setEditorCase(null)}
+          onSave={() => {}}
+        />
+      ) : null}
     </View>
   );
 }

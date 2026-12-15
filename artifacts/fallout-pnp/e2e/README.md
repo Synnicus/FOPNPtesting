@@ -290,7 +290,7 @@ Run the browser regression from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:vehicle-artwork-browser
 ```
 
-The development-only `vehicle-artwork-test` route renders three transparent vehicle skins in the live 3D board. Pixel checks verify the sampled-color backing in enclosed transparent windows, aligned top-down artwork and extrusion walls, narrow roof details and pinstripes, and disconnected vehicle details. It uses generated images and does not alter campaign data; this is a web-only check.
+The development-only `vehicle-artwork-test` route renders three browser-encoded transparent WebP vehicle skins in the live 3D board. Pixel checks verify the sampled-color backing in enclosed transparent windows, aligned top-down artwork and extrusion walls, narrow roof details and pinstripes, and disconnected vehicle details. The test also opens the real artwork editor with transparent, opaque, and intentionally invalid WebP files and checks the corresponding transparency, rectangular-block, and decode-failure messages. It uses generated images and does not alter campaign data; this is a web-only check.
 
 # Browser 3D vehicle crew badge selection regression
 

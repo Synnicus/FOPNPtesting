@@ -267,7 +267,9 @@ try {
       const canvas = document.querySelector('canvas');
       const pose = document.querySelector('[data-testid="vehicle-artwork-camera-pose"]')?.textContent;
       const cases = document.querySelector('[data-testid="vehicle-artwork-cases"]')?.textContent;
-      return canvas?.width > 0 && canvas?.height > 0 && pose && pose !== 'null' && cases;
+      const webpReady = document.querySelector('[data-testid="vehicle-artwork-webp-ready"]')?.textContent;
+      return canvas?.width > 0 && canvas?.height > 0 && pose && pose !== 'null'
+        && cases && webpReady === 'ready';
     })()`,
     'the 3D vehicle artwork scene and camera pose',
   ).catch(async error => {
@@ -289,6 +291,8 @@ try {
     `document.querySelector('[data-testid="vehicle-artwork-cases"]').textContent`,
   ));
   assert.deepEqual(cases.map(item => item.id), ['ring', 'narrow', 'disconnected']);
+  assert.ok(cases.every(item => item.format === 'webp'),
+    'The live 3D cases should use browser-encoded WebP skins');
   assert.equal(cameraPose.theta, 0.65);
   assert.equal(cameraPose.phi, 0.78);
   assert.equal(cameraPose.x, 6);
@@ -435,7 +439,39 @@ try {
     `Increasing wall thickness should visibly widen its edge-on profile (${thinBounds.width}px to ${thickBounds.width}px)`);
   assert.ok(Math.abs(thickBounds.height - thinBounds.height) <= Math.max(8, thinBounds.height * 0.25),
     `Changing thickness should not materially change wall height (${thinBounds.height}px to ${thickBounds.height}px)`);
-  console.log('Browser artwork check passed: vehicle extrusions and flat obstacles remained visible; transparent vertical-wall cutouts and art rendered from both sides; wall thickness widened its edge-on profile without changing height.');
+
+  async function assertArtworkWarning(kind, expectedText) {
+    const opened = await evaluate(`(() => {
+      const button = document.querySelector('[data-testid="vehicle-artwork-open-${kind}"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    assert.equal(opened, true, `The ${kind} WebP editor case should open`);
+    await waitFor(
+      `document.querySelector('[data-testid="board-artwork-manager"]')?.innerText.includes(${JSON.stringify(expectedText)})`,
+      `the ${kind} WebP warning`,
+    );
+    const closed = await evaluate(`(() => {
+      const button = document.querySelector('[data-testid="board-artwork-manager-close"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    assert.equal(closed, true, `The ${kind} WebP editor should close`);
+    await waitFor(
+      `!document.querySelector('[data-testid="board-artwork-manager"]')`,
+      `the ${kind} WebP editor to close`,
+    );
+  }
+
+  await assertArtworkWarning('transparent',
+    'Transparent pixels detected: artwork-based 3D vehicle shape follows the image.');
+  await assertArtworkWarning('opaque',
+    'No transparent pixels detected: artwork-based 3D vehicle appears as a solid rectangular block.');
+  await assertArtworkWarning('broken',
+    'Transparency could not be confirmed: artwork-based 3D uses a side-silhouette and flat-art fallback, not a shape-matched extrusion.');
+  console.log('Browser artwork check passed: browser-decoded transparent WebP skins followed their alpha silhouettes in 3D; the artwork editor showed the transparent, opaque-block, and decode-failure messages; existing obstacle and extrusion checks passed.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
