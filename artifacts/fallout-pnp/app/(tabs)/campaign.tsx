@@ -30,6 +30,7 @@ import QuickRulesReference from '@/components/ManualQuickRulesReference';
 import type { Armor, Character, VehicleProfile, Weapon } from '@/context/types';
 import {
   isCustomCombatWeaponSoundProfileCollection,
+  mergeImportedCombatWeaponSoundProfile,
 } from '@/data/combatWeaponSoundProfiles';
 import { mergeCharacterSoundProfiles } from '@/data/characterImportTransaction';
 import {
@@ -634,13 +635,11 @@ export default function CampaignScreen() {
       }
       if (soundProfileChoice === 'cancel') return;
 
-      const nextSoundProfiles = incomingSoundProfile && !existingSoundProfile
-        ? [...customCombatWeaponSoundProfiles, incomingSoundProfile]
-        : incomingSoundProfile && existingSoundProfile && soundProfileChoice === 'replace'
-          ? customCombatWeaponSoundProfiles.map(profile => profile.id === incomingSoundProfile.id
-            ? incomingSoundProfile
-            : profile)
-          : customCombatWeaponSoundProfiles;
+      const nextSoundProfiles = mergeImportedCombatWeaponSoundProfile(
+        customCombatWeaponSoundProfiles,
+        incomingSoundProfile,
+        soundProfileChoice,
+      );
       if (nextSoundProfiles !== customCombatWeaponSoundProfiles
         && !isCustomCombatWeaponSoundProfileCollection(nextSoundProfiles)) {
         showStatus(

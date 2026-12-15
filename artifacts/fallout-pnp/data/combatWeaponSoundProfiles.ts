@@ -58,6 +58,18 @@ export function updateCustomCombatWeaponSoundProfile(
   return isCustomCombatWeaponSoundProfileCollection(updated) ? updated : null;
 }
 
+export function mergeImportedCombatWeaponSoundProfile(
+  profiles: CustomCombatWeaponSoundProfile[],
+  incoming: CustomCombatWeaponSoundProfile | undefined,
+  choice: 'replace' | 'keep',
+): CustomCombatWeaponSoundProfile[] {
+  if (!incoming) return profiles;
+  const existing = profiles.findIndex(profile => profile.id === incoming.id);
+  if (existing < 0) return [...profiles, incoming];
+  if (choice === 'keep') return profiles;
+  return profiles.map(profile => profile.id === incoming.id ? incoming : profile);
+}
+
 export function getCustomCombatWeaponSoundAudio(
   profileId: string,
   profiles: readonly CustomCombatWeaponSoundProfile[],

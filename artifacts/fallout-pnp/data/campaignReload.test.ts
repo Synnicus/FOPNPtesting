@@ -18,6 +18,7 @@ import type {
   DamageType,
   Injury,
   InitiativeEntry,
+  CustomCombatWeaponSoundProfile,
   Weapon,
   VehicleProfile,
 } from '../context/types.ts';
@@ -47,17 +48,22 @@ import {
 import { requestCombatImpact, type CombatImpactPlayer } from './combatImpact.ts';
 import { requestCombatOutcomeSound, type CombatOutcomeSoundKind, type CombatOutcomeSoundPlayers } from './combatOutcomeSounds.ts';
 import {
+  createEquipmentBundle,
   createCampaignBundle,
   createCharacterBundle,
   campaignPortraitRestoreFailureMessage,
-  parseCampaignFile,
   parseIndividualFile,
+  parseCampaignFile,
   portraitAsset,
   readPortablePortraitAsset,
   restoreAndCommitCampaign,
   vehiclePortraitAsset,
   type CampaignStateSnapshot,
 } from './portableExports.ts';
+import {
+  getCustomCombatWeaponSoundAudio,
+  mergeImportedCombatWeaponSoundProfile,
+} from './combatWeaponSoundProfiles.ts';
 import {
   applyPortableCharacterBundle,
   type CharacterImportSnapshot,
@@ -615,6 +621,165 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.ok(campaign);
       return campaign;
     };
+    await t.test('imported weapon sound profile survives keep choice, campaign save, and reload', async () => {
+      const readsBeforeImport = reads.length;
+      const writesBeforeImport = writes.length;
+      const existingProfile: CustomCombatWeaponSoundProfile = {
+        id: 'reload-existing-weapon-sound',
+        label: 'Campaign rifle sound',
+        audioDataUri: 'data:audio/wav;base64,BAUGBwg=',
+      };
+      const incomingProfile: CustomCombatWeaponSoundProfile = {
+        id: 'reload-imported-weapon-sound',
+        label: 'Imported rifle sound',
+        audioDataUri: 'data:audio/mpeg;base64,AQID',
+      };
+      const conflictingProfile: CustomCombatWeaponSoundProfile = {
+        ...existingProfile,
+        label: 'Conflicting imported sound',
+        audioDataUri: 'data:audio/wav;base64,AAECAwQ=',
+      };
+      const incomingWeapon: Weapon = {
+        ...BUILT_IN_WEAPONS[0],
+        id: 'reload-imported-sound-rifle',
+        name: 'Imported Sound Rifle',
+        isCustom: true,
+        combatSoundProfileId: incomingProfile.id,
+      };
+      const conflictingWeapon: Weapon = {
+        ...incomingWeapon,
+        id: 'reload-conflicting-sound-rifle',
+        name: 'Conflicting Sound Rifle',
+        combatSoundProfileId: conflictingProfile.id,
+      };
+      const equipmentFile = createEquipmentBundle('weapon', incomingWeapon, incomingProfile);
+      const parsed = parseIndividualFile(JSON.stringify(equipmentFile));
+      assert.ok(parsed.ok && parsed.kind === 'equipment',
+        'the standalone weapon bundle includes a valid embedded sound profile');
+      if (!parsed.ok || parsed.kind !== 'equipment') {
+        throw new Error('Expected a valid standalone weapon bundle');
+      }
+      assert.deepEqual(parsed.bundle.customCombatWeaponSoundProfile, incomingProfile);
+      const conflictingFile = createEquipmentBundle('weapon', conflictingWeapon, conflictingProfile);
+      const parsedConflict = parseIndividualFile(JSON.stringify(conflictingFile));
+      assert.ok(parsedConflict.ok && parsedConflict.kind === 'equipment',
+        'the conflicting standalone weapon bundle includes its embedded profile');
+      if (!parsedConflict.ok || parsedConflict.kind !== 'equipment') {
+        throw new Error('Expected a valid conflicting weapon bundle');
+      }
+
+      storage.clear();
+      storage.set(STORAGE_KEY, JSON.stringify({
+        ...fixture,
+        customCombatWeaponSoundProfiles: [existingProfile],
+      }));
+      campaign = undefined;
+      try {
+        const importedCampaign = await mount();
+        const importedProfiles = mergeImportedCombatWeaponSoundProfile(
+          importedCampaign.customCombatWeaponSoundProfiles,
+          parsed.bundle.customCombatWeaponSoundProfile,
+          'replace',
+        );
+        assert.deepEqual(importedProfiles, [existingProfile, incomingProfile],
+          'importing a new profile adds its audio data to the campaign');
+
+        await act(async () => {
+          currentCampaign().saveCustomCombatWeaponSoundProfiles(importedProfiles);
+          currentCampaign().addCustomWeapon(parsed.bundle.item as Weapon);
+        });
+
+        const keptProfiles = mergeImportedCombatWeaponSoundProfile(
+          currentCampaign().customCombatWeaponSoundProfiles,
+          parsedConflict.bundle.customCombatWeaponSoundProfile,
+          'keep',
+        );
+        assert.strictEqual(keptProfiles, currentCampaign().customCombatWeaponSoundProfiles,
+          'choosing keep leaves the existing profile collection untouched');
+        await act(async () => {
+          if (keptProfiles !== currentCampaign().customCombatWeaponSoundProfiles) {
+            currentCampaign().saveCustomCombatWeaponSoundProfiles(keptProfiles);
+          }
+          currentCampaign().addCustomWeapon(parsedConflict.bundle.item as Weapon);
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        const saved = JSON.parse(storage.get(STORAGE_KEY)!) as {
+          customWeapons: Weapon[];
+          customCombatWeaponSoundProfiles: CustomCombatWeaponSoundProfile[];
+        };
+        const savedWeapon = saved.customWeapons.find(weapon => weapon.id === incomingWeapon.id);
+        const savedConflictingWeapon = saved.customWeapons.find(
+          weapon => weapon.id === conflictingWeapon.id,
+        );
+        assert.ok(savedWeapon, 'the imported weapon is saved in the campaign');
+        assert.ok(savedConflictingWeapon, 'the conflicting weapon is also saved in the campaign');
+        assert.equal(savedWeapon.combatSoundProfileId, incomingProfile.id,
+          'the imported weapon retains its new profile ID');
+        assert.equal(savedConflictingWeapon.combatSoundProfileId, existingProfile.id,
+          'the conflicting weapon retains the ID of the existing profile');
+        assert.deepEqual(saved.customCombatWeaponSoundProfiles, [existingProfile, incomingProfile],
+          'keeping the conflict preserves the destination campaign profile');
+        assert.equal(
+          getCustomCombatWeaponSoundAudio(
+            savedWeapon.combatSoundProfileId!,
+            saved.customCombatWeaponSoundProfiles,
+          ),
+          incomingProfile.audioDataUri,
+          'the imported weapon resolves to its imported audio data',
+        );
+        assert.equal(
+          getCustomCombatWeaponSoundAudio(
+            savedConflictingWeapon.combatSoundProfileId!,
+            saved.customCombatWeaponSoundProfiles,
+          ),
+          existingProfile.audioDataUri,
+          'the conflicting weapon resolves to the preserved campaign audio data',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloadedCampaign = await mount();
+        const reloadedWeapon = reloadedCampaign.customWeapons.find(
+          weapon => weapon.id === incomingWeapon.id,
+        );
+        assert.ok(reloadedWeapon, 'the imported weapon remains after a fresh campaign reload');
+        const reloadedConflictingWeapon = reloadedCampaign.customWeapons.find(
+          weapon => weapon.id === conflictingWeapon.id,
+        );
+        assert.ok(reloadedConflictingWeapon,
+          'the conflicting weapon also remains after a fresh campaign reload');
+        assert.equal(reloadedWeapon.combatSoundProfileId, incomingProfile.id);
+        assert.equal(reloadedConflictingWeapon.combatSoundProfileId, existingProfile.id);
+        assert.deepEqual(reloadedCampaign.customCombatWeaponSoundProfiles, [existingProfile, incomingProfile]);
+        assert.equal(
+          getCustomCombatWeaponSoundAudio(
+            reloadedWeapon.combatSoundProfileId!,
+            reloadedCampaign.customCombatWeaponSoundProfiles,
+          ),
+          incomingProfile.audioDataUri,
+          'the reloaded weapon still resolves to its imported audio data',
+        );
+        assert.equal(
+          getCustomCombatWeaponSoundAudio(
+            reloadedConflictingWeapon.combatSoundProfileId!,
+            reloadedCampaign.customCombatWeaponSoundProfiles,
+          ),
+          existingProfile.audioDataUri,
+          'the kept conflict still resolves to the original campaign audio data',
+        );
+      } finally {
+        if (renderer) {
+          await act(async () => renderer!.unmount());
+          renderer = undefined;
+        }
+        campaign = undefined;
+        storage.set(STORAGE_KEY, persistedRaw);
+        reads.splice(readsBeforeImport);
+        writes.splice(writesBeforeImport);
+      }
+    });
     const sheet = (character: Character, customArmor: Armor[] = []) => resolveArmorAwareSheet({
       special: character.special,
       skills: character.skills,

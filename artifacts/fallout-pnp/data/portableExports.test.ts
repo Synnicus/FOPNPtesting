@@ -4241,8 +4241,8 @@ test('standalone weapon imports resolve sound-profile conflicts before saving', 
     'a different campaign profile with the same ID requires an explicit choice');
   assert.match(importFlow, /if \(soundProfileChoice === 'cancel'\) return;/,
     'canceling the sound-profile conflict leaves the import unapplied');
-  assert.match(importFlow, /soundProfileChoice === 'replace'[\s\S]*?incomingSoundProfile/,
-    'the incoming profile replaces a conflict only after the replace choice');
+  assert.match(importFlow, /mergeImportedCombatWeaponSoundProfile\([\s\S]*?soundProfileChoice/,
+    'the selected keep or replace choice determines the imported profile');
   assert.match(importFlow, /isCustomCombatWeaponSoundProfileCollection\(nextSoundProfiles\)/,
     'the merged campaign profile count and total audio size are validated before saving');
   assert.ok(
