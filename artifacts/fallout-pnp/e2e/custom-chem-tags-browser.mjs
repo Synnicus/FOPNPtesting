@@ -196,8 +196,34 @@ async function stopProcess(child) {
 }
 
 const chemName = 'Browser Battle Serum';
+const secondChemName = 'Browser Focus Tonic';
 const campaignTagName = 'Browser Test Stimulants';
 const characterName = 'Browser Chem Test';
+
+async function createCustomChem(name) {
+  await clickExactText('CUSTOM CONSUMABLE');
+  await waitFor(`!!document.querySelector('[data-testid="custom-consumable-name"]')`, 'the custom consumable form');
+  await fillInput('[data-testid="custom-consumable-name"]', name);
+  await clickTestId('custom-consumable-category-chem');
+  await fillInput('[data-testid="custom-consumable-description"]', 'A campaign-created chem profile for browser verification.');
+  await fillInput('[data-testid="custom-consumable-effect-notes"]', 'Reference-only serum effect.');
+  await clickTestId('custom-consumable-save');
+  await waitFor(`!document.querySelector('[data-testid="custom-consumable-name"]')`, 'the chem profile to save');
+  return waitFor(`(async () => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('fallout-pnp-campaigns', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const serialized = await new Promise((resolve, reject) => {
+      const request = database.transaction('snapshots', 'readonly').objectStore('snapshots').get('@fallout_pnp_v4');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return serialized && JSON.parse(serialized).customConsumables?.find(item => item.name === ${JSON.stringify(name)} && item.category === 'chem')?.id;
+  })()`, `the ${name} profile to be saved to the campaign`);
+}
 
 try {
   if (!process.env.CUSTOM_CHEM_TAGS_TEST_BASE_URL) {
@@ -238,28 +264,8 @@ try {
   await clickByLabel('Equipment');
   await waitFor(`!!document.querySelector('[data-testid="equipment-tab-consumables"]')`, 'the consumables category');
   await clickTestId('equipment-tab-consumables');
-  await clickExactText('CUSTOM CONSUMABLE');
-  await waitFor(`!!document.querySelector('[data-testid="custom-consumable-name"]')`, 'the custom consumable form');
-  await fillInput('[data-testid="custom-consumable-name"]', chemName);
-  await clickTestId('custom-consumable-category-chem');
-  await fillInput('[data-testid="custom-consumable-description"]', 'A campaign-created chem profile for browser verification.');
-  await fillInput('[data-testid="custom-consumable-effect-notes"]', 'Reference-only serum effect.');
-  await clickTestId('custom-consumable-save');
-  await waitFor(`!document.querySelector('[data-testid="custom-consumable-name"]')`, 'the chem profile to save');
-  await waitFor(`(async () => {
-    const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('fallout-pnp-campaigns', 1);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const serialized = await new Promise((resolve, reject) => {
-      const request = database.transaction('snapshots', 'readonly').objectStore('snapshots').get('@fallout_pnp_v4');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    database.close();
-    return serialized && JSON.parse(serialized).customConsumables?.some(item => item.name === ${JSON.stringify(chemName)} && item.category === 'chem');
-  })()`, 'the custom chem to be saved to the campaign');
+  const savedChem = await createCustomChem(chemName);
+  const savedSecondChem = await createCustomChem(secondChemName);
 
   await clickByLabel('Campaign');
   await waitFor(`!!document.querySelector('[data-testid="campaign-manage-tags-open"]')`, 'campaign tag management');
@@ -268,21 +274,8 @@ try {
   await clickTestId('campaign-tag-manager-chem-tab');
   await fillInput('[data-testid="campaign-chem-tag-name"]', campaignTagName);
   await clickTestId('campaign-chem-tag-profiles');
-  const savedChem = await waitFor(`(async () => {
-    const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('fallout-pnp-campaigns', 1);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const serialized = await new Promise((resolve, reject) => {
-      const request = database.transaction('snapshots', 'readonly').objectStore('snapshots').get('@fallout_pnp_v4');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    database.close();
-    return serialized && JSON.parse(serialized).customConsumables?.find(item => item.name === ${JSON.stringify(chemName)})?.id;
-  })()`, 'the custom chem ID to be persisted');
   await clickTestId(`campaign-chem-tag-profiles-option-${savedChem}`);
+  await clickTestId(`campaign-chem-tag-profiles-option-${savedSecondChem}`);
   await clickTestId('campaign-chem-tag-save');
   const taggedCampaign = await waitFor(`(async () => {
     const database = await new Promise((resolve, reject) => {
@@ -297,7 +290,9 @@ try {
     });
     database.close();
     const state = serialized && JSON.parse(serialized);
-    return state?.campaignChemTags?.find(tag => tag.label === ${JSON.stringify(campaignTagName)} && tag.chemIds.includes(${JSON.stringify(savedChem)}));
+    return state?.campaignChemTags?.find(tag => tag.label === ${JSON.stringify(campaignTagName)}
+      && tag.chemIds.includes(${JSON.stringify(savedChem)})
+      && tag.chemIds.includes(${JSON.stringify(savedSecondChem)}));
   })()`, 'the campaign chem tag assignment to be saved', 10_000);
   const chemConditionTagId = `campaign-chem-${taggedCampaign.id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   const savedPerkName = 'Browser Retired Chem Perk';
@@ -390,6 +385,10 @@ try {
   await waitFor(`document.body.innerText.includes('ADD CHEM EFFECT')`, 'the chem effect picker');
   await clickTestId(`character-chem-picker-option-${savedChem}`);
   await waitFor(`document.body.innerText.includes(${JSON.stringify(chemName)}) && !document.body.innerText.includes('ADD CHEM EFFECT')`, 'the custom chem effect to appear in the editor', 15_000);
+  await clickTestId('character-add-chem-effect');
+  await waitFor(`document.body.innerText.includes('ADD CHEM EFFECT')`, 'the second chem effect picker');
+  await clickTestId(`character-chem-picker-option-${savedSecondChem}`);
+  await waitFor(`document.body.innerText.includes(${JSON.stringify(secondChemName)}) && !document.body.innerText.includes('ADD CHEM EFFECT')`, 'the second custom chem effect to appear in the editor', 15_000);
   await clickTestId('character-save');
 
   let campaignState = await waitFor(`(async () => {
@@ -405,11 +404,15 @@ try {
     });
     database.close();
     const state = serialized && JSON.parse(serialized);
-    return state?.characters?.find(character => character.name === ${JSON.stringify(characterName)} && character.effects?.some(effect => effect.chemId === ${JSON.stringify(savedChem)} && effect.isActive));
-  })()`, 'the active custom chem effect to be saved on the character');
+    return state?.characters?.find(character => character.name === ${JSON.stringify(characterName)}
+      && character.effects?.some(effect => effect.chemId === ${JSON.stringify(savedChem)} && effect.isActive)
+      && character.effects?.some(effect => effect.chemId === ${JSON.stringify(savedSecondChem)} && effect.isActive));
+  })()`, 'both active custom chem effects to be saved on the character');
   const characterId = campaignState.id;
   assert.ok(campaignState.effects.some(effect => effect.chemId === savedChem && effect.kind === 'chem' && effect.isActive),
-    'The character should keep the selected custom chem as an active effect.');
+    'The character should keep the first selected custom chem as an active effect.');
+  assert.ok(campaignState.effects.some(effect => effect.chemId === savedSecondChem && effect.kind === 'chem' && effect.isActive),
+    'The character should keep the second selected custom chem as an active effect.');
 
   await clickExactText(characterName);
   await waitFor(`!!document.querySelector('[data-testid="character-editor-close"]')`, 'the character editor reopened from its card');
@@ -430,16 +433,27 @@ try {
     });
     database.close();
     const state = serialized && JSON.parse(serialized);
-    return state?.characters?.find(character => character.id === ${JSON.stringify(characterId)} && character.effects?.some(effect => effect.chemId === ${JSON.stringify(savedChem)} && !effect.isActive));
-  })()`, 'the inactive custom chem effect to be saved');
+    return state?.characters?.find(character => character.id === ${JSON.stringify(characterId)}
+      && character.effects?.some(effect => effect.chemId === ${JSON.stringify(savedChem)} && !effect.isActive)
+      && character.effects?.some(effect => effect.chemId === ${JSON.stringify(savedSecondChem)} && effect.isActive));
+  })()`, 'one inactive and one active custom chem effect to be saved');
 
   const finalState = await readCampaignState();
   const finalCharacter = finalState.characters.find(character => character.id === characterId);
   assert.ok(taggedCampaign, 'The campaign manager should assign the custom chem to its campaign tag.');
+  assert.deepEqual(
+    [...taggedCampaign.chemIds].sort(),
+    [savedChem, savedSecondChem].sort(),
+    'The campaign chem tag should accept both custom profiles.',
+  );
   assert.equal(taggedCampaign.chemLabels?.[savedChem], chemName,
     'The campaign tag should retain the custom chem name as a fallback label.');
+  assert.equal(taggedCampaign.chemLabels?.[savedSecondChem], secondChemName,
+    'The campaign tag should retain the second custom chem name as a fallback label.');
   assert.ok(finalCharacter.effects.some(effect => effect.chemId === savedChem && effect.isActive === false),
     'The character editor should save the custom chem effect as inactive after the toggle.');
+  assert.ok(finalCharacter.effects.some(effect => effect.chemId === savedSecondChem && effect.isActive === true),
+    'The character editor should keep the second custom chem effect active.');
 
   await clickByLabel('Equipment');
   await clickTestId('equipment-tab-consumables');
@@ -465,10 +479,11 @@ try {
     const state = await ${campaignStateExpression()};
     return state?.campaignChemTags?.find(tag => tag.id === ${JSON.stringify(taggedCampaign.id)});
   })()`, 'the edited campaign tag to be saved');
-  assert.deepEqual(cleanedTag.chemIds, [], 'removing the missing profile should leave its campaign tag identity intact.');
+  assert.deepEqual(cleanedTag.chemIds, [savedSecondChem],
+    'removing the missing profile should preserve the other chem assigned to the campaign tag.');
   assert.equal(cleanedTag.chemLabels?.[savedChem], undefined,
     'removing the missing profile should also discard its fallback label.');
-  console.log(`Browser custom chem-tag regression passed: ${chemName} remained readable after deletion, stale references were removable, and retired perk conditions stayed editable.`);
+  console.log(`Browser custom chem-tag regression passed: ${chemName} and ${secondChemName} shared a tag, and the remaining profile stayed readable after deletion.`);
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

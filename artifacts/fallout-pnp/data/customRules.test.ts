@@ -1513,56 +1513,86 @@ test('chem condition choices expose any-active-chem and stable per-chem tags', (
     { id: retiredTagId, label: retiredCampaignTag.label },
   );
 
-  const customChem: CustomConsumable = {
-    id: 'campaign-battle-serum',
-    name: 'Battle Serum',
+  const customChems: CustomConsumable[] = [
+    {
+      id: 'campaign-battle-serum',
+      name: 'Battle Serum',
+      category: 'chem',
+      value: 100,
+      description: 'A campaign-created combat stimulant.',
+      effectText: 'GM-adjudicated effects.',
+      isCustom: true,
+    },
+    {
+      id: 'campaign-focus-tonic',
+      name: 'Focus Tonic',
+      category: 'chem',
+      value: 100,
+      description: 'A second campaign-created combat stimulant.',
+      effectText: 'GM-adjudicated effects.',
+      isCustom: true,
+    },
+  ];
+  const unrelatedChem: CustomConsumable = {
+    id: 'campaign-lucky-draught',
+    name: 'Lucky Draught',
     category: 'chem',
     value: 100,
-    description: 'A campaign-created combat stimulant.',
+    description: 'An unrelated campaign-created chem.',
     effectText: 'GM-adjudicated effects.',
     isCustom: true,
   };
   const customChemTag: CampaignChemTag = {
     id: 'custom-stimulants',
     label: 'Custom stimulants',
-    chemIds: [customChem.id],
+    chemIds: customChems.map(chem => chem.id),
   };
-  const customTags = new Map(getSelectableChemTags([], [customChemTag], [customChem])
+  const customTags = new Map(getSelectableChemTags([], [customChemTag], [...customChems, unrelatedChem])
     .map(tag => [tag.id, tag.label]));
-  assert.equal(customTags.get('chem-campaign-battle-serum'), customChem.name);
+  assert.equal(customTags.get('chem-campaign-battle-serum'), customChems[0].name);
+  assert.equal(customTags.get('chem-campaign-focus-tonic'), customChems[1].name);
   assert.equal(customTags.get(getCampaignChemConditionTagId(customChemTag.id)), customChemTag.label);
 
-  const activeEffect = {
-    id: 'battle-serum-effect',
-    kind: 'chem' as const,
-    chemId: customChem.id,
-    name: customChem.name,
-    description: customChem.description,
-    notes: [customChem.effectText],
-    isActive: true,
-  };
-  const taggedDefender = {
-    ...character,
-    effects: [activeEffect],
-  } as unknown as Character;
-  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
-    defenderChemTags: [
-      'chem-campaign-battle-serum',
-      getCampaignChemConditionTagId(customChemTag.id),
-    ],
-  }, {
-    character: taggedDefender,
-    campaignChemTags: [customChemTag],
-  }), true);
-  assert.equal(customRuleConditionMatches(character, weapon, [armor], 'single', {
+  const campaignCondition = {
     defenderChemTags: [getCampaignChemConditionTagId(customChemTag.id)],
-  }, {
-    character: {
-      ...taggedDefender,
-      effects: [{ ...activeEffect, isActive: false }],
-    },
-    campaignChemTags: [customChemTag],
-  }), false);
+  };
+  const effectFor = (chem: CustomConsumable, isActive: boolean) => ({
+    id: `${chem.id}-effect`,
+    kind: 'chem' as const,
+    chemId: chem.id,
+    name: chem.name,
+    description: chem.description,
+    notes: [chem.effectText],
+    isActive,
+  });
+  const conditionMatchesEffects = (effects: ReturnType<typeof effectFor>[]) =>
+    customRuleConditionMatches(character, weapon, [armor], 'single', campaignCondition, {
+      character: { ...character, effects } as unknown as Character,
+      campaignChemTags: [customChemTag],
+    });
+
+  for (const customChem of customChems) {
+    assert.equal(
+      conditionMatchesEffects([effectFor(customChem, true)]),
+      true,
+      `An active ${customChem.name} effect should satisfy the shared campaign chem tag.`,
+    );
+  }
+  assert.equal(
+    conditionMatchesEffects(customChems.map(chem => effectFor(chem, false))),
+    false,
+    'Inactive effects from every tagged chem should not satisfy the campaign chem condition.',
+  );
+  assert.equal(
+    conditionMatchesEffects([effectFor(unrelatedChem, true)]),
+    false,
+    'An active chem not assigned to the campaign tag should not satisfy the condition.',
+  );
+  assert.equal(
+    conditionMatchesEffects([effectFor(customChems[0], false), effectFor(unrelatedChem, true)]),
+    false,
+    'An inactive tagged chem plus an unrelated active chem should not satisfy the condition.',
+  );
 });
 
 test('defender conditions match race, equipped weapon and armor, combat states, and active chem tags', () => {
