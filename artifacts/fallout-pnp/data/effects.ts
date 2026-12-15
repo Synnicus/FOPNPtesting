@@ -1,15 +1,15 @@
 import type { ActiveEffect, Character, CustomConsumable, SPECIALStats } from '@/context/types';
-import type { Chem, ChemStage } from './chems';
-import { getChem } from './chems';
-import { computeConditionModifiers } from './conditions';
+import type { Chem, ChemStage } from './chems.ts';
+import { getChem } from './chems.ts';
+import { computeConditionModifiers } from './conditions.ts';
 import {
   applyImmediateTraitSpecial,
   applyNightPersonSpecial,
   calculateMaxActionPoints,
   replaceStoredNaturalArmorClass,
   calculateSequence,
-} from './effectiveRules';
-import { getCharacterRaceDefinition } from './races';
+} from './effectiveRules.ts';
+import { getCharacterRaceDefinition } from './races.ts';
 
 // ─── Effects framework — Fallout PnP 2.0 ──────────────────────────────────────
 // Merges chems (data/chems.ts) into the character's ActiveEffect[] and provides

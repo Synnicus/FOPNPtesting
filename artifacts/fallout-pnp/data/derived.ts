@@ -201,3 +201,24 @@ export function calcStrRequirementPenalty(
     : 0;
   return Math.max(normalPenalty, racePenalty);
 }
+
+// ─── Passive perk helpers ─────────────────────────────────────────────────────
+
+/** Swift Learner: each rank adds 5% (rounded up) to earned XP. */
+export function applySwiftLearnerXp(
+  baseXp: number,
+  perks: readonly { perkId: string; rank?: number }[] | undefined,
+): number {
+  if (!(baseXp > 0)) return Math.max(0, baseXp || 0);
+  const rank = (perks ?? []).reduce(
+    (t, p) => t + (p.perkId === 'swift_learner' ? Math.max(0, p.rank ?? 1) : 0), 0);
+  return baseXp + Math.ceil(baseXp * 0.05 * rank);
+}
+
+/** Educated: each rank adds +2 skill points per level gained. */
+export function educatedSkillPointsPerLevel(
+  perks: readonly { perkId: string; rank?: number }[] | undefined,
+): number {
+  return 2 * (perks ?? []).reduce(
+    (t, p) => t + (p.perkId === 'educated' ? Math.max(0, p.rank ?? 1) : 0), 0);
+}

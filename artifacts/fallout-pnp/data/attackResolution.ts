@@ -124,7 +124,7 @@ export function resolveAmmoDamageComponents(input: AmmoComponentsResolutionInput
       : Math.max(0, Math.round(rolledDamage * rawDamageMultiplier));
     if (component.type === 'radiation') {
       const resistance = Math.max(0, Math.min(100, input.radiationResistance ?? 0));
-      const finalRadiation = Math.max(0, Math.round(rawDamage * (1 - resistance / 100)));
+      const finalRadiation = Math.max(0, Math.round((rawDamage * (100 - resistance)) / 100));
       resolved.push({ component, rolls, rawDamage, finalRadiation });
       totalRadiation += finalRadiation;
       continue;
@@ -329,7 +329,7 @@ export function resolveDamagePipeline(input: DamagePipelineInput): DamagePipelin
   const afterDamageThreshold = Math.max(0, baseDamage - damageThreshold);
   const finalDamage = Math.max(
     0,
-    Math.round(afterDamageThreshold * (1 - damageResistance / 100)),
+    Math.round((afterDamageThreshold * (100 - damageResistance)) / 100),
   );
   return { baseDamage, afterDamageThreshold, finalDamage };
 }

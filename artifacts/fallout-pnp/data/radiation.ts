@@ -144,6 +144,21 @@ export function perkRadiationResistanceBonus(
   }, 0);
 }
 
+/** Per-rank passive Poison Resistance perk bonuses (Snakeater: +25%). */
+export const POISON_RESIST_PERK_BONUSES: Readonly<Record<string, number>> = Object.freeze({
+  snakeater: 25,
+});
+
+export function perkPoisonResistanceBonus(
+  perks: readonly { perkId: string; rank?: number }[] | undefined,
+): number {
+  return (perks ?? []).reduce((total, perk) => {
+    const bonus = POISON_RESIST_PERK_BONUSES[perk.perkId] ?? 0;
+    const rank = typeof perk.rank === 'number' ? Math.max(0, perk.rank) : 1;
+    return total + bonus * rank;
+  }, 0);
+}
+
 export interface RadiationSicknessEffect {
   id: 'radiation-sickness';
   name: string;

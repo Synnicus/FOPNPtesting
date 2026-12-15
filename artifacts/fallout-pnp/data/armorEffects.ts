@@ -20,6 +20,7 @@ import {
   hardcoreRadiationRule,
   isRadiationResistanceLocked,
   isRadiationSicknessImmune,
+  perkPoisonResistanceBonus,
   perkRadiationResistanceBonus,
   type GhoulRadiationHealingOption,
 } from './radiation.ts';
@@ -375,6 +376,7 @@ export function resolveArmorAwareSheet(input: ArmorResolverInput): ResolvedArmor
     ),
     poisonResistance: clamp(
       basePoisonResistance + poisonEffectMod + armorEffects.poisonResistance
+        + perkPoisonResistanceBonus(input.perks)
         + numeric(input.carriedToolDefensiveBuffs?.poisonResistance),
       0,
       100,

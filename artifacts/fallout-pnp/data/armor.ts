@@ -323,5 +323,6 @@ export function computeCombinedProtection(
 // Apply DT then DR to get final damage
 export function applyProtection(rawDamage: number, dt: number, dr: number): number {
   const afterDT = Math.max(0, rawDamage - dt);
-  return Math.max(0, Math.round(afterDT * (1 - dr / 100)));
+  // Integer-percent math: `1 - dr / 100` leaves float error (e.g. 5 × 0.09999… rounds to 0, not 1).
+  return Math.max(0, Math.round((afterDT * (100 - dr)) / 100));
 }

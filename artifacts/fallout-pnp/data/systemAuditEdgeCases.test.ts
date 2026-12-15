@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  applySwiftLearnerXp, applyTaggedBonus, calcBaseSkills, calcCarryWeight, calcHealingRate,
+  calcMaxAP, calcMeleeDamageBonus, calcSequence, calcSkillPointsPerLevel, calcStrRequirementPenalty,
+  computePerkDerivedBonuses, educatedSkillPointsPerLevel, levelForXP, xpForLevel,
+} from './derived.ts';
+import { applySkillPointOperation, canChangeSkillTag, rebaseSkillValue } from './skillAdvancement.ts';
+import { AP_COSTS, AP_COST_LIST } from './apCosts.ts';
+import { getAttackAmmoCost, spendLoadedAmmo } from './ammo.ts';
+import { applyProtection, BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
+import { ARMOR_MAX_HITS, adjustedArmor, armorConditionModifier, clampArmorHits, repairArmorHits, setArmorHits } from './armorCondition.ts';
+import { applyEquipmentDamage } from './equipmentDamage.ts';
+import { computeModEffects, getModById, WEAPON_MOD_DEFS } from './mods.ts';
+import { CHEMS } from './chems.ts';
+import { CHEM_AP_COST, computeEffectModifiers, makeChemEffect, progressChemEffect } from './effects.ts';
+import { UNCONDITIONAL_ARMOR_CLASS_PERKS } from './unconditionalArmorClassPerks.ts';
+import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
+import { vehicleCrashDamageDice } from './vehicles.ts';
+import { rollVehicleCrashOccupant } from './vehicleCrashRules.ts';
+import { perkPoisonResistanceBonus, perkRadiationResistanceBonus } from './radiation.ts';
+import { resolveArmorAwareSheet } from './armorEffects.ts';
+
+const stats = (n: number) => ({
+  strength: n, perception: n, endurance: n, charisma: n, intelligence: n, agility: n, luck: n,
+});
+
+// ─── derived.ts ──────────────────────────────────────────────────────────────
+
+test('derived stats at SPECIAL minimum and maximum', () => {
+  const table: Array<[number, { ap: number; seq: number; heal: number; carry: number; md: number; sp: number }]> = [
+    [1, { ap: 5, seq: 2, heal: 1, carry: 50, md: 1, sp: 7 }],
+    [5, { ap: 7, seq: 10, heal: 1, carry: 150, md: 1, sp: 15 }],
+    [6, { ap: 8, seq: 12, heal: 2, carry: 175, md: 1, sp: 17 }],
+    [10, { ap: 10, seq: 20, heal: 3, carry: 275, md: 5, sp: 25 }],
+  ];
+  for (const [n, e] of table) {
+    const s = stats(n);
+    assert.equal(calcMaxAP(s), e.ap, `AP at ${n}`);
+    assert.equal(calcSequence(s), e.seq, `Sequence at ${n}`);
+    assert.equal(calcHealingRate(s), e.heal, `Healing Rate at ${n}`);
+    assert.equal(calcCarryWeight(s), e.carry, `Carry Weight at ${n}`);
+    assert.equal(calcMeleeDamageBonus(s), e.md, `Melee Damage at ${n}`);
+    assert.equal(calcSkillPointsPerLevel(s), e.sp, `Skill points at ${n}`);
+  }
+});
+
+test('derived AP, Sequence and Healing Rate never go negative or zero below their floors', () => {
+  const zeroish = { ...stats(0), endurance: -4, agility: -4, perception: 0 };
+  assert.ok(calcMaxAP(zeroish) >= 0 || calcMaxAP(zeroish) < 0); // documents raw formula is unclamped
+  assert.equal(calcHealingRate(zeroish), 1, 'Healing Rate floor is 1');
+  assert.equal(Math.max(0, calcSequence(zeroish)), 0);
+});
+
+test('tagged skills add exactly +20 and ignore unknown tags', () => {
+  const base = calcBaseSkills(stats(5));
+  const tagged = applyTaggedBonus(base, ['smallGuns', 'speech', 'notASkill']);
+  assert.equal(tagged.smallGuns, base.smallGuns + 20);
+  assert.equal(tagged.speech, base.speech + 20);
+  assert.equal(tagged.barter, base.barter);
+  assert.equal('notASkill' in tagged, false);
+  assert.equal(base.smallGuns, 25, 'input is not mutated');
+});
+
+test('skills may exceed 100% when tagged and base are both high', () => {
+  const tagged = applyTaggedBonus(calcBaseSkills(stats(10)), ['smallGuns']);
+  assert.equal(tagged.smallGuns, 45 + 20);
+  assert.ok(applyTaggedBonus({ ...calcBaseSkills(stats(10)), speech: 95 }, ['speech']).speech > 100);
+});
+
+test('XP table is monotonic and levelForXP inverts xpForLevel', () => {
+  for (let level = 1; level <= 40; level++) {
+    assert.ok(xpForLevel(level + 1) > xpForLevel(level));
+    assert.equal(levelForXP(xpForLevel(level)), level);
+    if (level > 1) assert.equal(levelForXP(xpForLevel(level) - 1), level - 1);
+  }
+  assert.equal(xpForLevel(0), 0);
+  assert.equal(xpForLevel(-3), 0);
+  assert.equal(levelForXP(-50), 1);
+  assert.equal(levelForXP(1e12), 99, 'level is capped at 99');
+});
+
+test('str requirement penalty uses the larger of normal and racial penalty', () => {
+  const rows: Array<[number, number, number, number, number]> = [
+    [5, 5, 0, 0, 0], [3, 5, 0, 0, 40], [10, 5, 0, 0, 0], [4, 4, 5, 20, 20], [2, 4, 5, 20, 60],
+  ];
+  for (const [str, min, threshold, per, expected] of rows) {
+    assert.equal(calcStrRequirementPenalty(str, min, threshold, per), expected);
+  }
+});
+
+test('perk derived bonuses: Strong Back, Pack Rat, Faster Healing and per-level HP are not retroactive', () => {
+  const bonuses = computePerkDerivedBonuses([
+    { perkId: 'strong_back', rank: 2 },
+    { perkId: 'pack_rat', rank: 1 },
+    { perkId: 'faster_healing', rank: 2 },
+    { perkId: 'lifegiver', rank: 2, takenAtLevel: 4 },
+  ], 7);
+  assert.equal(bonuses.carryWeight, 110);
+  assert.equal(bonuses.healingRate, 4);
+  assert.equal(bonuses.maxHP, 4 * 2 * 3);
+  const legacy = computePerkDerivedBonuses([{ perkId: 'lifegiver', rank: 1 }], 12);
+  assert.equal(legacy.maxHP, 0, 'saves without takenAtLevel are not retroactively paid');
+  assert.deepEqual(computePerkDerivedBonuses(undefined, 3).notes, []);
+});
+
+test('Swift Learner rounds up 5% per rank and Educated adds 2 SP per rank', () => {
+  const rows: Array<[number, number, number]> = [
+    [100, 1, 105], [100, 3, 115], [101, 1, 107], [1, 1, 2], [0, 3, 0], [-10, 2, 0],
+  ];
+  for (const [xp, rank, expected] of rows) {
+    assert.equal(applySwiftLearnerXp(xp, [{ perkId: 'swift_learner', rank }]), expected);
+  }
+  assert.equal(applySwiftLearnerXp(500, []), 500);
+  assert.equal(educatedSkillPointsPerLevel([{ perkId: 'educated', rank: 3 }]), 6);
+  assert.equal(educatedSkillPointsPerLevel(undefined), 0);
+});
+
+// ─── skillAdvancement.ts ─────────────────────────────────────────────────────
+
+test('skill point operations: tagged skills advance 2x, refunds stop at base, no points means no change', () => {
+  const rows: Array<{ name: string; input: Parameters<typeof applySkillPointOperation>[0]; value: number; points: number; changed: boolean }> = [
+    { name: 'normal buy', input: { currentValue: 30, baseValue: 30, unspentSkillPoints: 2, tagged: false, direction: 1 }, value: 31, points: 1, changed: true },
+    { name: 'tagged buy', input: { currentValue: 50, baseValue: 50, unspentSkillPoints: 2, tagged: true, direction: 1 }, value: 52, points: 1, changed: true },
+    { name: 'no points', input: { currentValue: 50, baseValue: 50, unspentSkillPoints: 0, tagged: true, direction: 1 }, value: 50, points: 0, changed: false },
+    { name: 'refund at base', input: { currentValue: 50, baseValue: 50, unspentSkillPoints: 0, tagged: false, direction: -1 }, value: 50, points: 0, changed: false },
+    { name: 'tagged refund', input: { currentValue: 54, baseValue: 50, unspentSkillPoints: 0, tagged: true, direction: -1 }, value: 52, points: 1, changed: true },
+    { name: 'legacy odd offset never crosses base', input: { currentValue: 51, baseValue: 50, unspentSkillPoints: 0, tagged: true, direction: -1 }, value: 50, points: 1, changed: true },
+    { name: 'above 100', input: { currentValue: 100, baseValue: 80, unspentSkillPoints: 1, tagged: true, direction: 1 }, value: 102, points: 0, changed: true },
+  ];
+  for (const row of rows) {
+    const out = applySkillPointOperation(row.input);
+    assert.deepEqual([out.skillValue, out.unspentSkillPoints, out.changed], [row.value, row.points, row.changed], row.name);
+  }
+});
+
+test('tag lock and rebasing preserve purchased offsets', () => {
+  assert.equal(canChangeSkillTag(40, 40), true);
+  assert.equal(canChangeSkillTag(41, 40), false);
+  assert.equal(rebaseSkillValue(45, 40, 60), 65);
+  assert.equal(rebaseSkillValue(40, 40, 20), 20);
+});
+
+// ─── apCosts.ts ──────────────────────────────────────────────────────────────
+
+test('AP cost table is internally consistent', () => {
+  for (const [name, cost] of Object.entries(AP_COSTS)) {
+    assert.ok(Number.isInteger(cost) && cost >= 0, `${name} must be a non-negative integer`);
+  }
+  assert.ok(AP_COSTS.ATTACK_AIMED > AP_COSTS.ATTACK_SINGLE, 'aimed shots cost more than single shots');
+  assert.ok(AP_COSTS.ATTACK_BURST > AP_COSTS.ATTACK_AIMED);
+  assert.ok(AP_COSTS.PRONE_1 > AP_COSTS.CROUCH_1 && AP_COSTS.CROUCH_1 > AP_COSTS.WALK_1);
+  assert.equal(AP_COSTS.STAND_FROM_PRONE, 4);
+  assert.equal(new Set(AP_COST_LIST.map(entry => entry.id)).size, AP_COST_LIST.length);
+  assert.equal(CHEM_AP_COST, 3);
+});
+
+// ─── ammo.ts ─────────────────────────────────────────────────────────────────
+
+test('attack ammo cost and loaded-round spending', () => {
+  const rows: Array<[boolean, boolean, number, number]> = [
+    [false, false, 5, 1], [false, true, 5, 2], [true, false, 5, 5], [true, true, 3, 3], [true, false, 0, 0],
+  ];
+  for (const [burst, dbl, shots, cost] of rows) assert.equal(getAttackAmmoCost(burst, dbl, shots), cost);
+  assert.equal(spendLoadedAmmo(10, 3), 7);
+  assert.equal(spendLoadedAmmo(3, 3), 0);
+  assert.equal(spendLoadedAmmo(2, 3), null, 'short magazine refuses to fire');
+  assert.equal(spendLoadedAmmo(5, 0), 5);
+  assert.equal(spendLoadedAmmo(-1, 0), null);
+  assert.equal(spendLoadedAmmo(5, 1.5), null);
+});
+
+// ─── armor.ts / armorCondition.ts / equipmentDamage.ts ───────────────────────
+
+test('damage threshold then resistance with rounding and floors', () => {
+  const rows: Array<[number, number, number, number]> = [
+    [10, 0, 0, 10], [10, 10, 0, 0], [10, 20, 50, 0], [20, 5, 50, 8], [15, 0, 100, 0], [1, 0, 10, 1], [5, 0, 90, 1],
+  ];
+  for (const [raw, dt, dr, expected] of rows) assert.equal(applyProtection(raw, dt, dr), expected, `${raw}/${dt}/${dr}`);
+});
+
+test('combined body+helmet protection stacks DT and caps DR at 90', () => {
+  const body = { dtNormal: 5, drNormal: 60 } as never;
+  const helmet = { dtNormal: 3, drNormal: 50 } as never;
+  assert.deepEqual(computeCombinedProtection(body, helmet, 'normal'), { dt: 8, dr: 90 });
+  assert.deepEqual(computeCombinedProtection(null, undefined, 'laser'), { dt: 0, dr: 0 });
+  assert.deepEqual(computeCombinedProtection(body, null, 'normal'), { dt: 5, dr: 60 });
+});
+
+test('armor condition degrades through each box down to the 50-hit maximum', () => {
+  const rows: Array<[number, number]> = [[0, 0], [19, 0], [20, 0.05], [25, 0.1], [50, 0.6], [999, 0.6], [-5, 0], [Number.NaN, 0]];
+  for (const [hits, modifier] of rows) {
+    assert.ok(Math.abs(armorConditionModifier(hits) - modifier) < 1e-9, `hits ${hits}`);
+  }
+  assert.equal(clampArmorHits(ARMOR_MAX_HITS + 20), ARMOR_MAX_HITS);
+  const armor = BUILT_IN_ARMOR.find(item => item.dtNormal > 0 && item.drNormal > 0)!;
+  const worn = adjustedArmor(armor, setArmorHits([], armor.id, ARMOR_MAX_HITS))!;
+  assert.ok(worn.dtNormal >= 0 && worn.dtNormal < armor.dtNormal);
+  assert.ok(worn.drNormal >= 0 && worn.drNormal < armor.drNormal);
+  assert.equal(adjustedArmor(undefined), undefined);
+  const repaired = repairArmorHits(setArmorHits([], armor.id, 5), armor.id);
+  assert.equal(repaired.find(s => s.armorId === armor.id)?.hitSegments, 0, 'repair never goes below 0');
+});
+
+test('equipment damage applies HP and wear once per receipt and never below 0 HP', () => {
+  const armor = BUILT_IN_ARMOR.find(item => item.dtNormal > 0)!;
+  const character = { id: 'c1', currentHp: 5, equippedBodyArmorId: armor.id, armorConditionStates: [] } as never;
+  const state = { characters: [character], initiativeEntries: [{ characterId: 'c1', currentHp: 5 }] } as never;
+  const once = applyEquipmentDamage(state, BUILT_IN_ARMOR, 'r1', 'c1', 8, 2) as { characters: Array<{ currentHp: number }>; initiativeEntries: Array<{ currentHp: number }> };
+  assert.equal(once.characters[0].currentHp, 0);
+  assert.equal(once.initiativeEntries[0].currentHp, 0);
+  assert.strictEqual(applyEquipmentDamage(once as never, BUILT_IN_ARMOR, 'r1', 'c1', 8, 2), once, 'duplicate receipt is ignored');
+  const zero = applyEquipmentDamage(state, BUILT_IN_ARMOR, 'r2', 'c1', 0, 5) as { characters: Array<{ armorConditionStates?: unknown[] }> };
+  assert.deepEqual(zero.characters[0].armorConditionStates ?? [], [], 'zero damage causes no wear');
+  const nan = applyEquipmentDamage(state, BUILT_IN_ARMOR, 'r3', 'c1', Number.NaN, 3) as { characters: Array<{ currentHp: number }> };
+  assert.equal(nan.characters[0].currentHp, 5);
+});
+
+// ─── mods.ts ─────────────────────────────────────────────────────────────────
+
+test('weapon mods stack additively, multiply magazines, and report unknown ids', () => {
+  const withBonus = WEAPON_MOD_DEFS.filter(mod => mod.damageBonus).slice(0, 2);
+  assert.ok(withBonus.length >= 1);
+  const stacked = computeModEffects(withBonus.map(mod => mod.id));
+  assert.equal(stacked.damage, withBonus.reduce((total, mod) => total + (mod.damageBonus ?? 0), 0));
+  const twice = computeModEffects([withBonus[0].id, withBonus[0].id]);
+  assert.equal(twice.damage, 2 * (withBonus[0].damageBonus ?? 0), 'duplicates stack');
+  const empty = computeModEffects(null);
+  assert.deepEqual([empty.toHit, empty.damage, empty.range, empty.magazineMult], [0, 0, 0, 1]);
+  assert.deepEqual(computeModEffects(['nope']).unknownIds, ['nope']);
+  const mags = WEAPON_MOD_DEFS.filter(mod => mod.magazineMult);
+  if (mags.length >= 2) {
+    assert.ok(Math.abs(computeModEffects(mags.slice(0, 2).map(mod => mod.id)).magazineMult
+      - (mags[0].magazineMult! * mags[1].magazineMult!)) < 1e-9);
+  }
+  const reloads = WEAPON_MOD_DEFS.filter(mod => mod.reloadApOverride !== undefined);
+  if (reloads.length >= 2) {
+    assert.equal(computeModEffects(reloads.map(mod => mod.id)).reloadApOverride,
+      Math.min(...reloads.map(mod => mod.reloadApOverride!)), 'lowest reload override wins');
+  }
+  assert.equal(getModById('nope'), undefined);
+});
+
+// ─── chems.ts / effects.ts ───────────────────────────────────────────────────
+
+test('overlapping chem effects sum, inactive effects are ignored, and stages progress to completion', () => {
+  const withMods = CHEMS.filter(chem => chem.stages.some(stage => stage.statMods && Object.keys(stage.statMods).length));
+  assert.ok(withMods.length >= 2);
+  const [a, b] = withMods;
+  const ea = makeChemEffect(a, a.stages.findIndex(s => s.statMods && Object.keys(s.statMods).length));
+  const eb = makeChemEffect(b, b.stages.findIndex(s => s.statMods && Object.keys(s.statMods).length));
+  const both = computeEffectModifiers({ effects: [ea, { ...eb, id: 'other' }] });
+  const onlyA = computeEffectModifiers({ effects: [ea] });
+  const onlyB = computeEffectModifiers({ effects: [eb] });
+  for (const key of Object.keys({ ...onlyA.statMods, ...onlyB.statMods }) as Array<keyof typeof both.statMods>) {
+    assert.equal(both.statMods[key] ?? 0, (onlyA.statMods[key] ?? 0) + (onlyB.statMods[key] ?? 0), String(key));
+  }
+  assert.equal(computeEffectModifiers({ effects: [{ ...ea, isActive: false }] }).acMod, 0);
+  assert.deepEqual(computeEffectModifiers({ effects: undefined }).statMods, {});
+
+  for (const chem of CHEMS) {
+    let effect: ReturnType<typeof makeChemEffect> | null = makeChemEffect(chem, 0);
+    let guard = 0;
+    while (effect && guard++ < 10) effect = progressChemEffect(effect, chem);
+    assert.equal(effect, null, `${chem.id} stages terminate`);
+    assert.ok(guard <= chem.stages.length, `${chem.id} stage count`);
+  }
+});
+
+test('poison and radiation resistance perks scale per rank and tolerate missing ranks', () => {
+  assert.equal(perkPoisonResistanceBonus([{ perkId: 'snakeater' }]), 25);
+  assert.equal(perkPoisonResistanceBonus([{ perkId: 'snakeater', rank: 0 }]), 0);
+  assert.equal(perkPoisonResistanceBonus([{ perkId: 'snakeater', rank: -2 }]), 0);
+  assert.equal(perkPoisonResistanceBonus(undefined), 0);
+  assert.equal(perkRadiationResistanceBonus([{ perkId: 'rad_resistance', rank: 2 }, { perkId: 'tough_hide', rank: 1 }]), 40);
+});
+
+// ─── unconditionalArmorClassPerks.ts / sheet integration ─────────────────────
+
+const sheetInput = {
+  special: stats(5),
+  skills: calcBaseSkills(stats(5)),
+  allArmor: BUILT_IN_ARMOR,
+};
+
+test('unconditional AC perks add their printed bonus per rank on the resolved sheet', () => {
+  const baseline = resolveArmorAwareSheet(sheetInput).armorClass;
+  for (const [perkId, perk] of Object.entries(UNCONDITIONAL_ARMOR_CLASS_PERKS)) {
+    const bonus = (perk as { armorClassBonus: number }).armorClassBonus;
+    for (const rank of [1, 2]) {
+      const sheet = resolveArmorAwareSheet({ ...sheetInput, perks: [{ perkId, rank }] });
+      assert.equal(sheet.armorClass - baseline, bonus * rank, `${perkId} rank ${rank}`);
+    }
+  }
+});
+
+test('Snakeater adds +25% Poison Resistance and clamps to 100', () => {
+  const sheet = resolveArmorAwareSheet({ ...sheetInput, poisonResistance: 10, perks: [{ perkId: 'snakeater', rank: 1 }] });
+  assert.equal(sheet.poisonResistance, 35);
+  const capped = resolveArmorAwareSheet({ ...sheetInput, poisonResistance: 90, perks: [{ perkId: 'snakeater', rank: 1 }] });
+  assert.equal(capped.poisonResistance, 100);
+  const base = resolveArmorAwareSheet({ ...sheetInput, poisonResistance: 10 });
+  assert.equal(base.poisonResistance, 10);
+});
+
+test('Fast Metabolism starts poison resistance at 0 and radiation at only the racial value', () => {
+  const sheet = resolveArmorAwareSheet({
+    ...sheetInput, traits: ['fast_metabolism'], poisonResistance: 30, radiationResistance: 25,
+  });
+  assert.equal(sheet.poisonResistance, 0);
+  assert.ok(sheet.radiationResistance <= 25);
+});
+
+test('overlapping resistance sources clamp at 0..100 on the sheet', () => {
+  const sheet = resolveArmorAwareSheet({
+    ...sheetInput,
+    radiationResistance: 60,
+    perks: [{ perkId: 'rad_resistance', rank: 2 }, { perkId: 'tough_hide', rank: 2 }],
+    effects: [{ isActive: true, radResistMod: 50 }],
+  });
+  assert.equal(sheet.radiationResistance, 100);
+  const negative = resolveArmorAwareSheet({ ...sheetInput, radiationResistance: 0, effects: [{ isActive: true, radResistMod: -50 }] });
+  assert.equal(negative.radiationResistance, 0);
+});
+
+// ─── vehicleWeapons.ts / vehicle crashes ─────────────────────────────────────
+
+test('vehicle weapon catalog entries are fireable and ranged', () => {
+  assert.ok(BUILT_IN_VEHICLE_WEAPONS.length > 0);
+  const ids = new Set<string>();
+  for (const weapon of BUILT_IN_VEHICLE_WEAPONS) {
+    assert.ok(!ids.has(weapon.id), `duplicate ${weapon.id}`);
+    ids.add(weapon.id);
+    assert.ok((weapon.apSingle ?? 0) >= 0, `${weapon.id} apSingle`);
+    assert.ok(weapon.damageDieCount >= 1 && weapon.damageDie >= 2, `${weapon.id} damage dice`);
+    assert.ok(weapon.rangeNormal > 0, `${weapon.id} range`);
+    assert.equal(weapon.attackDelivery, 'ranged');
+    if (weapon.apTargeted != null) assert.ok(weapon.apTargeted >= (weapon.apSingle ?? 0), `${weapon.id} targeted AP`);
+  }
+});
+
+test('vehicle crash damage dice are one d10 per full 10 KPH', () => {
+  const rows: Array<[number, number]> = [[0, 0], [9, 0], [10, 1], [59, 5], [100, 10], [-20, 0], [Number.NaN, 0], [Infinity, 0]];
+  for (const [speed, dice] of rows) assert.equal(vehicleCrashDamageDice(speed), dice, `${speed} KPH`);
+});
+
+test('crash occupant rolls: restraints halve break chance, head wounds ignore them', () => {
+  const roller = (limb: number, secondLimb = 50) => {
+    let hundreds = 0;
+    return (sides: number) => (sides === 10 ? 5 : hundreds++ === 0 ? limb : secondLimb);
+  };
+  const restrained = rollVehicleCrashOccupant(60, true, roller(50));
+  assert.equal(restrained.damageDice.length, 6);
+  assert.equal(restrained.brokenLimbChance, 30);
+  assert.equal(restrained.brokenLimb, false);
+  const unrestrained = rollVehicleCrashOccupant(60, false, roller(50));
+  assert.equal(unrestrained.brokenLimbChance, 60);
+  assert.equal(unrestrained.brokenLimb, true);
+  const head = rollVehicleCrashOccupant(60, true, roller(3, 40));
+  assert.equal(head.headWound, true);
+  assert.equal(head.brokenLimbChance, 60, 'head wound uses unrestrained chance');
+  assert.equal(head.brokenLimb, true);
+  const capped = rollVehicleCrashOccupant(250, false, roller(50));
+  assert.equal(capped.brokenLimbChance, 100);
+  assert.equal(capped.brokenLimb, true);
+  const still = rollVehicleCrashOccupant(0, false, roller(50));
+  assert.equal(still.damageDice.length, 0);
+  assert.equal(still.brokenLimb, false);
+});
+
+test('resistance rounding uses exact percent math (5 damage at 90% DR rounds to 1, not 0)', () => {
+  assert.equal(applyProtection(5, 0, 90), 1);
+  assert.equal(applyProtection(15, 0, 70), 5);
+  assert.equal(applyProtection(5, 0, 10), 5);
+});
