@@ -238,6 +238,15 @@ export function getCombatWeaponSoundProfileId(
   return getDefaultCombatWeaponSoundProfileId(weapon.category);
 }
 
+export function getWeaponsUsingCombatWeaponSoundProfile(
+  profileId: CombatWeaponSoundProfileId,
+  weapons: readonly Pick<Weapon, 'id' | 'name' | 'category' | 'damageType' | 'tags' | 'combatSoundProfileId' | 'areaAttackProfileId' | 'hasBlastRadius'>[],
+  customProfiles: readonly CustomCombatWeaponSoundProfile[] = [],
+): Pick<Weapon, 'id' | 'name' | 'category' | 'damageType' | 'tags' | 'combatSoundProfileId' | 'areaAttackProfileId' | 'hasBlastRadius'>[] {
+  return weapons.filter(weapon =>
+    getCombatWeaponSoundProfileId(weapon, customProfiles) === profileId);
+}
+
 function inferVoiceProfile(input: { name?: string; race?: RaceType; category?: BestiaryCategory }): CombatVoiceProfileId {
   const name = input.name?.toLocaleLowerCase() ?? '';
   if (/feral ghoul/.test(name)) return 'feralGhoul';

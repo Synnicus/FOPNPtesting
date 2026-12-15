@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CustomCombatWeaponSoundProfile } from '../context/types.ts';
-import { getCombatWeaponSoundProfile, getCombatWeaponSoundProfileId } from './combatSoundProfiles.ts';
+import {
+  getCombatWeaponSoundProfile,
+  getCombatWeaponSoundProfileId,
+  getWeaponsUsingCombatWeaponSoundProfile,
+} from './combatSoundProfiles.ts';
 import {
   getCustomCombatWeaponSoundAudio,
   isCustomCombatWeaponSoundProfileCollection,
@@ -55,6 +59,37 @@ test('custom weapon sound assignment resolves to campaign audio and missing prof
   assert.equal(getCombatWeaponSoundProfileId(weapon, []), 'pulseEnergy');
   const prototypeNamedProfile = { ...customProfile, id: 'constructor' };
   assert.equal(getCustomCombatWeaponSoundAudio('constructor', [prototypeNamedProfile]), customProfile.audioDataUri);
+});
+
+test('campaign sound profile usage follows weapon assignments and excludes unassigned weapons', () => {
+  const assignedWeapon = {
+    id: 'custom-pulse-rifle',
+    name: 'Pulse Rifle',
+    category: 'energyWeapons' as const,
+    damageType: 'laser' as const,
+    tags: [],
+    areaAttackProfileId: undefined,
+    hasBlastRadius: false,
+    combatSoundProfileId: customProfile.id,
+  };
+  const otherWeapon = {
+    ...assignedWeapon,
+    id: 'other-pulse-rifle',
+    name: 'Other Pulse Rifle',
+    combatSoundProfileId: undefined,
+  };
+  assert.deepEqual(
+    getWeaponsUsingCombatWeaponSoundProfile(customProfile.id, [assignedWeapon, otherWeapon], [customProfile])
+      .map(weapon => weapon.name),
+    ['Pulse Rifle'],
+  );
+  assert.deepEqual(
+    getWeaponsUsingCombatWeaponSoundProfile(customProfile.id, [
+      { ...assignedWeapon, combatSoundProfileId: undefined },
+      otherWeapon,
+    ], [customProfile]),
+    [],
+  );
 });
 
 test('editing a campaign weapon sound preserves its ID and rejects invalid profile collections', () => {

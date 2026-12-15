@@ -22,6 +22,7 @@ import {
   getCombatWeaponSoundProfile,
   getCombatWeaponSoundProfileId,
   getDefaultCombatWeaponSoundProfileId,
+  getWeaponsUsingCombatWeaponSoundProfile,
 } from '@/data/combatSoundProfiles';
 import { COMBAT_WEAPON_SOUND_ASSETS, getCombatWeaponSoundAsset } from '@/data/combatSoundAssets';
 import {
@@ -443,7 +444,33 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
   onSelect: (id: CombatWeaponSoundProfileId) => void;
 }) {
   const colors = useColors();
-  const { combatSoundsVolume, customCombatWeaponSoundProfiles, saveCustomCombatWeaponSoundProfiles } = useApp();
+  const {
+    combatSoundsVolume,
+    customCombatWeaponSoundProfiles,
+    customWeapons,
+    saveCustomCombatWeaponSoundProfiles,
+  } = useApp();
+  const weapons = [...BUILT_IN_WEAPONS, ...customWeapons];
+  const getAssignedWeapons = (profileId: CombatWeaponSoundProfileId) =>
+    getWeaponsUsingCombatWeaponSoundProfile(profileId, weapons, customCombatWeaponSoundProfiles);
+  const renderWeaponAssignments = (profileId: CombatWeaponSoundProfileId) => {
+    const assignedWeapons = getAssignedWeapons(profileId);
+    return (
+      <View style={{ gap: 3, paddingTop: 5 }}>
+        <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.6 }}>
+          USED BY
+        </Text>
+        <Text
+          testID={`weapon-sound-assignments-${profileId}`}
+          style={{ color: assignedWeapons.length ? colors.foreground : colors.mutedForeground, fontSize: 10, lineHeight: 15 }}
+        >
+          {assignedWeapons.length
+            ? assignedWeapons.map(weapon => weapon.name).join(', ')
+            : 'No weapons assigned'}
+        </Text>
+      </View>
+    );
+  };
   const previewPlayer = useAudioPlayer(null);
   const [creatingProfile, setCreatingProfile] = useState(false);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
@@ -562,6 +589,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
                   ? 'Rename this campaign sound or replace its audio clip. Assigned weapons will keep using it.'
                   : 'Add one short audio clip. It will be stored in this campaign and included in campaign exports.'}
               </Text>
+              {editingProfileId && renderWeaponAssignments(editingProfileId)}
               <TextInput
                 accessibilityLabel="Campaign weapon sound name"
                 testID="custom-weapon-sound-name"
@@ -637,16 +665,19 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
               const selected = selectedId === profile.id;
               return (
                 <View key={profile.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, borderRadius: colors.radius, backgroundColor: selected ? colors.primary + '12' : colors.secondary }}>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    testID={`weapon-sound-profile-${profile.id}`}
-                    onPress={() => { onSelect(profile.id); handleClose(); }}
-                    style={{ flex: 1, gap: 3 }}
-                  >
-                    <Text style={{ color: selected ? colors.primary : colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{profile.label}</Text>
-                    <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10 }}>Campaign sound</Text>
-                  </TouchableOpacity>
+                  <View style={{ flex: 1 }}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      testID={`weapon-sound-profile-${profile.id}`}
+                      onPress={() => { onSelect(profile.id); handleClose(); }}
+                      style={{ gap: 3 }}
+                    >
+                      <Text style={{ color: selected ? colors.primary : colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 }}>{profile.label}</Text>
+                      <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10 }}>Campaign sound</Text>
+                    </TouchableOpacity>
+                    {renderWeaponAssignments(profile.id)}
+                  </View>
                   <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Preview ${profile.label}`} onPress={() => preview(profile.audioDataUri)} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingVertical: 7, paddingHorizontal: 10 }}>
                     <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>PREVIEW</Text>
                   </TouchableOpacity>
