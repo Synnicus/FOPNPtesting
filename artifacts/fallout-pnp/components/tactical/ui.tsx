@@ -12,7 +12,7 @@ import CombatantPortrait from './CombatantPortrait';
 
 export type FeatherName = React.ComponentProps<typeof Feather>['name'];
 type TacticalIconName = FeatherName | 'calculator' | 'car';
-type TacticalHeaderIconName = 'clock' | 'settings' | 'image' | 'calculator';
+type TacticalHeaderIconName = 'clock' | 'settings' | 'image' | 'calculator' | 'external-link';
 
 export function TacticalHeaderContainer({
   children, compact, testID,

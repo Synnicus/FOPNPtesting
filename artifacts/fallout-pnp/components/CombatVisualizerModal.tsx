@@ -56,6 +56,8 @@ import CharacterStatusPanel from './tactical/CharacterStatusPanel';
 import VehicleCrashResolutionModal from './tactical/VehicleCrashResolutionModal';
 import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/initiativePresentation';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
+import { useFloatingCalculatorEligible } from '@/hooks/useFloatingCalculatorEligible';
+import FloatingCalculatorWindow from './tactical/FloatingCalculatorWindow';
 import type {
   BoardCombatMotionFrame,
   BoardMeleeAnimation,
@@ -228,6 +230,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   }, [initiativePopupOpen, p.initiativeTrackerContent, p.onCloseInitiativeTracker]);
   const [gm, setGm] = useState(false);
   const [calc, setCalc] = useState(false);
+  // Desktop web only: the Combat Calculator floats over the battlefield.
+  const floatingEligible = useFloatingCalculatorEligible();
+  const [floatCalc, setFloatCalc] = useState(false);
+  const floatingOpen = floatingEligible && floatCalc;
+  useEffect(() => {
+    if (!floatingEligible && floatCalc) setFloatCalc(false);
+  }, [floatingEligible, floatCalc]);
   const [notice, setNotice] = useState('');
   useEffect(() => {
     const migratedBoard = migratePremadeObstacleHeights(board);
@@ -1333,6 +1342,10 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
       setCalc(false);
       return true;
     }
+    if (floatingOpen) {
+      setFloatCalc(false);
+      return true;
+    }
     if (targetedAttackMenuOpen) {
       setTargetedAttackMenuOpen(false);
       return true;
@@ -1470,6 +1483,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
     setMovingObstacleId(null);
     setEditingObstacleFootprint(false);
     setCalc(false);
+    setFloatCalc(false);
     p.onClose();
   };
   const toggleMapMenu = () => {
@@ -1582,6 +1596,16 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         testID="combat-initiative-tracker-open"
         onPress={toggleInitiativeTracker}
       />
+      {floatingEligible ? (
+        <TacticalHeaderIconButton
+          icon="external-link"
+          a11y={tr(floatingOpen ? 'Dock floating calculator' : 'Pop out floating calculator')}
+          active={floatingOpen}
+          compact={mobileLandscape}
+          testID="combat-visualizer-float-calculator"
+          onPress={() => setFloatCalc(open => !open)}
+        />
+      ) : null}
       <TacticalHeaderIconButton
         icon="calculator"
         a11y={tr('Return to calculator')}
@@ -3038,6 +3062,17 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             </View>
             <ScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }} keyboardShouldPersistTaps="handled">{p.combatPanel}</ScrollView>
           </View>
+        ) : null}
+        {floatingOpen ? (
+          <FloatingCalculatorWindow
+            bounds={{ width: winW, height: winH, top: topPad + 48, bottom: 0 }}
+            subtitle={dist !== null
+              ? `${nameOf(p.attackerId)} vs ${nameOf(p.defenderId)}: ${dist} m`
+              : `${nameOf(p.attackerId)} vs ${nameOf(p.defenderId)}`}
+            onDock={closeBoard}
+          >
+            {p.combatPanel}
+          </FloatingCalculatorWindow>
         ) : null}
         {showCombatLog ? (
           <View
