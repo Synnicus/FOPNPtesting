@@ -386,4 +386,4 @@ Run the browser-driven Equipment sound editor flow from the repository root:
 pnpm --filter @workspace/fallout-pnp run test:equipment-weapon-sound-browser
 ```
 
-The flow seeds a custom weapon assigned to a campaign sound profile, renames that profile, and replaces its audio through the real file picker UI. It verifies the weapon keeps the same profile ID, rejects a non-audio file, and rejects a replacement that would exceed the campaign's 20 MB audio total. Chromium uses a temporary profile and suppresses persistence of the large seeded fixture so the run does not alter campaign data.
+The flow seeds a custom weapon assigned to a campaign sound profile, renames that profile, and replaces its audio through the real file picker UI. It verifies short and long clip durations save and remain visible after reopening the profile, unreadable metadata and non-audio selections do not alter the saved sound, and replacements exceeding the campaign's 20 MB audio total are rejected. Chromium uses a temporary profile and suppresses persistence of the large seeded fixture so the run does not alter campaign data.

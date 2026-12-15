@@ -275,6 +275,15 @@ try {
   assert.equal(afterInvalidType.profileLabel, 'Browser Sound Original');
   assert.equal(afterInvalidType.audioChanged, false, 'An invalid file must not alter the saved clip.');
 
+  await chooseFile({ name: 'unreadable.wav', mimeType: 'audio/wav', size: 8044 });
+  await waitForAlertCount(2);
+  const unreadableAlert = await evaluate('window.__weaponSoundAlerts[1]');
+  assert.ok(unreadableAlert.includes('Could not read audio'), `Unexpected unreadable-metadata warning: ${unreadableAlert}`);
+  const afterUnreadableMetadata = await fixtureState();
+  assert.equal(afterUnreadableMetadata.profileLabel, 'Browser Sound Original');
+  assert.equal(afterUnreadableMetadata.audioChanged, false, 'Unreadable metadata must not alter the saved clip.');
+  assert.equal(afterUnreadableMetadata.durationMs, undefined, 'Unreadable metadata must not save a duration.');
+
   const limitBytes = 20 * 1024 * 1024;
   await chooseFile({
     name: 'over-campaign-total.wav',
@@ -291,8 +300,8 @@ try {
     'the browser picker to finish removing its temporary input',
   );
   await click('save-custom-weapon-sound');
-  await waitForAlertCount(2);
-  const overageAlert = await evaluate('window.__weaponSoundAlerts[1]');
+  await waitForAlertCount(3);
+  const overageAlert = await evaluate('window.__weaponSoundAlerts[2]');
   assert.ok(overageAlert.includes('Profile storage limit reached'), `Unexpected campaign-total warning: ${overageAlert}`);
   assert.ok(overageAlert.includes(String(limitBytes / (1024 * 1024))), 'The campaign-total warning should include its limit.');
   const rejectedSaveState = await fixtureState();
@@ -312,21 +321,51 @@ try {
   await waitFor(
     `(() => {
       const state = JSON.parse(document.querySelector('[data-testid="equipment-weapon-sound-fixture-state"]')?.textContent ?? '{}');
-      return state.profileLabel === ${JSON.stringify(renamedProfile)} && state.audioChanged;
+      return state.profileLabel === ${JSON.stringify(renamedProfile)} && state.audioChanged && state.durationMs === 500;
     })()`,
-    'the renamed profile and replacement clip to save',
+    'the renamed profile and short replacement clip to save',
   );
-  const savedState = await fixtureState();
-  assert.equal(savedState.weaponId, weaponId);
-  assert.equal(savedState.profileId, profileId, 'Editing the profile must preserve the weapon assignment ID.');
-  assert.equal(savedState.profileLabel, renamedProfile);
-  assert.equal(savedState.audioChanged, true, 'The edited profile should contain the replacement clip.');
-  assert.ok(savedState.durationMs > 0, 'The replacement clip should keep its measured duration.');
+  const savedShortState = await fixtureState();
+  assert.equal(savedShortState.weaponId, weaponId);
+  assert.equal(savedShortState.profileId, profileId, 'Editing the profile must preserve the weapon assignment ID.');
+  assert.equal(savedShortState.profileLabel, renamedProfile);
+  assert.equal(savedShortState.audioChanged, true, 'The edited profile should contain the replacement clip.');
+  assert.equal(savedShortState.durationMs, 500, 'The short clip should save its measured duration.');
+  await click(`edit-weapon-sound-profile-${profileId}`);
+  await waitFor(
+    `document.body.innerText.includes('Audio clip ready · 500 ms')`,
+    'the short clip duration to remain visible after reopening the profile',
+  );
+
+  await chooseFile({ name: 'long-replacement.wav', mimeType: 'audio/wav', size: 32044, wav: true });
+  await waitFor(
+    `document.body.innerText.includes('Audio clip ready · 2000 ms')`,
+    'the long replacement audio clip to finish loading',
+  );
+  await waitFor(
+    `document.querySelectorAll('input[type="file"]').length === 0`,
+    'the browser picker to finish removing its temporary input',
+  );
+  await click('save-custom-weapon-sound');
+  await waitFor(
+    `JSON.parse(document.querySelector('[data-testid="equipment-weapon-sound-fixture-state"]')?.textContent ?? '{}').durationMs === 2000`,
+    'the long clip duration to save',
+  );
   const updatedProfileRow = await evaluate(
     `document.querySelector('[data-testid="weapon-sound-profile-${profileId}"]')?.innerText`,
   );
   assert.ok(updatedProfileRow.includes(renamedProfile), 'The updated name should appear in the profile list.');
-  console.log('Browser weapon sound editing preserved the assigned profile ID, replaced the clip, and rejected invalid and over-limit files.');
+  await click(`edit-weapon-sound-profile-${profileId}`);
+  await waitFor(
+    `document.body.innerText.includes('Audio clip ready · 2000 ms')`,
+    'the long clip duration to remain visible after reopening the profile',
+  );
+  const savedLongState = await fixtureState();
+  assert.equal(savedLongState.weaponId, weaponId);
+  assert.equal(savedLongState.profileId, profileId, 'The second edit must preserve the weapon assignment ID.');
+  assert.equal(savedLongState.profileLabel, renamedProfile);
+  assert.equal(savedLongState.durationMs, 2000, 'The long clip should save and reopen with its measured duration.');
+  console.log('Browser weapon sound editing retained short and long clip durations after reopening and rejected unreadable and over-limit files.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
