@@ -1,3 +1,4 @@
+import PlayerNameplate from '@/components/PlayerNameplate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo, findNodeHandle, FlatList, Image, Modal, PanResponder, Platform, ScrollView,
@@ -1664,6 +1665,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
               {/* Name */}
               <AppTourTarget id="character-editor.name" style={{ width: '100%' }}>
+                <PlayerNameplate characterId={char.id} testID="character-sheet-player" />
                 <TextInput
                   style={{ backgroundColor: colors.secondary, borderWidth: 1, borderColor: char.name.trim() ? colors.border : colors.destructive + '88', borderRadius: colors.radius, padding: 14, color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 16 }}
                   placeholder="Character name*" placeholderTextColor={colors.mutedForeground} testID="character-name-input"
@@ -3691,6 +3693,7 @@ function CharacterCard({ character, hardcoreRadiationRules, mutantGhoulRadiation
             </TouchableOpacity>
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 58, height: 27 }} />
           </View>
+          <PlayerNameplate characterId={character.id} testID={`character-card-player-${character.id}`} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground }}>{character.name}</Text>
             <View style={{ paddingHorizontal: 6, paddingVertical: 2, backgroundColor: character.type === 'pc' ? colors.primary + '33' : colors.destructive + '33', borderRadius: 4 }}>

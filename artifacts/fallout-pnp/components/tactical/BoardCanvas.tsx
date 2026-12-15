@@ -2,6 +2,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, use
 import { AccessibilityInfo, AppState, PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Pattern, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
 import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
@@ -157,6 +158,15 @@ function StaticTokenImage({ source, x, y, width, height, preserveAspectRatio, cl
 }
 
 const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(props, ref) {
+  const multiplayer = useOptionalMultiplayer();
+  const anyoneSpeaking = !!multiplayer && Object.keys(multiplayer.assignments).some(
+    characterId => multiplayer.playerForCharacter(characterId)?.speaking);
+  const [voicePhase, setVoicePhase] = useState(0);
+  useEffect(() => {
+    if (!anyoneSpeaking) return;
+    const timer = setInterval(() => setVoicePhase(phase => (phase + 1) % 6), 140);
+    return () => clearInterval(timer);
+  }, [anyoneSpeaking]);
   const c = useColors();
   const { board } = props;
   const frameNow = props.shotNow ?? Date.now();
@@ -845,6 +855,22 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
           {(ch?.name ?? '?').slice(0, 14)}
         </SvgText>
+        {(() => {
+          const player = multiplayer?.playerForCharacter(t.characterId);
+          if (!player) return null;
+          const y = p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14) + 10;
+          const name = player.displayName.slice(0, 16);
+          const barsX = p.x + name.length * 2.3 + 4;
+          return (
+            <G testID={`tactical-board-token-player-${t.characterId}`}>
+              <SvgText x={p.x} y={y} fontSize={7} fontWeight="700" fill={c.primary} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">{name}</SvgText>
+              {player.speaking ? [0, 1, 2].map(i => {
+                const h = 2 + ((voicePhase + i * 2) % 6 < 3 ? (voicePhase + i * 2) % 6 : 6 - ((voicePhase + i * 2) % 6)) * 2;
+                return <Rect key={i} testID={`tactical-board-token-speaking-${t.characterId}`} x={barsX + i * 3} y={y - h} width={2} height={h} fill={c.primary} />;
+              }) : null}
+            </G>
+          );
+        })()}
         {t.path ? <Path d={t.path.cells.map((cl, i) => { const q = cellPoint(cl, board.grid, CELL); return `${i ? 'L' : `M${p.x} ${p.y}L`}${q.x} ${q.y}`; }).join('')}
           stroke={t.path.check === 'failure' ? c.destructive : c.primary} strokeWidth={2} strokeDasharray="5 4" fill="none" /> : null}
       </G>

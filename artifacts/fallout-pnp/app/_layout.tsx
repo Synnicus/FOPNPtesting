@@ -23,7 +23,6 @@ import { MultiplayerProvider } from '@/context/MultiplayerContext';
 import { AppTourProvider } from '@/context/AppTourContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
-import MultiplayerLobby from '@/components/MultiplayerLobby';
 import { recoverSavedCampaigns } from '@/data/campaignLibrary';
 
 if (process.env.EXPO_PUBLIC_DOMAIN?.trim()) {
@@ -58,7 +57,6 @@ function RootLayoutNav() {
         <Stack.Screen name="vehicle-artwork-test" options={{ headerShown: false }} />
         <Stack.Screen name="vehicle-crew-badges-test" options={{ headerShown: false }} />
       </Stack>
-      <MultiplayerLobby />
       <AppTourOverlay />
     </View>
   );

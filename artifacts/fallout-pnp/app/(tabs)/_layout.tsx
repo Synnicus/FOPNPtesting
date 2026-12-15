@@ -62,6 +62,7 @@ export default function TabLayout() {
       <Tabs.Screen name="bestiary" options={{ title: translateText('Bestiary', locale), tabBarAccessibilityLabel: translateText('Bestiary', locale), tabBarIcon: ({ color, size }) => tourIcon('bestiary', 'book-open', color, size) }} />
       <Tabs.Screen name="equipment" options={{ title: translateText('Equipment', locale), tabBarAccessibilityLabel: translateText('Equipment', locale), tabBarIcon: ({ color, size }) => tourIcon('equipment', 'tool', color, size) }} />
       <Tabs.Screen name="campaign" options={{ title: translateText('Campaign', locale), tabBarAccessibilityLabel: translateText('Campaign', locale), tabBarIcon: ({ color, size }) => tourIcon('campaign', 'archive', color, size) }} />
+      <Tabs.Screen name="multiplayer" options={{ title: translateText('Multiplayer', locale), tabBarAccessibilityLabel: translateText('Multiplayer', locale), tabBarIcon: ({ color, size }) => <Feather name="radio" size={size} color={color} /> }} />
     </Tabs>
   );
 }

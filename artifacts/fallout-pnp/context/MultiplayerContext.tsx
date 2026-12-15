@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import { router } from 'expo-router';
 import { useApp } from '@/context/AppContext';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import {
@@ -14,14 +15,43 @@ import {
 } from '@/data/multiplayer';
 import {
   createRoomCode,
+  derivePassphraseRoom,
   detectDiscordActivityContext,
+  isSignedPassphraseRoomId,
+  isValidPassphrase,
+  looksLikeLegacyInvite,
   makeDiscordRoomId,
   makeRoomShareUrl,
+  normalizePassphrase,
   parseSessionInvite,
+  type PassphraseRoom,
 } from '@/data/discordSession';
+import { selectRelayUrls } from '@/data/multiplayerRelays';
+import {
+  UNRESTRICTED,
+  setPlayerPermissionDeniedHandler,
+  setPlayerPermissions,
+} from '@/data/playerPermissions';
 
 const MULTIPLAYER_APP_ID = `fallout-pnp-2.0-${process.env.EXPO_PUBLIC_REPL_ID ?? 'local'}`;
 const DISCORD_CLIENT_ID = process.env.EXPO_PUBLIC_DISCORD_CLIENT_ID?.trim() ?? '';
+
+const LAST_SESSION_KEY = 'fallout-pnp-multiplayer-last-session';
+const LOBBY_DISCOVERY_TIMEOUT_MS = 30_000;
+
+export interface LastSession {
+  role: 'host' | 'player';
+  passphrase: string;
+  displayName: string;
+}
+
+export interface PlayerNameplate {
+  userId: string;
+  displayName: string;
+  discordUserId?: string;
+  avatarUrl?: string;
+  speaking: boolean;
+}
 
 type SessionRole = 'host' | 'player' | null;
 type SessionStatus = 'offline' | 'joining' | 'hosting' | 'connected' | 'error';
@@ -59,11 +89,19 @@ interface MultiplayerContextValue {
   assignedCharacter: AssignedCharacterSheet | null;
   requests: PlayerActionRequest[];
   assignments: Record<string, string>;
+  selfUserId: string | null;
+  passphrase: string;
+  lastSession: LastSession | null;
+  restrictPlayers: boolean;
+  setRestrictPlayers: (enabled: boolean) => void;
+  /** Live player (name, Discord avatar, speaking) assigned to a character or NPC, if any. */
+  playerForCharacter: (characterId: string | null | undefined) => PlayerNameplate | null;
+  voiceUnavailable: boolean;
   lobbyOpen: boolean;
   openLobby: () => void;
   closeLobby: () => void;
-  hostSession: (displayName?: string) => Promise<void>;
-  joinSession: (roomCode: string, displayName?: string) => Promise<void>;
+  hostSession: (displayName?: string, passphrase?: string) => Promise<void>;
+  joinSession: (roomCodeOrPassphrase: string, displayName?: string) => Promise<void>;
   leaveSession: () => Promise<void>;
   setDisplayName: (displayName: string) => void;
   setDiscordIdentity: (discordUserId: string | null) => void;
@@ -89,6 +127,22 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [displayName, setDisplayNameState] = useState('Wasteland Player');
   const [lobbyOpen, setLobbyOpen] = useState(false);
+  const [selfUserId, setSelfUserId] = useState<string | null>(null);
+  const [passphrase, setPassphrase] = useState('');
+  const [restrictPlayers, setRestrictPlayersState] = useState(false);
+  const [peerSpeaking, setPeerSpeaking] = useState<Record<string, boolean>>({});
+  const [speakingDiscordIds, setSpeakingDiscordIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [voiceUnavailable, setVoiceUnavailable] = useState(false);
+  const [lastSession, setLastSession] = useState<LastSession | null>(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(LAST_SESSION_KEY) ?? 'null') as Partial<LastSession> | null;
+      return parsed && (parsed.role === 'host' || parsed.role === 'player')
+        && typeof parsed.passphrase === 'string' && isValidPassphrase(parsed.passphrase)
+        ? { role: parsed.role, passphrase: parsed.passphrase, displayName: String(parsed.displayName ?? '').slice(0, 36) }
+        : null;
+    } catch { return null; }
+  });
   const [discordActivity, setDiscordActivity] = useState(false);
   const [discordReady, setDiscordReady] = useState(false);
   const [discordChannelId, setDiscordChannelId] = useState<string | null>(null);
@@ -102,6 +156,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const requestActionRef = useRef<import('trystero').MessageAction<Omit<PlayerActionRequest, 'fromPeerId' | 'status'>> | null>(null);
   const responseActionRef = useRef<import('trystero').MessageAction<{ requestId: string; accepted: boolean }> | null>(null);
   const profileRef = useRef<import('trystero').UserState<SessionParticipantProfile> | null>(null);
+  const voiceRef = useRef<import('trystero').UserState<{ speaking: boolean }> | null>(null);
+  const assignmentsStateRef = useRef<import('trystero').SharedState<Record<string, string>> | null>(null);
+  const settingsStateRef = useRef<import('trystero').SharedState<{ restrictPlayers: boolean }> | null>(null);
+  const lobbyRef = useRef<import('trystero').Room | null>(null);
   const selfUserIdRef = useRef<string | null>(null);
   const isHostRef = useRef(false);
   const unsubsRef = useRef<(() => void)[]>([]);
@@ -145,7 +203,35 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const initial = await sdk.commands.getActivityInstanceConnectedParticipants();
         updateParticipants(initial);
         sdk.subscribe(Events.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE, updateParticipants);
-        cleanupSubscription = () => sdk.unsubscribe(Events.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE, updateParticipants);
+        const unsubscribers: (() => void)[] = [
+          () => sdk.unsubscribe(Events.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE, updateParticipants),
+        ];
+        // Speaking events need the voice-read scope; without it Discord rejects the
+        // subscription and speaking indicators simply stay off.
+        if (sdk.channelId) {
+          const setSpeaking = (userId: string, speaking: boolean) => setSpeakingDiscordIds(current => {
+            if (current.has(userId) === speaking) return current;
+            const next = new Set(current);
+            if (speaking) next.add(userId); else next.delete(userId);
+            return next;
+          });
+          const onStart = (event: { user_id?: string }) => { if (!disposed && event?.user_id) setSpeaking(event.user_id, true); };
+          const onStop = (event: { user_id?: string }) => { if (!disposed && event?.user_id) setSpeaking(event.user_id, false); };
+          try {
+            const args = { channel_id: sdk.channelId } as never;
+            await sdk.subscribe(Events.SPEAKING_START, onStart as never, args);
+            await sdk.subscribe(Events.SPEAKING_STOP, onStop as never, args);
+            unsubscribers.push(
+              () => { void sdk.unsubscribe(Events.SPEAKING_START, onStart as never, args); },
+              () => { void sdk.unsubscribe(Events.SPEAKING_STOP, onStop as never, args); },
+            );
+          } catch {
+            if (!disposed) setVoiceUnavailable(true);
+          }
+        } else {
+          setVoiceUnavailable(true);
+        }
+        cleanupSubscription = () => unsubscribers.forEach(unsubscribe => { try { unsubscribe(); } catch { /* already closed */ } });
       } catch (cause) {
         if (!disposed) setError(cause instanceof Error ? `Discord Activity: ${cause.message}` : 'Discord Activity could not initialize.');
       }
@@ -168,6 +254,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       roles: [...info.roles],
     }));
     setPeers(nextPeers);
+    const voices = voiceRef.current?.getAll() ?? {};
+    setPeerSpeaking(Object.fromEntries(Object.entries(voices).map(([userId, voice]) => [userId, voice?.speaking === true])));
     if (!isHostRef.current) {
       const hostOnline = nextPeers.some(peer => peer.roles.includes('admin'));
       setStatus(hostOnline ? 'connected' : 'joining');
@@ -176,8 +264,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
   const leaveSession = useCallback(async () => {
     const currentRoom = roomRef.current;
+    const currentLobby = lobbyRef.current;
     unsubsRef.current.splice(0).forEach(unsubscribe => unsubscribe());
     roomRef.current = null;
+    lobbyRef.current = null;
+    voiceRef.current = null;
+    assignmentsStateRef.current = null;
+    settingsStateRef.current = null;
     snapshotStateRef.current = null;
     sheetActionRef.current = null;
     requestActionRef.current = null;
@@ -186,7 +279,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     selfUserIdRef.current = null;
     isHostRef.current = false;
     requestRateRef.current.clear();
+    if (currentLobby) await currentLobby.leave().catch(() => {});
     if (currentRoom) await currentRoom.leave().catch(() => {});
+    setSelfUserId(null);
+    setPassphrase('');
+    setRestrictPlayersState(false);
+    setPeerSpeaking({});
     setStatus('offline');
     setRole(null);
     setRoomCode('');
@@ -205,6 +303,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     asHost: boolean,
     publicCode: string,
     preferredName?: string,
+    passphraseSession?: { passphrase: string; derived: PassphraseRoom },
   ) => {
     if (!available || !roomName.trim()) throw new Error('Peer-to-peer sessions are available in web browsers only.');
     await leaveSession();
@@ -213,21 +312,37 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     const roomDisplayName = preferredName?.trim().slice(0, 36) || displayName.trim() || 'Wasteland Player';
     setDisplayNameState(roomDisplayName);
     try {
-      const { joinRoom, roles: rolesPlugin } = await import('trystero');
+      const { joinRoom, roles: rolesPlugin, defaultRelayUrls } = await import('trystero');
       const room = joinRoom({
         appId: MULTIPLAYER_APP_ID,
         password,
         use: [rolesPlugin({ selfAsAdmin: asHost })],
         maxUsers: 16,
+        relayConfig: { urls: selectRelayUrls(defaultRelayUrls) },
       }, roomName) as NonNullable<typeof roomRef.current>;
       roomRef.current = room;
       isHostRef.current = asHost;
       await room.ready;
       const self = await room.getSelf();
       selfUserIdRef.current = self.userId;
+      setSelfUserId(self.userId);
       const snapshotState = room.makeState<SessionSnapshot | null>('campaign-state', null, {
         roles: 'admin',
         validate: next => next === null || isSessionSnapshot(next),
+      });
+      const assignmentsState = room.makeState<Record<string, string>>('assignments', {}, {
+        roles: 'admin',
+        validate: next => !!next && typeof next === 'object' && !Array.isArray(next)
+          && Object.keys(next).length <= 64
+          && Object.entries(next).every(([userId, characterId]) => userId.length <= 40
+            && typeof characterId === 'string' && characterId.length <= 128),
+      });
+      const settingsState = room.makeState<{ restrictPlayers: boolean }>('settings', { restrictPlayers: false }, {
+        roles: 'admin',
+        validate: next => !!next && typeof next.restrictPlayers === 'boolean' && Object.keys(next).length === 1,
+      });
+      const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
+        validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
       const sheetAction = room.makeAction<{ character: AssignedCharacterSheet | null }>('assigned-sheet', { roles: 'admin' });
       const requestAction = room.makeAction<Omit<PlayerActionRequest, 'fromPeerId' | 'status'>>('player-request');
@@ -251,6 +366,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       requestActionRef.current = requestAction;
       responseActionRef.current = responseAction;
       profileRef.current = profile;
+      voiceRef.current = voice;
+      assignmentsStateRef.current = assignmentsState;
+      settingsStateRef.current = settingsState;
 
       unsubsRef.current.push(snapshotState.onChange((next, ctx) => {
         if (next && isSessionSnapshot(next) && ctx.roles.includes('admin')) setSnapshot(next);
@@ -277,6 +395,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           ? { ...item, status: packet.accepted ? 'approved' : 'declined' }
           : item));
       }));
+      unsubsRef.current.push(assignmentsState.onChange((next, ctx) => {
+        if (ctx.roles.includes('admin') && next) setAssignments({ ...next });
+      }, { replay: true }));
+      unsubsRef.current.push(settingsState.onChange((next, ctx) => {
+        if (ctx.roles.includes('admin') && next) setRestrictPlayersState(next.restrictPlayers);
+      }, { replay: true }));
+      unsubsRef.current.push(voice.onChange(() => refreshPeerView(room)));
       unsubsRef.current.push(profile.onChange(() => refreshPeerView(room), { replay: true }));
       unsubsRef.current.push(room.onPeerJoin(() => refreshPeerView(room), { replay: true }));
       unsubsRef.current.push(room.onPeerLeave(() => refreshPeerView(room)));
@@ -287,9 +412,31 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const profileUpdate: SessionParticipantProfile = initialProfile;
       profile.set(profileUpdate).catch(() => {});
       refreshPeerView(room);
-      const code = asHost ? self.roomId : publicCode;
+      const code = passphraseSession ? passphraseSession.passphrase : asHost ? self.roomId : publicCode;
       setRoomCode(code);
-      setShareUrl(available && typeof window !== 'undefined' ? makeRoomShareUrl(window.location.href, code) : '');
+      setPassphrase(passphraseSession?.passphrase ?? '');
+      setShareUrl(!passphraseSession && available && typeof window !== 'undefined' ? makeRoomShareUrl(window.location.href, code) : '');
+      if (passphraseSession) {
+        const remembered: LastSession = { role: asHost ? 'host' : 'player', passphrase: passphraseSession.passphrase, displayName: roomDisplayName };
+        setLastSession(remembered);
+        try { window.localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(remembered)); } catch { /* storage unavailable */ }
+      }
+      if (asHost && passphraseSession) {
+        // Players only know the passphrase, so the GM announces its host-signed room ID in a
+        // small discovery room derived from the same passphrase.
+        const lobby = joinRoom({
+          appId: MULTIPLAYER_APP_ID,
+          password: passphraseSession.derived.password,
+          maxUsers: 16,
+          relayConfig: { urls: selectRelayUrls(defaultRelayUrls) },
+        }, passphraseSession.derived.lobbyName) as NonNullable<typeof roomRef.current>;
+        lobbyRef.current = lobby;
+        await lobby.ready;
+        const announce = lobby.makeAction<{ roomId: string }>('host-room');
+        const find = lobby.makeAction<{ ask: true }>('find-host');
+        unsubsRef.current.push(lobby.onPeerJoin(peer => { announce.send({ roomId: self.roomId }, { target: peer.peerId }).catch(() => {}); }, { replay: true }));
+        unsubsRef.current.push(find.onMessage((_message, ctx) => { announce.send({ roomId: self.roomId }, { target: ctx.peerId }).catch(() => {}); }));
+      }
       setRole(asHost ? 'host' : 'player');
       setStatus(asHost ? 'hosting' : Object.values(room.getPeers()).some(peer => peer.roles.includes('admin')) ? 'connected' : 'joining');
       if (!asHost && snapshotState.get() && isSessionSnapshot(snapshotState.get())) setSnapshot(snapshotState.get()!);
@@ -302,8 +449,16 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     }
   }, [available, displayName, discordParticipants, leaveSession, refreshPeerView, selectedDiscordUserId]);
 
-  const hostSession = useCallback(async (name = displayName) => {
+  const hostSession = useCallback(async (name = displayName, hostPassphrase?: string) => {
     if (!available) throw new Error('Multiplayer is currently available in web browsers only.');
+    if (hostPassphrase?.trim()) {
+      if (!isValidPassphrase(hostPassphrase)) throw new Error('Use a session passphrase of at least 4 characters.');
+      const derived = await derivePassphraseRoom(hostPassphrase);
+      await connectRoom(derived.roomName, derived.password, true, normalizePassphrase(hostPassphrase), name, {
+        passphrase: normalizePassphrase(hostPassphrase), derived,
+      });
+      return;
+    }
     if (discordActivity && !discordReady) {
       throw new Error('Discord Activity initialization is not ready. Confirm the Discord Client ID and allowed Activity URL before hosting.');
     }
@@ -317,7 +472,64 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     await connectRoom(`manual-${code}`, code, true, code, name);
   }, [available, connectRoom, discordActivity, discordReady, displayName]);
 
+  const joinWithPassphrase = useCallback(async (rawPassphrase: string, name: string) => {
+    if (!isValidPassphrase(rawPassphrase)) throw new Error('Enter the GM’s session passphrase (at least 4 characters).');
+    const derived = await derivePassphraseRoom(rawPassphrase);
+    await leaveSession();
+    setStatus('joining');
+    setError(null);
+    let lobby: NonNullable<typeof roomRef.current> | null = null;
+    try {
+      const { joinRoom, defaultRelayUrls } = await import('trystero');
+      lobby = joinRoom({
+        appId: MULTIPLAYER_APP_ID,
+        password: derived.password,
+        maxUsers: 16,
+        relayConfig: { urls: selectRelayUrls(defaultRelayUrls) },
+      }, derived.lobbyName) as NonNullable<typeof roomRef.current>;
+      lobbyRef.current = lobby;
+      await lobby.ready;
+      const announce = lobby.makeAction<{ roomId: string }>('host-room');
+      const find = lobby.makeAction<{ ask: true }>('find-host');
+      const activeLobby = lobby;
+      const hostRoomId = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('No GM is hosting that passphrase yet. Check the spelling, or ask the GM to host first.'));
+        }, LOBBY_DISCOVERY_TIMEOUT_MS);
+        const ask = () => { find.send({ ask: true }).catch(() => {}); };
+        const interval = setInterval(ask, 2500);
+        const offJoin = activeLobby.onPeerJoin(peer => { find.send({ ask: true }, { target: peer.peerId }).catch(() => {}); }, { replay: true });
+        const offMessage = announce.onMessage(message => {
+          if (!isSignedPassphraseRoomId(message?.roomId, derived.roomName)) return;
+          cleanup();
+          resolve(message.roomId);
+        });
+        function cleanup() { clearTimeout(timer); clearInterval(interval); offJoin(); offMessage(); }
+        ask();
+      });
+      lobbyRef.current = null;
+      await lobby.leave().catch(() => {});
+      lobby = null;
+      await connectRoom(hostRoomId, derived.password, false, hostRoomId, name, {
+        passphrase: normalizePassphrase(rawPassphrase), derived,
+      });
+    } catch (cause) {
+      lobbyRef.current = null;
+      if (lobby) await lobby.leave().catch(() => {});
+      await leaveSession();
+      const message = cause instanceof Error ? cause.message : 'Could not join that session.';
+      setStatus('error');
+      setError(message);
+      throw new Error(message);
+    }
+  }, [connectRoom, leaveSession]);
+
   const joinSession = useCallback(async (rawCode: string, name = displayName) => {
+    if (!looksLikeLegacyInvite(rawCode)) {
+      await joinWithPassphrase(rawCode, name);
+      return;
+    }
     let entered = rawCode.trim();
     if (/^https?:\/\//i.test(entered)) {
       try { entered = new URL(entered).searchParams.get('room') ?? ''; } catch { entered = ''; }
@@ -329,7 +541,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         : 'Enter the GM’s signed room code or invite link.');
     }
     await connectRoom(invite.roomId, invite.password, false, invite.roomId, name);
-  }, [connectRoom, discordActivity, displayName]);
+  }, [connectRoom, discordActivity, displayName, joinWithPassphrase]);
 
   const setDisplayName = useCallback((name: string) => {
     const clean = name.trim().slice(0, 36);
@@ -359,10 +571,95 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     if (!isHostRef.current) return;
     setAssignments(current => {
       const next = { ...current };
-      if (characterId) next[userId] = characterId;
+      if (characterId) {
+        // A character has one player at a time; reassigning moves it.
+        for (const [otherId, held] of Object.entries(next)) if (held === characterId) delete next[otherId];
+        next[userId] = characterId;
+      }
       else delete next[userId];
+      assignmentsStateRef.current?.set(next).catch(() => {});
       return next;
     });
+  }, []);
+
+  const setRestrictPlayers = useCallback((enabled: boolean) => {
+    if (!isHostRef.current) return;
+    setRestrictPlayersState(enabled);
+    settingsStateRef.current?.set({ restrictPlayers: enabled }).catch(() => {});
+  }, []);
+
+  const speakingByUserId = useMemo(() => {
+    const result: Record<string, boolean> = {};
+    for (const peer of peers) {
+      result[peer.userId] = peerSpeaking[peer.userId] === true
+        || (!!peer.discordUserId && speakingDiscordIds.has(peer.discordUserId));
+    }
+    return result;
+  }, [peers, peerSpeaking, speakingDiscordIds]);
+
+  const selfDiscordUserId = selectedDiscordUserId;
+  const selfSpeaking = !!selfDiscordUserId && speakingDiscordIds.has(selfDiscordUserId);
+  useEffect(() => {
+    const voice = voiceRef.current;
+    if (!voice || role !== 'player') return;
+    if (voice.get()?.speaking === selfSpeaking) return;
+    voice.set({ speaking: selfSpeaking }).catch(() => {});
+  }, [role, selfSpeaking, status]);
+
+  const nameplates = useMemo(() => {
+    const result: Record<string, PlayerNameplate> = {};
+    for (const [userId, characterId] of Object.entries(assignments)) {
+      if (userId === selfUserId) {
+        const selfParticipant = discordParticipants.find(item => item.id === selfDiscordUserId);
+        result[characterId] = {
+          userId, displayName, speaking: selfSpeaking,
+          ...(selfParticipant ? { discordUserId: selfParticipant.id } : {}),
+          ...(selfParticipant?.avatarUrl ? { avatarUrl: selfParticipant.avatarUrl } : {}),
+        };
+        continue;
+      }
+      const peer = peers.find(item => item.userId === userId);
+      if (!peer) continue;
+      result[characterId] = {
+        userId, displayName: peer.displayName, speaking: speakingByUserId[userId] === true,
+        ...(peer.discordUserId ? { discordUserId: peer.discordUserId } : {}),
+        ...(peer.avatarUrl ? { avatarUrl: peer.avatarUrl } : {}),
+      };
+    }
+    return result;
+  }, [assignments, peers, selfUserId, displayName, selfSpeaking, selfDiscordUserId, discordParticipants, speakingByUserId]);
+
+  const playerForCharacter = useCallback(
+    (characterId: string | null | undefined) => (characterId ? nameplates[characterId] ?? null : null),
+    [nameplates],
+  );
+
+  useEffect(() => {
+    if (role !== 'player' || !restrictPlayers) {
+      setPlayerPermissions(UNRESTRICTED);
+      return;
+    }
+    const activeEntry = snapshot?.initiative.find(entry => entry.id === snapshot.activeEntryId);
+    setPlayerPermissions({
+      restricted: true,
+      selfCharacterId: (selfUserId ? assignments[selfUserId] : undefined) ?? null,
+      activeCharacterId: activeEntry?.characterId ?? null,
+      combatActive: snapshot?.combatActive ?? false,
+    });
+  }, [role, restrictPlayers, selfUserId, assignments, snapshot]);
+
+  useEffect(() => {
+    let lastAlert = 0;
+    setPlayerPermissionDeniedHandler(message => {
+      const now = Date.now();
+      if (now - lastAlert < 1500) return;
+      lastAlert = now;
+      if (typeof window !== 'undefined' && typeof window.alert === 'function') window.alert(message);
+    });
+    return () => {
+      setPlayerPermissionDeniedHandler(null);
+      setPlayerPermissions(UNRESTRICTED);
+    };
   }, []);
 
   const submitRequest = useCallback(async (
@@ -419,15 +716,21 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     }
   }, [role, snapshot, assignments, peers, app.characters, app.allWeapons, app.allArmor]);
 
-  const openLobby = useCallback(() => setLobbyOpen(true), []);
-  const closeLobby = useCallback(() => setLobbyOpen(false), []);
+  const openLobby = useCallback(() => { router.navigate('/(tabs)/multiplayer'); }, []);
+  const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, snapshot, assignedCharacter, requests, assignments, lobbyOpen, openLobby, closeLobby,
+    discordParticipants, snapshot, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
+    restrictPlayers, setRestrictPlayers, playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
     hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest, resolveRequest,
   };
 
   return <MultiplayerContext.Provider value={value}>{children}</MultiplayerContext.Provider>;
+}
+
+/** Safe outside the provider (test screens): nameplates and permissions simply stay off. */
+export function useOptionalMultiplayer() {
+  return useContext(MultiplayerContext);
 }
 
 export function useMultiplayer() {

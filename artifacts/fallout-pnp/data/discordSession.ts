@@ -86,3 +86,61 @@ export function makeRoomShareUrl(currentUrl: string, roomCode: string): string {
   url.searchParams.set('room', code);
   return url.toString();
 }
+
+// ─── Passphrase sessions ──────────────────────────────────────────────────────
+export const MIN_PASSPHRASE_LENGTH = 4;
+export const MAX_PASSPHRASE_LENGTH = 64;
+
+/** Case-, spacing- and accent-insensitive form so "Vault-13" and " vault-13 " match. */
+export function normalizePassphrase(value: string): string {
+  return value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, MAX_PASSPHRASE_LENGTH);
+}
+
+export function isValidPassphrase(value: string): boolean {
+  return normalizePassphrase(value).length >= MIN_PASSPHRASE_LENGTH;
+}
+
+/** A passphrase is anything that is not a legacy signed room code or invite link. */
+export function looksLikeLegacyInvite(value: string): boolean {
+  const text = value.trim();
+  return /^https?:\/\//i.test(text) || /~[A-Za-z0-9]{22}$/.test(text);
+}
+
+export interface PassphraseRoom {
+  /** Room name the GM signs with the roles plugin; players append "~<hostUserId>". */
+  roomName: string;
+  /** Unsigned discovery room where the GM announces its signed room ID. */
+  lobbyName: string;
+  password: string;
+}
+
+async function sha256Hex(text: string, cryptoApi: Pick<Crypto, 'subtle'>): Promise<string> {
+  const digest = await cryptoApi.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Deterministically derive every Trystero identifier from the normalized passphrase. */
+export async function derivePassphraseRoom(
+  passphrase: string,
+  cryptoApi: Pick<Crypto, 'subtle'> = globalThis.crypto,
+): Promise<PassphraseRoom> {
+  const normalized = normalizePassphrase(passphrase);
+  if (normalized.length < MIN_PASSPHRASE_LENGTH) {
+    throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE_LENGTH} characters.`);
+  }
+  const [room, lobby, password] = await Promise.all([
+    sha256Hex(`fallout-pnp:room:${normalized}`, cryptoApi),
+    sha256Hex(`fallout-pnp:lobby:${normalized}`, cryptoApi),
+    sha256Hex(`fallout-pnp:password:${normalized}`, cryptoApi),
+  ]);
+  return { roomName: `pp-${room.slice(0, 32)}`, lobbyName: `pl-${lobby.slice(0, 32)}`, password };
+}
+
+/** Accept only the host-signed form of this passphrase's room. */
+export function isSignedPassphraseRoomId(value: unknown, roomName: string): value is string {
+  if (typeof value !== 'string') return false;
+  const separator = value.lastIndexOf('~');
+  return separator > 0
+    && value.slice(0, separator) === roomName
+    && /^[A-Za-z0-9]{22}$/.test(value.slice(separator + 1));
+}

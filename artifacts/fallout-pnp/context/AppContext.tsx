@@ -1,3 +1,4 @@
+import { guardAppActions } from '@/data/playerPermissions';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -4889,8 +4890,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     state.deletedCustomPerks,
   ]);
 
-  return (
-    <AppContext.Provider value={{
+  const contextValue: AppContextValue = guardAppActions({
       ...state,
       campaignLoadRevision,
       campaignRuleTagUsage,
@@ -4939,7 +4939,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateTacticalBoard, updateObstacleLibrary, createTacticalMap, renameTacticalMap, duplicateTacticalMap,
       deleteTacticalMap, selectTacticalMap, moveTacticalToken,
       recordTacticalAttack,
-    }}>
+    } as AppContextValue);
+
+  return (
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

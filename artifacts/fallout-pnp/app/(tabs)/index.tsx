@@ -1,3 +1,4 @@
+import PlayerNameplate from '@/components/PlayerNameplate';
 import {
   AppState, FlatList, Modal, Platform, ScrollView, View, useWindowDimensions,
 } from 'react-native';
@@ -5205,7 +5206,7 @@ export default function CombatScreen() {
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 }}>
                     {!attacker.portrait && <CharacterAvatar portrait={null} name={attacker.name} size={36} dead={!attacker.vehicle && attacker.currentHp <= 0} />}
-                    <Text testID="combat-attacker-name" style={{ flex: 1, minWidth: 0, fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} android_hyphenationFrequency="none" textBreakStrategy="simple">{attacker.name}</Text>
+                    <View style={{ flex: 1, minWidth: 0 }}><Text testID="combat-attacker-name" style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} android_hyphenationFrequency="none" textBreakStrategy="simple">{attacker.name}</Text><PlayerNameplate characterId={attacker.id} compact testID="combat-attacker-player" /></View>
                   </View>
                   <View style={{ width: '100%', gap: 3 }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_600SemiBold', color: colors.primary }}>{weapon ? weapon.name : 'No weapon'}</Text>
@@ -5346,7 +5347,7 @@ export default function CombatScreen() {
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 }}>
                     {!defender.portrait && <CharacterAvatar portrait={null} name={defender.name} size={36} dead={!defender.vehicle && defender.currentHp <= 0} />}
-                    <Text testID="combat-defender-name" style={{ flex: 1, minWidth: 0, fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} android_hyphenationFrequency="none" textBreakStrategy="simple">{defender.name}</Text>
+                    <View style={{ flex: 1, minWidth: 0 }}><Text testID="combat-defender-name" style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.foreground }} android_hyphenationFrequency="none" textBreakStrategy="simple">{defender.name}</Text><PlayerNameplate characterId={defender.id} compact testID="combat-defender-player" /></View>
                   </View>
                   <View style={{ width: '100%', gap: 3 }}>
                     <Text style={{ fontSize: 8, fontFamily: 'Inter_700Bold', color: colors.destructive }}>
