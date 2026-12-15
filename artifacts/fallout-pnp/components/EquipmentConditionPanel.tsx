@@ -4,7 +4,7 @@ import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } 
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import type { Armor, Character, Weapon, WeaponAmmoState } from '@/context/types';
-import { armorConditionModifier, armorHits, setArmorHits } from '@/data/armorCondition';
+import { armorConditionModifier, armorHits, repairArmorHits, setArmorHits } from '@/data/armorCondition';
 import { computeModEffects } from '@/data/mods';
 import { CONDITION_BOXES_MAX, clampConditionBoxes, conditionLabel } from '@/data/condition';
 
@@ -104,7 +104,7 @@ export function ArmorConditionMeter({ char, setChar, armor, inactive }: { char: 
         {hits}/50 hits · {boxes}/10 boxes · {pen > 0 ? `DT/DR -${pen}% (AC unchanged)` : 'No DT/DR penalty'}
       </Text>
       <RepairButton label="REPAIR ARMOR" detail="Repair succeeded and took 4 hours. Clears 2 boxes (10 hit segments)."
-        disabled={hits === 0} onConfirm={() => setHits(Math.max(0, hits - 10))} />
+        disabled={hits === 0} onConfirm={() => setChar(c => ({ ...c, armorConditionStates: repairArmorHits(c.armorConditionStates, armor.id) }))} />
     </View>
   );
 }

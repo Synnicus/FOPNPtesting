@@ -15,6 +15,9 @@ export function armorConditionModifier(hits: number): number {
 export function setArmorHits(states: readonly ArmorConditionState[] | undefined, armorId: string, hits: number): ArmorConditionState[] {
   return [...(states ?? []).filter(state => state.armorId !== armorId), { armorId, hitSegments: clampArmorHits(hits) }];
 }
+export function repairArmorHits(states: readonly ArmorConditionState[] | undefined, armorId: string): ArmorConditionState[] {
+  return setArmorHits(states, armorId, armorHits(states, armorId) - 10);
+}
 export function adjustedArmor(armor: Armor | undefined, states?: readonly ArmorConditionState[]): Armor | undefined {
   if (!armor) return undefined;
   const multiplier = 1 - armorConditionModifier(armorHits(states, armor.id));

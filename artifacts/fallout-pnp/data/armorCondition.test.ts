@@ -8,7 +8,7 @@ import ts from 'typescript';
 import { URL } from 'node:url';
 import { DEFAULT_SKILLS } from '../context/types.ts';
 import type { Armor, Character, InitiativeEntry } from '../context/types.ts';
-import { addArmorWear, adjustedArmor, armorConditionModifier, armorHits, clampArmorHits, normalizeArmorCondition, setArmorHits, wornArmor } from './armorCondition.ts';
+import { addArmorWear, adjustedArmor, armorConditionModifier, armorHits, clampArmorHits, normalizeArmorCondition, repairArmorHits, setArmorHits, wornArmor } from './armorCondition.ts';
 import { resolveArmorAwareSheet } from './armorEffects.ts';
 import { applyEquipmentDamage } from './equipmentDamage.ts';
 import { resolveAreaTarget } from './areaEffects.ts';
@@ -150,7 +150,7 @@ test('legacy saves default pristine; worn items survive switching, repair, and i
 
 test('two-box armor repair preserves remaining hit segments and fractional protection', () => {
   const worn = setArmorHits(undefined, body.id, 34);
-  const repaired = setArmorHits(worn, body.id, armorHits(worn, body.id) - 10);
+  const repaired = repairArmorHits(worn, body.id);
   assert.equal(armorHits(repaired, body.id), 24);
   const effective = adjustedArmor(body, repaired)!;
   assert.equal(effective.dtNormal, 4.75);
@@ -216,6 +216,56 @@ test('armor repair changes only the selected piece after GM confirmation', async
     assert.equal(updateCount, 1);
     assert.match(renderText(), /24\s*\/50 hits/);
     assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 24);
+    assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 17);
+  } finally {
+    if (renderer) await act(async () => renderer!.unmount());
+    globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});
+
+test('armor repair confirmation subtracts from latest saved wear without changing other armor', async () => {
+  const { ArmorConditionMeter } = await loadArmorMeter();
+  const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousActEnvironment = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  let currentCharacter: Character = {
+    ...character,
+    armorConditionStates: [
+      { armorId: body.id, hitSegments: 34 },
+      { armorId: helmet.id, hitSegments: 17 },
+    ],
+  };
+  let renderer: ReactTestRenderer | undefined;
+  const setChar = (update: (current: Character) => Character) => {
+    currentCharacter = update(currentCharacter);
+  };
+  const getRepairButton = (accessibilityLabel: string) =>
+    renderer!.root.findByProps({ accessibilityLabel });
+
+  await act(async () => {
+    renderer = create(React.createElement(ArmorConditionMeter, {
+      char: currentCharacter,
+      armor: body,
+      setChar,
+    }));
+  });
+
+  try {
+    await act(async () => getRepairButton('REPAIR ARMOR').props.onPress());
+
+    // Simulate another wear update after the prompt opened, before confirmation.
+    currentCharacter = {
+      ...currentCharacter,
+      armorConditionStates: setArmorHits(currentCharacter.armorConditionStates, body.id, 41),
+    };
+    await act(async () => getRepairButton('Confirm armor repair').props.onPress());
+    await act(async () => renderer!.update(React.createElement(ArmorConditionMeter, {
+      char: currentCharacter,
+      armor: body,
+      setChar,
+    })));
+
+    assert.equal(armorHits(currentCharacter.armorConditionStates, body.id), 31);
     assert.equal(armorHits(currentCharacter.armorConditionStates, helmet.id), 17);
   } finally {
     if (renderer) await act(async () => renderer!.unmount());
