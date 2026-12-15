@@ -15,6 +15,7 @@ import {
 
 const board2dSource = readFileSync(new URL('../components/tactical/BoardCanvas.tsx', import.meta.url), 'utf8');
 const board3dSource = readFileSync(new URL('../components/tactical/Board3DCanvas.tsx', import.meta.url), 'utf8');
+const characterStatusPanelSource = readFileSync(new URL('../components/tactical/CharacterStatusPanel.tsx', import.meta.url), 'utf8');
 
 const palette: CombatStatusBadgePalette = {
   border: '#334433',
@@ -91,6 +92,7 @@ test('per-chem addiction entries show the withdrawal badge', () => {
   assert.deepEqual(combatStatusBadgesFor(character({
     addictions: [{ chemId: 'jet', stage: CONDITION_IDS.minorWithdrawal }],
   })), [{ kind: 'withdrawal' }]);
+  assert.match(characterStatusPanelSource, /addictionChemNames\.get\(addiction\.chemId\) \?\? addiction\.lastKnownChemName \?\? addiction\.chemId/);
 });
 
 test('crouching and prone positions produce only their own posture badge', () => {

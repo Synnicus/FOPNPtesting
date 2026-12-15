@@ -26,7 +26,7 @@ import { calcBaseSkills, calcMaxHP } from '@/data/derived';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, recoverMissingCustomGearTagLabels, retainReferencedCampaignStatuses } from '@/data/customRules';
-import { isCampaignStatusDefinition, normalizeCharacterAddictions, resolveHpChange } from '@/data/conditions';
+import { isCampaignStatusDefinition, normalizeCharacterAddictions, rememberDeletedChemName, resolveHpChange } from '@/data/conditions';
 import { discardLoadedAmmoForDeletedType, spendLoadedAmmo } from '@/data/ammo';
 import {
   getBuiltInRaceTagId, getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace,
@@ -885,7 +885,8 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
       if (addictions.length !== normalized.addictions.length
         || addictions.some((addiction, index) =>
           addiction.chemId !== normalized.addictions?.[index]?.chemId
-          || addiction.stage !== normalized.addictions?.[index]?.stage)) {
+          || addiction.stage !== normalized.addictions?.[index]?.stage
+          || addiction.lastKnownChemName !== normalized.addictions?.[index]?.lastKnownChemName)) {
         normalized = { ...normalized, addictions };
       }
     }
@@ -4233,10 +4234,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
   const deleteCustomConsumable = useCallback((id: string) => {
-    setState(s => ({
-      ...s,
-      customConsumables: s.customConsumables.filter(consumable => consumable.id !== id),
-    }));
+    setState(s => {
+      const chem = s.customConsumables.find(consumable => consumable.id === id && consumable.category === 'chem');
+      return {
+        ...s,
+        customConsumables: s.customConsumables.filter(consumable => consumable.id !== id),
+        ...(chem ? {
+          characters: s.characters.map(character =>
+            character.addictions?.some(addiction => addiction.chemId === id)
+              ? {
+                ...character,
+                addictions: rememberDeletedChemName(character.addictions, id, chem.name),
+              }
+              : character),
+        } : {}),
+      };
+    });
   }, []);
 
   // ─── Custom Tools ─────────────────────────────────────────────────────────

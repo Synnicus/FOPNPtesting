@@ -555,8 +555,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     ...getChemProfileChoices(customConsumables),
     ...ALCOHOL_CONSUMABLES.map(({ id, name, description }) => ({ id, name, description })),
   ];
-  const addictionChemName = (chemId: string) =>
-    addictionChemChoices.find(chem => chem.id === chemId)?.name ?? chemId;
+  const addictionChemName = (chemId: string, lastKnownChemName?: string) =>
+    addictionChemChoices.find(chem => chem.id === chemId)?.name ?? lastKnownChemName ?? chemId;
   const openAddictionCausePicker = (stageId: string, legacyStatusId?: string) => {
     if (!isAddictionStatusId(stageId)) return;
     setPendingAddictionStageId(stageId);
@@ -2944,7 +2944,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
               {(char.addictions ?? []).map(addiction => {
                 const status = addictionStatusOptions.find(condition => condition.id === addiction.stage);
                 if (!status) return null;
-                const chemName = addictionChemName(addiction.chemId);
+                const chemName = addictionChemName(addiction.chemId, addiction.lastKnownChemName);
                 return (
                   <View key={addiction.chemId} testID={`character-active-addiction-${addiction.chemId}`} style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.destructive + '66', backgroundColor: colors.destructive + '12', gap: 6 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
@@ -3300,7 +3300,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
             const legacyStatusId = pendingAddictionLegacyStatusId;
             setChar(current => ({
               ...current,
-              addictions: setCharacterAddiction(current.addictions, chem.id, stage),
+              addictions: setCharacterAddiction(current.addictions, chem.id, stage, chem.name),
               conditions: legacyStatusId
                 ? (current.conditions ?? []).filter(id => id !== legacyStatusId)
                 : current.conditions,

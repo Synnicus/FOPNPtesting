@@ -12,6 +12,8 @@ import {
   isAddictionStatusId,
   isCampaignStatusDefinition,
   isHealingBlocked,
+  normalizeCharacterAddictions,
+  rememberDeletedChemName,
   setCharacterAddiction,
   resolveHpChange,
 } from './conditions.ts';
@@ -45,6 +47,30 @@ test('addiction stages are tracked and updated independently per chem', () => {
   assert.equal(modifiers.blocksHealing, true);
   assert.deepEqual(modifiers.active.map(condition => condition.sourceChemId), ['psycho', 'jet']);
   assert.notEqual(modifiers.active[0].id, modifiers.active[1].id);
+});
+
+test('custom chem names survive addiction updates, deletion, and normalization', () => {
+  const addiction = setCharacterAddiction(undefined, 'custom-chem-1', CONDITION_IDS.minorWithdrawal, 'Ashen Tonic');
+  const progressed = setCharacterAddiction(addiction, 'custom-chem-1', CONDITION_IDS.majorWithdrawal);
+  const afterDelete = rememberDeletedChemName(progressed, 'custom-chem-1', 'Ashen Tonic');
+  assert.deepEqual(afterDelete, [{
+    chemId: 'custom-chem-1',
+    stage: CONDITION_IDS.majorWithdrawal,
+    lastKnownChemName: 'Ashen Tonic',
+  }]);
+  assert.deepEqual(normalizeCharacterAddictions(afterDelete), afterDelete);
+  assert.equal(isCharacterAddictionList(afterDelete), true);
+});
+
+test('deleting a chem only updates its addiction name and preserves IDs and stages', () => {
+  const addictions = [
+    { chemId: 'custom-chem-1', stage: CONDITION_IDS.minorWithdrawal },
+    { chemId: 'jet', stage: CONDITION_IDS.addictionRecovery },
+  ];
+  assert.deepEqual(rememberDeletedChemName(addictions, 'custom-chem-1', 'Ashen Tonic'), [
+    { chemId: 'custom-chem-1', stage: CONDITION_IDS.minorWithdrawal, lastKnownChemName: 'Ashen Tonic' },
+    { chemId: 'jet', stage: CONDITION_IDS.addictionRecovery },
+  ]);
 });
 
 test('minor withdrawal applies AGI/PER penalties and blocks healing', () => {

@@ -251,7 +251,7 @@ export default function CharacterStatusPanel({
 
         {addictions.map(addiction => {
           const definition = getConditionDefinition(addiction.stage, campaignStatuses);
-          const chemName = addictionChemNames.get(addiction.chemId) ?? addiction.chemId;
+          const chemName = addictionChemNames.get(addiction.chemId) ?? addiction.lastKnownChemName ?? addiction.chemId;
           return (
             <ReadoutCard
               key={addiction.chemId}

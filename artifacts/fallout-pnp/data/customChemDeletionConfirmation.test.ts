@@ -25,6 +25,8 @@ test('custom chem deletion warns with every matching campaign tag and retains ta
   assert.match(confirmationSource, /buildCustomChemDeletionMessage\(chem\.name, matchingTags\)/);
   assert.match(confirmationSource, /onConfirm: \(\) => deleteCustomConsumable\(chem\.id\)/);
   assert.match(equipmentSource, /item\.category === 'chem'[\s\S]*?confirmDeleteCustomChem\(item as CustomConsumable\)/);
+  assert.match(deletionSource, /const chem = s\.customConsumables\.find\(consumable => consumable\.id === id && consumable\.category === 'chem'\)/);
+  assert.match(deletionSource, /rememberDeletedChemName\(character\.addictions, id, chem\.name\)/);
   assert.match(deletionSource, /customConsumables: s\.customConsumables\.filter\(consumable => consumable\.id !== id\)/);
   assert.doesNotMatch(deletionSource, /campaignChemTags/);
 

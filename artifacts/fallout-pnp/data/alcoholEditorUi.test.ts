@@ -33,7 +33,7 @@ test('withdrawal stage is selected before causes and causes are added from activ
   assert.doesNotMatch(chemPicker, /setShowAddictionStagePick\(true\)/);
   assert.match(chemPicker, /title=\{pendingAddictionStageId/);
   assert.match(chemPicker, /items=\{addictionChemChoices\}/);
-  assert.match(chemPicker, /setCharacterAddiction\(current\.addictions, chem\.id, stage\)/);
+  assert.match(chemPicker, /setCharacterAddiction\(current\.addictions, chem\.id, stage, chem\.name\)/);
   assert.match(chemPicker, /conditions: legacyStatusId[\s\S]*filter\(id => id !== legacyStatusId\)/);
   assert.match(stagePicker, /title="ADDICTION STAGE"/);
   assert.match(stagePicker, /items=\{addictionStatusOptions\}/);

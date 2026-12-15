@@ -33,6 +33,10 @@ export function isCharacterAddiction(value: unknown): value is CharacterAddictio
   return typeof record.chemId === 'string'
     && record.chemId.trim().length > 0
     && record.chemId.length <= 128
+    && (record.lastKnownChemName === undefined
+      || typeof record.lastKnownChemName === 'string'
+      && record.lastKnownChemName.trim().length > 0
+      && record.lastKnownChemName.length <= 200)
     && typeof record.stage === 'string'
     && isAddictionStatusId(record.stage);
 }
@@ -49,7 +53,11 @@ export function normalizeCharacterAddictions(value: unknown): CharacterAddiction
   const byChemId = new Map<string, CharacterAddiction>();
   for (const entry of value) {
     if (isCharacterAddiction(entry)) {
-      byChemId.set(entry.chemId, { chemId: entry.chemId, stage: entry.stage });
+      byChemId.set(entry.chemId, {
+        chemId: entry.chemId,
+        stage: entry.stage,
+        ...(entry.lastKnownChemName ? { lastKnownChemName: entry.lastKnownChemName } : {}),
+      });
     }
   }
   return [...byChemId.values()];
@@ -59,13 +67,30 @@ export function setCharacterAddiction(
   addictions: readonly CharacterAddiction[] | undefined,
   chemId: string,
   stage: AddictionStatusId,
+  lastKnownChemName?: string,
 ): CharacterAddiction[] {
   const normalizedId = chemId.trim();
   if (!normalizedId) return [...(addictions ?? [])];
+  const existing = addictions?.find(addiction => addiction.chemId === normalizedId);
+  const savedName = lastKnownChemName?.trim() || existing?.lastKnownChemName;
   return [
     ...(addictions ?? []).filter(addiction => addiction.chemId !== normalizedId),
-    { chemId: normalizedId, stage },
+    { chemId: normalizedId, stage, ...(savedName ? { lastKnownChemName: savedName } : {}) },
   ];
+}
+
+export function rememberDeletedChemName(
+  addictions: readonly CharacterAddiction[] | undefined,
+  chemId: string,
+  chemName: string,
+): CharacterAddiction[] | undefined {
+  const name = chemName.trim();
+  if (!name || !addictions?.some(addiction => addiction.chemId === chemId)) {
+    return addictions ? [...addictions] : undefined;
+  }
+  return addictions.map(addiction => addiction.chemId === chemId
+    ? { ...addiction, lastKnownChemName: name }
+    : addiction);
 }
 
 export interface ConditionDefinition {

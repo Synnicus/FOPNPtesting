@@ -882,6 +882,8 @@ export type AddictionStatusId = 'minorWithdrawal' | 'majorWithdrawal' | 'addicti
 export interface CharacterAddiction {
   chemId: string;
   stage: AddictionStatusId;
+  /** Last-known profile name for causes whose custom chem is no longer available. */
+  lastKnownChemName?: string;
 }
 
 export interface Character {

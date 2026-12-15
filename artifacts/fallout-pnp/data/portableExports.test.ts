@@ -215,6 +215,23 @@ test('condition survives character/campaign bundles including unequipped custom 
   if (loaded.ok && loaded.source === 'portable') assert.deepEqual(loaded.bundle.state.characters[0].armorConditionStates, wornCharacter.armorConditionStates);
 });
 
+test('portable campaign export and import preserve last-known addiction chem names', () => {
+  const characterWithAddiction: Character = {
+    ...character,
+    addictions: [{
+      chemId: 'deleted-custom-chem',
+      stage: 'minorWithdrawal',
+      lastKnownChemName: 'Ashen Tonic',
+    }],
+  };
+  const portable = createCampaignBundle({ ...state, characters: [characterWithAddiction] }, []);
+  const imported = parseCampaignFile(JSON.stringify(portable));
+  assert.equal(imported.ok, true);
+  if (imported.ok && imported.source === 'portable') {
+    assert.deepEqual(imported.bundle.state.characters[0].addictions, characterWithAddiction.addictions);
+  }
+});
+
 test('campaign portrait restoration failure prevents commit and removes newly restored assets', async () => {
   const characters = [character, { ...character, id: 'character-2', name: 'Second Courier' }];
   const assets = characters
