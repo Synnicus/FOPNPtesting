@@ -236,8 +236,8 @@ test('replacing a character from an individual file commits its imported injury 
   );
   assert.match(
     appContextSource,
-    /const migratedCharacter = migrateLegacyTraitPerks\(importedCharacter\);/,
-    'the campaign replacement starts with the incoming character',
+    /const migratedCharacter = migrateLegacyTraitPerks\(\s*discardNonGhoulRadiationHealingProgress\(importedCharacter\),\s*\);/,
+    'the campaign replacement starts with the incoming character after removing stale non-Ghoul progress',
   );
   assert.match(
     appContextSource,

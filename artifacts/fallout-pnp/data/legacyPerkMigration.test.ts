@@ -84,7 +84,8 @@ test('removed duplicate trait perks are no longer offered in the perk catalog', 
 
 test('campaign loads and character add/update paths apply the migration', () => {
   const appContext = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
-  assert.match(appContext, /let normalized = migrateLegacyTraitPerks\(character\)/);
+  assert.match(appContext,
+    /let normalized = discardNonGhoulRadiationHealingProgress\(migrateLegacyTraitPerks\(character\)\)/);
   assert.match(appContext, /characters:\s*\(parsed\.characters \?\? \[\]\)\.map\(normalizeCharacter\)/);
   assert.equal([...appContext.matchAll(/migrateLegacyTraitPerks\(char\)/g)].length, 2);
 });

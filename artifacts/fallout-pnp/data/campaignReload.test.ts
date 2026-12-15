@@ -1944,6 +1944,52 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           assert.equal(current().characters[0].currentHp, hpBeforeRadiation,
             'invalid saved progress cannot grant unexpected healing');
         }
+
+        const importedHuman: Character = {
+          ...ghoul,
+          id: 'imported-human-with-ghoul-progress',
+          name: 'Imported Human',
+          race: 'human',
+          currentHp: 6,
+          accumulatedRadiation: 321,
+          ghoulRadiationHealingRemainder: 7,
+        };
+        await act(async () => {
+          assert.deepEqual(
+            await current().importCampaign(JSON.stringify({
+              ...fixture,
+              characters: [importedHuman],
+              mutantGhoulRadiationRules: true,
+              ghoulRadiationHealingOption: 2,
+            })),
+            { ok: true },
+            'campaign import accepts a valid legacy remainder on a non-Ghoul',
+          );
+        });
+        assert.equal(current().characters[0].ghoulRadiationHealingRemainder, undefined,
+          'campaign import removes Ghoul-only progress from a non-Ghoul');
+        assert.equal(current().characters[0].currentHp, 6, 'campaign import leaves HP unchanged');
+        assert.equal(current().characters[0].accumulatedRadiation, 321,
+          'campaign import leaves accumulated radiation unchanged');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters[0].ghoulRadiationHealingRemainder,
+          undefined,
+          'campaign autosave does not retain progress on a non-Ghoul',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const staleNonGhoulSave = JSON.parse(storage.get(STORAGE_KEY)!);
+        staleNonGhoulSave.characters[0].ghoulRadiationHealingRemainder = 5;
+        storage.set(STORAGE_KEY, JSON.stringify(staleNonGhoulSave));
+        const reloadedHuman = await mount();
+        assert.equal(reloadedHuman.characters[0].ghoulRadiationHealingRemainder, undefined,
+          'saved-campaign reload removes Ghoul-only progress from a non-Ghoul');
+        assert.equal(reloadedHuman.characters[0].currentHp, 6, 'saved-campaign reload leaves HP unchanged');
+        assert.equal(reloadedHuman.characters[0].accumulatedRadiation, 321,
+          'saved-campaign reload leaves accumulated radiation unchanged');
+
         await act(async () => {
           assert.deepEqual(await current().importCampaign(raw), { ok: true }, 'restore the lifecycle fixture');
         });
@@ -2434,6 +2480,64 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           [destinationStatus.id],
           'only a status defined by the destination catalog resolves as an active named condition',
         );
+      } finally {
+        if (renderer) await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+      }
+    });
+
+    await t.test('individual character import discards old Ghoul progress on non-Ghouls', async () => {
+      storage.clear();
+      campaign = undefined;
+      const importedCharacter: Character = {
+        ...legacyNpc,
+        id: 'individual-non-ghoul-with-ghoul-progress',
+        name: 'Imported Human',
+        race: 'human',
+        currentHp: 6,
+        accumulatedRadiation: 321,
+        ghoulRadiationHealingRemainder: 7,
+      };
+      const parsed = parseIndividualFile(JSON.stringify(createCharacterBundle(importedCharacter, [], [])));
+      assert.ok(parsed.ok && parsed.kind === 'character',
+        'the individual character file with stale progress parses');
+      if (!parsed.ok || parsed.kind !== 'character') {
+        throw new Error('Expected a valid individual character file');
+      }
+
+      try {
+        const empty = await mount();
+        await act(async () => {
+          empty.importIndividualCharacterBundle(parsed.bundle, 'keep', true);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        const imported = currentCampaign().characters.find(item => item.id === importedCharacter.id);
+        assert.ok(imported, 'the individual character appears in the active campaign');
+        assert.equal(imported.ghoulRadiationHealingRemainder, undefined,
+          'individual import removes Ghoul-only progress from a non-Ghoul');
+        assert.equal(imported.currentHp, 6, 'individual import leaves HP unchanged');
+        assert.equal(imported.accumulatedRadiation, 321,
+          'individual import leaves accumulated radiation unchanged');
+        assert.equal(
+          JSON.parse(storage.get(STORAGE_KEY)!).characters.find(
+            (character: Character) => character.id === importedCharacter.id,
+          )?.ghoulRadiationHealingRemainder,
+          undefined,
+          'the saved campaign does not retain the stale remainder',
+        );
+
+        await act(async () => renderer!.unmount());
+        renderer = undefined;
+        campaign = undefined;
+        const reloaded = await mount();
+        const restored = reloaded.characters.find(item => item.id === importedCharacter.id);
+        assert.ok(restored, 'the imported character survives reopening the app');
+        assert.equal(restored.ghoulRadiationHealingRemainder, undefined,
+          'reloading the imported character does not restore stale progress');
+        assert.equal(restored.currentHp, 6, 'reloading leaves HP unchanged');
+        assert.equal(restored.accumulatedRadiation, 321,
+          'reloading leaves accumulated radiation unchanged');
       } finally {
         if (renderer) await act(async () => renderer!.unmount());
         renderer = undefined;

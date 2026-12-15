@@ -313,6 +313,11 @@ function applyCharacterRadiationGain(
   return applyRadiationGain(character, amount, character.maxHp, healingDivisor);
 }
 
+function discardNonGhoulRadiationHealingProgress<T extends Character>(character: T): T {
+  if (character.race === 'ghoul' || character.ghoulRadiationHealingRemainder === undefined) return character;
+  return { ...character, ghoulRadiationHealingRemainder: undefined };
+}
+
 function charMaxAP(
   c: Character,
   allArmor: readonly Armor[],
@@ -850,7 +855,7 @@ function normalizeArmorEffectsData(parsed: AppState): AppState {
     ? armor
     : { ...armor, effects: { special: {}, skills: {} } };
   const normalizeCharacter = (character: Character): Character => {
-    let normalized = migrateLegacyTraitPerks(character);
+    let normalized = discardNonGhoulRadiationHealingProgress(migrateLegacyTraitPerks(character));
     if (normalized.boardAppearance !== undefined && !isCharacterBoardAppearance(normalized.boardAppearance)) {
       const { boardAppearance: _invalidBoardAppearance, ...withoutInvalidBoardAppearance } = normalized;
       normalized = withoutInvalidBoardAppearance;
@@ -2052,7 +2057,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (candidate, importedCharacter, replaceExisting) => {
         // Keep campaign-status IDs on the character; their names come only from
         // the destination campaign's catalog, which this character transfer never replaces.
-        const migratedCharacter = migrateLegacyTraitPerks(importedCharacter);
+        const migratedCharacter = migrateLegacyTraitPerks(
+          discardNonGhoulRadiationHealingProgress(importedCharacter),
+        );
         const existingCharacter = candidate.characters.find(character => character.id === migratedCharacter.id);
         if (!existingCharacter) {
           const allWeapons = [...BUILT_IN_WEAPONS, ...candidate.customWeapons];
