@@ -807,7 +807,7 @@ function reconcileInitiativeCharacters(parsed: AppState): AppState {
         const driverEntry = vehicle.vehicleCrew?.pilotCharacterId
           ? initiativeEntries.find(entry => entry.characterId === vehicle.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
           : undefined;
-        return createVehicleInitiativeEntry(vehicle, driverEntry);
+        return createVehicleInitiativeEntry(vehicle, driverEntry, undefined, currentRound);
       });
     initiativeEntries = [...initiativeEntries, ...migratedVehicleEntries];
   }
@@ -1967,7 +1967,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         : normalized;
       const previousCharacter = s.characters.find(c => c.id === migratedCharacter.id);
       const characterAfterRaceChange = previousCharacter
-        ? applyGhoulRaceChange(characterWithNpcAmmo, previousCharacter.race, characterWithNpcAmmo.race)
+        ? {
+            ...applyGhoulRaceChange(characterWithNpcAmmo, previousCharacter.race, characterWithNpcAmmo.race),
+            ...(previousCharacter.vehicle && characterWithNpcAmmo.vehicle
+              && previousCharacter.vehicleTurnSpentRound !== undefined
+              ? { vehicleTurnSpentRound: previousCharacter.vehicleTurnSpentRound }
+              : {}),
+          }
         : characterWithNpcAmmo;
       const updatedCharacters = s.characters.map(c => c.id === migratedCharacter.id ? characterAfterRaceChange : c);
       let updatedInitiativeEntries = syncVehicleInitiativeEntries(
@@ -2000,7 +2006,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : undefined;
         updatedInitiativeEntries = syncVehicleInitiativeEntries([
           ...updatedInitiativeEntries,
-          createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry),
+          createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry, undefined, s.currentRound),
         ], updatedCharacters);
       }
       const activeEntryId = updatedInitiativeEntries.some(entry => entry.id === s.activeEntryId)
@@ -2099,12 +2105,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           [...BUILT_IN_WEAPONS, ...candidate.customWeapons],
           [...AMMO_TYPES, ...candidate.customAmmo],
         );
-        const characterWithNpcAmmo = candidate.automaticInventoryTrackingEnabled
+        const normalizedCharacterWithNpcAmmo = candidate.automaticInventoryTrackingEnabled
           ? provisionNpcAmmo(normalized, [...BUILT_IN_WEAPONS, ...candidate.customWeapons], [
               ...AMMO_TYPES,
               ...candidate.customAmmo,
             ])
           : normalized;
+        const characterWithNpcAmmo = {
+          ...normalizedCharacterWithNpcAmmo,
+          ...(existingCharacter.vehicle && normalizedCharacterWithNpcAmmo.vehicle
+            && existingCharacter.vehicleTurnSpentRound !== undefined
+            ? { vehicleTurnSpentRound: existingCharacter.vehicleTurnSpentRound }
+            : {}),
+        };
         const characterAfterRaceChange = applyGhoulRaceChange(
           characterWithNpcAmmo,
           existingCharacter.race,
@@ -2144,7 +2157,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             : undefined;
           updatedInitiativeEntries = syncVehicleInitiativeEntries([
             ...updatedInitiativeEntries,
-            createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry),
+            createVehicleInitiativeEntry(characterAfterRaceChange, driverEntry, undefined, candidate.currentRound),
           ], updatedCharacters);
         }
         const activeEntryId = updatedInitiativeEntries.some(entry => entry.id === candidate.activeEntryId)
@@ -3495,6 +3508,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const sorted = syncVehicleInitiativeEntries(entries, latestState.current.characters);
     setState(s => ({
       ...s,
+      characters: s.characters.map(character => character.vehicle
+        ? { ...character, vehicleTurnSpentRound: undefined }
+        : character),
       initiativeEntries: sorted.map((e, i) => ({ ...e, isActive: i === 0, hasActed: false })),
       tacticalBoard: { ...s.tacticalBoard, tokens: s.tacticalBoard.tokens.map(t => ({ ...t, path: undefined, lastMovedRound: undefined, movementTurn: undefined, movedMeters: 0, driverAttackedRound: undefined })) },
       tacticalError: null,
@@ -3519,6 +3535,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tempAC: 0,
           combatDefenseSuppressed: false,
           revivedNoAPUntilRound: undefined,
+          ...(c.vehicle ? { vehicleTurnSpentRound: undefined } : {}),
         };
       }),
       initiativeEntries: [],
@@ -3632,7 +3649,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // knocked out, consume one KO turn NOW (their skipped turn is over).
       let chars = s.characters.map(c => {
         if (c.id === currentActive?.characterId) {
-          if (currentActive?.turnKind === 'vehicle') return c;
+          if (currentActive?.turnKind === 'vehicle') {
+            return { ...c, vehicleTurnSpentRound: s.currentRound };
+          }
           return statusTick({
             ...c,
             tempAC: c.combatDefenseSuppressed ? 0 : c.tempAC + c.currentAP,

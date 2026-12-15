@@ -925,6 +925,8 @@ export interface Character {
   boardAppearance?: CharacterBoardAppearance;
   /** Present when this saved NPC-shaped combat record is a persistent vehicle. */
   vehicle?: VehicleProfile;
+  /** Combat round in which this vehicle already took its vehicle turn. */
+  vehicleTurnSpentRound?: number;
   /** Crew assignments belong to this deployed vehicle, not its reusable template. */
   vehicleCrew?: {
     pilotCharacterId?: string;

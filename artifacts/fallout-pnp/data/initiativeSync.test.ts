@@ -230,14 +230,46 @@ test('stored vehicles leave turn order and redeploy at their current driver init
   ]);
 });
 
+test('redeploying preserves a vehicle turn spent this round but not in later rounds', () => {
+  const pilot = driverEntry('pilot', 12, 4);
+  const vehicle = vehicleCharacter('truck', 'pilot');
+
+  const unactedEntry = createVehicleInitiativeEntry(vehicle, pilot, undefined, 3);
+  assert.equal(unactedEntry.hasActed, false, 'an unacted vehicle remains eligible');
+
+  const actedVehicle = { ...vehicle, vehicleTurnSpentRound: 3 };
+  const spentEntry = createVehicleInitiativeEntry(actedVehicle, pilot, undefined, 3);
+  const storedEntries = syncVehicleInitiativeEntries(
+    [pilot, spentEntry],
+    [{ ...actedVehicle, inStorage: true }],
+  );
+  const redeployedEntry = createVehicleInitiativeEntry(actedVehicle, pilot, undefined, 3);
+  const restoredEntries = syncVehicleInitiativeEntries(
+    [...storedEntries, redeployedEntry],
+    [actedVehicle],
+  );
+  assert.equal(
+    restoredEntries.find(entry => entry.turnKind === 'vehicle')?.hasActed,
+    true,
+    'redeployment in the spent round restores its acted state',
+  );
+
+  const nextRoundEntry = createVehicleInitiativeEntry(actedVehicle, pilot, undefined, 4);
+  assert.equal(nextRoundEntry.hasActed, false, 'the next round restores eligibility');
+});
+
 test('initiative setup includes vehicles and each vehicle turn resolves on its own turn', () => {
   const appSource = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const contextSource = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
+  const initiativeSyncSource = readFileSync(new URL('./initiativeSync.ts', import.meta.url), 'utf8');
   const visualizerSource = readFileSync(new URL('../components/CombatVisualizerModal.tsx', import.meta.url), 'utf8');
   assert.match(appSource, /const initiativeSetupVehicles = activeCharacters\.filter\(c => c\.vehicle/);
   assert.match(appSource, /createVehicleInitiativeEntry\(vehicle, driverEntry\)/);
   assert.match(appSource, /END VEHICLE TURN/);
   assert.match(contextSource, /currentActive\?\.turnKind === 'vehicle'/);
+  assert.match(contextSource, /vehicleTurnSpentRound: s\.currentRound/);
+  assert.match(initiativeSyncSource, /vehicleTurnSpentRound === currentRound/);
+  assert.match(contextSource, /characters: s\.characters\.map\(character => character\.vehicle/);
   assert.match(contextSource, /resolveDrivingVehicleTurn\(/);
   assert.match(contextSource, /End each vehicle turn in driver-initiative order/);
   assert.match(contextSource, /initiativeEntries = syncVehicleInitiativeEntries\(initiativeEntries, characters\)/);

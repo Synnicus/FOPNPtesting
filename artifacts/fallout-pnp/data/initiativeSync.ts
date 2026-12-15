@@ -27,6 +27,7 @@ export function createVehicleInitiativeEntry(
   vehicle: Character,
   driverEntry?: InitiativeEntry,
   id = `init-${vehicle.id}`,
+  currentRound?: number,
 ): InitiativeEntry {
   const driverInitiative = driverEntry && driverEntry.turnKind !== 'vehicle'
     ? driverEntry.initiative
@@ -47,7 +48,7 @@ export function createVehicleInitiativeEntry(
     armorClass: vehicle.vehicle?.armorClass ?? vehicle.armorClass,
     tempAC: 0,
     position: vehicle.position,
-    hasActed: false,
+    hasActed: currentRound !== undefined && vehicle.vehicleTurnSpentRound === currentRound,
     isActive: false,
   };
 }
