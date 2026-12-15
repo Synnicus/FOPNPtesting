@@ -59,6 +59,71 @@ export interface Chem {
   isMultiStage: boolean;
 }
 
+export interface ChemAddictionCheckResult {
+  roll: number | null;
+  baseChance: number;
+  adjustedChance: number;
+  addicted: boolean;
+  immune: boolean;
+  notes: string[];
+}
+
+function parseAddictionChance(value: string | undefined): number {
+  if (!value || /^not addictive$/i.test(value.trim())) return 0;
+  const match = value.match(/(\d+(?:\.\d+)?)\s*%/);
+  if (!match) return 0;
+  return Math.max(0, Math.min(100, Number(match[1])));
+}
+
+/** Resolve the manual's d100 chem-dependency check, including trait/perk odds. */
+export function resolveChemAddictionCheck(
+  chem: Pick<Chem, 'id' | 'name' | 'addictionChance'>,
+  traits: readonly string[] = [],
+  perks: readonly { perkId: string }[] = [],
+  roll?: number,
+): ChemAddictionCheckResult {
+  const baseChance = parseAddictionChance(chem.addictionChance);
+  const traitSet = new Set(traits);
+  const perkSet = new Set(perks.map(perk => perk.perkId));
+  const notes: string[] = [];
+  const immune = perkSet.has('natural_chem_resistant');
+  if (immune) notes.push('Natural Chem Resistant: immune to addiction');
+
+  let adjustedChance = baseChance;
+  if (traitSet.has('chem_reliant')) {
+    adjustedChance *= 2;
+    notes.push('Chem Reliant: addiction chance ×2');
+  }
+  if (traitSet.has('chem_resistant')) {
+    adjustedChance *= 0.5;
+    notes.push('Chem Resistant: addiction chance ×0.5');
+  }
+  if (perkSet.has('flower_child')) {
+    adjustedChance *= 0.5;
+    notes.push('Flower Child: addiction chance ×0.5');
+  }
+  if (chem.id === 'psycho' && perkSet.has('psychotic')) {
+    adjustedChance *= 0.5;
+    notes.push('Psychotic: Psycho addiction chance ×0.5');
+  }
+  adjustedChance = Math.max(0, Math.min(100, adjustedChance));
+
+  if (baseChance === 0 || immune || roll === undefined) {
+    return { roll: null, baseChance, adjustedChance: immune ? 0 : adjustedChance, addicted: false, immune, notes };
+  }
+  if (!Number.isInteger(roll) || roll! < 1 || roll! > 100) {
+    throw new RangeError('Chem addiction check requires a whole-number d100 roll from 1 to 100.');
+  }
+  return {
+    roll: roll!,
+    baseChance,
+    adjustedChance,
+    addicted: roll! <= adjustedChance,
+    immune: false,
+    notes,
+  };
+}
+
 /** Stable profile condition ID used by campaign-defined chem group conditions. */
 export function getCampaignChemConditionTagId(tagId: string): string {
   return `campaign-chem-${tagId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;

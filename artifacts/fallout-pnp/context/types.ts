@@ -84,7 +84,7 @@ export type CharacterType = 'pc' | 'npc';
 export type VehicleCategory =
   | 'car' | 'truck' | 'motorcycle' | 'boat' | 'aircraft' | 'apc' | 'tank' | 'trailer' | 'artillery';
 export type VehicleCombatSoundProfileId = VehicleCategory;
-export type VehicleSystemKind = 'structure' | 'engine' | 'controls' | 'drive' | 'tire' | 'tread' | 'other';
+export type VehicleSystemKind = 'structure' | 'engine' | 'controls' | 'drive' | 'tire' | 'tread' | 'weapon' | 'other';
 export type RaceType =
   | 'human' | 'ghoul' | 'superMutant' | 'halfMutant' | 'robot'
   | 'deathclaw' | 'dog' | 'molerat' | 'yaoguai'
@@ -876,7 +876,7 @@ export interface CharacterBoardAppearance {
 }
 
 // ─── Character ────────────────────────────────────────────────────────────────
-export type AddictionStatusId = 'minorWithdrawal' | 'majorWithdrawal' | 'addictionRecovery';
+export type AddictionStatusId = 'dependent' | 'minorWithdrawal' | 'majorWithdrawal' | 'addictionRecovery';
 
 /** Withdrawal/recovery stage tracked independently for each chem profile. */
 export interface CharacterAddiction {

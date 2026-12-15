@@ -1499,7 +1499,8 @@ test('custom perk conditions require every populated group and allow any listed 
 
 test('perk status choices include supported conditions and preserve legacy saved status strings', () => {
   const statuses = getSelectablePerkStatuses(['poisoned', 'hidden']);
-  assert.deepEqual(statuses.slice(0, 4), [
+  assert.deepEqual(statuses.slice(0, 5), [
+    { id: 'dependent', label: 'Chem Dependency' },
     { id: 'minorWithdrawal', label: 'Minor Withdrawal' },
     { id: 'majorWithdrawal', label: 'Major Withdrawal' },
     { id: 'addictionRecovery', label: 'Addiction Recovery' },

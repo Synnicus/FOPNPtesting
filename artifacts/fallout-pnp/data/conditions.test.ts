@@ -20,6 +20,7 @@ import {
 
 test('addiction stages are tracked and updated independently per chem', () => {
   assert.deepEqual(ADDICTION_STATUS_IDS, [
+    CONDITION_IDS.dependent,
     CONDITION_IDS.minorWithdrawal,
     CONDITION_IDS.majorWithdrawal,
     CONDITION_IDS.addictionRecovery,

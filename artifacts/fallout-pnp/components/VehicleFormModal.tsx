@@ -26,7 +26,7 @@ const DAMAGE_TYPES = [
   { id: 'explosion', label: 'Explosion' },
 ] as const;
 
-const SYSTEM_KINDS: VehicleSystemKind[] = ['structure', 'engine', 'controls', 'drive', 'tire', 'tread', 'other'];
+const SYSTEM_KINDS: VehicleSystemKind[] = ['structure', 'engine', 'controls', 'drive', 'tire', 'tread', 'weapon', 'other'];
 
 const textInputStyle = (colors: ReturnType<typeof useColors>) => ({
   color: colors.foreground,
@@ -477,7 +477,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
 
                 {sectionTitle('SYSTEM CONDITION')}
                 <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_400Regular' }}>
-                  Each tire or tread is a separate system. A system is disabled after it loses more than 66% of its HP.
+                  Each tire or tread is a separate system. A system is disabled after it loses more than 66% of its HP. A disabled Weapon system prevents all mounted weapons from firing.
                 </Text>
                 {draft.systems.map(system => (
                   <View key={system.id} style={{ flexDirection: 'row', gap: 6, alignItems: 'center', padding: 7, borderRadius: 7, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>

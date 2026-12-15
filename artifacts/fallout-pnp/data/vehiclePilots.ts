@@ -9,6 +9,15 @@ export interface VehiclePilotDraft {
   drivingSkill: number;
 }
 
+/** Vehicle-mounted attacks spend the assigned gunner's AP, never the vehicle's or pilot's. */
+export function vehicleCombatActionPointOwner(
+  attacker: Character | null | undefined,
+  assignedGunner: Character | null | undefined,
+): Character | null {
+  if (attacker?.vehicle) return assignedGunner ?? null;
+  return attacker ?? null;
+}
+
 export function createVehiclePilotCharacter(draft: VehiclePilotDraft): Character {
   const name = draft.name.trim();
   if (!name) throw new Error('Enter a pilot name.');

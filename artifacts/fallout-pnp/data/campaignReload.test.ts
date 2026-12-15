@@ -3331,12 +3331,13 @@ test('AppProvider campaign storage lifecycle', async (t) => {
           currentCampaign().useInventoryItem(character().id, 'consumable', 'jet', 1, {
             id: 'inventory-chem-effect', kind: 'chem', chemId: 'jet', name: 'Test chem',
             hpMod: 2, isActive: true,
-          });
+          }, undefined, { chemId: 'jet', chemName: 'Jet' });
         });
         assert.equal(quantity('jet'), 0);
         assert.equal(character().currentHp, 3);
         assert.equal(character().currentAP, 6);
         assert.equal(character().effects?.filter(effect => effect.id === 'inventory-chem-effect').length, 1);
+        assert.deepEqual(character().addictions, [{ chemId: 'jet', lastKnownChemName: 'Jet', stage: 'dependent' }]);
         await act(async () => {
           assert.equal(currentCampaign().useInventoryItem(character().id, 'tool', 'doctors_bag', 1), true);
           assert.equal(currentCampaign().useInventoryItem(character().id, 'tool', 'doctors_bag', 1), true);

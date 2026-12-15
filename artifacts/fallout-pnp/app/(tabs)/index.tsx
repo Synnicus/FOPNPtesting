@@ -50,6 +50,7 @@ import {
   aimedBodyTarget,
   aimedTargetArchetype,
   aimedTargetHandWeaponIds,
+  targetedShotApCost,
   vehicleSystemAimRegion,
   type AimedTargetKey,
 } from '@/data/aimedTargeting';
@@ -67,7 +68,7 @@ import { AMMO_TYPES, getAmmoById, describeAmmoAccuracyModifier, describeAmmoMods
 import { getInventoryItemQuantity } from '@/data/inventory';
 import { addCarriedToolProtectionBonuses, applyCarriedToolSkillBonuses, BUILT_IN_TOOLS, getCarriedToolDefensiveBuffs } from '@/data/tools';
 import { makePoisonedEffect, poisonExposuresForAttack, poisonStreamTargetIds, resolvePoisonResistance, resolvePoisonStream, type PoisonResistanceResult, type PoisonStreamExposureResult, type PoisonStreamTarget } from '@/data/poisonEffects';
-import { ALCOHOL_CONSUMABLES, CHEMS, getChem } from '@/data/chems';
+import { ALCOHOL_CONSUMABLES, CHEMS, getChem, resolveChemAddictionCheck } from '@/data/chems';
 import { isConsumableBlockedByRabid } from '@/data/consumables';
 import { CHEM_AP_COST, makeChemEffect, computeEffectModifiers, effectiveSpecial, computePerkStatBonuses } from '@/data/effects';
 import { computeTraitEffects } from '@/data/traits';
@@ -98,6 +99,7 @@ import {
 } from '@/data/combatImpact';
 import { createCombatAttackSoundPlayback, pauseCombatVoiceCuePlayers } from '@/data/combatSoundPlayback';
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
+import { vehicleCombatActionPointOwner } from '@/data/vehiclePilots';
 import {
   resolveVehiclePerformance,
   vehiclePerformanceSummary,
@@ -1540,7 +1542,7 @@ export default function CombatScreen() {
     : null;
   const mountedWeaponVehicle = attacker?.vehicle ? attacker : selectedGunnerVehicle;
   const selectedGunnerSeat = !!selectedGunnerVehicle;
-  const attackActor = attacker?.vehicle ? vehicleGunner : attacker;
+  const attackActor = vehicleCombatActionPointOwner(attacker, vehicleGunner);
   const pilotSheet = vehiclePilot ? resolveCombatSheet(
     vehiclePilot, allArmor, true, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
   ) : null;
@@ -2430,7 +2432,9 @@ export default function CombatScreen() {
       : (isBurst && canBurst)
         ? (wBurst as number)
         : (isAimed && canTarget)
-          ? (vehicleTargeting ? (wTargeted ?? wSingle) : (wTargeted as number))
+          ? (vehicleTargeting
+              ? (wTargeted ?? wSingle)
+              : targetedShotApCost(wSingle, wTargeted, targetedBodyPart !== null))
           : wSingle;
   const traitAPDelta = (traitEffects.attackAPPenalty ?? 0) - (fastShotApplies ? (traitEffects.attackAPDiscount ?? 0) : 0);
   const effectiveAPCost = calculateAttackApCost({
@@ -3445,12 +3449,31 @@ export default function CombatScreen() {
     }
     const chem = getChem(chemId);
     if (!chem) return;
+    const alreadyDependent = (attacker.addictions ?? []).some(addiction => addiction.chemId === chem.id);
+    const addictionCheck = alreadyDependent
+      ? null
+      : resolveChemAddictionCheck(
+          chem,
+          attacker.traits,
+          attacker.perks,
+          undefined,
+        );
+    const checkedAddiction = addictionCheck && addictionCheck.baseChance > 0 && !addictionCheck.immune
+      ? resolveChemAddictionCheck(
+          chem,
+          attacker.traits,
+          attacker.perks,
+          percentileRoll(rollD10(), rollD10()),
+        )
+      : addictionCheck;
     const used = useInventoryItem(
       attacker.id,
       'consumable',
       chem.id,
       CHEM_AP_COST,
       makeChemEffect(chem, 0),
+      undefined,
+      checkedAddiction?.addicted ? { chemId: chem.id, chemName: chem.name } : undefined,
     );
     if (!used) {
       if (attacker.currentAP < CHEM_AP_COST) {
@@ -3467,6 +3490,20 @@ export default function CombatScreen() {
       'action',
       attacker.id,
     );
+    if (alreadyDependent) {
+      app.addCombatLogEntry(`${attacker.name} is already dependent on ${chem.name}; no new addiction check was needed.`, 'action', attacker.id);
+    } else if (checkedAddiction) {
+      const result = checkedAddiction.roll === null
+        ? checkedAddiction.immune
+          ? 'immune to addiction'
+          : 'not addictive'
+        : `d100 ${checkedAddiction.roll} vs. ${checkedAddiction.adjustedChance}% — ${checkedAddiction.addicted ? 'dependency developed' : 'no dependency'}`;
+      app.addCombatLogEntry(
+        `${chem.name} addiction check: ${result}${checkedAddiction.notes.length ? ` (${checkedAddiction.notes.join('; ')})` : ''}.`,
+        'action',
+        attacker.id,
+      );
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   }, [attacker, useInventoryItem, app.addCombatLogEntry]);
 
@@ -7088,13 +7125,19 @@ export default function CombatScreen() {
         customEffects.reloadApOverride ?? AP_COSTS.RELOAD,
       );
       const profileSingle = slotWeapon.apSingle ?? AP_COSTS.ATTACK_SINGLE;
-      const profileAimed = slotWeapon.apTargeted ?? AP_COSTS.ATTACK_AIMED;
+      const profileAimed = targetedShotApCost(
+        profileSingle,
+        slotWeapon.apTargeted ?? AP_COSTS.ATTACK_AIMED,
+        !vehicleTargeting,
+      );
       const profileBurst = slotWeapon.apBurst ?? AP_COSTS.ATTACK_BURST;
       const profileDouble = AP_COSTS.ATTACK_DOUBLE_SHOT;
       const cost = (profile: number, mode: 'single' | 'aimed' | 'burst' | 'double') => {
         const base = isSelectedAttackWeapon
           ? mode === 'single' ? wSingle
-            : mode === 'aimed' ? wTargeted ?? profile
+            : mode === 'aimed' ? (vehicleTargeting
+                ? wTargeted ?? profile
+                : targetedShotApCost(wSingle, wTargeted ?? profile, true))
               : mode === 'burst' ? wBurst ?? profile
                 : profileDouble
           : profile;
@@ -7214,7 +7257,15 @@ export default function CombatScreen() {
           && (!automaticInventoryTrackingEnabled || reserve > 0),
         modes: [
           ...(modes.single ? [{ key: 'S' as const, name: 'Single' as const, ap: apCost(slotWeapon.apSingle ?? AP_COSTS.ATTACK_SINGLE) }] : []),
-          ...(modes.targeted && !fastShot ? [{ key: 'A' as const, name: 'Targeted' as const, ap: apCost(slotWeapon.apTargeted ?? AP_COSTS.ATTACK_AIMED) }] : []),
+          ...(modes.targeted && !fastShot ? [{
+            key: 'A' as const,
+            name: 'Targeted' as const,
+            ap: apCost(targetedShotApCost(
+              slotWeapon.apSingle ?? AP_COSTS.ATTACK_SINGLE,
+              slotWeapon.apTargeted ?? AP_COSTS.ATTACK_AIMED,
+              !vehicleTargeting,
+            )),
+          }] : []),
           ...(modes.burst ? [{ key: 'B' as const, name: 'Burst' as const, ap: apCost(slotWeapon.apBurst ?? AP_COSTS.ATTACK_BURST) }] : []),
           ...(slotWeapon.isDoubleShot ? [{ key: 'D' as const, name: 'Double' as const, ap: apCost(AP_COSTS.ATTACK_DOUBLE_SHOT) }] : []),
         ],

@@ -40,6 +40,17 @@ export interface AimedTargetHandWeaponIds {
   right: string | undefined;
 }
 
+/** A specifically selected body location costs at least one AP above a single shot. */
+export function targetedShotApCost(
+  singleCost: number,
+  weaponTargetedCost: number | null | undefined,
+  hasSpecificBodyTarget: boolean,
+): number {
+  if (!hasSpecificBodyTarget) return singleCost;
+  const profiledTargetCost = weaponTargetedCost ?? singleCost + 1;
+  return Math.max(singleCost + 1, profiledTargetCost);
+}
+
 /** Resolve weapon occupancy as shown on the target's left and right arms. */
 export function aimedTargetHandWeaponIds(
   target: Pick<Character, 'leftHandWeaponId' | 'rightHandWeaponId' | 'equippedWeaponId'> | null | undefined,

@@ -7,12 +7,12 @@ import {
 } from './derived.ts';
 import { applySkillPointOperation, canChangeSkillTag, rebaseSkillValue } from './skillAdvancement.ts';
 import { AP_COSTS, AP_COST_LIST } from './apCosts.ts';
-import { getAttackAmmoCost, spendLoadedAmmo } from './ammo.ts';
+import { AMMO_TYPES, getAttackAmmoCost, spendLoadedAmmo } from './ammo.ts';
 import { applyProtection, BUILT_IN_ARMOR, computeCombinedProtection } from './armor.ts';
 import { ARMOR_MAX_HITS, adjustedArmor, armorConditionModifier, clampArmorHits, repairArmorHits, setArmorHits } from './armorCondition.ts';
 import { applyEquipmentDamage } from './equipmentDamage.ts';
 import { computeModEffects, getModById, WEAPON_MOD_DEFS } from './mods.ts';
-import { CHEMS } from './chems.ts';
+import { CHEMS, resolveChemAddictionCheck } from './chems.ts';
 import { CHEM_AP_COST, computeEffectModifiers, makeChemEffect, progressChemEffect } from './effects.ts';
 import { UNCONDITIONAL_ARMOR_CLASS_PERKS } from './unconditionalArmorClassPerks.ts';
 import { BUILT_IN_VEHICLE_WEAPONS } from './vehicleWeapons.ts';
@@ -20,6 +20,17 @@ import { vehicleCrashDamageDice } from './vehicles.ts';
 import { rollVehicleCrashOccupant } from './vehicleCrashRules.ts';
 import { perkPoisonResistanceBonus, perkRadiationResistanceBonus } from './radiation.ts';
 import { resolveArmorAwareSheet } from './armorEffects.ts';
+import { resolveAmmoDamageComponents, resolveDamagePipeline, resolveDamageProtection } from './attackResolution.ts';
+import { targetedShotApCost } from './aimedTargeting.ts';
+import {
+  BUILT_IN_VEHICLES, vehicleCanStartMoving, vehicleIsForcedToHalt,
+  resolveMountedVehicleWeaponChoices, vehicleMovementBlockReason,
+  vehicleSystemLimitations, vehicleSystemStatus,
+} from './vehicles.ts';
+import { resolveVehicleCrewAssignments } from './vehicles.ts';
+import { vehicleCombatActionPointOwner } from './vehiclePilots.ts';
+import { CRITICAL_HIT_TABLE, resolveVehicleCriticalHit } from './criticals.ts';
+import { CONDITION_IDS, setCharacterAddiction } from './conditions.ts';
 
 const stats = (n: number) => ({
   strength: n, perception: n, endurance: n, charisma: n, intelligence: n, agility: n, luck: n,
@@ -170,6 +181,54 @@ test('attack ammo cost and loaded-round spending', () => {
   assert.equal(spendLoadedAmmo(5, 1.5), null);
 });
 
+test('AP, JHP, explosive, and custom ammunition apply protection changes in damage resolution', () => {
+  const ap = AMMO_TYPES.find(ammo => ammo.id === '9mm_ap')!;
+  const jhp = AMMO_TYPES.find(ammo => ammo.id === '9mm_jhp')!;
+  const explosive = AMMO_TYPES.find(ammo => ammo.id === 'rocket_explosive')!;
+
+  const resolve = (ammo: typeof ap, damageType: 'normal' | 'explosion') => {
+    const protection = resolveDamageProtection({
+      baseDT: damageType === 'explosion' ? 2 : 5,
+      baseDR: damageType === 'explosion' ? 60 : 50,
+      ammoIgnoresDT: ammo.ignoresDT,
+      ammoDRModifier: ammo.drMod,
+    });
+    return resolveDamagePipeline({
+      initialDiceDamage: 20,
+      flatDamageBonus: 0,
+      criticalMultiplier: 1,
+      damageThreshold: protection.effectiveDT,
+      damageResistance: protection.effectiveDR,
+      damageResistanceCap: 90,
+    }).finalDamage;
+  };
+  assert.equal(resolve(ap, 'normal'), 10, 'AP bypasses DT but retains DR');
+  assert.equal(resolve(jhp, 'normal'), 9, 'JHP reduces the target DR');
+  assert.equal(resolve(explosive, 'explosion'), 7, 'explosive ammo uses the defender resistance for explosion damage');
+
+  const custom = resolveDamageProtection({
+    baseDT: 8, baseDR: 50, ammoIgnoresDT: true, ammoDRModifier: -20,
+  });
+  assert.deepEqual([custom.effectiveDT, custom.effectiveDR], [0, 30]);
+  const customComponents = resolveAmmoDamageComponents({
+    components: [
+      { id: 'piercing', label: 'Piercing', type: 'normal', dmgDieCount: 1, dmgDie: 10, dmgBonus: 0 },
+      { id: 'blast', label: 'Blast', type: 'explosion', dmgDieCount: 1, dmgDie: 10, dmgBonus: 0 },
+    ],
+    rollDie: () => 10,
+    resolveProtection: damageType => {
+      const protection = resolveDamageProtection({
+        baseDT: damageType === 'explosion' ? 0 : 8,
+        baseDR: 50,
+        ammoIgnoresDT: true,
+        ammoDRModifier: -20,
+      });
+      return { damageThreshold: protection.effectiveDT, damageResistance: protection.effectiveDR };
+    },
+  });
+  assert.deepEqual(customComponents.components.map(component => component.finalHp), [7, 7]);
+});
+
 // ─── armor.ts / armorCondition.ts / equipmentDamage.ts ───────────────────────
 
 test('damage threshold then resistance with rounding and floors', () => {
@@ -267,6 +326,46 @@ test('overlapping chem effects sum, inactive effects are ignored, and stages pro
   }
 });
 
+test('targeted body shots add at least 1 AP while un-aimed and vehicle targets do not', () => {
+  assert.equal(targetedShotApCost(4, 4, true), 5, 'specific location raises legacy equal-cost profiles');
+  assert.equal(targetedShotApCost(4, 6, true), 6, 'profiled aimed cost remains higher');
+  assert.equal(targetedShotApCost(4, null, true), 5, 'missing profile uses the +1 AP rule');
+  assert.equal(targetedShotApCost(4, 5, false), 4, 'no selected hit location uses single-shot AP');
+});
+
+test('chem addiction rolls apply the traits and perks and record dependency without withdrawal penalties', () => {
+  const jet = CHEMS.find(chem => chem.id === 'jet')!;
+  const ordinary = resolveChemAddictionCheck(jet, [], [], 70);
+  assert.equal(ordinary.adjustedChance, 80);
+  assert.equal(ordinary.addicted, true);
+
+  const resistant = resolveChemAddictionCheck(jet, ['chem_resistant'], [], 50);
+  assert.equal(resistant.adjustedChance, 40);
+  assert.equal(resistant.addicted, false);
+  const reliant = resolveChemAddictionCheck(jet, ['chem_reliant'], [], 90);
+  assert.equal(reliant.adjustedChance, 100);
+  assert.equal(reliant.addicted, true);
+  const combined = resolveChemAddictionCheck(jet, ['chem_reliant', 'chem_resistant'], [], 81);
+  assert.equal(combined.adjustedChance, 80);
+  assert.equal(combined.addicted, false);
+  const immune = resolveChemAddictionCheck(jet, [], [{ perkId: 'natural_chem_resistant' }], 1);
+  assert.equal(immune.immune, true);
+  assert.equal(immune.roll, null);
+  const psycho = resolveChemAddictionCheck(
+    CHEMS.find(chem => chem.id === 'psycho')!,
+    [],
+    [{ perkId: 'psychotic' }],
+    26,
+  );
+  assert.equal(psycho.adjustedChance, 25);
+  assert.equal(psycho.addicted, false);
+
+  const addictions = setCharacterAddiction(undefined, jet.id, 'dependent', jet.name);
+  assert.deepEqual(addictions, [{ chemId: jet.id, lastKnownChemName: jet.name, stage: 'dependent' }]);
+  const dependency = setCharacterAddiction(undefined, jet.id, CONDITION_IDS.dependent, jet.name);
+  assert.deepEqual(dependency, addictions);
+});
+
 test('poison and radiation resistance perks scale per rank and tolerate missing ranks', () => {
   assert.equal(perkPoisonResistanceBonus([{ perkId: 'snakeater' }]), 25);
   assert.equal(perkPoisonResistanceBonus([{ perkId: 'snakeater', rank: 0 }]), 0);
@@ -337,6 +436,81 @@ test('vehicle weapon catalog entries are fireable and ranged', () => {
     assert.equal(weapon.attackDelivery, 'ranged');
     if (weapon.apTargeted != null) assert.ok(weapon.apTargeted >= (weapon.apSingle ?? 0), `${weapon.id} targeted AP`);
   }
+});
+
+test('vehicle pilot and gunner retain separate AP owners for mounted weapon attacks', () => {
+  const vehicle = {
+    id: 'vehicle',
+    vehicle: BUILT_IN_VEHICLES[0],
+    vehicleCrew: { pilotCharacterId: 'pilot', gunnerCharacterId: 'gunner' },
+  } as never;
+  const pilot = { id: 'pilot', currentAP: 8, maxAP: 8 } as never;
+  const gunner = { id: 'gunner', currentAP: 3, maxAP: 8 } as never;
+  const crew = resolveVehicleCrewAssignments(vehicle, [vehicle, pilot, gunner] as never);
+  assert.equal(crew.pilot?.currentAP, 8);
+  assert.equal(crew.gunner?.currentAP, 3);
+  assert.strictEqual(vehicleCombatActionPointOwner(vehicle, crew.gunner), crew.gunner);
+  assert.strictEqual(vehicleCombatActionPointOwner(pilot, crew.gunner), pilot);
+  assert.equal(crew.pilot?.currentAP, 8, 'gunner actions do not spend pilot AP');
+});
+
+test('vehicle system damage and criticals enforce subsystem-specific mechanical effects', () => {
+  const profile = BUILT_IN_VEHICLES.find(vehicle => vehicle.systems.some(system => system.kind === 'engine')
+    && vehicle.systems.some(system => system.kind === 'tread'))!;
+  const disabledEngine = {
+    ...profile,
+    systems: profile.systems.map(system => system.kind === 'engine'
+      ? { ...system, currentHp: Math.floor(system.maxHp * 0.33) }
+      : system),
+  };
+  assert.equal(vehicleSystemStatus(disabledEngine.systems.find(system => system.kind === 'engine')!), 'disabled');
+  assert.equal(vehicleIsForcedToHalt(disabledEngine), true);
+  assert.equal(vehicleCanStartMoving(disabledEngine), false);
+  assert.match(vehicleMovementBlockReason(disabledEngine) ?? '', /Engine inoperative/);
+
+  const disabledTire = {
+    ...profile,
+    systems: profile.systems.map(system => system.kind === 'tread'
+      ? { ...system, currentHp: Math.floor(system.maxHp * 0.33) }
+      : system),
+  };
+  assert.equal(vehicleIsForcedToHalt(disabledTire), true);
+  assert.match(vehicleSystemLimitations(disabledTire).map(item => item.effect).join(' '), /crash/i);
+
+  const character = {
+    ...sheetInput,
+    id: 'vehicle-character',
+    name: 'Vehicle',
+    currentHp: profile.systems[0].currentHp,
+    maxHp: profile.systems[0].maxHp,
+    vehicle: profile,
+  } as never;
+  const instantDeath = CRITICAL_HIT_TABLE.find(entry => entry.instantDeath)!;
+  const engine = profile.systems.find(system => system.kind === 'engine')!;
+  const critical = resolveVehicleCriticalHit(character, instantDeath, engine.id)!;
+  assert.equal(critical.targetSystem.id, engine.id);
+  assert.equal(critical.character.vehicle!.systems.find(system => system.id === engine.id)?.currentHp, 0);
+  assert.equal(
+    critical.character.vehicle!.systems.find(system => system.kind === 'structure')?.currentHp,
+    profile.systems.find(system => system.kind === 'structure')?.currentHp,
+    'critical destroys the selected subsystem, not the hull',
+  );
+
+  const disabledWeapon = {
+    ...profile,
+    weaponSlots: [{
+      id: 'roof', name: 'Roof mount', weaponId: BUILT_IN_VEHICLE_WEAPONS[0].id, quantity: 1,
+    }],
+    systems: [...profile.systems, {
+      id: 'weapon-system', name: 'Weapon system', kind: 'weapon' as const, currentHp: 0, maxHp: 10,
+    }],
+  };
+  assert.equal(vehicleSystemLimitations(disabledWeapon).some(item => /Mounted weapons are inoperative/.test(item.effect)), true);
+  assert.deepEqual(
+    resolveMountedVehicleWeaponChoices(disabledWeapon, BUILT_IN_VEHICLE_WEAPONS),
+    [],
+    'disabled weapon system prevents mounted weapon fire',
+  );
 });
 
 test('vehicle crash damage dice are one d10 per full 10 KPH', () => {

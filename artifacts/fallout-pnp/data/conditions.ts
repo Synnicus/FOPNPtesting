@@ -9,6 +9,7 @@ import type {
 export type AddictionStatusId = CharacterAddictionStatusId;
 
 export const CONDITION_IDS = {
+  dependent: 'dependent',
   minorWithdrawal: 'minorWithdrawal',
   majorWithdrawal: 'majorWithdrawal',
   addictionRecovery: 'addictionRecovery',
@@ -16,6 +17,7 @@ export const CONDITION_IDS = {
 } as const;
 
 export const ADDICTION_STATUS_IDS = [
+  CONDITION_IDS.dependent,
   CONDITION_IDS.minorWithdrawal,
   CONDITION_IDS.majorWithdrawal,
   CONDITION_IDS.addictionRecovery,
@@ -106,6 +108,13 @@ export interface ConditionDefinition {
 }
 
 export const CONDITION_DEFINITIONS: readonly ConditionDefinition[] = [
+  {
+    id: CONDITION_IDS.dependent,
+    name: 'Chem Dependency',
+    description: 'Dependent on this chem. Withdrawal begins when the supply runs out.',
+    statMods: {},
+    blocksHealing: false,
+  },
   {
     id: CONDITION_IDS.minorWithdrawal,
     name: 'Minor Withdrawal',

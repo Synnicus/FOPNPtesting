@@ -265,10 +265,13 @@ export function vehicleWeaponSlotsFromNames(names: string[]): VehicleWeaponSlot[
 }
 
 export function resolveMountedVehicleWeaponChoices(
-  vehicle: Pick<VehicleProfile, 'weaponSlots' | 'mountedWeapons'>,
+  vehicle: Pick<VehicleProfile, 'weaponSlots' | 'mountedWeapons'> & Partial<Pick<VehicleProfile, 'systems'>>,
   weapons: readonly Weapon[],
   assignedMountIds?: readonly string[],
 ): { mount: VehicleWeaponSlot; weapon: Weapon }[] {
+  if ((vehicle.systems ?? []).some(system => system.kind === 'weapon' && vehicleSystemStatus(system) !== 'operational')) {
+    return [];
+  }
   const mounts = vehicle.weaponSlots ?? vehicleWeaponSlotsFromNames(vehicle.mountedWeapons);
   const assignedIds = new Set(assignedMountIds ?? mounts.map(mount => mount.id));
   const weaponsById = new Map(weapons.map(weapon => [weapon.id, weapon]));
@@ -730,6 +733,7 @@ const INOPERATIVE_SYSTEM_EFFECTS: Partial<Record<VehicleSystem['kind'], string>>
   drive: 'Engine still runs, but the vehicle cannot accelerate and begins to coast.',
   tread: 'Vehicle stops immediately; treat this as a crash for everyone inside.',
   tire: 'An immediate Pilot roll is required to avoid a crash; top speed is reduced to 25% of normal.',
+  weapon: 'Mounted weapons are inoperative and cannot be fired.',
 };
 
 /** Manual consequence for any system that has crossed the inoperative threshold. */

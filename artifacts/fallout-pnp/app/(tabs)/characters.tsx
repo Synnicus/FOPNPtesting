@@ -80,7 +80,7 @@ import { TRAITS, MAX_TRAITS, getTraitById, canTakeTrait, computeTraitEffects } f
 import { PREMADE_CHARACTERS, PremadeCharacter, createCharacterFromPremade } from '@/data/premades';
 import { INJURY_LOCATION_INFO, computeInjuryEffects, computeInjurySkillPenalty, getEffectiveCripplingInjuries, getInjuryCauseText, updateInjuryCause } from '@/data/injuries';
 import { clearTemporaryEffectsFromActiveCharacters } from '@/data/statusEffects';
-import { ALCOHOL_CONSUMABLES, getAlcoholConsumable, getChem, getChemProfileChoices } from '@/data/chems';
+import { ALCOHOL_CONSUMABLES, getAlcoholConsumable, getChem, getChemProfileChoices, resolveChemAddictionCheck } from '@/data/chems';
 import { makeChemEffect, makeCustomChemEffect, progressChemEffect, chemHasNextStage, computePerkStatBonuses } from '@/data/effects';
 import { poisonEffectName } from '@/data/poisonEffects';
 import { applyImmediateTraitSpecial, calculateHealingRate, calculateSkillPointsPerLevel as calculateRuleSkillPointsPerLevel, calculateTotalSkillPointPool, calculateTagSkillRules, calculatePerkCadence } from '@/data/effectiveRules';
@@ -433,6 +433,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
     customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
+    addCombatLogEntry,
   } = useApp();
   const resolvePerkById = useCallback((perkId: string) => {
     const builtIn = getPerkById(perkId);
@@ -1186,9 +1187,30 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     const customChem = customConsumables.find(item => item.id === chemId && item.category === 'chem');
     if (!chem && !customChem) return;
     const effect = chem ? makeChemEffect(chem, 0) : makeCustomChemEffect(customChem!);
-    setChar(prev => ({ ...prev, effects: [...(prev.effects ?? []), effect] }));
+    const alreadyDependent = !!chem && (char.addictions ?? []).some(addiction => addiction.chemId === chem.id);
+    const addictionPreview = chem && !alreadyDependent
+      ? resolveChemAddictionCheck(chem, char.traits, char.perks)
+      : null;
+    const addictionCheck = addictionPreview && addictionPreview.baseChance > 0 && !addictionPreview.immune
+      ? resolveChemAddictionCheck(chem!, char.traits, char.perks, Math.floor(Math.random() * 100) + 1)
+      : addictionPreview;
+    setChar(prev => ({
+      ...prev,
+      effects: [...(prev.effects ?? []), effect],
+      ...(chem && addictionCheck?.addicted
+        ? { addictions: setCharacterAddiction(prev.addictions, chem.id, 'dependent', chem.name) }
+        : {}),
+    }));
+    if (chem) {
+      const result = alreadyDependent
+        ? 'already dependent; no new roll'
+        : addictionCheck?.roll === null
+          ? addictionCheck.immune ? 'immune to addiction' : 'not addictive'
+          : `d100 ${addictionCheck?.roll} vs. ${addictionCheck?.adjustedChance}% — ${addictionCheck?.addicted ? 'dependency developed' : 'no dependency'}`;
+      addCombatLogEntry(`${char.name} takes ${chem.name}. Addiction check: ${result}${addictionCheck?.notes.length ? ` (${addictionCheck.notes.join('; ')})` : ''}.`, 'action', char.id);
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [customConsumables]);
+  }, [customConsumables, char, addCombatLogEntry]);
 
   const addAlcoholEffect = useCallback(() => {
     setChar(prev => {

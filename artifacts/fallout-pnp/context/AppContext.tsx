@@ -26,7 +26,7 @@ import { calcBaseSkills, calcMaxHP } from '@/data/derived';
 import { clampConditionBoxes, CONDITION_BOXES_MAX, markConditionSemanticsV2, migrateConditionSemantics, restorePremadeWeaponCondition } from '@/data/condition';
 import { computeModEffects } from '@/data/mods';
 import { computeCustomWeaponModEffects, countCampaignRuleTagUsage, countCampaignStatusUsage, recoverMissingCustomGearTagLabels, retainReferencedCampaignStatuses } from '@/data/customRules';
-import { isCampaignStatusDefinition, normalizeCharacterAddictions, rememberDeletedChemName, resolveHpChange } from '@/data/conditions';
+import { isCampaignStatusDefinition, normalizeCharacterAddictions, rememberDeletedChemName, resolveHpChange, setCharacterAddiction } from '@/data/conditions';
 import { discardLoadedAmmoForDeletedType, spendLoadedAmmo } from '@/data/ammo';
 import {
   getBuiltInRaceTagId, getCharacterRaceDefinition, preserveRemovedCustomRaceProfiles, validateCustomRace,
@@ -1284,6 +1284,7 @@ interface AppContextValue extends AppState {
     apCost: number,
     effect?: ActiveEffect,
     conditionId?: string,
+    addiction?: { chemId: string; chemName: string },
   ) => boolean;
   useCustomToolForAutomaticSuccess: (characterId: string, toolId: string, skill: SkillType) => boolean;
 
@@ -3359,6 +3360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     apCost: number,
     effect?: ActiveEffect,
     conditionId?: string,
+    addiction?: { chemId: string; chemName: string },
   ): boolean => {
     let success = false;
     setState(s => {
@@ -3385,6 +3387,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         inventoryItems: inventoryItems ?? character.inventoryItems,
         ...(effect ? { effects: nextEffects } : {}),
         ...(conditionId ? { conditions: nextConditions } : {}),
+        ...(addiction ? {
+          addictions: setCharacterAddiction(
+            character.addictions,
+            addiction.chemId,
+            'dependent',
+            addiction.chemName,
+          ),
+        } : {}),
       };
       const apMod = effect?.apMod ?? 0;
       const currentAP = apMod !== 0
