@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -183,6 +183,17 @@ async function readCampaignState() {
   return evaluate(campaignStateExpression());
 }
 
+async function waitForCampaignDownload(directory) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const files = await readdir(directory);
+    const downloaded = files.find(file => file.endsWith('.json') && !file.endsWith('.crdownload'));
+    if (downloaded) return path.join(directory, downloaded);
+    await delay(100);
+  }
+  throw new Error('Timed out waiting for the campaign export download');
+}
+
 async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise(resolve => {
@@ -249,6 +260,7 @@ try {
   await connectCdp(target.webSocketDebuggerUrl);
   await cdp('Page.enable');
   await cdp('Runtime.enable');
+  await cdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: profile });
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 1365, height: 1000, deviceScaleFactor: 1, mobile: false,
   });
@@ -455,6 +467,60 @@ try {
   assert.ok(finalCharacter.effects.some(effect => effect.chemId === savedSecondChem && effect.isActive === true),
     'The character editor should keep the second custom chem effect active.');
 
+  await clickByLabel('Campaign');
+  await clickExactText('Export Campaign');
+  await waitFor(`!!document.querySelector('[data-testid="campaign-export-confirm"]')`,
+    'the campaign export form');
+  await clickTestId('campaign-export-confirm');
+  const exportPath = await waitForCampaignDownload(profile);
+  const exportedCampaignJson = await readFile(exportPath, 'utf8');
+  const exportedCampaign = JSON.parse(exportedCampaignJson);
+  assert.equal(exportedCampaign.kind, 'campaign',
+    'The browser export should be a portable campaign bundle.');
+  assert.ok(exportedCampaign.state.customConsumables.some(chem => chem.id === savedChem && chem.category === 'chem'),
+    'The browser export should include the custom chem profile.');
+  assert.ok(exportedCampaign.state.campaignChemTags.some(tag =>
+    tag.id === taggedCampaign.id && tag.chemIds.includes(savedChem)),
+  'The browser export should include the custom chem tag assignment.');
+  await clickExactText('PASTE JSON INSTEAD');
+  await waitFor(`!!document.querySelector('[data-testid="campaign-import-json-input"]')`,
+    'the campaign import form');
+  await fillInput('[data-testid="campaign-import-json-input"]', exportedCampaignJson);
+  await evaluate('window.confirm = () => true');
+  await clickTestId('campaign-import-json-submit');
+  const importedState = await waitFor(`(async () => {
+    const state = await ${campaignStateExpression()};
+    const chem = state?.customConsumables?.find(item => item.id === ${JSON.stringify(savedChem)});
+    const tag = state?.campaignChemTags?.find(item => item.id === ${JSON.stringify(taggedCampaign.id)});
+    const character = state?.characters?.find(item => item.id === ${JSON.stringify(characterId)});
+    return chem && tag && character?.effects?.some(effect =>
+      effect.chemId === ${JSON.stringify(savedChem)} && effect.isActive === false)
+      && character.effects.some(effect =>
+        effect.chemId === ${JSON.stringify(savedSecondChem)} && effect.isActive === true)
+      ? { chem, tag, character }
+      : null;
+  })()`, 'the imported campaign to restore chem, tag, and effect state');
+  assert.equal(importedState.chem.category, 'chem',
+    'The imported profile should remain a chem.');
+  assert.ok(importedState.tag.chemIds.includes(savedChem)
+    && importedState.tag.chemIds.includes(savedSecondChem),
+  'The imported campaign tag should retain both custom chem assignments.');
+  assert.ok(importedState.character.effects.some(effect =>
+    effect.kind === 'chem' && effect.chemId === savedChem && effect.isActive === false),
+  'The imported character effect should remain linked to its chem and inactive.');
+  assert.ok(importedState.character.effects.some(effect =>
+    effect.kind === 'chem' && effect.chemId === savedSecondChem && effect.isActive === true),
+  'The imported character effect should remain linked to its chem and active.');
+  const importedTagMatchesActiveEffect = effect => effect.kind === 'chem'
+    && effect.isActive
+    && importedState.tag.chemIds.includes(effect.chemId);
+  assert.equal(importedState.character.effects.some(importedTagMatchesActiveEffect), true,
+    'The imported campaign tag should match the active tagged chem effect.');
+  assert.equal(importedState.character.effects
+    .filter(effect => effect.chemId === savedChem)
+    .some(importedTagMatchesActiveEffect), false,
+  'The imported campaign tag should reject the inactive tagged chem effect.');
+
   await clickByLabel('Equipment');
   await clickTestId('equipment-tab-consumables');
   await evaluate('window.confirm = () => true');
@@ -483,7 +549,7 @@ try {
     'removing the missing profile should preserve the other chem assigned to the campaign tag.');
   assert.equal(cleanedTag.chemLabels?.[savedChem], undefined,
     'removing the missing profile should also discard its fallback label.');
-  console.log(`Browser custom chem-tag regression passed: ${chemName} and ${secondChemName} shared a tag, and the remaining profile stayed readable after deletion.`);
+  console.log(`Browser custom chem-tag regression passed: ${chemName} and ${secondChemName} shared a tag, retained their effect states through campaign export/import, and the remaining profile stayed readable after deletion.`);
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;

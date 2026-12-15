@@ -3212,6 +3212,88 @@ test('portable campaigns preserve custom rule tag definitions and mod/perk refer
   }
 });
 
+test('portable campaign imports keep custom chem effects linked and match only active tagged effects', () => {
+  const chemId = 'portable-custom-battle-serum';
+  const tagId = 'portable-custom-stimulants';
+  const chem: CustomConsumable = {
+    id: chemId,
+    name: 'Portable Battle Serum',
+    category: 'chem',
+    value: 100,
+    description: 'A custom chem used in a portable campaign round trip.',
+    effectText: 'Campaign test effect.',
+    isCustom: true,
+  };
+  const campaignChemTag: CampaignChemTag = {
+    id: tagId,
+    label: 'Portable Stimulants',
+    chemIds: [chemId],
+    chemLabels: { [chemId]: chem.name },
+  };
+  const activeCharacter: Character = {
+    ...character,
+    id: 'portable-active-chem-character',
+    name: 'Active Chem Character',
+    effects: [{
+      id: 'portable-active-chem-effect',
+      kind: 'chem',
+      chemId,
+      name: chem.name,
+      isActive: true,
+    }],
+  };
+  const inactiveCharacter: Character = {
+    ...character,
+    id: 'portable-inactive-chem-character',
+    name: 'Inactive Chem Character',
+    effects: [{
+      id: 'portable-inactive-chem-effect',
+      kind: 'chem',
+      chemId,
+      name: chem.name,
+      isActive: false,
+    }],
+  };
+  const bundle = createCampaignBundle({
+    ...state,
+    characters: [activeCharacter, inactiveCharacter],
+    customConsumables: [chem],
+    campaignChemTags: [campaignChemTag],
+  }, []);
+  const parsed = parseCampaignFile(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.source !== 'portable') return;
+
+  const importedChem = parsed.bundle.state.customConsumables?.find(item => item.id === chemId);
+  const importedTag = parsed.bundle.state.campaignChemTags?.find(item => item.id === tagId);
+  const importedActiveCharacter = parsed.bundle.state.characters.find(item => item.id === activeCharacter.id);
+  const importedInactiveCharacter = parsed.bundle.state.characters.find(item => item.id === inactiveCharacter.id);
+  assert.deepEqual(importedChem, chem, 'the custom chem profile survives portable campaign import');
+  assert.deepEqual(importedTag, campaignChemTag, 'the campaign tag keeps its chem assignment and fallback label');
+  assert.equal(importedActiveCharacter?.effects?.[0]?.chemId, chemId,
+    'the active character effect remains linked to the imported chem');
+  assert.equal(importedActiveCharacter?.effects?.[0]?.isActive, true,
+    'the active character effect keeps its active state');
+  assert.equal(importedInactiveCharacter?.effects?.[0]?.chemId, chemId,
+    'the inactive character effect remains linked to the imported chem');
+  assert.equal(importedInactiveCharacter?.effects?.[0]?.isActive, false,
+    'the inactive character effect keeps its inactive state');
+
+  const condition = { defenderChemTags: [getCampaignChemConditionTagId(tagId)] };
+  const matchesTag = (defender: Character | undefined) => customRuleConditionMatches(
+    character,
+    customWeapon,
+    [customArmor],
+    'single',
+    condition,
+    { character: defender, campaignChemTags: importedTag ? [importedTag] : [] },
+  );
+  assert.equal(matchesTag(importedActiveCharacter), true,
+    'the imported campaign tag matches an active effect linked to its custom chem');
+  assert.equal(matchesTag(importedInactiveCharacter), false,
+    'the imported campaign tag rejects an inactive effect linked to its custom chem');
+});
+
 test('portable imports ignore malformed custom mod and perk tag labels', () => {
   const selectedTag = 'portable-rule-tag';
   const customWeaponMod: CustomWeaponMod = {
