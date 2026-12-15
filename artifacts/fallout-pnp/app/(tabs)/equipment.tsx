@@ -135,6 +135,14 @@ function measureNativeAudioDuration(uri: string): Promise<number> {
   });
 }
 
+function alertCombatWeaponSound(title: string, message: string) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.alert(`${title}\n\n${message}`);
+    return;
+  }
+  Alert.alert(title, message);
+}
+
 async function chooseCombatWeaponAudio(): Promise<{ audioDataUri: string; durationMs: number } | null> {
   const result = await DocumentPicker.getDocumentAsync({
     type: 'audio/*',
@@ -144,21 +152,21 @@ async function chooseCombatWeaponAudio(): Promise<{ audioDataUri: string; durati
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
   if (asset.size !== undefined && asset.size > MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES) {
-    Alert.alert('Audio file is too large', 'Choose a sound clip under 6 MB.');
+    alertCombatWeaponSound('Audio file is too large', 'Choose a sound clip under 6 MB.');
     return null;
   }
   const extension = asset.name.toLowerCase().split('.').pop();
   const mimeType = asset.mimeType?.toLowerCase()
     ?? ({ mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', webm: 'audio/webm' } as Record<string, string>)[extension ?? ''];
   if (!mimeType || !/^audio\/(?:mpeg|mp3|wav|x-wav|ogg|aac|mp4|webm)$/.test(mimeType)) {
-    Alert.alert('Unsupported audio file', 'Choose an MP3, WAV, OGG, AAC, M4A, or WebM sound clip.');
+    alertCombatWeaponSound('Unsupported audio file', 'Choose an MP3, WAV, OGG, AAC, M4A, or WebM sound clip.');
     return null;
   }
   const browserFile = Platform.OS === 'web'
     ? (asset as typeof asset & { file?: globalThis.File }).file
     : undefined;
   if (Platform.OS === 'web' && !browserFile) {
-    Alert.alert('Could not read audio', 'Try selecting the audio file again.');
+    alertCombatWeaponSound('Could not read audio', 'Try selecting the audio file again.');
     return null;
   }
   const durationMs = Platform.OS === 'web'
@@ -171,11 +179,11 @@ async function chooseCombatWeaponAudio(): Promise<{ audioDataUri: string; durati
     bytes = new Uint8Array(await new ExpoFile(asset.uri).bytes());
   }
   if (bytes.byteLength > MAX_CUSTOM_COMBAT_WEAPON_SOUND_AUDIO_BYTES) {
-    Alert.alert('Audio file is too large', 'Choose a sound clip under 6 MB.');
+    alertCombatWeaponSound('Audio file is too large', 'Choose a sound clip under 6 MB.');
     return null;
   }
   if (bytes.byteLength === 0) {
-    Alert.alert('Audio file is empty', 'Choose an audio clip that contains sound.');
+    alertCombatWeaponSound('Audio file is empty', 'Choose an audio clip that contains sound.');
     return null;
   }
   return { audioDataUri: `data:${mimeType};base64,${audioBytesToBase64(bytes)}`, durationMs };
@@ -490,11 +498,11 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
 
   const saveProfile = () => {
     if (!profileLabel.trim()) {
-      Alert.alert('Name required', 'Give this campaign sound a name.');
+      alertCombatWeaponSound('Name required', 'Give this campaign sound a name.');
       return;
     }
     if (!profileAudioDataUri && !editingProfileId) {
-      Alert.alert('Audio required', 'Choose an audio file for this sound.');
+      alertCombatWeaponSound('Audio required', 'Choose an audio file for this sound.');
       return;
     }
     if (editingProfileId) {
@@ -508,7 +516,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
         },
       );
       if (!nextProfiles) {
-        Alert.alert(
+        alertCombatWeaponSound(
           'Profile storage limit reached',
           `Campaign weapon sounds are limited to ${MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES} profiles and 20 MB of audio.`,
         );
@@ -530,7 +538,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
     };
     const nextProfiles = [...customCombatWeaponSoundProfiles, profile];
     if (!isCustomCombatWeaponSoundProfileCollection(nextProfiles)) {
-      Alert.alert(
+      alertCombatWeaponSound(
         'Profile storage limit reached',
         `Campaign weapon sounds are limited to ${MAX_CUSTOM_COMBAT_WEAPON_SOUND_PROFILES} profiles and 20 MB of audio.`,
       );
@@ -617,7 +625,7 @@ function CombatWeaponSoundPicker({ visible, selectedId, onClose, onSelect }: {
                           setProfileAudioDurationMs(audio.durationMs);
                         }
                       } catch {
-                        Alert.alert('Could not read audio', 'Choose a supported audio file and try again.');
+                        alertCombatWeaponSound('Could not read audio', 'Choose a supported audio file and try again.');
                       }
                     }}
                     style={{ flex: 1, alignItems: 'center', paddingVertical: 9, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}
@@ -2543,7 +2551,7 @@ function WeaponRow({ weapon, onDelete, onEdit, onCopy }: { weapon: Weapon; onDel
           </TouchableOpacity>
         )}
         {onEdit && (
-          <TouchableOpacity onPress={onEdit} style={{ padding: 6 }}>
+          <TouchableOpacity testID={`edit-custom-weapon-${weapon.id}`} onPress={onEdit} style={{ padding: 6 }}>
             <Feather name="edit-2" size={16} color={colors.primary} />
           </TouchableOpacity>
         )}
