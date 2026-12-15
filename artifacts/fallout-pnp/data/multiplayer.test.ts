@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildAssignedCharacterSheet, buildSessionSnapshot, isSessionSnapshot, validatePlayerRequest } from './multiplayer.ts';
+import type { Character } from '../context/types.ts';
+
+const character = {
+  id: 'pc-1', name: 'Ranger', type: 'pc', race: 'human', level: 3,
+  special: { strength: 5 }, skills: { smallGuns: 50 }, taggedSkills: ['smallGuns'], traits: ['night_person'],
+  perks: [{ perkId: 'toughness', rank: 1 }], injuries: [{
+    id: 'i1', description: 'Bruised', location: 'torso', severity: 'minor',
+    toHitPenalty: 0, skillPenalty: {}, movementPenalty: 0, isActive: true,
+  }],
+  effects: [], currentHp: 20, maxHp: 30, currentAP: 6, maxAP: 8, isKnockedOut: false,
+  accumulatedRadiation: 3, rightHandWeaponId: 'rifle', equippedBodyArmorId: 'armor',
+  portrait: 'data:image/png;base64,secret',
+} as unknown as Character;
+
+test('session snapshots include live combat state but exclude portrait and model assets', () => {
+  const snapshot = buildSessionSnapshot({
+    campaignName: 'Wasteland', currentRound: 2, combatActive: true, activeEntryId: 'turn-1',
+    initiativeEntries: [{ id: 'turn-1', characterId: 'pc-1', name: 'Ranger', initiative: 10, sequence: 10, currentAP: 6, maxAP: 8, currentHp: 20, maxHp: 30, armorClass: 12, tempAC: 0, position: 'standing', hasActed: false, isActive: true }],
+    characters: [character], tacticalMaps: [{ id: 'map-1', name: 'Vault', board: { tokens: [{ characterId: 'pc-1', q: 4, r: 5, facing: 90, imageDataUri: 'do-not-share' } as never] } }],
+    activeTacticalMapId: 'map-1', combatLogEntries: [{ id: 'log-1', createdAt: 1, kind: 'attack', text: 'Ranger fired', attackerId: 'pc-1' }],
+    allWeapons: [{ id: 'rifle', name: 'Rifle' }], allArmor: [{ id: 'armor', name: 'Leather Armor' }],
+  }, { title: 'The Wanderer', artist: 'DJ', file: 'song.mp3' }, 123);
+  assert.equal(snapshot.sentAt, 123);
+  assert.deepEqual(snapshot.tokens, [{ characterId: 'pc-1', q: 4, r: 5, facing: 90 }]);
+  assert.deepEqual(snapshot.characters[0].injuries, [{ location: 'torso', severity: 'minor', isActive: true }]);
+  assert.equal(JSON.stringify(snapshot).includes('secret'), false);
+  assert.equal(JSON.stringify(snapshot).includes('do-not-share'), false);
+  assert.equal(isSessionSnapshot(snapshot), true);
+});
+
+test('assigned character sheet contains game stats, traits, injuries, and equipment without portrait data', () => {
+  const sheet = buildAssignedCharacterSheet(character, {
+    allWeapons: [{ id: 'rifle', name: 'Rifle' }], allArmor: [{ id: 'armor', name: 'Leather Armor' }],
+  });
+  assert.equal(sheet.equippedWeapon, 'Rifle');
+  assert.deepEqual(sheet.equippedArmor, ['Leather Armor']);
+  assert.equal(sheet.currentHp, 20);
+  assert.deepEqual(sheet.taggedSkills, ['smallGuns']);
+  assert.equal(sheet.injuries[0].severity, 'minor');
+  assert.equal(JSON.stringify(sheet).includes('data:image'), false);
+});
+
+test('player action requests are bounded and require a supported request type', () => {
+  assert.equal(validatePlayerRequest({ id: 'r1', kind: 'roll', characterId: 'pc-1', summary: 'Small Guns check', createdAt: 1 }), true);
+  assert.equal(validatePlayerRequest({ id: 'r2', kind: 'token-move', characterId: 'pc-1', summary: 'Move to cover', createdAt: 1, requestedTokenCell: { q: 4, r: 5 } }), true);
+  assert.equal(validatePlayerRequest({ id: 'r3', kind: 'admin', characterId: null, summary: 'x', createdAt: 1 }), false);
+  assert.equal(validatePlayerRequest({ id: 'r4', kind: 'action', characterId: null, summary: 'x'.repeat(181), createdAt: 1 }), false);
+  assert.equal(validatePlayerRequest({ id: 'r5', kind: 'token-move', characterId: 'pc-1', summary: 'Move', createdAt: 1, requestedTokenCell: { q: 1000000, r: 0 } }), false);
+});

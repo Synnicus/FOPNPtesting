@@ -19,9 +19,11 @@ import { AppProvider } from '@/context/AppContext';
 import { LocalizationProvider } from '@/context/LocalizationContext';
 import { SystemSoundsProvider } from '@/context/SystemSoundsContext';
 import { VaultRadioProvider } from '@/context/VaultRadioContext';
+import { MultiplayerProvider } from '@/context/MultiplayerContext';
 import { AppTourProvider } from '@/context/AppTourContext';
 import AppTourOverlay from '@/components/AppTourOverlay';
 import CampaignSaveWarning from '@/components/CampaignSaveWarning';
+import MultiplayerLobby from '@/components/MultiplayerLobby';
 import { recoverSavedCampaigns } from '@/data/campaignLibrary';
 
 if (process.env.EXPO_PUBLIC_DOMAIN?.trim()) {
@@ -56,6 +58,7 @@ function RootLayoutNav() {
         <Stack.Screen name="vehicle-artwork-test" options={{ headerShown: false }} />
         <Stack.Screen name="vehicle-crew-badges-test" options={{ headerShown: false }} />
       </Stack>
+      <MultiplayerLobby />
       <AppTourOverlay />
     </View>
   );
@@ -93,19 +96,21 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <AppProvider>
           <VaultRadioProvider>
-            <SystemSoundsProvider>
-              <LocalizationProvider>
-                <AppTourProvider>
-                  <ErrorBoundary>
-                    <GestureHandlerRootView style={{ flex: 1 }}>
-                      <KeyboardProvider>
-                        <RootLayoutNav />
-                      </KeyboardProvider>
-                    </GestureHandlerRootView>
-                  </ErrorBoundary>
-                </AppTourProvider>
-              </LocalizationProvider>
-            </SystemSoundsProvider>
+            <MultiplayerProvider>
+              <SystemSoundsProvider>
+                <LocalizationProvider>
+                  <AppTourProvider>
+                    <ErrorBoundary>
+                      <GestureHandlerRootView style={{ flex: 1 }}>
+                        <KeyboardProvider>
+                          <RootLayoutNav />
+                        </KeyboardProvider>
+                      </GestureHandlerRootView>
+                    </ErrorBoundary>
+                  </AppTourProvider>
+                </LocalizationProvider>
+              </SystemSoundsProvider>
+            </MultiplayerProvider>
           </VaultRadioProvider>
         </AppProvider>
       </QueryClientProvider>

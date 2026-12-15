@@ -120,6 +120,7 @@
     "zod-validation-error": "^3.4.0"
   },
   "dependencies": {
+    "@discord/embedded-app-sdk": "^2.5.0",
     "@react-navigation/native": "7.3.8",
     "buffer": "^5.7.1",
     "expo-asset": "~12.0.14",
@@ -132,6 +133,7 @@
     "fflate": "^0.8.3",
     "gifuct-js": "^2.1.2",
     "three": "^0.166.1",
+    "trystero": "^0.27.0",
     "upng-js": "^2.1.0"
   }
 }

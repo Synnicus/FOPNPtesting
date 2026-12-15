@@ -41,3 +41,8 @@ timeoutMs = 120000
 
 [objectStorage]
 defaultBucketID = "replit-objstore-ca5806c0-05a3-40c6-b94a-80e57e05d8a3"
+
+[userenv]
+
+[userenv.shared]
+EXPO_PUBLIC_DISCORD_CLIENT_ID = "1582405640855224380"

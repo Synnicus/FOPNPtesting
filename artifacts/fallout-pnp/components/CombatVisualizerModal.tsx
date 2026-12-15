@@ -58,6 +58,7 @@ import { getInitiativeAutoScrollOffset, getInitiativeRoleStates } from '@/data/i
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useFloatingCalculatorEligible } from '@/hooks/useFloatingCalculatorEligible';
 import FloatingCalculatorWindow from './tactical/FloatingCalculatorWindow';
+import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
 import type {
   BoardCombatMotionFrame,
   BoardMeleeAnimation,
@@ -1579,6 +1580,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const headerButtons = (
     <View style={{ pointerEvents: 'box-none', flexDirection: 'row', alignItems: 'center', gap: mobileLandscape ? 4 : 8 }}>
+      <MultiplayerStatusPill compact />
       <TacticalHeaderIconButton
         icon="settings"
         a11y={tr('Map and grid controls')}

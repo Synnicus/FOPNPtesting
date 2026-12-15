@@ -1,0 +1,330 @@
+import React, { useMemo, useState } from 'react';
+import { Image, Modal, Platform, ScrollView, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  LocalizedText as Text,
+  LocalizedTextInput as TextInput,
+  LocalizedTouchableOpacity as TouchableOpacity,
+} from '@/components/LocalizedText';
+import { useColors } from '@/hooks/useColors';
+import { useApp } from '@/context/AppContext';
+import { useMultiplayer } from '@/context/MultiplayerContext';
+import type { PlayerRequestKind } from '@/data/multiplayer';
+import { normalizeRoomCode } from '@/data/discordSession';
+
+function statusLabel(status: string, peerCount: number) {
+  if (status === 'hosting') return `HOSTING · ${peerCount} PEER${peerCount === 1 ? '' : 'S'}`;
+  if (status === 'connected') return `CONNECTED · ${peerCount} PEER${peerCount === 1 ? '' : 'S'}`;
+  if (status === 'joining') return 'CONNECTING';
+  if (status === 'error') return 'CONNECTION ERROR';
+  return 'OFFLINE';
+}
+
+export function MultiplayerStatusPill({ compact = false }: { compact?: boolean }) {
+  const c = useColors();
+  const multiplayer = useMultiplayer();
+  if (!multiplayer.available) return null;
+  const color = multiplayer.status === 'error' ? c.destructive
+    : multiplayer.status === 'hosting' || multiplayer.status === 'connected' ? c.primary : c.mutedForeground;
+  const compactStatus = multiplayer.status === 'hosting'
+    ? `HOSTING · ${multiplayer.peers.length}`
+    : multiplayer.status === 'connected'
+      ? `CONNECTED · ${multiplayer.peers.length}`
+      : multiplayer.status === 'joining' ? 'CONNECTING' : 'OFFLINE';
+  return (
+    <TouchableOpacity
+      testID="multiplayer-status-pill"
+      accessibilityRole="button"
+      accessibilityLabel={`Open multiplayer lobby. ${statusLabel(multiplayer.status, multiplayer.peers.length)}`}
+      onPress={multiplayer.openLobby}
+      style={{
+        minHeight: compact ? 30 : 34,
+        flexDirection: 'row', alignItems: 'center', gap: 6,
+        paddingHorizontal: compact ? 7 : 10, borderWidth: 1, borderColor: color,
+        borderRadius: 16, backgroundColor: `${color}16`, maxWidth: compact ? 170 : 240,
+      }}
+    >
+      <Feather name={multiplayer.status === 'hosting' || multiplayer.status === 'connected' ? 'users' : 'wifi-off'} size={13} color={color} />
+      <Text numberOfLines={1} style={{ color, fontFamily: 'Inter_700Bold', fontSize: compact ? 8 : 9, letterSpacing: 0.5 }}>
+        {compact ? `${multiplayer.discordActivity ? 'DISCORD' : 'P2P'} · ${compactStatus}` : statusLabel(multiplayer.status, multiplayer.peers.length)}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+function SmallButton({ label, onPress, testID, active = false, destructive = false }: {
+  label: string; onPress: () => void; testID?: string; active?: boolean; destructive?: boolean;
+}) {
+  const c = useColors();
+  const color = destructive ? c.destructive : active ? c.primary : c.foreground;
+  return (
+    <TouchableOpacity
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: active ? c.primary : c.border, borderRadius: 6, backgroundColor: active ? `${c.primary}18` : c.card, marginRight: 5, marginBottom: 5 }}
+    >
+      <Text style={{ color, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.4 }}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const c = useColors();
+  return (
+    <View style={{ padding: 10, borderWidth: 1, borderColor: c.border, borderRadius: c.radius, marginTop: 9, gap: 6 }}>
+      <Text style={{ color: c.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+function displayFieldStyle(c: ReturnType<typeof useColors>) {
+  return { color: c.foreground, backgroundColor: c.background, borderColor: c.border, borderWidth: 1, borderRadius: c.radius, paddingHorizontal: 9, paddingVertical: 8, fontSize: 11 } as const;
+}
+
+export default function MultiplayerLobby() {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const app = useApp();
+  const m = useMultiplayer();
+  const [roomInput, setRoomInput] = useState(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('room') ?? '';
+  });
+  const [nameInput, setNameInput] = useState('');
+  const [requestKind, setRequestKind] = useState<PlayerRequestKind>('roll');
+  const [requestSummary, setRequestSummary] = useState('Request a roll');
+  const [requestDetails, setRequestDetails] = useState('');
+  const [moveQ, setMoveQ] = useState('');
+  const [moveR, setMoveR] = useState('');
+  const [notice, setNotice] = useState('');
+  const characters = useMemo(() => app.characters.filter(character => !character.combatDevice), [app.characters]);
+
+  const run = async (action: () => Promise<void>) => {
+    setNotice('');
+    try { await action(); }
+    catch (cause) { setNotice(cause instanceof Error ? cause.message : 'Could not complete the request.'); }
+  };
+
+  const copyText = async (text: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setNotice('Copied to clipboard.');
+      } else {
+        window.prompt('Copy this session invite', text);
+      }
+    } catch {
+      window.prompt('Copy this session invite', text);
+    }
+  };
+
+  const requestAction = () => run(async () => {
+    const cell = requestKind === 'token-move'
+      ? { q: Number(moveQ), r: Number(moveR) }
+      : undefined;
+    if (requestKind === 'token-move' && (!Number.isInteger(cell?.q) || !Number.isInteger(cell?.r))) {
+      throw new Error('Enter whole-number grid coordinates.');
+    }
+    await m.submitRequest({
+      kind: requestKind,
+      characterId: m.assignedCharacter?.id ?? null,
+      summary: requestSummary.trim() || (requestKind === 'roll' ? 'Request a roll' : 'Request an action'),
+      ...(requestDetails.trim() ? { details: requestDetails.trim() } : {}),
+      ...(cell ? { requestedTokenCell: cell } : {}),
+    });
+    setNotice('Request sent to the GM.');
+  });
+
+  if (!m.available) return null;
+  return (
+    <Modal visible={m.lobbyOpen} transparent animationType="slide" onRequestClose={m.closeLobby}>
+      <View testID="multiplayer-lobby-scrim" style={{ flex: 1, justifyContent: 'center', alignItems: 'flex-end', padding: 10, paddingTop: Math.max(10, insets.top + 4), paddingBottom: Math.max(10, insets.bottom + 4), backgroundColor: '#000B' }}>
+        <TouchableOpacity accessibilityLabel="Close multiplayer lobby" onPress={m.closeLobby} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
+        <View testID="multiplayer-lobby" style={{ width: '100%', maxWidth: 660, height: '100%', maxHeight: '100%', borderWidth: 1, borderColor: c.primary, borderTopLeftRadius: c.radius + 2, borderBottomLeftRadius: c.radius + 2, backgroundColor: c.background, overflow: 'hidden' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.card }}>
+            <Feather name="users" size={18} color={c.primary} style={{ marginRight: 9 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1.3 }}>PIP-BOY MULTIPLAYER</Text>
+              <Text testID="multiplayer-status-line" style={{ color: m.status === 'error' ? c.destructive : c.mutedForeground, fontSize: 9, marginTop: 3 }}>
+                {statusLabel(m.status, m.peers.length)}{m.discordActivity ? ' · DISCORD ACTIVITY' : ''}
+              </Text>
+            </View>
+            <TouchableOpacity testID="multiplayer-lobby-close" accessibilityLabel="Close multiplayer lobby" onPress={m.closeLobby} style={{ padding: 5 }}>
+              <Feather name="x" size={20} color={c.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, paddingBottom: 20 }}>
+            {m.discordActivity && (
+              <Section title="DISCORD ACTIVITY">
+                {m.discordConfigMissing ? (
+                  <Text style={{ color: c.destructive, fontSize: 10, lineHeight: 15 }}>Discord mode is detected, but this project has no EXPO_PUBLIC_DISCORD_CLIENT_ID configured. Ordinary browser sessions and local play still work.</Text>
+                ) : m.discordReady ? (
+                  <>
+                  <Text style={{ color: c.mutedForeground, fontSize: 10 }}>
+                    Connected participants{m.discordChannelId ? ` · channel ${m.discordChannelId}` : ''}:
+                  </Text>
+                    {m.discordParticipants.length ? m.discordParticipants.map(participant => (
+                      <View key={participant.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
+                        {participant.avatarUrl
+                          ? <Image source={{ uri: participant.avatarUrl }} style={{ width: 25, height: 25, borderRadius: 13, marginRight: 8 }} />
+                          : <View style={{ width: 25, height: 25, borderRadius: 13, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', marginRight: 8 }}><Feather name="user" size={13} color={c.mutedForeground} /></View>}
+                        <Text style={{ color: c.foreground, fontSize: 10, flex: 1 }}>{participant.nickname || participant.username}</Text>
+                        <SmallButton label="USE THIS NAME" testID={`discord-profile-${participant.id}`} onPress={() => { m.setDiscordIdentity(participant.id); setNameInput(participant.nickname || participant.username); }} />
+                      </View>
+                    )) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>No other Activity participants are connected yet.</Text>}
+                  </>
+                ) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>Starting Discord Activity connection…</Text>}
+              </Section>
+            )}
+
+            {!m.role ? (
+              <>
+                <Section title="START A SESSION">
+                  <Text style={{ color: c.mutedForeground, fontSize: 10, lineHeight: 15 }}>
+                    Host state stays on this device. Peers connect directly with encrypted WebRTC; public relays only help peers find each other.
+                  </Text>
+                  <TextInput testID="multiplayer-display-name" value={nameInput} onChangeText={setNameInput} placeholder="Your display name" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
+                    <SmallButton label={m.discordActivity ? 'HOST THIS DISCORD ACTIVITY' : 'HOST SESSION & CREATE ROOM CODE'} testID="multiplayer-host" active onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.hostSession(nameInput || undefined)); }} />
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}>
+                    <TextInput testID="multiplayer-room-code" value={roomInput} onChangeText={setRoomInput} autoCapitalize="none" placeholder="GM room code or invite link" placeholderTextColor={c.mutedForeground} style={{ ...displayFieldStyle(c), flex: 1, minWidth: 170 }} />
+                    <SmallButton label="JOIN AS PLAYER" testID="multiplayer-join" onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.joinSession(roomInput, nameInput || undefined)); }} />
+                  </View>
+                  <Text style={{ color: c.mutedForeground, fontSize: 9, lineHeight: 13 }}>
+                    {m.discordActivity
+                      ? 'Ask the GM to share the signed Activity invite code or link. The raw Discord instance ID is not enough to verify the GM host.'
+                      : 'Paste the signed room code or invite link the GM shared.'}
+                  </Text>
+                </Section>
+                {m.status === 'joining' && <Text style={{ color: c.mutedForeground, fontSize: 10, marginTop: 8 }}>Connecting to the peer-to-peer room…</Text>}
+              </>
+            ) : (
+              <>
+                <Section title={m.role === 'host' ? 'GM HOST CONTROLS' : 'SESSION CONNECTION'}>
+                  <Text style={{ color: c.foreground, fontSize: 10 }}>{m.role === 'host' ? 'Your local campaign is authoritative. Incoming requests remain pending until you accept or decline them.' : 'The GM is authoritative. Your local campaign remains unchanged.'}</Text>
+                  {m.roomCode ? <Text testID="multiplayer-room-code-display" selectable style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: 1.2, marginTop: 3 }}>{m.roomCode}</Text> : null}
+                  {m.shareUrl ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <Text numberOfLines={2} style={{ color: c.mutedForeground, fontSize: 9, flex: 1, minWidth: 180 }}>{m.shareUrl}</Text>
+                      <SmallButton label="COPY INVITE LINK" testID="multiplayer-copy-invite" onPress={() => void copyText(m.shareUrl)} />
+                    </View>
+                  ) : null}
+                  {m.role === 'host' && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Share the code or invite link with players. They must use this same code to join.</Text>}
+                  <SmallButton label="LEAVE SESSION" testID="multiplayer-leave" destructive onPress={() => void run(m.leaveSession)} />
+                </Section>
+
+                <Section title={`PARTY ROSTER · ${m.peers.length + 1}`}>
+                  <Text style={{ color: c.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>{nameInput.trim() || 'You'} · {m.role === 'host' ? 'GM HOST' : 'PLAYER'}</Text>
+                  {m.peers.map(peer => (
+                    <View key={peer.peerId} testID={`multiplayer-peer-${peer.userId}`} style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 7, marginTop: 4 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        {peer.avatarUrl
+                          ? <Image source={{ uri: peer.avatarUrl }} style={{ width: 25, height: 25, borderRadius: 13, marginRight: 7 }} />
+                          : <Feather name="user" size={15} color={c.mutedForeground} style={{ marginRight: 7 }} />}
+                        <Text style={{ color: c.foreground, fontSize: 10, flex: 1 }}>{peer.displayName}{peer.discordUserId ? ' · Discord' : ''}</Text>
+                        <Text style={{ color: c.mutedForeground, fontSize: 8 }}>{peer.roles.includes('admin') ? 'GM' : 'PLAYER'}</Text>
+                      </View>
+                      {m.role === 'host' && !peer.roles.includes('admin') && (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 5, alignItems: 'center' }}>
+                          <Text style={{ color: c.mutedForeground, fontSize: 8, marginRight: 5 }}>ASSIGN CHARACTER</Text>
+                          <SmallButton label="NONE" active={!m.assignments[peer.userId]} onPress={() => m.assignCharacter(peer.userId, null)} />
+                          {characters.map(character => (
+                            <SmallButton key={character.id} label={character.name} active={m.assignments[peer.userId] === character.id} testID={`multiplayer-assign-${peer.userId}-${character.id}`} onPress={() => m.assignCharacter(peer.userId, character.id)} />
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  ))}
+                  {m.peers.length === 0 && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>No other players have joined yet.</Text>}
+                </Section>
+
+                {m.role === 'host' && m.snapshot && (
+                  <Section title="LIVE CAMPAIGN SNAPSHOT">
+                    <Text style={{ color: c.foreground, fontSize: 10 }}>{m.snapshot.campaignName} · Round {m.snapshot.round}{m.snapshot.combatActive ? ' · COMBAT ACTIVE' : ''}</Text>
+                    <Text style={{ color: c.mutedForeground, fontSize: 9 }}>{m.snapshot.activeMapName} · {m.snapshot.characters.length} combatants · {m.snapshot.tokens.length} token positions · {m.snapshot.combatLog.length} recent log entries</Text>
+                    <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Vault Radio: {m.snapshot.activeRadioTrack?.title ?? 'No track playing'}</Text>
+                  </Section>
+                )}
+
+                {m.role === 'player' && (
+                  <>
+                    <Section title="YOUR ASSIGNED CHARACTER">
+                      {m.assignedCharacter ? (
+                        <>
+                          <Text testID="multiplayer-assigned-character-name" style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 13 }}>{m.assignedCharacter.name} · Level {m.assignedCharacter.level} {m.assignedCharacter.race}</Text>
+                          <Text style={{ color: c.mutedForeground, fontSize: 10 }}>HP {m.assignedCharacter.currentHp}/{m.assignedCharacter.maxHp} · AP {m.assignedCharacter.currentAP}/{m.assignedCharacter.maxAP} · Radiation {m.assignedCharacter.accumulatedRadiation}</Text>
+                          <Text style={{ color: c.foreground, fontSize: 10 }}>S.P.E.C.I.A.L.: {Object.entries(m.assignedCharacter.special).map(([key, value]) => `${key.slice(0, 3).toUpperCase()} ${value}`).join(' · ')}</Text>
+                          <Text style={{ color: c.foreground, fontSize: 10 }}>Skills: {Object.entries(m.assignedCharacter.skills).map(([key, value]) => `${key} ${value}%`).join(' · ')}</Text>
+                          <Text style={{ color: c.foreground, fontSize: 10 }}>Traits: {m.assignedCharacter.traits.join(', ') || 'None'} · Perks: {m.assignedCharacter.perks.map(perk => perk.perkId).join(', ') || 'None'}</Text>
+                          <Text style={{ color: c.foreground, fontSize: 10 }}>Weapon: {m.assignedCharacter.equippedWeapon ?? 'None'} · Armor: {m.assignedCharacter.equippedArmor.join(', ') || 'None'}</Text>
+                          {m.assignedCharacter.injuries.length > 0 && <Text style={{ color: c.foreground, fontSize: 10 }}>Injuries: {m.assignedCharacter.injuries.map(injury => `${injury.location} (${injury.severity})`).join(', ')}</Text>}
+                        </>
+                      ) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>Ask the GM to assign your character from the party roster.</Text>}
+                    </Section>
+                    {m.snapshot && (
+                      <Section title={`GM LIVE STATE · ${m.snapshot.campaignName}`}>
+                        <Text style={{ color: c.foreground, fontSize: 10 }}>Round {m.snapshot.round} · {m.snapshot.activeMapName}{m.snapshot.combatActive ? ' · Combat active' : ''}</Text>
+                        {m.snapshot.characters.slice(0, 12).map(character => (
+                          <Text key={character.id} style={{ color: c.foreground, fontSize: 9 }}>
+                            {character.name} · HP {character.currentHp}/{character.maxHp} · AP {character.currentAP}/{character.maxAP} · RAD {character.accumulatedRadiation}
+                            {character.injuries.some(injury => injury.isActive) ? ` · Injuries: ${character.injuries.filter(injury => injury.isActive).map(injury => `${injury.location} ${injury.severity}`).join(', ')}` : ''}
+                          </Text>
+                        ))}
+                        {m.snapshot.initiative.slice(0, 12).map(entry => (
+                          <Text key={entry.id} style={{ color: entry.isActive ? c.primary : c.foreground, fontSize: 9 }}>{entry.isActive ? '▶ ' : '· '}{entry.name} · initiative {entry.initiative} · AP {entry.currentAP}/{entry.maxAP} · HP {entry.currentHp}/{entry.maxHp}</Text>
+                        ))}
+                        {!!m.snapshot.tokens.length && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Token positions: {m.snapshot.tokens.slice(0, 24).map(token => `${m.snapshot!.characters.find(character => character.id === token.characterId)?.name ?? token.characterId} (${token.q}, ${token.r}) facing ${token.facing}°`).join(' · ')}</Text>}
+                        {m.snapshot.activeRadioTrack && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Vault Radio: {m.snapshot.activeRadioTrack.title} · {m.snapshot.activeRadioTrack.artist}</Text>}
+                      </Section>
+                    )}
+                    <Section title="SEND A REQUEST TO THE GM">
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                        {(['roll', 'action', 'token-move'] as PlayerRequestKind[]).map(kind => <SmallButton key={kind} label={kind === 'token-move' ? 'TOKEN MOVE' : kind.toUpperCase()} active={requestKind === kind} onPress={() => setRequestKind(kind)} />)}
+                      </View>
+                      <TextInput testID="multiplayer-request-summary" value={requestSummary} onChangeText={setRequestSummary} placeholder="What do you want to do?" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
+                      <TextInput testID="multiplayer-request-details" value={requestDetails} onChangeText={setRequestDetails} placeholder="Optional details for the GM" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
+                      {requestKind === 'token-move' && (
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          <TextInput testID="multiplayer-move-q" value={moveQ} onChangeText={setMoveQ} keyboardType="number-pad" placeholder="Grid Q" placeholderTextColor={c.mutedForeground} style={{ ...displayFieldStyle(c), flex: 1 }} />
+                          <TextInput testID="multiplayer-move-r" value={moveR} onChangeText={setMoveR} keyboardType="number-pad" placeholder="Grid R" placeholderTextColor={c.mutedForeground} style={{ ...displayFieldStyle(c), flex: 1 }} />
+                        </View>
+                      )}
+                      <SmallButton label="SEND REQUEST" testID="multiplayer-send-request" active onPress={() => void requestAction()} />
+                    </Section>
+                  </>
+                )}
+
+                {m.role === 'host' && (
+                  <Section title={`PLAYER REQUESTS · ${m.requests.filter(request => request.status === 'pending').length} PENDING`}>
+                    {m.requests.length ? m.requests.slice().reverse().map(request => (
+                      <View key={request.id} testID={`multiplayer-request-${request.id}`} style={{ borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 7 }}>
+                        <Text style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>{request.kind.toUpperCase()} · {m.peers.find(peer => peer.peerId === request.fromPeerId)?.displayName ?? 'Player'}</Text>
+                        <Text style={{ color: c.foreground, fontSize: 10, marginTop: 2 }}>{request.summary}</Text>
+                        {!!request.details && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>{request.details}</Text>}
+                        {!!request.requestedTokenCell && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Requested token cell: {request.requestedTokenCell.q}, {request.requestedTokenCell.r}</Text>}
+                        {request.status === 'pending'
+                          ? <View style={{ flexDirection: 'row', marginTop: 5 }}><SmallButton label="ACCEPT REQUEST" testID={`multiplayer-request-accept-${request.id}`} active onPress={() => m.resolveRequest(request.id, true)} /><SmallButton label="DECLINE" testID={`multiplayer-request-decline-${request.id}`} destructive onPress={() => m.resolveRequest(request.id, false)} /></View>
+                          : <Text style={{ color: request.status === 'approved' ? c.primary : c.destructive, fontSize: 9, marginTop: 4 }}>{request.status.toUpperCase()} · Resolve approved actions in the Combat screen.</Text>}
+                      </View>
+                    )) : <Text style={{ color: c.mutedForeground, fontSize: 9 }}>No player requests yet.</Text>}
+                  </Section>
+                )}
+
+                {m.role === 'player' && m.requests.length > 0 && (
+                  <Section title="YOUR REQUESTS">
+                    {m.requests.slice(-8).reverse().map(request => <Text key={request.id} style={{ color: request.status === 'declined' ? c.destructive : c.foreground, fontSize: 9 }}>{request.summary} · {request.status.toUpperCase()}</Text>)}
+                  </Section>
+                )}
+              </>
+            )}
+            {!!m.error && <Text testID="multiplayer-error" style={{ color: c.destructive, fontSize: 10, marginTop: 9 }}>{m.error}</Text>}
+            {!!notice && <Text testID="multiplayer-notice" style={{ color: c.primary, fontSize: 10, marginTop: 9 }}>{notice}</Text>}
+            <Text style={{ color: c.mutedForeground, fontSize: 8, lineHeight: 12, marginTop: 10 }}>Peer traffic uses encrypted WebRTC. Public Nostr relays help exchange connection metadata; they do not host campaign state. Room links grant access to anyone who has them. Local play and saves remain available when no session is connected.</Text>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
