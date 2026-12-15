@@ -1,5 +1,6 @@
+import { Asset } from 'expo-asset';
 import React, { useCallback, useRef, useState } from 'react';
-import { Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Image, Modal, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useAudioPlayer } from 'expo-audio';
 import { router, useFocusEffect } from 'expo-router';
@@ -8,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlagIcon } from '@/components/FlagIcon';
 import Animated, {
   cancelAnimation,
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -26,6 +28,45 @@ import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { APP_LANGUAGES, translateText } from '@/data/localization';
 import { playSystemUiSound } from '@/data/systemUiSounds';
 import { useColors } from '@/hooks/useColors';
+
+const LOGO_GEAR = require('@/assets/images/logo-gear.png');
+const LOGO_THUMB = require('@/assets/images/logo-thumb.png');
+
+/** Tinted alpha-mask layer: CSS mask on web, tintColor on native. */
+function LogoLayer({ source, size, color }: { source: number; size: number; color: string }) {
+  if (Platform.OS === 'web') {
+    const mask = `url("${Asset.fromModule(source).uri}") center / contain no-repeat`;
+    return React.createElement('div', {
+      'aria-hidden': true,
+      style: { width: size, height: size, backgroundColor: color, WebkitMask: mask, mask },
+    });
+  }
+  return <Image source={source} resizeMode="contain" style={{ width: size, height: size }} tintColor={color} />;
+}
+
+function LogoMark({ size, color }: { size: number; color: string }) {
+  const spin = useSharedValue(0);
+  React.useEffect(() => {
+    spin.value = 0;
+    spin.value = withRepeat(withTiming(360, { duration: 27000, easing: Easing.linear }), -1, false);
+    return () => cancelAnimation(spin);
+  }, [spin]);
+  const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value}deg` }] }));
+  const glow = Platform.OS === 'web'
+    ? ({ filter: `drop-shadow(0 0 2px ${color}) drop-shadow(0 0 5px ${color}88)` } as object)
+    : { shadowColor: color, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } };
+  const layer = { position: 'absolute' as const, top: 0, left: 0, width: size, height: size };
+  return (
+    <View testID="main-menu-logo" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height: size }, glow]}>
+      <Animated.View style={[layer, spinStyle]}>
+        <LogoLayer source={LOGO_GEAR} size={size} color={color} />
+      </Animated.View>
+      <View style={layer}>
+        <LogoLayer source={LOGO_THUMB} size={size} color={color} />
+      </View>
+    </View>
+  );
+}
 
 function MenuButton({
   label,
@@ -196,7 +237,7 @@ export default function MainMenuScreen() {
   const [newCampaignName, setNewCampaignName] = useState('My Campaign');
   const [newCampaignNameError, setNewCampaignNameError] = useState(false);
   const [isContinuePending, setIsContinuePending] = useState(false);
-  const logoLineSize = Math.min(50, Math.max(32, (windowWidth - 80) / 7));
+  const logoLineSize = desktopWeb ? Math.min(50, Math.max(32, (windowWidth - 80) / 7)) : Math.min(34, Math.max(15, (windowWidth - 120) / 15));
   const logoPnpSize = logoLineSize * 1.35;
   const flicker = useSharedValue(1);
 
@@ -369,7 +410,9 @@ export default function MainMenuScreen() {
             paddingVertical: 10,
             flex: desktopWeb ? 1 : undefined,
           }}>
-            <Animated.View style={[{ alignItems: 'center', gap: 0 }, neonStyle]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: desktopWeb ? 14 : 8 }}>
+            <LogoMark size={desktopWeb ? Math.round(logoPnpSize * 1.5) : 56} color={colors.primary} />
+            <Animated.View style={[{ alignItems: 'center', gap: 0, marginLeft: desktopWeb ? 56 : 22, marginRight: desktopWeb ? 56 : 22 }, neonStyle]}>
               <Text style={{
                 fontSize: logoPnpSize,
                 lineHeight: logoPnpSize * 1.15,
@@ -377,7 +420,7 @@ export default function MainMenuScreen() {
                 color: colors.primary,
                 letterSpacing: 4,
                 textShadowColor: colors.primary,
-                textShadowRadius: 16,
+                textShadowRadius: 6,
                 textShadowOffset: { width: 0, height: 0 },
                 transform: [{ scaleX: 1.45 }],
               }}>
@@ -391,7 +434,7 @@ export default function MainMenuScreen() {
                 letterSpacing: 2,
                 textAlign: 'center',
                 textShadowColor: colors.primary,
-                textShadowRadius: 12,
+                textShadowRadius: 5,
                 textShadowOffset: { width: 0, height: 0 },
                 transform: [{ scaleX: 1.5 }],
               }}>
@@ -405,13 +448,14 @@ export default function MainMenuScreen() {
                 letterSpacing: 0.25,
                 textAlign: 'center',
                 textShadowColor: colors.primary,
-                textShadowRadius: 12,
+                textShadowRadius: 5,
                 textShadowOffset: { width: 0, height: 0 },
                 transform: [{ scaleX: 1.7 }],
               }}>
                 CALCULATOR
               </Text>
             </Animated.View>
+            </View>
           </View>
 
           <View style={{ gap: 10, width: '100%', maxWidth: desktopWeb ? 380 : undefined }}>
