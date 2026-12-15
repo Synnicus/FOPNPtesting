@@ -89,6 +89,9 @@ const radioStationsTranslations = JSON.parse(
 const ammoDeleteTranslations = JSON.parse(
   readFileSync(new URL('ammo-delete.json', localeDirectory), 'utf8'),
 ) as Record<string, Record<string, string>>;
+const customChemDeleteTranslations = JSON.parse(
+  readFileSync(new URL('custom-chem-delete.json', localeDirectory), 'utf8'),
+) as Record<string, Record<string, string>>;
 const radioStationsRenderedSource = [
   readFileSync(new URL('../components/RadioStationsModal.tsx', import.meta.url), 'utf8'),
   readFileSync(new URL('../components/CampaignOptionsModal.tsx', import.meta.url), 'utf8'),
@@ -786,6 +789,20 @@ test('custom-ammo deletion confirmations translate loaded and reserve round coun
     assert.notEqual(translated, source, `${locale} translates the deletion confirmation`);
     assert.match(translated, /4/, `${locale} preserves the loaded-round count`);
     assert.match(translated, /12/, `${locale} preserves the number of discarded rounds`);
+  }
+});
+
+test('custom-chem deletion warnings translate while preserving chem and campaign tag names', () => {
+  const translationKey = 'Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?';
+  const source = 'Deleting Battle Serum will remove this custom chem. It is used by these campaign chem tags:\n• Combat (ID: chem-tag-combat)\n• Focus (ID: chem-tag-focus)\nThe tags and their chem IDs will remain unchanged. Continue?';
+
+  for (const locale of localeIds) {
+    assert.ok(customChemDeleteTranslations[locale]?.[translationKey], `${locale} has the custom-chem deletion warning`);
+    const translated = runtimeTranslateText(source, locale);
+    assert.notEqual(translated, source, `${locale} translates the deletion warning`);
+    assert.ok(translated.includes('Battle Serum'), `${locale} keeps the chem name`);
+    assert.ok(translated.includes('Combat (ID: chem-tag-combat)'), `${locale} keeps the first tag label and ID`);
+    assert.ok(translated.includes('Focus (ID: chem-tag-focus)'), `${locale} keeps the second tag label and ID`);
   }
 });
 

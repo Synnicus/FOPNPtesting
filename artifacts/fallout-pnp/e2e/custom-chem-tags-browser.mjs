@@ -523,11 +523,32 @@ try {
 
   await clickByLabel('Equipment');
   await clickTestId('equipment-tab-consumables');
+  await evaluate('window.__customChemDeletePrompt = null; window.confirm = message => { window.__customChemDeletePrompt = message; return false; }');
+  await clickByLabel(`Delete ${chemName}`);
+  const deletePrompt = await waitFor('window.__customChemDeletePrompt', 'the custom chem deletion warning');
+  assert.ok(deletePrompt.includes(chemName),
+    'The deletion warning should identify the custom chem.');
+  assert.ok(deletePrompt.includes(campaignTagName),
+    'The deletion warning should identify its campaign chem tag.');
+  assert.ok(deletePrompt.includes(taggedCampaign.id),
+    'The deletion warning should identify the tag by its stable ID.');
+  const cancelledDeleteState = await readCampaignState();
+  assert.ok(cancelledDeleteState.customConsumables.some(item => item.id === savedChem),
+    'Canceling the warning should leave the custom chem in the catalog.');
+  assert.deepEqual(
+    cancelledDeleteState.campaignChemTags.find(tag => tag.id === taggedCampaign.id)?.chemIds,
+    taggedCampaign.chemIds,
+    'Canceling the warning should leave the campaign tag assignments unchanged.',
+  );
+
   await evaluate('window.confirm = () => true');
   await clickByLabel(`Delete ${chemName}`);
   await waitFor(`(async () => {
     const state = await ${campaignStateExpression()};
-    return !state?.customConsumables?.some(item => item.id === ${JSON.stringify(savedChem)});
+    const tag = state?.campaignChemTags?.find(item => item.id === ${JSON.stringify(taggedCampaign.id)});
+    return !state?.customConsumables?.some(item => item.id === ${JSON.stringify(savedChem)})
+      && tag?.chemIds?.includes(${JSON.stringify(savedChem)})
+      && tag?.chemIds?.includes(${JSON.stringify(savedSecondChem)});
   })()`, 'the custom chem profile to be deleted');
   await clickByLabel('Campaign');
   await clickTestId('campaign-manage-tags-open');

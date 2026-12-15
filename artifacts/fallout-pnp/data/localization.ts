@@ -45,6 +45,7 @@ import patternsRu from './locales/patterns-ru.json';
 import patternsZhHans from './locales/patterns-zh-Hans.json';
 import patternsZhHant from './locales/patterns-zh-Hant.json';
 import ammoDeleteUi from './locales/ammo-delete.json';
+import customChemDeleteUi from './locales/custom-chem-delete.json';
 import obstacleLibraryEditorUi from './locales/obstacle-library-editor.json';
 
 export const APP_LANGUAGES = [
@@ -732,6 +733,7 @@ const gasMaskUiTranslations = gasMaskUi as Partial<Record<AppLocale, Record<stri
 const automaticInventoryUiTranslations = automaticInventoryUi as Partial<Record<AppLocale, Record<string, string>>>;
 
 const ammoDeleteUiTranslations = ammoDeleteUi as Partial<Record<AppLocale, Record<string, string>>>;
+const customChemDeleteUiTranslations = customChemDeleteUi as Partial<Record<AppLocale, Record<string, string>>>;
 const inventoryLibraryUiTranslations = inventoryLibraryUi as Partial<Record<AppLocale, Record<string, string>>>;
 const gridLineStyleUiTranslations = gridLineStyleUi as Partial<Record<AppLocale, Record<string, string>>>;
 const vehiclePlacementUiTranslations = vehiclePlacementUi as Partial<Record<AppLocale, Record<string, string>>>;
@@ -818,6 +820,7 @@ const uiSupplementalTranslations = Object.fromEntries(
       ])),
       ...((combatVisualizerHudUi as Partial<Record<AppLocale, Record<string, string>>>)[locale] ?? {}),
       ...(ammoDeleteUiTranslations[locale] ?? {}),
+      ...(customChemDeleteUiTranslations[locale] ?? {}),
     }]),
 ) as Partial<Record<AppLocale, Record<string, string>>>;
 const patternCache = new Map<AppLocale, Array<{ regex: RegExp; placeholderOrder: number[]; translated: string }>>();

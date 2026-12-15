@@ -1,0 +1,35 @@
+{
+  "fr": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "La suppression de {0} retirera ce produit chimique personnalisé. Il est utilisé par les étiquettes chimiques de campagne suivantes :\n{1}\nCes étiquettes et leurs identifiants de produit chimique resteront inchangés. Continuer ?"
+  },
+  "it": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "L'eliminazione di {0} rimuoverà questo prodotto chimico personalizzato. È usato da queste etichette chimiche della campagna:\n{1}\nLe etichette e i relativi ID chimici resteranno invariati. Continuare?"
+  },
+  "de": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "Beim Löschen von {0} wird dieses benutzerdefinierte Chemmittel entfernt. Es wird von diesen Kampagnen-Chem-Labels verwendet:\n{1}\nDie Labels und ihre Chem-IDs bleiben unverändert. Fortfahren?"
+  },
+  "es-ES": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "Al eliminar {0}, se quitará este químico personalizado. Lo usan estas etiquetas químicas de la campaña:\n{1}\nLas etiquetas y sus ID de químico no cambiarán. ¿Continuar?"
+  },
+  "es-MX": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "Al eliminar {0}, se quitará este químico personalizado. Lo usan estas etiquetas químicas de la campaña:\n{1}\nLas etiquetas y sus ID de químico no cambiarán. ¿Continuar?"
+  },
+  "ja": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "{0}を削除すると、このカスタム薬品が削除されます。次のキャンペーン薬品タグで使用されています:\n{1}\nタグと薬品IDは変更されません。続行しますか？"
+  },
+  "pl": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "Usunięcie {0} spowoduje usunięcie tego niestandardowego środka chemicznego. Jest on używany przez te tagi chemiczne kampanii:\n{1}\nTagi i ich identyfikatory środków chemicznych pozostaną bez zmian. Kontynuować?"
+  },
+  "pt-BR": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "Excluir {0} removerá este químico personalizado. Ele é usado por estas tags de químicos da campanha:\n{1}\nAs tags e os IDs dos químicos permanecerão inalterados. Continuar?"
+  },
+  "ru": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "При удалении {0} этот пользовательский препарат будет удалён. Он используется в этих химических тегах кампании:\n{1}\nТеги и идентификаторы препаратов останутся без изменений. Продолжить?"
+  },
+  "zh-Hans": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "删除{0}将移除此自定义药剂。它用于以下战役药剂标签：\n{1}\n这些标签及其药剂 ID 将保持不变。继续吗？"
+  },
+  "zh-Hant": {
+    "Deleting {0} will remove this custom chem. It is used by these campaign chem tags: {1} The tags and their chem IDs will remain unchanged. Continue?": "刪除{0}將移除此自訂藥劑。它用於以下戰役藥劑標籤：\n{1}\n這些標籤及其藥劑 ID 將維持不變。要繼續嗎？"
+  }
+}

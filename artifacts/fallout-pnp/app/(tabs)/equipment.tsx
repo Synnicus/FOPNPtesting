@@ -48,6 +48,10 @@ import { BUILT_IN_WEAPONS, WEAPON_CATEGORIES, WEAPON_CATEGORY_LABELS, WEAPON_CAT
 import { WEAPON_MOD_DEFS, computeModEffects, WeaponModDef, ModAppliesTo } from '@/data/mods';
 import { AMMO_TYPES, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, validateCustomAmmo, type AmmoDamageComponent, type AmmoType, type AmmoComponentType } from '@/data/ammo';
 import { requestCustomAmmoDeletionConfirmation } from '@/data/ammoDeletionConfirmation';
+import {
+  buildCustomChemDeletionMessage,
+  requestCustomChemDeletionConfirmation,
+} from '@/data/customChemDeletionConfirmation';
 import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import { CONSUMABLE_CATEGORIES, validateCustomConsumable } from '@/data/consumables';
 import { BUILT_IN_ARMOR } from '@/data/armor';
@@ -3025,6 +3029,7 @@ export default function EquipmentScreen() {
   const mobileWebLandscape = useMobileWebLandscape();
   const {
     customWeapons, customArmor, customAmmo, allAmmo, customConsumables, customTools, customVehicles, allVehicles,
+    campaignChemTags,
     characters,
     vehicleCatalogPortraits, vehicleCatalogPortraitSettings, setVehicleCatalogPortrait,
     addCharacter,
@@ -3215,6 +3220,24 @@ export default function EquipmentScreen() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: onDelete },
     ]);
+  };
+  const confirmDeleteCustomChem = (chem: CustomConsumable) => {
+    const matchingTags = campaignChemTags.filter(tag => tag.chemIds.includes(chem.id));
+    if (matchingTags.length === 0) {
+      confirmDelete(chem.name, () => deleteCustomConsumable(chem.id));
+      return;
+    }
+
+    requestCustomChemDeletionConfirmation({
+      platform: Platform.OS === 'web' ? 'web' : 'native',
+      title: 'Delete',
+      message: buildCustomChemDeletionMessage(chem.name, matchingTags),
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Delete',
+      confirmWeb: localizedConfirm,
+      showNativeAlert: (title, alertMessage, buttons) => Alert.alert(title, alertMessage, buttons),
+      onConfirm: () => deleteCustomConsumable(chem.id),
+    });
   };
 
   const allWeapons = [...BUILT_IN_WEAPONS, ...customWeapons];
@@ -3514,7 +3537,9 @@ export default function EquipmentScreen() {
               onCopy={() => openCopyConsumable(item)}
               onEdit={item.isCustom ? () => openEditConsumable(item as CustomConsumable) : undefined}
               onDelete={item.isCustom
-                ? () => confirmDelete(item.name, () => deleteCustomConsumable(item.id))
+                ? () => item.category === 'chem'
+                  ? confirmDeleteCustomChem(item as CustomConsumable)
+                  : confirmDelete(item.name, () => deleteCustomConsumable(item.id))
                 : undefined}
             />
           )}
