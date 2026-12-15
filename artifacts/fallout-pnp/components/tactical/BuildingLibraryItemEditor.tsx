@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, ScrollView, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { LocalizedText as Text, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useColors } from '@/hooks/useColors';
@@ -22,7 +22,7 @@ import { pickBoardImage } from './boardAssets';
 import { pickBoardModel } from './modelAssetPicker';
 import Board3DCanvas from './Board3DCanvas';
 import { ColorControl } from './ModelColorPicker';
-import { sampleBuildingCornerBeamColor } from '@/data/buildingGeometry';
+import { sampleBuildingCornerBeamColor, sampleBuildingCornerBeamColorAsync } from '@/data/buildingGeometry';
 
 const SIDES: BuildingWallSide[] = ['north', 'east', 'south', 'west'];
 const SIDE_LABELS: Record<BuildingWallSide, string> = {
@@ -114,10 +114,19 @@ export default function BuildingLibraryItemEditor({
     height: wallHeight,
     extrusionHeight: wallHeight,
   }), [item.name, width, length, wallHeight]);
-  const sampledBeamColor = useMemo(
+  const [sampledBeamColor, setSampledBeamColor] = useState<string | undefined>(
     () => sampleBuildingCornerBeamColor(building),
-    [building.walls],
   );
+  useEffect(() => {
+    let active = true;
+    setSampledBeamColor(sampleBuildingCornerBeamColor(building));
+    void sampleBuildingCornerBeamColorAsync(building).then(color => {
+      if (active) setSampledBeamColor(color);
+    });
+    return () => {
+      active = false;
+    };
+  }, [building.walls]);
   const buildingPreview = useMemo<BuildingDefinition>(() => ({
     ...building,
     cornerBeamColor: building.cornerBeamColor ?? sampledBeamColor ?? colors.primary,

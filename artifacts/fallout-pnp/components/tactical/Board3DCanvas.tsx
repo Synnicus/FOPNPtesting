@@ -36,6 +36,7 @@ import {
   gabledRoofPanelPlacements,
   pyramidRoofTriangles,
   sampleBuildingCornerBeamColor,
+  sampleBuildingCornerBeamColorAsync,
 } from '@/data/buildingGeometry';
 import {
   buildVehicleExtrusionBuffers,
@@ -2036,6 +2037,13 @@ function addBuildingWalls(
       roughness: 0.84,
       metalness: 0.02,
     });
+    if (!building.cornerBeamColor) {
+      void sampleBuildingCornerBeamColorAsync(building).then(sampledColor => {
+        if (sampledColor && runtime.running && runtime.generation === generation) {
+          beamMaterial.color.set(sampledColor);
+        }
+      });
+    }
     for (const xSign of [-1, 1]) {
       for (const zSign of [-1, 1]) {
         const beam = new THREE.Mesh(new THREE.BoxGeometry(beamWidth, height, beamWidth), beamMaterial);

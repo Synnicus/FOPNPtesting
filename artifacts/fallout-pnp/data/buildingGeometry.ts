@@ -1,5 +1,9 @@
 import type { BuildingDefinition } from './tacticalBoard.ts';
-import { decodeVehicleArtworkDataUri, dominantVisibleArtworkColor } from './vehicleArtworkExtrusion.ts';
+import {
+  decodeVehicleArtworkDataUri,
+  decodeVehicleArtworkDataUriAsync,
+  dominantVisibleArtworkColor,
+} from './vehicleArtworkExtrusion.ts';
 
 export type BuildingPoint3 = readonly [number, number, number];
 export type BuildingRoofTriangle = readonly [BuildingPoint3, BuildingPoint3, BuildingPoint3];
@@ -92,6 +96,30 @@ export function sampleBuildingCornerBeamColor(building: BuildingDefinition): str
     const uri = building.walls[side].textureDataUri;
     if (!uri) continue;
     const artwork = decodeVehicleArtworkDataUri(uri);
+    const color = artwork ? dominantVisibleArtworkColor(artwork) : null;
+    if (color === null) continue;
+    const hex = `#${color.toString(16).padStart(6, '0')}`;
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  let sampled: string | undefined;
+  let highestCount = 0;
+  for (const [color, count] of counts) {
+    if (count > highestCount) {
+      sampled = color;
+      highestCount = count;
+    }
+  }
+  return sampled;
+}
+
+/** Samples wall textures including WebP through the supported browser image decoders. */
+export async function sampleBuildingCornerBeamColorAsync(building: BuildingDefinition): Promise<string | undefined> {
+  const counts = new Map<string, number>();
+  const artworks = await Promise.all(WALL_SIDES.map(side => {
+    const uri = building.walls[side].textureDataUri;
+    return uri ? decodeVehicleArtworkDataUriAsync(uri) : null;
+  }));
+  for (const artwork of artworks) {
     const color = artwork ? dominantVisibleArtworkColor(artwork) : null;
     if (color === null) continue;
     const hex = `#${color.toString(16).padStart(6, '0')}`;

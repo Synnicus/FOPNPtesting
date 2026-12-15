@@ -33,6 +33,7 @@ import {
   inspectVehicleArtworkTransparency,
   sampleVehicleArtworkMask,
 } from './vehicleArtworkExtrusion.ts';
+import { sampleBuildingCornerBeamColorAsync } from './buildingGeometry.ts';
 import { VEHICLE_TOPDOWN_SILHOUETTES } from './vehicleSilhouettes.ts';
 import type { Character, Injury } from '../context/types.ts';
 
@@ -1107,6 +1108,38 @@ test('vehicle WebP artwork uses browser decoding to distinguish transparent and 
     assert.equal(failed, null);
     assert.equal(inspectDecodedVehicleArtworkTransparency(failed), 'unsupported',
       'the existing unsupported/decode-failure warning remains available');
+  } finally {
+    globalThis.createImageBitmap = originalCreateImageBitmap;
+    globalThis.document = originalDocument;
+  }
+});
+test('building corner-beam color sampling includes visible WebP wall pixels and ignores unreadable WebP', async () => {
+  const webp = 'data:image/webp;base64,UklGRhwAAABXRUJQVlA4TBAAAAAvAQAAEA8Q8x/zH4yM6H8A';
+  const originalCreateImageBitmap = globalThis.createImageBitmap;
+  const originalDocument = globalThis.document;
+  globalThis.createImageBitmap = async () => ({
+    width: 2,
+    height: 1,
+    close() {},
+  }) as ImageBitmap;
+  globalThis.document = {
+    createElement: () => ({
+      width: 2,
+      height: 1,
+      getContext: () => ({
+        drawImage() {},
+        getImageData: () => ({ data: new Uint8Array([230, 20, 10, 255, 0, 0, 0, 0]) }),
+      }),
+    }),
+  } as unknown as Document;
+  try {
+    const building = createBuildingDefinition();
+    building.walls.north.textureDataUri = webp;
+    assert.equal(await sampleBuildingCornerBeamColorAsync(building), '#e6140a');
+
+    building.walls.north.textureDataUri = 'data:image/webp;base64,AAAA';
+    assert.equal(await sampleBuildingCornerBeamColorAsync(building), undefined,
+      'unsupported or unreadable WebP leaves the existing theme-color fallback available');
   } finally {
     globalThis.createImageBitmap = originalCreateImageBitmap;
     globalThis.document = originalDocument;
