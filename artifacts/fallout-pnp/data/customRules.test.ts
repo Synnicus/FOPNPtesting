@@ -2528,13 +2528,13 @@ test('custom perk effects honor conditions and ranks, with typed damage kept sep
   assert.deepEqual(inactive.damageComponents, []);
 });
 
-test('combat custom perks receive campaign chem-tag assignments when checking a defender', () => {
+test('retiring a campaign chem tag preserves saved combat perk matching', () => {
   const tag: CampaignChemTag = {
     id: 'combat-stimulants',
     label: 'Combat stimulants',
     chemIds: ['jet', 'psycho'],
-    retired: true,
   };
+  const retiredTag: CampaignChemTag = { ...tag, retired: true };
   const perk: CustomPerkDefinition = {
     id: 'chem-condition-perk',
     name: 'Chem Hunter',
@@ -2555,24 +2555,35 @@ test('combat custom perks receive campaign chem-tag assignments when checking a 
     id: 'chem-tag-defender',
     effects: [{ id: 'jet-effect', kind: 'chem', chemId: 'jet', name: 'Jet', isActive: true }],
   } as unknown as Character;
-  const attackBonus = (chemId: string, isActive = true) => computeCustomPerkEffects(attacker, [perk], {
+  const attackBonus = (
+    chemId: string,
+    isActive = true,
+    campaignChemTag: CampaignChemTag = tag,
+  ) => computeCustomPerkEffects(attacker, [perk], {
     defender: {
       ...defender,
       effects: [{ id: 'chem-effect', kind: 'chem', chemId, name: chemId, isActive }],
     },
-    campaignChemTags: [tag],
+    campaignChemTags: [campaignChemTag],
   }).toHit;
 
-  assert.equal(attackBonus('jet'), 5,
-    'an active chem assigned to a retired tag still activates the saved perk condition');
-  assert.equal(attackBonus('psycho'), 5,
-    'every active chem assigned to the retired tag continues to match');
-  assert.equal(attackBonus('mentats'), 0,
+  for (const chemId of tag.chemIds) {
+    assert.equal(attackBonus(chemId), 5,
+      `an active ${chemId} assigned to the available tag activates the saved perk condition`);
+    assert.equal(attackBonus(chemId, true, retiredTag), 5,
+      `retiring the tag preserves matching for active ${chemId}`);
+  }
+  assert.equal(attackBonus('mentats', true, retiredTag), 0,
     'an active chem not assigned to the retired tag does not activate the perk');
-  assert.equal(attackBonus('jet', false), 0,
-    'an inactive assigned chem does not activate the perk');
+  assert.equal(attackBonus('jet', false, retiredTag), 0,
+    'an inactive assigned chem does not activate the perk after retirement');
   assert.equal(
     getSelectableChemTags([], [tag]).some(choice => choice.id === getCampaignChemConditionTagId(tag.id)),
+    true,
+    'the available tag can be selected before retirement',
+  );
+  assert.equal(
+    getSelectableChemTags([], [retiredTag]).some(choice => choice.id === getCampaignChemConditionTagId(tag.id)),
     false,
     'the retired tag is unavailable for new perk-condition selections',
   );
