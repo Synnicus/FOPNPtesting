@@ -102,6 +102,23 @@ test('Ghoul healing progress is shown in character and combat details from the s
   assert.match(characterStatusSource, /<GhoulRadiationHealingProgress[\s\S]*?character=\{character\}/);
 });
 
+test('changing Ghoul radiation settings confirms before clearing partial progress', () => {
+  const optionsScreen = optionsSource.slice(optionsSource.indexOf('export default function CampaignOptionsModal'));
+  const confirmation = optionsScreen.slice(
+    optionsScreen.indexOf('const confirmGhoulRadiationProgressChange'),
+    optionsScreen.indexOf('return (', optionsScreen.indexOf('const confirmGhoulRadiationProgressChange')),
+  );
+
+  assert.match(confirmation, /character\.race === 'ghoul'[\s\S]*ghoulRadiationHealingRemainder[\s\S]*> 0/);
+  assert.match(confirmation, /if \(Platform\.OS === 'web'\)[\s\S]*localizedConfirm\(title, message\)[\s\S]*onConfirm\(\)/);
+  assert.match(confirmation, /Alert\.alert\(title, message,\s*\[\s*\{ text: 'Cancel', style: 'cancel' \},\s*\{ text: 'Continue', onPress: onConfirm \}/);
+  assert.match(confirmation, /HP and accumulated radiation remain unchanged/);
+  assert.match(optionsScreen, /handleMutantGhoulRadiationRulesChange[\s\S]*confirmGhoulRadiationProgressChange\(\(\) => setMutantGhoulRadiationRules\(enabled\)\)/);
+  assert.match(optionsScreen, /handleGhoulRadiationHealingOptionChange[\s\S]*confirmGhoulRadiationProgressChange\(\(\) => setGhoulRadiationHealingOption\(option\)\)/);
+  assert.match(optionsScreen, /onValueChange=\{handleMutantGhoulRadiationRulesChange\}/);
+  assert.match(optionsScreen, /onPress=\{\(\) => handleGhoulRadiationHealingOptionChange\(option\.value\)\}/);
+});
+
 test('Hardcore preview open and close interactions never change the disabled campaign setting', () => {
   const previewTrigger = optionsSource.slice(
     optionsSource.indexOf('testID="hardcore-radiation-preview"'),

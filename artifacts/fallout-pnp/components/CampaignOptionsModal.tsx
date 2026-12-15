@@ -708,6 +708,7 @@ export default function CampaignOptionsModal({
   const mobileWebLandscape = useMobileWebLandscape();
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
+    characters,
     hardcoreRadiationRules,
     setHardcoreRadiationRules,
     vehicleCrashExitMode,
@@ -792,6 +793,37 @@ export default function CampaignOptionsModal({
       { text: 'Cancel', style: 'cancel' },
       { text: 'Restore defaults', style: 'destructive', onPress: restoreBuiltInBestiaryDefaults },
     ]);
+  };
+
+  const confirmGhoulRadiationProgressChange = (onConfirm: () => void) => {
+    const hasPartialGhoulProgress = characters.some(character =>
+      character.race === 'ghoul' && (character.ghoulRadiationHealingRemainder ?? 0) > 0,
+    );
+    if (!hasPartialGhoulProgress) {
+      onConfirm();
+      return;
+    }
+
+    const title = 'Clear partial Ghoul healing progress?';
+    const message = 'Changing this setting clears partial Ghoul radiation-healing progress. HP and accumulated radiation remain unchanged.';
+    if (Platform.OS === 'web') {
+      if (localizedConfirm(title, message)) onConfirm();
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Continue', onPress: onConfirm },
+    ]);
+  };
+
+  const handleMutantGhoulRadiationRulesChange = (enabled: boolean) => {
+    if (enabled === mutantGhoulRadiationRules) return;
+    confirmGhoulRadiationProgressChange(() => setMutantGhoulRadiationRules(enabled));
+  };
+
+  const handleGhoulRadiationHealingOptionChange = (option: GhoulRadiationHealingOption) => {
+    if (option === ghoulRadiationHealingOption) return;
+    confirmGhoulRadiationProgressChange(() => setGhoulRadiationHealingOption(option));
   };
 
   return (
@@ -968,7 +1000,7 @@ export default function CampaignOptionsModal({
                   label="Mutant/Ghoul Radiation Immunity/Healing"
                   description="Optional lore-friendly rule: Super Mutants, Ghouls, and Deathclaws do not suffer radiation sickness. Choose how radiation affects Ghoul healing below. Changing this rule or its healing option clears partial Ghoul healing progress without changing HP or radiation."
                   value={mutantGhoulRadiationRules}
-                  onValueChange={setMutantGhoulRadiationRules}
+                  onValueChange={handleMutantGhoulRadiationRulesChange}
                   testID="mutant-ghoul-radiation-toggle"
                 />
                 {mutantGhoulRadiationRules && (
@@ -987,7 +1019,7 @@ export default function CampaignOptionsModal({
                           accessibilityHint={option.description}
                           accessibilityState={{ checked: selected }}
                           testID={`ghoul-radiation-option-${option.value}`}
-                          onPress={() => setGhoulRadiationHealingOption(option.value)}
+                          onPress={() => handleGhoulRadiationHealingOptionChange(option.value)}
                           style={{
                             flexDirection: 'row',
                             alignItems: 'flex-start',
