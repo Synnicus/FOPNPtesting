@@ -81,6 +81,33 @@ export function composeThemedVehicleArtwork(
   return { width: fillMask.width, height: fillMask.height, pixels };
 }
 
+/** Stacks a black body-silhouette layer and a white detail-line layer into one RGBA artwork. */
+export function composeVehicleSilhouetteArtwork(fillLayer: RgbaArtwork, lineLayer: RgbaArtwork): RgbaArtwork | null {
+  if (fillLayer.width !== lineLayer.width || fillLayer.height !== lineLayer.height
+    || fillLayer.pixels.length !== fillLayer.width * fillLayer.height * 4
+    || lineLayer.pixels.length !== lineLayer.width * lineLayer.height * 4) return null;
+  const pixels = new Uint8Array(fillLayer.pixels.length);
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    const bodyAlpha = fillLayer.pixels[offset + 3] / 255;
+    const lineAlpha = lineLayer.pixels[offset + 3] / 255;
+    const alpha = lineAlpha + bodyAlpha * (1 - lineAlpha);
+    if (alpha <= 0) continue;
+    const value = clampByte(255 * lineAlpha / alpha);
+    pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = value;
+    pixels[offset + 3] = clampByte(alpha * 255);
+  }
+  return { width: fillLayer.width, height: fillLayer.height, pixels };
+}
+
+/** Encodes RGBA pixels as a PNG data URI. */
+export function rgbaArtworkToPngDataUri(artwork: RgbaArtwork): string {
+  const pixels = artwork.pixels.buffer.slice(
+    artwork.pixels.byteOffset,
+    artwork.pixels.byteOffset + artwork.pixels.byteLength,
+  ) as ArrayBuffer;
+  return `data:image/png;base64,${encodeBase64(new Uint8Array(UPNG.encode([pixels], artwork.width, artwork.height, 0)))}`;
+}
+
 /** Returns the dominant 5-bit RGB color among visible artwork pixels as a hex value. */
 export function dominantVisibleArtworkColor(
   artwork: Pick<RgbaArtwork, 'width' | 'height' | 'pixels'>,

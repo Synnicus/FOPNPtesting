@@ -7,6 +7,7 @@ import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
 import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
+import { builtInVehicleArtId, builtInVehicleTopUri, useBuiltInVehicleArtLoading } from './builtInVehicleArt';
 import { defaultRacePortrait, defaultRaceTokenPortrait } from '@/data/raceStandees';
 import type { CombatTargetingHighlight } from '@/data/combatTargeting';
 import { getCharacterRaceTagIds } from '@/data/races';
@@ -173,6 +174,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   const backgroundClipId = `board-background-${useId().replace(/:/g, '')}`;
   const { width: boardW, height: boardH } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   const [assetReloadKey, setAssetReloadKey] = useState(0);
+  useBuiltInVehicleArtLoading(props.characters.map(character => builtInVehicleArtId(character.vehicle)));
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -584,7 +586,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const r = CELL * 0.44 * Math.max(t.width, t.length);
     const customArtwork = t.imageDataUri || ch?.portrait;
     const uri = veh
-      ? (t.mapIconDataUri ?? t.imageDataUri)
+      ? (t.mapIconDataUri ?? t.imageDataUri ?? builtInVehicleTopUri(builtInVehicleArtId(ch?.vehicle)))
       : (t.boardArtworkSource === 'characterPortrait'
         ? (ch?.portrait ?? t.imageDataUri ?? (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined))
         : (customArtwork || (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined)));

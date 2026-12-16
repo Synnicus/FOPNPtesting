@@ -49,6 +49,7 @@ import {
   MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
   sampleVehicleArtworkMask,
 } from '@/data/vehicleArtworkExtrusion';
+import { builtInVehicleArtId, loadBuiltInVehicleArt, type BuiltInVehicleArt } from './builtInVehicleArt';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
@@ -887,7 +888,11 @@ function addVehicleArtworkExtrusion(
   const fallback = () => addVehicleArtworkFallback(
     artworkTransform, runtime, board, token, character, fallbackTint, sourceUri, generation, targetingOverlay,
   );
-  const attach = (artwork: { width: number; height: number; pixels: Uint8Array }, preserveAspect: boolean) => {
+  const attach = (
+    artwork: { width: number; height: number; pixels: Uint8Array },
+    preserveAspect: boolean,
+    builtIn?: BuiltInVehicleArt,
+  ) => {
     if (!runtime.running || runtime.generation !== generation) return;
     const sampledColor = dominantVisibleArtworkColor(artwork);
     const sideTint = token.artworkModelColor
@@ -899,7 +904,11 @@ function addVehicleArtworkExtrusion(
       MAX_VEHICLE_EXTRUSION_HEIGHT_METERS,
       Math.max(MIN_VEHICLE_EXTRUSION_HEIGHT_METERS, token.extrusionHeight ?? DEFAULT_VEHICLE_EXTRUSION_HEIGHT_METERS),
     );
-    const height = heightMeters / board.metersPerCell * CELL;
+    // Built-in vehicles take their height from the side-view proportions so tanks stand taller than cars.
+    const sideAspect = builtIn ? builtIn.views.side.height / builtIn.views.side.width : 0;
+    const height = builtIn
+      ? Math.max(0.05, dimensions.length * sideAspect)
+      : heightMeters / board.metersPerCell * CELL;
     const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
     if (!buffers) {
       addVehicleArtworkFallback(artworkTransform, runtime, board, token, character, sideTint, sourceUri, generation, targetingOverlay);
@@ -929,6 +938,24 @@ function addVehicleArtworkExtrusion(
     const model = new THREE.Mesh(geometry, [sideMaterial, fillMaterial, topMaterial]);
     model.castShadow = false;
     model.receiveShadow = false;
+    if (builtIn) {
+      // Flat art planes replace the generic colored walls and line up with the roof art.
+      sideMaterial.visible = false;
+      const planeMaterial = (view: 'front' | 'back' | 'side') => new THREE.MeshBasicMaterial({
+        map: createArtworkTexture(builtIn.views[view]), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
+      });
+      const baseY = 0.05, inset = 0.004;
+      const addPlane = (view: 'front' | 'back' | 'side', planeWidth: number, x: number, z: number, rotationY: number) => {
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(planeWidth, height), planeMaterial(view));
+        plane.position.set(x, baseY + height / 2, z);
+        plane.rotation.y = rotationY;
+        model.add(plane);
+      };
+      addPlane('side', dimensions.length, dimensions.width / 2 + inset, 0, Math.PI / 2);
+      addPlane('side', dimensions.length, -dimensions.width / 2 - inset, 0, Math.PI / 2);
+      addPlane('front', dimensions.width, 0, -dimensions.length / 2 - inset, Math.PI);
+      addPlane('back', dimensions.width, 0, dimensions.length / 2 + inset, 0);
+    }
     if (targetingOverlay) {
       applyCharacterOverlayTint(model, targetingOverlay.color, targetingOverlay.opacity, targetingOverlay.cacheKey, 'targetCharacterTint');
     }
@@ -942,9 +969,17 @@ function addVehicleArtworkExtrusion(
       attach(artwork, true);
     }).catch(fallback);
   } else {
-    const primary = colorHex(primaryColor), detail = colorHex(detailColor);
-    const artwork = createDefaultVehicleArtwork(character?.vehicle?.category, primary, detail);
-    attach(artwork, false);
+    const applyDefaultArtwork = () => {
+      const primary = colorHex(primaryColor), detail = colorHex(detailColor);
+      attach(createDefaultVehicleArtwork(character?.vehicle?.category, primary, detail), false);
+    };
+    const builtInId = builtInVehicleArtId(character?.vehicle);
+    if (!builtInId) { applyDefaultArtwork(); return; }
+    void loadBuiltInVehicleArt(builtInId).then(builtIn => {
+      if (!runtime.running || runtime.generation !== generation) return;
+      if (builtIn) attach(builtIn.views.top, true, builtIn);
+      else applyDefaultArtwork();
+    });
   }
 }
 

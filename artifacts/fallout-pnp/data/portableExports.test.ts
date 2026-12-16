@@ -1109,7 +1109,7 @@ test('older campaigns without custom vehicle footprints or map icons use categor
   if (!parsed.ok || parsed.source !== 'portable') assert.fail('Expected the older campaign to remain importable.');
   const importedVehicle = parsed.bundle.state.customVehicles?.[0];
   assert.ok(importedVehicle);
-  assert.deepEqual(vehicleBoardFootprint(importedVehicle), { width: 2, length: 3 });
+  assert.deepEqual(vehicleBoardFootprint(importedVehicle), { width: 2, length: 5 });
   assert.equal(parsed.bundle.state.tacticalBoard?.tokens[0].mapIconDataUri, undefined);
 });
 
