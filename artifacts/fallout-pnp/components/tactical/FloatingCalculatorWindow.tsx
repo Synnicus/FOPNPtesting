@@ -39,10 +39,10 @@ type Gesture =
  * Children are rendered once and stay mounted while minimized so the live
  * calculator state (scroll, drafts, pickers) is preserved.
  */
-export default function FloatingCalculatorWindow({ bounds, subtitle, onDock, children }: {
+export default function FloatingCalculatorWindow({ bounds, subtitle, onClose, children }: {
   bounds: WindowBounds;
   subtitle?: string;
-  onDock: () => void;
+  onClose: () => void;
   children: React.ReactNode;
 }) {
   const c = useColors();
@@ -206,7 +206,7 @@ export default function FloatingCalculatorWindow({ bounds, subtitle, onDock, chi
           <View onPointerDown={((event: any) => event.stopPropagation?.()) as never} style={{ flexDirection: 'row' }}>
             {barButton(minimized ? 'chevron-up' : 'minus', minimized ? 'Restore calculator' : 'Minimize calculator', toggleMinimize, 'floating-calculator-minimize')}
             {barButton(maximized ? 'minimize-2' : 'maximize', maximized ? 'Restore calculator size' : 'Maximize calculator', toggleMaximize, 'floating-calculator-maximize')}
-            {barButton('x', 'Dock calculator and close floating window', onDock, 'floating-calculator-dock', true)}
+            {barButton('x', 'Close floating calculator', onClose, 'floating-calculator-dock', true)}
           </View>
         </View>
         <View

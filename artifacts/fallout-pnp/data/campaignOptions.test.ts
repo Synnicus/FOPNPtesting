@@ -27,6 +27,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     musicVolume: 0.35,
     missingExplosiveBlastZoneHouseRule: false,
     automaticInventoryTrackingEnabled: false,
+    ammoWeightEnabled: false,
     mutantGhoulRadiationRules: false,
     ghoulRadiationHealingOption: 1,
     vehicleCrashExitMode: 'automatic',
@@ -105,4 +106,11 @@ test('automatic inventory tracking defaults off and migrates the legacy ammo-onl
     normalizeCampaignOptions({ automaticInventoryTrackingEnabled: true }).automaticInventoryTrackingEnabled,
     true,
   );
+});
+
+test('ammunition weight rules default off and accept only explicit boolean values', () => {
+  assert.equal(normalizeCampaignOptions({}).ammoWeightEnabled, false);
+  assert.equal(normalizeCampaignOptions({ ammoWeightEnabled: true }).ammoWeightEnabled, true);
+  assert.equal(normalizeCampaignOptions({ ammoWeightEnabled: false }).ammoWeightEnabled, false);
+  assert.equal(normalizeCampaignOptions({ ammoWeightEnabled: 'on' }).ammoWeightEnabled, false);
 });

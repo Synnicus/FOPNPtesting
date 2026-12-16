@@ -717,6 +717,8 @@ export default function CampaignOptionsModal({
     setMissingExplosiveBlastZoneHouseRule,
     automaticInventoryTrackingEnabled,
     setAutomaticInventoryTrackingEnabled,
+    ammoWeightEnabled,
+    setAmmoWeightEnabled,
     mutantGhoulRadiationRules,
     setMutantGhoulRadiationRules,
     ghoulRadiationHealingOption,
@@ -929,6 +931,14 @@ export default function CampaignOptionsModal({
                   value={missingExplosiveBlastZoneHouseRule}
                   onValueChange={setMissingExplosiveBlastZoneHouseRule}
                   testID="explosive-ammo-mine-radius-toggle"
+                />
+
+                <PreferenceSwitchRow
+                  label="Ammunition Has Weight"
+                  description="Include carried ammunition in carry-weight totals. When enabled, configure package weight and rounds per box in Equipment > Ammo."
+                  value={ammoWeightEnabled}
+                  onValueChange={setAmmoWeightEnabled}
+                  testID="ammo-weight-toggle"
                 />
 
                 <View

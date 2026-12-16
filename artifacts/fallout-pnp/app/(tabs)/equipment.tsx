@@ -46,7 +46,7 @@ import { ScrollableTabStrip } from '@/components/ScrollableTabStrip';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { BUILT_IN_WEAPONS, WEAPON_CATEGORIES, WEAPON_CATEGORY_LABELS, WEAPON_CATEGORY_ORDER, DAMAGE_TYPES, formatWeaponDamage, formatWeaponAP, formatWeaponCapacity, getWeaponAttackModes, getWeaponHands, weaponCategorySupportsAmmo } from '@/data/weapons';
 import { WEAPON_MOD_DEFS, computeModEffects, WeaponModDef, ModAppliesTo } from '@/data/mods';
-import { AMMO_TYPES, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, validateCustomAmmo, type AmmoDamageComponent, type AmmoType, type AmmoComponentType } from '@/data/ammo';
+import { AMMO_TYPES, estimateAmmoBoxWeight, getAmmoBoxWeightFields, getAmmoReferenceEffects, getCustomAmmoReferenceUsage, validateCustomAmmo, type AmmoDamageComponent, type AmmoType, type AmmoComponentType, type AmmoWeightProfile } from '@/data/ammo';
 import { requestCustomAmmoDeletionConfirmation } from '@/data/ammoDeletionConfirmation';
 import {
   buildCustomChemDeletionMessage,
@@ -2635,9 +2635,50 @@ function ArmorRow({ armor, onDelete, onEdit, onCopy }: { armor: Armor; onDelete?
 }
 
 // ─── Ammo Reference Row ───────────────────────────────────────────────────────
-function AmmoRow({ ammo, onCopy, onEdit, onDelete }: { ammo: AmmoType; onCopy?: () => void; onEdit?: () => void; onDelete?: () => void }) {
+function AmmoRow({ ammo, weightEnabled, weightProfile, onWeightProfileChange, onCopy, onEdit, onDelete }: {
+  ammo: AmmoType;
+  weightEnabled: boolean;
+  weightProfile?: AmmoWeightProfile;
+  onWeightProfileChange: (profile: AmmoWeightProfile) => void;
+  onCopy?: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+}) {
   const colors = useColors();
   const effects = getAmmoReferenceEffects(ammo);
+  const packageWeight = getAmmoBoxWeightFields(ammo, weightProfile);
+  const [weightDraft, setWeightDraft] = useState(String(Number(packageWeight.weightPerBox!.toFixed(4))));
+  const [roundsDraft, setRoundsDraft] = useState(String(packageWeight.roundsPerBox));
+  useEffect(() => {
+    setWeightDraft(String(Number(packageWeight.weightPerBox!.toFixed(4))));
+    setRoundsDraft(String(packageWeight.roundsPerBox));
+  }, [ammo.id]);
+  const commitBoxWeight = () => {
+    const parsed = weightDraft.trim() ? Number(weightDraft) : undefined;
+    if (parsed !== undefined && (!Number.isFinite(parsed) || parsed < 0)) {
+      setWeightDraft(String(Number(packageWeight.weightPerBox!.toFixed(4))));
+      return;
+    }
+    onWeightProfileChange({
+      mode: 'box',
+      ...(parsed !== undefined && Number.isFinite(parsed) && parsed >= 0 ? { weightPerBox: parsed } : {}),
+      roundsPerBox: packageWeight.roundsPerBox,
+    });
+    setWeightDraft(String(Number((parsed ?? estimateAmmoBoxWeight(ammo)).toFixed(4))));
+  };
+  const commitBoxCount = () => {
+    const parsed = Number(roundsDraft);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      setRoundsDraft(String(packageWeight.roundsPerBox));
+      return;
+    }
+    onWeightProfileChange({
+      mode: 'box',
+      ...(packageWeight.weightPerBox !== undefined ? { weightPerBox: packageWeight.weightPerBox } : {}),
+      roundsPerBox: parsed,
+    });
+    setRoundsDraft(String(parsed));
+  };
   const signed = (value: number, suffix = '') => `${value > 0 ? '+' : ''}${value}${suffix}`;
   const chips = [
     { label: `DMG ${effects.damage}`, emphasized: effects.damage !== 'No direct damage' },
@@ -2679,6 +2720,50 @@ function AmmoRow({ ammo, onCopy, onEdit, onDelete }: { ammo: AmmoType; onCopy?: 
           </View>
         ))}
       </View>
+      {weightEnabled ? <View testID={`equipment-ammo-package-${ammo.id}`} style={{ padding: 10, gap: 7, borderRadius: 6, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.border }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={{ color: colors.primary, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.7 }}>
+            PACKAGE WEIGHT
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>
+            MANUAL VOL: {ammo.volume} / BOX · {weightProfile?.mode === 'box' && weightProfile.weightPerBox !== undefined ? 'CAMPAIGN WEIGHT' : 'ROUNDED ESTIMATE'}
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>LB PER BOX</Text>
+            <TextInput
+              testID={`equipment-ammo-weight-box-${ammo.id}`}
+              accessibilityLabel={`${ammo.name} weight per box in pounds`}
+              value={weightDraft}
+              onChangeText={setWeightDraft}
+              onEndEditing={commitBoxWeight}
+              placeholder="Rounded estimate"
+              keyboardType="decimal-pad"
+              placeholderTextColor={colors.mutedForeground}
+              style={{ minWidth: 0, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 5, borderWidth: 1, borderColor: colors.border, color: colors.foreground }}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>AMMO PER BOX</Text>
+            <TextInput
+              testID={`equipment-ammo-rounds-box-${ammo.id}`}
+              accessibilityLabel={`${ammo.name} ammunition per box`}
+              value={roundsDraft}
+              onChangeText={setRoundsDraft}
+              onEndEditing={commitBoxCount}
+              keyboardType="number-pad"
+              placeholderTextColor={colors.mutedForeground}
+              style={{ minWidth: 0, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 5, borderWidth: 1, borderColor: colors.border, color: colors.foreground }}
+            />
+          </View>
+        </View>
+        <Text testID={`equipment-ammo-round-weight-${ammo.id}`} style={{ color: packageWeight.weightPerRound === undefined ? colors.mutedForeground : colors.foreground, fontSize: 10 }}>
+          {packageWeight.weightPerRound === undefined
+            ? `Set box weight to calculate individual round weight · box weight not listed in manual`
+            : `${Number(packageWeight.weightPerRound.toFixed(4))} lb per round (${Number(packageWeight.weightPerBox!.toFixed(2))} lb ÷ ${packageWeight.roundsPerBox})`}
+        </Text>
+      </View> : null}
       {!!ammo.components?.length && (
         <View style={{ gap: 3 }}>
           {ammo.components.map(component => (
@@ -3028,7 +3113,7 @@ export default function EquipmentScreen() {
   const insets = useSafeAreaInsets();
   const mobileWebLandscape = useMobileWebLandscape();
   const {
-    customWeapons, customArmor, customAmmo, allAmmo, customConsumables, customTools, customVehicles, allVehicles,
+    customWeapons, customArmor, customAmmo, allAmmo, ammoWeightProfiles, setAmmoWeightProfile, ammoWeightEnabled, customConsumables, customTools, customVehicles, allVehicles,
     campaignChemTags,
     characters,
     vehicleCatalogPortraits, vehicleCatalogPortraitSettings, setVehicleCatalogPortrait,
@@ -3515,6 +3600,9 @@ export default function EquipmentScreen() {
           renderItem={({ item }) => (
             <AmmoRow
               ammo={item}
+              weightEnabled={ammoWeightEnabled}
+              weightProfile={ammoWeightProfiles[item.id]}
+              onWeightProfileChange={profile => setAmmoWeightProfile(item.id, profile)}
               onCopy={() => openCopyAmmo(item)}
               onEdit={item.isCustom ? () => openEditAmmo(item) : undefined}
               onDelete={item.isCustom ? () => confirmDeleteAmmo(item) : undefined}

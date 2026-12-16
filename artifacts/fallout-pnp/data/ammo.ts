@@ -61,6 +61,106 @@ export interface AmmoWeightProfile {
   roundsPerBox?: number;
 }
 
+export interface AmmoBoxWeightFields {
+  weightPerBox?: number;
+  roundsPerBox: number;
+  weightPerRound?: number;
+}
+
+/** Rounded estimated package weights in pounds; the manual lists Vol, not weight. */
+export const DEFAULT_AMMO_BOX_WEIGHTS_LB: Readonly<Record<string, number>> = {
+  bb: 0.25,
+  arrow: 0.5,
+  dart: 0.25,
+  bolt: 0.5,
+  speargun_bolt: 1.5,
+  '22': 0.25,
+  '223_fmj': 0.5,
+  '223_ap': 0.5,
+  '2mm_ec': 0.5,
+  '47mm_caseless': 0.5,
+  '5mm': 1,
+  '308': 2.5,
+  '556mm': 1.5,
+  '357_magnum': 1.5,
+  '762mm': 2.5,
+  '38': 0.5,
+  '44_magnum_jhp': 1,
+  '765mm': 1.5,
+  '44_magnum_ap': 1,
+  '9mm_jhp': 0.5,
+  '45': 1.5,
+  '9mm_ap': 0.5,
+  '50': 18,
+  '9mm_ball': 0.5,
+  '50_uc': 20,
+  '10mm_jhp': 0.75,
+  '50_bmg': 25,
+  '10mm_ap': 0.75,
+  '14mm_jhp': 1.5,
+  '14mm_ap': 1.5,
+  '12ga_buckshot': 1.5,
+  '12ga_slugs': 1.5,
+  '12ga_emp': 1.5,
+  '12ga_rubber': 1.5,
+  hn_needler: 0.5,
+  hn_needler_ap: 0.5,
+  hn_needler_poison: 0.5,
+  hn_needler_biotoxin: 0.5,
+  rocket_explosive: 30,
+  rocket_ap: 30,
+  rocket_emp: 30,
+  tow_ii_rocket: 250,
+  '40mm_frag': 2.5,
+  '40mm_plasma': 2.5,
+  '40mm_pulse': 2.5,
+  '51mm_explosive_mortar': 20,
+  '51mm_gas_mortar': 20,
+  '60mm_explosive_mortar': 30,
+  '60mm_plasma_mortar': 30,
+  '60mm_pulse_mortar': 30,
+  flamer_fire_pack: 50,
+  flamer_plasma_pack: 50,
+  flamer_poison_gas_pack: 25,
+  small_energy_cell: 1,
+  micro_fusion_cell: 2,
+};
+
+/** Estimate a rounded package weight for custom ammunition without an explicit profile. */
+export function estimateAmmoBoxWeight(ammo: AmmoType): number {
+  const known = DEFAULT_AMMO_BOX_WEIGHTS_LB[ammo.id];
+  if (known !== undefined) return known;
+  const volume = Number.isInteger(ammo.volume) && ammo.volume > 0 ? ammo.volume : 0;
+  if (volume === 0) return 0;
+  const name = ammo.name.toLowerCase();
+  const perRound = /tow|rocket|missile/.test(name) ? 3
+    : /mortar|shell/.test(name) ? 3
+      : /grenade|40mm/.test(name) ? 0.5
+        : /flamer|fuel|gas pack/.test(name) ? 2
+          : /arrow|bolt|spear/.test(name) ? 0.1
+            : /cell|energy/.test(name) ? 0.1
+              : /50 bmg|\.50|50mm/.test(name) ? 0.2
+                : /shotgun|12 gauge/.test(name) ? 0.075
+                  : /needler|dart/.test(name) ? 0.05
+                    : 0.05;
+  const raw = perRound * volume;
+  return Math.ceil(raw * 4) / 4;
+}
+
+/** Resolve an ammo package editor from a campaign profile and the manual's Vol default. */
+export function getAmmoBoxWeightFields(ammo: AmmoType, profile?: AmmoWeightProfile): AmmoBoxWeightFields {
+  const roundsPerBox = profile?.roundsPerBox
+    ?? (Number.isInteger(ammo.volume) && ammo.volume > 0 ? ammo.volume : 1);
+  const weightPerBox = profile?.mode === 'round'
+    ? profile.weightPerRound === undefined ? estimateAmmoBoxWeight(ammo) : profile.weightPerRound * roundsPerBox
+    : profile?.weightPerBox ?? estimateAmmoBoxWeight(ammo);
+  return {
+    ...(weightPerBox !== undefined ? { weightPerBox } : {}),
+    roundsPerBox,
+    ...(weightPerBox !== undefined && roundsPerBox > 0 ? { weightPerRound: weightPerBox / roundsPerBox } : {}),
+  };
+}
+
 export function sanitizeAmmoWeightProfiles(value: unknown): Record<string, AmmoWeightProfile> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const profiles: Record<string, AmmoWeightProfile> = {};

@@ -3511,6 +3511,7 @@ test('AppProvider campaign storage lifecycle', async (t) => {
         armor: [],
         ammo: currentCampaign().customAmmo,
         ammoWeightProfiles: currentCampaign().ammoWeightProfiles,
+        ammoWeightEnabled: true,
         tools: [],
       });
 

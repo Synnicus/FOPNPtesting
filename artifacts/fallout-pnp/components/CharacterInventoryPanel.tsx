@@ -45,9 +45,11 @@ interface Props {
   customConsumables: readonly CustomConsumable[];
   customTools: readonly CustomToolProfile[];
   ammoWeightProfiles: Readonly<Record<string, AmmoWeightProfile>>;
+  ammoWeightEnabled: boolean;
 }
 
-function weightLabel(weight: number | undefined): string {
+function weightLabel(weight: number | undefined, ammoWeightEnabled = true): string {
+  if (!ammoWeightEnabled && weight === undefined) return 'WEIGHT DISABLED';
   return weight === undefined ? 'WEIGHT NOT SET' : `${Number(weight.toFixed(2))} lb each`;
 }
 
@@ -62,6 +64,7 @@ export function CharacterInventoryPanel({
   customConsumables,
   customTools,
   ammoWeightProfiles,
+  ammoWeightEnabled,
 }: Props) {
   const colors = useColors();
   const [picker, setPicker] = useState<PickerCategory | null>(null);
@@ -79,13 +82,14 @@ export function CharacterInventoryPanel({
     armor,
     ammo,
     ammoWeightProfiles,
+    ammoWeightEnabled,
     tools,
     consumables: [
       ...CHEMS.map(chem => ({ id: chem.id })),
       ...ALCOHOL_CONSUMABLES.map(item => ({ id: item.id })),
       ...customConsumables,
     ],
-  }), [weapons, armor, ammo, ammoWeightProfiles, tools, customConsumables]);
+  }), [weapons, armor, ammo, ammoWeightProfiles, ammoWeightEnabled, tools, customConsumables]);
   const weight = calculateInventoryWeight(normalizedCharacter, catalog);
   const overweight = weight.totalWeight > carryCapacity;
   const rows = useMemo(() => {
@@ -97,7 +101,7 @@ export function CharacterInventoryPanel({
       return armor.map(item => ({ id: item.id, name: item.name, detail: `${item.weight} lb · ${item.slot}` }));
     }
     if (picker === 'ammo') {
-      return ammo.map(item => ({ id: item.id, name: item.name, detail: 'Add one round; set its weight below' }));
+      return ammo.map(item => ({ id: item.id, name: item.name, detail: ammoWeightEnabled ? 'Add one round · box weight in Equipment > Ammo' : 'Add one round' }));
     }
     if (picker === 'tool') {
       return tools.map(item => ({
@@ -115,7 +119,7 @@ export function CharacterInventoryPanel({
       ...ALCOHOL_CONSUMABLES.map(item => ({ id: item.id, name: item.name, detail: 'Drink · weight not listed' })),
       ...customConsumables.map(item => ({ id: item.id, name: item.name, detail: 'Custom consumable · set weight below' })),
     ];
-  }, [picker, weapons, armor, ammo, customConsumables, tools]);
+  }, [picker, weapons, armor, ammo, ammoWeightEnabled, customConsumables, tools]);
   const getGearTagLabels = (item: Pick<Weapon | Armor, 'tags' | 'tagLabels'> | undefined) =>
     getCampaignRuleTagDisplayLabels(item?.tags, campaignRuleTags, item?.tagLabels);
 
@@ -184,12 +188,13 @@ export function CharacterInventoryPanel({
     const ammoStack = category === 'ammo'
       ? normalizedCharacter.inventoryItems?.find(item => item.category === 'ammo' && item.itemId === itemId)
       : undefined;
-    const ammoWeight = category === 'ammo'
+    const ammoWeight = category === 'ammo' && ammoWeightEnabled
       ? getAmmoRoundWeight(
         ammoStack ?? { category: 'ammo', itemId, quantity: 1 },
         ammoWeightProfiles[itemId],
+        ammo.find(entry => entry.id === itemId),
       )
-      : undefined;
+      : category === 'ammo' ? 0 : undefined;
     if (!canCarryAdditionalWeight(category === 'ammo' ? ammoWeight : unitWeight)) {
       showCapacityNotice();
       return;
@@ -229,7 +234,7 @@ export function CharacterInventoryPanel({
     const nextQuantity = Math.max(0, item.quantity + delta);
     if (delta > 0) {
       const unitWeight = item.category === 'ammo'
-        ? getAmmoRoundWeight(item, ammoWeightProfiles[item.itemId])
+        ? ammoWeightEnabled ? getAmmoRoundWeight(item, ammoWeightProfiles[item.itemId], ammo.find(entry => entry.id === item.itemId)) : 0
         : knownWeightFor(item.category, item.itemId);
       const addedWeight = unitWeight === undefined ? undefined : unitWeight * delta;
       if (!canCarryAdditionalWeight(addedWeight)) {
@@ -308,7 +313,9 @@ export function CharacterInventoryPanel({
     setNotice(`Automatic ${SKILL_LABELS[tool.behavior.skill]} success applied using ${tool.name}.`);
   };
   const getItemWeight = (item: CharacterInventoryItem) => {
-    if (item.category === 'ammo') return getAmmoRoundWeight(item, ammoWeightProfiles[item.itemId]);
+    if (item.category === 'ammo') return ammoWeightEnabled
+      ? getAmmoRoundWeight(item, ammoWeightProfiles[item.itemId], ammo.find(entry => entry.id === item.itemId))
+      : undefined;
     return knownWeightFor(item.category, item.itemId);
   };
   const sectionButtonStyle = (disabled = false) => ({
@@ -426,7 +433,7 @@ export function CharacterInventoryPanel({
                   <InventoryRow
                     key={`${item.category}:${item.itemId}`}
                     title={`${getItemName(item)}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`}
-                    subtitle={`${weightLabel(unitWeight)}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}${worn ? ' · WORN' : ''}${customTool?.behavior.kind === 'automaticSuccess' ? ` · ${finiteUses === undefined ? '∞' : finiteUses} USES LEFT` : ''}${armorTagLabels.length ? ` · TAGS: ${armorTagLabels.join(', ')}` : ''}`}
+                    subtitle={`${weightLabel(unitWeight, ammoWeightEnabled || item.category !== 'ammo')}${totalWeight === undefined ? '' : ` · ${Number(totalWeight.toFixed(2))} lb total`}${worn ? ' · WORN' : ''}${customTool?.behavior.kind === 'automaticSuccess' ? ` · ${finiteUses === undefined ? '∞' : finiteUses} USES LEFT` : ''}${armorTagLabels.length ? ` · TAGS: ${armorTagLabels.join(', ')}` : ''}`}
                   >
                     {customTool?.behavior.kind === 'automaticSuccess' && (
                       <TouchableOpacity
@@ -453,7 +460,9 @@ export function CharacterInventoryPanel({
 
       {inventoryItems.filter(item => item.category === 'ammo').map(item => {
         const profile = ammoWeightProfiles[item.itemId];
-        const roundWeight = getAmmoRoundWeight(item, profile);
+        const roundWeight = ammoWeightEnabled
+          ? getAmmoRoundWeight(item, profile, ammo.find(entry => entry.id === item.itemId))
+          : undefined;
         const totalWeight = roundWeight === undefined ? undefined : roundWeight * item.quantity;
         return (
           <View
@@ -474,24 +483,27 @@ export function CharacterInventoryPanel({
               <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>
                 {getItemName(item).toUpperCase()} · {item.quantity} ROUNDS
               </Text>
-              <Text style={{ fontSize: 9, color: colors.mutedForeground }}>
-                {roundWeight === undefined
-                  ? 'Set this campaign weight in Manage Ammunition Weights.'
-                  : `${Number(roundWeight.toFixed(4))} lb per round · ${Number(totalWeight!.toFixed(2))} lb total`}
-              </Text>
+              {ammoWeightEnabled ? (
+                <Text style={{ fontSize: 9, color: colors.mutedForeground }}>
+                  {roundWeight === undefined
+                    ? 'Set box weight in Equipment > Ammo.'
+                    : `${Number(roundWeight.toFixed(4))} lb per round · ${Number(totalWeight!.toFixed(2))} lb total`}
+                </Text>
+              ) : null}
             </View>
             <TouchableOpacity
               testID={`inventory-add-ammo-box-${item.itemId}`}
               accessibilityRole="button"
               accessibilityLabel={`Add a box of ${getItemName(item)}`}
               onPress={() => {
-                if (!profile?.roundsPerBox || profile.roundsPerBox < 1) {
-                  setNotice('Set rounds per box in the campaign ammo manager first.');
+                const roundsPerBox = profile?.roundsPerBox ?? ammo.find(entry => entry.id === item.itemId)?.volume;
+                if (!roundsPerBox || roundsPerBox < 1) {
+                  setNotice('The ammunition box quantity is not configured in Equipment > Ammo.');
                   return;
                 }
-                changeQuantity(item, profile.roundsPerBox);
+                changeQuantity(item, roundsPerBox);
               }}
-              style={sectionButtonStyle(!profile?.roundsPerBox)}
+              style={sectionButtonStyle(!(profile?.roundsPerBox ?? ammo.find(entry => entry.id === item.itemId)?.volume))}
             >
               <Feather name="plus" size={11} color={colors.primary} />
               <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', color: colors.primary }}>BOX</Text>

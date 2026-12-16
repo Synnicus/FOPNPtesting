@@ -7,7 +7,7 @@ import type {
   CustomToolProfile,
   Weapon,
 } from '../context/types.ts';
-import { sanitizeAmmoWeightProfiles, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
+import { getAmmoBoxWeightFields, sanitizeAmmoWeightProfiles, type AmmoType, type AmmoWeightProfile } from './ammo.ts';
 import { resolveEquippedAmmoTypeId } from './ammo.ts';
 import { getWeaponAttackModes } from './weapons.ts';
 import type { ToolProfile } from './tools.ts';
@@ -251,6 +251,7 @@ export interface InventoryCatalog {
   armor: readonly Armor[];
   ammo: readonly AmmoType[];
   ammoWeightProfiles?: Readonly<Record<string, AmmoWeightProfile>>;
+  ammoWeightEnabled: boolean;
   tools: readonly ToolProfile[];
   consumables?: readonly { id: string; weight?: number }[];
 }
@@ -263,12 +264,14 @@ export interface InventoryWeightSummary {
 export function getAmmoRoundWeight(
   item: CharacterInventoryItem,
   profile?: AmmoWeightProfile,
+  ammo?: AmmoType,
 ): number | undefined {
   if (item.category !== 'ammo') return undefined;
-  if (profile) {
-    if (profile.mode === 'round') {
-      return isFiniteNonNegative(profile.weightPerRound) ? profile.weightPerRound : undefined;
-    }
+  if (profile?.mode === 'round') {
+    return isFiniteNonNegative(profile.weightPerRound) ? profile.weightPerRound : undefined;
+  }
+  if (profile?.mode === 'box') {
+    if (ammo) return getAmmoBoxWeightFields(ammo, profile).weightPerRound;
     return isFiniteNonNegative(profile.weightPerBox)
       && Number.isInteger(profile.roundsPerBox)
       && (profile.roundsPerBox ?? 0) > 0
@@ -291,6 +294,7 @@ export function getAmmoRoundWeight(
     && (item.unitsPerBox ?? 0) > 0) {
     return item.weightPerBox! / item.unitsPerBox!;
   }
+  if (ammo) return getAmmoBoxWeightFields(ammo).weightPerRound;
   return undefined;
 }
 
@@ -314,9 +318,14 @@ export function calculateInventoryWeight(
   }
 
   for (const item of character.inventoryItems ?? []) {
+    if (item.category === 'ammo' && !catalog.ammoWeightEnabled) continue;
     let unitWeight: number | undefined = item.weightPerUnit;
     if (item.category === 'ammo') {
-      unitWeight = getAmmoRoundWeight(item, catalog.ammoWeightProfiles?.[item.itemId]);
+      unitWeight = getAmmoRoundWeight(
+        item,
+        catalog.ammoWeightProfiles?.[item.itemId],
+        catalog.ammo.find(entry => entry.id === item.itemId),
+      );
     } else if (!Number.isFinite(unitWeight)) {
       if (item.category === 'armor') unitWeight = catalog.armor.find(entry => entry.id === item.itemId)?.weight;
       if (item.category === 'tool') unitWeight = catalog.tools.find(entry => entry.id === item.itemId)?.weight;

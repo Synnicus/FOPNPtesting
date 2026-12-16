@@ -1,7 +1,7 @@
 - [Fallout PnP v4 Schema](fallout-pnp-schema.md) — storage key `@fallout_pnp_v4`; tagged skills NOT baked into char.skills; tagged +20 added at combat/display time
 - [Fallout PnP Damage Formula](fallout-pnp-damage.md) — `finalDmg = max(0, (base−DT) × (1−DR/100))`; 5 damage types N/L/F/P/E; armor DT/DR stacks with Character.naturalProtection
 - [Fallout PnP Skill Points & XP](fallout-pnp-skill-points.md) — `5+2×INT`/level; tagged +20 free; tags lock while purchased offsets exist; INT/race changes reconcile the pool
-- [Fallout PnP Inventory & Ammo](fallout-pnp-inventory.md) — reserve rounds, PC/NPC defaults, and distinct AP rules for calculator versus visualizer ammo changes
+- [Fallout PnP Inventory & Ammo](fallout-pnp-inventory.md) — ammo stays in reserve rounds; box weights are campaign-toggleable and off by default
 - [Custom ammo component damage](fallout-pnp-custom-ammo-damage.md) — custom component dice and flat bonuses are per shell; double-shot scales both before protection
 - [GM mine and trap placement](fallout-pnp-gm-device-placement.md) — GM or successful character placement arms; a failed character check still places a disarmed device
 - [Fallout PnP Combat Rounds](fallout-pnp-rounds.md) — AP replenish + tempAC clear ONLY when a combatant's own turn begins, never globally at round start

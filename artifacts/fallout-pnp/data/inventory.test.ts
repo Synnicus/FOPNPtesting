@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Armor, Character, Weapon } from '../context/types.ts';
+import { AMMO_TYPES } from './ammo.ts';
 import type { AmmoType, AmmoWeightProfile } from './ammo.ts';
 import {
   calculateInventoryWeight,
@@ -85,11 +86,34 @@ test('calculates weapon copies and ammunition in individual rounds using box wei
     weapons: [rifle],
     armor,
     ammo: [ammo],
+    ammoWeightEnabled: true,
     tools: BUILT_IN_TOOLS,
   });
 
   assert.equal(summary.totalWeight, 62);
   assert.equal(summary.unknownWeightCount, 0);
+});
+
+test('ammo weight toggle excludes ammunition by default and applies rounded built-in estimates when enabled', () => {
+  const fiveMm = AMMO_TYPES.find(item => item.id === '5mm')!;
+  const character = {
+    inventoryItems: [{ category: 'ammo', itemId: fiveMm.id, quantity: 200 }],
+  } as Character;
+  const catalog = {
+    weapons: [],
+    armor: [],
+    ammo: [fiveMm],
+    ammoWeightProfiles: {},
+    tools: [],
+  };
+  assert.deepEqual(calculateInventoryWeight(character, { ...catalog, ammoWeightEnabled: false }), {
+    totalWeight: 0,
+    unknownWeightCount: 0,
+  });
+  assert.deepEqual(calculateInventoryWeight(character, { ...catalog, ammoWeightEnabled: true }), {
+    totalWeight: 4,
+    unknownWeightCount: 0,
+  });
 });
 
 test('uses round weights directly and reports unknown weights without inventing them', () => {
@@ -103,6 +127,7 @@ test('uses round weights directly and reports unknown weights without inventing 
     weapons: [],
     armor: [],
     ammo: [ammo],
+    ammoWeightEnabled: true,
     tools: BUILT_IN_TOOLS,
   });
 
@@ -130,6 +155,7 @@ test('campaign ammo profiles apply consistently and override legacy stack values
       weapons: [],
       armor: [],
       ammo: [ammo],
+      ammoWeightEnabled: true,
       ammoWeightProfiles: migrated.profiles,
       tools: BUILT_IN_TOOLS,
     });
@@ -153,6 +179,7 @@ test('campaign ammo profiles keep each round type weight independent', () => {
     weapons: [],
     armor: [],
     ammo: [ammo, secondAmmo],
+    ammoWeightEnabled: true,
     ammoWeightProfiles: profiles,
     tools: BUILT_IN_TOOLS,
   });
@@ -190,6 +217,7 @@ test('custom ammo carry totals use the campaign profile after transfer', () => {
     weapons: [],
     armor: [],
     ammo: [customAmmo],
+    ammoWeightEnabled: true,
     ammoWeightProfiles: { [customAmmo.id]: profile },
     tools: [],
   });

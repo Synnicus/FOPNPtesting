@@ -23,7 +23,6 @@ import { useApp } from '@/context/AppContext';
 import CampaignLibraryModal from '@/components/CampaignLibraryModal';
 import CampaignOptionsModal from '@/components/CampaignOptionsModal';
 import CampaignToolsPanel from '@/components/CampaignToolsPanel';
-import CampaignAmmoWeightsPanel from '@/components/CampaignAmmoWeightsPanel';
 import CustomRulesPanel from '@/components/CustomRulesPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
 import { useAppTour } from '@/context/AppTourContext';
@@ -293,9 +292,6 @@ export default function CampaignScreen() {
     campaignRaceTags,
     customAmmo,
     customCombatWeaponSoundProfiles,
-    allAmmo,
-    ammoWeightProfiles,
-    setAmmoWeightProfile,
     saveCampaignTools,
     saveCustomCombatWeaponSoundProfiles,
     saveCampaignRaceTags,
@@ -319,7 +315,6 @@ export default function CampaignScreen() {
   const [showCampaignOptions, setShowCampaignOptions] = useState(false);
   const [showCampaignLibrary, setShowCampaignLibrary] = useState(false);
   const [showCampaignToolChest, setShowCampaignToolChest] = useState(false);
-  const [showAmmoWeights, setShowAmmoWeights] = useState(false);
   const [showCampaignTagManager, setShowCampaignTagManager] = useState(false);
   const [expandedExportCategory, setExpandedExportCategory] = useState<CampaignExportCategory | null>(null);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -1209,36 +1204,6 @@ export default function CampaignScreen() {
             </Text>
           </TouchableOpacity>
         </AppTourTarget>
-        <TouchableOpacity
-          testID="campaign-ammo-weights-open"
-          accessibilityRole="button"
-          accessibilityLabel="Manage campaign ammunition weights"
-          onPress={() => setShowAmmoWeights(true)}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            padding: 12,
-            marginBottom: 16,
-            backgroundColor: colors.secondary,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: colors.radius,
-          }}
-        >
-          <Feather name="package" size={16} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.8 }}>
-            MANAGE AMMUNITION WEIGHTS
-          </Text>
-        </TouchableOpacity>
-        <CampaignAmmoWeightsPanel
-          visible={showAmmoWeights}
-          onClose={() => setShowAmmoWeights(false)}
-          ammo={allAmmo}
-          ammoWeightProfiles={ammoWeightProfiles}
-          setAmmoWeightProfile={setAmmoWeightProfile}
-        />
         <TouchableOpacity
           testID="campaign-manage-tags-open"
           accessibilityRole="button"

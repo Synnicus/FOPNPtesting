@@ -9,6 +9,19 @@ const testDirectory = dirname(fileURLToPath(import.meta.url));
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const modal = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
 const screen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
+const floatingCalculator = readFileSync(resolve(testDirectory, '../components/tactical/FloatingCalculatorWindow.tsx'), 'utf8');
+
+test('closing the floating calculator keeps the combat visualizer open', () => {
+  const floatingWindowStart = modal.indexOf('<FloatingCalculatorWindow');
+  const floatingWindowEnd = modal.indexOf('</FloatingCalculatorWindow>', floatingWindowStart);
+  const floatingWindowCall = modal.slice(floatingWindowStart, floatingWindowEnd);
+
+  assert.ok(floatingWindowStart >= 0 && floatingWindowEnd > floatingWindowStart);
+  assert.match(floatingWindowCall, /onClose=\{\(\) => setFloatCalc\(false\)\}/);
+  assert.doesNotMatch(floatingWindowCall, /closeBoard|p\.onClose/);
+  assert.match(floatingCalculator, /barButton\('x', 'Close floating calculator', onClose,/);
+  assert.match(modal, /testID="combat-visualizer-return-to-calculator"[\s\S]*?onPress=\{closeBoard\}/);
+});
 
 test('selected mobile HUD splits the compact combat-log readout from the portrait and status controls', () => {
   const unselectedLog = dock.indexOf('showLogButton && !hasSelectedCharacter');

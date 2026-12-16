@@ -3071,7 +3071,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             subtitle={dist !== null
               ? `${nameOf(p.attackerId)} vs ${nameOf(p.defenderId)}: ${dist} m`
               : `${nameOf(p.attackerId)} vs ${nameOf(p.defenderId)}`}
-            onDock={closeBoard}
+            onClose={() => setFloatCalc(false)}
           >
             {p.combatPanel}
           </FloatingCalculatorWindow>

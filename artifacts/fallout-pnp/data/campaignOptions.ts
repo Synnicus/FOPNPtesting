@@ -17,6 +17,8 @@ export interface CampaignOptions {
   missingExplosiveBlastZoneHouseRule: boolean;
   /** Track reserve rounds and consume carried items when they are used. */
   automaticInventoryTrackingEnabled: boolean;
+  /** Include ammunition package weight in carried inventory. */
+  ammoWeightEnabled: boolean;
   mutantGhoulRadiationRules: boolean;
   ghoulRadiationHealingOption: GhoulRadiationHealingOption;
   /** Whether occupants are forced out of vehicles after a ground crash. */
@@ -33,6 +35,7 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   musicVolume: 0.5,
   missingExplosiveBlastZoneHouseRule: false,
   automaticInventoryTrackingEnabled: false,
+  ammoWeightEnabled: false,
   mutantGhoulRadiationRules: false,
   ghoulRadiationHealingOption: 1,
   vehicleCrashExitMode: 'automatic',
@@ -81,6 +84,9 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
       : typeof options.bulletTrackingEnabled === 'boolean'
         ? options.bulletTrackingEnabled
         : DEFAULT_CAMPAIGN_OPTIONS.automaticInventoryTrackingEnabled,
+    ammoWeightEnabled: typeof options.ammoWeightEnabled === 'boolean'
+      ? options.ammoWeightEnabled
+      : DEFAULT_CAMPAIGN_OPTIONS.ammoWeightEnabled,
     mutantGhoulRadiationRules: typeof options.mutantGhoulRadiationRules === 'boolean'
       ? options.mutantGhoulRadiationRules
       : DEFAULT_CAMPAIGN_OPTIONS.mutantGhoulRadiationRules,
