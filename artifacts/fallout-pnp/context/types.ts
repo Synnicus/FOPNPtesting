@@ -605,6 +605,32 @@ export interface GoogleMapPlacemark {
   color?: string;
 }
 
+/** Geographic bounding box in degrees. */
+export interface GoogleMapGeoBounds { minLon: number; maxLon: number; minLat: number; maxLat: number }
+
+/** A block of stitched XYZ tiles (tile range x0..x1, y0..y1 at zoom z) cached offline as images. */
+export interface GoogleMapMosaic {
+  z: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** Street map image data URI. */
+  map?: string;
+  /** Satellite image data URI. */
+  sat?: string;
+  cachedAt: number;
+}
+
+/** Fitted region plus on-demand offline imagery caches. */
+export interface GoogleMapRegion {
+  bounds: GoogleMapGeoBounds;
+  /** Whole-region snapshot captured at import. */
+  overview?: GoogleMapMosaic;
+  /** High-detail "Enhance Sector" caches keyed by grid cell id such as B3. */
+  sectors?: Record<string, GoogleMapMosaic>;
+}
+
 /** Imported Google My Maps data cached inside the campaign for offline use. */
 export interface GoogleMyMapData {
   mid?: string;
@@ -615,6 +641,7 @@ export interface GoogleMyMapData {
   placemarks: GoogleMapPlacemark[];
   /** Keys: layer id, `icon:<id>`, or placemark id. Missing = active. */
   visibility: Record<string, GoogleMapVisibility>;
+  region?: GoogleMapRegion;
 }
 
 export interface CampaignMap {

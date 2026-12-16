@@ -1,17 +1,29 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Modal, PanResponder, Platform, ScrollView, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Modal, PanResponder, Platform, ScrollView, View } from 'react-native';
 import Svg, { Circle, G, Image as SvgImage, Line, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
 import { useApp } from '@/context/AppContext';
 import type { CampaignMap, GoogleMapVisibility, GoogleMyMapData } from '@/context/types';
+import { effectiveVisibility, nextVisibility } from '@/data/googleMyMaps';
+import { canCacheImagery, captureMosaic, mapApiBase } from '@/data/mapTileCapture';
 import {
-  effectiveVisibility,
-  googleMapBounds,
-  nextVisibility,
-  projectPoint,
-} from '@/data/googleMyMaps';
+  type GridCell,
+  type ImageryLayer,
+  MAX_SECTORS,
+  cellAt,
+  computeRegionBounds,
+  isSectorCached,
+  mercatorAspect,
+  mosaicPlacement,
+  projectMercator,
+  sectorGrid,
+  tileDirectUrl,
+  tileProxyUrl,
+  tileZoomForDisplay,
+  visibleTiles,
+} from '@/data/mapTiles';
 
 /** Fallout 3 green / New Vegas amber phosphor palettes. */
 export const CRT_PALETTES = {
@@ -46,16 +58,39 @@ export default function GoogleMapViewerModal({
   const [legendOpen, setLegendOpen] = useState(true);
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [imagery, setImagery] = useState<ImageryLayer>('map');
+  const [gridOn, setGridOn] = useState(false);
+  const [selectedCell, setSelectedCell] = useState<string | null>(null);
+  const [enhancing, setEnhancing] = useState<string | null>(null);
+  const [sectorStatus, setSectorStatus] = useState('');
+  /** Per-tile load failures: 1 = proxy failed (try direct), 2 = give up so cached imagery shows through. */
+  const [tileFail, setTileFail] = useState<Record<string, number>>({});
+  const [tilesLoaded, setTilesLoaded] = useState(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const capturingOverview = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
   const dragStart = useRef({ x: 0, y: 0 });
 
-  const bounds = useMemo(() => googleMapBounds(data), [data]);
-  const midLat = (bounds.minLat + bounds.maxLat) / 2;
-  const lonSpan = (bounds.maxLon - bounds.minLon) * Math.cos((midLat * Math.PI) / 180);
-  const aspect = Math.max(0.05, lonSpan / (bounds.maxLat - bounds.minLat));
+  const bounds = useMemo(() => data.region?.bounds ?? computeRegionBounds(data), [data]);
+  const aspect = mercatorAspect(bounds);
   const mapW = size.width && size.height ? Math.min(size.width, size.height * aspect) : 0;
   const mapH = mapW ? mapW / aspect : 0;
+
+  // Capture the whole-region snapshot once (web) so the map is available offline.
+  useEffect(() => {
+    if (!visible || !canCacheImagery() || data.region?.overview || capturingOverview.current) return;
+    capturingOverview.current = true;
+    captureMosaic(bounds)
+      .then(overview => {
+        const current = dataRef.current;
+        const region = current.region ?? { bounds };
+        onChange({ ...current, region: { ...region, overview } });
+      })
+      .catch(() => { /* offline: the viewer keeps working without a snapshot and retries next open */ })
+      .finally(() => { capturingOverview.current = false; });
+  }, [visible, bounds, data.region?.overview]);
 
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => false,
@@ -72,7 +107,7 @@ export default function GoogleMapViewerModal({
   const cycle = (key: string) => setState(key, nextVisibility(data.visibility[key]));
 
   const px = (lon: number, lat: number) => {
-    const [nx, ny] = projectPoint(bounds, lon, lat);
+    const [nx, ny] = projectMercator(bounds, lon, lat);
     return [nx * mapW, ny * mapH] as const;
   };
   const iconById = useMemo(() => new Map(data.icons.map(i => [i.id, i])), [data.icons]);
@@ -83,8 +118,57 @@ export default function GoogleMapViewerModal({
   const box = { borderWidth: 1, borderColor: palette.fg, backgroundColor: palette.bg } as const;
   const stateColor = (v: GoogleMapVisibility) => (v === 'active' ? palette.fg : v === 'dimmed' ? palette.dim : '#555');
 
+  const grid = useMemo(() => sectorGrid(bounds), [bounds]);
+  const sectors = data.region?.sectors;
+  const overview = data.region?.overview;
+  const centerFx = mapW ? ((0 - view.x) / view.zoom + mapW / 2) / mapW : 0.5;
+  const centerFy = mapH ? ((0 - view.y) / view.zoom + mapH / 2) / mapH : 0.5;
+  const activeCell: GridCell | null = !gridOn ? null
+    : grid.cells.find(c => c.id === selectedCell) ?? (view.zoom >= 3 ? cellAt(grid, centerFx, centerFy) : null);
+
+  const enhanceSector = async (cell: GridCell) => {
+    const current = dataRef.current;
+    const region = current.region ?? { bounds };
+    if (!region.sectors?.[cell.id] && Object.keys(region.sectors ?? {}).length >= MAX_SECTORS) {
+      setSectorStatus(`SECTOR LIMIT REACHED (${MAX_SECTORS})`);
+      return;
+    }
+    setEnhancing(cell.id);
+    setSectorStatus('');
+    try {
+      const mosaic = await captureMosaic(cell.bounds);
+      const latest = dataRef.current;
+      const latestRegion = latest.region ?? { bounds };
+      onChange({ ...latest, region: { ...latestRegion, sectors: { ...latestRegion.sectors, [cell.id]: mosaic } } });
+      setSectorStatus(`SECTOR ${cell.id} CACHED · OFFLINE READY`);
+    } catch (cause) {
+      setSectorStatus(cause instanceof Error ? cause.message.toUpperCase() : 'CACHE FAILED');
+    } finally {
+      setEnhancing(null);
+    }
+  };
+
+  // Tiles for the part of the map that is on screen (view transform is translate then scale about the map centre).
+  const visibleRect = mapW && size.width ? {
+    fx0: ((0 - size.width / 2 - view.x) / view.zoom + mapW / 2) / mapW,
+    fx1: ((size.width - size.width / 2 - view.x) / view.zoom + mapW / 2) / mapW,
+    fy0: ((0 - size.height / 2 - view.y) / view.zoom + mapH / 2) / mapH,
+    fy1: ((size.height - size.height / 2 - view.y) / view.zoom + mapH / 2) / mapH,
+  } : null;
+  const tileZoom = tileZoomForDisplay(bounds, Math.max(1, mapW * view.zoom));
+  const liveTiles = visibleRect ? visibleTiles(bounds, tileZoom, visibleRect) : [];
+  const absolute = (t: { left: number; top: number; width: number; height: number }) => ({
+    position: 'absolute' as const,
+    left: t.left * mapW,
+    top: t.top * mapH,
+    width: t.width * mapW + 0.6,
+    height: t.height * mapH + 0.6,
+  });
+  const crtFilter = Platform.OS === 'web' ? ({ filter: 'grayscale(1) contrast(1.6) brightness(1.1)' } as object) : {};
+  const bigOverlay = { position: 'absolute' as const, left: -6000, top: -6000, width: mapW + 12000, height: mapH + 12000 };
+
   const gridLines: React.ReactNode[] = [];
-  for (let i = 0; i <= 10 && mapW; i += 1) {
+  for (let i = 0; i <= 10 && mapW && !overview && !tilesLoaded; i += 1) {
     gridLines.push(<Line key={`v${i}`} x1={(mapW / 10) * i} y1={0} x2={(mapW / 10) * i} y2={mapH} stroke={palette.grid} strokeWidth={1 / scale} />);
     gridLines.push(<Line key={`h${i}`} x1={0} y1={(mapH / 10) * i} x2={mapW} y2={(mapH / 10) * i} stroke={palette.grid} strokeWidth={1 / scale} />);
   }
@@ -99,7 +183,7 @@ export default function GoogleMapViewerModal({
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={{ ...mono, fontWeight: '700', fontSize: 14, letterSpacing: 1.5 }}>{map.name.toUpperCase()}</Text>
             <Text style={{ ...mono, fontSize: 9, opacity: 0.7 }}>
-              {data.placemarks.length} LOCATIONS · SYNCED {data.syncedAt ? new Date(data.syncedAt).toLocaleDateString() : 'N/A'} · OFFLINE CACHE
+              {data.placemarks.length} LOCATIONS · SYNCED {data.syncedAt ? new Date(data.syncedAt).toLocaleDateString() : 'N/A'} · {overview ? 'OVERVIEW OFFLINE READY' : 'OVERVIEW NOT CACHED'}
             </Text>
           </View>
           {data.mid ? (
@@ -109,12 +193,59 @@ export default function GoogleMapViewerModal({
           ) : null}
         </View>
 
-        <View style={{ flex: 1 }} onLayout={e => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })} {...pan.panHandlers}>
+        <View style={{ flex: 1, overflow: 'hidden' }} onLayout={e => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })} {...pan.panHandlers}>
           {mapW ? (
             <View style={{ position: 'absolute', left: (size.width - mapW) / 2, top: (size.height - mapH) / 2, width: mapW, height: mapH, transform: [{ translateX: view.x }, { translateY: view.y }, { scale: view.zoom }] }}>
+              <View pointerEvents="none" style={{ ...bigOverlay, backgroundColor: '#000' }} />
+              {/* Imagery: cached overview, cached sectors, then live tiles on top; failed live tiles reveal the cache. */}
+              <View pointerEvents="none" testID="google-map-imagery" style={{ position: 'absolute', left: 0, top: 0, width: mapW, height: mapH, ...crtFilter }}>
+                {overview?.[imagery] ? <Image source={{ uri: overview[imagery] }} resizeMode="stretch" style={absolute(mosaicPlacement(bounds, overview))} /> : null}
+                {Object.entries(sectors ?? {}).map(([id, mosaic]) => mosaic[imagery]
+                  ? <Image key={`${id}-${imagery}`} source={{ uri: mosaic[imagery] }} resizeMode="stretch" style={absolute(mosaicPlacement(bounds, mosaic))} />
+                  : null)}
+                {liveTiles.map(t => {
+                  const key = `${imagery}/${t.z}/${t.x}/${t.y}`;
+                  const failed = tileFail[key] ?? 0;
+                  if (failed >= 2) return null;
+                  const uri = failed === 0 ? tileProxyUrl(mapApiBase(), imagery, t.z, t.x, t.y) : tileDirectUrl(imagery, t.z, t.x, t.y);
+                  return (
+                    <Image
+                      key={`${key}#${failed}`}
+                      source={{ uri }}
+                      resizeMode="stretch"
+                      onLoad={() => setTilesLoaded(true)}
+                      onError={() => setTileFail(m => ({ ...m, [key]: (m[key] ?? 0) + 1 }))}
+                      style={absolute(t)}
+                    />
+                  );
+                })}
+              </View>
+              {/* Phosphor tint synced to the theme colour (multiply); native adds a desaturating blend. */}
+              <View pointerEvents="none" style={{ ...bigOverlay, backgroundColor: palette.fg, mixBlendMode: 'multiply' }} />
+              {Platform.OS !== 'web' ? <View pointerEvents="none" style={{ ...bigOverlay, backgroundColor: '#808080', mixBlendMode: 'saturation' }} /> : null}
+              <View style={{ position: 'absolute', left: 0, top: 0, width: mapW, height: mapH }}>
               <Svg width={mapW} height={mapH}>
-                <Rect x={0} y={0} width={mapW} height={mapH} fill="#000" stroke={palette.dim} strokeWidth={1 / scale} />
+                <Rect x={0} y={0} width={mapW} height={mapH} fill="none" stroke={palette.dim} strokeWidth={1 / scale} />
                 {gridLines}
+                {gridOn ? grid.cells.map(c => {
+                  const isActive = activeCell?.id === c.id;
+                  const cached = isSectorCached(sectors, c.id);
+                  return (
+                    <G key={c.id} onPress={() => setSelectedCell(c.id === selectedCell ? null : c.id)}>
+                      <Rect x={c.fx0 * mapW} y={c.fy0 * mapH} width={(c.fx1 - c.fx0) * mapW} height={(c.fy1 - c.fy0) * mapH}
+                        fill={isActive ? palette.fg : cached ? palette.fg : 'transparent'} fillOpacity={isActive ? 0.18 : cached ? 0.08 : 1}
+                        stroke="#000" strokeOpacity={0.6} strokeWidth={3.2 / scale} />
+                      <Rect x={c.fx0 * mapW} y={c.fy0 * mapH} width={(c.fx1 - c.fx0) * mapW} height={(c.fy1 - c.fy0) * mapH}
+                        fill="none" stroke={palette.fg} strokeWidth={1.4 / scale} strokeDasharray={`${5 / scale},${3 / scale}`} />
+                      <SvgText x={c.fx0 * mapW + 3 / scale} y={c.fy0 * mapH + 12 / scale} fill="#000" stroke="#000" strokeWidth={3 / scale} fontSize={11 / scale} fontWeight="700">
+                        {cached ? `${c.id} ◼` : c.id}
+                      </SvgText>
+                      <SvgText x={c.fx0 * mapW + 3 / scale} y={c.fy0 * mapH + 12 / scale} fill={palette.fg} fontSize={11 / scale} fontWeight="700">
+                        {cached ? `${c.id} ◼` : c.id}
+                      </SvgText>
+                    </G>
+                  );
+                }) : null}
                 {data.placemarks.filter(p => p.kind !== 'point').map(p => {
                   const v = effectiveVisibility(data, p);
                   if (v === 'hidden') return null;
@@ -141,6 +272,7 @@ export default function GoogleMapViewerModal({
                   );
                 })}
               </Svg>
+              </View>
             </View>
           ) : null}
           {/* CRT scanlines + vignette; never intercepts touches. */}
@@ -148,6 +280,20 @@ export default function GoogleMapViewerModal({
             backgroundImage: `repeating-linear-gradient(0deg, rgba(0,0,0,0.28) 0px, rgba(0,0,0,0.28) 1px, transparent 1px, transparent 3px), radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.75) 100%)`,
             pointerEvents: 'none',
           } as object : { backgroundColor: 'rgba(0,0,0,0.08)' }) }} />
+          <View style={{ position: 'absolute', left: 8, top: 8, gap: 6 }}>
+            {([
+              { key: 'map', label: 'MAP', active: imagery === 'map', onPress: () => setImagery('map') },
+              { key: 'sat', label: 'SAT', active: imagery === 'sat', onPress: () => setImagery('sat') },
+              { key: 'grid', label: 'GRID', active: gridOn, onPress: () => setGridOn(g => !g) },
+            ] as const).map(b => (
+              <TouchableOpacity key={b.key} testID={`google-map-${b.key === 'grid' ? 'grid-toggle' : `mode-${b.key}`}`} accessibilityRole="button"
+                accessibilityLabel={b.key === 'grid' ? 'Toggle sector grid' : b.key === 'map' ? 'Street map view' : 'Satellite recon view'}
+                onPress={b.onPress}
+                style={{ ...box, minWidth: 46, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: b.active ? palette.fg : palette.bg }}>
+                <Text style={{ ...mono, fontSize: 10, fontWeight: '700', color: b.active ? palette.bg : palette.fg }}>{b.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <View style={{ position: 'absolute', right: 8, top: 8, gap: 6 }}>
             {(['plus', 'minus', 'maximize'] as const).map(icon => (
               <TouchableOpacity key={icon} accessibilityRole="button" accessibilityLabel={icon === 'plus' ? 'Zoom in' : icon === 'minus' ? 'Zoom out' : 'Reset view'}
@@ -158,6 +304,29 @@ export default function GoogleMapViewerModal({
             ))}
           </View>
         </View>
+
+        {activeCell ? (
+          <View style={{ ...box, marginHorizontal: 8, marginTop: 8, padding: 8, gap: 4 }} testID="google-map-sector-panel">
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ ...mono, fontWeight: '700', fontSize: 12 }}>SECTOR {activeCell.id}</Text>
+              <Text style={{ ...mono, fontSize: 10, color: isSectorCached(sectors, activeCell.id) ? palette.fg : palette.dim }}>
+                {isSectorCached(sectors, activeCell.id) ? `CACHED · OFFLINE READY · Z${sectors?.[activeCell.id]?.z}` : 'NOT CACHED'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              testID="google-map-enhance-sector"
+              accessibilityRole="button"
+              disabled={enhancing !== null || !canCacheImagery()}
+              onPress={() => void enhanceSector(activeCell)}
+              style={{ ...box, alignItems: 'center', paddingVertical: 7, opacity: enhancing !== null || !canCacheImagery() ? 0.5 : 1 }}>
+              <Text style={{ ...mono, fontSize: 11, fontWeight: '700' }}>
+                {enhancing === activeCell.id ? 'DOWNLOADING TILES…' : `ENHANCE SECTOR (CACHE STREET DETAIL)${isSectorCached(sectors, activeCell.id) ? ' · REFRESH' : ''}`}
+              </Text>
+            </TouchableOpacity>
+            {!canCacheImagery() ? <Text style={{ ...mono, fontSize: 9, opacity: 0.7 }}>OFFLINE SECTOR CACHING IS AVAILABLE IN THE WEB APP.</Text> : null}
+            {sectorStatus ? <Text style={{ ...mono, fontSize: 9, opacity: 0.85 }}>{sectorStatus}</Text> : null}
+          </View>
+        ) : null}
 
         {selected ? (
           <View style={{ ...box, margin: 8, padding: 8, gap: 2 }}>

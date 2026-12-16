@@ -1103,9 +1103,11 @@ export default function CampaignScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 8, marginBottom: 4 }}>
-          <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CAMPAIGN</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <Text style={{ fontSize: mobileWebLandscape ? 18 : 22, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2, textAlign: 'center' }}>CAMPAIGN</Text>
             <MultiplayerStatusPill compact />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Main Menu"

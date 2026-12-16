@@ -1,7 +1,11 @@
+import { computeRegionBounds, MAX_SECTORS, MAX_TILE_ZOOM, sameBounds } from './mapTiles.ts';
 import type {
+  GoogleMapGeoBounds,
   GoogleMapIconCategory,
   GoogleMapLayer,
+  GoogleMapMosaic,
   GoogleMapPlacemark,
+  GoogleMapRegion,
   GoogleMapVisibility,
   GoogleMyMapData,
 } from '@/context/types';
@@ -232,7 +236,13 @@ export function mergeResync(
     ...fresh.placemarks.map(p => p.id),
   ]);
   const visibility = Object.fromEntries(Object.entries(previous.visibility).filter(([k]) => valid.has(k)));
-  return { ...fresh, mid: previous.mid, sourceUrl: previous.sourceUrl, syncedAt, visibility };
+  // Refit the region to the fresh placemarks. Grid cell ids follow the bounds, so a changed
+  // region drops the cell-keyed sector caches and the stale overview (it is recaptured on demand).
+  const bounds = computeRegionBounds(fresh);
+  const region: GoogleMapRegion = previous.region && sameBounds(previous.region.bounds, bounds)
+    ? previous.region
+    : { bounds };
+  return { ...fresh, mid: previous.mid, sourceUrl: previous.sourceUrl, syncedAt, visibility, region };
 }
 
 // ─── Projection to an offline vector canvas ───────────────────────────────────
@@ -253,6 +263,51 @@ export function googleMapBounds(data: GoogleMyMapData): GoogleMapBounds {
 /** Equirectangular projection into [0,1] with y down. */
 export function projectPoint(b: GoogleMapBounds, lon: number, lat: number): [number, number] {
   return [(lon - b.minLon) / (b.maxLon - b.minLon), 1 - (lat - b.minLat) / (b.maxLat - b.minLat)];
+}
+
+// ─── Persistence normalization of the offline imagery region ──────────────────
+const MAX_MOSAIC_URI_LENGTH = 4_000_000;
+const MOSAIC_URI_PREFIX = /^data:image\/(?:jpeg|png|webp);base64,/;
+const MAX_MOSAIC_SPAN = 8;
+
+function normalizeBounds(value: unknown): GoogleMapGeoBounds | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const b = value as Partial<GoogleMapGeoBounds>;
+  const nums = [b.minLon, b.maxLon, b.minLat, b.maxLat];
+  if (!nums.every(n => typeof n === 'number' && Number.isFinite(n))) return undefined;
+  const { minLon, maxLon, minLat, maxLat } = b as GoogleMapGeoBounds;
+  if (minLon >= maxLon || minLat >= maxLat || minLon < -180 || maxLon > 180 || minLat < -86 || maxLat > 86) return undefined;
+  return { minLon, maxLon, minLat, maxLat };
+}
+
+function normalizeMosaic(value: unknown): GoogleMapMosaic | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const m = value as Partial<GoogleMapMosaic>;
+  const ints = [m.z, m.x0, m.y0, m.x1, m.y1];
+  if (!ints.every(n => typeof n === 'number' && Number.isInteger(n))) return undefined;
+  const { z, x0, y0, x1, y1 } = m as GoogleMapMosaic;
+  const n = 2 ** z;
+  if (z < 0 || z > MAX_TILE_ZOOM || x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || x1 >= n || y1 >= n
+    || x1 - x0 >= MAX_MOSAIC_SPAN || y1 - y0 >= MAX_MOSAIC_SPAN) return undefined;
+  const uri = (v: unknown) => (typeof v === 'string' && v.length <= MAX_MOSAIC_URI_LENGTH && MOSAIC_URI_PREFIX.test(v.slice(0, 40)) ? v : undefined);
+  const map = uri(m.map);
+  const sat = uri(m.sat);
+  if (!map && !sat) return undefined;
+  return { z, x0, y0, x1, y1, ...(map ? { map } : {}), ...(sat ? { sat } : {}), cachedAt: typeof m.cachedAt === 'number' && Number.isFinite(m.cachedAt) ? m.cachedAt : 0 };
+}
+
+export function normalizeRegion(value: unknown): GoogleMapRegion | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Partial<GoogleMapRegion>;
+  const bounds = normalizeBounds(raw.bounds);
+  if (!bounds) return undefined;
+  const overview = normalizeMosaic(raw.overview);
+  const sectors: Record<string, GoogleMapMosaic> = {};
+  for (const [id, mosaic] of Object.entries(raw.sectors && typeof raw.sectors === 'object' ? raw.sectors : {}).slice(0, MAX_SECTORS)) {
+    const normalized = /^[A-Z]{1,2}\d{1,3}$/.test(id) ? normalizeMosaic(mosaic) : undefined;
+    if (normalized) sectors[id] = normalized;
+  }
+  return { bounds, ...(overview ? { overview } : {}), ...(Object.keys(sectors).length ? { sectors } : {}) };
 }
 
 // ─── Persistence normalization ────────────────────────────────────────────────
@@ -298,5 +353,6 @@ export function normalizeGoogleMapData(value: unknown): GoogleMyMapData | undefi
     ...(typeof raw.sourceUrl === 'string' ? { sourceUrl: raw.sourceUrl.slice(0, 600) } : {}),
     syncedAt: typeof raw.syncedAt === 'number' && Number.isFinite(raw.syncedAt) ? raw.syncedAt : 0,
     layers, icons, placemarks, visibility,
+    ...(normalizeRegion(raw.region) ? { region: normalizeRegion(raw.region) } : {}),
   };
 }

@@ -1,6 +1,7 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import type { GoogleMyMapData } from '@/context/types';
 import { MAX_GOOGLE_ICON_URI_LENGTH, parseKml } from '@/data/googleMyMaps';
+import { computeRegionBounds } from '@/data/mapTiles';
 
 export type ParsedGoogleMap = ReturnType<typeof parseKml>;
 
@@ -101,5 +102,5 @@ export function toMapData(
   syncedAt: number,
 ): GoogleMyMapData {
   const { name: _n, description: _d, ...rest } = parsed;
-  return { ...rest, ...source, syncedAt, visibility: {} };
+  return { ...rest, ...source, syncedAt, visibility: {}, region: { bounds: computeRegionBounds(rest) } };
 }

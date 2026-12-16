@@ -10,6 +10,7 @@ import {
 import { useColors } from '@/hooks/useColors';
 import type { CampaignMap } from '@/context/types';
 import { FALLOUT_UNIVERSE_MID, extractMyMapsMid } from '@/data/googleMyMaps';
+import { canCacheImagery, captureMosaic } from '@/data/mapTileCapture';
 import { importFromFileBytes, importFromMid, toMapData, type ParsedGoogleMap } from '@/data/googleMyMapsClient';
 
 export default function GoogleMapImportModal({
@@ -26,13 +27,23 @@ export default function GoogleMapImportModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const finish = (parsed: ParsedGoogleMap, source: { mid?: string; sourceUrl?: string }, fallbackName: string) => {
+  const finish = async (parsed: ParsedGoogleMap, source: { mid?: string; sourceUrl?: string }, fallbackName: string) => {
+    const googleMap = toMapData(parsed, source, Date.now());
+    // Snapshot the fitted region so the whole map is available offline right away.
+    // Offline or on native this is skipped; the viewer retries when it opens.
+    if (googleMap.region && canCacheImagery()) {
+      try {
+        googleMap.region = { ...googleMap.region, overview: await captureMosaic(googleMap.region.bounds) };
+      } catch {
+        // Imagery is optional; the vector map still imports.
+      }
+    }
     onImported({
       id: `gmap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name: parsed.name === 'Google Map' ? fallbackName : parsed.name,
       description: parsed.description,
       tintMarkersToTheme: true,
-      googleMap: toMapData(parsed, source, Date.now()),
+      googleMap,
       locations: [],
       party: [],
     });
@@ -49,7 +60,7 @@ export default function GoogleMapImportModal({
   };
 
   const importMid = (mid: string, name: string) => run(async () => {
-    finish(await importFromMid(mid), { mid, sourceUrl: `https://www.google.com/maps/d/viewer?mid=${mid}` }, name);
+    await finish(await importFromMid(mid), { mid, sourceUrl: `https://www.google.com/maps/d/viewer?mid=${mid}` }, name);
   });
 
   const importLink = () => {
@@ -60,7 +71,7 @@ export default function GoogleMapImportModal({
 
   const importFile = async () => {
     const handle = async (name: string, read: () => Promise<Uint8Array>) => run(async () => {
-      finish(await importFromFileBytes(await read()), {}, name.replace(/\.(kml|kmz)$/i, '') || 'Imported Map');
+      await finish(await importFromFileBytes(await read()), {}, name.replace(/\.(kml|kmz)$/i, '') || 'Imported Map');
     });
     try {
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
