@@ -57,7 +57,7 @@ function LogoMark({ size, color }: { size: number; color: string }) {
     : { shadowColor: color, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } };
   const layer = { position: 'absolute' as const, top: 0, left: 0, width: size, height: size };
   return (
-    <View testID="main-menu-logo" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height: size }, glow]}>
+    <View testID="main-menu-logo" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height: size, flexShrink: 0 }, glow]}>
       <Animated.View style={[layer, spinStyle]}>
         <LogoLayer source={LOGO_GEAR} size={size} color={color} />
       </Animated.View>
@@ -411,8 +411,8 @@ export default function MainMenuScreen() {
             flex: desktopWeb ? 1 : undefined,
           }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: desktopWeb ? 14 : 8 }}>
-            <LogoMark size={desktopWeb ? Math.round(logoPnpSize * 1.5) : 56} color={colors.primary} />
-            <Animated.View style={[{ alignItems: 'center', gap: 0, marginLeft: desktopWeb ? 56 : 22, marginRight: desktopWeb ? 56 : 22 }, neonStyle]}>
+            <LogoMark size={Math.round(logoLineSize * (desktopWeb ? 2.3 : 3))} color={colors.primary} />
+            <Animated.View style={[{ alignItems: 'center', gap: 0, marginLeft: Math.round(logoLineSize * 1.75), marginRight: Math.round(logoLineSize * 1.75), flexShrink: 0 }, neonStyle]}>
               <Text style={{
                 fontSize: logoPnpSize,
                 lineHeight: logoPnpSize * 1.15,
