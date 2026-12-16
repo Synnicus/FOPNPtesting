@@ -68,6 +68,11 @@ import { AREA_ATTACK_KINDS, AREA_DAMAGE_TYPES, groupCustomAreaEffectsByRadius, v
 import type { CustomAreaEffectZone } from '@/data/customAreaEffects';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
 import {
+  builtInVehicleArtId,
+  builtInVehicleTopUri,
+  useBuiltInVehicleTopArtLoading,
+} from '@/components/tactical/builtInVehicleArt';
+import {
   resolveVehiclePerformance,
   spawnVehicleCharacter,
   vehiclePerformanceSummary,
@@ -2875,6 +2880,62 @@ function VehicleCategoryFallbackArtwork({ category }: { category: VehicleProfile
   );
 }
 
+function VehicleCatalogArtwork({ vehicle, variant = 'background' }: {
+  vehicle: VehicleProfile;
+  variant?: 'background' | 'card';
+}) {
+  const colors = useColors();
+  if (vehicle.portrait) return null;
+
+  const builtInId = builtInVehicleArtId(vehicle);
+  if (!builtInId) return variant === 'background'
+    ? <VehicleCategoryFallbackArtwork category={vehicle.category} />
+    : null;
+
+  const topUri = builtInVehicleTopUri(builtInId);
+  if (!topUri) return null;
+
+  if (variant === 'card') {
+    return (
+      <View
+        testID={`vehicle-built-in-art-${vehicle.id}`}
+        pointerEvents="none"
+        accessible={false}
+        style={{
+          height: 170,
+          position: 'relative',
+          overflow: 'hidden',
+          borderRadius: colors.radius,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.card,
+        }}
+      >
+        <Image
+          source={{ uri: topUri }}
+          resizeMode="contain"
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%' }}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View
+      testID={`vehicle-built-in-art-${vehicle.id}`}
+      pointerEvents="none"
+      accessible={false}
+      style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+    >
+      <Image
+        source={{ uri: topUri }}
+        resizeMode="contain"
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%', opacity: 0.3 }}
+      />
+    </View>
+  );
+}
+
 function VehicleRow({ vehicle, onView, onCopy, onEdit, onDelete }: {
   vehicle: VehicleProfile;
   onView: () => void;
@@ -2892,7 +2953,7 @@ function VehicleRow({ vehicle, onView, onCopy, onEdit, onDelete }: {
         scrimColor={colors.card}
         animated
       />
-      {!vehicle.portrait && <VehicleCategoryFallbackArtwork category={vehicle.category} />}
+      <VehicleCatalogArtwork vehicle={vehicle} />
       <TouchableOpacity
         testID={`vehicle-catalog-open-${vehicle.id}`}
         onPress={onView}
@@ -2977,6 +3038,9 @@ function VehicleDetailsModal({ vehicle, onClose, onSpawn, onCopy, onEdit, onSetP
             contentContainerStyle={{ padding: 16, gap: 12 }}
             keyboardShouldPersistTaps="handled"
           >
+            {!vehicle.portrait && builtInVehicleArtId(vehicle) ? (
+              <VehicleCatalogArtwork vehicle={vehicle} variant="card" />
+            ) : null}
             <CatalogImageEditor
               uri={vehicle.portrait}
               name={vehicle.name}
@@ -3372,6 +3436,10 @@ export default function EquipmentScreen() {
     (vehicleFilter === 'all' || !!vehicle.isCustom)
     && (!search || `${vehicle.name} ${vehicle.description} ${vehicle.category} ${vehicle.mountedWeapons.join(' ')}`
       .toLowerCase().includes(search.toLowerCase())));
+  useBuiltInVehicleTopArtLoading([
+    ...filteredVehicles.map(vehicle => builtInVehicleArtId(vehicle)),
+    builtInVehicleArtId(selectedVehicle ?? undefined),
+  ]);
   const filteredTools: ToolProfile[] = [...BUILT_IN_TOOLS, ...customTools].filter(item =>
     (toolFilter === 'all' || !!item.isCustom)
     && (!search || `${item.name} ${item.description ?? ''} ${item.behavior?.kind === 'skillBonus'

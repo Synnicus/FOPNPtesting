@@ -17,6 +17,8 @@ export interface BuiltInVehicleArt {
 
 const cache = new Map<string, Promise<BuiltInVehicleArt | null>>();
 const loaded = new Map<string, BuiltInVehicleArt>();
+const topCache = new Map<string, Promise<string | null>>();
+const topLoaded = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 async function readLayer(source: number): Promise<RgbaArtwork> {
@@ -56,13 +58,43 @@ export function loadBuiltInVehicleArt(vehicleId: string | undefined): Promise<Bu
   return pending;
 }
 
+/** Loads only the top-view art for catalog surfaces that do not need the 3D sides. */
+export function loadBuiltInVehicleTopArt(vehicleId: string | undefined): Promise<string | null> {
+  const set = vehicleTokenArtSetFor(vehicleId);
+  if (!vehicleId || !set) return Promise.resolve(null);
+  const alreadyLoaded = topLoaded.get(vehicleId) ?? loaded.get(vehicleId)?.topDataUri;
+  if (alreadyLoaded) return Promise.resolve(alreadyLoaded);
+
+  let pending = topCache.get(vehicleId);
+  if (!pending) {
+    pending = (async () => {
+      const [fill, lines] = await Promise.all([
+        readLayer(set.top.fillMask),
+        readLayer(set.top.lineArt),
+      ]);
+      const composed = composeVehicleSilhouetteArtwork(fill, lines);
+      if (!composed) throw new Error('Built-in top-view art layers do not match.');
+      const dataUri = rgbaArtworkToPngDataUri(composed);
+      topLoaded.set(vehicleId, dataUri);
+      listeners.forEach(listener => listener());
+      return dataUri;
+    })().catch(error => {
+      topCache.delete(vehicleId);
+      console.warn(`Built-in vehicle top art failed for ${vehicleId}:`, error);
+      return null;
+    });
+    topCache.set(vehicleId, pending);
+  }
+  return pending;
+}
+
 /** Built-in vehicles only; copies and custom vehicles keep their own artwork. */
 export function builtInVehicleArtId(vehicle: { id: string; isCustom?: boolean } | undefined): string | undefined {
   return vehicle && !vehicle.isCustom && vehicleTokenArtSetFor(vehicle.id) ? vehicle.id : undefined;
 }
 
 export function builtInVehicleTopUri(vehicleId: string | undefined): string | undefined {
-  return vehicleId ? loaded.get(vehicleId)?.topDataUri : undefined;
+  return vehicleId ? topLoaded.get(vehicleId) ?? loaded.get(vehicleId)?.topDataUri : undefined;
 }
 
 /** Starts loading art for the given vehicle ids and re-renders when each finishes. */
@@ -73,6 +105,18 @@ export function useBuiltInVehicleArtLoading(vehicleIds: readonly (string | undef
     const listener = () => setVersion(version => version + 1);
     listeners.add(listener);
     for (const id of key ? key.split('|') : []) void loadBuiltInVehicleArt(id);
+    return () => { listeners.delete(listener); };
+  }, [key]);
+}
+
+/** Starts loading only top-view art and re-renders when each requested image is ready. */
+export function useBuiltInVehicleTopArtLoading(vehicleIds: readonly (string | undefined)[]): void {
+  const [, setVersion] = useState(0);
+  const key = [...new Set(vehicleIds.filter((id): id is string => !!id))].sort().join('|');
+  useEffect(() => {
+    const listener = () => setVersion(version => version + 1);
+    listeners.add(listener);
+    for (const id of key ? key.split('|') : []) void loadBuiltInVehicleTopArt(id);
     return () => { listeners.delete(listener); };
   }, [key]);
 }
