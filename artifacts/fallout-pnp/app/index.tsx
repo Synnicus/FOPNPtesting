@@ -51,6 +51,16 @@ function LogoMark({ size, color }: { size: number; color: string }) {
     spin.value = withRepeat(withTiming(360, { duration: 27000, easing: Easing.linear }), -1, false);
     return () => cancelAnimation(spin);
   }, [spin]);
+  React.useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const styleId = 'fallout-logo-gear-spin';
+    if (document.getElementById(styleId)) return;
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.textContent = '@keyframes logo-gear-spin{to{transform:rotate(360deg)}}';
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
   const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value}deg` }] }));
   const glow = Platform.OS === 'web'
     ? ({ filter: `drop-shadow(0 0 2px ${color}) drop-shadow(0 0 5px ${color}88)` } as object)
@@ -60,7 +70,6 @@ function LogoMark({ size, color }: { size: number; color: string }) {
     <View testID="main-menu-logo" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height: size, flexShrink: 0 }, glow]}>
       {Platform.OS === 'web' ? (
         <View style={layer}>
-          {React.createElement('style', null, '@keyframes logo-gear-spin{to{transform:rotate(360deg)}}')}
           {React.createElement('div', { style: { width: size, height: size, animation: 'logo-gear-spin 27s linear infinite' } },
             <LogoLayer source={LOGO_GEAR} size={size} color={color} />)}
         </View>
@@ -245,7 +254,7 @@ export default function MainMenuScreen() {
   const [newCampaignName, setNewCampaignName] = useState('My Campaign');
   const [newCampaignNameError, setNewCampaignNameError] = useState(false);
   const [isContinuePending, setIsContinuePending] = useState(false);
-  const logoLineSize = desktopWeb ? Math.min(52, Math.max(32, (windowWidth - 80) / 7)) : Math.min(34, Math.max(15, (windowWidth - 120) / 15));
+  const logoLineSize = desktopWeb ? Math.min(52, Math.max(32, (windowWidth - 80) / 7)) : Math.min(34, Math.max(18, (windowWidth - 96) / 13));
   const logoPnpSize = logoLineSize * 1.35;
   const flicker = useSharedValue(1);
 
@@ -416,17 +425,21 @@ export default function MainMenuScreen() {
             alignItems: 'center',
             justifyContent: 'center',
             paddingVertical: 10,
+            width: desktopWeb ? undefined : '100%',
+            alignSelf: 'stretch',
             flex: desktopWeb ? 1 : undefined,
           }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: desktopWeb ? 14 : 8 }}>
-            <LogoMark size={Math.round(logoLineSize * (desktopWeb ? 2.5 : 3.2))} color={colors.primary} />
-            <Animated.View style={[{ alignItems: 'center', gap: 0, marginLeft: Math.round(logoLineSize * 1.2), marginRight: Math.round(logoLineSize * 1.2), flexShrink: 0 }, neonStyle]}>
+            <View style={{ width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: desktopWeb ? 18 : 12 }}>
+            <LogoMark size={Math.round(Math.min(desktopWeb ? 150 : 88, Math.max(desktopWeb ? 110 : 72, windowWidth * (desktopWeb ? 0.12 : 0.23))))} color={colors.primary} />
+            <Animated.View style={[{ flex: 1, minWidth: 0, alignItems: 'center', gap: 0 }, neonStyle]}>
               <Text style={{
+                width: '100%',
                 fontSize: logoPnpSize,
                 lineHeight: logoPnpSize * 1.15,
                 fontFamily: 'Overseer',
                 color: colors.primary,
                 letterSpacing: 4,
+                textAlign: 'center',
                 textShadowColor: colors.primary,
                 textShadowRadius: 6,
                 textShadowOffset: { width: 0, height: 0 },
@@ -435,6 +448,7 @@ export default function MainMenuScreen() {
                 PNP
               </Text>
               <Text style={{
+                width: '100%',
                 fontSize: logoLineSize * 0.88,
                 lineHeight: logoLineSize * 1.05,
                 fontFamily: 'Overseer',
@@ -449,6 +463,7 @@ export default function MainMenuScreen() {
                 COMBAT
               </Text>
               <Text style={{
+                width: '100%',
                 fontSize: logoLineSize,
                 lineHeight: logoLineSize * 1.05,
                 fontFamily: 'Overseer',
