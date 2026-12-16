@@ -46,3 +46,4 @@ defaultBucketID = "replit-objstore-ca5806c0-05a3-40c6-b94a-80e57e05d8a3"
 
 [userenv.shared]
 EXPO_PUBLIC_DISCORD_CLIENT_ID = "1582405640855224380"
+GEMINI_IMAGE_GENERATION = "AQ.Ab8RN6J4CeEf6QzadxdBH_Wv9wLcrSf2QbepE2E1y8-xC-WAtw"
