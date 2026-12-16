@@ -35,6 +35,7 @@
 - [Tracked log fixtures](tracked-log-fixtures.md) — this environment globally ignores `*.log`; use a trackable extension for committed sample logs.
 - [React test renderer host queries](react-test-renderer-host-queries.md) — test host wrappers can duplicate prop-query matches; verify rendered rows with stable IDs and underlying data counts.
 - [Combat visualizer popup layering](fallout-pnp-combat-popup-layering.md) — critical-result tables must render in the visualizer’s attack-popup layer, not as root-level modals.
+- [Floating calculator mouse gestures](floating-calculator-mouse-gestures.md) — use capture-phase listeners because the floating window stops bubbling; end gestures on button release or focus loss.
 - [Expo workflow restarts](expo-workflow-restarts.md) — check for an existing Metro process before restarting; duplicate Expo sessions can prompt to move off the injected port.
 - [Browser multitouch tests](fallout-pnp-browser-multitouch.md) — make CDP touch tests move from contact to a distinct baseline while keeping the gesture midpoint fixed.
 - [Browser 3D camera captures](fallout-pnp-browser-camera-rendering.md) — a camera pose callback can precede the first complete render; settle the frame before screenshot pixel checks.

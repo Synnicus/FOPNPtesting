@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   FLOATING_MIN_HEIGHT,
   FLOATING_MIN_WIDTH,
@@ -12,6 +15,11 @@ import {
   resizeFloatingRect,
 } from './floatingWindow.ts';
 
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const floatingWindowSource = readFileSync(
+  resolve(testDirectory, '../components/tactical/FloatingCalculatorWindow.tsx'),
+  'utf8',
+);
 const bounds = { width: 1400, height: 900, top: 60, bottom: 0 };
 
 test('floating calculator is gated to wide, fine-pointer desktop web only', () => {
@@ -23,6 +31,17 @@ test('floating calculator is gated to wide, fine-pointer desktop web only', () =
   assert.equal(isFloatingCalculatorEligible({ ...ok, width: 900 }), true);
   assert.equal(isFloatingCalculatorEligible({ ...ok, finePointer: false }), false);
   assert.equal(isFloatingCalculatorEligible({ ...ok, mobileWebLandscape: true }), false);
+});
+
+test('drag and resize gestures end on release, lost buttons, or window interruption', () => {
+  assert.match(floatingWindowSource, /window\.addEventListener\('pointermove', onMove, \{ capture: true, passive: false \}\)/);
+  assert.match(floatingWindowSource, /window\.addEventListener\('pointerup', onPointerEnd, true\)/);
+  assert.match(floatingWindowSource, /window\.addEventListener\('pointercancel', onPointerEnd, true\)/);
+  assert.match(floatingWindowSource, /window\.addEventListener\('mouseup', onMouseUp, true\)/);
+  assert.match(floatingWindowSource, /event\.pointerType === 'mouse' && event\.buttons === 0/);
+  assert.match(floatingWindowSource, /window\.addEventListener\('blur', onWindowBlur\)/);
+  assert.match(floatingWindowSource, /document\.addEventListener\('visibilitychange', onVisibilityChange\)/);
+  assert.match(floatingWindowSource, /window\.removeEventListener\('pointermove', onMove, true\)/);
 });
 
 test('dragging stays inside the viewport', () => {

@@ -29,9 +29,10 @@ const EDGES: { edge: ResizeEdge; style: Record<string, unknown>; cursor: string 
   { edge: 'se', style: { bottom: -HANDLE / 2, right: -HANDLE / 2, width: CORNER, height: CORNER }, cursor: 'nwse-resize' },
 ];
 
-type Gesture =
+type GestureStart =
   | { kind: 'drag'; startX: number; startY: number; rect: WindowRect }
   | { kind: 'resize'; edge: ResizeEdge; startX: number; startY: number; rect: WindowRect };
+type Gesture = GestureStart & { pointerId: number };
 
 /**
  * Desktop-only floating Pip-Boy window. The caller is responsible for gating on
@@ -52,6 +53,9 @@ export default function FloatingCalculatorWindow({ bounds, subtitle, onClose, ch
   const restoreRect = useRef<WindowRect>(rect);
   const lastNormal = useRef<WindowRect>(rect);
   const gesture = useRef<Gesture | null>(null);
+  const stopRef = useRef<() => void>(() => {});
+  const minimizedRef = useRef(minimized);
+  minimizedRef.current = minimized;
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
 
@@ -66,7 +70,11 @@ export default function FloatingCalculatorWindow({ bounds, subtitle, onClose, ch
 
   const onMove = useCallback((event: PointerEvent) => {
     const g = gesture.current;
-    if (!g) return;
+    if (!g || event.pointerId !== g.pointerId) return;
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      stopRef.current();
+      return;
+    }
     event.preventDefault();
     const dx = event.clientX - g.startX;
     const dy = event.clientY - g.startY;
@@ -75,25 +83,59 @@ export default function FloatingCalculatorWindow({ bounds, subtitle, onClose, ch
       : resizeFloatingRect(g.rect, g.edge, dx, dy, boundsRef.current);
     if (g.kind === 'drag' && g.rect.height <= 0) return;
     setRect(next);
-    if (!minimized) lastNormal.current = next;
-  }, [minimized]);
+    if (!minimizedRef.current) lastNormal.current = next;
+  }, []);
+
+  const onPointerEnd = useCallback((event: PointerEvent) => {
+    if (gesture.current?.pointerId === event.pointerId) stopRef.current();
+  }, []);
+  const onMouseUp = useCallback(() => stopRef.current(), []);
+  const onWindowBlur = useCallback(() => stopRef.current(), []);
+  const onVisibilityChange = useCallback(() => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') {
+      stopRef.current();
+    }
+  }, []);
 
   const stop = useCallback(() => {
     gesture.current = null;
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', stop);
-    window.removeEventListener('pointercancel', stop);
-  }, [onMove]);
+    if (typeof window === 'undefined') return;
+    // Capture listeners receive releases before the popup's bubbling handlers
+    // can stop propagation.
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onPointerEnd, true);
+    window.removeEventListener('pointercancel', onPointerEnd, true);
+    window.removeEventListener('lostpointercapture', onPointerEnd, true);
+    window.removeEventListener('mouseup', onMouseUp, true);
+    window.removeEventListener('blur', onWindowBlur);
+    window.removeEventListener('pagehide', onWindowBlur);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+  }, [onMove, onPointerEnd, onMouseUp, onWindowBlur, onVisibilityChange]);
+  stopRef.current = stop;
 
   useEffect(() => () => stop(), [stop]);
 
-  const begin = (next: Gesture, event: { clientX: number; clientY: number; stopPropagation?: () => void; preventDefault?: () => void }) => {
+  const begin = (next: GestureStart, event: {
+    clientX: number;
+    clientY: number;
+    pointerId?: number;
+    stopPropagation?: () => void;
+    preventDefault?: () => void;
+  }) => {
     event.stopPropagation?.();
     event.preventDefault?.();
-    gesture.current = next;
-    window.addEventListener('pointermove', onMove, { passive: false });
-    window.addEventListener('pointerup', stop);
-    window.addEventListener('pointercancel', stop);
+    stopRef.current();
+    gesture.current = { ...next, pointerId: event.pointerId ?? 1 };
+    window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+    window.addEventListener('pointerup', onPointerEnd, true);
+    window.addEventListener('pointercancel', onPointerEnd, true);
+    window.addEventListener('lostpointercapture', onPointerEnd, true);
+    window.addEventListener('mouseup', onMouseUp, true);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('pagehide', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
   };
 
   if (Platform.OS !== 'web') return null;
