@@ -19,6 +19,8 @@ export interface CampaignOptions {
   automaticInventoryTrackingEnabled: boolean;
   /** Include ammunition package weight in carried inventory. */
   ammoWeightEnabled: boolean;
+  /** Experimental: replace 2D standees with models read from the user's own Fallout 3 / New Vegas files. */
+  fo3LocalAssetsEnabled: boolean;
   mutantGhoulRadiationRules: boolean;
   ghoulRadiationHealingOption: GhoulRadiationHealingOption;
   /** Whether occupants are forced out of vehicles after a ground crash. */
@@ -36,6 +38,7 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   missingExplosiveBlastZoneHouseRule: false,
   automaticInventoryTrackingEnabled: false,
   ammoWeightEnabled: false,
+  fo3LocalAssetsEnabled: false,
   mutantGhoulRadiationRules: false,
   ghoulRadiationHealingOption: 1,
   vehicleCrashExitMode: 'automatic',
@@ -87,6 +90,7 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     ammoWeightEnabled: typeof options.ammoWeightEnabled === 'boolean'
       ? options.ammoWeightEnabled
       : DEFAULT_CAMPAIGN_OPTIONS.ammoWeightEnabled,
+    fo3LocalAssetsEnabled: options.fo3LocalAssetsEnabled === true,
     mutantGhoulRadiationRules: typeof options.mutantGhoulRadiationRules === 'boolean'
       ? options.mutantGhoulRadiationRules
       : DEFAULT_CAMPAIGN_OPTIONS.mutantGhoulRadiationRules,

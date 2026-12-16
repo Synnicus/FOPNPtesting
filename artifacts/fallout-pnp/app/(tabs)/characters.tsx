@@ -44,6 +44,8 @@ import GasMaskIcon from '@/components/GasMaskIcon';
 import { CharacterInventoryPanel } from '@/components/CharacterInventoryPanel';
 import { CombatVoiceProfileModal } from '@/components/CombatVoiceProfileModal';
 import BoardArtworkManagerModal from '@/components/tactical/BoardArtworkManagerModal';
+import Fo3CharacterCreatorModal from '@/components/tactical/Fo3CharacterCreatorModal';
+import { useFo3Assets } from '@/hooks/useFo3Assets';
 import {
   boardAppearancePatchFromTokenPatch,
   createTacticalBoard,
@@ -444,6 +446,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   }, [customPerks]);
   const [char, setChar] = useState<Character>(character ?? makeDefaultCharacter());
   const [advancedAppearanceOpen, setAdvancedAppearanceOpen] = useState(false);
+  const fo3Active = useFo3Assets();
   const advancedPreviewBoard = useMemo(() => createTacticalBoard(), []);
   const advancedPreviewToken = useMemo(
     () => ({ ...makeBoardToken(char.id, { q: 10, r: 10 }, !!char.vehicle), ...(char.boardAppearance ?? {}) }),
@@ -3481,7 +3484,16 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       onSaveProfiles={saveCustomCombatVoiceProfiles}
       onClose={() => setShowVoiceProfileModal(false)}
     />
-    {advancedAppearanceOpen ? (
+    {advancedAppearanceOpen && fo3Active ? (
+      <Fo3CharacterCreatorModal
+        board={advancedPreviewBoard}
+        character={char}
+        token={advancedPreviewToken}
+        onClose={() => setAdvancedAppearanceOpen(false)}
+        onSave={appearance => setChar(current => ({ ...current, fo3Appearance: appearance }))}
+      />
+    ) : null}
+    {advancedAppearanceOpen && !fo3Active ? (
       <BoardArtworkManagerModal
         board={advancedPreviewBoard}
         character={char}

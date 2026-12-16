@@ -40,6 +40,8 @@ import BlastPanel, { ZONE_COLORS, blastZones } from './tactical/BlastPanel';
 import DrivingPanel, { PilotCheckPanel } from './tactical/DrivingPanel';
 import CrewPanel from './tactical/CrewPanel';
 import TokenPanel from './tactical/TokenPanel';
+import Fo3CharacterCreatorModal from './tactical/Fo3CharacterCreatorModal';
+import { useFo3Assets } from '@/hooks/useFo3Assets';
 import SpawnPanel from './tactical/SpawnPanel';
 import SettingsPanel from './tactical/SettingsPanel';
 import ObstaclePanel from './tactical/ObstaclePanel';
@@ -158,6 +160,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const narrow = winW < 560;
   const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
+  const fo3Active = useFo3Assets();
+  const [fo3CreatorId, setFo3CreatorId] = useState<string | null>(null);
   const board: TacticalBoard = app.tacticalBoard;
   const chars = app.characters;
   const boardCharacters = useMemo(() => {
@@ -1889,7 +1893,27 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
                   ))}
                 </View>
                 <View style={{ position: 'relative' }}>
-                  <CombatantPortrait character={actor} size={mobileLandscape ? 20 : 34} active={role.isActive} />
+                  {fo3Active && actor && !actor.vehicle ? (
+                    <Touch
+                      testID={`fo3-portrait-${actor.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open 3D character creator"
+                      onPress={() => setFo3CreatorId(actor.id)}
+                    >
+                      <CombatantPortrait character={actor} size={mobileLandscape ? 20 : 34} active={role.isActive} />
+                    </Touch>
+                  ) : (
+                    <CombatantPortrait character={actor} size={mobileLandscape ? 20 : 34} active={role.isActive} />
+                  )}
+                  {fo3Active && actor && fo3CreatorId === actor.id && renderedBoard.tokens.find(t => t.characterId === actor.id) ? (
+                    <Fo3CharacterCreatorModal
+                      board={renderedBoard}
+                      character={actor}
+                      token={renderedBoard.tokens.find(t => t.characterId === actor.id)!}
+                      onClose={() => setFo3CreatorId(null)}
+                      onSave={appearance => app.updateCharacter({ ...actor, fo3Appearance: appearance })}
+                    />
+                  ) : null}
                   {role.isFocused ? (
                     <View style={{ position: 'absolute', top: -3, right: -4, padding: 2, borderRadius: 8, borderWidth: 1, borderColor: c.text, backgroundColor: c.card }}>
                       <Feather name="eye" size={8} color={c.text} />

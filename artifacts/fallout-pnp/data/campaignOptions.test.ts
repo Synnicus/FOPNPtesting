@@ -28,6 +28,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     missingExplosiveBlastZoneHouseRule: false,
     automaticInventoryTrackingEnabled: false,
     ammoWeightEnabled: false,
+    fo3LocalAssetsEnabled: false,
     mutantGhoulRadiationRules: false,
     ghoulRadiationHealingOption: 1,
     vehicleCrashExitMode: 'automatic',

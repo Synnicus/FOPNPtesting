@@ -960,8 +960,30 @@ export interface CharacterAddiction {
   lastKnownChemName?: string;
 }
 
+/** Look chosen in the 3D Character Creator (local Fallout 3 / New Vegas assets only). */
+export interface Fo3Appearance {
+  /** NPC_/CREA preset form ID the look started from. */
+  presetFormId?: number;
+  /** Body/skeleton family override (a key such as `deathclaw` or `human`). */
+  raceKey?: string;
+  hairFormId?: number;
+  headPartFormIds?: number[];
+  hairColor?: number;
+  /** Skin tint as a CSS colour string. */
+  skinTone?: string;
+  armorFormId?: number;
+  headgearFormId?: number;
+  weaponFormId?: number;
+  /** Selected non-aiming idle KF path. */
+  idle?: string;
+  /** Extra body-part NIFs (armor, hair, headgear, weapon) resolved from the archives. */
+  extraModels?: string[];
+}
+
 export interface Character {
   id: string;
+  /** Present only when the character was styled in the optional 3D creator. */
+  fo3Appearance?: Fo3Appearance;
 
   name: string;
 

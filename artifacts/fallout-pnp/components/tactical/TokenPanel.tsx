@@ -10,6 +10,9 @@ import { tr } from './i18n';
 import { getCompassHeading, stepCompassHeading } from './compassHeading';
 import BoardArtworkManagerModal from './BoardArtworkManagerModal';
 import FacingDial from './FacingDial';
+import Fo3CharacterCreatorModal from './Fo3CharacterCreatorModal';
+import { useApp } from '@/context/AppContext';
+import { useFo3Assets } from '@/hooks/useFo3Assets';
 
 export default function TokenPanel(props: {
   board: TacticalBoard; characters: readonly Character[]; token: BoardToken | undefined;
@@ -18,6 +21,8 @@ export default function TokenPanel(props: {
   onClose: () => void;
 }) {
   const c = useColors();
+  const { updateCharacter } = useApp();
+  const fo3Active = useFo3Assets();
   const { token, board } = props;
   const [msg, setMsg] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -92,7 +97,16 @@ export default function TokenPanel(props: {
         </Row>
         {msg ? <Note tone="error">{msg}</Note> : null}
       </Section>
-      {advancedOpen && ch ? (
+      {advancedOpen && ch && fo3Active ? (
+        <Fo3CharacterCreatorModal
+          board={board}
+          character={ch}
+          token={token}
+          onClose={() => setAdvancedOpen(false)}
+          onSave={appearance => updateCharacter({ ...ch, fo3Appearance: appearance })}
+        />
+      ) : null}
+      {advancedOpen && ch && !fo3Active ? (
         <BoardArtworkManagerModal
           board={board}
           character={ch}

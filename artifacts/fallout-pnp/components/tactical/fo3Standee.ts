@@ -1,0 +1,101 @@
+import * as THREE from 'three';
+import type { Character } from '../../context/types.ts';
+import { getFo3Library, isFo3LibraryReady as libraryReady, hasFo3Asset, readFo3Asset } from '../../data/fo3/library.ts';
+import { buildNifModel, type Fo3BuiltModel } from '../../data/fo3/model.ts';
+import { resolveFo3ModelParts, resolveFo3Subject } from '../../data/fo3/mapping.ts';
+import { Fo3AnimationController, type Fo3CombatEvent } from './fo3AnimationController.ts';
+
+/** Whether the campaign has the experimental local-assets option on (set by the visualizer). */
+let renderingEnabled = false;
+export function setFo3RenderingEnabled(enabled: boolean): void { renderingEnabled = enabled; }
+export function isFo3RenderingActive(): boolean { return renderingEnabled && libraryReady(); }
+
+interface Registered { generation: number; controller: Fo3AnimationController; root: THREE.Object3D }
+
+let previewSpin = false;
+/** Rotate figures slowly (used by the creator's live preview). */
+export function setFo3PreviewSpin(enabled: boolean): void { previewSpin = enabled; }
+const registry = new Map<string, Registered>();
+
+export function tickFo3Controllers(generation: number, deltaSeconds: number): void {
+  for (const entry of registry.values()) {
+    if (entry.generation !== generation) continue;
+    entry.controller.update(deltaSeconds);
+    if (previewSpin) entry.root.rotation.y += deltaSeconds * 0.8;
+  }
+}
+
+export function releaseFo3Controllers(beforeGeneration: number): void {
+  for (const [id, entry] of registry) {
+    if (entry.generation < beforeGeneration) { entry.controller.dispose(); registry.delete(id); }
+  }
+}
+
+export function sendFo3CombatEvent(characterId: string, event: Fo3CombatEvent): void {
+  void registry.get(characterId)?.controller.handle(event);
+}
+
+export interface Fo3Figure {
+  root: THREE.Group;
+  model: Fo3BuiltModel;
+  controller: Fo3AnimationController;
+}
+
+/** Build the textured, skinned figure for a character, or null when assets are unavailable. */
+export async function buildFo3Figure(
+  character: Pick<Character, 'race' | 'fo3Appearance'>,
+  raceTagIds: readonly string[],
+  targetHeight: number,
+  generation: number,
+  characterId: string,
+): Promise<Fo3Figure | null> {
+  if (!isFo3RenderingActive()) return null;
+  const appearance = character.fo3Appearance;
+  const subject = resolveFo3Subject(appearance?.raceKey ?? character.race, raceTagIds);
+  if (!subject) return null;
+  const parts = resolveFo3ModelParts(subject, appearance?.extraModels ?? []);
+  if (parts.bodies.length === 0 && !parts.skeleton) return null;
+  const shared = new Map<string, THREE.Object3D>();
+  const root = new THREE.Group();
+  let first: Fo3BuiltModel | null = null;
+  const sources = [...(parts.skeleton ? [parts.skeleton] : []), ...parts.bodies];
+  for (const path of sources) {
+    if (!hasFo3Asset(path)) continue;
+    try {
+      const built = await buildNifModel(await readFo3Asset(path), {
+        sharedNodes: shared,
+        tint: appearance?.skinTone,
+      });
+      root.add(built.root);
+      first ??= built;
+    } catch { /* one bad part should not remove the whole figure */ }
+  }
+  if (!first || root.children.length === 0) return null;
+  const weapon = appearance?.weaponFormId ? getFo3Library().index?.byFormId.get(appearance.weaponFormId) : undefined;
+  if (weapon?.model) {
+    const path = /^meshes[\\/]/i.test(weapon.model) ? weapon.model : `meshes\\${weapon.model}`;
+    const hand = shared.get('Weapon') ?? shared.get('Bip01 R Hand');
+    if (hand && hasFo3Asset(path)) {
+      try {
+        const raw = (await buildNifModel(await readFo3Asset(path), {})).root.children[0];
+        raw.rotation.set(0, 0, 0); // stay in the hand bone's Gamebryo space
+        raw.scale.setScalar(1);
+        hand.add(raw);
+      } catch { /* weapon is optional */ }
+    }
+  }
+  const box = new THREE.Box3().setFromObject(root);
+  const height = box.max.y - box.min.y;
+  if (!(height > 0.05) || !Number.isFinite(height)) return null;
+  const scale = targetHeight / height;
+  root.scale.setScalar(scale);
+  root.position.y = -box.min.y * scale;
+  const controller = new Fo3AnimationController(root, {
+    animDir: subject.animDir ?? subject.dir,
+    idlePath: appearance?.idle ?? null,
+  });
+  registry.get(characterId)?.controller.dispose();
+  registry.set(characterId, { generation, controller, root });
+  void controller.handle({ type: 'stop' });
+  return { root, model: first, controller };
+}

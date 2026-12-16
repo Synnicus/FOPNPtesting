@@ -21,6 +21,7 @@ import { useColors } from '@/hooks/useColors';
 import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import { THEME_SWATCHES } from '@/constants/colors';
+import Fo3AssetsSettings from '@/components/Fo3AssetsSettings';
 import RadioStationsModal from '@/components/RadioStationsModal';
 import {
   formatHardcoreRadiationPenalties,
@@ -719,6 +720,8 @@ export default function CampaignOptionsModal({
     setAutomaticInventoryTrackingEnabled,
     ammoWeightEnabled,
     setAmmoWeightEnabled,
+    fo3LocalAssetsEnabled,
+    setFo3LocalAssetsEnabled,
     mutantGhoulRadiationRules,
     setMutantGhoulRadiationRules,
     ghoulRadiationHealingOption,
@@ -940,6 +943,16 @@ export default function CampaignOptionsModal({
                   onValueChange={setAmmoWeightEnabled}
                   testID="ammo-weight-toggle"
                 />
+
+                <SectionHeading title="Advanced / Experimental" />
+                <PreferenceSwitchRow
+                  label="Enable Local Fallout 3 / New Vegas 3D Assets (BYO Game Files)"
+                  description="Experimental. Replace 2D standees with 3D models read from your own game files, and replace the visual settings editor with the 3D Character Creator. Off by default."
+                  value={fo3LocalAssetsEnabled}
+                  onValueChange={setFo3LocalAssetsEnabled}
+                  testID="fo3-local-assets-toggle"
+                />
+                <Fo3AssetsSettings enabled={fo3LocalAssetsEnabled} />
 
                 <View
                   accessibilityRole="radiogroup"

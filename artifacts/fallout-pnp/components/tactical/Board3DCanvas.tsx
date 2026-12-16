@@ -12,6 +12,7 @@ import {
   type AnimatedGifData,
   type AnimatedGifState,
 } from '@/data/animatedGif';
+import { buildFo3Figure, isFo3RenderingActive, releaseFo3Controllers, tickFo3Controllers } from './fo3Standee';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
@@ -2424,6 +2425,7 @@ function updateShotAnimations(runtime: Runtime, now: number, reportFrames = fals
 function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
   recordSceneBuild();
   const generation = ++runtime.generation;
+  releaseFo3Controllers(generation);
   const now = Date.now();
   const previousTokenPositions = new Map<string, { x: number; y: number; z: number }>(
     [...runtime.tokenGroups].map(([id, group]) => [id, { x: group.position.x, y: group.position.y, z: group.position.z }]),
@@ -3162,6 +3164,23 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     });
 
     const addCharacterStandee = () => {
+      if (!isVehicle && isFo3RenderingActive()) {
+        const figureHeight = Math.min(2.6, 1.0 * Math.max(0.6, visualSize) * characterImageScaleMultiplier);
+        void buildFo3Figure(character, characterRaceTagIds, figureHeight, generation, character.id).then(figure => {
+          if (!runtime.running || runtime.generation !== generation) { figure?.controller.dispose(); return; }
+          if (!figure) { addStandee2D(); return; }
+          figure.root.traverse(object => {
+            if ((object as THREE.Mesh).isMesh) object.userData.boardHit = { kind: 'token', id: character.id } satisfies BoardHit;
+          });
+          modelGroup.add(figure.root);
+          reportVisualBaseContact('glb', modelGroup);
+        }).catch(() => { if (runtime.running && runtime.generation === generation) addStandee2D(); });
+        return;
+      }
+      addStandee2D();
+    };
+
+    const addStandee2D = () => {
       if (!characterImage) {
         makeFallbackStandee(modelGroup, character, colorHex(color.primary), token);
         applyCombatantTint(modelGroup);
@@ -3741,6 +3760,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
           buildRef.current(runtime);
         }
         if (time - lastFrame < 32) return;
+        tickFo3Controllers(runtime.generation, Math.min(0.1, (time - lastFrame) / 1000));
         lastFrame = time;
         const pose = poseRef.current;
         const now = Date.now();

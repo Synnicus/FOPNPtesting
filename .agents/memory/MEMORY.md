@@ -71,3 +71,4 @@
 - [UPNG alpha test fixtures](fallout-pnp-upng-alpha-fixtures.md) — when encoding indexed PNG test fixtures, use opaque colored pixels and transparent black for reliable alpha decoding.
 - [Structured patch contexts](patch-contexts.md) — anchor each distant edit with surrounding text; prefixing `@@` makes it literal file content.
 - [Pip-Boy map imagery](fallout-pnp-map-imagery.md) — Mercator XYZ tiles via /api/maps/tile; web-only mosaic caches in googleMap.region; SVG layers need an absolute wrapper.
+- [FO3/FNV BYO assets](fallout-pnp-fo3-byo-assets.md) — gated local-game-file 3D standees; mapping unverified, no object import yet
