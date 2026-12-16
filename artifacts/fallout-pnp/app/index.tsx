@@ -58,9 +58,17 @@ function LogoMark({ size, color }: { size: number; color: string }) {
   const layer = { position: 'absolute' as const, top: 0, left: 0, width: size, height: size };
   return (
     <View testID="main-menu-logo" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height: size, flexShrink: 0 }, glow]}>
-      <Animated.View style={[layer, spinStyle]}>
-        <LogoLayer source={LOGO_GEAR} size={size} color={color} />
-      </Animated.View>
+      {Platform.OS === 'web' ? (
+        <View style={layer}>
+          {React.createElement('style', null, '@keyframes logo-gear-spin{to{transform:rotate(360deg)}}')}
+          {React.createElement('div', { style: { width: size, height: size, animation: 'logo-gear-spin 27s linear infinite' } },
+            <LogoLayer source={LOGO_GEAR} size={size} color={color} />)}
+        </View>
+      ) : (
+        <Animated.View style={[layer, spinStyle]}>
+          <LogoLayer source={LOGO_GEAR} size={size} color={color} />
+        </Animated.View>
+      )}
       <View style={layer}>
         <LogoLayer source={LOGO_THUMB} size={size} color={color} />
       </View>
@@ -237,7 +245,7 @@ export default function MainMenuScreen() {
   const [newCampaignName, setNewCampaignName] = useState('My Campaign');
   const [newCampaignNameError, setNewCampaignNameError] = useState(false);
   const [isContinuePending, setIsContinuePending] = useState(false);
-  const logoLineSize = desktopWeb ? Math.min(50, Math.max(32, (windowWidth - 80) / 7)) : Math.min(34, Math.max(15, (windowWidth - 120) / 15));
+  const logoLineSize = desktopWeb ? Math.min(52, Math.max(32, (windowWidth - 80) / 7)) : Math.min(34, Math.max(15, (windowWidth - 120) / 15));
   const logoPnpSize = logoLineSize * 1.35;
   const flicker = useSharedValue(1);
 
@@ -411,8 +419,8 @@ export default function MainMenuScreen() {
             flex: desktopWeb ? 1 : undefined,
           }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: desktopWeb ? 14 : 8 }}>
-            <LogoMark size={Math.round(logoLineSize * (desktopWeb ? 2.3 : 3))} color={colors.primary} />
-            <Animated.View style={[{ alignItems: 'center', gap: 0, marginLeft: Math.round(logoLineSize * 1.75), marginRight: Math.round(logoLineSize * 1.75), flexShrink: 0 }, neonStyle]}>
+            <LogoMark size={Math.round(logoLineSize * (desktopWeb ? 2.5 : 3.2))} color={colors.primary} />
+            <Animated.View style={[{ alignItems: 'center', gap: 0, marginLeft: Math.round(logoLineSize * 1.2), marginRight: Math.round(logoLineSize * 1.2), flexShrink: 0 }, neonStyle]}>
               <Text style={{
                 fontSize: logoPnpSize,
                 lineHeight: logoPnpSize * 1.15,
