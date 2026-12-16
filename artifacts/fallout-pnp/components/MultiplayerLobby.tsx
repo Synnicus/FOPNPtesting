@@ -13,6 +13,7 @@ import { useMultiplayer } from '@/context/MultiplayerContext';
 import type { PlayerRequestKind } from '@/data/multiplayer';
 import { SpeakingIndicator } from '@/components/PlayerNameplate';
 import { normalizePassphrase } from '@/data/discordSession';
+import LiveBoardView from '@/components/LiveBoardView';
 
 function statusLabel(status: string, peerCount: number) {
   if (status === 'hosting') return `HOSTING · ${peerCount} PEER${peerCount === 1 ? '' : 'S'}`;
@@ -318,6 +319,9 @@ export default function MultiplayerLobby() {
                           {m.assignedCharacter.injuries.length > 0 && <Text style={{ color: c.foreground, fontSize: 10 }}>Injuries: {m.assignedCharacter.injuries.map(injury => `${injury.location} (${injury.severity})`).join(', ')}</Text>}
                         </>
                       ) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>Ask the GM to assign your character from the party roster.</Text>}
+                    </Section>
+                    <Section title="LIVE BOARD">
+                      <LiveBoardView />
                     </Section>
                     {m.snapshot && (
                       <Section title={`GM LIVE STATE · ${m.snapshot.campaignName}`}>

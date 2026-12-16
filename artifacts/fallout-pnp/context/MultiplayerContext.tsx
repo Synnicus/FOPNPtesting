@@ -27,6 +27,8 @@ import {
   type PassphraseRoom,
 } from '@/data/discordSession';
 import { selectRelayUrls } from '@/data/multiplayerRelays';
+import { attachBoardSync, type BoardSyncController } from '@/context/boardSyncTransport';
+import { hydrateBoardView, type SyncBoardView, type SyncEvent, type SyncObservation } from '@/data/multiplayerSync';
 import {
   UNRESTRICTED,
   setPlayerPermissionDeniedHandler,
@@ -86,6 +88,12 @@ interface MultiplayerContextValue {
   discordConfigMissing: boolean;
   discordParticipants: DiscordSessionParticipant[];
   snapshot: SessionSnapshot | null;
+  /** Players: the GM's live board with downloaded images filled in; null until the first full sync. */
+  syncedBoard: SyncBoardView | null;
+  /** Players: images received over peer-to-peer streaming versus images the board references. */
+  syncProgress: { have: number; total: number };
+  /** Players: animation events (moves, attacks, damage, healing, stance changes) from the GM. */
+  subscribeSyncEvents: (listener: (events: SyncEvent[]) => void) => () => void;
   assignedCharacter: AssignedCharacterSheet | null;
   requests: PlayerActionRequest[];
   assignments: Record<string, string>;
@@ -122,6 +130,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [shareUrl, setShareUrl] = useState('');
   const [peers, setPeers] = useState<MultiplayerPeer[]>([]);
   const [snapshot, setSnapshot] = useState<SessionSnapshot | null>(null);
+  const [syncedView, setSyncedView] = useState<SyncBoardView | null>(null);
+  const [assetVersion, setAssetVersion] = useState(0);
+  const boardSyncRef = useRef<BoardSyncController | null>(null);
+  const syncListenersRef = useRef(new Set<(events: SyncEvent[]) => void>());
   const [assignedCharacter, setAssignedCharacter] = useState<AssignedCharacterSheet | null>(null);
   const [requests, setRequests] = useState<PlayerActionRequest[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
@@ -278,6 +290,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     profileRef.current = null;
     selfUserIdRef.current = null;
     isHostRef.current = false;
+    boardSyncRef.current = null;
+    setSyncedView(null);
     requestRateRef.current.clear();
     if (currentLobby) await currentLobby.leave().catch(() => {});
     if (currentRoom) await currentRoom.leave().catch(() => {});
@@ -369,6 +383,14 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       voiceRef.current = voice;
       assignmentsStateRef.current = assignmentsState;
       settingsStateRef.current = settingsState;
+
+      const boardSync = attachBoardSync(room, asHost, {
+        onView: setSyncedView,
+        onEvents: events => { syncListenersRef.current.forEach(listener => listener(events)); },
+        onAssetsChanged: () => setAssetVersion(version => version + 1),
+      });
+      boardSyncRef.current = boardSync;
+      unsubsRef.current.push(() => boardSync.dispose());
 
       unsubsRef.current.push(snapshotState.onChange((next, ctx) => {
         if (next && isSessionSnapshot(next) && ctx.roles.includes('admin')) setSnapshot(next);
@@ -702,6 +724,45 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   ]);
 
   useEffect(() => {
+    if (role !== 'host' || status !== 'hosting' || !app.loaded) return undefined;
+    const timer = setTimeout(() => {
+      const sync = boardSyncRef.current;
+      if (!sync) return;
+      const map = app.tacticalMaps.find(item => item.id === app.activeTacticalMapId);
+      const observation: SyncObservation = {
+        characters: app.characters.map(character => ({
+          id: character.id, type: character.type, hp: character.currentHp, maxHp: character.maxHp, position: character.position,
+        })),
+        tokens: (map?.board.tokens ?? []).map(token => ({ characterId: token.characterId, q: token.q, r: token.r })),
+        log: app.combatLogEntries.slice(-80).map(entry => ({
+          id: entry.id, kind: entry.kind, attackerId: entry.attackerId, defenderId: entry.defenderId,
+        })),
+      };
+      sync.push(map ? { map, library: app.obstacleLibrary.items, characters: app.characters } : null, observation);
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [
+    role, status, app.loaded, app.tacticalMaps, app.activeTacticalMapId, app.obstacleLibrary,
+    app.characters, app.combatLogEntries,
+  ]);
+
+  const syncedBoard = useMemo(() => {
+    const sync = boardSyncRef.current;
+    return syncedView && sync ? hydrateBoardView(syncedView, id => sync.asset(id)) : null;
+    // assetVersion changes whenever another image finishes downloading.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncedView, assetVersion]);
+  const syncProgress = useMemo(
+    () => boardSyncRef.current?.progress() ?? { have: 0, total: 0 },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [syncedView, assetVersion],
+  );
+  const subscribeSyncEvents = useCallback((listener: (events: SyncEvent[]) => void) => {
+    syncListenersRef.current.add(listener);
+    return () => { syncListenersRef.current.delete(listener); };
+  }, []);
+
+  useEffect(() => {
     if (role !== 'host' || !snapshot) return;
     const room = roomRef.current;
     const action = sheetActionRef.current;
@@ -720,7 +781,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, snapshot, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, snapshot, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, setRestrictPlayers, playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
     hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest, resolveRequest,
   };

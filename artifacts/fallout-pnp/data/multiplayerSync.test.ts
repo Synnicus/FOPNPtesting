@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  AssetAssembler, SYNC_CHUNK_CHARS, applyValidatedDelta, assetIdFor, buildSyncBoardView, chunkAsset, collectAssetRefs,
+  deriveSyncEvents, diffBoardView, hydrateBoardView, isAssetWant, isSyncBoardView, isSyncDelta, isSyncEvent,
+  type SyncObservation,
+} from './multiplayerSync.ts';
+import type { TacticalBoard } from './tacticalBoard.ts';
+
+const IMAGE = (() => { const body = 'iVBORw0KGgo' + 'A'.repeat(25_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
+const OTHER = (() => { const body = 'iVBORw0KGgo' + 'B'.repeat(8_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
+
+function board(extra: Partial<TacticalBoard> = {}): TacticalBoard {
+  return {
+    version: 1, grid: 'hex', metersPerCell: 1.5, columns: 20, rows: 20, backgroundScale: 1, movementTerrain: 1,
+    backgroundDataUri: IMAGE,
+    tokens: [
+      { characterId: 'pc', q: 1, r: 1, width: 1, length: 1, facing: 0, imageDataUri: OTHER },
+      { characterId: 'stored', q: 2, r: 2, width: 1, length: 1, facing: 0 },
+    ],
+    obstacles: [{ id: 'o1', name: 'Wall', q: 3, r: 3, width: 1, length: 1, libraryItemId: 'lib1', modelDataUri: 'data:model/gltf-binary;base64,AAAA' } as never],
+    ...extra,
+  } as TacticalBoard;
+}
+const source = (b: TacticalBoard) => ({
+  map: { id: 'm1', name: 'Vault', board: b },
+  library: [{ id: 'lib1', name: 'Wall', imageDataUri: OTHER } as never, { id: 'unused', name: 'x' } as never],
+  characters: [{ id: 'pc' }, { id: 'stored', inStorage: true }],
+});
+
+test('public view externalizes images, drops models and stored tokens', () => {
+  const { view, assets } = buildSyncBoardView(source(board()));
+  assert.equal(JSON.stringify(view).includes('data:'), false);
+  assert.deepEqual(view.board.tokens.map(token => token.characterId), ['pc']);
+  assert.deepEqual(view.library.map(item => item.id), ['lib1']);
+  assert.equal('modelDataUri' in view.board.obstacles[0], false);
+  assert.equal(assets.size, 2);
+  assert.equal(collectAssetRefs(view).length, 2);
+  assert.equal(isSyncBoardView(view), true);
+  const full = hydrateBoardView(view, id => assets.get(id));
+  assert.equal(full.board.backgroundDataUri, IMAGE);
+  assert.equal(hydrateBoardView(view, () => undefined).board.backgroundDataUri, undefined);
+});
+
+test('views with inline data or bad shapes are rejected', () => {
+  const { view } = buildSyncBoardView(source(board()));
+  assert.equal(isSyncBoardView({ ...view, board: { ...view.board, backgroundDataUri: IMAGE } }), false);
+  assert.equal(isSyncBoardView({ ...view, board: { ...view.board, grid: 'tri' } }), false);
+  assert.equal(isSyncBoardView(null), false);
+});
+
+test('deltas carry only changed tokens/obstacles/library and round-trip', () => {
+  const a = buildSyncBoardView(source(board())).view;
+  const moved = board();
+  moved.tokens = [{ ...moved.tokens[0], q: 5 }, moved.tokens[1]];
+  moved.obstacles = [];
+  moved.roofsHidden = true;
+  const b = buildSyncBoardView(source(moved)).view;
+  const delta = diffBoardView(a, b, 2);
+  assert.ok(delta && delta.seq === 2 && delta.baseSeq === 1);
+  assert.equal(delta.tokens?.set.length, 1);
+  assert.deepEqual(delta.obstacles, { set: [], remove: ['o1'] });
+  assert.deepEqual(delta.board, { roofsHidden: true });
+  assert.equal(isSyncDelta(delta), true);
+  assert.deepEqual(applyValidatedDelta(a, delta), { ...b, library: b.library });
+  assert.equal(diffBoardView(a, a, 2), undefined);
+  assert.equal(diffBoardView(a, { ...a, mapId: 'm2' }, 2), null);
+  assert.equal(isSyncDelta({ ...delta, board: { tokens: [] } }), false);
+  assert.equal(isSyncDelta({ ...delta, board: { backgroundDataUri: IMAGE } }), false);
+});
+
+test('asset chunks reassemble, verify the hash and refuse tampering', () => {
+  const id = assetIdFor(IMAGE);
+  const chunks = chunkAsset(id, IMAGE);
+  assert.equal(chunks.length, Math.ceil(IMAGE.length / SYNC_CHUNK_CHARS));
+  const assembler = new AssetAssembler();
+  const results = [...chunks].reverse().map(chunk => assembler.accept(chunk, () => true));
+  const done = results[results.length - 1];
+  assert.equal(done.status, 'complete');
+  assert.equal(done.status === 'complete' && done.data, IMAGE);
+
+  const tampered = chunkAsset(id, IMAGE);
+  tampered[1] = { ...tampered[1], data: 'B'.repeat(tampered[1].data.length) };
+  const bad = new AssetAssembler();
+  const last = tampered.map(chunk => bad.accept(chunk, () => true)).pop()!;
+  assert.deepEqual(last, { status: 'rejected', id, reason: 'hash mismatch' });
+  assert.equal(new AssetAssembler().accept(chunks[0], () => false).status, 'rejected');
+  assert.equal(new AssetAssembler().accept({ ...chunks[0], data: 'short' }, () => true).status, 'rejected');
+  assert.equal(new AssetAssembler().accept({ ...chunks[0], id: 'nope' }, () => true).status, 'rejected');
+  assert.equal(isAssetWant({ ids: [id] }), true);
+  assert.equal(isAssetWant({ ids: ['x'] }), false);
+});
+
+test('animation events come from state changes only after a baseline exists', () => {
+  const base: SyncObservation = {
+    characters: [{ id: 'pc', type: 'pc', hp: 20, maxHp: 20 }, { id: 'npc', type: 'npc', hp: 10, maxHp: 10 }],
+    tokens: [{ characterId: 'pc', q: 0, r: 0 }],
+    log: [{ id: 'old', kind: 'attack', attackerId: 'pc' }],
+  };
+  assert.deepEqual(deriveSyncEvents(null, base), []);
+  const next: SyncObservation = {
+    characters: [{ id: 'pc', type: 'pc', hp: 20, maxHp: 20, position: 'crouching' }, { id: 'npc', type: 'npc', hp: 0, maxHp: 10 }],
+    tokens: [{ characterId: 'pc', q: 2, r: 0 }],
+    log: [...base.log, { id: 'new', kind: 'attack', attackerId: 'pc', defenderId: 'npc' }],
+  };
+  const events = deriveSyncEvents(base, next);
+  assert.deepEqual(events.map(event => event.kind).sort(), ['attack', 'damage', 'move', 'stance', 'stance']);
+  assert.ok(events.every(isSyncEvent));
+  assert.equal(isSyncEvent({ kind: 'move', characterId: 'a', from: { q: 0, r: 0 }, to: { q: 'x', r: 0 } }), false);
+  assert.equal(isSyncEvent({ kind: 'bogus' }), false);
+});
