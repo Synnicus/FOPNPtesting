@@ -70,7 +70,7 @@ function LogoMark({ size, color }: { size: number; color: string }) {
     <View testID="main-menu-logo" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: size, height: size, flexShrink: 0 }, glow]}>
       {Platform.OS === 'web' ? (
         <View style={layer}>
-          {React.createElement('div', { style: { width: size, height: size, animation: 'logo-gear-spin 27s linear infinite' } },
+          {React.createElement('div', { style: { width: size, height: size, transformOrigin: 'center center', animation: 'logo-gear-spin 27s linear infinite' } },
             <LogoLayer source={LOGO_GEAR} size={size} color={color} />)}
         </View>
       ) : (
@@ -431,7 +431,7 @@ export default function MainMenuScreen() {
           }}>
             <View style={{ width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: desktopWeb ? 18 : 12 }}>
             <LogoMark size={Math.round(Math.min(desktopWeb ? 150 : 88, Math.max(desktopWeb ? 110 : 72, windowWidth * (desktopWeb ? 0.12 : 0.23))))} color={colors.primary} />
-            <Animated.View style={[{ flex: 1, minWidth: 0, alignItems: 'center', gap: 0 }, neonStyle]}>
+            <Animated.View style={[{ flex: 1, minWidth: 0, marginLeft: 30, alignItems: 'center', gap: 0 }, neonStyle]}>
               <Text style={{
                 width: '100%',
                 fontSize: logoPnpSize,
