@@ -128,6 +128,17 @@ export default function ObstacleEditorPopup(props: {
             <Btn compact icon="move" label="MOVE ON MAP" testID="obstacle-move-start" onPress={props.onMoveStart} />
           )}
 
+          {obstacle.collisionEnabled !== undefined ? (
+            <Row>
+              <Btn compact icon={obstacle.collisionEnabled ? 'check-square' : 'square'} label="COLLISION"
+                testID="obstacle-collision-enabled"
+                active={obstacle.collisionEnabled === true}
+                onPress={() => {
+                  const enabled = !obstacle.collisionEnabled;
+                  patchObstacle({ collisionEnabled: enabled, blocksMovement: enabled, blocksSight: enabled });
+                }} />
+            </Row>
+          ) : null}
           <Row>
             <Btn compact icon={obstacle.blocksMovement ? 'check-square' : 'square'} label="BLOCK MOVEMENT"
               testID="obstacle-rule-blocks-movement"

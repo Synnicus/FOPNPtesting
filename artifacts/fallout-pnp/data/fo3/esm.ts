@@ -2,10 +2,10 @@ import { unzlibSync } from 'fflate';
 
 /** Reads the subset of Fallout3.esm / FalloutNV.esm records needed for presets and appearance. */
 
-export type Fo3RecordType = 'NPC_' | 'CREA' | 'RACE' | 'HAIR' | 'HDPT' | 'ARMO' | 'ARMA' | 'WEAP' | 'EYES';
+export type Fo3RecordType = 'NPC_' | 'CREA' | 'RACE' | 'HAIR' | 'HDPT' | 'ARMO' | 'ARMA' | 'WEAP' | 'EYES' | 'STAT' | 'ACTI' | 'FURN';
 
 export const FO3_RECORD_TYPES: readonly Fo3RecordType[] = [
-  'NPC_', 'CREA', 'RACE', 'HAIR', 'HDPT', 'ARMO', 'ARMA', 'WEAP', 'EYES',
+  'NPC_', 'CREA', 'RACE', 'HAIR', 'HDPT', 'ARMO', 'ARMA', 'WEAP', 'EYES', 'STAT', 'ACTI', 'FURN',
 ];
 
 export interface Fo3Record {

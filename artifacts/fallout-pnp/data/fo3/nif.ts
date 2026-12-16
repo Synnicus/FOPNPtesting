@@ -89,10 +89,13 @@ export interface NifControllerSequence {
   stop: number;
 }
 
+/** Havok collision block: links to child blocks and/or raw collision points (Havok units). */
+export interface NifHavok { kind: 'havok'; refs: number[]; points: Float32Array | null }
+
 export type NifBlockData =
   | NifNode | NifShape | NifGeometryData | NifShaderProperty | NifTextureSet | NifAlphaProperty
   | NifSkinInstance | NifSkinData | NifTransformData | NifTransformInterpolator | NifBSplineInterpolator
-  | NifBSplineData | NifBSplineBasis | NifTextKeys | NifControllerSequence;
+  | NifBSplineData | NifBSplineBasis | NifTextKeys | NifControllerSequence | NifHavok;
 
 export interface NifBlock { index: number; type: string; data: NifBlockData | null }
 
@@ -286,6 +289,52 @@ function readTransform(r: Reader): NifTransform {
   return { rotation, translation, scale: r.f32() };
 }
 
+function readHavok(type: string, r: Reader): NifHavok | null {
+  switch (type) {
+    case 'bhkCollisionObject': { r.i32(); r.u16(); return { kind: 'havok', refs: [r.i32()], points: null }; }
+    case 'bhkRigidBody':
+    case 'bhkRigidBodyT':
+    case 'bhkMoppBvTreeShape':
+    case 'bhkTransformShape':
+    case 'bhkConvexTransformShape':
+      return { kind: 'havok', refs: [r.i32()], points: null };
+    case 'bhkListShape': return { kind: 'havok', refs: r.refs(), points: null };
+    case 'bhkBoxShape': {
+      r.skip(16);
+      const [x, y, z] = r.vec3();
+      const corners: number[] = [];
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) corners.push(sx * x, sy * y, sz * z);
+      return { kind: 'havok', refs: [], points: new Float32Array(corners) };
+    }
+    case 'bhkConvexVerticesShape': {
+      r.skip(32);
+      const count = r.u32();
+      if (count > MAX_ARRAY) throw new Error('Implausible collision vertex count.');
+      const points = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        points[i * 3] = r.f32(); points[i * 3 + 1] = r.f32(); points[i * 3 + 2] = r.f32(); r.f32();
+      }
+      return { kind: 'havok', refs: [], points };
+    }
+    case 'bhkPackedNiTriStripsShape': {
+      const subShapes = r.u16();
+      r.skip(subShapes * 12 + 52);
+      return { kind: 'havok', refs: [r.i32()], points: null };
+    }
+    case 'hkPackedNiTriStripsData': {
+      const triangles = r.u32();
+      r.skip(triangles * 20);
+      const count = r.u32();
+      if (count > MAX_ARRAY) throw new Error('Implausible collision vertex count.');
+      if (r.u8() !== 0) throw new Error('Compressed collision vertices are not supported.');
+      const points = new Float32Array(count * 3);
+      for (let i = 0; i < count * 3; i++) points[i] = r.f32();
+      return { kind: 'havok', refs: [], points };
+    }
+    default: return null;
+  }
+}
+
 function parseBlock(type: string, r: Reader, ctx: Context): NifBlockData | null {
   if (NODE_TYPES.has(type)) {
     const base = readAvObject(r, ctx);
@@ -297,6 +346,8 @@ function parseBlock(type: string, r: Reader, ctx: Context): NifBlockData | null 
     const skinInstance = r.i32();
     return { kind: 'shape', ...base, data, skinInstance };
   }
+  const havok = readHavok(type, r);
+  if (havok) return havok;
   switch (type) {
     case 'NiTriShapeData': return readGeometryData(r, ctx, false);
     case 'NiTriStripsData': return readGeometryData(r, ctx, true);

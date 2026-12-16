@@ -12,7 +12,8 @@ import {
   type AnimatedGifData,
   type AnimatedGifState,
 } from '@/data/animatedGif';
-import { buildFo3Figure, isFo3RenderingActive, releaseFo3Controllers, tickFo3Controllers } from './fo3Standee';
+import { buildFo3Object } from './fo3Object';
+import { buildFo3Figure, finishFo3Movement, startFo3Movement, isFo3RenderingActive, releaseFo3Controllers, tickFo3Controllers } from './fo3Standee';
 import { isBoardModel } from '@/data/tacticalBoard';
 import { isCameraOnStandeeFront, standeeArtworkFrontHeading } from './cameraMath';
 import { defaultRacePortrait, defaultRaceStandee3D, defaultRaceStandeeScaleMultiplier } from '@/data/raceStandees';
@@ -129,6 +130,8 @@ interface Props {
   burstCone?: BoardBurstCone | null;
   burstTargetIds?: string[];
   selectedObstacleId?: string | null;
+  /** GM debug view: outline the collision volume of imported game objects. */
+  showCollisionMeshes?: boolean;
   editingObstacleFootprint?: boolean;
   centerRef: React.MutableRefObject<BoardCell>;
   panMode: boolean;
@@ -704,7 +707,10 @@ function updateTokenMovementAnimations(runtime: Runtime, now: number): void {
       statusGroup.position.x = point.x;
       statusGroup.position.z = point.y;
     }
-    if (complete) runtime.movementAnimations.delete(characterId);
+    if (complete) {
+      runtime.movementAnimations.delete(characterId);
+      finishFo3Movement(characterId);
+    }
   }
 }
 
@@ -2700,6 +2706,11 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
       );
       if (movement) {
         runtime.movementAnimations.set(character.id, movement);
+        startFo3Movement(
+          character.id,
+          character.position === 'crouching' || character.position === 'prone' ? 'sneak'
+            : movement.totalDistance > CELL * 4 ? 'run' : 'walk',
+        );
         tokenGroup.position.x = previousPosition.x;
         tokenGroup.position.y = previousPosition.y;
         tokenGroup.position.z = previousPosition.z;
@@ -3430,6 +3441,24 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         );
         hasModel = true;
       }
+      if (!hasModel && !vertical && libraryItem?.fo3ModelPath && isFo3RenderingActive()) {
+        const modelPath = libraryItem.fo3ModelPath;
+        const showCollision = props.showCollisionMeshes === true && obstacle.collisionEnabled !== false;
+        hasModel = true;
+        void buildFo3Object(modelPath, CELL / board.metersPerCell).then(object => {
+          if (!runtime.running || runtime.generation !== generation) return;
+          if (!object) {
+            addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted);
+            return;
+          }
+          if (object.collision) object.collision.visible = showCollision;
+          obstacleGroup.add(object.root);
+        }).catch(() => {
+          if (runtime.running && runtime.generation === generation) {
+            addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted);
+          }
+        });
+      }
       if (!hasModel) {
         addObstacleArtworkExtrusion(obstacleGroup, runtime, board, obstacle, imageUri, generation, color.muted);
       }
@@ -3899,7 +3928,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.attackerId, props.defenderId, props.shotAnimations, props.meleeAnimations, reduceMotion,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
-    props.editingObstacleFootprint, props.cinematicCameraEnabled, shotBatchKey,
+    props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(), props.cinematicCameraEnabled, shotBatchKey,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
 

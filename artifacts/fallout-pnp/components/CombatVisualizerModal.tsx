@@ -42,6 +42,7 @@ import CrewPanel from './tactical/CrewPanel';
 import TokenPanel from './tactical/TokenPanel';
 import Fo3CharacterCreatorModal from './tactical/Fo3CharacterCreatorModal';
 import { useFo3Assets } from '@/hooks/useFo3Assets';
+import { useFo3CombatEvents } from './tactical/useFo3CombatEvents';
 import SpawnPanel from './tactical/SpawnPanel';
 import SettingsPanel from './tactical/SettingsPanel';
 import ObstaclePanel from './tactical/ObstaclePanel';
@@ -161,7 +162,13 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
   const fo3Active = useFo3Assets();
+  const [showCollisionMeshes, setShowCollisionMeshes] = useState(false);
   const [fo3CreatorId, setFo3CreatorId] = useState<string | null>(null);
+  const fo3IsMelee = useCallback((weaponId: string | undefined) => {
+    const weapon = weaponId ? app.allWeapons.find(item => item.id === weaponId) : undefined;
+    return weapon?.category === 'meleeWeapons' || weapon?.category === 'unarmed' || weapon?.category === 'natural';
+  }, [app.allWeapons]);
+  useFo3CombatEvents(fo3Active, app.characters, p.attackerId, p.defenderId, fo3IsMelee);
   const board: TacticalBoard = app.tacticalBoard;
   const chars = app.characters;
   const boardCharacters = useMemo(() => {
@@ -863,6 +870,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
             elevation: 0,
             blocksMovement: pendingObstaclePlacement.blocksMovement ?? false,
             blocksSight: pendingObstaclePlacement.blocksSight ?? false,
+            ...(pendingObstaclePlacement.fo3ModelPath ? { collisionEnabled: pendingObstaclePlacement.collisionEnabled !== false } : {}),
             ...(pendingObstaclePlacement.displayMode === 'building' ? { buildingRulesVersion: 1 as const } : {}),
             ...(pendingObstaclePlacement.displayMode === 'building' && pendingObstaclePlacement.building?.doorwaySide
               ? {
@@ -1593,6 +1601,16 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
         testID="combat-visualizer-map-menu"
         onPress={toggleMapMenu}
       />
+      {fo3Active ? (
+        <TacticalHeaderIconButton
+          icon="box"
+          a11y={tr(showCollisionMeshes ? 'Hide collision meshes' : 'Show collision meshes')}
+          active={showCollisionMeshes}
+          compact={mobileLandscape}
+          testID="combat-visualizer-collision-meshes"
+          onPress={() => setShowCollisionMeshes(value => !value)}
+        />
+      ) : null}
       <TacticalHeaderIconButton
         icon="clock"
         a11y={tr(initiativePopupOpen ? 'Close initiative tracker' : 'Open initiative tracker')}
@@ -1942,7 +1960,7 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
           style={{ flex: 1, position: 'relative' }}
         >
           {threeD ? (
-            <Board3DCanvas ref={canvas} board={renderedBoard} characters={boardCharacters} obstacleLibrary={app.obstacleLibrary}
+            <Board3DCanvas ref={canvas} showCollisionMeshes={fo3Active && showCollisionMeshes} board={renderedBoard} characters={boardCharacters} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               targetingHighlights={targetingHighlights}
               facingPreview={facingPreview}

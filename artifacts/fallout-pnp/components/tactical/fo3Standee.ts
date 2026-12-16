@@ -35,6 +35,24 @@ export function sendFo3CombatEvent(characterId: string, event: Fo3CombatEvent): 
   void registry.get(characterId)?.controller.handle(event);
 }
 
+type Stance = 'standing' | 'crouch' | 'prone' | 'unconscious' | 'dead';
+const restingStances = new Map<string, Stance>();
+
+/** Remember the posture a combatant returns to after movement or one-shot actions. */
+export function setFo3RestingStance(characterId: string, stance: Stance): void {
+  restingStances.set(characterId, stance);
+}
+
+export function startFo3Movement(characterId: string, gait: 'walk' | 'run' | 'sneak'): void {
+  sendFo3CombatEvent(characterId, { type: 'move', gait });
+}
+
+/** Back to the selected non-aiming idle (or the held posture) on arrival. */
+export function finishFo3Movement(characterId: string): void {
+  const stance = restingStances.get(characterId) ?? 'standing';
+  sendFo3CombatEvent(characterId, stance === 'standing' ? { type: 'stop' } : { type: 'stance', stance });
+}
+
 export interface Fo3Figure {
   root: THREE.Group;
   model: Fo3BuiltModel;

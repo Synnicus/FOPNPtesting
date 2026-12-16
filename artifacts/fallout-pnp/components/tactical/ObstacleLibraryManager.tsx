@@ -18,6 +18,8 @@ import { pickBoardModel } from './modelAssetPicker';
 import ObstacleLibraryItemEditor from './ObstacleLibraryItemEditor';
 import ObstacleLibraryModelEditor from './ObstacleLibraryModelEditor';
 import BuildingLibraryItemEditor from './BuildingLibraryItemEditor';
+import Fo3ObjectBrowser from './Fo3ObjectBrowser';
+import { useFo3Assets } from '@/hooks/useFo3Assets';
 
 export const DEFAULT_OBSTACLE_PRESETS = [
   { id: 'preset-cracked-boulder', name: 'Cracked boulder', image: require('../../assets/images/obstacle-rock-boulder.png'), width: 2, length: 2, blocksMovement: false, blocksSight: true, providesCover: true, difficultTerrain: true },
@@ -111,6 +113,8 @@ export function ObstacleLibraryManager(props: {
   const [editingModelItem, setEditingModelItem] = useState<ObstacleLibraryItem | null>(null);
   const [editingBuildingItem, setEditingBuildingItem] = useState<ObstacleLibraryItem | null>(null);
   const [newObstaclePrompt, setNewObstaclePrompt] = useState(false);
+  const [fo3BrowserOpen, setFo3BrowserOpen] = useState(false);
+  const fo3Active = useFo3Assets();
   const hidden = new Set(props.library.removedPresetIds);
   const hiddenCustom = new Set(props.library.removedItemIds ?? []);
   const presetIds = new Set<string>(DEFAULT_OBSTACLE_PRESETS.map(preset => preset.id));
@@ -390,6 +394,10 @@ export function ObstacleLibraryManager(props: {
                 onPress={() => { setMessage(''); setNewObstaclePrompt(true); }} />
               <Btn icon="home" label="NEW BUILDING" testID="building-library-new"
                 onPress={() => { setEditingBuildingItem(newBuildingDefaults()); setMessage(''); }} />
+              {fo3Active ? (
+                <Btn icon="download" label="IMPORT GAME BUILDING / OBJECT" testID="fo3-object-import"
+                  onPress={() => { setMessage(''); setFo3BrowserOpen(true); }} />
+              ) : null}
               {props.library.removedPresetIds.length ? (
                 <Btn compact icon="rotate-ccw" label="RESTORE PREMADE" onPress={() => {
                   props.updateLibrary(current => ({ ...current, removedPresetIds: [] }));
@@ -506,6 +514,12 @@ export function ObstacleLibraryManager(props: {
         </View>
       </View>
     </Modal>
+    <Fo3ObjectBrowser
+      visible={fo3BrowserOpen}
+      metersPerCell={props.metersPerCell}
+      onImport={item => saveLibraryItem({ ...item, id: `obslib-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })}
+      onClose={() => setFo3BrowserOpen(false)}
+    />
     </>
   );
 }

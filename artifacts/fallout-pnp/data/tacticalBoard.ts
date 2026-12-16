@@ -292,6 +292,8 @@ export interface BoardObstacle extends BoardCell {
   /** All obstacle rules are opt-in so legacy sticker records remain visual only. */
   blocksMovement?: boolean;
   blocksSight?: boolean;
+  /** Game-asset objects: when on, the model's collision footprint blocks movement and sight. */
+  collisionEnabled?: boolean;
   /** Explicit doorway geometry copied from a building definition at placement. */
   buildingRulesVersion?: 1;
   doorwaySide?: BuildingWallSide;
@@ -325,6 +327,9 @@ export interface ObstacleLibraryItem {
   blocksSight?: boolean;
   providesCover?: boolean;
   difficultTerrain?: boolean;
+  /** Archive path of a building/object mesh imported from the GM's own game files (never stored). */
+  fo3ModelPath?: string;
+  collisionEnabled?: boolean;
   modelDataUri?: string;
   modelFormat?: 'glb' | 'stl';
   modelName?: string;
@@ -680,6 +685,7 @@ export function isTacticalBoard(value: unknown): value is TacticalBoard {
       && new Set(o.occupiedCells.map(c => `${c.q}:${c.r}`)).size === o.occupiedCells.length))
     && (o.blocksMovement === undefined || typeof o.blocksMovement === 'boolean')
     && (o.blocksSight === undefined || typeof o.blocksSight === 'boolean')
+    && (o.collisionEnabled === undefined || typeof o.collisionEnabled === 'boolean')
     && (o.buildingRulesVersion === undefined || o.buildingRulesVersion === 1)
     && (o.doorwaySide === undefined || BUILDING_WALL_SIDES.includes(o.doorwaySide))
     && (o.doorwayWidth === undefined || finite(o.doorwayWidth, 0.2, 20))
@@ -764,7 +770,10 @@ export function isObstacleLibrary(value: unknown): value is ObstacleLibrary {
       || (item.imageDataUri !== undefined && !isObstacleImage(item.imageDataUri))
       || (item.modelPreviewDataUri !== undefined && !isObstacleImage(item.modelPreviewDataUri))
       || (item.modelPreviewDataUri !== undefined && item.modelDataUri === undefined)
-       || (item.imageDataUri === undefined && item.modelDataUri === undefined && item.building === undefined)
+       || (item.imageDataUri === undefined && item.modelDataUri === undefined && item.building === undefined
+        && item.fo3ModelPath === undefined)
+      || (item.fo3ModelPath !== undefined && (typeof item.fo3ModelPath !== 'string' || item.fo3ModelPath.length > 260))
+      || (item.collisionEnabled !== undefined && typeof item.collisionEnabled !== 'boolean')
       || !finite(item.width, 1, 20) || !Number.isInteger(item.width)
       || !finite(item.length, 1, 20) || !Number.isInteger(item.length)) return false;
     return (item.defaultHeight === undefined || finite(item.defaultHeight, 0, 100))

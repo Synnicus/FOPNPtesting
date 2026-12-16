@@ -114,12 +114,12 @@ test('ESM reader extracts NPC, creature and gear records and merges overrides', 
     sub('FULL', new Writer().zstr('10mm Pistol').done()),
     sub('MODL', new Writer().zstr('weapons\\pistol.nif').done()),
   ]);
-  const skipped = record('STAT', 0x999, [sub('EDID', new Writer().zstr('Ignored').done())]);
+  const skipped = record('MISC', 0x999, [sub('EDID', new Writer().zstr('Ignored').done())]);
   const bytes = new Writer().bytes(header)
     .bytes(group('NPC_', [npc]))
     .bytes(group('CREA', [crea]))
     .bytes(group('WEAP', [group('WEAP', [weapon])]))
-    .bytes(group('STAT', [skipped])).done();
+    .bytes(group('MISC', [skipped])).done();
   const plugin = parseEsm('Test.esm', bytes);
   assert.equal(plugin.records.length, 3);
   const sunny = plugin.records.find(r => r.type === 'NPC_')!;
