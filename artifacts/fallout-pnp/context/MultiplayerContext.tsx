@@ -250,6 +250,7 @@ interface MultiplayerContextValue {
   syncedBoard: SyncBoardView | null;
   /** True once a player device holds the GM's full campaign and can run the real combat screens. */
   replicaReady: boolean;
+  replicaStatus: { campaignCopy: boolean; board: boolean };
   /** Players: images received over peer-to-peer streaming versus images the board references. */
   syncProgress: { have: number; total: number };
   /** Aim lines other people are showing: relayed player aims plus the GM's live calculator target. */
@@ -1055,6 +1056,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       unsubsRef.current.push(voice.onChange(() => refreshPeerView(room)));
       unsubsRef.current.push(profile.onChange(() => refreshPeerView(room), { replay: true }));
       unsubsRef.current.push(room.onPeerJoin(() => refreshPeerView(room), { replay: true }));
+      // A joining or re-joining player must receive the campaign copy again, so re-publish it.
+      unsubsRef.current.push(room.onPeerJoin(() => { if (isHostRef.current) setReplicaNonce(n => n + 1); }));
       unsubsRef.current.push(room.onPeerLeave(() => refreshPeerView(room)));
       unsubsRef.current.push(room.onError(roomError => {
         setError(`Peer-to-peer ${roomError.code}: ${roomError.message}`);
@@ -1645,7 +1648,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard }, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
