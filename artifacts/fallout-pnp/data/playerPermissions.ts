@@ -70,7 +70,7 @@ export const GM_ONLY_ACTIONS = [
   'addCustomBestiaryTemplate', 'removeCustomBestiaryTemplate', 'saveBuiltInBestiaryOverride',
   'removeBuiltInBestiaryTemplate', 'restoreBuiltInBestiaryDefaults', 'setBestiaryPortrait', 'setVehicleCatalogPortrait',
   'startCombat', 'endCombat', 'addInitiativeEntry', 'removeInitiativeEntry', 'updateInitiativeEntry',
-  'moveInitiativeEntry', 'nextTurn', 'nextRound', 'setActiveEntry', 'clearCombatLogEntries',
+  'moveInitiativeEntry', 'nextRound', 'setActiveEntry', 'clearCombatLogEntries',
   'createTacticalMap', 'renameTacticalMap', 'duplicateTacticalMap', 'deleteTacticalMap', 'selectTacticalMap',
   'updateObstacleLibrary', 'setHardcoreRadiationRules', 'setVehicleCrashExitMode',
   'setMissingExplosiveBlastZoneHouseRule', 'setAutomaticInventoryTrackingEnabled', 'setAmmoWeightProfile',
@@ -116,6 +116,10 @@ export function evaluatePlayerAction(
   if (action === 'updateCharacter') {
     if (!state.selfCharacterId) return DENIED_NO_CHARACTER;
     return (args[0] as { id?: string } | undefined)?.id === state.selfCharacterId ? null : DENIED_NOT_OWN;
+  }
+  if (action === 'nextTurn') {
+    if (!state.selfCharacterId) return DENIED_NO_CHARACTER;
+    return !state.combatActive || state.activeCharacterId === state.selfCharacterId ? null : DENIED_NOT_TURN;
   }
   if (action === 'addCharacter') {
     return (args[0] as { type?: string } | undefined)?.type === 'pc' ? null : DENIED_GM_ONLY;
@@ -168,7 +172,7 @@ export function guardAppActions<T extends object>(value: T): T {
   const next = { ...value } as Record<string, unknown>;
   const guarded = new Set<string>([
     ...GM_ONLY_ACTIONS, ...OWN_CHARACTER_ACTIONS, ...TURN_GATED_ACTIONS,
-    'updateCharacter', 'addCharacter', 'applyCombatDamage', 'applyAreaAttack', 'updateTacticalBoard',
+    'updateCharacter', 'addCharacter', 'nextTurn', 'applyCombatDamage', 'applyAreaAttack', 'updateTacticalBoard',
   ]);
   for (const key of guarded) {
     const fn = next[key];

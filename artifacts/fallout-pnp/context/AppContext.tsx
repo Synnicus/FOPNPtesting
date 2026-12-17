@@ -1,5 +1,5 @@
 import { guardAppActions } from '@/data/playerPermissions';
-import { subscribeReplica, uploadReplicaPatch } from '@/data/replicaBridge';
+import { requestReplicaEndTurn, subscribeReplica, uploadReplicaPatch } from '@/data/replicaBridge';
 import { applyPlayerPatch as mergePlayerPatch, computePlayerPatch, type PlayerStatePatch, type ReplicaSlice } from '@/data/replicaState';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -4060,6 +4060,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [addCombatLogEntry, addInjury, applyCombatDamage, nextTurn, queueVehiclePilotCrash, setPosition, setState]);
 
+  const replicaAwareNextTurn = useCallback(() => {
+    if (replicaRef.current) requestReplicaEndTurn();
+    else nextTurn();
+  }, [nextTurn]);
+
   const nextRound = useCallback(() => {
     setState(s => {
       if (s.initiativeEntries.length === 0) return s;
@@ -5006,7 +5011,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
            addEffect, removeEffect, applyChem, useInventoryItem, useCustomToolForAutomaticSuccess,
       addInjury, removeInjury, toggleInjury,
       startCombat, endCombat, addInitiativeEntry, removeInitiativeEntry,
-      updateInitiativeEntry, moveInitiativeEntry, nextTurn, nextRound, setActiveEntry,
+      updateInitiativeEntry, moveInitiativeEntry, nextTurn: replicaAwareNextTurn, nextRound, setActiveEntry,
       addCustomWeapon, updateCustomWeapon, deleteCustomWeapon, addCustomArmor, updateCustomArmor, deleteCustomArmor,
       addCustomAmmo, updateCustomAmmo, deleteCustomAmmo,
       addCustomConsumable, updateCustomConsumable, deleteCustomConsumable,

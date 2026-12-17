@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { buildReplica, isReplicaData, type PlayerStatePatch } from '@/data/replicaState';
-import { publishReplica, setReplicaUploader } from '@/data/replicaBridge';
+import { publishReplica, setReplicaEndTurn, setReplicaUploader } from '@/data/replicaBridge';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '@/context/AppContext';
@@ -309,6 +309,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [replicaData, setReplicaData] = useState<Record<string, unknown> | null>(null);
   const [replicaNonce, setReplicaNonce] = useState(0);
   const replicaStateRef = useRef<import('trystero').SharedState<Record<string, unknown> | null> | null>(null);
+  const endTurnActionRef = useRef<import('trystero').MessageAction<{ id: string }> | null>(null);
   const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
@@ -585,6 +586,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         validate: next => next === null || isReplicaData(next),
       });
       const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
+      const endTurnAction = room.makeAction<{ id: string }>('player-end-turn');
+      endTurnActionRef.current = endTurnAction;
       const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
         validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
@@ -658,6 +661,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (isHostRef.current || !ctx.roles.includes('admin')) return;
         setReplicaData(next && isReplicaData(next) ? next : null);
       }, { replay: true }));
+      unsubsRef.current.push(endTurnAction.onMessage((_message, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin')) return;
+        const peer = room.getPeers()[ctx.peerId];
+        const selfId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
+        const current = latestAppRef.current;
+        const active = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+        if (!selfId || (current.combatActive && active?.characterId !== selfId)) return;
+        current.nextTurn();
+      }));
       unsubsRef.current.push(playerPatchAction.onMessage((patch, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !patch || typeof patch.id !== 'string') return;
         const peer = room.getPeers()[ctx.peerId];
@@ -1467,8 +1479,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       return undefined;
     }
     setReplicaUploader(patch => { playerPatchActionRef.current?.send(patch).catch(() => {}); });
+    setReplicaEndTurn(() => {
+      // Let any pending state patch reach the host first.
+      setTimeout(() => { endTurnActionRef.current?.send({ id: String(Date.now()) }).catch(() => {}); }, 200);
+    });
     return () => {
       setReplicaUploader(null);
+      setReplicaEndTurn(null);
       publishReplica({ type: 'exit' });
     };
   }, [playerReplicaActive]);

@@ -31,6 +31,10 @@ export function setReplicaUploader(next: ((patch: PlayerStatePatch) => void) | n
   uploader = next;
 }
 
+let endTurnUploader: (() => void) | null = null;
+export function setReplicaEndTurn(next: (() => void) | null): void { endTurnUploader = next; }
+export function requestReplicaEndTurn(): void { endTurnUploader?.(); }
+
 export function uploadReplicaPatch(patch: PlayerStatePatch): void {
   uploader?.(patch);
 }
