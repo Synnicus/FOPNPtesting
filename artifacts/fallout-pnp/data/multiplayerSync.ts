@@ -1,6 +1,7 @@
 import { applyCharacterBoardAppearance, type ObstacleLibraryItem, type TacticalBoard } from './tacticalBoard.ts';
 import { MAX_BOARD_ASSET_LENGTH, isBoardImage } from './tacticalBoard.ts';
-import type { Character } from '../context/types.ts';
+import { DEFAULT_SKILLS, type Character } from '../context/types.ts';
+import type { SessionPublicCharacter } from './multiplayer.ts';
 
 /**
  * Wire protocol for live tactical-board sync. Pure and transport-free:
@@ -35,6 +36,60 @@ export type SyncCharacterView = Pick<Character,
   'id' | 'name' | 'type' | 'race' | 'currentHp' | 'maxHp' | 'currentAP' | 'maxAP'
   | 'isKnockedOut' | 'position' | 'inStorage' | 'raceTags' | 'vehicle' | 'portrait'
   | 'portraitFit' | 'portraitOffset' | 'boardAppearance' | 'fo3Appearance'>;
+
+const finiteOr = (value: unknown, fallback: number) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+
+/**
+ * Expands a partial public character (board view and/or session snapshot) into a complete
+ * Character so renderers never meet undefined fields. Private data is never present: SPECIAL,
+ * skills, perks and inventory are neutral placeholders.
+ */
+export function hydrateSyncCharacter(
+  view: Partial<SyncCharacterView> & { id: string },
+  summary?: Partial<SessionPublicCharacter>,
+): Character {
+  const maxHp = Math.max(1, finiteOr(view.maxHp ?? summary?.maxHp, 1));
+  const maxAP = Math.max(0, finiteOr(view.maxAP ?? summary?.maxAP, 0));
+  return {
+    id: view.id,
+    name: typeof (view.name ?? summary?.name) === 'string' ? (view.name ?? summary?.name) as string : 'Unknown',
+    type: view.type ?? summary?.type ?? 'npc',
+    race: view.race ?? summary?.race ?? 'human',
+    level: Math.max(1, finiteOr(summary?.level, 1)),
+    xp: 0,
+    special: { strength: 5, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+    maxHp,
+    currentHp: finiteOr(view.currentHp ?? summary?.currentHp, maxHp),
+    accumulatedRadiation: finiteOr(summary?.accumulatedRadiation, 0),
+    armorClass: finiteOr(summary?.armorClass, 0),
+    tempAC: finiteOr(summary?.tempAC, 0),
+    maxAP,
+    currentAP: finiteOr(view.currentAP ?? summary?.currentAP, maxAP),
+    position: view.position ?? summary?.position ?? 'standing',
+    sequence: 0,
+    skills: { ...DEFAULT_SKILLS },
+    taggedSkills: [],
+    unspentSkillPoints: 0,
+    perks: [],
+    radiationResistance: 0,
+    gasResistance: 0,
+    electricityResistance: 0,
+    weaponAmmoStates: [],
+    injuries: [],
+    isKnockedOut: view.isKnockedOut ?? summary?.isKnockedOut ?? false,
+    knockOutRoundsLeft: 0,
+    conditions: Array.isArray(summary?.conditions) ? [...summary.conditions] : [],
+    inStorage: view.inStorage ?? false,
+    ...(view.raceTags ? { raceTags: view.raceTags } : {}),
+    ...(view.vehicle ? { vehicle: view.vehicle } : {}),
+    ...(view.portrait ? { portrait: view.portrait } : {}),
+    ...(view.portraitFit ? { portraitFit: view.portraitFit } : {}),
+    ...(view.portraitOffset ? { portraitOffset: view.portraitOffset } : {}),
+    ...(view.boardAppearance ? { boardAppearance: view.boardAppearance } : {}),
+    ...(view.fo3Appearance ? { fo3Appearance: view.fo3Appearance } : {}),
+  };
+}
 
 type SyncCharacterSource = Pick<Character, 'id' | 'inStorage'>
   & Partial<Omit<SyncCharacterView, 'id' | 'inStorage'>>;

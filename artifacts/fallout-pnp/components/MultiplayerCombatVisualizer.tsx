@@ -13,6 +13,7 @@ import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import Fo3CharacterCreatorModal from '@/components/tactical/Fo3CharacterCreatorModal';
 import { pickBoardImage } from '@/components/tactical/boardAssets';
 import type { Fo3Appearance } from '@/context/types';
+import { hydrateSyncCharacter } from '@/data/multiplayerSync';
 import type { Fo3Record, Fo3RecordType } from '@/data/fo3/esm';
 
 interface Props {
@@ -36,18 +37,30 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   const insets = useSafeAreaInsets();
 
   const view = m?.syncedBoard;
-  const characters = useMemo(
-    () => (view?.characters ?? []) as unknown as Character[],
-    [view?.characters],
-  );
+  const summaries = m?.snapshot?.characters;
+  const characters = useMemo<Character[]>(() => {
+    const byId = new Map((summaries ?? []).map(item => [item.id, item]));
+    const board = (view?.characters ?? []).filter(item => !!item && typeof item.id === 'string');
+    const seen = new Set(board.map(item => item.id));
+    // Board characters carry artwork; snapshot-only characters keep tokens renderable with safe defaults.
+    return [
+      ...board.map(item => hydrateSyncCharacter(item, byId.get(item.id))),
+      ...(summaries ?? []).filter(item => !seen.has(item.id)).map(item => hydrateSyncCharacter({ id: item.id }, item)),
+    ];
+  }, [view?.characters, summaries]);
   const obstacleLibrary = useMemo(
     () => ({ items: view?.library ?? [], removedPresetIds: [] }),
     [view?.library],
   );
   const ownCharacterId = m?.assignedCharacter?.id ?? null;
-  const token = ownCharacterId ? view?.board.tokens.find(item => item.characterId === ownCharacterId) : undefined;
+  const token = ownCharacterId ? view?.board?.tokens?.find(item => item.characterId === ownCharacterId) : undefined;
   const ownCharacter = ownCharacterId ? characters.find(character => character.id === ownCharacterId) : undefined;
-  const activeId = m?.snapshot?.initiative.find(entry => entry.isActive)?.characterId ?? null;
+  const activeId = m?.snapshot?.initiative?.find(entry => entry.isActive)?.characterId ?? null;
+  const live = m?.liveCombat ?? null;
+  const knownIds = new Set(characters.map(character => character.id));
+  const liveAttackerId = live?.attackerId && knownIds.has(live.attackerId) ? live.attackerId : null;
+  const liveDefenderId = live?.defenderId && knownIds.has(live.defenderId) ? live.defenderId : null;
+  const liveName = (id: string | null) => characters.find(character => character.id === id)?.name ?? 'Unknown';
 
   const onTap = (_cell: BoardCell, hit: BoardHit | null) => {
     if (hit?.kind === 'token') setSelectedId(hit.id);
@@ -167,8 +180,8 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               characters={characters}
               obstacleLibrary={obstacleLibrary}
               selectedId={selectedId}
-              attackerId={null}
-              defenderId={null}
+              attackerId={liveAttackerId}
+              defenderId={liveDefenderId}
               activeId={activeId}
               dragEnabled={!!ownCharacterId}
               dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
@@ -183,8 +196,8 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               characters={characters}
               obstacleLibrary={obstacleLibrary}
               selectedId={selectedId}
-              attackerId={null}
-              defenderId={null}
+              attackerId={liveAttackerId}
+              defenderId={liveDefenderId}
               activeId={activeId}
               centerRef={initialCenter}
               panMode={false}
@@ -205,6 +218,24 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               </Text>
             </View>
           )}
+
+          {live && liveAttackerId ? (
+            <View testID="live-combat-banner" pointerEvents="none" style={{
+              position: 'absolute', left: 10, right: 10, top: 8, padding: 8, gap: 2, alignSelf: 'center', maxWidth: 520,
+              borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.background,
+            }}>
+              <Text style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                {liveName(liveAttackerId)}{liveDefenderId ? ` → ${liveName(liveDefenderId)}` : ''}
+                {live.weaponName ? ` · ${live.weaponName}` : ''}
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
+                {live.chanceToHit !== null ? `${Math.round(live.chanceToHit)}% to hit` : 'Selecting target'}
+                {live.roll !== null ? ` · rolled ${live.roll}` : ''}
+                {live.outcome ? ` · ${live.outcome}` : ''}
+                {live.damage.length ? ` · ${live.damage.reduce((sum, item) => sum + item.final, 0)} damage` : ''}
+              </Text>
+            </View>
+          ) : null}
 
           {ownCharacterId ? (
             <View style={{

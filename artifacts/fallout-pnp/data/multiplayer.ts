@@ -1,4 +1,4 @@
-import type { Character, CombatLogEntry, InitiativeEntry } from '../context/types';
+import type { Armor, Character, CombatLogEntry, InitiativeEntry, NaturalProtection } from '../context/types';
 import type { Fo3Appearance } from '../context/types';
 import { assetLengthFromId } from './multiplayerSync.ts';
 
@@ -20,6 +20,70 @@ export interface SessionPublicCharacter {
   accumulatedRadiation: number;
   isKnockedOut: boolean;
   injuries: { location: string; severity: string; isActive: boolean }[];
+  /** Public combat summary; GM-only notes, biography, and inventory are never included. */
+  level?: number;
+  armorClass?: number;
+  tempAC?: number;
+  position?: Character['position'];
+  conditions?: string[];
+  effects?: string[];
+  equippedWeapon?: string | null;
+  equippedArmor?: string[];
+  /** Combined armor and natural protection ordered Normal, Laser, Fire, Plasma, Explosion. */
+  dt?: number[];
+  dr?: number[];
+}
+
+/** Live Combat Calculator selections streamed from the GM host to players. */
+export interface LiveCombatState {
+  seq: number;
+  sentAt: number;
+  attackerId: string | null;
+  defenderId: string | null;
+  weaponName: string | null;
+  ammoName: string | null;
+  fireMode: 'single' | 'burst' | 'targeted' | 'melee' | null;
+  burstShots: number | null;
+  targetedPart: string | null;
+  aimed: boolean;
+  doubleShot: boolean;
+  modifiers: { label: string; value: number }[];
+  chanceToHit: number | null;
+  roll: number | null;
+  outcome: string | null;
+  damage: { shot: number; dmg: number; dt: number; dr: number; final: number; crit: number }[];
+  damageApplied: boolean;
+}
+
+export const EMPTY_LIVE_COMBAT: LiveCombatState = {
+  seq: 0, sentAt: 0, attackerId: null, defenderId: null, weaponName: null, ammoName: null,
+  fireMode: null, burstShots: null, targetedPart: null, aimed: false, doubleShot: false,
+  modifiers: [], chanceToHit: null, roll: null, outcome: null, damage: [], damageApplied: false,
+};
+
+const nullableString = (value: unknown, max = 160) =>
+  value === null || (typeof value === 'string' && value.length <= max);
+const nullableNumber = (value: unknown) =>
+  value === null || (typeof value === 'number' && Number.isFinite(value));
+
+export function isLiveCombatState(value: unknown): value is LiveCombatState {
+  if (!value || typeof value !== 'object') return false;
+  const live = value as Partial<LiveCombatState>;
+  return typeof live.seq === 'number' && Number.isFinite(live.seq)
+    && typeof live.sentAt === 'number' && Number.isFinite(live.sentAt)
+    && nullableString(live.attackerId, 128) && nullableString(live.defenderId, 128)
+    && nullableString(live.weaponName) && nullableString(live.ammoName)
+    && (live.fireMode === null || ['single', 'burst', 'targeted', 'melee'].includes(live.fireMode as string))
+    && nullableNumber(live.burstShots) && nullableString(live.targetedPart)
+    && typeof live.aimed === 'boolean' && typeof live.doubleShot === 'boolean'
+    && Array.isArray(live.modifiers) && live.modifiers.length <= 24
+    && live.modifiers.every(item => !!item && typeof item.label === 'string' && item.label.length <= 80
+      && typeof item.value === 'number' && Number.isFinite(item.value))
+    && nullableNumber(live.chanceToHit) && nullableNumber(live.roll) && nullableString(live.outcome, 400)
+    && Array.isArray(live.damage) && live.damage.length <= 40
+    && live.damage.every(item => !!item && [item.shot, item.dmg, item.dt, item.dr, item.final, item.crit]
+      .every(n => typeof n === 'number' && Number.isFinite(n)))
+    && typeof live.damageApplied === 'boolean';
 }
 
 export interface SessionSnapshot {
@@ -182,7 +246,27 @@ export interface MultiplayerSource {
   activeTacticalMapId: string;
   combatLogEntries: CombatLogEntry[];
   allWeapons: { id: string; name: string }[];
-  allArmor: { id: string; name: string }[];
+  allArmor: (Pick<Armor, 'id' | 'name'> & Partial<Armor>)[];
+}
+
+const PROTECTION_TYPES = ['Normal', 'Laser', 'Fire', 'Plasma', 'Explosion'] as const;
+
+function publicProtection(character: Character, source: Pick<MultiplayerSource, 'allArmor'>) {
+  const find = (id?: string) => (id ? source.allArmor.find(item => item.id === id) : undefined) as Armor | undefined;
+  const body = find(character.equippedBodyArmorId);
+  const helmet = find(character.equippedHelmetId);
+  const natural = character.naturalProtection;
+  const dt: number[] = [];
+  const dr: number[] = [];
+  for (const type of PROTECTION_TYPES) {
+    dt.push(((body?.[`dt${type}` as keyof Armor] as number | undefined) ?? 0)
+      + ((helmet?.[`dt${type}` as keyof Armor] as number | undefined) ?? 0)
+      + ((natural?.[`dt${type}` as keyof NaturalProtection] as number | undefined) ?? 0));
+    dr.push(Math.min(90, ((body?.[`dr${type}` as keyof Armor] as number | undefined) ?? 0)
+      + ((helmet?.[`dr${type}` as keyof Armor] as number | undefined) ?? 0)
+      + ((natural?.[`dr${type}` as keyof NaturalProtection] as number | undefined) ?? 0)));
+  }
+  return { dt, dr };
 }
 
 export function buildSessionSnapshot(
@@ -229,6 +313,17 @@ export function buildSessionSnapshot(
         severity: injury.severity,
         isActive: injury.isActive,
       })),
+      level: character.level,
+      armorClass: character.armorClass,
+      tempAC: character.tempAC,
+      position: character.position,
+      conditions: (character.conditions ?? []).slice(0, 20).map(item => String(item).slice(0, 60)),
+      effects: (character.effects ?? []).slice(0, 20).map(effect => String(effect.name).slice(0, 60)),
+      equippedWeapon: source.allWeapons.find(item => item.id === (character.rightHandWeaponId ?? character.equippedWeaponId))?.name ?? null,
+      equippedArmor: [character.equippedBodyArmorId, character.equippedHelmetId]
+        .map(id => source.allArmor.find(item => item.id === id)?.name)
+        .filter((name): name is string => !!name),
+      ...publicProtection(character, source),
     })),
     tokens: (activeMap?.board.tokens ?? []).map(token => ({
       characterId: token.characterId, q: token.q, r: token.r, facing: token.facing,
@@ -293,7 +388,14 @@ export function isSessionSnapshot(value: unknown): value is SessionSnapshot {
       && typeof character.isKnockedOut === 'boolean'
       && Array.isArray(character.injuries) && character.injuries.length <= 30
       && character.injuries.every(injury => injury && typeof injury.location === 'string'
-        && typeof injury.severity === 'string' && typeof injury.isActive === 'boolean'))
+        && typeof injury.severity === 'string' && typeof injury.isActive === 'boolean')
+      && (character.level === undefined || Number.isFinite(character.level))
+      && (character.armorClass === undefined || Number.isFinite(character.armorClass))
+      && (character.conditions === undefined || (Array.isArray(character.conditions) && character.conditions.length <= 20 && character.conditions.every(item => typeof item === 'string')))
+      && (character.effects === undefined || (Array.isArray(character.effects) && character.effects.length <= 20 && character.effects.every(item => typeof item === 'string')))
+      && (character.equippedArmor === undefined || (Array.isArray(character.equippedArmor) && character.equippedArmor.length <= 4 && character.equippedArmor.every(item => typeof item === 'string')))
+      && (character.dt === undefined || (Array.isArray(character.dt) && character.dt.length === 5 && character.dt.every(Number.isFinite)))
+      && (character.dr === undefined || (Array.isArray(character.dr) && character.dr.length === 5 && character.dr.every(Number.isFinite))))
     || !Array.isArray(snapshot.initiative) || snapshot.initiative.length > 300
     || !snapshot.initiative.every(entry => entry && typeof entry.id === 'string'
       && typeof entry.name === 'string' && Number.isFinite(entry.initiative)

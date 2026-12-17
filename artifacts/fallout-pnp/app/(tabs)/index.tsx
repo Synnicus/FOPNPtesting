@@ -17,6 +17,7 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import LiveCombatMirror from '@/components/LiveCombatMirror';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import { findVehicleCrewAssignment } from '@/components/tactical/crew';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
@@ -3153,6 +3154,43 @@ export default function CombatScreen() {
   }, [app.addCombatLogEntry, weapon, shotResults, bodyArmor, helmet, defenderNatural, isAimed, aimedCritPart, aimedCritTarget, critTableEntry, critEffectNotes, defender, hasBetterCriticals, doubleShotActive, isMeleeOrUnarmed, manualNaturalAttack, attacker, attackerSheet, perkBonuses, modBonuses, loadedAmmo, damageOverride, defenderPerkDef, customDefenderPerkEffects, defenderEffectMods, specialUnarmedAttack, traitEffects, customAttackPerkEffects.criticalDamageMultiplier, defenderSheet, attackPoisons, poisonStreamAmmo, poisonStreamTargetCharacters, isBurst, primaryIsCrit, recordAttackOutcome]);
 
   const totalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.finalDmg ?? 0), 0) : 0;
+
+  // Stream every calculator step to connected players (debounced inside the context).
+  const publishLiveCombat = multiplayer?.role === 'host' ? multiplayer.publishLiveCombat : null;
+  useEffect(() => {
+    if (!publishLiveCombat) return;
+    const modifiers = [
+      { label: 'Range', value: rangeMod },
+      { label: 'Light', value: lightPenalty },
+      { label: 'Cover', value: coverPenalty },
+      { label: 'Weapon bonus', value: weaponBonus },
+      { label: 'Ammo', value: ammoToHitAdjust },
+      { label: 'Condition', value: conditionPenalty },
+    ].filter(item => item.value !== 0);
+    publishLiveCombat({
+      attackerId, defenderId,
+      weaponName: weapon?.name ?? null,
+      ammoName: loadedAmmo?.name ?? null,
+      fireMode: !weapon ? null : isMeleeOrUnarmed ? 'melee' : isBurst ? 'burst' : isAimed ? 'targeted' : 'single',
+      burstShots: isBurst ? burstShots : null,
+      targetedPart: isAimed ? (targetedBodyPart ?? null) : null,
+      aimed: isAimed, doubleShot: doubleShotActive,
+      modifiers,
+      chanceToHit: weapon && defender ? firstShotChance : null,
+      roll: rollTotal,
+      outcome: attackResolved
+        ? shotResults.map(result => result.isCritFail ? 'critical failure' : result.isCrit ? 'critical hit' : result.hit ? 'hit' : 'miss').join(', ').slice(0, 380)
+        : null,
+      damage: (shotDamages ?? []).filter((item): item is ShotDamage => !!item).slice(0, 40).map(item => ({
+        shot: item.shotIndex, dmg: item.baseDmg, dt: item.combinedDT, dr: item.combinedDR,
+        final: item.finalDmg, crit: item.critMultiplier,
+      })),
+      damageApplied,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publishLiveCombat, attackerId, defenderId, weapon?.id, loadedAmmo?.id, isBurst, burstShots, isAimed, targetedBodyPart,
+    doubleShotActive, rangeMod, lightPenalty, coverPenalty, weaponBonus, ammoToHitAdjust, conditionPenalty,
+    firstShotChance, rollTotal, attackResolved, shotDamages, damageApplied, !!defender]);
   const totalPhysicalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.physicalDmg ?? 0), 0) : 0;
   const totalRadiationExposure = shotDamages ? shotDamages.reduce((s, d) => s + (d?.radiationExposure ?? 0), 0) : 0;
   const appliedPoisonResults = shotDamages?.flatMap(damage =>
@@ -7458,7 +7496,9 @@ export default function CombatScreen() {
   };
   usePreventRemove(hasBackLayer, dismissTopmostBackLayer);
   return <>
-    {!showBoard && combatPanel}
+    {!showBoard && (multiplayer?.role === 'player'
+      ? <LiveCombatMirror onOpenVisualizer={() => setShowBoard(true)} />
+      : combatPanel)}
     {showBoard && <CombatVisualizerModal
       visible={showBoard}
       onClose={closeCombatVisualizer}

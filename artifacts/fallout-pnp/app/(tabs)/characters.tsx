@@ -18,6 +18,7 @@ import GhoulRadiationHealingProgress from '@/components/GhoulRadiationHealingPro
 import CharacterSkillCheckModal, { type CharacterSkillCheckProfile } from '@/components/CharacterSkillCheckModal';
 import { useApp } from '@/context/AppContext';
 import { useMultiplayer } from '@/context/MultiplayerContext';
+import LiveCharactersRoster from '@/components/LiveCharactersRoster';
 import { useAppTour } from '@/context/AppTourContext';
 import {
   Character, CharacterType, RaceType, CustomRaceDefinition,
@@ -3889,6 +3890,7 @@ export default function CharactersScreen() {
     restorePremadeWeaponCondition, customRaces,
   } = useApp();
   const { completeAction: completeCharacterTourAction } = useAppTour();
+  const connectedAsPlayer = useMultiplayer().role === 'player';
   const [editingChar, setEditingChar] = useState<Character | null>(null);
   const [editingVehicleCharacter, setEditingVehicleCharacter] = useState<Character | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -4315,6 +4317,8 @@ export default function CharactersScreen() {
       />
     );
   };
+
+  if (connectedAsPlayer) return <LiveCharactersRoster />;
 
   return (
     <View testID="landscape-screen-characters" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? (mobileWebLandscape ? 8 : 67) : 0 }}>

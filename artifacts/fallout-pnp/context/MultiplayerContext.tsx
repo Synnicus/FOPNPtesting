@@ -6,6 +6,9 @@ import { useVaultRadioStatus } from '@/context/VaultRadioContext';
 import {
   buildAssignedCharacterSheet,
   buildSessionSnapshot,
+  isLiveCombatState,
+  EMPTY_LIVE_COMBAT,
+  type LiveCombatState,
   isSessionSnapshot,
   validatePlayerCombatAction,
   validatePlayerAppearanceUpdate,
@@ -184,6 +187,10 @@ interface MultiplayerContextValue {
   discordParticipants: DiscordSessionParticipant[];
   discordCurrentUserName: string | null;
   snapshot: SessionSnapshot | null;
+  /** Live Combat Calculator selections and results from the GM; null before any are shared. */
+  liveCombat: LiveCombatState | null;
+  /** Host only: stream the current calculator state (debounced ~80ms); pass null to clear it. */
+  publishLiveCombat: (state: Omit<LiveCombatState, 'seq' | 'sentAt'> | null) => void;
   /** Players: the GM's live board with downloaded images filled in; null until the first full sync. */
   syncedBoard: SyncBoardView | null;
   /** Players: images received over peer-to-peer streaming versus images the board references. */
@@ -288,6 +295,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const profileRef = useRef<import('trystero').UserState<SessionParticipantProfile> | null>(null);
   const voiceRef = useRef<import('trystero').UserState<{ speaking: boolean }> | null>(null);
   const assignmentsStateRef = useRef<import('trystero').SharedState<Record<string, string>> | null>(null);
+  const liveCombatStateRef = useRef<import('trystero').SharedState<LiveCombatState | null> | null>(null);
+  const liveCombatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveCombatSeqRef = useRef(0);
+  const liveCombatLastRef = useRef('');
+  const [liveCombat, setLiveCombat] = useState<LiveCombatState | null>(null);
   const settingsStateRef = useRef<import('trystero').SharedState<{ restrictPlayers: boolean }> | null>(null);
   const lobbyRef = useRef<import('trystero').Room | null>(null);
   const selfUserIdRef = useRef<string | null>(null);
@@ -424,6 +436,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     voiceRef.current = null;
     assignmentsStateRef.current = null;
     settingsStateRef.current = null;
+    liveCombatStateRef.current = null;
+    if (liveCombatTimerRef.current) clearTimeout(liveCombatTimerRef.current);
+    liveCombatTimerRef.current = null;
+    liveCombatLastRef.current = '';
+    setLiveCombat(null);
     snapshotStateRef.current = null;
     sheetActionRef.current = null;
     requestActionRef.current = null;
@@ -514,6 +531,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         roles: 'admin',
         validate: next => !!next && typeof next.restrictPlayers === 'boolean' && Object.keys(next).length === 1,
       });
+      const liveCombatState = room.makeState<LiveCombatState | null>('combat-live', null, {
+        roles: 'admin',
+        validate: next => next === null || isLiveCombatState(next),
+      });
       const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
         validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
@@ -555,6 +576,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       voiceRef.current = voice;
       assignmentsStateRef.current = assignmentsState;
       settingsStateRef.current = settingsState;
+      liveCombatStateRef.current = liveCombatState;
+      unsubsRef.current.push(liveCombatState.onChange((next, ctx) => {
+        if (ctx.roles.includes('admin')) setLiveCombat(next && isLiveCombatState(next) ? next : null);
+      }, { replay: true }));
 
       const boardSync = attachBoardSync(room, asHost, {
         onView: setSyncedView,
@@ -1221,11 +1246,26 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     }
   }, [role, snapshot, assignments, peers, app.characters, app.allWeapons, app.allArmor]);
 
+  const publishLiveCombat = useCallback((next: Omit<LiveCombatState, 'seq' | 'sentAt'> | null) => {
+    if (!isHostRef.current) return;
+    if (liveCombatTimerRef.current) clearTimeout(liveCombatTimerRef.current);
+    liveCombatTimerRef.current = setTimeout(() => {
+      liveCombatTimerRef.current = null;
+      const state = liveCombatStateRef.current;
+      if (!state) return;
+      const fingerprint = JSON.stringify(next);
+      if (fingerprint === liveCombatLastRef.current) return;
+      liveCombatLastRef.current = fingerprint;
+      const payload = next ? { ...EMPTY_LIVE_COMBAT, ...next, seq: ++liveCombatSeqRef.current, sentAt: Date.now() } : null;
+      state.set(payload).catch(() => {});
+    }, 80);
+  }, []);
+
   const openLobby = useCallback(() => { router.navigate('/(tabs)/multiplayer'); }, []);
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     setRestrictPlayers, playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
     hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest,
