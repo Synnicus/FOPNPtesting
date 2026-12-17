@@ -8,6 +8,7 @@ import { useApp } from '@/context/AppContext';
 import type { CampaignMap, GoogleMapVisibility, GoogleMyMapData } from '@/context/types';
 import { effectiveVisibility, nextVisibility } from '@/data/googleMyMaps';
 import { canCacheImagery, captureMosaic, mapApiBase } from '@/data/mapTileCapture';
+import { pinchZoom, wheelZoom, type MapGestureView } from '@/data/mapViewportGestures';
 import {
   type GridCell,
   type ImageryLayer,
@@ -34,6 +35,33 @@ export const CRT_PALETTES = {
 const LABEL: Record<GoogleMapVisibility, string> = { active: 'ACTIVE', dimmed: 'DIMMED', hidden: 'HIDDEN' };
 const OPACITY: Record<GoogleMapVisibility, number> = { active: 1, dimmed: 0.25, hidden: 0 };
 
+interface MapPointerEvent {
+  nativeEvent?: {
+    button?: number;
+    pointerId?: number;
+    clientX?: number;
+    clientY?: number;
+    locationX?: number;
+    locationY?: number;
+    deltaY?: number;
+    touches?: Array<{ pageX: number; pageY: number }>;
+  };
+  button?: number;
+  pointerId?: number;
+  clientX?: number;
+  clientY?: number;
+  locationX?: number;
+  locationY?: number;
+  deltaY?: number;
+  currentTarget?: {
+    setPointerCapture?: (pointerId: number) => void;
+    releasePointerCapture?: (pointerId: number) => void;
+    getBoundingClientRect?: () => { left: number; top: number };
+  };
+  preventDefault?: () => void;
+  stopPropagation?: () => void;
+}
+
 export default function GoogleMapViewerModal({
   visible,
   map,
@@ -58,8 +86,8 @@ export default function GoogleMapViewerModal({
   const [legendOpen, setLegendOpen] = useState(true);
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [imagery, setImagery] = useState<ImageryLayer>('map');
-  const [gridOn, setGridOn] = useState(false);
+  const [imagery, setImagery] = useState<ImageryLayer>('sat');
+  const [gridOn, setGridOn] = useState(true);
   const [selectedCell, setSelectedCell] = useState<string | null>(null);
   const [enhancing, setEnhancing] = useState<string | null>(null);
   const [sectorStatus, setSectorStatus] = useState('');
@@ -71,7 +99,13 @@ export default function GoogleMapViewerModal({
   const capturingOverview = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
   const dragStart = useRef({ x: 0, y: 0 });
+  const pinchStartRef = useRef<{ distance: number; view: MapGestureView } | null>(null);
+  const pinchingRef = useRef(false);
+  const panGestureBaseRef = useRef({ dx: 0, dy: 0 });
+  const middleDragRef = useRef<{ pointerId: number; x: number; y: number; view: { x: number; y: number } } | null>(null);
 
   const bounds = useMemo(() => data.region?.bounds ?? computeRegionBounds(data), [data]);
   const aspect = mercatorAspect(bounds);
@@ -93,11 +127,121 @@ export default function GoogleMapViewerModal({
   }, [visible, bounds, data.region?.overview]);
 
   const pan = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) + Math.abs(g.dy) > 4,
-    onPanResponderGrant: () => { dragStart.current = { x: viewRef.current.x, y: viewRef.current.y }; },
-    onPanResponderMove: (_e, g) => setView(v => ({ ...v, x: dragStart.current.x + g.dx, y: dragStart.current.y + g.dy })),
+    onStartShouldSetPanResponder: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onStartShouldSetPanResponderCapture: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onMoveShouldSetPanResponder: (event, gesture) =>
+      (event.nativeEvent.touches?.length ?? 0) >= 2 || Math.abs(gesture.dx) + Math.abs(gesture.dy) > 4,
+    onMoveShouldSetPanResponderCapture: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onPanResponderGrant: event => {
+      dragStart.current = { x: viewRef.current.x, y: viewRef.current.y };
+      panGestureBaseRef.current = { dx: 0, dy: 0 };
+      const touches = event.nativeEvent.touches ?? [];
+      if (touches.length >= 2) {
+        pinchStartRef.current = {
+          distance: Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY),
+          view: { ...viewRef.current },
+        };
+        pinchingRef.current = true;
+      }
+    },
+    onPanResponderMove: (event, gesture) => {
+      const touches = event.nativeEvent.touches ?? [];
+      if (touches.length >= 2) {
+        const distance = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+        if (!pinchStartRef.current) {
+          pinchStartRef.current = { distance, view: { ...viewRef.current } };
+        } else {
+          const start = pinchStartRef.current;
+          const next = pinchZoom(start.view, sizeRef.current, start.distance, distance, 1, 40);
+          viewRef.current = next;
+          setView(next);
+        }
+        pinchingRef.current = true;
+        return;
+      }
+      if (pinchingRef.current) {
+        pinchingRef.current = false;
+        pinchStartRef.current = null;
+        dragStart.current = { x: viewRef.current.x, y: viewRef.current.y };
+        panGestureBaseRef.current = { dx: gesture.dx, dy: gesture.dy };
+        return;
+      }
+      const next = {
+        ...viewRef.current,
+        x: dragStart.current.x + gesture.dx - panGestureBaseRef.current.dx,
+        y: dragStart.current.y + gesture.dy - panGestureBaseRef.current.dy,
+      };
+      viewRef.current = next;
+      setView(next);
+    },
+    onPanResponderRelease: () => {
+      pinchStartRef.current = null;
+      pinchingRef.current = false;
+      dragStart.current = { x: viewRef.current.x, y: viewRef.current.y };
+    },
+    onPanResponderTerminate: () => {
+      pinchStartRef.current = null;
+      pinchingRef.current = false;
+      dragStart.current = { x: viewRef.current.x, y: viewRef.current.y };
+    },
   }), []);
+
+  const webMapInput = Platform.OS === 'web' ? {
+    onWheel: (event: MapPointerEvent) => {
+      const native = event.nativeEvent ?? event;
+      const deltaY = native.deltaY ?? event.deltaY;
+      if (deltaY === undefined) return;
+      event.preventDefault?.();
+      const rect = event.currentTarget?.getBoundingClientRect?.();
+      const anchor = {
+        x: (native.clientX ?? event.clientX ?? NaN) - (rect?.left ?? 0),
+        y: (native.clientY ?? event.clientY ?? NaN) - (rect?.top ?? 0),
+      };
+      const safeAnchor = {
+        x: Number.isFinite(anchor.x) ? anchor.x : size.width / 2,
+        y: Number.isFinite(anchor.y) ? anchor.y : size.height / 2,
+      };
+      const next = wheelZoom(viewRef.current, size, deltaY, 1, 40, safeAnchor);
+      viewRef.current = next;
+      setView(next);
+    },
+    onPointerDown: (event: MapPointerEvent) => {
+      const native = event.nativeEvent ?? event;
+      if (native.button !== 1) return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      if (native.pointerId !== undefined) event.currentTarget?.setPointerCapture?.(native.pointerId);
+      middleDragRef.current = {
+        pointerId: native.pointerId ?? -1,
+        x: native.clientX ?? event.clientX ?? 0,
+        y: native.clientY ?? event.clientY ?? 0,
+        view: { x: viewRef.current.x, y: viewRef.current.y },
+      };
+    },
+    onPointerMove: (event: MapPointerEvent) => {
+      const drag = middleDragRef.current;
+      if (!drag) return;
+      const native = event.nativeEvent ?? event;
+      if (drag.pointerId !== -1 && native.pointerId !== drag.pointerId) return;
+      const next = {
+        ...viewRef.current,
+        x: drag.view.x + (native.clientX ?? event.clientX ?? drag.x) - drag.x,
+        y: drag.view.y + (native.clientY ?? event.clientY ?? drag.y) - drag.y,
+      };
+      viewRef.current = next;
+      setView(next);
+      event.preventDefault?.();
+    },
+    onPointerUp: (event: MapPointerEvent) => {
+      const drag = middleDragRef.current;
+      if (!drag) return;
+      const native = event.nativeEvent ?? event;
+      if (drag.pointerId !== -1 && native.pointerId !== drag.pointerId) return;
+      if (native.pointerId !== undefined) event.currentTarget?.releasePointerCapture?.(native.pointerId);
+      middleDragRef.current = null;
+    },
+    onPointerCancel: () => { middleDragRef.current = null; },
+  } : {};
 
   const setState = (key: string, value: GoogleMapVisibility) => {
     const visibility = { ...data.visibility };
@@ -193,7 +337,12 @@ export default function GoogleMapViewerModal({
           ) : null}
         </View>
 
-        <View style={{ flex: 1, overflow: 'hidden' }} onLayout={e => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })} {...pan.panHandlers}>
+        <View
+          style={{ flex: 1, overflow: 'hidden', ...(Platform.OS === 'web' ? { touchAction: 'none' } as object : {}) }}
+          onLayout={e => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
+          {...pan.panHandlers}
+          {...(webMapInput as object)}
+        >
           {mapW ? (
             <View style={{ position: 'absolute', left: (size.width - mapW) / 2, top: (size.height - mapH) / 2, width: mapW, height: mapH, transform: [{ translateX: view.x }, { translateY: view.y }, { scale: view.zoom }] }}>
               <View pointerEvents="none" style={{ ...bigOverlay, backgroundColor: '#000' }} />

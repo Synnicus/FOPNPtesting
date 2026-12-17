@@ -29,10 +29,38 @@ import {
   MAX_CAMPAIGN_MAP_MARKER_ICONS,
   normalizeCampaignMap,
 } from '@/data/campaignTools';
+import { pinchZoom, wheelZoom, type MapGestureView } from '@/data/mapViewportGestures';
 import { translateText } from '@/data/localization';
 
 type MapTool = 'pan' | 'location' | 'edit';
 type FeatherName = React.ComponentProps<typeof Feather>['name'];
+
+interface MapPointerEvent {
+  nativeEvent?: {
+    button?: number;
+    pointerId?: number;
+    clientX?: number;
+    clientY?: number;
+    locationX?: number;
+    locationY?: number;
+    deltaY?: number;
+    touches?: Array<{ pageX: number; pageY: number }>;
+  };
+  button?: number;
+  pointerId?: number;
+  clientX?: number;
+  clientY?: number;
+  locationX?: number;
+  locationY?: number;
+  deltaY?: number;
+  currentTarget?: {
+    setPointerCapture?: (pointerId: number) => void;
+    releasePointerCapture?: (pointerId: number) => void;
+    getBoundingClientRect?: () => { left: number; top: number };
+  };
+  preventDefault?: () => void;
+  stopPropagation?: () => void;
+}
 
 const BUILT_IN_MARKERS: { id: string; name: string; icon: FeatherName | 'cave' }[] = [
   { id: 'city', name: 'CITY', icon: 'map-pin' },
@@ -81,10 +109,25 @@ export default function CampaignMapEditorModal({
   const [detectedImageSize, setDetectedImageSize] = useState<{ width: number; height: number } | null>(null);
   const panRef = useRef(pan);
   const panStartRef = useRef(pan);
+  const zoomRef = useRef(zoom);
+  const viewportRef = useRef(viewport);
+  const pinchStartRef = useRef<{ distance: number; view: MapGestureView } | null>(null);
+  const pinchingRef = useRef(false);
+  const panGestureBaseRef = useRef({ dx: 0, dy: 0 });
+  const middleDragRef = useRef<{ pointerId: number; x: number; y: number; pan: { x: number; y: number } } | null>(null);
   const centerNewMarkerRef = useRef(false);
   const toolRef = useRef(tool);
   toolRef.current = tool;
   panRef.current = pan;
+  zoomRef.current = zoom;
+  viewportRef.current = viewport;
+
+  const applyGestureView = (next: MapGestureView) => {
+    zoomRef.current = next.zoom;
+    panRef.current = { x: next.x, y: next.y };
+    setZoom(next.zoom);
+    setPan({ x: next.x, y: next.y });
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -132,18 +175,121 @@ export default function CampaignMapEditorModal({
   }, [imageAspect, viewport.height, viewport.width]);
 
   const panResponder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_event, gesture) =>
-      toolRef.current === 'pan' && (Math.abs(gesture.dx) > 4 || Math.abs(gesture.dy) > 4),
-    onPanResponderGrant: () => {
+    onStartShouldSetPanResponder: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onStartShouldSetPanResponderCapture: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onMoveShouldSetPanResponder: (event, gesture) =>
+      (event.nativeEvent.touches?.length ?? 0) >= 2
+      || (toolRef.current === 'pan' && (Math.abs(gesture.dx) > 4 || Math.abs(gesture.dy) > 4)),
+    onMoveShouldSetPanResponderCapture: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onPanResponderGrant: event => {
       panStartRef.current = panRef.current;
-    },
-    onPanResponderMove: (_event, gesture) => {
-      if (toolRef.current === 'pan') {
-        setPan({ x: panStartRef.current.x + gesture.dx, y: panStartRef.current.y + gesture.dy });
+      panGestureBaseRef.current = { dx: 0, dy: 0 };
+      const touches = event.nativeEvent.touches ?? [];
+      if (touches.length >= 2) {
+        pinchStartRef.current = {
+          distance: Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY),
+          view: { zoom: zoomRef.current, ...panRef.current },
+        };
+        pinchingRef.current = true;
       }
     },
+    onPanResponderMove: (event, gesture) => {
+      const touches = event.nativeEvent.touches ?? [];
+      if (touches.length >= 2) {
+        const distance = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+        if (!pinchStartRef.current) {
+          pinchStartRef.current = { distance, view: { zoom: zoomRef.current, ...panRef.current } };
+        } else {
+          const start = pinchStartRef.current;
+          applyGestureView(pinchZoom(start.view, viewportRef.current, start.distance, distance, 0.5, 3));
+        }
+        pinchingRef.current = true;
+        return;
+      }
+      if (pinchingRef.current) {
+        pinchingRef.current = false;
+        pinchStartRef.current = null;
+        panStartRef.current = panRef.current;
+        panGestureBaseRef.current = { dx: gesture.dx, dy: gesture.dy };
+        return;
+      }
+      if (toolRef.current === 'pan') {
+        const next = {
+          x: panStartRef.current.x + gesture.dx - panGestureBaseRef.current.dx,
+          y: panStartRef.current.y + gesture.dy - panGestureBaseRef.current.dy,
+        };
+        panRef.current = next;
+        setPan(next);
+      }
+    },
+    onPanResponderRelease: () => {
+      pinchStartRef.current = null;
+      pinchingRef.current = false;
+      panStartRef.current = panRef.current;
+    },
+    onPanResponderTerminate: () => {
+      pinchStartRef.current = null;
+      pinchingRef.current = false;
+      panStartRef.current = panRef.current;
+    },
   })).current;
+
+  const webMapInput = Platform.OS === 'web' ? {
+    onWheel: (event: MapPointerEvent) => {
+      const native = event.nativeEvent ?? event;
+      const deltaY = native.deltaY ?? event.deltaY;
+      if (deltaY === undefined) return;
+      event.preventDefault?.();
+      const rect = event.currentTarget?.getBoundingClientRect?.();
+      const anchor = {
+        x: (native.clientX ?? event.clientX ?? NaN) - (rect?.left ?? 0),
+        y: (native.clientY ?? event.clientY ?? NaN) - (rect?.top ?? 0),
+      };
+      const size = viewportRef.current;
+      const safeAnchor = {
+        x: Number.isFinite(anchor.x) ? anchor.x : size.width / 2,
+        y: Number.isFinite(anchor.y) ? anchor.y : size.height / 2,
+      };
+      applyGestureView(wheelZoom(
+        { zoom: zoomRef.current, ...panRef.current }, size, deltaY, 0.5, 3, safeAnchor,
+      ));
+    },
+    onPointerDown: (event: MapPointerEvent) => {
+      const native = event.nativeEvent ?? event;
+      if (native.button !== 1) return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      if (native.pointerId !== undefined) event.currentTarget?.setPointerCapture?.(native.pointerId);
+      middleDragRef.current = {
+        pointerId: native.pointerId ?? -1,
+        x: native.clientX ?? event.clientX ?? 0,
+        y: native.clientY ?? event.clientY ?? 0,
+        pan: { ...panRef.current },
+      };
+    },
+    onPointerMove: (event: MapPointerEvent) => {
+      const drag = middleDragRef.current;
+      if (!drag) return;
+      const native = event.nativeEvent ?? event;
+      if (drag.pointerId !== -1 && native.pointerId !== drag.pointerId) return;
+      const next = {
+        x: drag.pan.x + (native.clientX ?? event.clientX ?? drag.x) - drag.x,
+        y: drag.pan.y + (native.clientY ?? event.clientY ?? drag.y) - drag.y,
+      };
+      panRef.current = next;
+      setPan(next);
+      event.preventDefault?.();
+    },
+    onPointerUp: (event: MapPointerEvent) => {
+      const drag = middleDragRef.current;
+      if (!drag) return;
+      const native = event.nativeEvent ?? event;
+      if (drag.pointerId !== -1 && native.pointerId !== drag.pointerId) return;
+      if (native.pointerId !== undefined) event.currentTarget?.releasePointerCapture?.(native.pointerId);
+      middleDragRef.current = null;
+    },
+    onPointerCancel: () => { middleDragRef.current = null; },
+  } : {};
 
   const updateDraft = (patch: Partial<CampaignMap>) => {
     setDraft(current => ({ ...current, ...patch }));
@@ -548,6 +694,7 @@ export default function CampaignMapEditorModal({
             flex: 1, overflow: 'hidden', backgroundColor: colors.card, position: 'relative',
             ...(Platform.OS === 'web' ? { touchAction: 'none' } as object : {}),
           }}
+          {...(webMapInput as object)}
         >
           <View
             {...panResponder.panHandlers}
@@ -627,7 +774,9 @@ export default function CampaignMapEditorModal({
               pointerEvents="none"
             >
               <Feather name="move" size={12} color={colors.primary} />
-              <Text style={{ color: colors.text, fontSize: 9 }}>{tool === 'pan' ? 'DRAG TO PAN' : 'Map panning locked'}</Text>
+              <Text style={{ color: colors.text, fontSize: 9 }}>
+                {tool === 'pan' ? 'DRAG TO PAN' : 'Map panning locked'}
+              </Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 9 }}>{Math.round(zoom * 100)}%</Text>
             </View>
           ) : (
