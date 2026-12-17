@@ -44,6 +44,11 @@ export default function LiveCombatMirror({ onOpenVisualizer }: Props) {
         <Text testID="replica-status" style={{ fontSize: 10, color: c.mutedForeground }}>
           Full GM screens: campaign copy {m.replicaStatus.campaignCopy ? 'received' : 'waiting'} · board {m.replicaStatus.board ? 'received' : 'waiting'}
         </Text>
+        {m.replicaStatus.error ? (
+          <Text testID="replica-status-error" style={{ fontSize: 10, color: c.destructive }}>
+            {m.replicaStatus.error}
+          </Text>
+        ) : null}
         <Touch accessibilityRole="button" accessibilityLabel="Open combat visualizer" onPress={onOpenVisualizer}
           style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.primary }}>
           <Text style={{ color: c.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>OPEN VISUALIZER</Text>

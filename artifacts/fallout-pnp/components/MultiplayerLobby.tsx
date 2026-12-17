@@ -163,7 +163,7 @@ export default function MultiplayerLobby() {
   if (!m.available) {
     return (
       <View testID="multiplayer-unavailable" style={{ flex: 1, backgroundColor: c.background, padding: 24, paddingTop: Platform.OS === 'web' ? 67 : insets.top + 24 }}>
-        <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 14, letterSpacing: 1.3 }}>PIP-BOY MULTIPLAYER</Text>
+        <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 14, letterSpacing: 1.3 }}>MULTIPLAYER LOBBY</Text>
         <Text style={{ color: c.mutedForeground, fontSize: 11, marginTop: 8, lineHeight: 16 }}>
           Peer-to-peer sessions and Discord Activities are available in web browsers. Local play and saves work normally here.
         </Text>
@@ -177,7 +177,7 @@ export default function MultiplayerLobby() {
           <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.card }}>
             <Feather name="users" size={18} color={c.primary} style={{ marginRight: 9 }} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1.3 }}>PIP-BOY MULTIPLAYER</Text>
+              <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1.3 }}>MULTIPLAYER LOBBY</Text>
               <Text testID="multiplayer-status-line" style={{ color: m.status === 'error' ? c.destructive : c.mutedForeground, fontSize: 9, marginTop: 3 }}>
                 {statusLabel(m.status, m.peers.length)}{m.discordActivity ? ' · DISCORD ACTIVITY' : ''}
               </Text>

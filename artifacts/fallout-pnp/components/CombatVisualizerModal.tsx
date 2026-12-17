@@ -2345,7 +2345,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             : true
         ) && !(cinematicCameraActive || vehicleMovementActive) ? (
           <View
-            testID={floatingHud ? 'combat-visualizer-floating-hud' : undefined}
+            testID={desktopHud
+              ? 'combat-visualizer-desktop-hud-overlay'
+              : floatingHud ? 'combat-visualizer-floating-hud' : undefined}
             pointerEvents="box-none"
             style={floatingHud ? {
               position: 'absolute',
@@ -2355,7 +2357,14 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               zIndex: 40,
               elevation: 18,
             } : desktopHud
-              ? { position: 'relative', width: Math.min(DESKTOP_HUD_WIDTH, winW - sideL - sideR - 16), alignSelf: 'center' }
+              ? {
+                position: 'absolute',
+                bottom: 0,
+                width: Math.min(DESKTOP_HUD_WIDTH, winW - sideL - sideR - 16),
+                alignSelf: 'center',
+                zIndex: 40,
+                elevation: 18,
+              }
               : { position: 'relative' }}
           >
             {!calc && pendingPlacement ? (

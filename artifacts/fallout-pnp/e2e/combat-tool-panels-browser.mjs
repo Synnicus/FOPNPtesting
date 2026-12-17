@@ -735,6 +735,30 @@ try {
   let baselineGeometry = await stableGeometry();
   let expectedPose = await pose();
   assertCanvasTracksLayout(baselineGeometry, 1280, 900, '3D board at high-DPI baseline');
+  const desktopHudLayout = await evaluate(`(() => {
+    const rect = element => {
+      const { top, bottom, left, right, height } = element.getBoundingClientRect();
+      return { top, bottom, left, right, height };
+    };
+    const map = document.querySelector('[data-testid="combat-visualizer-map-viewport"]');
+    const overlay = document.querySelector('[data-testid="combat-visualizer-desktop-hud-overlay"]');
+    const dock = document.querySelector('[data-testid="combat-hud-dock"]');
+    return {
+      map: rect(map),
+      overlay: overlay ? rect(overlay) : null,
+      dock: rect(dock),
+      viewportHeight: window.innerHeight,
+      overlayPosition: overlay ? getComputedStyle(overlay).position : null,
+    };
+  })()`);
+  assert.ok(desktopHudLayout.overlay && desktopHudLayout.overlayPosition === 'absolute',
+    `Desktop combat controls should overlay the visualizer: ${JSON.stringify(desktopHudLayout)}`);
+  assert.ok(desktopHudLayout.map.height > 500
+    && desktopHudLayout.map.bottom >= desktopHudLayout.viewportHeight - 1,
+  `Desktop map viewport should fill the bottom space behind the controls: ${JSON.stringify(desktopHudLayout)}`);
+  assert.ok(desktopHudLayout.dock.top > desktopHudLayout.map.top
+    && desktopHudLayout.dock.bottom <= desktopHudLayout.viewportHeight + 1,
+  `Desktop combat controls should remain visible on top of the map: ${JSON.stringify(desktopHudLayout)}`);
   console.log(`Baseline battlefield bounds: ${JSON.stringify(baselineGeometry)}`);
 
   // Fit a deliberately broad battle with combatants close to all four map

@@ -239,7 +239,7 @@ export default function FloatingCalculatorWindow({ bounds, subtitle, onClose, ch
           <Feather name="cpu" size={14} color={c.primary} style={{ marginRight: 8 }} />
           <View style={{ flex: 1, minWidth: 0, pointerEvents: 'none' } as never}>
             <Text numberOfLines={1} style={{ color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 }}>
-              PIP-BOY · COMBAT CALCULATOR
+              COMBAT CALCULATOR
             </Text>
             {!!subtitle && !minimized && (
               <Text numberOfLines={1} style={{ color: c.mutedForeground, fontSize: 9 }}>{subtitle}</Text>

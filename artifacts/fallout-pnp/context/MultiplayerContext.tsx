@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { buildReplica, isReplicaData, type PlayerStatePatch } from '@/data/replicaState';
+import { chunkReplicaData, isReplicaTransferChunk, MAX_REPLICA_TRANSFER_CHARS, ReplicaTransferAssembler, replicaJsonUtf8Size } from '@/data/replicaTransfer';
 import { publishReplica, setReplicaEndTurn, setReplicaUploader } from '@/data/replicaBridge';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
@@ -250,7 +251,7 @@ interface MultiplayerContextValue {
   syncedBoard: SyncBoardView | null;
   /** True once a player device holds the GM's full campaign and can run the real combat screens. */
   replicaReady: boolean;
-  replicaStatus: { campaignCopy: boolean; board: boolean };
+  replicaStatus: { campaignCopy: boolean; board: boolean; error: string | null };
   /** Players: images received over peer-to-peer streaming versus images the board references. */
   syncProgress: { have: number; total: number };
   /** Aim lines other people are showing: relayed player aims plus the GM's live calculator target. */
@@ -355,6 +356,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const activityInstanceIdRef = useRef<string | null>(null);
   const roomRef = useRef<import('trystero').Room | null>(null);
   const [replicaData, setReplicaData] = useState<Record<string, unknown> | null>(null);
+  const replicaDataRef = useRef<Record<string, unknown> | null>(null);
+  const [replicaTransferError, setReplicaTransferError] = useState<string | null>(null);
   const [replicaNonce, setReplicaNonce] = useState(0);
   const replicaStateRef = useRef<import('trystero').SharedState<Record<string, unknown> | null> | null>(null);
   const aimActionRef = useRef<import('trystero').MessageAction<AimLine> | null>(null);
@@ -533,6 +536,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     aimLastRef.current = '';
     setRelayedAim(null);
     setReplicaData(null);
+    replicaDataRef.current = null;
+    setReplicaTransferError(null);
     sheetActionRef.current = null;
     requestActionRef.current = null;
     playerMoveActionRef.current = null;
@@ -637,8 +642,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       });
       const replicaState = room.makeState<Record<string, unknown> | null>('replica', null, {
         roles: 'admin',
+        maxBytes: 65_536,
         validate: next => next === null || isReplicaData(next),
       });
+      const replicaRequestAction = room.makeAction<{ request: true }>('replica-request');
+      const replicaChunkAction = room.makeAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-transfer', { roles: 'admin' });
+      const replicaTransferErrorAction = room.makeAction<{ message: string }>('replica-transfer-error', { roles: 'admin' });
       const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
       const endTurnAction = room.makeAction<{ id: string }>('player-end-turn');
       endTurnActionRef.current = endTurnAction;
@@ -731,8 +740,74 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
       unsubsRef.current.push(replicaState.onChange((next, ctx) => {
         if (isHostRef.current || !ctx.roles.includes('admin')) return;
-        setReplicaData(next && isReplicaData(next) ? next : null);
+        const valid = next && isReplicaData(next) ? next : null;
+        replicaDataRef.current = valid;
+        if (valid) setReplicaTransferError(null);
+        setReplicaData(valid);
       }, { replay: true }));
+      if (asHost) {
+        const activeTransfers = new Set<string>();
+        const lastTransferByPeer = new Map<string, number>();
+        let transferSequence = 0;
+        unsubsRef.current.push(replicaRequestAction.onMessage(async (request, ctx) => {
+          if (!isHostRef.current || ctx.roles.includes('admin') || request?.request !== true
+            || !latestAppRef.current.loaded || activeTransfers.has(ctx.peerId)) return;
+          const now = Date.now();
+          if (now - (lastTransferByPeer.get(ctx.peerId) ?? 0) < 1500) return;
+          lastTransferByPeer.set(ctx.peerId, now);
+          activeTransfers.add(ctx.peerId);
+          try {
+            const replica = buildReplica(latestAppRef.current as unknown as Record<string, unknown>);
+            if (replicaJsonUtf8Size(replica) > MAX_REPLICA_TRANSFER_CHARS) {
+              replicaTransferErrorAction.send({
+                message: 'Campaign copy exceeds the 16 MB transfer limit.',
+              }, { target: ctx.peerId }).catch(() => {});
+              return;
+            }
+            const serialized = JSON.stringify(replica);
+            const chunks = chunkReplicaData(`${now}-${++transferSequence}`, serialized);
+            for (let index = 0; index < chunks.length; index += 1) {
+              await replicaChunkAction.send(chunks[index], { target: ctx.peerId });
+              if ((index + 1) % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+            }
+          } catch {
+            // The player retries until it receives a complete validated copy.
+          } finally {
+            activeTransfers.delete(ctx.peerId);
+          }
+        }));
+      } else {
+        const assembler = new ReplicaTransferAssembler();
+        unsubsRef.current.push(replicaChunkAction.onMessage((chunk, ctx) => {
+          if (!ctx.roles.includes('admin') || !isReplicaTransferChunk(chunk)) return;
+          setReplicaTransferError(null);
+          const result = assembler.accept(chunk);
+          if (result.status !== 'complete') return;
+          try {
+            const parsed: unknown = JSON.parse(result.data);
+            if (!isReplicaData(parsed)) return;
+            replicaDataRef.current = parsed;
+            setReplicaData(parsed);
+          } catch {
+            assembler.clear();
+          }
+        }));
+        unsubsRef.current.push(replicaTransferErrorAction.onMessage((message, ctx) => {
+          if (ctx.roles.includes('admin') && typeof message?.message === 'string' && message.message.length <= 160) {
+            setReplicaTransferError(message.message);
+          }
+        }));
+        const requestCampaignCopy = () => {
+          if (isHostRef.current || replicaDataRef.current) return;
+          replicaRequestAction.send({ request: true }).catch(() => {});
+        };
+        requestCampaignCopy();
+        const retryCampaignCopy = setInterval(requestCampaignCopy, 3000);
+        unsubsRef.current.push(() => {
+          clearInterval(retryCampaignCopy);
+          assembler.clear();
+        });
+      }
       unsubsRef.current.push(endTurnAction.onMessage((_message, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin')) return;
         const peer = room.getPeers()[ctx.peerId];
@@ -1493,7 +1568,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   useEffect(() => {
     if (role !== 'host' || status !== 'hosting' || !app.loaded) return undefined;
     const timer = setTimeout(() => {
-      replicaStateRef.current?.set(buildReplica(app as unknown as Record<string, unknown>) as never).catch(() => {});
+      const replica = buildReplica(app as unknown as Record<string, unknown>);
+      // Trystero's shared state is capped at 65 KB here. Larger copies use the
+      // explicit chunked request path instead of silently failing state updates.
+      if (replicaJsonUtf8Size(replica) > 60_000) return;
+      replicaStateRef.current?.set(replica as never).catch(() => {});
     }, 120);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1648,7 +1727,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard }, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
