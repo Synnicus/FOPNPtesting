@@ -1,6 +1,7 @@
 import { computeRegionBounds, MAX_SECTORS, MAX_TILE_ZOOM, sameBounds } from './mapTiles.ts';
 import type {
   GoogleMapGeoBounds,
+  GoogleMapDisplaySettings,
   GoogleMapIconCategory,
   GoogleMapLayer,
   GoogleMapMosaic,
@@ -230,19 +231,42 @@ export function mergeResync(
   fresh: Omit<GoogleMyMapData, 'visibility' | 'syncedAt'>,
   syncedAt: number,
 ): GoogleMyMapData {
+  // Keep player-authored legend edits for IDs that still exist in the refreshed map.
+  const previousLayers = new Map(previous.layers.map(layer => [layer.id, layer.name]));
+  const previousIcons = new Map(previous.icons.map(icon => [icon.id, icon.name]));
+  const previousPlacemarks = new Map(previous.placemarks.map(placemark => [placemark.id, placemark]));
+  const layers = fresh.layers.map(layer => ({
+    ...layer,
+    name: previousLayers.get(layer.id) ?? layer.name,
+  }));
+  const icons = fresh.icons.map(icon => ({
+    ...icon,
+    name: previousIcons.get(icon.id) ?? icon.name,
+  }));
+  const placemarks = fresh.placemarks.map(placemark => {
+    const old = previousPlacemarks.get(placemark.id);
+    return old ? { ...placemark, name: old.name, description: old.description } : placemark;
+  });
+  const refreshed = {
+    ...fresh,
+    layers,
+    icons,
+    placemarks,
+    displaySettings: previous.displaySettings ?? fresh.displaySettings,
+  };
   const valid = new Set<string>([
-    ...fresh.layers.map(l => l.id),
-    ...fresh.icons.map(i => `icon:${i.id}`),
-    ...fresh.placemarks.map(p => p.id),
+    ...layers.map(l => l.id),
+    ...icons.map(i => `icon:${i.id}`),
+    ...placemarks.map(p => p.id),
   ]);
   const visibility = Object.fromEntries(Object.entries(previous.visibility).filter(([k]) => valid.has(k)));
   // Refit the region to the fresh placemarks. Grid cell ids follow the bounds, so a changed
   // region drops the cell-keyed sector caches and the stale overview (it is recaptured on demand).
-  const bounds = computeRegionBounds(fresh);
+  const bounds = computeRegionBounds(refreshed);
   const region: GoogleMapRegion = previous.region && sameBounds(previous.region.bounds, bounds)
     ? previous.region
     : { bounds };
-  return { ...fresh, mid: previous.mid, sourceUrl: previous.sourceUrl, syncedAt, visibility, region };
+  return { ...refreshed, mid: previous.mid, sourceUrl: previous.sourceUrl, syncedAt, visibility, region };
 }
 
 // ─── Projection to an offline vector canvas ───────────────────────────────────
@@ -314,6 +338,23 @@ export function normalizeRegion(value: unknown): GoogleMapRegion | undefined {
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const DATA_URI = /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=\s]+$/i;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+export const DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS: GoogleMapDisplaySettings = {
+  markerScale: 1.5,
+  labelScale: 1.5,
+};
+const MIN_GOOGLE_MAP_DISPLAY_SCALE = 0.8;
+const MAX_GOOGLE_MAP_DISPLAY_SCALE = 3;
+
+export function normalizeGoogleMapDisplaySettings(value: unknown): GoogleMapDisplaySettings {
+  const raw = value && typeof value === 'object' ? value as Partial<GoogleMapDisplaySettings> : {};
+  const scale = (candidate: unknown, fallback: number) => typeof candidate === 'number' && Number.isFinite(candidate)
+    ? Math.min(MAX_GOOGLE_MAP_DISPLAY_SCALE, Math.max(MIN_GOOGLE_MAP_DISPLAY_SCALE, candidate))
+    : fallback;
+  return {
+    markerScale: scale(raw.markerScale, DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS.markerScale),
+    labelScale: scale(raw.labelScale, DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS.labelScale),
+  };
+}
 
 export function normalizeGoogleMapData(value: unknown): GoogleMyMapData | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -353,6 +394,7 @@ export function normalizeGoogleMapData(value: unknown): GoogleMyMapData | undefi
     ...(typeof raw.sourceUrl === 'string' ? { sourceUrl: raw.sourceUrl.slice(0, 600) } : {}),
     syncedAt: typeof raw.syncedAt === 'number' && Number.isFinite(raw.syncedAt) ? raw.syncedAt : 0,
     layers, icons, placemarks, visibility,
+    displaySettings: normalizeGoogleMapDisplaySettings(raw.displaySettings),
     ...(normalizeRegion(raw.region) ? { region: normalizeRegion(raw.region) } : {}),
   };
 }

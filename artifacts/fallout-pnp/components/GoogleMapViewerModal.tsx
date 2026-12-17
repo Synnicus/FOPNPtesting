@@ -3,12 +3,17 @@ import { Image, Modal, PanResponder, Platform, ScrollView, View } from 'react-na
 import Svg, { Circle, G, Image as SvgImage, Line, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } from '@/components/LocalizedText';
+import {
+  LocalizedText as Text,
+  LocalizedTextInput as TextInput,
+  LocalizedTouchableOpacity as TouchableOpacity,
+} from '@/components/LocalizedText';
 import { useApp } from '@/context/AppContext';
 import type { CampaignMap, GoogleMapVisibility, GoogleMyMapData } from '@/context/types';
-import { effectiveVisibility, nextVisibility } from '@/data/googleMyMaps';
+import { DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS, effectiveVisibility, nextVisibility } from '@/data/googleMyMaps';
 import { canCacheImagery, captureMosaic, mapApiBase } from '@/data/mapTileCapture';
-import { pinchZoom, wheelZoom, type MapGestureView } from '@/data/mapViewportGestures';
+import { centerMapOnPoint, pinchZoom, wheelZoom, zoomMapAtPoint, type MapGestureView } from '@/data/mapViewportGestures';
+import MapSizeSlider from '@/components/MapSizeSlider';
 import {
   type GridCell,
   type ImageryLayer,
@@ -84,6 +89,7 @@ export default function GoogleMapViewerModal({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
   const [legendOpen, setLegendOpen] = useState(true);
+  const [legendEditing, setLegendEditing] = useState(false);
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [imagery, setImagery] = useState<ImageryLayer>('sat');
@@ -96,6 +102,11 @@ export default function GoogleMapViewerModal({
   const [tilesLoaded, setTilesLoaded] = useState(false);
   const dataRef = useRef(data);
   dataRef.current = data;
+  const updateMapData = (update: (current: GoogleMyMapData) => GoogleMyMapData) => {
+    const next = update(dataRef.current);
+    dataRef.current = next;
+    onChange(next);
+  };
   const capturingOverview = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -106,9 +117,12 @@ export default function GoogleMapViewerModal({
   const pinchingRef = useRef(false);
   const panGestureBaseRef = useRef({ dx: 0, dy: 0 });
   const middleDragRef = useRef<{ pointerId: number; x: number; y: number; view: { x: number; y: number } } | null>(null);
+  const legendFocusedRef = useRef(false);
 
   const bounds = useMemo(() => data.region?.bounds ?? computeRegionBounds(data), [data]);
   const aspect = mercatorAspect(bounds);
+  const markerScale = data.displaySettings?.markerScale ?? DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS.markerScale;
+  const labelScale = data.displaySettings?.labelScale ?? DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS.labelScale;
   const mapW = size.width && size.height ? Math.min(size.width, size.height * aspect) : 0;
   const mapH = mapW ? mapW / aspect : 0;
 
@@ -126,6 +140,13 @@ export default function GoogleMapViewerModal({
       .finally(() => { capturingOverview.current = false; });
   }, [visible, bounds, data.region?.overview]);
 
+  useEffect(() => {
+    setLegendEditing(false);
+    setExpandedLayer(null);
+    setSelectedId(null);
+    legendFocusedRef.current = false;
+  }, [map.id]);
+
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
     onStartShouldSetPanResponderCapture: event => (event.nativeEvent.touches?.length ?? 0) >= 2,
@@ -136,6 +157,7 @@ export default function GoogleMapViewerModal({
       dragStart.current = { x: viewRef.current.x, y: viewRef.current.y };
       panGestureBaseRef.current = { dx: 0, dy: 0 };
       const touches = event.nativeEvent.touches ?? [];
+      if (touches.length < 2) legendFocusedRef.current = false;
       if (touches.length >= 2) {
         pinchStartRef.current = {
           distance: Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY),
@@ -193,15 +215,18 @@ export default function GoogleMapViewerModal({
       if (deltaY === undefined) return;
       event.preventDefault?.();
       const rect = event.currentTarget?.getBoundingClientRect?.();
-      const anchor = {
+      const pointerAnchor = {
         x: (native.clientX ?? event.clientX ?? NaN) - (rect?.left ?? 0),
         y: (native.clientY ?? event.clientY ?? NaN) - (rect?.top ?? 0),
       };
       const safeAnchor = {
-        x: Number.isFinite(anchor.x) ? anchor.x : size.width / 2,
-        y: Number.isFinite(anchor.y) ? anchor.y : size.height / 2,
+        x: Number.isFinite(pointerAnchor.x) ? pointerAnchor.x : size.width / 2,
+        y: Number.isFinite(pointerAnchor.y) ? pointerAnchor.y : size.height / 2,
       };
-      const next = wheelZoom(viewRef.current, size, deltaY, 1, 40, safeAnchor);
+      const wheelAnchor = legendFocusedRef.current
+        ? { x: size.width / 2, y: size.height / 2 }
+        : safeAnchor;
+      const next = wheelZoom(viewRef.current, size, deltaY, 1, 40, wheelAnchor);
       viewRef.current = next;
       setView(next);
     },
@@ -210,6 +235,7 @@ export default function GoogleMapViewerModal({
       if (native.button !== 1) return;
       event.preventDefault?.();
       event.stopPropagation?.();
+      legendFocusedRef.current = false;
       if (native.pointerId !== undefined) event.currentTarget?.setPointerCapture?.(native.pointerId);
       middleDragRef.current = {
         pointerId: native.pointerId ?? -1,
@@ -253,6 +279,23 @@ export default function GoogleMapViewerModal({
   const px = (lon: number, lat: number) => {
     const [nx, ny] = projectMercator(bounds, lon, lat);
     return [nx * mapW, ny * mapH] as const;
+  };
+  const focusPlacemark = (placemark: GoogleMyMapData['placemarks'][number]) => {
+    setSelectedId(placemark.id);
+    if (!mapW || !mapH || placemark.coords.length === 0) return;
+    const points = placemark.coords.map(([lon, lat]) => px(lon, lat));
+    const center = points.reduce((total, point) => ({
+      x: total.x + point[0] / points.length,
+      y: total.y + point[1] / points.length,
+    }), { x: 0, y: 0 });
+    legendFocusedRef.current = true;
+    const next = centerMapOnPoint(viewRef.current, { width: mapW, height: mapH }, center);
+    viewRef.current = next;
+    setView(next);
+  };
+  const selectMapPlacemark = (id: string) => {
+    legendFocusedRef.current = false;
+    setSelectedId(id);
   };
   const iconById = useMemo(() => new Map(data.icons.map(i => [i.id, i])), [data.icons]);
   const selected = data.placemarks.find(p => p.id === selectedId) ?? null;
@@ -400,23 +443,23 @@ export default function GoogleMapViewerModal({
                   if (v === 'hidden') return null;
                   const pts = p.coords.map(([lo, la]) => px(lo, la).join(',')).join(' ');
                   return p.kind === 'polygon'
-                    ? <Polygon key={p.id} points={pts} fill={palette.fg} fillOpacity={0.12 * OPACITY[v]} stroke={palette.fg} strokeOpacity={OPACITY[v]} strokeWidth={1.4 / scale} onPress={() => setSelectedId(p.id)} />
-                    : <Polyline key={p.id} points={pts} fill="none" stroke={palette.fg} strokeOpacity={OPACITY[v]} strokeWidth={1.6 / scale} onPress={() => setSelectedId(p.id)} />;
+                    ? <Polygon key={p.id} points={pts} fill={palette.fg} fillOpacity={0.12 * OPACITY[v]} stroke={palette.fg} strokeOpacity={OPACITY[v]} strokeWidth={1.4 / scale} onPress={() => selectMapPlacemark(p.id)} />
+                    : <Polyline key={p.id} points={pts} fill="none" stroke={palette.fg} strokeOpacity={OPACITY[v]} strokeWidth={1.6 / scale} onPress={() => selectMapPlacemark(p.id)} />;
                 })}
                 {data.placemarks.filter(p => p.kind === 'point').map(p => {
                   const v = effectiveVisibility(data, p);
                   if (v === 'hidden') return null;
                   const [x, y] = px(p.coords[0][0], p.coords[0][1]);
-                  const r = 5 / scale;
+                  const r = (5 * markerScale) / scale;
                   const icon = p.iconId ? iconById.get(p.iconId) : undefined;
                   const isSel = p.id === selectedId;
                   return (
-                    <G key={p.id} opacity={OPACITY[v]} onPress={() => setSelectedId(p.id)}>
+                    <G key={p.id} opacity={OPACITY[v]} onPress={() => selectMapPlacemark(p.id)}>
                       {icon?.imageDataUri
                         ? <SvgImage x={x - r * 1.4} y={y - r * 1.4} width={r * 2.8} height={r * 2.8} href={icon.imageDataUri} />
                         : <><Circle cx={x} cy={y} r={r} fill={palette.bg} stroke={palette.fg} strokeWidth={1.5 / scale} /><Circle cx={x} cy={y} r={r * 0.35} fill={palette.fg} /></>}
                       {isSel ? <Circle cx={x} cy={y} r={r * 2.2} fill="none" stroke={palette.fg} strokeWidth={1.2 / scale} /> : null}
-                      {scale >= 2 || isSel ? <SvgText x={x + r * 1.8} y={y + r * 0.4} fill={palette.fg} fontSize={9 / scale}>{p.name}</SvgText> : null}
+                      {scale >= 2 || isSel ? <SvgText x={x + r * 1.8} y={y + r * 0.4} fill={palette.fg} fontSize={(9 * labelScale) / scale}>{p.name}</SvgText> : null}
                     </G>
                   );
                 })}
@@ -446,7 +489,23 @@ export default function GoogleMapViewerModal({
           <View style={{ position: 'absolute', right: 8, top: 8, gap: 6 }}>
             {(['plus', 'minus', 'maximize'] as const).map(icon => (
               <TouchableOpacity key={icon} accessibilityRole="button" accessibilityLabel={icon === 'plus' ? 'Zoom in' : icon === 'minus' ? 'Zoom out' : 'Reset view'}
-                onPress={() => setView(v => icon === 'maximize' ? { zoom: 1, x: 0, y: 0 } : { ...v, zoom: Math.min(40, Math.max(1, v.zoom * (icon === 'plus' ? 1.6 : 1 / 1.6))) })}
+                onPress={() => {
+                  if (icon === 'maximize') {
+                    legendFocusedRef.current = false;
+                    const reset = { zoom: 1, x: 0, y: 0 };
+                    viewRef.current = reset;
+                    setView(reset);
+                    return;
+                  }
+                  setView(current => {
+                    const zoom = Math.min(40, Math.max(1, current.zoom * (icon === 'plus' ? 1.6 : 1 / 1.6)));
+                    const next = legendFocusedRef.current
+                      ? zoomMapAtPoint(current, sizeRef.current, zoom, { x: sizeRef.current.width / 2, y: sizeRef.current.height / 2 })
+                      : { ...current, zoom };
+                    viewRef.current = next;
+                    return next;
+                  });
+                }}
                 style={{ ...box, width: 34, height: 34, alignItems: 'center', justifyContent: 'center' }}>
                 <Feather name={icon} size={16} color={palette.fg} />
               </TouchableOpacity>
@@ -477,27 +536,84 @@ export default function GoogleMapViewerModal({
           </View>
         ) : null}
 
-        {selected ? (
+        {selected && !legendEditing ? (
           <View style={{ ...box, margin: 8, padding: 8, gap: 2 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Text style={{ ...mono, fontWeight: '700', fontSize: 12 }}>{selected.name}</Text>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close details" onPress={() => setSelectedId(null)}><Feather name="x" size={14} color={palette.fg} /></TouchableOpacity>
             </View>
             {selected.description ? <Text numberOfLines={5} style={{ ...mono, fontSize: 10, opacity: 0.85 }}>{selected.description}</Text> : null}
-            <TouchableOpacity accessibilityRole="button" onPress={() => cycle(selected.id)}>
-              <Text style={{ ...mono, fontSize: 10, textDecorationLine: 'underline' }}>THIS LOCATION: {LABEL[data.visibility[selected.id] ?? 'active']} (TAP TO CYCLE)</Text>
-            </TouchableOpacity>
+            <Text style={{ ...mono, fontSize: 10 }}>LOCATION VISIBILITY: {LABEL[data.visibility[selected.id] ?? 'active']}</Text>
           </View>
         ) : null}
 
         <View style={{ ...box, marginHorizontal: 8, marginBottom: Math.max(insets.bottom, 8), maxHeight: legendOpen ? 240 : 40 }} testID="google-map-legend">
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Toggle legend" onPress={() => setLegendOpen(o => !o)} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 10 }}>
-            <Text style={{ ...mono, fontWeight: '700', fontSize: 11, letterSpacing: 1.5 }}>MAP LEGEND</Text>
-            <Feather name={legendOpen ? 'chevron-down' : 'chevron-up'} size={16} color={palette.fg} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 6 }}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Toggle legend"
+              onPress={() => setLegendOpen(open => !open)}
+              style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 10 }}
+            >
+              <Text style={{ ...mono, fontWeight: '700', fontSize: 11, letterSpacing: 1.5 }}>MAP LEGEND</Text>
+              <Feather name={legendOpen ? 'chevron-down' : 'chevron-up'} size={16} color={palette.fg} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={legendEditing ? 'Finish editing map legend' : 'Edit map legend'}
+              accessibilityHint="Edit group names and location names or descriptions."
+              accessibilityState={{ selected: legendEditing }}
+              testID="google-map-legend-edit-toggle"
+              onPress={() => {
+                if (!legendEditing) {
+                  setLegendOpen(true);
+                  if (!expandedLayer && data.layers[0]) setExpandedLayer(data.layers[0].id);
+                }
+                setLegendEditing(editing => !editing);
+              }}
+              style={{ width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: palette.dim }}
+            >
+              <Feather name={legendEditing ? 'check' : 'settings'} size={15} color={palette.fg} />
+            </TouchableOpacity>
+          </View>
           {legendOpen ? (
             <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 10, gap: 4 }}>
-              <Text style={{ ...mono, fontSize: 9, opacity: 0.7 }}>TAP A ROW TO CYCLE: ACTIVE → DIMMED → HIDDEN</Text>
+              {legendEditing ? (
+                <View style={{ gap: 8, padding: 8, borderWidth: 1, borderColor: palette.dim, backgroundColor: palette.bg }}>
+                  <Text style={{ ...mono, fontSize: 9, fontWeight: '700', letterSpacing: 1 }}>MAP DISPLAY SIZE</Text>
+                  <MapSizeSlider
+                    testID="google-map-marker-size"
+                    label="Marker icon size"
+                    min={0.8}
+                    max={3}
+                    value={markerScale}
+                    foreground={palette.fg}
+                    muted={palette.dim}
+                    trackColor={palette.grid}
+                    onChange={markerScale => updateMapData(current => ({
+                      ...current,
+                      displaySettings: { ...DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS, ...current.displaySettings, markerScale },
+                    }))}
+                  />
+                  <MapSizeSlider
+                    testID="google-map-label-size"
+                    label="Location text size"
+                    min={0.8}
+                    max={3}
+                    value={labelScale}
+                    foreground={palette.fg}
+                    muted={palette.dim}
+                    trackColor={palette.grid}
+                    onChange={labelScale => updateMapData(current => ({
+                      ...current,
+                      displaySettings: { ...DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS, ...current.displaySettings, labelScale },
+                    }))}
+                  />
+                </View>
+              ) : null}
+              <Text style={{ ...mono, fontSize: 9, opacity: 0.7 }}>
+                {legendEditing ? 'EDIT GROUP NAMES AND LOCATION DETAILS · CHANGES SAVE WITH THE CAMPAIGN' : 'TAP A ROW TO CYCLE: ACTIVE → DIMMED → HIDDEN'}
+              </Text>
               {data.layers.map(layer => {
                 const v = data.visibility[layer.id] ?? 'active';
                 const open = expandedLayer === layer.id;
@@ -508,18 +624,89 @@ export default function GoogleMapViewerModal({
                       <TouchableOpacity accessibilityRole="button" onPress={() => setExpandedLayer(open ? null : layer.id)} style={{ padding: 4 }}>
                         <Feather name={open ? 'chevron-down' : 'chevron-right'} size={13} color={palette.fg} />
                       </TouchableOpacity>
-                      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${layer.name}: ${LABEL[v]}`} onPress={() => cycle(layer.id)} style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Text numberOfLines={1} style={{ ...mono, flex: 1, fontSize: 11, color: stateColor(v), textDecorationLine: v === 'hidden' ? 'line-through' : 'none' }}>{layer.name} ({items.length})</Text>
-                        <Text style={{ ...mono, fontSize: 9, color: stateColor(v) }}>{LABEL[v]}</Text>
-                      </TouchableOpacity>
+                      {legendEditing ? (
+                        <>
+                          <TextInput
+                            testID={`google-map-edit-layer-${layer.id}`}
+                            accessibilityLabel={`Group name for ${layer.name}`}
+                            value={layer.name}
+                            maxLength={120}
+                            onChangeText={name => updateMapData(current => ({
+                              ...current,
+                              layers: current.layers.map(item => item.id === layer.id ? { ...item, name } : item),
+                            }))}
+                            style={{ ...mono, flex: 1, minWidth: 0, fontSize: 11, borderWidth: 1, borderColor: palette.dim, paddingHorizontal: 6, paddingVertical: 4 }}
+                          />
+                          <Text style={{ ...mono, fontSize: 9, color: palette.dim }}>{items.length}</Text>
+                          <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Visibility: ${LABEL[v]}`} onPress={() => cycle(layer.id)} style={{ padding: 4 }}>
+                            <Text style={{ ...mono, fontSize: 9, color: stateColor(v) }}>{LABEL[v]}</Text>
+                          </TouchableOpacity>
+                        </>
+                      ) : (
+                        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${layer.name}: ${LABEL[v]}`} onPress={() => cycle(layer.id)} style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text numberOfLines={1} style={{ ...mono, flex: 1, fontSize: 11, color: stateColor(v), textDecorationLine: v === 'hidden' ? 'line-through' : 'none' }}>{layer.name} ({items.length})</Text>
+                          <Text style={{ ...mono, fontSize: 9, color: stateColor(v) }}>{LABEL[v]}</Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
-                    {open ? items.slice(0, 150).map(p => {
+                    {open ? (legendEditing ? items : items.slice(0, 150)).map(p => {
                       const pv = data.visibility[p.id] ?? 'active';
                       return (
-                        <TouchableOpacity key={p.id} accessibilityRole="button" onPress={() => { cycle(p.id); setSelectedId(p.id); }} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 30, paddingVertical: 2 }}>
-                          <Text numberOfLines={1} style={{ ...mono, flex: 1, fontSize: 10, color: stateColor(pv), textDecorationLine: pv === 'hidden' ? 'line-through' : 'none' }}>{p.name}</Text>
-                          <Text style={{ ...mono, fontSize: 9, color: stateColor(pv) }}>{LABEL[pv]}</Text>
-                        </TouchableOpacity>
+                        <View key={p.id} style={{ paddingLeft: 30 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 }}>
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              accessibilityLabel={legendEditing ? `Edit ${p.name}` : `Center map on ${p.name}`}
+                              testID={`google-map-legend-entry-${p.id}`}
+                              onPress={() => {
+                                if (legendEditing) setSelectedId(p.id);
+                                else focusPlacemark(p);
+                              }}
+                              style={{ flex: 1, minWidth: 0, paddingVertical: 3 }}
+                            >
+                              <Text numberOfLines={1} style={{ ...mono, fontSize: 10, color: stateColor(pv), textDecorationLine: pv === 'hidden' ? 'line-through' : 'none' }}>{p.name}</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              accessibilityLabel={`${p.name} visibility: ${LABEL[pv]}`}
+                              accessibilityHint="Cycle between active, dimmed, and hidden."
+                              testID={`google-map-legend-visibility-${p.id}`}
+                              onPress={() => cycle(p.id)}
+                              style={{ ...box, minWidth: 62, alignItems: 'center', paddingHorizontal: 7, paddingVertical: 3 }}
+                            >
+                              <Text style={{ ...mono, fontSize: 9, fontWeight: '700', color: stateColor(pv) }}>{LABEL[pv]}</Text>
+                            </TouchableOpacity>
+                          </View>
+                          {legendEditing && selectedId === p.id ? (
+                            <View style={{ gap: 5, paddingTop: 4, paddingBottom: 7 }}>
+                              <TextInput
+                                testID={`google-map-edit-placemark-name-${p.id}`}
+                                accessibilityLabel={`Location name for ${p.name}`}
+                                placeholder="Location name"
+                                value={p.name}
+                                maxLength={120}
+                                onChangeText={name => updateMapData(current => ({
+                                  ...current,
+                                  placemarks: current.placemarks.map(item => item.id === p.id ? { ...item, name } : item),
+                                }))}
+                                style={{ ...mono, fontSize: 10, borderWidth: 1, borderColor: palette.dim, paddingHorizontal: 6, paddingVertical: 5 }}
+                              />
+                              <TextInput
+                                testID={`google-map-edit-placemark-description-${p.id}`}
+                                accessibilityLabel={`Description for ${p.name}`}
+                                placeholder="Location description"
+                                value={p.description}
+                                maxLength={2000}
+                                multiline
+                                onChangeText={description => updateMapData(current => ({
+                                  ...current,
+                                  placemarks: current.placemarks.map(item => item.id === p.id ? { ...item, description } : item),
+                                }))}
+                                style={{ ...mono, minHeight: 54, fontSize: 10, textAlignVertical: 'top', borderWidth: 1, borderColor: palette.dim, paddingHorizontal: 6, paddingVertical: 5 }}
+                              />
+                            </View>
+                          ) : null}
+                        </View>
                       );
                     }) : null}
                   </View>
@@ -531,10 +718,32 @@ export default function GoogleMapViewerModal({
                 const v = data.visibility[key] ?? 'active';
                 const count = data.placemarks.filter(p => p.iconId === icon.id).length;
                 return (
-                  <TouchableOpacity key={icon.id} accessibilityRole="button" accessibilityLabel={`${icon.name}: ${LABEL[v]}`} onPress={() => cycle(key)} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 24, paddingVertical: 2 }}>
-                    <Text style={{ ...mono, fontSize: 11, color: stateColor(v), textDecorationLine: v === 'hidden' ? 'line-through' : 'none' }}>◆ {icon.name} ({count})</Text>
-                    <Text style={{ ...mono, fontSize: 9, color: stateColor(v) }}>{LABEL[v]}</Text>
-                  </TouchableOpacity>
+                  <View key={icon.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 24, paddingVertical: 2 }}>
+                    {legendEditing ? (
+                      <>
+                        <TextInput
+                          testID={`google-map-edit-icon-category-${icon.id}`}
+                          accessibilityLabel={`Marker type name for ${icon.name}`}
+                          value={icon.name}
+                          maxLength={80}
+                          onChangeText={name => updateMapData(current => ({
+                            ...current,
+                            icons: current.icons.map(item => item.id === icon.id ? { ...item, name } : item),
+                          }))}
+                          style={{ ...mono, flex: 1, minWidth: 0, fontSize: 11, borderWidth: 1, borderColor: palette.dim, paddingHorizontal: 6, paddingVertical: 4 }}
+                        />
+                        <Text style={{ ...mono, fontSize: 9, color: palette.dim }}>{count}</Text>
+                        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Visibility: ${LABEL[v]}`} onPress={() => cycle(key)} style={{ padding: 4 }}>
+                          <Text style={{ ...mono, fontSize: 9, color: stateColor(v) }}>{LABEL[v]}</Text>
+                        </TouchableOpacity>
+                      </>
+                    ) : (
+                      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${icon.name}: ${LABEL[v]}`} onPress={() => cycle(key)} style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between' }}>
+                        <Text style={{ ...mono, fontSize: 11, color: stateColor(v), textDecorationLine: v === 'hidden' ? 'line-through' : 'none' }}>◆ {icon.name} ({count})</Text>
+                        <Text style={{ ...mono, fontSize: 9, color: stateColor(v) }}>{LABEL[v]}</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 );
               })}
             </ScrollView>

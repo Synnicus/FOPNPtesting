@@ -605,6 +605,13 @@ export interface GoogleMapPlacemark {
   color?: string;
 }
 
+export interface GoogleMapDisplaySettings {
+  /** Marker symbol size in screen-space multiples, independent of map zoom. */
+  markerScale: number;
+  /** Location label font size in screen-space multiples, independent of map zoom. */
+  labelScale: number;
+}
+
 /** Geographic bounding box in degrees. */
 export interface GoogleMapGeoBounds { minLon: number; maxLon: number; minLat: number; maxLat: number }
 
@@ -639,6 +646,8 @@ export interface GoogleMyMapData {
   layers: GoogleMapLayer[];
   icons: GoogleMapIconCategory[];
   placemarks: GoogleMapPlacemark[];
+  /** Optional per-map marker and label sizing preferences. */
+  displaySettings?: GoogleMapDisplaySettings;
   /** Keys: layer id, `icon:<id>`, or placemark id. Missing = active. */
   visibility: Record<string, GoogleMapVisibility>;
   region?: GoogleMapRegion;

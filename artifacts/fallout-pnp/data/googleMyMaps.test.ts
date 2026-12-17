@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  effectiveVisibility, extractMyMapsMid, mergeResync, nextVisibility, normalizeGoogleMapData, parseKml,
+  effectiveVisibility, extractMyMapsMid, mergeResync, nextVisibility, normalizeGoogleMapData,
+  normalizeGoogleMapDisplaySettings, parseKml,
 } from './googleMyMaps.ts';
 import { normalizeCampaignMap } from './campaignTools.ts';
 
@@ -52,11 +53,44 @@ test('re-sync keeps visibility only for items that still exist', () => {
   assert.equal(merged.syncedAt, 5);
 });
 
+test('re-sync keeps edited layer, marker-type, and location legend text', () => {
+  const fresh = parseKml(KML);
+  const previous = {
+    ...fresh,
+    syncedAt: 1,
+    visibility: {},
+    layers: fresh.layers.map(layer => ({ ...layer, name: `Custom ${layer.name}` })),
+    icons: fresh.icons.map(icon => ({ ...icon, name: `Custom ${icon.name}` })),
+    placemarks: fresh.placemarks.map(placemark => ({
+      ...placemark, name: `Custom ${placemark.name}`, description: `Notes: ${placemark.description}`,
+    })),
+    displaySettings: { markerScale: 2.1, labelScale: 1.8 },
+  };
+  const merged = mergeResync(previous, fresh, 5);
+  assert.equal(merged.layers[0].name, 'Custom Cities & Towns');
+  assert.equal(merged.icons[0].name, `Custom ${fresh.icons[0].name}`);
+  assert.equal(merged.placemarks[0].name, 'Custom Vegas');
+  assert.equal(merged.placemarks[0].description, 'Notes: Hub\nCasinos');
+  assert.deepEqual(merged.displaySettings, { markerScale: 2.1, labelScale: 1.8 });
+});
+
+test('Google map display sizing defaults safely and stays within slider bounds', () => {
+  assert.deepEqual(normalizeGoogleMapDisplaySettings(undefined), { markerScale: 1.5, labelScale: 1.5 });
+  assert.deepEqual(normalizeGoogleMapDisplaySettings({ markerScale: 8, labelScale: 0 }), { markerScale: 3, labelScale: 0.8 });
+  assert.deepEqual(normalizeGoogleMapDisplaySettings({ markerScale: Number.NaN }), { markerScale: 1.5, labelScale: 1.5 });
+});
+
 test('google map data survives campaign map normalization and rejects bad data', () => {
   const r = parseKml(KML);
-  const data = { ...r, syncedAt: 1, visibility: { 'layer-1': 'dimmed' as const } };
+  const data = {
+    ...r,
+    syncedAt: 1,
+    visibility: { 'layer-1': 'dimmed' as const },
+    displaySettings: { markerScale: 2, labelScale: 2.4 },
+  };
   const map = normalizeCampaignMap({ id: 'm', name: 'G', description: '', locations: [], party: [], googleMap: data });
   assert.equal(map?.googleMap?.placemarks.length, 3);
   assert.equal(map?.googleMap?.visibility['layer-1'], 'dimmed');
+  assert.deepEqual(map?.googleMap?.displaySettings, { markerScale: 2, labelScale: 2.4 });
   assert.equal(normalizeGoogleMapData({ layers: 'x' }), undefined);
 });

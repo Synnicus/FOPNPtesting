@@ -14,6 +14,22 @@ export interface MapGesturePoint {
   y: number;
 }
 
+/** Pan the map so a point in map coordinates lands at the viewport center. */
+export function centerMapOnPoint(
+  view: MapGestureView,
+  mapSize: MapGestureSize,
+  point: MapGesturePoint,
+): MapGestureView {
+  if (mapSize.width <= 0 || mapSize.height <= 0
+    || !Number.isFinite(point.x) || !Number.isFinite(point.y)
+    || !Number.isFinite(view.zoom) || view.zoom <= 0) return view;
+  return {
+    ...view,
+    x: (mapSize.width / 2 - point.x) * view.zoom,
+    y: (mapSize.height / 2 - point.y) * view.zoom,
+  };
+}
+
 /** Zoom while keeping the map point under an anchor stationary in the viewport. */
 export function zoomMapAtPoint(
   view: MapGestureView,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pinchZoom, wheelZoom, zoomMapAtPoint } from './mapViewportGestures.ts';
+import { centerMapOnPoint, pinchZoom, wheelZoom, zoomMapAtPoint } from './mapViewportGestures.ts';
 
 const size = { width: 800, height: 600 };
 const view = { zoom: 2, x: 70, y: -35 };
@@ -18,6 +18,18 @@ test('cursor-anchored zoom keeps the same map point under the cursor', () => {
   const after = mapPointAt(anchor, zoomMapAtPoint(view, size, 3.5, anchor));
   assert.ok(Math.abs(before.x - after.x) < 1e-9);
   assert.ok(Math.abs(before.y - after.y) < 1e-9);
+});
+
+test('centering a legend location keeps it at viewport center at the current zoom', () => {
+  const mapSize = { width: 1200, height: 700 };
+  const point = { x: 830, y: 175 };
+  const centered = centerMapOnPoint(view, mapSize, point);
+  assert.equal(centered.zoom, view.zoom);
+  assert.equal(size.width / 2 + centered.x + (point.x - mapSize.width / 2) * centered.zoom, size.width / 2);
+  assert.equal(size.height / 2 + centered.y + (point.y - mapSize.height / 2) * centered.zoom, size.height / 2);
+  const zoomed = zoomMapAtPoint(centered, size, 5, { x: size.width / 2, y: size.height / 2 });
+  assert.equal(size.width / 2 + zoomed.x + (point.x - mapSize.width / 2) * zoomed.zoom, size.width / 2);
+  assert.equal(size.height / 2 + zoomed.y + (point.y - mapSize.height / 2) * zoomed.zoom, size.height / 2);
 });
 
 test('wheel zooms in and out without exceeding viewer limits', () => {
