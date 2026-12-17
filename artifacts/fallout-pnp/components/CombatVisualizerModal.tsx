@@ -168,7 +168,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const c = useColors();
   /** Restricted players cannot place vehicles, props, characters or traps; they act through their character. */
-  const playerLimited = !!useOptionalMultiplayer()?.playerControlsRestricted;
+  const multiplayerCtx = useOptionalMultiplayer();
+  const playerLimited = !!multiplayerCtx?.playerControlsRestricted;
   const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
@@ -228,6 +229,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [vehicleMovementActive, setVehicleMovementActive] = useState(false);
   const [helpCrewOpen, setHelpCrewOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(p.initialSelectedId ?? null);
+  /** Desktop landscape keeps the lower combat UI at the same width as the portrait phone layout. */
+  const desktopHud = !floatingHud && horizontalLayout && Platform.OS === 'web';
+  const DESKTOP_HUD_WIDTH = 440;
   const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
   const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
   const [targetPromptHeight, setTargetPromptHeight] = useState(0);
@@ -559,6 +563,11 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     previousActiveIdRef.current = activeId;
     if (!activeId || activeId === previousActiveId) return;
     followActiveInitiativeEntry();
+    if (multiplayerCtx?.role === 'player' && multiplayerCtx.assignedCharacter?.id === activeId) {
+      setSelectedId(activeId);
+      const ownToken = boardTokenFor(activeId, board, chars);
+      if (ownToken) canvas.current?.focusOn(ownToken, true);
+    }
   }, [activeId]);
   useEffect(() => {
     const pending = pendingEndTurnSelectionRef.current;
@@ -627,9 +636,17 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       `${app.currentRound}:${movementRangeEntry?.id ?? ''}`,
     );
   }, [movementRangeCharacter, movementRangeToken, movementRangeEntry, board, app.currentRound]);
+  // Everyone sees the active character's aim, even when their own calculator targets someone else.
+  const remoteAim = activeId && p.attackerId !== activeId
+    ? multiplayerCtx?.remoteAims.find(aim => aim.attackerId === activeId && !!aim.defenderId) ?? null
+    : null;
+  const remoteATok = remoteAim ? boardTokenFor(remoteAim.attackerId, board, chars) : undefined;
+  const remoteDTok = remoteAim?.defenderId ? boardTokenFor(remoteAim.defenderId, board, chars) : undefined;
   const sightline = useMemo(
-    () => aTok && dTok ? boardSightline(aTok, dTok, board) : null,
-    [aTok, dTok, board],
+    () => remoteATok && remoteDTok
+      ? boardSightline(remoteATok, remoteDTok, board)
+      : aTok && dTok ? boardSightline(aTok, dTok, board) : null,
+    [aTok, dTok, remoteATok, remoteDTok, board],
   );
   const renderedBoard = useMemo<TacticalBoard>(() => {
     const charactersById = new Map(boardCharacters.map(character => [character.id, character]));
@@ -2007,6 +2024,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
+              sightAttackerId={remoteAim?.attackerId} sightDefenderId={remoteAim?.defenderId}
               impact={tab === 'blast' ? impact : null} blastZoneCells={displayedBlastZoneCellHighlights}
               rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
@@ -2329,7 +2347,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               width: floatingHudWidth,
               zIndex: 40,
               elevation: 18,
-            } : { position: 'relative' }}
+            } : desktopHud
+              ? { position: 'relative', width: Math.min(DESKTOP_HUD_WIDTH, winW - sideL - sideR - 16), alignSelf: 'center' }
+              : { position: 'relative' }}
           >
             {!calc && pendingPlacement ? (
               <View testID="combat-visualizer-placement-toolbar" style={{
@@ -2602,8 +2622,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               showLogButton={!floatingHud || !!selectedId}
               compact={narrow}
               landscape={floatingHud}
-              horizontalLayout={horizontalHudLayout}
-              horizontalLayoutWidth={floatingHud ? floatingHudWidth : landscapeContentWidth}
+              horizontalLayout={desktopHud ? false : horizontalHudLayout}
+              horizontalLayoutWidth={floatingHud ? floatingHudWidth : desktopHud ? Math.min(DESKTOP_HUD_WIDTH, landscapeContentWidth - 16) : landscapeContentWidth}
               bottomInset={floatingHud
                 ? 4
                 : Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}

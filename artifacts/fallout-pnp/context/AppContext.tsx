@@ -3696,7 +3696,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const nextTurn = useCallback(() => {
-    setState(s => {
+    const advanceOnce = (s: AppState): AppState => {
       if (s.initiativeEntries.length === 0) return s;
       if (s.pendingVehicleCollision) return s;
       const activeIdx = s.initiativeEntries.findIndex(e => e.id === s.activeEntryId);
@@ -3920,6 +3920,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           reason: lastCompleted.completionReason,
         } : s.combatSkillReceipt,
       };
+    };
+    // A dead combatant (not a vehicle) is dropped from initiative when its turn comes up; its token stays on the board.
+    const isDeadEntry = (state: AppState, entryId: string | null) => {
+      const entry = state.initiativeEntries.find(item => item.id === entryId);
+      if (!entry || entry.turnKind === 'vehicle' || !entry.characterId) return false;
+      const character = state.characters.find(item => item.id === entry.characterId);
+      // Someone with a pending Heal Fallen action aimed at them may still be revived, so they stay listed.
+      return !!character && !character.vehicle && !character.combatDevice && character.currentHp <= 0
+        && !state.pendingCombatSkillActions.some(action => action.targetId === character.id);
+    };
+    setState(start => {
+      let next = advanceOnce(start);
+      for (let guard = 0; guard < start.initiativeEntries.length && next !== start
+        && isDeadEntry(next, next.activeEntryId); guard++) {
+        const deadId = next.activeEntryId;
+        const remaining = next.initiativeEntries.filter(entry => entry.id !== deadId);
+        if (!remaining.length) return { ...next, initiativeEntries: remaining, activeEntryId: null };
+        // Advance from a state where the dead entry is gone, so the next unacted combatant takes over.
+        next = advanceOnce({ ...next, initiativeEntries: remaining, activeEntryId: null });
+      }
+      return next;
     });
   }, []);
 

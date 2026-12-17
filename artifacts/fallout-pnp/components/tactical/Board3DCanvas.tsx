@@ -105,6 +105,9 @@ interface Props {
   pathCells?: BoardCell[] | null;
   pathColor?: string;
   sightlineCells?: BoardCell[] | null;
+  /** Overrides the attacker/defender the sightline is drawn between (another player's aim). */
+  sightAttackerId?: string | null;
+  sightDefenderId?: string | null;
   sightlineColor?: string;
   aimedBodyPart?: VisualAimPart;
   impact?: BoardCell | null;
@@ -2581,8 +2584,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     else if (obstacle.difficultTerrain) addCells(runtime.content, cells, board.grid, color.secondary, 0.2);
   }
   if (!props.cinematicCameraActive && props.sightlineCells && props.sightlineCells.length > 1) {
-    const sightSource = board.tokens.find(token => token.characterId === props.attackerId);
-    const sightTarget = board.tokens.find(token => token.characterId === props.defenderId);
+    const sightSource = board.tokens.find(token => token.characterId === (props.sightAttackerId ?? props.attackerId));
+    const sightTarget = board.tokens.find(token => token.characterId === (props.sightDefenderId ?? props.defenderId));
     if (sightSource && sightTarget) {
       const sourcePoint = cellPoint(sightSource, board.grid, CELL);
       const targetPoint = cellPoint(sightTarget, board.grid, CELL);
@@ -3968,7 +3971,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
   }, [props.board, props.characters, props.attackerId, props.defenderId, props.shotAnimations, props.meleeAnimations, reduceMotion,
-    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
+    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.sightAttackerId, props.sightDefenderId, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
     props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(), props.cinematicCameraEnabled, shotBatchKey,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);

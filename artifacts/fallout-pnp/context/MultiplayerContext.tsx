@@ -151,6 +151,16 @@ function normalizePlayerFo3Appearance(value: Fo3Appearance | null, race: string)
   return next;
 }
 
+/** A character's current aim; shared so every player can see the active character's sightline. */
+export interface AimLine { attackerId: string; defenderId: string | null }
+
+function isAimLine(value: unknown): value is AimLine {
+  if (!value || typeof value !== 'object') return false;
+  const aim = value as Partial<AimLine>;
+  return typeof aim.attackerId === 'string' && aim.attackerId.length <= 128
+    && (aim.defenderId === null || (typeof aim.defenderId === 'string' && aim.defenderId.length <= 128));
+}
+
 export interface LastSession {
   role: 'host' | 'player';
   passphrase: string;
@@ -209,6 +219,10 @@ interface MultiplayerContextValue {
   replicaReady: boolean;
   /** Players: images received over peer-to-peer streaming versus images the board references. */
   syncProgress: { have: number; total: number };
+  /** Aim lines other people are showing: relayed player aims plus the GM's live calculator target. */
+  remoteAims: AimLine[];
+  /** Players: share this character's aim with the table (deduplicated). */
+  publishAim: (aim: AimLine | null) => void;
   /** Players: animation events (moves, attacks, damage, healing, stance changes) from the GM. */
   subscribeSyncEvents: (listener: (events: SyncEvent[]) => void) => () => void;
   assignedCharacter: AssignedCharacterSheet | null;
@@ -309,6 +323,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [replicaData, setReplicaData] = useState<Record<string, unknown> | null>(null);
   const [replicaNonce, setReplicaNonce] = useState(0);
   const replicaStateRef = useRef<import('trystero').SharedState<Record<string, unknown> | null> | null>(null);
+  const aimActionRef = useRef<import('trystero').MessageAction<AimLine> | null>(null);
+  const aimLastRef = useRef('');
+  const [relayedAim, setRelayedAim] = useState<AimLine | null>(null);
   const endTurnActionRef = useRef<import('trystero').MessageAction<{ id: string }> | null>(null);
   const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
@@ -478,6 +495,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     snapshotStateRef.current = null;
     replicaStateRef.current = null;
     playerPatchActionRef.current = null;
+    aimActionRef.current = null;
+    aimLastRef.current = '';
+    setRelayedAim(null);
     setReplicaData(null);
     sheetActionRef.current = null;
     requestActionRef.current = null;
@@ -588,6 +608,24 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
       const endTurnAction = room.makeAction<{ id: string }>('player-end-turn');
       endTurnActionRef.current = endTurnAction;
+      const aimAction = room.makeAction<AimLine>('aim-line');
+      aimActionRef.current = aimAction;
+      unsubsRef.current.push(aimAction.onMessage((aim, ctx) => {
+        if (!isAimLine(aim)) return;
+        if (!isHostRef.current) {
+          if (ctx.roles.includes('admin')) setRelayedAim(aim.defenderId ? aim : null);
+          return;
+        }
+        if (ctx.roles.includes('admin')) return;
+        const peer = room.getPeers()[ctx.peerId];
+        const selfId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
+        if (!selfId || aim.attackerId !== selfId) return;
+        setRelayedAim(aim.defenderId ? aim : null);
+        for (const [otherId, other] of Object.entries(room.getPeers())) {
+          if (otherId === ctx.peerId || other.roles.includes('admin')) continue;
+          aimAction.send(aim, { target: otherId }).catch(() => {});
+        }
+      }));
       const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
         validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
@@ -1546,11 +1584,24 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     }, 80);
   }, []);
 
+  const publishAim = useCallback((aim: AimLine | null) => {
+    if (isHostRef.current) return;
+    const fingerprint = JSON.stringify(aim);
+    if (fingerprint === aimLastRef.current) return;
+    aimLastRef.current = fingerprint;
+    // A null aim clears the line: send the attacker with no defender is impossible without one, so skip.
+    if (aim) aimActionRef.current?.send(aim).catch(() => {});
+  }, []);
+  const remoteAims = useMemo<AimLine[]>(() => {
+    const live = role === 'player' && liveCombat?.attackerId && liveCombat.defenderId
+      ? [{ attackerId: liveCombat.attackerId, defenderId: liveCombat.defenderId }] : [];
+    return [...(relayedAim ? [relayedAim] : []), ...live];
+  }, [role, relayedAim, liveCombat?.attackerId, liveCombat?.defenderId]);
   const openLobby = useCallback(() => { router.navigate('/(tabs)/multiplayer'); }, []);
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,

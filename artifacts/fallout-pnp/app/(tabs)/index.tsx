@@ -3191,6 +3191,12 @@ export default function CombatScreen() {
   }, [publishLiveCombat, attackerId, defenderId, weapon?.id, loadedAmmo?.id, isBurst, burstShots, isAimed, targetedBodyPart,
     doubleShotActive, rangeMod, lightPenalty, coverPenalty, weaponBonus, ammoToHitAdjust, conditionPenalty,
     firstShotChance, rollTotal, attackResolved, shotDamages, damageApplied, !!defender]);
+  // Players share their aim so everyone sees the active character's sightline.
+  const publishAim = multiplayer?.role === 'player' && multiplayer.replicaReady ? multiplayer.publishAim : null;
+  useEffect(() => {
+    if (!publishAim || !attackerId) return;
+    publishAim({ attackerId, defenderId: defenderId ?? null });
+  }, [publishAim, attackerId, defenderId]);
   const totalPhysicalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.physicalDmg ?? 0), 0) : 0;
   const totalRadiationExposure = shotDamages ? shotDamages.reduce((s, d) => s + (d?.radiationExposure ?? 0), 0) : 0;
   const appliedPoisonResults = shotDamages?.flatMap(damage =>

@@ -59,8 +59,8 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(dock, /testID="combat-hud-selected-character-name"[\s\S]*?testID="combat-hud-token-settings"/);
   assert.match(dock, /horizontalLayout\s*\?\s*Math\.min\(124, Math\.max\(62, Math\.round\(horizontalLayoutWidth \* 0\.16\)\)\)/);
   assert.match(modal, /const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\)/);
-  assert.match(modal, /horizontalLayout=\{horizontalHudLayout\}/);
-  assert.match(modal, /horizontalLayoutWidth=\{floatingHud \? floatingHudWidth : landscapeContentWidth\}/);
+  assert.match(modal, /horizontalLayout=\{desktopHud \? false : horizontalHudLayout\}/);
+  assert.match(modal, /horizontalLayoutWidth=\{floatingHud \? floatingHudWidth : desktopHud \? Math\.min\(DESKTOP_HUD_WIDTH, landscapeContentWidth - 16\) : landscapeContentWidth\}/);
   assert.match(modal, /showLogButton=\{!floatingHud \|\| !!selectedId\}/);
   assert.match(modal, /!calc && floatingHud && !selectedId/);
   assert.match(modal, /floatingHudLogLeft = mobileLandscape[\s\S]*?floatingHudLeft \+ 6/);
