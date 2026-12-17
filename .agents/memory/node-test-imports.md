@@ -21,6 +21,12 @@ Relative imports from a tested TypeScript data module should include the `.ts` e
 
 **How to apply:** Keep imports between directly tested data modules relative and explicit, including the `.ts` extension.
 
+When a directly tested TypeScript module passes a URL to `node:fs` or `node:url`, use the URL class imported from `node:url` instead of the DOM global URL type.
+
+**Why:** This workspace's DOM and Node URL declarations can be structurally incompatible even though both are named `URL`.
+
+**How to apply:** Import `URL as NodeURL` from `node:url` for file-URL construction in app tests.
+
 Runtime-transpiled React test harnesses must target modern JavaScript.
 
 **Why:** TypeScript's default ES5 target turned spreads of Map iterators into empty arrays in the test harness, falsely erasing carried inventory even though the app's normal bundler handled it correctly.

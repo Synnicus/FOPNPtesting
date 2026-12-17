@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath, URL as NodeURL } from 'node:url';
 import test from 'node:test';
 import {
   DEFAULT_RADIO_STATION,
@@ -10,6 +13,9 @@ import {
 } from './radioStations.ts';
 import { VAULT_RADIO_TRACKS } from './vaultRadio.ts';
 
+const BUNDLED_AUDIO_DIRECTORY = fileURLToPath(new NodeURL('../assets/vault-radio/', import.meta.url));
+const CLOUDFLARE_MAX_STATIC_ASSET_BYTES = 25 * 1024 * 1024;
+
 test('the default station keeps the existing Vault Radio collection and requested descriptor', () => {
   assert.equal(DEFAULT_RADIO_STATION.id, DEFAULT_RADIO_STATION_ID);
   assert.equal(DEFAULT_RADIO_STATION.name, 'Vault Radio');
@@ -20,6 +26,12 @@ test('the default station keeps the existing Vault Radio collection and requeste
     DEFAULT_RADIO_STATION.songs.map(song => song.file),
     VAULT_RADIO_TRACKS.filter(track => track.bundled).map(track => track.file),
   );
+  assert.ok(DEFAULT_RADIO_STATION.songs.every(song =>
+    song.file && existsSync(join(BUNDLED_AUDIO_DIRECTORY, song.file))),
+    'every default song resolves to a local bundled recording');
+  assert.ok(DEFAULT_RADIO_STATION.songs.every(song =>
+    song.file && statSync(join(BUNDLED_AUDIO_DIRECTORY, song.file)).size <= CLOUDFLARE_MAX_STATIC_ASSET_BYTES),
+    'every bundled recording stays within Cloudflare Workers static asset limits');
 });
 
 test('radio station normalization preserves metadata and missing-file slots without audio blobs', () => {

@@ -1,5 +1,6 @@
 export type VaultRadioTrack = {
   id: string;
+  /** Bundled filename for built-in tracks; App Storage filename for custom tracks. */
   file: string;
   title: string;
   artist: string | null;

@@ -2,7 +2,7 @@ import { VAULT_RADIO_TRACKS } from './vaultRadio.ts';
 
 export interface RadioStationSong {
   id: string;
-  /** App Storage filename only; audio data is deliberately never exported. */
+  /** Bundled filename for built-in songs or App Storage filename for custom songs. */
   file: string | null;
   title: string;
   artist: string | null;
@@ -27,6 +27,7 @@ export const DEFAULT_RADIO_STATION: RadioStation = {
   id: DEFAULT_RADIO_STATION_ID,
   name: 'Vault Radio',
   description: "Public Domain 1920's",
+  // Built-in playback uses packaged audio files and does not wait for App Storage.
   songs: VAULT_RADIO_TRACKS.filter(track => track.bundled).map(track => ({
     id: track.id,
     file: track.file,
