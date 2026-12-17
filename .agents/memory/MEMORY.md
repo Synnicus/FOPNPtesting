@@ -33,6 +33,7 @@
 - [Campaign library archives](fallout-pnp-campaign-library.md) — embed portraits, map backgrounds, and custom map-marker icons so campaign and map exports remain portable.
 - [Node test imports](node-test-imports.md) — direct `node:test` TypeScript runs need relative paths with explicit `.ts`; app `@/` aliases and extensionless imports fail.
 - [Tracked log fixtures](tracked-log-fixtures.md) — this environment globally ignores `*.log`; use a trackable extension for committed sample logs.
+- [GitHub push protection](github-push-protection.md) — scan every outgoing commit for embedded credentials; removing a key only from the latest tree does not clean earlier history.
 - [React test renderer host queries](react-test-renderer-host-queries.md) — test host wrappers can duplicate prop-query matches; verify rendered rows with stable IDs and underlying data counts.
 - [Combat visualizer popup layering](fallout-pnp-combat-popup-layering.md) — critical-result tables must render in the visualizer’s attack-popup layer, not as root-level modals.
 - [Floating calculator mouse gestures](floating-calculator-mouse-gestures.md) — use capture-phase listeners because the floating window stops bubbling; end gestures on button release or focus loss.
