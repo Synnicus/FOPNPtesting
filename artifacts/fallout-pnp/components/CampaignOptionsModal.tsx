@@ -940,7 +940,7 @@ export default function CampaignOptionsModal({
 
                 <PreferenceSwitchRow
                   label="Aiming Costs Attack AP"
-                  description="Manual rule: choosing a target spends the AP the attack would cost, using the current weapon and modifiers. The calculator then hides everything below Confirm Targeting, and the attack popup no longer has a second spend button."
+                  description="Manual rule: choosing a target spends the AP the attack would cost, using the current weapon and modifiers. Until the AP is spent, the calculator hides everything below Confirm Targeting; afterward it shows the full attack menus. The attack popup has no second spend button."
                   value={aimingSpendsAP}
                   onValueChange={setAimingSpendsAP}
                   testID="aiming-spends-ap-toggle"

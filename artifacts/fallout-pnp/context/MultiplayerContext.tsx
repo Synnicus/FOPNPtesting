@@ -78,7 +78,7 @@ async function joinRoomReplacing(
   const stale = joinedRooms.get(key);
   if (stale) {
     joinedRooms.delete(key);
-    await stale.leave().catch(() => {});
+    try { await stale.leave(); } catch { /* already left */ }
   }
   let room: ReturnType<TrysteroJoin>;
   try {
@@ -89,6 +89,12 @@ async function joinRoomReplacing(
     await new Promise(resolve => setTimeout(resolve, 600));
     room = joinRoom(config, roomName);
   }
+  // Forget the room as soon as anything leaves it, so a released room is never left a second time.
+  const originalLeave = room.leave.bind(room);
+  room.leave = (async () => {
+    if (joinedRooms.get(key) === room as unknown) joinedRooms.delete(key);
+    return originalLeave();
+  }) as typeof room.leave;
   joinedRooms.set(key, room as unknown as { leave: () => Promise<void> });
   return room;
 }

@@ -5616,7 +5616,7 @@ export default function CombatScreen() {
                   </View>
                 )}
               </View>
-              {!aimingSpendsAP && heldAmmoStatuses.length > 0 && (
+              {!(aimingSpendsAP && !apSpent && !burstFollowup) && heldAmmoStatuses.length > 0 && (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {heldAmmoStatuses.map(status => {
                     const selected = weapon?.id === status.weapon.id;
@@ -5648,7 +5648,7 @@ export default function CombatScreen() {
                 </View>
               )}
               {/* Reload belongs below the attack-spend control(s). */}
-              {!aimingSpendsAP && reloadableHeldWeapons.length > 0 && (
+              {!(aimingSpendsAP && !apSpent && !burstFollowup) && reloadableHeldWeapons.length > 0 && (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {reloadableHeldWeapons.length > 0 && (
                     <TouchableOpacity
@@ -5674,7 +5674,7 @@ export default function CombatScreen() {
             </View>
           )}
 
-          {!aimingSpendsAP && (<>
+          {!(aimingSpendsAP && !apSpent && !burstFollowup) && (<>
           {/* Placed mines and traps resolve through their saved blast-zone
               profile, not through character actions. The selected defender is
               the direct-hit point; other combatants are assigned to blast zones. */}
@@ -5869,7 +5869,7 @@ export default function CombatScreen() {
           </>)}
         </View>
 
-        {!aimingSpendsAP && (<>
+        {!(aimingSpendsAP && !apSpent && !burstFollowup) && (<>
         {/* ─── Attack Type and Target Selection ─── */}
         {canConfigureAttack && !usesAreaAttackProfile && weapon && !specialUnarmedAttack
           && (canSingle || canTarget || canBurst || weapon.isDoubleShot) && (
