@@ -2286,7 +2286,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                  onPlaceVehicle={vehicle => {
                     const isNewVehicle = !chars.some(character => character.id === vehicle.id);
                     if (isNewVehicle) app.addCharacter(vehicle);
-                    stagePlacement(vehicle, isNewVehicle);
+                    stagePlacement(vehicle);
                  }} /> : null}
                 {tab === 'obstacles' ? <>
                   <Note>Board changes save automatically with this campaign.</Note>

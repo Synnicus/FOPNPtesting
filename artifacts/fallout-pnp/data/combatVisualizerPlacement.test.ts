@@ -56,8 +56,8 @@ test('trap devices reuse staged placement preview, toolbar confirmation, and can
   assert.match(combat, /testID="combat-visualizer-cancel-placement"/);
 });
 
-test('selecting an existing vehicle collapses the spawn panel but new vehicles keep pilot setup open', () => {
-  assert.match(combat, /onPlaceVehicle=\{vehicle => \{\s*const isNewVehicle = !chars\.some\(character => character\.id === vehicle\.id\);[\s\S]*?if \(isNewVehicle\) app\.addCharacter\(vehicle\);[\s\S]*?stagePlacement\(vehicle, isNewVehicle\);/);
+test('placing any vehicle from the search collapses the spawn panel', () => {
+  assert.match(combat, /onPlaceVehicle=\{vehicle => \{\s*const isNewVehicle = !chars\.some\(character => character\.id === vehicle\.id\);[\s\S]*?if \(isNewVehicle\) app\.addCharacter\(vehicle\);[\s\S]*?stagePlacement\(vehicle\);/);
   assert.match(combat, /setTab\(keepSpawnPanel \? 'spawn' : null\)/);
 });
 

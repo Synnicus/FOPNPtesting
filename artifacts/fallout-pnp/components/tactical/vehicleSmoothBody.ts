@@ -1,7 +1,62 @@
 import * as THREE from 'three';
-import { smoothedVehicleOutline, type AlphaMask } from '../../data/vehicleArtworkExtrusion.ts';
+import { smoothedVehicleOutline, type AlphaMask, type RgbaArtwork } from '../../data/vehicleArtworkExtrusion.ts';
 
 export type SmoothBodyView = 'top' | 'right' | 'left' | 'front' | 'back';
+
+/** Side, front and back silhouettes that carve the extruded footprint into the vehicle's real profile. */
+export interface VehicleSilhouetteViews {
+  side: RgbaArtwork;
+  front: RgbaArtwork;
+  back: RgbaArtwork;
+}
+
+const PROFILE_BINS = 64;
+const SOLID_ALPHA = 40;
+
+interface SilhouetteProfile {
+  /** Per z-fraction (0 = front, 1 = back): solid span as height fractions above the ground. */
+  columns: Array<{ bottom: number; top: number }>;
+  /** Per height fraction: half-width fraction of the footprint (front/back union). */
+  widths: number[];
+  /** Per height fraction: solid z-fraction span from the side view. */
+  spans: Array<{ a: number; b: number }>;
+}
+
+export function buildSilhouetteProfile(views: VehicleSilhouetteViews): SilhouetteProfile {
+  const solid = (art: RgbaArtwork, x: number, y: number) => art.pixels[(y * art.width + x) * 4 + 3] > SOLID_ALPHA;
+  const columns: SilhouetteProfile['columns'] = [];
+  const side = views.side;
+  for (let bin = 0; bin < PROFILE_BINS; bin++) {
+    // z-fraction 0 is the front, which sits at the right edge of the side art.
+    const x0 = Math.floor((1 - (bin + 1) / PROFILE_BINS) * side.width);
+    const x1 = Math.max(x0 + 1, Math.ceil((1 - bin / PROFILE_BINS) * side.width));
+    let top = side.height, bottom = -1;
+    for (let y = 0; y < side.height; y++) for (let x = x0; x < Math.min(side.width, x1); x++) {
+      if (solid(side, x, y)) { top = Math.min(top, y); bottom = Math.max(bottom, y); break; }
+    }
+    columns.push(bottom < 0 ? { bottom: 0, top: 0.03 } : { bottom: 1 - (bottom + 1) / side.height, top: 1 - top / side.height });
+  }
+  const widths: number[] = [];
+  const spans: SilhouetteProfile['spans'] = [];
+  for (let bin = 0; bin < PROFILE_BINS; bin++) {
+    const yFrac = (bin + 0.5) / PROFILE_BINS;
+    let width = 0;
+    for (const art of [views.front, views.back]) {
+      const y = Math.min(art.height - 1, Math.floor((1 - yFrac) * art.height));
+      let min = art.width, max = -1;
+      for (let x = 0; x < art.width; x++) if (solid(art, x, y)) { min = Math.min(min, x); max = Math.max(max, x); }
+      if (max >= 0) width = Math.max(width, (max - min + 1) / art.width);
+    }
+    widths.push(Math.max(0.06, width));
+    const sy = Math.min(side.height - 1, Math.floor((1 - yFrac) * side.height));
+    let min = side.width, max = -1;
+    for (let x = 0; x < side.width; x++) if (solid(side, x, sy)) { min = Math.min(min, x); max = Math.max(max, x); }
+    spans.push(max >= 0 ? { a: 1 - (max + 1) / side.width, b: 1 - min / side.width } : { a: 0.45, b: 0.55 });
+  }
+  return { columns, widths, spans };
+}
+
+const pick = <T,>(items: T[], fraction: number): T => items[Math.min(items.length - 1, Math.max(0, Math.floor(fraction * items.length)))];
 
 export interface SmoothVehicleBody {
   /** Solid bevelled body in the vehicle's tint colour. */
@@ -26,6 +81,7 @@ export function buildSmoothVehicleBody(
   length: number,
   height: number,
   baseY = 0.05,
+  silhouettes?: VehicleSilhouetteViews,
 ): SmoothVehicleBody | null {
   const outline = smoothedVehicleOutline(mask);
   if (!outline || !(width > 0) || !(length > 0) || !(height > 0)) return null;
@@ -43,7 +99,7 @@ export function buildSmoothVehicleBody(
       bevelOffset: -bevel,
       bevelSegments: 3,
       curveSegments: 1,
-      steps: 1,
+      steps: silhouettes ? 12 : 1,
     });
   } catch {
     return null;
@@ -61,14 +117,25 @@ export function buildSmoothVehicleBody(
     }
   }
   extruded.dispose();
+  const original = positions.slice();
+  if (silhouettes) {
+    const profile = buildSilhouetteProfile(silhouettes);
+    for (let i = 0; i < positions.length; i += 3) {
+      const zf = Math.min(1, Math.max(0, (positions[i + 2] + length / 2) / length));
+      const yf = Math.min(1, Math.max(0, (positions[i + 1] - baseY) / height));
+      const column = pick(profile.columns, zf);
+      const yCarved = column.bottom + yf * Math.max(0.03, column.top - column.bottom);
+      const span = pick(profile.spans, yCarved);
+      positions[i] *= pick(profile.widths, yCarved);
+      positions[i + 1] = baseY + yCarved * height;
+      positions[i + 2] = -length / 2 + (span.a + zf * Math.max(0.02, span.b - span.a)) * length;
+    }
+  }
   const body = new THREE.BufferGeometry();
   body.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   body.computeVertexNormals();
-  body.computeBoundingBox();
-  const box = body.boundingBox!;
-  const w = Math.max(1e-6, box.max.x - box.min.x);
-  const l = Math.max(1e-6, box.max.z - box.min.z);
-  const h = Math.max(1e-6, box.max.y - box.min.y);
+  const box = { min: new THREE.Vector3(-width / 2, baseY, -length / 2) };
+  const w = width, l = length, h = height;
 
   const buckets: Record<SmoothBodyView, { p: number[]; uv: number[]; c: number[] }> = {
     top: { p: [], uv: [], c: [] }, right: { p: [], uv: [], c: [] }, left: { p: [], uv: [], c: [] },
@@ -79,8 +146,8 @@ export function buildSmoothVehicleBody(
     const v = Math.min(1, Math.max(0, (y - box.min.y) / h));
     switch (view) {
       case 'top': return [(x - box.min.x) / w, 1 - (z - box.min.z) / l];
-      case 'right': return [1 - (z - box.min.z) / l, v];
-      case 'left': return [(z - box.min.z) / l, v];
+      case 'right':
+      case 'left': return [1 - (z - box.min.z) / l, v]; // front of the art always meets the vehicle's front (-Z); the far side shows it mirrored
       case 'front': return [1 - (x - box.min.x) / w, v];
       default: return [(x - box.min.x) / w, v];
     }
@@ -96,11 +163,14 @@ export function buildSmoothVehicleBody(
     else { view = n.z < 0 ? 'front' : 'back'; dominance = smoothstep(0.55, 0.9, Math.abs(n.z)); }
     if (dominance <= 0.01) continue;
     const bucket = buckets[view];
-    for (const point of [a, b, c]) {
+    [a, b, c].forEach((point, k) => {
       bucket.p.push(point.x, point.y, point.z);
-      bucket.uv.push(...uvFor(view, point.x, point.y, point.z));
+      // The roof art follows the uncarved footprint so it keeps its top-down alignment.
+      bucket.uv.push(...(view === 'top'
+        ? uvFor(view, original[i + k * 3], point.y, original[i + k * 3 + 2])
+        : uvFor(view, point.x, point.y, point.z)));
       bucket.c.push(1, 1, 1, dominance);
-    }
+    });
   }
   const views: SmoothVehicleBody['views'] = {};
   (Object.keys(buckets) as SmoothBodyView[]).forEach(view => {

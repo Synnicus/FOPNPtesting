@@ -298,18 +298,19 @@ const VEHICLE_TOKEN_ART: Readonly<Record<string, VehicleTokenArtSet>> = {
       lineArt: require('../assets/images/vehicle-token-art/catamaran-side-lines.png'),
     },
   },
+  // The balloon looks the same from every direction, so front and back reuse the side view.
   hot_air_balloon: {
     top: {
       fillMask: require('../assets/images/vehicle-token-art/hot_air_balloon-fill.png'),
       lineArt: require('../assets/images/vehicle-token-art/hot_air_balloon-lines.png'),
     },
     front: {
-      fillMask: require('../assets/images/vehicle-token-art/hot_air_balloon-front-fill.png'),
-      lineArt: require('../assets/images/vehicle-token-art/hot_air_balloon-front-lines.png'),
+      fillMask: require('../assets/images/vehicle-token-art/hot_air_balloon-side-fill.png'),
+      lineArt: require('../assets/images/vehicle-token-art/hot_air_balloon-side-lines.png'),
     },
     back: {
-      fillMask: require('../assets/images/vehicle-token-art/hot_air_balloon-back-fill.png'),
-      lineArt: require('../assets/images/vehicle-token-art/hot_air_balloon-back-lines.png'),
+      fillMask: require('../assets/images/vehicle-token-art/hot_air_balloon-side-fill.png'),
+      lineArt: require('../assets/images/vehicle-token-art/hot_air_balloon-side-lines.png'),
     },
     side: {
       fillMask: require('../assets/images/vehicle-token-art/hot_air_balloon-side-fill.png'),

@@ -918,7 +918,10 @@ function addVehicleArtworkExtrusion(
     const height = builtIn
       ? Math.max(0.05, dimensions.length * sideAspect)
       : heightMeters / board.metersPerCell * CELL;
-    const smooth = buildSmoothVehicleBody(mask, dimensions.width, dimensions.length, height);
+    const smooth = buildSmoothVehicleBody(
+      mask, dimensions.width, dimensions.length, height, 0.05,
+      builtIn ? { side: builtIn.views.side, front: builtIn.views.front, back: builtIn.views.back } : undefined,
+    );
     if (smooth) {
       // Rounded body: top art plus side/front/back art projected onto the matching faces, fading at curved corners.
       const group = new THREE.Group();
