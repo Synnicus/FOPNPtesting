@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
 import {
   applySwiftLearnerXp, applyTaggedBonus, calcBaseSkills, calcCarryWeight, calcHealingRate,
   calcMaxAP, calcMeleeDamageBonus, calcSequence, calcSkillPointsPerLevel, calcStrRequirementPenalty,
@@ -31,6 +32,9 @@ import { resolveVehicleCrewAssignments } from './vehicles.ts';
 import { vehicleCombatActionPointOwner } from './vehiclePilots.ts';
 import { CRITICAL_HIT_TABLE, resolveVehicleCriticalHit } from './criticals.ts';
 import { CONDITION_IDS, setCharacterAddiction } from './conditions.ts';
+import {
+  buildPartitionSkinAttributes, buildSkinAttributes, makeNifBoneInverse, nifTransformToMatrix4,
+} from './fo3/model.ts';
 
 const stats = (n: number) => ({
   strength: n, perception: n, endurance: n, charisma: n, intelligence: n, agility: n, luck: n,
@@ -546,4 +550,95 @@ test('resistance rounding uses exact percent math (5 damage at 90% DR rounds to 
   assert.equal(applyProtection(5, 0, 90), 1);
   assert.equal(applyProtection(15, 0, 70), 5);
   assert.equal(applyProtection(5, 0, 10), 5);
+});
+
+test('NIF row-major skin transforms preserve an exact bind-pose vertex', () => {
+  const skinTransform: import('./fo3/nif.ts').NifTransform = {
+    rotation: [0.8, -0.6, 0, 0.6, 0.8, 0, 0, 0, 1],
+    translation: [2.25, -3.5, 4.75],
+    scale: 1.7,
+  };
+  const skinMatrix = nifTransformToMatrix4(skinTransform);
+  const inverseSkin = skinMatrix.clone().invert();
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  inverseSkin.decompose(position, quaternion, scale);
+  const inverseRotation = new THREE.Matrix4().makeRotationFromQuaternion(quaternion).elements;
+  const skinToBone: import('./fo3/nif.ts').NifTransform = {
+    rotation: [
+      inverseRotation[0], inverseRotation[4], inverseRotation[8],
+      inverseRotation[1], inverseRotation[5], inverseRotation[9],
+      inverseRotation[2], inverseRotation[6], inverseRotation[10],
+    ],
+    translation: [position.x, position.y, position.z],
+    scale: scale.x,
+  };
+
+  const rootTransform = new THREE.Matrix4()
+    .makeRotationX(-Math.PI / 2)
+    .multiply(new THREE.Matrix4().makeScale(0.01428, 0.01428, 0.01428));
+  const root = new THREE.Group();
+  root.matrixAutoUpdate = false;
+  root.matrix.copy(rootTransform);
+
+  const bone = new THREE.Bone();
+  root.add(bone);
+
+  const original = new THREE.Vector3(1.25, -2.5, 0.75);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(original.toArray(), 3));
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+  skinMatrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
+  root.add(mesh);
+  const bindSpace = rootTransform.clone();
+  const inverseBind = makeNifBoneInverse(nifTransformToMatrix4(skinToBone), bindSpace);
+  mesh.bindMode = THREE.DetachedBindMode;
+  mesh.bind(new THREE.Skeleton([bone], [inverseBind]), bindSpace);
+  root.updateMatrixWorld(true);
+  mesh.skeleton.update();
+
+  const skinnedWorld = mesh.localToWorld(mesh.applyBoneTransform(0, original.clone()));
+  const restored = root.worldToLocal(skinnedWorld.clone());
+  assert.ok(restored.distanceTo(original) < 1e-5, `expected ${original.toArray()}, got ${restored.toArray()}`);
+});
+
+test('NIF skin weights are normalized and malformed vertices select static fallback', () => {
+  const normalized = buildSkinAttributes(1, [
+    { weights: [{ index: 0, weight: 0.25 }] },
+    { weights: [{ index: 0, weight: 0.75 }] },
+  ]);
+  assert.ok(normalized);
+  assert.deepEqual([...normalized.indices.slice(0, 2)], [1, 0]);
+  assert.ok(Math.abs(normalized.weights[0] - 0.75) < 1e-6);
+  assert.ok(Math.abs(normalized.weights[1] - 0.25) < 1e-6);
+  assert.equal(buildSkinAttributes(1, [{ weights: [] }]), null, 'a vertex with no valid influences is static');
+  assert.equal(
+    buildSkinAttributes(1, [{ weights: [{ index: 2, weight: 1 }] }]),
+    null,
+    'out-of-range vertex references are rejected instead of producing broken skin data',
+  );
+});
+
+test('NIF skin partition palettes and vertex maps resolve to the instance bone order', () => {
+  const partition = {
+    kind: 'skinPartition' as const,
+    partitions: [{
+      bones: [1, 0],
+      vertexMap: [1, 0],
+      weightsPerVertex: 2,
+      vertexWeights: new Float32Array([0.25, 0.75, 0.6, 0.4]),
+      boneIndices: new Uint8Array([0, 1, 1, 0]),
+    }],
+  };
+  const attributes = buildPartitionSkinAttributes(2, 2, partition);
+  assert.ok(attributes);
+  assert.deepEqual([...attributes.indices.slice(0, 2)], [0, 1]);
+  assert.ok(Math.abs(attributes.weights[0] - 0.6) < 1e-6);
+  assert.ok(Math.abs(attributes.weights[1] - 0.4) < 1e-6);
+  assert.deepEqual([...attributes.indices.slice(4, 6)], [0, 1]);
+  assert.ok(Math.abs(attributes.weights[4] - 0.75) < 1e-6);
+  assert.ok(Math.abs(attributes.weights[5] - 0.25) < 1e-6);
 });

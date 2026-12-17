@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Character } from '../../context/types.ts';
 import { getFo3Library, isFo3LibraryReady as libraryReady, hasFo3Asset, readFo3Asset } from '../../data/fo3/library.ts';
-import { buildNifModel, type Fo3BuiltModel } from '../../data/fo3/model.ts';
+import { buildNifModel, FO3_UNIT_SCALE, type Fo3BuiltModel } from '../../data/fo3/model.ts';
 import { resolveFo3ModelParts, resolveFo3Subject } from '../../data/fo3/mapping.ts';
 import { Fo3AnimationController, type Fo3CombatEvent } from './fo3AnimationController.ts';
 
@@ -101,6 +101,11 @@ export async function buildFo3Figure(
   if (parts.bodies.length === 0 && !parts.skeleton) return null;
   const shared = new Map<string, THREE.Object3D>();
   const root = new THREE.Group();
+  root.rotation.x = -Math.PI / 2;
+  root.scale.setScalar(FO3_UNIT_SCALE);
+  const fittedFigure = new THREE.Group();
+  root.add(fittedFigure);
+  const models: Fo3BuiltModel[] = [];
   let first: Fo3BuiltModel | null = null;
   const sources = [...(parts.skeleton ? [parts.skeleton] : []), ...parts.bodies];
   for (const path of sources) {
@@ -112,8 +117,10 @@ export async function buildFo3Figure(
       const built = await buildNifModel(await readFo3Asset(path), {
         sharedNodes: shared,
         tint: partTint,
+        coordinateSpace: 'gamebryo',
       });
-      root.add(built.root);
+      fittedFigure.add(built.root);
+      models.push(built);
       first ??= built;
     } catch { /* one bad part should not remove the whole figure */ }
   }
@@ -135,8 +142,10 @@ export async function buildFo3Figure(
   const height = box.max.y - box.min.y;
   if (!(height > 0.05) || !Number.isFinite(height)) return null;
   const scale = targetHeight / height;
-  root.scale.setScalar(scale);
+  fittedFigure.scale.setScalar(scale);
   root.position.y = -box.min.y * scale;
+  root.updateMatrixWorld(true);
+  for (const model of models) model.rebindSkins();
   const controller = new Fo3AnimationController(root, {
     animDir: subject.animDir ?? subject.dir,
     idlePath: appearance?.idle ?? null,

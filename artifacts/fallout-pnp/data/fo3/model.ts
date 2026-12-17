@@ -1,25 +1,117 @@
 import * as THREE from 'three';
 import { DDSLoader } from 'three/examples/jsm/loaders/DDSLoader.js';
-import { blockData, parseNif, shapeDiffuseTexture, type Mat3, type NifFile, type NifTransform } from './nif.ts';
+import {
+  blockData, parseNif, shapeDiffuseTexture,
+  type Mat3, type NifFile, type NifSkinPartition, type NifTransform,
+} from './nif.ts';
 import { readFo3Asset } from './library.ts';
 
-/** Gamebryo units are roughly 1.4 cm; the root group converts Z-up to Y-up and to metres. */
+/** Gamebryo units are roughly 1.4 cm; the normal model root converts Z-up to Y-up and metres. */
 export const FO3_UNIT_SCALE = 0.01428;
 
-function matrix(transform: NifTransform): THREE.Matrix4 {
+/**
+ * NIF stores Matrix33 values row-by-row; Matrix4.fromArray expects column-major data.
+ * Transpose the rotation while expanding it so points keep their original bind-pose position.
+ */
+export function nifTransformToMatrix4(transform: NifTransform): THREE.Matrix4 {
   const r = transform.rotation as Mat3;
-  const m = new THREE.Matrix4();
-  m.set(
-    r[0] * transform.scale, r[1] * transform.scale, r[2] * transform.scale, transform.translation[0],
-    r[3] * transform.scale, r[4] * transform.scale, r[5] * transform.scale, transform.translation[1],
-    r[6] * transform.scale, r[7] * transform.scale, r[8] * transform.scale, transform.translation[2],
-    0, 0, 0, 1,
-  );
-  return m;
+  const scale = transform.scale;
+  return new THREE.Matrix4().fromArray([
+    r[0] * scale, r[3] * scale, r[6] * scale, 0,
+    r[1] * scale, r[4] * scale, r[7] * scale, 0,
+    r[2] * scale, r[5] * scale, r[8] * scale, 0,
+    transform.translation[0], transform.translation[1], transform.translation[2], 1,
+  ]);
+}
+
+/** The NIF skin-to-bone transform is an inverse bind in the skin's root-parent space. */
+export function makeNifBoneInverse(skinToBone: THREE.Matrix4, bindSpace: THREE.Matrix4): THREE.Matrix4 {
+  return skinToBone.clone().multiply(bindSpace.clone().invert());
+}
+
+export function buildSkinAttributes(
+  vertexCount: number,
+  boneWeights: readonly { weights: readonly { index: number; weight: number }[] }[],
+): { indices: Uint16Array; weights: Float32Array } | null {
+  if (!Number.isInteger(vertexCount) || vertexCount <= 0 || boneWeights.length > 0xffff) return null;
+  const influences = Array.from({ length: vertexCount }, () => [] as Array<{ bone: number; weight: number }>);
+  for (let bone = 0; bone < boneWeights.length; bone++) {
+    for (const { index, weight } of boneWeights[bone].weights) {
+      if (!Number.isInteger(index) || index < 0 || index >= vertexCount || !Number.isFinite(weight) || weight < 0) {
+        return null;
+      }
+      if (weight > 0) influences[index].push({ bone, weight });
+    }
+  }
+
+  const indices = new Uint16Array(vertexCount * 4);
+  const weights = new Float32Array(vertexCount * 4);
+  for (let vertex = 0; vertex < vertexCount; vertex++) {
+    const top = influences[vertex].sort((a, b) => b.weight - a.weight).slice(0, 4);
+    const total = top.reduce((sum, influence) => sum + influence.weight, 0);
+    if (!(total > 0) || !Number.isFinite(total)) return null;
+    for (let slot = 0; slot < top.length; slot++) {
+      indices[vertex * 4 + slot] = top[slot].bone;
+      weights[vertex * 4 + slot] = top[slot].weight / total;
+    }
+  }
+  return { indices, weights };
+}
+
+export function buildPartitionSkinAttributes(
+  vertexCount: number,
+  boneCount: number,
+  partition: NifSkinPartition | null,
+): { indices: Uint16Array; weights: Float32Array } | null {
+  if (!partition || boneCount <= 0) return null;
+  const byBone = Array.from({ length: boneCount }, () => ({ weights: [] as Array<{ index: number; weight: number }> }));
+  const covered = new Uint8Array(vertexCount);
+  let hasWeights = false;
+  for (const part of partition.partitions) {
+    if (!part.vertexWeights || !part.boneIndices) continue;
+    const localCount = part.vertexWeights.length;
+    if (localCount !== part.boneIndices.length || part.weightsPerVertex <= 0) return null;
+    const localVertexCount = localCount / part.weightsPerVertex;
+    if (!Number.isInteger(localVertexCount)
+      || (part.vertexMap !== null && part.vertexMap.length !== localVertexCount)) return null;
+    for (let localVertex = 0; localVertex < localVertexCount; localVertex++) {
+      const vertex = part.vertexMap?.[localVertex] ?? localVertex;
+      if (!Number.isInteger(vertex) || vertex < 0 || vertex >= vertexCount) return null;
+      if (covered[vertex]) continue;
+      const found: Array<{ bone: number; weight: number }> = [];
+      for (let slot = 0; slot < part.weightsPerVertex; slot++) {
+        const offset = localVertex * part.weightsPerVertex + slot;
+        const weight = part.vertexWeights[offset];
+        const localBone = part.boneIndices[offset];
+        if (!Number.isFinite(weight) || weight < 0) return null;
+        if (weight === 0) continue;
+        const bone = part.bones[localBone];
+        if (!Number.isInteger(bone) || bone < 0 || bone >= boneCount) return null;
+        found.push({ bone, weight });
+      }
+      if (found.length > 0) {
+        found.forEach(({ bone, weight }) => byBone[bone].weights.push({ index: vertex, weight }));
+        covered[vertex] = 1;
+        hasWeights = true;
+      }
+    }
+  }
+  return hasWeights ? buildSkinAttributes(vertexCount, byBone) : null;
+}
+
+function coordinateTransform(): THREE.Matrix4 {
+  return new THREE.Matrix4()
+    .makeRotationX(-Math.PI / 2)
+    .multiply(new THREE.Matrix4().makeScale(FO3_UNIT_SCALE, FO3_UNIT_SCALE, FO3_UNIT_SCALE));
+}
+
+function isFiniteTransform(transform: NifTransform): boolean {
+  return [...transform.rotation, ...transform.translation, transform.scale].every(Number.isFinite)
+    && Math.abs(transform.scale) > 1e-8;
 }
 
 function applyTransform(object: THREE.Object3D, transform: NifTransform) {
-  matrix(transform).decompose(object.position, object.quaternion, object.scale);
+  nifTransformToMatrix4(transform).decompose(object.position, object.quaternion, object.scale);
 }
 
 const textureCache = new Map<string, Promise<THREE.Texture | null>>();
@@ -49,13 +141,15 @@ export function loadFo3Texture(path: string): Promise<THREE.Texture | null> {
 }
 
 export interface Fo3BuiltModel {
-  /** Y-up, metre-scale group. */
+  /** Y-up, metre-scale by default; raw Gamebryo coordinates when requested. */
   root: THREE.Group;
   /** Bones/nodes by NIF node name, for animation targeting and equipment attachment. */
   nodes: Map<string, THREE.Object3D>;
   skinned: THREE.SkinnedMesh[];
-  /** Local bounding box height in metres. */
+  /** Local bounding-box height in metres by default. */
   height: number;
+  /** Recalculate bind matrices after the assembled figure receives its final root transform. */
+  rebindSkins(): void;
   dispose(): void;
 }
 
@@ -64,6 +158,8 @@ export interface BuildOptions {
   sharedNodes?: Map<string, THREE.Object3D>;
   textureOverrides?: Record<string, string>;
   tint?: THREE.ColorRepresentation;
+  /** Keep Gamebryo Z-up coordinates raw when a character-level root applies the conversion once. */
+  coordinateSpace?: 'y-up' | 'gamebryo';
 }
 
 export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {}): Promise<Fo3BuiltModel> {
@@ -71,12 +167,21 @@ export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {
   const nodes = options.sharedNodes ?? new Map<string, THREE.Object3D>();
   const objects = new Map<number, THREE.Object3D>();
   const skinned: THREE.SkinnedMesh[] = [];
-  const pendingSkins: { mesh: THREE.SkinnedMesh; instance: number }[] = [];
+  const skinMeshes: THREE.Mesh[] = [];
+  const pendingSkins: {
+    mesh: THREE.SkinnedMesh;
+    instance: number;
+    shapeIndex: number;
+    skinToBone: THREE.Matrix4[];
+    failed?: boolean;
+  }[] = [];
   const texturePromises: Promise<void>[] = [];
   const root = new THREE.Group();
   const content = new THREE.Group();
-  content.rotation.x = -Math.PI / 2;
-  content.scale.setScalar(FO3_UNIT_SCALE);
+  const nifToThree = coordinateTransform();
+  if (options.coordinateSpace !== 'gamebryo') {
+    nifToThree.decompose(content.position, content.quaternion, content.scale);
+  }
   root.add(content);
 
   const make = (index: number, depth: number): THREE.Object3D | null => {
@@ -128,33 +233,39 @@ export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {
         }));
       }
       const skin = blockData(file, data.skinInstance, 'skinInstance');
+      const skinData = skin && blockData(file, skin.data, 'skinData');
+      const partition = skin && blockData(file, skin.partition, 'skinPartition');
+      const vertexCount = geometry.vertices.length / 3;
+      const attributes = skinData
+        ? buildSkinAttributes(vertexCount, skinData.bones)
+          ?? buildPartitionSkinAttributes(vertexCount, skinData.bones.length, partition)
+        : null;
       let mesh: THREE.Mesh;
-      if (skin) {
-        const skinData = blockData(file, skin.data, 'skinData');
-        if (skinData) {
-          const count = geometry.vertices.length / 3;
-          const indices = new Uint16Array(count * 4);
-          const weights = new Float32Array(count * 4);
-          const used = new Uint8Array(count);
-          skinData.bones.forEach((bone, boneIndex) => {
-            for (const { index: vertex, weight } of bone.weights) {
-              if (vertex >= count || used[vertex] >= 4) continue;
-              const slot = vertex * 4 + used[vertex]++;
-              indices[slot] = boneIndex;
-              weights[slot] = weight;
-            }
-          });
-          g.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
-          g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
-          const skinnedMesh = new THREE.SkinnedMesh(g, material);
-          pendingSkins.push({ mesh: skinnedMesh, instance: data.skinInstance });
-          skinned.push(skinnedMesh);
-          mesh = skinnedMesh;
-        } else mesh = new THREE.Mesh(g, material);
-      } else mesh = new THREE.Mesh(g, material);
+      if (skin && skinData && attributes && skinData.bones.length > 0
+        && isFiniteTransform(skinData.skinTransform)
+        && skinData.bones.every(bone => isFiniteTransform(bone.transform))
+        && skin.bones.length === skinData.bones.length) {
+        g.setAttribute('skinIndex', new THREE.BufferAttribute(attributes.indices, 4));
+        g.setAttribute('skinWeight', new THREE.BufferAttribute(attributes.weights, 4));
+        const skinnedMesh = new THREE.SkinnedMesh(g, material);
+        applyTransform(skinnedMesh, skinData.skinTransform);
+        pendingSkins.push({
+          mesh: skinnedMesh,
+          instance: data.skinInstance,
+          shapeIndex: index,
+          skinToBone: skinData.bones.map(bone => nifTransformToMatrix4(bone.transform)),
+        });
+        mesh = skinnedMesh;
+      } else {
+        mesh = new THREE.Mesh(g, material);
+        const staticTransform = skinData && isFiniteTransform(skinData.skinTransform)
+          ? skinData.skinTransform
+          : data.transform;
+        applyTransform(mesh, staticTransform);
+      }
       mesh.name = data.name;
       mesh.frustumCulled = false;
-      if (!skin) applyTransform(mesh, data.transform);
+      if (skin) skinMeshes.push(mesh);
       objects.set(index, mesh);
       return mesh;
     }
@@ -166,31 +277,55 @@ export async function buildNifModel(bytes: Uint8Array, options: BuildOptions = {
     if (built) content.add(built);
   }
   // Shapes the roots did not reach (rare) are skipped rather than guessed at.
-  for (const { mesh, instance } of pendingSkins) {
-    const skin = blockData(file, instance, 'skinInstance');
-    const skinData = skin && blockData(file, skin.data, 'skinData');
-    if (!skin || !skinData) continue;
-    const bones: THREE.Bone[] = [];
-    const inverses: THREE.Matrix4[] = [];
-    skin.bones.forEach((boneRef, i) => {
-      const bone = objects.get(boneRef) as THREE.Bone | undefined
-        ?? nodes.get((file.blocks[boneRef]?.data as { name?: string } | null)?.name ?? '') as THREE.Bone | undefined;
-      if (!bone) return;
-      bones.push(bone);
-      // NiSkinData stores the skin-to-bone transform, which is the bone's inverse bind matrix.
-      inverses.push(matrix(skinData.bones[i].transform));
-    });
-    if (bones.length === skinData.bones.length) {
-      mesh.bind(new THREE.Skeleton(bones, inverses), matrix(skinData.skinTransform).invert());
-      content.add(mesh);
+  const useStaticFallback = (mesh: THREE.SkinnedMesh, shapeIndex: number) => {
+    const pending = pendingSkins.find(item => item.mesh === mesh);
+    if (pending) pending.failed = true;
+    const fallback = new THREE.Mesh(mesh.geometry, mesh.material);
+    fallback.name = mesh.name;
+    fallback.position.copy(mesh.position);
+    fallback.quaternion.copy(mesh.quaternion);
+    fallback.scale.copy(mesh.scale);
+    fallback.frustumCulled = false;
+    mesh.parent?.add(fallback);
+    mesh.removeFromParent();
+    const skinMeshIndex = skinMeshes.indexOf(mesh);
+    if (skinMeshIndex >= 0) skinMeshes[skinMeshIndex] = fallback;
+    const skinnedIndex = skinned.indexOf(mesh);
+    if (skinnedIndex >= 0) skinned.splice(skinnedIndex, 1);
+    objects.set(shapeIndex, fallback);
+  };
+  const rebindSkins = () => {
+    root.updateWorldMatrix(true, true);
+    for (const mesh of skinMeshes) content.add(mesh);
+    for (const pending of pendingSkins) {
+      if (pending.failed) continue;
+      const skin = blockData(file, pending.instance, 'skinInstance');
+      const bones = skin?.bones.map(boneRef => {
+        const candidate = objects.get(boneRef)
+          ?? nodes.get((file.blocks[boneRef]?.data as { name?: string } | null)?.name ?? '');
+        return candidate instanceof THREE.Bone ? candidate : null;
+      });
+      const bindSpace = content.matrixWorld;
+      if (!bones?.length || bones.some(bone => bone === null)
+        || bones.length !== pending.skinToBone.length || !bindSpace) {
+        useStaticFallback(pending.mesh, pending.shapeIndex);
+        continue;
+      }
+      for (const bone of bones) bone!.updateWorldMatrix(true, false);
+      const inverses = pending.skinToBone.map(skinToBone => makeNifBoneInverse(skinToBone, bindSpace));
+      const skeleton = new THREE.Skeleton(bones as THREE.Bone[], inverses);
+      pending.mesh.bindMode = THREE.DetachedBindMode;
+      pending.mesh.bind(skeleton, bindSpace);
+      if (!skinned.includes(pending.mesh)) skinned.push(pending.mesh);
     }
-  }
+  };
+  rebindSkins();
   await Promise.all(texturePromises);
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const height = Number.isFinite(box.max.y - box.min.y) ? box.max.y - box.min.y : 0;
   return {
-    root, nodes, skinned, height,
+    root, nodes, skinned, height, rebindSkins,
     dispose() {
       root.traverse(object => {
         const mesh = object as THREE.Mesh;

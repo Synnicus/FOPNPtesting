@@ -39,11 +39,21 @@ export interface NifGeometryData {
 export interface NifShaderProperty { kind: 'shader'; textureSet: number }
 export interface NifTextureSet { kind: 'textures'; textures: string[] }
 export interface NifAlphaProperty { kind: 'alpha'; flags: number; threshold: number }
-export interface NifSkinInstance { kind: 'skinInstance'; data: number; skeletonRoot: number; bones: number[] }
+export interface NifSkinInstance { kind: 'skinInstance'; data: number; partition: number; skeletonRoot: number; bones: number[] }
 export interface NifSkinData {
   kind: 'skinData';
   skinTransform: NifTransform;
   bones: { transform: NifTransform; weights: { index: number; weight: number }[] }[];
+}
+export interface NifSkinPartition {
+  kind: 'skinPartition';
+  partitions: {
+    bones: number[];
+    vertexMap: number[] | null;
+    weightsPerVertex: number;
+    vertexWeights: Float32Array | null;
+    boneIndices: Uint8Array | null;
+  }[];
 }
 
 export interface KeyGroup<T> { type: number; keys: { time: number; value: T }[] }
@@ -94,7 +104,7 @@ export interface NifHavok { kind: 'havok'; refs: number[]; points: Float32Array 
 
 export type NifBlockData =
   | NifNode | NifShape | NifGeometryData | NifShaderProperty | NifTextureSet | NifAlphaProperty
-  | NifSkinInstance | NifSkinData | NifTransformData | NifTransformInterpolator | NifBSplineInterpolator
+  | NifSkinInstance | NifSkinData | NifSkinPartition | NifTransformData | NifTransformInterpolator | NifBSplineInterpolator
   | NifBSplineData | NifBSplineBasis | NifTextKeys | NifControllerSequence | NifHavok;
 
 export interface NifBlock { index: number; type: string; data: NifBlockData | null }
@@ -371,9 +381,9 @@ function parseBlock(type: string, r: Reader, ctx: Context): NifBlockData | null 
     case 'NiSkinInstance':
     case 'BSDismemberSkinInstance': {
       const data = r.i32();
-      r.i32();
+      const partition = r.i32();
       const skeletonRoot = r.i32();
-      return { kind: 'skinInstance', data, skeletonRoot, bones: r.refs() };
+      return { kind: 'skinInstance', data, partition, skeletonRoot, bones: r.refs() };
     }
     case 'NiSkinData': {
       const skinTransform = readTransform(r);
@@ -389,6 +399,41 @@ function parseBlock(type: string, r: Reader, ctx: Context): NifBlockData | null 
         bones.push({ transform, weights });
       }
       return { kind: 'skinData', skinTransform, bones };
+    }
+    case 'NiSkinPartition': {
+      const count = r.count();
+      const partitions: NifSkinPartition['partitions'] = [];
+      for (let i = 0; i < count; i++) {
+        const vertexCount = r.u16();
+        const triangleCount = r.u16();
+        const boneCount = r.u16();
+        const stripCount = r.u16();
+        const weightsPerVertex = r.u16();
+        if (vertexCount * Math.max(1, weightsPerVertex) > MAX_ARRAY) {
+          throw new Error('Implausible NIF skin partition vertex-weight count.');
+        }
+        const bones: number[] = [];
+        for (let j = 0; j < boneCount; j++) bones.push(r.u16());
+        const vertexMap = r.u8() !== 0
+          ? Array.from({ length: vertexCount }, () => r.u16())
+          : null;
+        const vertexWeights = r.u8() !== 0
+          ? Float32Array.from({ length: vertexCount * weightsPerVertex }, () => r.f32())
+          : null;
+        const stripLengths = Array.from({ length: stripCount }, () => r.u16());
+        if (r.u8() !== 0) {
+          if (stripCount > 0) {
+            for (const length of stripLengths) r.skip(length * 2);
+          } else {
+            r.skip(triangleCount * 6);
+          }
+        }
+        const boneIndices = r.u8() !== 0
+          ? Uint8Array.from({ length: vertexCount * weightsPerVertex }, () => r.u8())
+          : null;
+        partitions.push({ bones, vertexMap, weightsPerVertex, vertexWeights, boneIndices });
+      }
+      return { kind: 'skinPartition', partitions };
     }
     case 'NiTransformData':
     case 'NiKeyframeData':
