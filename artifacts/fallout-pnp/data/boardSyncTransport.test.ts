@@ -101,3 +101,25 @@ test('players ignore board data that is not from the GM', async () => {
   assert.equal(view, null);
   guest.dispose();
 });
+
+test('assigned players can upload an image that the host validates before accepting', async () => {
+  const gm = new FakeRoom('gm', ['admin']);
+  const player = new FakeRoom('p1', []);
+  let received: { peerId: string; characterId: string; id: string; data: string } | null = null;
+  const host = attachBoardSync(gm as never, true, {
+    onView: () => {}, onEvents: () => {}, onAssetsChanged: () => {},
+    authorizePlayerAsset: (peerId, characterId) => peerId === 'p1' && characterId === 'pc',
+    onPlayerAsset: (peerId, characterId, id, data) => { received = { peerId, characterId, id, data }; },
+  });
+  host.push(source(1), obs(1));
+  const guest = attachBoardSync(player as never, false, { onView: () => {}, onEvents: () => {}, onAssetsChanged: () => {} });
+  gm.connect(player);
+  await wait(80);
+  const id = await guest.uploadAsset('pc', IMAGE);
+  const result = received as { peerId: string; characterId: string; id: string; data: string } | null;
+  assert.equal(result?.peerId, 'p1');
+  assert.equal(result?.characterId, 'pc');
+  assert.equal(result?.id, id);
+  assert.equal(result?.data, IMAGE);
+  host.dispose(); guest.dispose();
+});

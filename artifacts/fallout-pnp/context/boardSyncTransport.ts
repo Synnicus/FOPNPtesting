@@ -1,9 +1,11 @@
 import type { MessageAction, Room } from 'trystero';
 import {
-  AssetAssembler, applyValidatedDelta, buildSyncBoardView, chunkAsset, collectAssetRefs, deriveSyncEvents,
-  diffBoardView, isAssetChunk, isAssetWant, isSyncBoardView, isSyncDelta, isSyncEventBatch,
+  AssetAssembler, MAX_SYNC_ASSET_CHARS, applyValidatedDelta, assetIdFor, assetLengthFromId, buildSyncBoardView, chunkAsset,
+  collectAssetRefs, deriveSyncEvents, diffBoardView, isAssetChunk, isAssetWant,
+  isSyncBoardView, isSyncDelta, isSyncEventBatch,
   type AssetChunk, type SyncBoardView, type SyncDelta, type SyncEvent, type SyncObservation,
 } from '../data/multiplayerSync.ts';
+import { isBoardImage } from '../data/tacticalBoard.ts';
 
 export type BoardSyncSource = Parameters<typeof buildSyncBoardView>[0];
 
@@ -11,14 +13,25 @@ export interface BoardSyncCallbacks {
   onView: (view: SyncBoardView | null) => void;
   onEvents: (events: SyncEvent[]) => void;
   onAssetsChanged: () => void;
+  authorizePlayerAsset?: (peerId: string, characterId: string) => boolean;
+  onPlayerAsset?: (peerId: string, characterId: string, id: string, data: string) => void;
 }
 
 export interface BoardSyncController {
   /** Host only: publish the latest board and what changed since the last call. */
   push: (source: BoardSyncSource | null, observation: SyncObservation) => void;
   asset: (id: string) => string | undefined;
+  /** Player only: upload a validated image for the player's assigned character. */
+  uploadAsset: (characterId: string, data: string) => Promise<string>;
   progress: () => { have: number; total: number };
   dispose: () => void;
+}
+
+interface PlayerAssetUploadResult {
+  id: string;
+  characterId: string;
+  ok: boolean;
+  message: string;
 }
 
 const WANT_RETRY_MS = 8000;
@@ -38,6 +51,8 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
   const deltaAction = action<SyncDelta>('board-delta', true);
   const eventAction = action<{ events: SyncEvent[] }>('sync-events', true);
   const chunkAction = action<AssetChunk>('asset-chunk', true);
+  const playerAssetAction = action<{ characterId: string; chunk: AssetChunk }>('player-asset-upload', false);
+  const playerAssetResultAction = action<PlayerAssetUploadResult>('player-asset-upload-result', true);
   const wantAction = action<{ ids: string[] }>('asset-want', false);
   const resyncAction = action<{ need: true }>('board-resync', false);
   const unsubs: (() => void)[] = [];
@@ -59,6 +74,14 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
   const assets = new Map<string, string>();
   const wanted = new Map<string, number>();
   const assembler = new AssetAssembler();
+  const uploadAssemblers = new Map<string, AssetAssembler>();
+  const uploadRate = new Map<string, number[]>();
+  const pendingUploads = new Map<string, {
+    characterId: string;
+    resolve: (id: string) => void;
+    reject: (error: Error) => void;
+    timeout: ReturnType<typeof setTimeout>;
+  }>();
   let cacheChars = 0;
 
   const sendFull = (target?: string) => {
@@ -127,6 +150,68 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
       if (ctx.roles.includes('admin') || !isAssetWant(message)) return;
       stream(ctx.peerId, message.ids);
     }));
+    unsubs.push(playerAssetAction.onMessage((packet, ctx) => {
+      if (ctx.roles.includes('admin') || !packet || typeof packet.characterId !== 'string'
+        || packet.characterId.length > 128 || !isAssetChunk(packet.chunk)
+        || !callbacks.authorizePlayerAsset?.(ctx.peerId, packet.characterId)) return;
+      if (packet.chunk.index === 0) {
+        const now = Date.now();
+        const recent = (uploadRate.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 4) {
+          playerAssetResultAction.send({
+            id: packet.chunk.id,
+            characterId: packet.characterId,
+            ok: false,
+            message: 'Too many images were uploaded. Wait a few seconds and try again.',
+          }, { target: ctx.peerId }).catch(() => {});
+          return;
+        }
+        recent.push(now);
+        uploadRate.set(ctx.peerId, recent);
+      }
+      const key = `${ctx.peerId}|${packet.characterId}|${packet.chunk.id}`;
+      let uploadAssembler = uploadAssemblers.get(key);
+      if (!uploadAssembler) {
+        if (uploadAssemblers.size >= 24) {
+          playerAssetResultAction.send({
+            id: packet.chunk.id,
+            characterId: packet.characterId,
+            ok: false,
+            message: 'The host is processing other uploads. Try again shortly.',
+          }, { target: ctx.peerId }).catch(() => {});
+          return;
+        }
+        uploadAssembler = new AssetAssembler();
+        uploadAssemblers.set(key, uploadAssembler);
+      }
+      const result = uploadAssembler.accept(packet.chunk, id => {
+        const length = assetLengthFromId(id);
+        return length !== null && length <= Math.min(MAX_SYNC_ASSET_CHARS, 2_500_000);
+      });
+      if (result.status !== 'complete') {
+        if (result.status === 'rejected') {
+          uploadAssemblers.delete(key);
+          playerAssetResultAction.send({
+            id: packet.chunk.id,
+            characterId: packet.characterId,
+            ok: false,
+            message: result.reason,
+          }, { target: ctx.peerId }).catch(() => {});
+        }
+        return;
+      }
+      uploadAssemblers.delete(key);
+      if (!isBoardImage(result.data)) {
+        playerAssetResultAction.send({
+          id: result.id, characterId: packet.characterId, ok: false, message: 'The uploaded file is not a supported image.',
+        }, { target: ctx.peerId }).catch(() => {});
+        return;
+      }
+      callbacks.onPlayerAsset?.(ctx.peerId, packet.characterId, result.id, result.data);
+      playerAssetResultAction.send({
+        id: result.id, characterId: packet.characterId, ok: true, message: 'Image uploaded.',
+      }, { target: ctx.peerId }).catch(() => {});
+    }));
   } else {
     unsubs.push(fullAction.onMessage((message, ctx) => {
       if (!ctx.roles.includes('admin')) return;
@@ -165,6 +250,16 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
         wanted.delete(result.id);
       }
     }));
+    unsubs.push(playerAssetResultAction.onMessage((result, ctx) => {
+      if (!ctx.roles.includes('admin') || !result || typeof result.id !== 'string'
+        || typeof result.characterId !== 'string' || typeof result.ok !== 'boolean') return;
+      const pending = pendingUploads.get(result.id);
+      if (!pending || pending.characterId !== result.characterId) return;
+      clearTimeout(pending.timeout);
+      pendingUploads.delete(result.id);
+      if (result.ok) pending.resolve(result.id);
+      else pending.reject(new Error(result.message || 'The host rejected this image upload.'));
+    }));
     unsubs.push(room.onPeerJoin(() => requestMissing(), { replay: true }));
   }
   const retry = asHost ? null : setInterval(requestMissing, 6000);
@@ -194,6 +289,33 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
       if (events.length) eventAction.send({ events }).catch(() => {});
     },
     asset: id => assets.get(id),
+    async uploadAsset(characterId, data) {
+      if (asHost || disposed) throw new Error('Only a connected player can upload appearance images.');
+      if (!hostPeerId) throw new Error('Wait for the GM board to connect before uploading artwork.');
+      if (characterId.length > 128 || !isBoardImage(data) || data.length > Math.min(MAX_SYNC_ASSET_CHARS, 2_500_000)) {
+        throw new Error('Choose a valid PNG, JPEG, WEBP, or GIF image under 2.5 MB.');
+      }
+      const id = assetIdFor(data);
+      return new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          pendingUploads.delete(id);
+          reject(new Error('The image upload did not receive confirmation from the GM.'));
+        }, 30_000);
+        pendingUploads.set(id, { characterId, resolve, reject, timeout });
+        (async () => {
+          try {
+            for (const chunk of chunkAsset(id, data)) {
+              if (disposed) throw new Error('The multiplayer session ended before the image upload completed.');
+              await playerAssetAction.send({ characterId, chunk }, { target: hostPeerId! });
+            }
+          } catch (error) {
+            clearTimeout(timeout);
+            pendingUploads.delete(id);
+            reject(error instanceof Error ? error : new Error('The image upload could not be sent.'));
+          }
+        })();
+      });
+    },
     progress() {
       const ids = view ? collectAssetRefs(view) : [];
       return { have: ids.filter(id => assets.has(id)).length, total: ids.length };
@@ -203,6 +325,14 @@ export function attachBoardSync(room: Room, asHost: boolean, callbacks: BoardSyn
       if (retry) clearInterval(retry);
       unsubs.splice(0).forEach(unsubscribe => unsubscribe());
       assembler.clear();
+      uploadAssemblers.forEach(item => item.clear());
+      uploadAssemblers.clear();
+      uploadRate.clear();
+      pendingUploads.forEach(pending => {
+        clearTimeout(pending.timeout);
+        pending.reject(new Error('The multiplayer session ended before the image upload completed.'));
+      });
+      pendingUploads.clear();
     },
   };
 }

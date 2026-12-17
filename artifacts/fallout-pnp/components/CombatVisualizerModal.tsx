@@ -14,6 +14,8 @@ import { AppTourTarget } from '@/components/AppTourTarget';
 import { AppTourGuideLayer } from '@/components/AppTourOverlay';
 import { useAppTour } from '@/context/AppTourContext';
 import { useApp } from '@/context/AppContext';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
+import MultiplayerCombatVisualizer from '@/components/MultiplayerCombatVisualizer';
 import type { Character, CharacterBoardAppearance } from '@/context/types';
 import type { AimedTargetArchetype, AimedTargetKey } from '@/data/aimedTargeting';
 import AimedTargetDiagram, { type AimedTargetOption } from '@/components/AimedTargetDiagram';
@@ -152,6 +154,18 @@ export interface CombatVisualizerModalProps {
 }
 
 export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
+  const multiplayer = useOptionalMultiplayer();
+  if (multiplayer?.role === 'player') {
+    return <MultiplayerCombatVisualizer
+      key={multiplayer.assignedCharacter?.id ?? 'unassigned'}
+      visible={p.visible}
+      onClose={p.onClose}
+    />;
+  }
+  return <LocalCombatVisualizerModal {...p} />;
+}
+
+function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const c = useColors();
   const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();

@@ -22,7 +22,7 @@ function meshPath(model: string | undefined): string | null {
   return /^meshes[\\/]/i.test(model) ? model : `meshes\\${model}`;
 }
 
-function SearchPicker({ label, type, value, onPick, filter, disabled, testID }: {
+function SearchPicker({ label, type, value, onPick, filter, disabled, testID, remoteSearch }: {
   label: string;
   type: Fo3RecordType;
   value: number | undefined;
@@ -30,17 +30,34 @@ function SearchPicker({ label, type, value, onPick, filter, disabled, testID }: 
   filter?: (record: Fo3Record) => boolean;
   disabled?: boolean;
   testID: string;
+  remoteSearch?: (type: Fo3RecordType, query: string) => Promise<Fo3Record[]>;
 }) {
   const colors = useColors();
   const library = useSyncExternalStore(subscribeFo3Library, getFo3Library, getFo3Library);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const selected = value !== undefined ? library.index?.byFormId.get(value) : undefined;
+  const [remoteResults, setRemoteResults] = useState<Fo3Record[]>([]);
+  const selected = value !== undefined
+    ? library.index?.byFormId.get(value) ?? remoteResults.find(record => record.formId === value)
+    : undefined;
   const results = useMemo(() => {
-    if (!library.index || !open) return [];
+    if (!open) return [];
+    if (!library.index) return filter ? remoteResults.filter(filter).slice(0, 40) : remoteResults.slice(0, 40);
     const found = searchRecords(library.index, type, query, 400);
     return (filter ? found.filter(filter) : found).slice(0, 40);
-  }, [library.index, type, query, open, filter]);
+  }, [library.index, type, query, open, filter, remoteResults]);
+  useEffect(() => {
+    if (!open || library.index || !remoteSearch) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      remoteSearch(type, query).then(records => {
+        if (!cancelled) setRemoteResults(records);
+      }).catch(() => {
+        if (!cancelled) setRemoteResults([]);
+      });
+    }, 180);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [library.index, open, query, remoteSearch, type]);
   return (
     <View style={{ gap: 4, opacity: disabled ? 0.45 : 1 }}>
       <Text style={{ color: colors.mutedForeground, fontSize: 9, fontWeight: '800', letterSpacing: 0.6 }}>{label}</Text>
@@ -55,7 +72,7 @@ function SearchPicker({ label, type, value, onPick, filter, disabled, testID }: 
         }}
       >
         <Text numberOfLines={1} style={{ color: colors.text, fontSize: 11, flex: 1 }}>
-          {selected ? selected.name || selected.editorId : 'None'}
+          {selected ? selected.name || selected.editorId : value !== undefined ? `Form ${value.toString(16).toUpperCase()}` : 'None'}
         </Text>
         <Feather name={open ? 'chevron-up' : 'chevron-down'} size={14} color={colors.text} />
       </TouchableOpacity>
@@ -126,12 +143,13 @@ function ChoiceRow({ label, options, value, onPick, testID }: {
   );
 }
 
-export default function Fo3CharacterCreatorModal({ board, character, token, onClose, onSave }: {
+export default function Fo3CharacterCreatorModal({ board, character, token, onClose, onSave, remoteSearch }: {
   board: TacticalBoard;
   character: Character;
   token: BoardToken;
   onClose: () => void;
   onSave: (appearance: Fo3Appearance | undefined) => void;
+  remoteSearch?: (type: Fo3RecordType, query: string) => Promise<Fo3Record[]>;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -163,6 +181,16 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
 
   const applyPreset = (record: Fo3Record | null) => {
     if (!record) { setSlots({}); setDraft({}); return; }
+    if (!library.index && remoteSearch) {
+      setSlots({});
+      setDraft({
+        presetFormId: record.formId,
+        raceKey: raceKeyForPreset(record.nifz?.[0] ?? record.model, undefined),
+        hairFormId: record.hair,
+        hairColor: record.hairColor,
+      });
+      return;
+    }
     const raceRecord = record.race !== undefined ? library.index?.byFormId.get(record.race) : undefined;
     const raceKey = raceKeyForPreset(record.nifz?.[0] ?? record.model, raceRecord?.editorId);
     const items = (record.items ?? []).map(id => library.index?.byFormId.get(id)).filter((item): item is Fo3Record => !!item);
@@ -197,6 +225,7 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
   const noObstacles = useMemo(() => ({ items: [] } as never), []);
 
   const hasFiles = library.status === 'ready';
+  const hasCatalog = hasFiles || !!remoteSearch;
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View style={{
@@ -236,11 +265,13 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
             </View>
             <ScrollView style={{ flex: landscape ? 0.95 : 1, minHeight: 0 }} contentContainerStyle={{ padding: 10, gap: 10 }} keyboardShouldPersistTaps="handled">
               {!hasFiles ? (
-                <Note tone="warn">Game files are not loaded. Choose your Fallout 3 / New Vegas Data folder in Campaign Settings → Advanced / Experimental. Until then the 2D standee is used.</Note>
+                <Note tone="warn">{remoteSearch
+                  ? 'Your device does not have local game files. You can select appearance records from the GM’s metadata catalog; only devices with local files can render their 3D meshes.'
+                  : 'Game files are not loaded. Choose your Fallout 3 / New Vegas Data folder in Campaign Settings → Advanced / Experimental. Until then the 2D standee is used.'}</Note>
               ) : null}
               <Section title="PRESET">
-                <SearchPicker label="NPC / CREATURE PRESET" type="NPC_" value={draft.presetFormId} onPick={applyPreset} disabled={!hasFiles} testID="fo3-preset-npc" />
-                <SearchPicker label="CREATURE PRESET" type="CREA" value={draft.presetFormId} onPick={applyPreset} disabled={!hasFiles} testID="fo3-preset-crea" />
+                <SearchPicker label="NPC / CREATURE PRESET" type="NPC_" value={draft.presetFormId} onPick={applyPreset} disabled={!hasCatalog} testID="fo3-preset-npc" remoteSearch={remoteSearch} />
+                <SearchPicker label="CREATURE PRESET" type="CREA" value={draft.presetFormId} onPick={applyPreset} disabled={!hasCatalog} testID="fo3-preset-crea" remoteSearch={remoteSearch} />
               </Section>
               <Section title="BODY">
                 <ChoiceRow
@@ -259,9 +290,9 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
                 />
               </Section>
               <Section title="APPEARANCE">
-                <SearchPicker label="HAIR" type="HAIR" value={draft.hairFormId} disabled={!hasFiles || !humanoid} testID="fo3-hair"
+                <SearchPicker label="HAIR" type="HAIR" value={draft.hairFormId} disabled={!hasCatalog || !humanoid} testID="fo3-hair" remoteSearch={remoteSearch}
                   onPick={record => update({ hairFormId: record?.formId }, { name: 'hair', record })} />
-                <SearchPicker label="HEAD PART" type="HDPT" value={draft.headPartFormIds?.[0]} disabled={!hasFiles || !humanoid} testID="fo3-headpart"
+                <SearchPicker label="HEAD PART" type="HDPT" value={draft.headPartFormIds?.[0]} disabled={!hasCatalog || !humanoid} testID="fo3-headpart" remoteSearch={remoteSearch}
                   onPick={record => update({ headPartFormIds: record ? [record.formId] : undefined }, { name: 'headpart', record })} />
                 <ChoiceRow
                   label="HAIR COLOUR"
@@ -272,23 +303,45 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
                 />
               </Section>
               <Section title="GEAR">
-                <SearchPicker label="ARMOR" type="ARMO" value={draft.armorFormId} disabled={!hasFiles || !humanoid} testID="fo3-armor"
+                <SearchPicker label="ARMOR" type="ARMO" value={draft.armorFormId} disabled={!hasCatalog || !humanoid} testID="fo3-armor" remoteSearch={remoteSearch}
                   filter={record => ((record.bipedFlags ?? 0) & 0x4) !== 0}
                   onPick={record => update({ armorFormId: record?.formId }, { name: 'armor', record })} />
-                <SearchPicker label="HEADGEAR" type="ARMO" value={draft.headgearFormId} disabled={!hasFiles || !humanoid} testID="fo3-headgear"
+                <SearchPicker label="HEADGEAR" type="ARMO" value={draft.headgearFormId} disabled={!hasCatalog || !humanoid} testID="fo3-headgear" remoteSearch={remoteSearch}
                   filter={record => ((record.bipedFlags ?? 0) & 0x3) !== 0}
                   onPick={record => update({ headgearFormId: record?.formId }, { name: 'hat', record })} />
-                <SearchPicker label="WEAPON" type="WEAP" value={draft.weaponFormId} disabled={!hasFiles || !humanoid} testID="fo3-weapon"
+                <SearchPicker label="WEAPON" type="WEAP" value={draft.weaponFormId} disabled={!hasCatalog || !humanoid} testID="fo3-weapon" remoteSearch={remoteSearch}
                   onPick={record => update({ weaponFormId: record?.formId })} />
               </Section>
               <Section title="IDLE">
-                <ChoiceRow
-                  label="NON-AIMING IDLE"
-                  testID="fo3-idle"
-                  value={draft.idle ?? ''}
-                  options={[{ key: '', label: 'Default' }, ...idles.slice(0, 60).map(path => ({ key: path, label: path.split('\\').pop() ?? path }))]}
-                  onPick={path => update({ idle: path || undefined })}
-                />
+                {hasFiles ? (
+                  <ChoiceRow
+                    label="NON-AIMING IDLE"
+                    testID="fo3-idle"
+                    value={draft.idle ?? ''}
+                    options={[{ key: '', label: 'Default' }, ...idles.slice(0, 60).map(path => ({ key: path, label: path.split('\\').pop() ?? path }))]}
+                    onPick={path => update({ idle: path || undefined })}
+                  />
+                ) : remoteSearch ? (
+                  <View style={{ gap: 4 }}>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 9, fontWeight: '800', letterSpacing: 0.6 }}>NON-AIMING IDLE PATH</Text>
+                    <TextInput
+                      testID="fo3-idle-path"
+                      value={draft.idle ?? ''}
+                      onChangeText={path => update({ idle: path || undefined })}
+                      placeholder="meshes\\characters\\_male\\..."
+                      placeholderTextColor={colors.mutedForeground}
+                      style={{ color: colors.text, padding: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 7, fontSize: 10 }}
+                    />
+                  </View>
+                ) : (
+                  <ChoiceRow
+                    label="NON-AIMING IDLE"
+                    testID="fo3-idle"
+                    value={draft.idle ?? ''}
+                    options={[{ key: '', label: 'Default' }]}
+                    onPick={path => update({ idle: path || undefined })}
+                  />
+                )}
               </Section>
               <Row>
                 <Btn label="Save" testID="fo3-creator-save" onPress={() => { onSave(Object.keys(draft).length ? draft : undefined); onClose(); }} />

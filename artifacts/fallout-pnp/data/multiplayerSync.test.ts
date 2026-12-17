@@ -12,7 +12,8 @@ const OTHER = (() => { const body = 'iVBORw0KGgo' + 'B'.repeat(8_000); return `d
 
 function board(extra: Partial<TacticalBoard> = {}): TacticalBoard {
   return {
-    version: 1, grid: 'hex', metersPerCell: 1.5, columns: 20, rows: 20, backgroundScale: 1, movementTerrain: 1,
+    version: 1, grid: 'hex', metersPerCell: 1.5, columns: 20, rows: 20, backgroundScale: 1,
+    backgroundTextureColumns: 10, backgroundTextureRows: 10, movementTerrain: 1,
     backgroundDataUri: IMAGE,
     tokens: [
       { characterId: 'pc', q: 1, r: 1, width: 1, length: 1, facing: 0, imageDataUri: OTHER },
@@ -42,6 +43,26 @@ test('public view externalizes images, drops models and stored tokens', () => {
   assert.equal(hydrateBoardView(view, () => undefined).board.backgroundDataUri, undefined);
 });
 
+test('public views carry only renderable character fields and sanitize character images', () => {
+  const { view, assets } = buildSyncBoardView({
+    ...source(board()),
+    characters: [{
+      id: 'pc', name: 'Player', type: 'pc', race: 'human', currentHp: 12, maxHp: 20,
+      currentAP: 4, maxAP: 8, isKnockedOut: false, position: 'standing',
+      portrait: IMAGE,
+      fo3Appearance: { raceKey: 'human', hairFormId: 42 },
+    } as never],
+  });
+  assert.equal(view.characters[0]?.name, 'Player');
+  assert.equal(view.characters[0]?.fo3Appearance?.hairFormId, 42);
+  assert.equal(typeof view.characters[0]?.portrait, 'string');
+  assert.equal(view.characters[0]?.portrait?.startsWith('asset:'), true);
+  assert.equal(JSON.stringify(view).includes('data:'), false);
+  assert.equal(assets.size, 2);
+  const hydrated = hydrateBoardView(view, id => assets.get(id));
+  assert.equal(hydrated.characters[0]?.portrait, IMAGE);
+});
+
 test('views with inline data or bad shapes are rejected', () => {
   const { view } = buildSyncBoardView(source(board()));
   assert.equal(isSyncBoardView({ ...view, board: { ...view.board, backgroundDataUri: IMAGE } }), false);
@@ -67,6 +88,22 @@ test('deltas carry only changed tokens/obstacles/library and round-trip', () => 
   assert.equal(diffBoardView(a, { ...a, mapId: 'm2' }, 2), null);
   assert.equal(isSyncDelta({ ...delta, board: { tokens: [] } }), false);
   assert.equal(isSyncDelta({ ...delta, board: { backgroundDataUri: IMAGE } }), false);
+});
+
+test('background stretch and tile dimensions are retained in full views and deltas', () => {
+  const initial = buildSyncBoardView(source(board())).view;
+  assert.equal(initial.board.backgroundScale, 1);
+  assert.equal(initial.board.backgroundTextureColumns, 10);
+  assert.equal(initial.board.backgroundTextureRows, 10);
+  const changedBoard = board({ backgroundScale: 1.75, backgroundTextureColumns: 16, backgroundTextureRows: 12 });
+  const next = buildSyncBoardView(source(changedBoard)).view;
+  const delta = diffBoardView(initial, next, 2);
+  assert.deepEqual(delta?.board, {
+    backgroundScale: 1.75,
+    backgroundTextureColumns: 16,
+    backgroundTextureRows: 12,
+  });
+  assert.deepEqual(applyValidatedDelta(initial, delta!), next);
 });
 
 test('asset chunks reassemble, verify the hash and refuse tampering', () => {

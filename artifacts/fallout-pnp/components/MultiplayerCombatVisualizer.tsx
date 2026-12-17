@@ -1,0 +1,311 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Modal, Platform, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
+import { useColors } from '@/hooks/useColors';
+import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
+import type { Character } from '@/context/types';
+import type { BoardCell } from '@/data/tacticalBoard';
+import { useFo3Assets } from '@/hooks/useFo3Assets';
+import BoardCanvas, { type BoardHit } from '@/components/tactical/BoardCanvas';
+import Board3DCanvas from '@/components/tactical/Board3DCanvas';
+import Fo3CharacterCreatorModal from '@/components/tactical/Fo3CharacterCreatorModal';
+import { pickBoardImage } from '@/components/tactical/boardAssets';
+import type { Fo3Appearance } from '@/context/types';
+import type { Fo3Record, Fo3RecordType } from '@/data/fo3/esm';
+
+interface Props {
+  visible: boolean;
+  onClose: () => void;
+}
+
+export default function MultiplayerCombatVisualizer({ visible, onClose }: Props) {
+  const c = useColors();
+  const m = useOptionalMultiplayer();
+  const fo3AssetsActive = useFo3Assets();
+  const initialCenter = useRef<BoardCell>({ q: 0, r: 0 });
+  const [mode, setMode] = useState<'2d' | '3d'>('2d');
+  const [selectedId, setSelectedId] = useState<string | null>(m?.assignedCharacter?.id ?? null);
+  const [actionKind, setActionKind] = useState<'attack' | 'reload' | 'use-item' | 'interact'>('attack');
+  const [actionSummary, setActionSummary] = useState('Attack');
+  const [apCost, setApCost] = useState('1');
+  const [sending, setSending] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+
+  const insets = useSafeAreaInsets();
+
+  const view = m?.syncedBoard;
+  const characters = useMemo(
+    () => (view?.characters ?? []) as unknown as Character[],
+    [view?.characters],
+  );
+  const obstacleLibrary = useMemo(
+    () => ({ items: view?.library ?? [], removedPresetIds: [] }),
+    [view?.library],
+  );
+  const ownCharacterId = m?.assignedCharacter?.id ?? null;
+  const token = ownCharacterId ? view?.board.tokens.find(item => item.characterId === ownCharacterId) : undefined;
+  const ownCharacter = ownCharacterId ? characters.find(character => character.id === ownCharacterId) : undefined;
+  const activeId = m?.snapshot?.initiative.find(entry => entry.isActive)?.characterId ?? null;
+
+  const onTap = (_cell: BoardCell, hit: BoardHit | null) => {
+    if (hit?.kind === 'token') setSelectedId(hit.id);
+  };
+  const submitMove = async (characterId: string, cell: BoardCell) => {
+    if (!ownCharacterId || characterId !== ownCharacterId || sending) return;
+    setSending(true);
+    try {
+      await m?.submitTokenMove(characterId, { q: cell.q, r: cell.r });
+    } catch (error) {
+      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not send movement.');
+    } finally {
+      setSending(false);
+    }
+  };
+  const submitAction = async () => {
+    if (!ownCharacterId || sending) return;
+    const parsedCost = Number(apCost);
+    setSending(true);
+    try {
+      await m?.submitCombatAction({
+        characterId: ownCharacterId,
+        kind: actionKind,
+        summary: actionSummary.trim(),
+        apCost: parsedCost,
+        ...(selectedId && selectedId !== ownCharacterId ? { targetCharacterId: selectedId } : {}),
+      });
+      setActionSummary('');
+    } catch (error) {
+      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not send combat action.');
+    } finally {
+      setSending(false);
+    }
+  };
+  const chooseAppearanceImage = async (target: 'portrait' | 'board') => {
+    if (!ownCharacterId || !view || sending) return;
+    const picked = await pickBoardImage(view.board, 0, 0.8, {
+      maxLength: 2_500_000,
+      totalLimit: null,
+    });
+    if (!picked || 'error' in picked) {
+      if (picked && typeof window !== 'undefined') window.alert(picked.error);
+      return;
+    }
+    setSending(true);
+    try {
+      const assetId = await m?.uploadAppearanceImage(ownCharacterId, picked.uri);
+      if (!assetId) throw new Error('Could not upload that image.');
+      await m?.submitAppearanceUpdate({
+        characterId: ownCharacterId,
+        ...(target === 'portrait' ? { portraitAssetId: assetId } : { boardImageAssetId: assetId }),
+      });
+    } catch (error) {
+      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not update appearance.');
+    } finally {
+      setSending(false);
+    }
+  };
+  const clearAppearanceImage = async (target: 'portrait' | 'board') => {
+    if (!ownCharacterId || sending) return;
+    setSending(true);
+    try {
+      await m?.submitAppearanceUpdate({
+        characterId: ownCharacterId,
+        ...(target === 'portrait' ? { portraitAssetId: null } : { boardImageAssetId: null }),
+      });
+    } catch (error) {
+      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not clear appearance.');
+    } finally {
+      setSending(false);
+    }
+  };
+  const searchHostCatalog = (type: Fo3RecordType, query: string): Promise<Fo3Record[]> => {
+    if (!ownCharacterId || !m) return Promise.resolve([]);
+    return m.searchFo3Catalog(ownCharacterId, type, query);
+  };
+  const saveFo3Appearance = async (fo3Appearance: Fo3Appearance | undefined) => {
+    if (!ownCharacterId) return;
+    try {
+      await m?.submitAppearanceUpdate({ characterId: ownCharacterId, fo3Appearance: fo3Appearance ?? null });
+    } catch (error) {
+      if (typeof window !== 'undefined') window.alert(error instanceof Error ? error.message : 'Could not update the 3D appearance.');
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
+      <View style={{
+        flex: 1, backgroundColor: c.background,
+        paddingTop: Platform.OS === 'web' ? 67 : insets.top,
+        paddingBottom: Platform.OS === 'web' ? 34 : insets.bottom,
+      }}>
+        <View style={{
+          minHeight: 52, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row',
+          alignItems: 'center', gap: 8, borderBottomWidth: 1, borderColor: c.border,
+        }}>
+          <Text style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 13, flex: 1 }}>
+            {view?.mapName ?? 'Multiplayer Combat Visualizer'}
+          </Text>
+          <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
+            {mode.toUpperCase()} · {m?.role === 'player' ? 'PLAYER VIEW' : 'HOST'}
+          </Text>
+          <Touch onPress={() => setMode(mode === '2d' ? '3d' : '2d')} accessibilityLabel={`Switch to ${mode === '2d' ? '3D' : '2D'} view`}
+            style={{ padding: 8, borderRadius: 7, borderWidth: 1, borderColor: c.border }}>
+            <Feather name={mode === '2d' ? 'box' : 'map'} size={16} color={c.foreground} />
+          </Touch>
+          <Touch onPress={onClose} accessibilityLabel="Close combat visualizer"
+            style={{ padding: 8, borderRadius: 7, borderWidth: 1, borderColor: c.border }}>
+            <Feather name="x" size={17} color={c.foreground} />
+          </Touch>
+        </View>
+
+        <View style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+          {view ? mode === '2d' ? (
+            <BoardCanvas
+              board={view.board}
+              characters={characters}
+              obstacleLibrary={obstacleLibrary}
+              selectedId={selectedId}
+              attackerId={null}
+              defenderId={null}
+              activeId={activeId}
+              dragEnabled={!!ownCharacterId}
+              dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
+              cameraControlsEnabled
+              centerRef={initialCenter}
+              onTap={onTap}
+              onDrop={submitMove}
+            />
+          ) : (
+            <Board3DCanvas
+              board={view.board}
+              characters={characters}
+              obstacleLibrary={obstacleLibrary}
+              selectedId={selectedId}
+              attackerId={null}
+              defenderId={null}
+              activeId={activeId}
+              centerRef={initialCenter}
+              panMode={false}
+              cameraControlsEnabled
+              dragEnabled={!!ownCharacterId}
+              dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
+              initialFocusCell={token ? { q: token.q, r: token.r } : undefined}
+              onTap={onTap}
+              onDrop={submitMove}
+              onFallback={() => {}}
+            />
+          ) : (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+              <Text style={{ color: c.foreground, fontSize: 13, textAlign: 'center' }}>
+                {m?.role === 'player'
+                  ? 'Waiting for the GM to share a tactical board.'
+                  : 'Join a multiplayer session to view the shared board.'}
+              </Text>
+            </View>
+          )}
+
+          {ownCharacterId ? (
+            <View style={{
+              position: 'absolute', left: 10, right: 10, bottom: 10, padding: 10, gap: 7,
+              borderRadius: 10, borderWidth: 1, borderColor: c.border,
+              backgroundColor: c.background, maxWidth: 520, alignSelf: 'center',
+            }}>
+              <Text style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                {m?.assignedCharacter?.name ?? 'Assigned character'}{activeId === ownCharacterId ? ' · YOUR TURN' : ''}
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
+                Drag your selected token to move. Host turn and movement rules are checked before changes apply.
+                {fo3AssetsActive ? ' Local FO3/FNV assets are available for 3D appearance.' : ''}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
+                {(['attack', 'reload', 'use-item', 'interact'] as const).map(kind => (
+                  <Touch key={kind} onPress={() => {
+                    setActionKind(kind);
+                    setActionSummary(kind === 'use-item' ? 'Use item' : kind === 'interact' ? 'Interact' : kind[0].toUpperCase() + kind.slice(1));
+                  }} style={{
+                    paddingHorizontal: 7, paddingVertical: 6, borderRadius: 6, borderWidth: 1,
+                    borderColor: actionKind === kind ? c.primary : c.border,
+                  }}>
+                    <Text style={{ color: actionKind === kind ? c.primary : c.foreground, fontSize: 8 }}>{kind.toUpperCase()}</Text>
+                  </Touch>
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <TextInput value={actionSummary} onChangeText={setActionSummary} placeholder="Describe the action"
+                  placeholderTextColor={c.mutedForeground} style={{
+                    flex: 1, minWidth: 0, color: c.foreground, borderWidth: 1, borderColor: c.border,
+                    borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6, fontSize: 10,
+                  }} />
+                <TextInput value={apCost} onChangeText={setApCost} keyboardType="number-pad"
+                  accessibilityLabel="Action AP cost" style={{
+                    width: 46, color: c.foreground, borderWidth: 1, borderColor: c.border,
+                    borderRadius: 6, paddingHorizontal: 6, paddingVertical: 6, fontSize: 10, textAlign: 'center',
+                  }} />
+                <Touch onPress={submitAction} disabled={sending || !actionSummary.trim()} style={{
+                  paddingHorizontal: 9, paddingVertical: 7, borderRadius: 6, borderWidth: 1, borderColor: c.primary,
+                  opacity: sending || !actionSummary.trim() ? 0.5 : 1,
+                }}>
+                  <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 8 }}>
+                    {sending ? 'SENDING' : 'SEND ACTION'}
+                  </Text>
+                </Touch>
+              </View>
+              {ownCharacter && token && view ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                  <Touch onPress={() => chooseAppearanceImage('portrait')} disabled={sending} style={{
+                    paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: c.border,
+                    opacity: sending ? 0.5 : 1,
+                  }}>
+                    <Text style={{ color: c.foreground, fontSize: 8 }}>EDIT PORTRAIT</Text>
+                  </Touch>
+                  <Touch onPress={() => chooseAppearanceImage('board')} disabled={sending} style={{
+                    paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: c.border,
+                    opacity: sending ? 0.5 : 1,
+                  }}>
+                    <Text style={{ color: c.foreground, fontSize: 8 }}>EDIT STANDEE SPRITE</Text>
+                  </Touch>
+                  <Touch onPress={() => setCreatorOpen(true)} style={{
+                    paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: c.border,
+                  }}>
+                    <Text style={{ color: c.foreground, fontSize: 8 }}>EDIT FO3/FNV LOOK</Text>
+                  </Touch>
+                  {ownCharacter.portrait ? (
+                    <Touch onPress={() => clearAppearanceImage('portrait')} disabled={sending} style={{
+                      paddingHorizontal: 7, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: c.border,
+                    }}>
+                      <Text style={{ color: c.mutedForeground, fontSize: 8 }}>CLEAR PORTRAIT</Text>
+                    </Touch>
+                  ) : null}
+                  {ownCharacter.boardAppearance?.imageDataUri ? (
+                    <Touch onPress={() => clearAppearanceImage('board')} disabled={sending} style={{
+                      paddingHorizontal: 7, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: c.border,
+                    }}>
+                      <Text style={{ color: c.mutedForeground, fontSize: 8 }}>CLEAR SPRITE</Text>
+                    </Touch>
+                  ) : null}
+                </View>
+              ) : null}
+              {m?.intentResult && (
+                <Text style={{ color: m.intentResult.ok ? c.primary : c.destructive, fontSize: 9 }}>
+                  {m.intentResult.message}
+                </Text>
+              )}
+            </View>
+          ) : null}
+        </View>
+      </View>
+      {creatorOpen && ownCharacter && token && view ? (
+        <Fo3CharacterCreatorModal
+          board={view.board}
+          character={ownCharacter}
+          token={token}
+          remoteSearch={searchHostCatalog}
+          onClose={() => setCreatorOpen(false)}
+          onSave={saveFo3Appearance}
+        />
+      ) : null}
+    </Modal>
+  );
+}

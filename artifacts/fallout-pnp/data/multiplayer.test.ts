@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildAssignedCharacterSheet, buildSessionSnapshot, isSessionSnapshot, validatePlayerRequest } from './multiplayer.ts';
+import {
+  buildAssignedCharacterSheet, buildSessionSnapshot, isSessionSnapshot, validatePlayerAppearanceUpdate,
+  validatePlayerCombatAction, validatePlayerRequest, validatePlayerTokenMove,
+} from './multiplayer.ts';
+import { assetIdFor } from './multiplayerSync.ts';
 import type { Character } from '../context/types.ts';
 
 const character = {
@@ -49,4 +53,26 @@ test('player action requests are bounded and require a supported request type', 
   assert.equal(validatePlayerRequest({ id: 'r3', kind: 'admin', characterId: null, summary: 'x', createdAt: 1 }), false);
   assert.equal(validatePlayerRequest({ id: 'r4', kind: 'action', characterId: null, summary: 'x'.repeat(181), createdAt: 1 }), false);
   assert.equal(validatePlayerRequest({ id: 'r5', kind: 'token-move', characterId: 'pc-1', summary: 'Move', createdAt: 1, requestedTokenCell: { q: 1000000, r: 0 } }), false);
+});
+
+test('player intents validate moves, AP declarations, appearance recipes, and image references', () => {
+  assert.equal(validatePlayerTokenMove({ id: 'move-1', characterId: 'pc-1', cell: { q: -4, r: 2 } }), true);
+  assert.equal(validatePlayerTokenMove({ id: 'move-2', characterId: 'pc-1', cell: { q: 1.5, r: 2 } }), false);
+  assert.equal(validatePlayerCombatAction({
+    id: 'action-1', characterId: 'pc-1', kind: 'attack', summary: 'Fire at raider', apCost: 2, targetCharacterId: 'npc-1',
+  }), true);
+  assert.equal(validatePlayerCombatAction({
+    id: 'action-2', characterId: 'pc-1', kind: 'destroy-campaign', summary: 'x', apCost: 1,
+  }), false);
+  const imageId = assetIdFor('data:image/png;base64,AAAA');
+  assert.equal(validatePlayerAppearanceUpdate({
+    id: 'appearance-1', characterId: 'pc-1', portraitAssetId: imageId,
+    fo3Appearance: { raceKey: 'human', hairFormId: 42, hairColor: 0x3a2615, idle: 'meshes\\characters\\_male\\idle.kf' },
+  }), true);
+  assert.equal(validatePlayerAppearanceUpdate({
+    id: 'appearance-2', characterId: 'pc-1', fo3Appearance: { extraModels: ['meshes\\..\\private.nif'] },
+  }), false);
+  assert.equal(validatePlayerAppearanceUpdate({
+    id: 'appearance-3', characterId: 'pc-1', boardImageAssetId: 'not-an-asset-id',
+  }), false);
 });

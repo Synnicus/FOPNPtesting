@@ -17,6 +17,7 @@ import CharacterAvatar from '@/components/CharacterAvatar';
 import { PortraitCardBackground } from '@/components/PortraitCardBackground';
 import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
+import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import { findVehicleCrewAssignment } from '@/components/tactical/crew';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
@@ -1063,6 +1064,7 @@ export default function CombatScreen() {
   const mobileWebLandscape = useMobileWebLandscape();
   const stackCombatantCards = windowWidth < 420 || fontScale > 1.2;
   const app = useApp();
+  const multiplayer = useOptionalMultiplayer();
   const { completeAction } = useAppTour();
   const [isScreenFocused, setIsScreenFocused] = useState(false);
   const [isAppActive, setIsAppActive] = useState(
@@ -1299,6 +1301,11 @@ export default function CombatScreen() {
   // Modifiers
   const [manualRangeMod, setRangeMod] = useState(0);
   const [showBoard, setShowBoard] = useState(false);
+  useEffect(() => {
+    if (!multiplayer?.combatVisualizerRequested) return;
+    setShowBoard(true);
+    multiplayer.consumeCombatVisualizerRequest();
+  }, [multiplayer?.combatVisualizerRequested, multiplayer?.consumeCombatVisualizerRequest]);
   const visualizerBackHandlerRef = useRef<(() => boolean) | null>(null);
   const registerVisualizerBackHandler = useCallback((handler: (() => boolean) | null) => {
     visualizerBackHandlerRef.current = handler;

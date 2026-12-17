@@ -7,9 +7,17 @@ import {
   buildAssignedCharacterSheet,
   buildSessionSnapshot,
   isSessionSnapshot,
+  validatePlayerCombatAction,
+  validatePlayerAppearanceUpdate,
+  validatePlayerIntentResult,
   validatePlayerRequest,
+  validatePlayerTokenMove,
   type AssignedCharacterSheet,
+  type PlayerCombatActionIntent,
+  type PlayerAppearanceUpdateIntent,
   type PlayerActionRequest,
+  type PlayerIntentResult,
+  type PlayerTokenMoveIntent,
   type SessionParticipantProfile,
   type SessionSnapshot,
 } from '@/data/multiplayer';
@@ -34,12 +42,97 @@ import {
   setPlayerPermissionDeniedHandler,
   setPlayerPermissions,
 } from '@/data/playerPermissions';
+import { getFo3Library } from '@/data/fo3/library';
+import { searchRecords, type Fo3Record, type Fo3RecordType } from '@/data/fo3/esm';
+import { FO3_RACE_KEYS, listIdleAnimations, resolveFo3Subject } from '@/data/fo3/mapping';
+import type { Fo3Appearance } from '@/context/types';
+import type { Fo3CombatEvent } from '@/components/tactical/fo3AnimationController';
+import { receiveFo3CombatEvent, subscribeFo3CombatEvents } from '@/components/tactical/fo3Standee';
 
 const MULTIPLAYER_APP_ID = `fallout-pnp-2.0-${process.env.EXPO_PUBLIC_REPL_ID ?? 'local'}`;
 const DISCORD_CLIENT_ID = process.env.EXPO_PUBLIC_DISCORD_CLIENT_ID?.trim() ?? '';
 
 const LAST_SESSION_KEY = 'fallout-pnp-multiplayer-last-session';
 const LOBBY_DISCOVERY_TIMEOUT_MS = 30_000;
+const FO3_CATALOG_TYPES: readonly Fo3RecordType[] = ['NPC_', 'CREA', 'RACE', 'HAIR', 'HDPT', 'ARMO', 'WEAP', 'EYES'];
+
+interface Fo3CatalogSearchRequest {
+  id: string;
+  characterId: string;
+  type: Fo3RecordType;
+  query: string;
+}
+interface Fo3CatalogSearchResponse { id: string; records: Fo3Record[] }
+interface Fo3CombatEventMessage { characterId: string; event: Fo3CombatEvent }
+
+function isFo3CombatEventMessage(value: unknown): value is Fo3CombatEventMessage {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Partial<Fo3CombatEventMessage>;
+  if (typeof message.characterId !== 'string' || message.characterId.length > 128 || !message.event) return false;
+  const event = message.event;
+  if (event.type === 'move') return ['walk', 'run', 'sneak'].includes(event.gait);
+  if (event.type === 'stance') return ['standing', 'crouch', 'prone', 'unconscious', 'dead'].includes(event.stance);
+  return ['stop', 'equip', 'ready', 'aim', 'fire', 'melee', 'reload', 'hit', 'stimpak'].includes(event.type);
+}
+
+function isFo3CatalogSearchRequest(value: unknown): value is Fo3CatalogSearchRequest {
+  if (!value || typeof value !== 'object') return false;
+  const request = value as Partial<Fo3CatalogSearchRequest>;
+  return typeof request.id === 'string' && request.id.length <= 128
+    && typeof request.characterId === 'string' && request.characterId.length <= 128
+    && FO3_CATALOG_TYPES.includes(request.type as Fo3RecordType)
+    && typeof request.query === 'string' && request.query.length <= 80;
+}
+
+function isFo3CatalogSearchResponse(value: unknown): value is Fo3CatalogSearchResponse {
+  if (!value || typeof value !== 'object') return false;
+  const response = value as Partial<Fo3CatalogSearchResponse>;
+  return typeof response.id === 'string' && response.id.length <= 128
+    && Array.isArray(response.records) && response.records.length <= 40
+    && response.records.every(record => !!record && typeof record === 'object'
+      && FO3_CATALOG_TYPES.includes(record.type)
+      && Number.isInteger(record.formId) && record.formId >= 0 && record.formId <= 0xffffffff
+      && typeof record.plugin === 'string' && record.plugin.length <= 120
+      && typeof record.editorId === 'string' && record.editorId.length <= 240
+      && typeof record.name === 'string' && record.name.length <= 240
+      && (record.model === undefined || (typeof record.model === 'string' && record.model.length <= 320))
+      && (record.items === undefined || (Array.isArray(record.items) && record.items.length <= 64
+        && record.items.every(id => Number.isInteger(id) && id >= 0 && id <= 0xffffffff))));
+}
+
+function normalizePlayerFo3Appearance(value: Fo3Appearance | null, race: string): Fo3Appearance | undefined {
+  if (value === null) return undefined;
+  const next: Fo3Appearance = { ...value };
+  if (next.raceKey && !FO3_RACE_KEYS.includes(next.raceKey as typeof FO3_RACE_KEYS[number])) delete next.raceKey;
+  // Model paths are always derived locally from the selected form IDs. Never accept paths from a peer.
+  delete next.extraModels;
+  if (next.hairColor !== undefined && next.hairColor > 0xffffff) delete next.hairColor;
+  const index = getFo3Library().index;
+  const expected: [keyof Fo3Appearance, Fo3RecordType][] = [
+    ['presetFormId', 'NPC_'], ['hairFormId', 'HAIR'], ['armorFormId', 'ARMO'],
+    ['headgearFormId', 'ARMO'], ['weaponFormId', 'WEAP'],
+  ];
+  for (const [field, type] of expected) {
+    const id = next[field];
+    if (typeof id === 'number' && index) {
+      const record = index.byFormId.get(id);
+      if (!record || (field === 'presetFormId' ? !['NPC_', 'CREA'].includes(record.type) : record.type !== type)) {
+        delete next[field];
+      }
+    }
+  }
+  if (next.headPartFormIds && index) {
+    next.headPartFormIds = next.headPartFormIds.filter(id => index.byFormId.get(id)?.type === 'HDPT');
+    if (!next.headPartFormIds.length) delete next.headPartFormIds;
+  }
+  if (next.idle) {
+    const subject = resolveFo3Subject(next.raceKey ?? race);
+    if (getFo3Library().status === 'ready' && (!subject || !listIdleAnimations(subject).includes(next.idle))) {
+      delete next.idle;
+    }
+  }
+  return next;
+}
 
 export interface LastSession {
   role: 'host' | 'player';
@@ -115,6 +208,17 @@ interface MultiplayerContextValue {
   setDiscordIdentity: (discordUserId: string | null) => void;
   assignCharacter: (userId: string, characterId: string | null) => void;
   submitRequest: (request: Omit<PlayerActionRequest, 'id' | 'createdAt' | 'status' | 'fromPeerId'>) => Promise<void>;
+  /** Player-to-host, host-validated tactical token movement. */
+  submitTokenMove: (characterId: string, cell: { q: number; r: number }) => Promise<void>;
+  /** Player-to-host, host-validated AP-consuming combat declaration. */
+  submitCombatAction: (action: Omit<PlayerCombatActionIntent, 'id'>) => Promise<void>;
+  uploadAppearanceImage: (characterId: string, data: string) => Promise<string>;
+  submitAppearanceUpdate: (update: Omit<PlayerAppearanceUpdateIntent, 'id'>) => Promise<void>;
+  searchFo3Catalog: (characterId: string, type: Fo3RecordType, query: string) => Promise<Fo3Record[]>;
+  intentResult: PlayerIntentResult | null;
+  combatVisualizerRequested: boolean;
+  requestCombatVisualizer: () => void;
+  consumeCombatVisualizerRequest: () => void;
   resolveRequest: (requestId: string, accepted: boolean) => void;
 }
 
@@ -135,6 +239,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const boardSyncRef = useRef<BoardSyncController | null>(null);
   const syncListenersRef = useRef(new Set<(events: SyncEvent[]) => void>());
   const [assignedCharacter, setAssignedCharacter] = useState<AssignedCharacterSheet | null>(null);
+  const [intentResult, setIntentResult] = useState<PlayerIntentResult | null>(null);
+  const [combatVisualizerRequested, setCombatVisualizerRequested] = useState(false);
   const [requests, setRequests] = useState<PlayerActionRequest[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [displayName, setDisplayNameState] = useState('Wasteland Player');
@@ -166,6 +272,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
   const requestActionRef = useRef<import('trystero').MessageAction<Omit<PlayerActionRequest, 'fromPeerId' | 'status'>> | null>(null);
+  const playerMoveActionRef = useRef<import('trystero').MessageAction<PlayerTokenMoveIntent> | null>(null);
+  const playerCombatActionRef = useRef<import('trystero').MessageAction<PlayerCombatActionIntent> | null>(null);
+  const playerAppearanceActionRef = useRef<import('trystero').MessageAction<PlayerAppearanceUpdateIntent> | null>(null);
+  const intentResultActionRef = useRef<import('trystero').MessageAction<PlayerIntentResult> | null>(null);
+  const fo3CatalogSearchActionRef = useRef<import('trystero').MessageAction<Fo3CatalogSearchRequest> | null>(null);
+  const fo3CombatActionRef = useRef<import('trystero').MessageAction<Fo3CombatEventMessage> | null>(null);
   const responseActionRef = useRef<import('trystero').MessageAction<{ requestId: string; accepted: boolean }> | null>(null);
   const profileRef = useRef<import('trystero').UserState<SessionParticipantProfile> | null>(null);
   const voiceRef = useRef<import('trystero').UserState<{ speaking: boolean }> | null>(null);
@@ -176,6 +288,22 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const isHostRef = useRef(false);
   const unsubsRef = useRef<(() => void)[]>([]);
   const requestRateRef = useRef(new Map<string, number[]>());
+  const intentRateRef = useRef(new Map<string, number[]>());
+  const appearanceRateRef = useRef(new Map<string, number[]>());
+  const fo3SearchRateRef = useRef(new Map<string, number[]>());
+  const handledIntentIdsRef = useRef(new Set<string>());
+  const uploadedPlayerAssetsRef = useRef(new Map<string, string>());
+  const fo3SearchRequestsRef = useRef(new Map<string, {
+    resolve: (records: Fo3Record[]) => void;
+    reject: (error: Error) => void;
+    timeout: ReturnType<typeof setTimeout>;
+  }>());
+  const latestAppRef = useRef(app);
+  latestAppRef.current = app;
+  const assignmentsRef = useRef(assignments);
+  assignmentsRef.current = assignments;
+  const restrictPlayersRef = useRef(restrictPlayers);
+  restrictPlayersRef.current = restrictPlayers;
 
   const available = Platform.OS === 'web';
 
@@ -286,6 +414,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     snapshotStateRef.current = null;
     sheetActionRef.current = null;
     requestActionRef.current = null;
+    playerMoveActionRef.current = null;
+    playerCombatActionRef.current = null;
+    playerAppearanceActionRef.current = null;
+    intentResultActionRef.current = null;
+    fo3CatalogSearchActionRef.current = null;
+    fo3CombatActionRef.current = null;
     responseActionRef.current = null;
     profileRef.current = null;
     selfUserIdRef.current = null;
@@ -293,6 +427,16 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     boardSyncRef.current = null;
     setSyncedView(null);
     requestRateRef.current.clear();
+    intentRateRef.current.clear();
+    appearanceRateRef.current.clear();
+    fo3SearchRateRef.current.clear();
+    handledIntentIdsRef.current.clear();
+    uploadedPlayerAssetsRef.current.clear();
+    fo3SearchRequestsRef.current.forEach(request => {
+      clearTimeout(request.timeout);
+      request.reject(new Error('The multiplayer session ended before the search completed.'));
+    });
+    fo3SearchRequestsRef.current.clear();
     if (currentLobby) await currentLobby.leave().catch(() => {});
     if (currentRoom) await currentRoom.leave().catch(() => {});
     setSelfUserId(null);
@@ -306,6 +450,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setPeers([]);
     setSnapshot(null);
     setAssignedCharacter(null);
+    setIntentResult(null);
+    setCombatVisualizerRequested(false);
     setRequests([]);
     setAssignments({});
     setError(null);
@@ -361,6 +507,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const sheetAction = room.makeAction<{ character: AssignedCharacterSheet | null }>('assigned-sheet', { roles: 'admin' });
       const requestAction = room.makeAction<Omit<PlayerActionRequest, 'fromPeerId' | 'status'>>('player-request');
       const responseAction = room.makeAction<{ requestId: string; accepted: boolean }>('player-request-response', { roles: 'admin' });
+      const playerMoveAction = room.makeAction<PlayerTokenMoveIntent>('player-token-move');
+      const playerCombatAction = room.makeAction<PlayerCombatActionIntent>('player-combat-action');
+      const playerAppearanceAction = room.makeAction<PlayerAppearanceUpdateIntent>('player-appearance-update');
+      const intentResultAction = room.makeAction<PlayerIntentResult>('player-intent-result', { roles: 'admin' });
+      const fo3CatalogSearchAction = room.makeAction<Fo3CatalogSearchRequest>('fo3-catalog-search');
+      const fo3CatalogResultAction = room.makeAction<Fo3CatalogSearchResponse>('fo3-catalog-results', { roles: 'admin' });
+      const fo3CombatAction = room.makeAction<Fo3CombatEventMessage>('fo3-combat-event', { roles: 'admin' });
       const selectedDiscordUser = discordParticipants.find(item => item.id === selectedDiscordUserId);
       const initialProfile: SessionParticipantProfile = {
         displayName: roomDisplayName,
@@ -379,6 +532,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       sheetActionRef.current = sheetAction;
       requestActionRef.current = requestAction;
       responseActionRef.current = responseAction;
+      playerMoveActionRef.current = playerMoveAction;
+      playerCombatActionRef.current = playerCombatAction;
+      playerAppearanceActionRef.current = playerAppearanceAction;
+      intentResultActionRef.current = intentResultAction;
+      fo3CatalogSearchActionRef.current = fo3CatalogSearchAction;
+      fo3CombatActionRef.current = fo3CombatAction;
       profileRef.current = profile;
       voiceRef.current = voice;
       assignmentsStateRef.current = assignmentsState;
@@ -388,6 +547,17 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         onView: setSyncedView,
         onEvents: events => { syncListenersRef.current.forEach(listener => listener(events)); },
         onAssetsChanged: () => setAssetVersion(version => version + 1),
+        authorizePlayerAsset: (peerId, characterId) => {
+          const peer = room.getPeers()[peerId];
+          return !!peer?.userId && assignmentsRef.current[peer.userId] === characterId;
+        },
+        onPlayerAsset: (peerId, characterId, id, data) => {
+          uploadedPlayerAssetsRef.current.set(`${peerId}|${characterId}|${id}`, data);
+          if (uploadedPlayerAssetsRef.current.size > 32) {
+            const oldest = uploadedPlayerAssetsRef.current.keys().next().value;
+            if (oldest) uploadedPlayerAssetsRef.current.delete(oldest);
+          }
+        },
       });
       boardSyncRef.current = boardSync;
       unsubsRef.current.push(() => boardSync.dispose());
@@ -416,6 +586,171 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         setRequests(current => current.map(item => item.id === packet.requestId
           ? { ...item, status: packet.accepted ? 'approved' : 'declined' }
           : item));
+      }));
+      const reportIntent = (peerId: string, result: PlayerIntentResult) => {
+        intentResultAction.send(result, { target: peerId }).catch(() => {});
+      };
+      const playerTurnAllowed = (characterId: string) => {
+        const current = latestAppRef.current;
+        if (!restrictPlayersRef.current || !current.combatActive) return true;
+        const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+        return activeEntry?.characterId === characterId;
+      };
+      const allowIntent = (intentId: string, characterId: string, peerId: string): string | null => {
+        const now = Date.now();
+        const recent = (intentRateRef.current.get(peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 20) return 'Too many actions were sent. Wait a few seconds and try again.';
+        recent.push(now);
+        intentRateRef.current.set(peerId, recent);
+        if (handledIntentIdsRef.current.has(intentId)) return 'This action was already received.';
+        handledIntentIdsRef.current.add(intentId);
+        if (handledIntentIdsRef.current.size > 500) {
+          const first = handledIntentIdsRef.current.values().next().value;
+          if (first) handledIntentIdsRef.current.delete(first);
+        }
+        const peer = room.getPeers()[peerId];
+        const assignedId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
+        if (!assignedId || assignedId !== characterId) return 'The GM has not assigned that character to your account.';
+        const actor = latestAppRef.current.characters.find(character => character.id === characterId && !character.inStorage);
+        if (!actor || !latestAppRef.current.tacticalBoard.tokens.some(token => token.characterId === characterId)) {
+          return 'That character is no longer on the tactical board.';
+        }
+        if (!playerTurnAllowed(characterId)) return 'The GM has locked actions to the active turn.';
+        return null;
+      };
+      unsubsRef.current.push(playerMoveAction.onMessage((intent, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerTokenMove(intent)) return;
+        const rejected = allowIntent(intent.id, intent.characterId, ctx.peerId);
+        if (rejected) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: rejected });
+        try {
+          latestAppRef.current.moveTacticalToken(
+            intent.characterId,
+            intent.cell,
+            false,
+            !restrictPlayersRef.current,
+          );
+          reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Movement applied by the host.' });
+        } catch (cause) {
+          reportIntent(ctx.peerId, {
+            id: intent.id,
+            ok: false,
+            message: cause instanceof Error ? cause.message.slice(0, 240) : 'The host rejected this move.',
+          });
+        }
+      }));
+      unsubsRef.current.push(playerCombatAction.onMessage((intent, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCombatAction(intent)) return;
+        const rejected = allowIntent(intent.id, intent.characterId, ctx.peerId);
+        if (rejected) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: rejected });
+        const current = latestAppRef.current;
+        const target = intent.targetCharacterId
+          ? current.characters.find(character => character.id === intent.targetCharacterId && !character.inStorage)
+          : undefined;
+        if (intent.targetCharacterId && !target) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The selected target is no longer available.' });
+        }
+        if (intent.apCost > 0 && !current.spendAP(intent.characterId, intent.apCost)) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That character does not have enough AP.' });
+        }
+        if (intent.kind === 'attack') current.recordTacticalAttack(intent.characterId);
+        const actor = current.characters.find(character => character.id === intent.characterId);
+        current.addCombatLogEntry(
+          `${actor?.name ?? 'Player'}: ${intent.summary.trim().slice(0, 160)}`,
+          'action',
+          intent.characterId,
+          target?.id,
+        );
+        reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Action recorded and AP charged by the host.' });
+      }));
+      unsubsRef.current.push(playerAppearanceAction.onMessage((intent, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerAppearanceUpdate(intent)) return;
+        const now = Date.now();
+        const recent = (appearanceRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 8) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'Wait a few seconds before sending more appearance changes.' });
+        recent.push(now);
+        appearanceRateRef.current.set(ctx.peerId, recent);
+        const peer = room.getPeers()[ctx.peerId];
+        if (!peer?.userId || assignmentsRef.current[peer.userId] !== intent.characterId) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' });
+        }
+        const current = latestAppRef.current.characters.find(character => character.id === intent.characterId);
+        if (!current) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That character is no longer available.' });
+        const uploaded = (assetId: string | null | undefined) => assetId
+          ? uploadedPlayerAssetsRef.current.get(`${ctx.peerId}|${intent.characterId}|${assetId}`)
+          : undefined;
+        if ((intent.portraitAssetId && !uploaded(intent.portraitAssetId))
+          || (intent.boardImageAssetId && !uploaded(intent.boardImageAssetId))) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The image upload is incomplete. Try uploading it again.' });
+        }
+        const boardAppearance = { ...current.boardAppearance };
+        if (intent.boardImageAssetId !== undefined) {
+          if (intent.boardImageAssetId === null) delete boardAppearance.imageDataUri;
+          else boardAppearance.imageDataUri = uploaded(intent.boardImageAssetId);
+        }
+        const nextCharacter = {
+          ...current,
+          ...(intent.portraitAssetId !== undefined
+            ? { portrait: intent.portraitAssetId === null ? undefined : uploaded(intent.portraitAssetId) }
+            : {}),
+          ...(intent.boardImageAssetId !== undefined ? { boardAppearance } : {}),
+          ...(intent.fo3Appearance !== undefined
+            ? { fo3Appearance: normalizePlayerFo3Appearance(intent.fo3Appearance, current.race) }
+            : {}),
+        };
+        latestAppRef.current.updateCharacter(nextCharacter);
+        if (intent.portraitAssetId) uploadedPlayerAssetsRef.current.delete(`${ctx.peerId}|${intent.characterId}|${intent.portraitAssetId}`);
+        if (intent.boardImageAssetId) uploadedPlayerAssetsRef.current.delete(`${ctx.peerId}|${intent.characterId}|${intent.boardImageAssetId}`);
+        reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Appearance update accepted and shared by the GM.' });
+      }));
+      unsubsRef.current.push(intentResultAction.onMessage((result, ctx) => {
+        if (!ctx.roles.includes('admin') && validatePlayerIntentResult(result)) setIntentResult(result);
+      }));
+      unsubsRef.current.push(fo3CatalogSearchAction.onMessage((request, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !isFo3CatalogSearchRequest(request)) return;
+        const now = Date.now();
+        const recent = (fo3SearchRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 12) {
+          return fo3CatalogResultAction.send({ id: request.id, records: [] }, { target: ctx.peerId }).catch(() => {});
+        }
+        recent.push(now);
+        fo3SearchRateRef.current.set(ctx.peerId, recent);
+        const peer = room.getPeers()[ctx.peerId];
+        if (!peer?.userId || assignmentsRef.current[peer.userId] !== request.characterId) {
+          return fo3CatalogResultAction.send({ id: request.id, records: [] }, { target: ctx.peerId }).catch(() => {});
+        }
+        const index = getFo3Library().index;
+        const matches = index ? searchRecords(index, request.type, request.query, 40) : [];
+        const records = matches.map(record => ({
+          type: record.type,
+          formId: record.formId,
+          plugin: record.plugin.slice(0, 120),
+          editorId: record.editorId.slice(0, 240),
+          name: record.name.slice(0, 240),
+          ...(record.model ? { model: record.model.slice(0, 320) } : {}),
+          ...(record.race !== undefined ? { race: record.race } : {}),
+          ...(record.hair !== undefined ? { hair: record.hair } : {}),
+          ...(record.eyes !== undefined ? { eyes: record.eyes } : {}),
+          ...(record.hairColor !== undefined ? { hairColor: record.hairColor } : {}),
+          ...(record.items ? { items: record.items.slice(0, 64) } : {}),
+          ...(record.nifz ? { nifz: record.nifz.slice(0, 16) } : {}),
+          ...(record.kffz ? { kffz: record.kffz.slice(0, 16) } : {}),
+          ...(record.bipedFlags !== undefined ? { bipedFlags: record.bipedFlags } : {}),
+          ...(record.weaponAnimType !== undefined ? { weaponAnimType: record.weaponAnimType } : {}),
+        }));
+        fo3CatalogResultAction.send({ id: request.id, records }, { target: ctx.peerId }).catch(() => {});
+      }));
+      unsubsRef.current.push(fo3CatalogResultAction.onMessage((response, ctx) => {
+        if (ctx.roles.includes('admin') || !isFo3CatalogSearchResponse(response)) return;
+        const pending = fo3SearchRequestsRef.current.get(response.id);
+        if (!pending) return;
+        clearTimeout(pending.timeout);
+        fo3SearchRequestsRef.current.delete(response.id);
+        pending.resolve(response.records);
+      }));
+      unsubsRef.current.push(fo3CombatAction.onMessage((message, ctx) => {
+        if (ctx.roles.includes('admin') && isFo3CombatEventMessage(message)) {
+          receiveFo3CombatEvent(message.characterId, message.event);
+        }
       }));
       unsubsRef.current.push(assignmentsState.onChange((next, ctx) => {
         if (ctx.roles.includes('admin') && next) setAssignments({ ...next });
@@ -684,6 +1019,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
+  useEffect(() => subscribeFo3CombatEvents((characterId, event) => {
+    if (role !== 'host' || status !== 'hosting') return;
+    fo3CombatActionRef.current?.send({ characterId, event }).catch(() => {});
+  }), [role, status]);
+
   const submitRequest = useCallback(async (
     request: Omit<PlayerActionRequest, 'id' | 'createdAt' | 'status' | 'fromPeerId'>,
   ) => {
@@ -695,6 +1035,97 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     if (!host) throw new Error('The GM host is not connected yet.');
     await action.send({ ...request, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, createdAt: Date.now() }, { target: host[0] });
   }, [role]);
+
+  const submitTokenMove = useCallback(async (characterId: string, cell: { q: number; r: number }) => {
+    if (role !== 'player') throw new Error('Only a player client can move a token.');
+    const action = playerMoveActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) throw new Error('Join a multiplayer session first.');
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (!host) throw new Error('The GM host is not connected yet.');
+    const intent: PlayerTokenMoveIntent = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      characterId,
+      cell,
+    };
+    if (!validatePlayerTokenMove(intent)) throw new Error('That destination is not valid.');
+    await action.send(intent, { target: host[0] });
+  }, [role]);
+
+  const submitCombatAction = useCallback(async (actionDetails: Omit<PlayerCombatActionIntent, 'id'>) => {
+    if (role !== 'player') throw new Error('Only a player client can submit a combat action.');
+    const action = playerCombatActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) throw new Error('Join a multiplayer session first.');
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (!host) throw new Error('The GM host is not connected yet.');
+    const intent: PlayerCombatActionIntent = {
+      ...actionDetails,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    };
+    if (!validatePlayerCombatAction(intent)) throw new Error('That combat action is not valid.');
+    await action.send(intent, { target: host[0] });
+  }, [role]);
+
+  const uploadAppearanceImage = useCallback(async (characterId: string, data: string) => {
+    if (role !== 'player') throw new Error('Only a player client can upload character artwork.');
+    const sync = boardSyncRef.current;
+    if (!sync) throw new Error('Join a multiplayer session first.');
+    return sync.uploadAsset(characterId, data);
+  }, [role]);
+
+  const submitAppearanceUpdate = useCallback(async (update: Omit<PlayerAppearanceUpdateIntent, 'id'>) => {
+    if (role !== 'player') throw new Error('Only a player client can submit appearance changes.');
+    const action = playerAppearanceActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) throw new Error('Join a multiplayer session first.');
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (!host) throw new Error('The GM host is not connected yet.');
+    const intent: PlayerAppearanceUpdateIntent = {
+      ...update,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    };
+    if (!validatePlayerAppearanceUpdate(intent)) throw new Error('That appearance update is not valid.');
+    await action.send(intent, { target: host[0] });
+  }, [role]);
+
+  const searchFo3Catalog = useCallback(async (
+    characterId: string,
+    type: Fo3RecordType,
+    query: string,
+  ): Promise<Fo3Record[]> => {
+    if (role !== 'player') throw new Error('Only a player client can search the GM catalog.');
+    const action = fo3CatalogSearchActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) throw new Error('Join a multiplayer session first.');
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (!host) throw new Error('The GM host is not connected yet.');
+    const request: Fo3CatalogSearchRequest = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      characterId,
+      type,
+      query: query.slice(0, 80),
+    };
+    if (!isFo3CatalogSearchRequest(request)) throw new Error('That catalog search is not valid.');
+    return new Promise<Fo3Record[]>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        fo3SearchRequestsRef.current.delete(request.id);
+        reject(new Error('The GM catalog search timed out.'));
+      }, 10_000);
+      fo3SearchRequestsRef.current.set(request.id, { resolve, reject, timeout });
+      action.send(request, { target: host[0] }).catch(cause => {
+        clearTimeout(timeout);
+        fo3SearchRequestsRef.current.delete(request.id);
+        reject(cause instanceof Error ? cause : new Error('The GM catalog search could not be sent.'));
+      });
+    });
+  }, [role]);
+
+  const requestCombatVisualizer = useCallback(() => {
+    setCombatVisualizerRequested(true);
+    router.navigate('/(tabs)');
+  }, []);
+  const consumeCombatVisualizerRequest = useCallback(() => setCombatVisualizerRequested(false), []);
 
   const resolveRequest = useCallback((requestId: string, accepted: boolean) => {
     if (role !== 'host') return;
@@ -783,7 +1214,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
     discordParticipants, snapshot, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, setRestrictPlayers, playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
-    hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest, resolveRequest,
+    hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest,
+    submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
+    requestCombatVisualizer, consumeCombatVisualizerRequest,
+    combatVisualizerRequested, resolveRequest,
   };
 
   return <MultiplayerContext.Provider value={value}>{children}</MultiplayerContext.Provider>;

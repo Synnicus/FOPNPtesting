@@ -13,7 +13,6 @@ import { useMultiplayer } from '@/context/MultiplayerContext';
 import type { PlayerRequestKind } from '@/data/multiplayer';
 import { SpeakingIndicator } from '@/components/PlayerNameplate';
 import { normalizePassphrase } from '@/data/discordSession';
-import LiveBoardView from '@/components/LiveBoardView';
 
 function statusLabel(status: string, peerCount: number) {
   if (status === 'hosting') return `HOSTING · ${peerCount} PEER${peerCount === 1 ? '' : 'S'}`;
@@ -320,8 +319,16 @@ export default function MultiplayerLobby() {
                         </>
                       ) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>Ask the GM to assign your character from the party roster.</Text>}
                     </Section>
-                    <Section title="LIVE BOARD">
-                      <LiveBoardView />
+                    <Section title="COMBAT VISUALIZER">
+                      <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
+                        Open the host’s interactive tactical board for 2D or 3D viewing, camera controls, and your assigned character’s turn actions.
+                      </Text>
+                      <SmallButton label="OPEN COMBAT VISUALIZER" active onPress={m.requestCombatVisualizer} />
+                      {m.intentResult && (
+                        <Text testID="multiplayer-intent-result" style={{ color: m.intentResult.ok ? c.primary : c.destructive, fontSize: 9 }}>
+                          {m.intentResult.message}
+                        </Text>
+                      )}
                     </Section>
                     {m.snapshot && (
                       <Section title={`GM LIVE STATE · ${m.snapshot.campaignName}`}>

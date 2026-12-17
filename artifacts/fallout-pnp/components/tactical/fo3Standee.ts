@@ -16,6 +16,7 @@ let previewSpin = false;
 /** Rotate figures slowly (used by the creator's live preview). */
 export function setFo3PreviewSpin(enabled: boolean): void { previewSpin = enabled; }
 const registry = new Map<string, Registered>();
+const combatEventListeners = new Set<(characterId: string, event: Fo3CombatEvent) => void>();
 
 export function tickFo3Controllers(generation: number, deltaSeconds: number): void {
   for (const entry of registry.values()) {
@@ -33,6 +34,17 @@ export function releaseFo3Controllers(beforeGeneration: number): void {
 
 export function sendFo3CombatEvent(characterId: string, event: Fo3CombatEvent): void {
   void registry.get(characterId)?.controller.handle(event);
+  combatEventListeners.forEach(listener => listener(characterId, event));
+}
+
+/** Apply a host-broadcast event locally without echoing it back to peers. */
+export function receiveFo3CombatEvent(characterId: string, event: Fo3CombatEvent): void {
+  void registry.get(characterId)?.controller.handle(event);
+}
+
+export function subscribeFo3CombatEvents(listener: (characterId: string, event: Fo3CombatEvent) => void): () => void {
+  combatEventListeners.add(listener);
+  return () => combatEventListeners.delete(listener);
 }
 
 type Stance = 'standing' | 'crouch' | 'prone' | 'unconscious' | 'dead';
@@ -71,7 +83,21 @@ export async function buildFo3Figure(
   const appearance = character.fo3Appearance;
   const subject = resolveFo3Subject(appearance?.raceKey ?? character.race, raceTagIds);
   if (!subject) return null;
-  const parts = resolveFo3ModelParts(subject, appearance?.extraModels ?? []);
+  const index = getFo3Library().index;
+  const modelPathFor = (formId: number | undefined) => {
+    if (formId === undefined) return undefined;
+    const model = index?.byFormId.get(formId)?.model;
+    if (!model) return undefined;
+    return /^meshes[\\/]/i.test(model) ? model : `meshes\\${model}`;
+  };
+  const hairPath = modelPathFor(appearance?.hairFormId);
+  const recipeModels = [
+    hairPath,
+    ...(appearance?.headPartFormIds ?? []).map(modelPathFor),
+    modelPathFor(appearance?.armorFormId),
+    modelPathFor(appearance?.headgearFormId),
+  ].filter((path): path is string => !!path);
+  const parts = resolveFo3ModelParts(subject, [...new Set([...(appearance?.extraModels ?? []), ...recipeModels])]);
   if (parts.bodies.length === 0 && !parts.skeleton) return null;
   const shared = new Map<string, THREE.Object3D>();
   const root = new THREE.Group();
@@ -80,9 +106,12 @@ export async function buildFo3Figure(
   for (const path of sources) {
     if (!hasFo3Asset(path)) continue;
     try {
+      const partTint = hairPath && path.toLowerCase() === hairPath.toLowerCase() && appearance?.hairColor !== undefined
+        ? new THREE.Color(appearance.hairColor)
+        : appearance?.skinTone;
       const built = await buildNifModel(await readFo3Asset(path), {
         sharedNodes: shared,
-        tint: appearance?.skinTone,
+        tint: partTint,
       });
       root.add(built.root);
       first ??= built;

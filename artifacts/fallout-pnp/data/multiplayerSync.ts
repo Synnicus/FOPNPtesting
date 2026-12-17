@@ -1,5 +1,6 @@
-import type { ObstacleLibraryItem, TacticalBoard } from './tacticalBoard.ts';
+import { applyCharacterBoardAppearance, type ObstacleLibraryItem, type TacticalBoard } from './tacticalBoard.ts';
 import { MAX_BOARD_ASSET_LENGTH, isBoardImage } from './tacticalBoard.ts';
+import type { Character } from '../context/types.ts';
 
 /**
  * Wire protocol for live tactical-board sync. Pure and transport-free:
@@ -26,7 +27,17 @@ export interface SyncBoardView {
   mapName: string;
   board: SyncBoard;
   library: ObstacleLibraryItem[];
+  /** Minimal public character data required to render the host's tactical board. */
+  characters: SyncCharacterView[];
 }
+
+export type SyncCharacterView = Pick<Character,
+  'id' | 'name' | 'type' | 'race' | 'currentHp' | 'maxHp' | 'currentAP' | 'maxAP'
+  | 'isKnockedOut' | 'position' | 'inStorage' | 'raceTags' | 'vehicle' | 'portrait'
+  | 'portraitFit' | 'portraitOffset' | 'boardAppearance' | 'fo3Appearance'>;
+
+type SyncCharacterSource = Pick<Character, 'id' | 'inStorage'>
+  & Partial<Omit<SyncCharacterView, 'id' | 'inStorage'>>;
 
 // ── content-addressed asset ids ────────────────────────────────────────────
 
@@ -102,9 +113,10 @@ export interface BuiltBoardView { view: SyncBoardView; assets: Map<string, strin
 export function buildSyncBoardView(source: {
   map: { id: string; name: string; board: TacticalBoard };
   library: readonly ObstacleLibraryItem[];
-  characters: readonly { id: string; inStorage?: boolean }[];
+  characters: readonly SyncCharacterSource[];
 }): BuiltBoardView {
   const onBoard = new Set(source.characters.filter(character => !character.inStorage).map(character => character.id));
+  const characterById = new Map(source.characters.map(character => [character.id, character]));
   const usedLibrary = new Set(source.map.board.obstacles.map(obstacle => obstacle.libraryItemId).filter((id): id is string => !!id));
   const assets = new Map<string, string>();
   const externalize = (text: string): string | typeof REMOVE => {
@@ -118,8 +130,26 @@ export function buildSyncBoardView(source: {
     version: 1,
     mapId: source.map.id,
     mapName: source.map.name,
-    board: { ...source.map.board, tokens: source.map.board.tokens.filter(token => onBoard.has(token.characterId)) },
+    board: {
+      ...source.map.board,
+      tokens: source.map.board.tokens
+        .filter(token => onBoard.has(token.characterId))
+        .map(token => {
+          const character = characterById.get(token.characterId);
+          return character ? applyCharacterBoardAppearance(token, character as Character) : token;
+        }),
+    },
     library: source.library.filter(item => usedLibrary.has(item.id)),
+    characters: source.characters.filter(character => onBoard.has(character.id)).filter((character): character is SyncCharacterSource & SyncCharacterView =>
+      typeof character.name === 'string' && typeof character.type === 'string'
+      && typeof character.race === 'string' && typeof character.currentHp === 'number'
+      && typeof character.maxHp === 'number' && typeof character.currentAP === 'number'
+      && typeof character.maxAP === 'number' && typeof character.isKnockedOut === 'boolean'
+      && typeof character.position === 'string',
+    ).map(character => ({
+      ...character,
+      inStorage: character.inStorage,
+    })),
   }, externalize) as SyncBoardView;
   return { view, assets };
 }
@@ -146,6 +176,19 @@ export function hydrateBoardView(view: SyncBoardView, getAsset: (id: string) => 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+function validSyncCharacter(value: unknown): value is SyncCharacterView {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'string' && value.id.length <= 128
+    && (value.name === undefined || (typeof value.name === 'string' && value.name.length <= 160))
+    && (value.type === undefined || value.type === 'pc' || value.type === 'npc')
+    && (value.race === undefined || typeof value.race === 'string')
+    && (value.currentHp === undefined || (typeof value.currentHp === 'number' && Number.isFinite(value.currentHp)))
+    && (value.maxHp === undefined || (typeof value.maxHp === 'number' && Number.isFinite(value.maxHp)))
+    && (value.currentAP === undefined || (typeof value.currentAP === 'number' && Number.isFinite(value.currentAP)))
+    && (value.maxAP === undefined || (typeof value.maxAP === 'number' && Number.isFinite(value.maxAP)))
+    && (value.inStorage === undefined || typeof value.inStorage === 'boolean');
+}
+
 function hasInlineData(value: unknown): boolean {
   let found = false;
   transform(value, text => { if (text.startsWith('data:')) found = true; return text; });
@@ -170,7 +213,9 @@ function validBoardShape(board: unknown): board is SyncBoard {
 export function isSyncBoardView(value: unknown): value is SyncBoardView {
   if (!isRecord(value) || value.version !== 1) return false;
   if (typeof value.mapId !== 'string' || value.mapId.length > 128 || typeof value.mapName !== 'string' || value.mapName.length > 160) return false;
-  if (!validBoardShape(value.board) || !validItems(value.library, MAX_LIBRARY, 'id')) return false;
+  if (!validBoardShape(value.board) || !validItems(value.library, MAX_LIBRARY, 'id')
+    || !Array.isArray(value.characters) || value.characters.length > MAX_TOKENS
+    || !value.characters.every(validSyncCharacter)) return false;
   if (hasInlineData(value)) return false;
   if (collectAssetRefs(value).length > MAX_ASSET_REFS) return false;
   try { return JSON.stringify(value).length <= MAX_VIEW_JSON_CHARS; } catch { return false; }
@@ -188,6 +233,7 @@ export interface SyncDelta {
   tokens?: Keyed;
   obstacles?: Keyed;
   library?: Keyed;
+  characters?: Keyed;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -219,9 +265,11 @@ export function diffBoardView(prev: SyncBoardView, next: SyncBoardView, seq: num
   const tokens = keyedDiff(prev.board.tokens as never, next.board.tokens as never, 'characterId');
   const obstacles = keyedDiff(prev.board.obstacles as never, next.board.obstacles as never, 'id');
   const library = keyedDiff(prev.library as never, next.library as never, 'id');
+  const characters = keyedDiff(prev.characters as never, next.characters as never, 'id');
   if (tokens) delta.tokens = tokens;
   if (obstacles) delta.obstacles = obstacles;
   if (library) delta.library = library;
+  if (characters) delta.characters = characters;
   return Object.keys(delta).length > 2 ? delta : undefined;
 }
 
@@ -249,6 +297,7 @@ export function applyBoardDelta(view: SyncBoardView, delta: SyncDelta): SyncBoar
     mapName: delta.mapName ?? view.mapName,
     board: board as unknown as SyncBoard,
     library: applyKeyed(view.library as never, delta.library, 'id') as unknown as ObstacleLibraryItem[],
+    characters: applyKeyed(view.characters as never, delta.characters, 'id') as unknown as SyncCharacterView[],
   };
 }
 
@@ -268,7 +317,7 @@ export function isSyncDelta(value: unknown): value is SyncDelta {
     && (!Array.isArray(value.boardRemove) || !value.boardRemove.every(key => typeof key === 'string'
       && !['tokens', 'obstacles', 'grid', 'columns', 'rows', 'metersPerCell', 'version'].includes(key)))) return false;
   if (!validKeyed(value.tokens, MAX_TOKENS, 'characterId') || !validKeyed(value.obstacles, MAX_OBSTACLES, 'id')
-    || !validKeyed(value.library, MAX_LIBRARY, 'id')) return false;
+    || !validKeyed(value.library, MAX_LIBRARY, 'id') || !validKeyed(value.characters, MAX_TOKENS, 'id')) return false;
   if (hasInlineData(value)) return false;
   try { return JSON.stringify(value).length <= MAX_VIEW_JSON_CHARS; } catch { return false; }
 }

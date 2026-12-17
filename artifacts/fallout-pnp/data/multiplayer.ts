@@ -1,4 +1,6 @@
 import type { Character, CombatLogEntry, InitiativeEntry } from '../context/types';
+import type { Fo3Appearance } from '../context/types';
+import { assetLengthFromId } from './multiplayerSync.ts';
 
 export interface SessionParticipantProfile {
   displayName: string;
@@ -70,6 +72,103 @@ export interface PlayerActionRequest {
   createdAt: number;
   status: 'pending' | 'approved' | 'declined';
   fromPeerId: string;
+}
+
+export interface PlayerTokenMoveIntent {
+  characterId: string;
+  cell: { q: number; r: number };
+  id: string;
+}
+
+export type PlayerCombatActionKind = 'attack' | 'reload' | 'use-item' | 'interact';
+export interface PlayerCombatActionIntent {
+  id: string;
+  characterId: string;
+  kind: PlayerCombatActionKind;
+  summary: string;
+  apCost: number;
+  targetCharacterId?: string;
+}
+
+export interface PlayerIntentResult {
+  id: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface PlayerAppearanceUpdateIntent {
+  id: string;
+  characterId: string;
+  portraitAssetId?: string | null;
+  boardImageAssetId?: string | null;
+  fo3Appearance?: Fo3Appearance | null;
+}
+
+const safeId = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 128;
+
+export function validatePlayerTokenMove(value: unknown): value is PlayerTokenMoveIntent {
+  if (!value || typeof value !== 'object') return false;
+  const intent = value as Partial<PlayerTokenMoveIntent>;
+  return safeId(intent.id) && safeId(intent.characterId)
+    && !!intent.cell && Number.isInteger(intent.cell.q) && Math.abs(intent.cell.q) <= 5000
+    && Number.isInteger(intent.cell.r) && Math.abs(intent.cell.r) <= 5000;
+}
+
+export function validatePlayerCombatAction(value: unknown): value is PlayerCombatActionIntent {
+  if (!value || typeof value !== 'object') return false;
+  const intent = value as Partial<PlayerCombatActionIntent>;
+  return safeId(intent.id) && safeId(intent.characterId)
+    && ['attack', 'reload', 'use-item', 'interact'].includes(intent.kind ?? '')
+    && typeof intent.summary === 'string' && intent.summary.trim().length > 0 && intent.summary.length <= 160
+    && typeof intent.apCost === 'number' && Number.isInteger(intent.apCost) && intent.apCost >= 0 && intent.apCost <= 10
+    && (intent.targetCharacterId === undefined || safeId(intent.targetCharacterId));
+}
+
+export function validatePlayerIntentResult(value: unknown): value is PlayerIntentResult {
+  if (!value || typeof value !== 'object') return false;
+  const result = value as Partial<PlayerIntentResult>;
+  return safeId(result.id) && typeof result.ok === 'boolean'
+    && typeof result.message === 'string' && result.message.length <= 240;
+}
+
+function validFo3Appearance(value: unknown): value is Fo3Appearance | null {
+  if (value === null) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const appearance = value as Record<string, unknown>;
+  if (Object.keys(appearance).some(key => ![
+    'presetFormId', 'raceKey', 'hairFormId', 'headPartFormIds', 'hairColor', 'skinTone',
+    'armorFormId', 'headgearFormId', 'weaponFormId', 'idle', 'extraModels',
+  ].includes(key))) return false;
+  const formIds = ['presetFormId', 'hairFormId', 'hairColor', 'armorFormId', 'headgearFormId', 'weaponFormId'];
+  if (!formIds.every(key => appearance[key] === undefined
+    || (Number.isInteger(appearance[key]) && (appearance[key] as number) >= 0 && (appearance[key] as number) <= 0xffffffff))) return false;
+  if (appearance.raceKey !== undefined && (typeof appearance.raceKey !== 'string' || appearance.raceKey.length > 40)) return false;
+  if (appearance.skinTone !== undefined && (typeof appearance.skinTone !== 'string' || !/^#[\da-fA-F]{6}$/.test(appearance.skinTone))) return false;
+  if (appearance.idle !== undefined && (typeof appearance.idle !== 'string' || appearance.idle.length > 240
+    || !/^meshes[\\/][^<>:"|?*]+\.kf$/i.test(appearance.idle)
+    || /(^|[\\/])\.\.([\\/]|$)/.test(appearance.idle))) return false;
+  if (appearance.headPartFormIds !== undefined && (!Array.isArray(appearance.headPartFormIds)
+    || appearance.headPartFormIds.length > 24
+    || !appearance.headPartFormIds.every(id => Number.isInteger(id) && id >= 0 && id <= 0xffffffff))) return false;
+  if (appearance.extraModels !== undefined && (!Array.isArray(appearance.extraModels)
+    || appearance.extraModels.length > 64
+    || !appearance.extraModels.every(path => typeof path === 'string' && path.length <= 320
+      && /^meshes[\\/]/i.test(path) && !/(^|[\\/])\.\.([\\/]|$)/.test(path)))) return false;
+  return true;
+}
+
+export function validatePlayerAppearanceUpdate(value: unknown): value is PlayerAppearanceUpdateIntent {
+  if (!value || typeof value !== 'object') return false;
+  const intent = value as Partial<PlayerAppearanceUpdateIntent>;
+  const validAsset = (id: unknown) => id === undefined || id === null
+    || (typeof id === 'string' && assetLengthFromId(id) !== null);
+  return safeId(intent.id) && safeId(intent.characterId)
+    && validAsset(intent.portraitAssetId) && validAsset(intent.boardImageAssetId)
+    && (intent.fo3Appearance === undefined || validFo3Appearance(intent.fo3Appearance))
+    && Object.keys(value).every(key => [
+      'id', 'characterId', 'portraitAssetId', 'boardImageAssetId', 'fo3Appearance',
+    ].includes(key));
 }
 
 export interface MultiplayerSource {
