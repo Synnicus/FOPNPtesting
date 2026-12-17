@@ -51,6 +51,7 @@ function RootLayoutNav() {
         <Stack.Screen name="combat-burst-audio-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-weapon-sound-test" options={{ headerShown: false }} />
         <Stack.Screen name="equipment-weapon-sound-test" options={{ headerShown: false }} />
+        <Stack.Screen name="equipment-vehicle-art-test" options={{ headerShown: false }} />
         <Stack.Screen name="combat-double-shot-ammo-test" options={{ headerShown: false }} />
         <Stack.Screen name="scene-performance-test" options={{ headerShown: false }} />
         <Stack.Screen name="animated-standee-test" options={{ headerShown: false }} />

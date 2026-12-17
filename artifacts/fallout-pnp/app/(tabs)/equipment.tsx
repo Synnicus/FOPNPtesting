@@ -2854,12 +2854,20 @@ function ConsumableRow({ consumable, onCopy, onEdit, onDelete }: {
 }
 
 // ─── Vehicle catalog row ──────────────────────────────────────────────────────
-function VehicleCategoryFallbackArtwork({ category }: { category: VehicleProfile['category'] }) {
+function VehicleCategoryFallbackArtwork({ category, testID }: {
+  category: VehicleProfile['category'];
+  testID?: string;
+}) {
   const colors = useColors();
   const silhouette = vehicleTopDownSilhouette(category);
 
   return (
-    <View pointerEvents="none" accessible={false} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+    <View
+      testID={testID}
+      pointerEvents="none"
+      accessible={false}
+      style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+    >
       <Svg width="100%" height="100%" viewBox="0 0 180 100" preserveAspectRatio="xMidYMid meet">
         <G transform="translate(90 50) rotate(90) translate(-50 -40)" opacity={0.2}>
           <Path d={silhouette.body} fill={colors.primary} stroke={colors.background} strokeWidth={2.5} strokeLinejoin="round" />
@@ -2889,7 +2897,10 @@ function VehicleCatalogArtwork({ vehicle, variant = 'background' }: {
 
   const builtInId = builtInVehicleArtId(vehicle);
   if (!builtInId) return variant === 'background'
-    ? <VehicleCategoryFallbackArtwork category={vehicle.category} />
+    ? <VehicleCategoryFallbackArtwork
+      category={vehicle.category}
+      testID={`vehicle-category-fallback-${vehicle.id}`}
+    />
     : null;
 
   const topUri = builtInVehicleTopUri(builtInId);
@@ -3172,7 +3183,9 @@ function EquipmentAllCustomFilter({ kind, selected, onSelect }: {
   );
 }
 
-export default function EquipmentScreen() {
+export default function EquipmentScreen({ testVehicleProfiles = [] }: {
+  testVehicleProfiles?: readonly VehicleProfile[];
+} = {}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const mobileWebLandscape = useMobileWebLandscape();
@@ -3240,7 +3253,7 @@ export default function EquipmentScreen() {
       isCustom: true,
     })),
   ];
-  const catalogVehicles = allVehicles.map(vehicle => ({
+  const catalogVehicles = [...testVehicleProfiles, ...allVehicles].map(vehicle => ({
     ...vehicle,
     portrait: vehicle.isCustom
       ? vehicle.portrait

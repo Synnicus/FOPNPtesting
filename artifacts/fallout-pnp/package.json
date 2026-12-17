@@ -34,6 +34,7 @@
     "test:burst-audio-browser": "node e2e/burst-audio-browser.mjs",
     "test:combat-weapon-sound-browser": "node e2e/combat-weapon-sound-browser.mjs",
     "test:equipment-weapon-sound-browser": "node e2e/equipment-weapon-sound-browser.mjs",
+    "test:equipment-vehicle-art-browser": "node e2e/equipment-vehicle-art-browser.mjs",
     "test:combat-double-shot-ammo-browser": "node e2e/combat-double-shot-ammo-browser.mjs",
     "test:obstacle-gestures-browser": "node e2e/obstacle-gestures-browser.mjs",
     "test:vehicle-artwork-browser": "node e2e/vehicle-artwork-browser.mjs",
