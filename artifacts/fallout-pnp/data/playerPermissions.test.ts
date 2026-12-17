@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateBoardUpdate, evaluatePlayerAction, UNRESTRICTED } from './playerPermissions.ts';
+import { evaluateBoardUpdate, evaluatePlayerAction, playerControlsRestricted, UNRESTRICTED } from './playerPermissions.ts';
 import { derivePassphraseRoom, isSignedPassphraseRoomId, normalizePassphrase } from './discordSession.ts';
 import { isDeadRelay, selectRelayUrls } from './multiplayerRelays.ts';
 
 const restricted = { restricted: true, selfCharacterId: 'me', activeCharacterId: 'other', combatActive: true };
+
+test('the multiplayer restriction switch blocks player controls but never the host', () => {
+  assert.equal(playerControlsRestricted('player', true), true);
+  assert.equal(playerControlsRestricted('player', false), false);
+  assert.equal(playerControlsRestricted('host', true), false);
+  assert.equal(playerControlsRestricted(null, true), false);
+});
 
 test('unrestricted state allows everything', () => {
   assert.equal(evaluatePlayerAction(UNRESTRICTED, 'deleteCustomWeapon', ['x']), null);

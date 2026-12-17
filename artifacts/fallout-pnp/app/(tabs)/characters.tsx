@@ -17,6 +17,7 @@ import HealedInjuryMarker from '@/components/HealedInjuryMarker';
 import GhoulRadiationHealingProgress from '@/components/GhoulRadiationHealingProgress';
 import CharacterSkillCheckModal, { type CharacterSkillCheckProfile } from '@/components/CharacterSkillCheckModal';
 import { useApp } from '@/context/AppContext';
+import { useMultiplayer } from '@/context/MultiplayerContext';
 import { useAppTour } from '@/context/AppTourContext';
 import {
   Character, CharacterType, RaceType, CustomRaceDefinition,
@@ -427,6 +428,8 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const mobileWebLandscape = useMobileWebLandscape();
   const { width: windowWidth } = useWindowDimensions();
   const { completeAction } = useAppTour();
+  const multiplayer = useMultiplayer();
+  const restrictedPlayer = multiplayer.playerControlsRestricted;
   const combatVoicePreviewPlayer = useAudioPlayer(null);
   const insets = useSafeAreaInsets();
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
@@ -492,6 +495,11 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
 
   // Skill points GM adjustment input
   const [skillPointsInput, setSkillPointsInput] = useState('');
+  useEffect(() => {
+    if (!restrictedPlayer) return;
+    setShowCustomPerkManager(false);
+    setSkillPointsInput('');
+  }, [restrictedPlayer]);
   const [radiationInput, setRadiationInput] = useState('');
   const [pendingRadiation, setPendingRadiation] = useState<number | null>(null);
 
@@ -1984,9 +1992,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>TOTAL POINT POOL</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <TouchableOpacity style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setSpecialPoolTotal(v => Math.max(7, v - 1))}><Feather name="minus" size={12} color={colors.foreground} /></TouchableOpacity>
+                    <TouchableOpacity testID="character-special-pool-decrease" accessibilityState={{ disabled: restrictedPlayer }} disabled={restrictedPlayer} style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: restrictedPlayer ? 0.4 : 1 }} onPress={() => { if (!restrictedPlayer) setSpecialPoolTotal(v => Math.max(7, v - 1)); }}><Feather name="minus" size={12} color={colors.foreground} /></TouchableOpacity>
                     <Text style={{ fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.primary, minWidth: 36, textAlign: 'center' }}>{specialPoolTotal}</Text>
-                    <TouchableOpacity style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }} onPress={() => setSpecialPoolTotal(v => Math.min(98, v + 1))}><Feather name="plus" size={12} color={colors.foreground} /></TouchableOpacity>
+                    <TouchableOpacity testID="character-special-pool-increase" accessibilityState={{ disabled: restrictedPlayer }} disabled={restrictedPlayer} style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: restrictedPlayer ? 0.4 : 1 }} onPress={() => { if (!restrictedPlayer) setSpecialPoolTotal(v => Math.min(98, v + 1)); }}><Feather name="plus" size={12} color={colors.foreground} /></TouchableOpacity>
                   </View>
                 </View>
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Standard: 40 points (Human). Raise for powerful NPCs.</Text>
@@ -2088,18 +2096,24 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                     <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{calculateRuleSkillPointsPerLevel(permanentSpecial.intelligence, char.traits)}</Text>
                   </View>
                   {/* GM: add/remove skill points manually */}
-                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}>
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: restrictedPlayer ? 0.5 : 1 }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.5 }}>ADD SKILL{'\n'}POINTS</Text>
                     <TextInput
+                      testID="character-add-skill-points-input"
                       style={{ flex: 1, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6, color: colors.foreground, fontFamily: 'Inter_700Bold', fontSize: 14, textAlign: 'center' }}
                       keyboardType={Platform.OS === 'web' ? 'default' : 'numbers-and-punctuation'}
                       placeholder="±0" placeholderTextColor={colors.mutedForeground}
                       value={skillPointsInput}
                       onChangeText={t => setSkillPointsInput(t.replace(/[^0-9-]/g, ''))}
+                      editable={!restrictedPlayer}
                     />
                     <TouchableOpacity
-                      style={{ paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: 6 }}
+                      testID="character-add-skill-points-apply"
+                      accessibilityState={{ disabled: restrictedPlayer }}
+                      disabled={restrictedPlayer}
+                      style={{ paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.primary, borderRadius: 6, opacity: restrictedPlayer ? 0.45 : 1 }}
                       onPress={() => {
+                        if (restrictedPlayer) return;
                         const delta = parseInt(skillPointsInput, 10);
                         if (!Number.isFinite(delta) || delta === 0) return;
                         setChar(c => ({ ...c, unspentSkillPoints: Math.max(-9999, Math.min(9999, c.unspentSkillPoints + delta)) }));
@@ -2192,8 +2206,10 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
                 testID="character-open-custom-perk-manager"
                 accessibilityRole="button"
                 accessibilityLabel="Open custom perk manager"
-                onPress={() => setShowCustomPerkManager(true)}
-                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '16' }}
+                accessibilityState={{ disabled: restrictedPlayer }}
+                disabled={restrictedPlayer}
+                onPress={() => { if (!restrictedPlayer) setShowCustomPerkManager(true); }}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 11, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '16', opacity: restrictedPlayer ? 0.45 : 1 }}
               >
                 <Feather name="plus-circle" size={15} color={colors.primary} />
                 <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>

@@ -15,6 +15,14 @@ export interface PlayerPermissionState {
   combatActive: boolean;
 }
 
+/** Share the GM's restriction switch with controls that are not AppContext actions. */
+export function playerControlsRestricted(
+  role: 'host' | 'player' | null,
+  restrictionsEnabled: boolean,
+): boolean {
+  return role === 'player' && restrictionsEnabled;
+}
+
 export const UNRESTRICTED: PlayerPermissionState = {
   restricted: false,
   selfCharacterId: null,

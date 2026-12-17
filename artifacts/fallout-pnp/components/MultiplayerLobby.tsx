@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Platform, ScrollView, Switch, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -54,8 +54,8 @@ export function MultiplayerStatusPill({ compact = false }: { compact?: boolean }
   );
 }
 
-function SmallButton({ label, onPress, testID, active = false, destructive = false }: {
-  label: string; onPress: () => void; testID?: string; active?: boolean; destructive?: boolean;
+function SmallButton({ label, onPress, testID, active = false, destructive = false, fullWidth = false }: {
+  label: string; onPress: () => void; testID?: string; active?: boolean; destructive?: boolean; fullWidth?: boolean;
 }) {
   const c = useColors();
   const color = destructive ? c.destructive : active ? c.primary : c.foreground;
@@ -64,7 +64,7 @@ function SmallButton({ label, onPress, testID, active = false, destructive = fal
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
-      style={{ paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: active ? c.primary : c.border, borderRadius: 6, backgroundColor: active ? `${c.primary}18` : c.card, marginRight: 5, marginBottom: 5 }}
+      style={{ paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: active ? c.primary : c.border, borderRadius: 6, backgroundColor: active ? `${c.primary}18` : c.card, marginRight: fullWidth ? 0 : 5, marginBottom: 5, ...(fullWidth ? { alignItems: 'center' as const, width: '100%' as const } : {}) }}
     >
       <Text style={{ color, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.4 }}>{label}</Text>
     </TouchableOpacity>
@@ -95,6 +95,7 @@ export default function MultiplayerLobby() {
     return new URLSearchParams(window.location.search).get('room') ?? '';
   });
   const [nameInput, setNameInput] = useState('');
+  const lastAutoName = useRef('');
   const [hostPassphrase, setHostPassphrase] = useState('');
   const [assignPeerId, setAssignPeerId] = useState<string | null>(null);
   const [assignQuery, setAssignQuery] = useState('');
@@ -105,15 +106,31 @@ export default function MultiplayerLobby() {
   const [moveR, setMoveR] = useState('');
   const [notice, setNotice] = useState('');
   const characters = useMemo(() => app.characters.filter(character => !character.combatDevice), [app.characters]);
+  const playerCharacters = useMemo(
+    () => characters.filter(character => character.type === 'pc' && !character.inStorage),
+    [characters],
+  );
   const assignPeer = m.peers.find(peer => peer.userId === assignPeerId) ?? null;
   const visibleCharacters = useMemo(() => {
     const query = assignQuery.trim().toLowerCase();
-    return characters.filter(character => !query || character.name.toLowerCase().includes(query));
-  }, [characters, assignQuery]);
+    return playerCharacters.filter(character => !query || character.name.toLowerCase().includes(query));
+  }, [playerCharacters, assignQuery]);
   const assignedPlayerName = (characterId: string) => {
     const userId = Object.keys(m.assignments).find(id => m.assignments[id] === characterId);
     return userId ? m.peers.find(peer => peer.userId === userId)?.displayName ?? null : null;
   };
+
+  useEffect(() => {
+    const discordName = m.discordActivity ? m.discordCurrentUserName : null;
+    if (!discordName) return;
+    setNameInput(current => {
+      if (!current.trim() || current === lastAutoName.current) {
+        lastAutoName.current = discordName;
+        return discordName;
+      }
+      return current;
+    });
+  }, [m.discordActivity, m.discordCurrentUserName]);
 
   const run = async (action: () => Promise<void>) => {
     setNotice('');
@@ -219,15 +236,13 @@ export default function MultiplayerLobby() {
                   )}
                   <Text style={{ color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, marginTop: 4 }}>GM: HOST WITH A PASSPHRASE</Text>
                   <TextInput testID="multiplayer-host-passphrase" value={hostPassphrase} onChangeText={setHostPassphrase} autoCapitalize="none" autoCorrect={false} placeholder="Session passphrase, e.g. vault-13" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
-                  <SmallButton label="HOST SESSION" testID="multiplayer-host" active onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.hostSession(nameInput || undefined, hostPassphrase)); }} />
+                  <SmallButton label="HOST SESSION" testID="multiplayer-host" active fullWidth onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.hostSession(nameInput || undefined, hostPassphrase)); }} />
                   {m.discordActivity && (
                     <SmallButton label="HOST THIS DISCORD ACTIVITY (NO PASSPHRASE)" testID="multiplayer-host-discord" onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.hostSession(nameInput || undefined)); }} />
                   )}
                   <Text style={{ color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, marginTop: 8 }}>PLAYER: JOIN WITH THE GM’S PASSPHRASE</Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                    <TextInput testID="multiplayer-room-code" value={roomInput} onChangeText={setRoomInput} autoCapitalize="none" autoCorrect={false} placeholder="Passphrase (or legacy invite link)" placeholderTextColor={c.mutedForeground} style={{ ...displayFieldStyle(c), flex: 1, minWidth: 170 }} />
-                    <SmallButton label="JOIN AS PLAYER" testID="multiplayer-join" onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.joinSession(roomInput, nameInput || undefined)); }} />
-                  </View>
+                  <TextInput testID="multiplayer-room-code" value={roomInput} onChangeText={setRoomInput} autoCapitalize="none" autoCorrect={false} placeholder="Passphrase" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
+                  <SmallButton label="JOIN AS PLAYER" testID="multiplayer-join" active fullWidth onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.joinSession(roomInput, nameInput || undefined)); }} />
                   <Text style={{ color: c.mutedForeground, fontSize: 9, lineHeight: 13 }}>
                     Passphrases ignore capitals and extra spaces. Players join unassigned; the GM assigns characters from the roster. Anyone who knows the passphrase can join, so share it only with your table.
                   </Text>
@@ -262,35 +277,47 @@ export default function MultiplayerLobby() {
                 </Section>
 
                 <Section title={`PARTY ROSTER · ${m.peers.length + 1}`}>
-                  <Text style={{ color: c.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>{nameInput.trim() || 'You'} · {m.role === 'host' ? 'GM HOST' : 'PLAYER'}</Text>
+                  <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 5, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                    <Text style={{ flex: 1, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>SESSION PLAYER</Text>
+                    <Text style={{ flex: 1, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>PLAYER CHARACTER</Text>
+                  </View>
+                  <View testID="multiplayer-roster-gm" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+                    <Text style={{ flex: 1, color: c.foreground, fontSize: 10 }}>{nameInput.trim() || 'You'} · GM</Text>
+                    <Text style={{ flex: 1, color: c.mutedForeground, fontSize: 9 }}>Session host</Text>
+                  </View>
                   {m.peers.map(peer => {
-                    const assignedCharacter = characters.find(item => item.id === m.assignments[peer.userId]);
+                    const assignedCharacter = playerCharacters.find(item => item.id === m.assignments[peer.userId]);
                     const canAssign = m.role === 'host' && !peer.roles.includes('admin');
                     const speaking = !!m.playerForCharacter(m.assignments[peer.userId])?.speaking;
                     return (
-                    <TouchableOpacity
-                      key={peer.peerId}
-                      disabled={!canAssign}
-                      accessibilityRole={canAssign ? 'button' : undefined}
-                      accessibilityLabel={canAssign ? `Assign a character to ${peer.displayName}` : undefined}
-                      testID={`multiplayer-peer-${peer.userId}`}
-                      onPress={() => { setAssignQuery(''); setAssignPeerId(peer.userId); }}
-                      style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 7, marginTop: 4 }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View key={peer.peerId} testID={`multiplayer-peer-${peer.userId}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 7, marginTop: 4 }}>
+                      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}>
                         {peer.avatarUrl
-                          ? <Image source={{ uri: peer.avatarUrl }} style={{ width: 25, height: 25, borderRadius: 13, marginRight: 7 }} />
-                          : <Feather name="user" size={15} color={c.mutedForeground} style={{ marginRight: 7 }} />}
-                        <Text style={{ color: c.foreground, fontSize: 10, flex: 1 }}>{peer.displayName}{peer.discordUserId ? ' · Discord' : ''}</Text>
-                        {speaking ? <View style={{ marginRight: 6 }}><SpeakingIndicator size={11} /></View> : null}
-                        <Text style={{ color: c.mutedForeground, fontSize: 8 }}>{peer.roles.includes('admin') ? 'GM' : 'PLAYER'}</Text>
+                          ? <Image source={{ uri: peer.avatarUrl }} style={{ width: 24, height: 24, borderRadius: 12, marginRight: 6 }} />
+                          : <Feather name="user" size={14} color={c.mutedForeground} style={{ marginRight: 6 }} />}
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 10 }}>{peer.displayName}{peer.discordUserId ? ' · Discord' : ''}</Text>
+                          {speaking ? <View style={{ marginTop: 2 }}><SpeakingIndicator size={11} /></View> : null}
+                        </View>
                       </View>
-                      {!peer.roles.includes('admin') && (
-                        <Text style={{ color: assignedCharacter ? c.primary : c.mutedForeground, fontSize: 9, marginTop: 4 }}>
-                          {assignedCharacter ? `▸ ${assignedCharacter.name}` : 'Unassigned (in the lobby)'}{canAssign ? ' · TAP TO ASSIGN' : ''}
+                      {canAssign ? (
+                        <TouchableOpacity
+                          testID={`multiplayer-assign-picker-${peer.userId}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Choose a player character for ${peer.displayName}`}
+                          onPress={() => { setAssignQuery(''); setAssignPeerId(peer.userId); }}
+                          style={{ flex: 1, minHeight: 34, justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderColor: assignedCharacter ? c.primary : c.border, borderRadius: 6, backgroundColor: assignedCharacter ? `${c.primary}18` : c.card }}
+                        >
+                          <Text numberOfLines={1} style={{ color: assignedCharacter ? c.primary : c.mutedForeground, fontSize: 9, fontFamily: assignedCharacter ? 'Inter_700Bold' : 'Inter_400Regular' }}>
+                            {assignedCharacter?.name ?? 'Select character'}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text numberOfLines={1} style={{ flex: 1, color: assignedCharacter ? c.primary : c.mutedForeground, fontSize: 9 }}>
+                          {assignedCharacter?.name ?? (peer.roles.includes('admin') ? 'Session host' : 'Unassigned')}
                         </Text>
                       )}
-                    </TouchableOpacity>
+                    </View>
                     );
                   })}
                   {m.peers.length === 0 && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>No other players have joined yet.</Text>}
@@ -408,7 +435,7 @@ export default function MultiplayerLobby() {
                 </TouchableOpacity>
               </View>
               <View style={{ padding: 10, gap: 6 }}>
-                <TextInput testID="multiplayer-assign-search" value={assignQuery} onChangeText={setAssignQuery} placeholder="Search characters and NPCs" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
+                <TextInput testID="multiplayer-assign-search" value={assignQuery} onChangeText={setAssignQuery} placeholder="Search player characters" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
                 {m.assignments[assignPeer.userId] ? (
                   <SmallButton label="UNASSIGN PLAYER" testID="multiplayer-unassign" destructive onPress={() => { m.assignCharacter(assignPeer.userId, null); setAssignPeerId(null); }} />
                 ) : null}
@@ -431,7 +458,7 @@ export default function MultiplayerLobby() {
                       </Text>
                     </TouchableOpacity>
                   );
-                }) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>No characters or NPCs match.</Text>}
+                }) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>No player characters match.</Text>}
               </ScrollView>
             </View>
           ) : null}

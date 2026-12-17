@@ -40,6 +40,7 @@ import { attachBoardSync, type BoardSyncController } from '@/context/boardSyncTr
 import { hydrateBoardView, type SyncBoardView, type SyncEvent, type SyncObservation } from '@/data/multiplayerSync';
 import {
   UNRESTRICTED,
+  playerControlsRestricted,
   setPlayerPermissionDeniedHandler,
   setPlayerPermissions,
 } from '@/data/playerPermissions';
@@ -181,6 +182,7 @@ interface MultiplayerContextValue {
   discordChannelId: string | null;
   discordConfigMissing: boolean;
   discordParticipants: DiscordSessionParticipant[];
+  discordCurrentUserName: string | null;
   snapshot: SessionSnapshot | null;
   /** Players: the GM's live board with downloaded images filled in; null until the first full sync. */
   syncedBoard: SyncBoardView | null;
@@ -195,6 +197,8 @@ interface MultiplayerContextValue {
   passphrase: string;
   lastSession: LastSession | null;
   restrictPlayers: boolean;
+  /** The same GM switch used by player-permission guards, shared with UI-only GM controls. */
+  playerControlsRestricted: boolean;
   setRestrictPlayers: (enabled: boolean) => void;
   /** Live player (name, Discord avatar, speaking) assigned to a character or NPC, if any. */
   playerForCharacter: (characterId: string | null | undefined) => PlayerNameplate | null;
@@ -268,6 +272,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [selectedDiscordUserId, setSelectedDiscordUserId] = useState<string | null>(null);
   const [discordConfigMissing, setDiscordConfigMissing] = useState(false);
   const [discordParticipants, setDiscordParticipants] = useState<DiscordSessionParticipant[]>([]);
+  const [discordCurrentUserName, setDiscordCurrentUserName] = useState<string | null>(null);
   const activityInstanceIdRef = useRef<string | null>(null);
   const roomRef = useRef<import('trystero').Room | null>(null);
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
@@ -330,6 +335,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (disposed) return;
         setDiscordReady(true);
         setDiscordChannelId(sdk.channelId);
+        const updateCurrentUser = (user: { username?: string; global_name?: string | null }) => {
+          if (disposed) return;
+          const name = user.global_name?.trim() || user.username?.trim();
+          if (name) setDiscordCurrentUserName(name.slice(0, 36));
+        };
+        sdk.subscribe(Events.CURRENT_USER_UPDATE, updateCurrentUser);
         const updateParticipants = (items: { participants: { id: string; username: string; nickname?: string; avatar?: string | null }[] }) => {
           if (disposed) return;
           setDiscordParticipants(items.participants.map(participant => ({
@@ -345,6 +356,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         updateParticipants(initial);
         sdk.subscribe(Events.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE, updateParticipants);
         const unsubscribers: (() => void)[] = [
+          () => { void sdk.unsubscribe(Events.CURRENT_USER_UPDATE, updateCurrentUser); },
           () => sdk.unsubscribe(Events.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE, updateParticipants),
         ];
         // Speaking events need the voice-read scope; without it Discord rejects the
@@ -1213,8 +1225,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, snapshot, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
-    restrictPlayers, setRestrictPlayers, playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
+    discordParticipants, discordCurrentUserName, snapshot, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
+    restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
+    setRestrictPlayers, playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
     hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest,
     submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
