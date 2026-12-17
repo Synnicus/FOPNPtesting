@@ -1,0 +1,44 @@
+// eslint-disable-next-line
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyPlayerPatch, buildReplica, computePlayerPatch, stripDataUris } from './replicaState.ts';
+
+const ch = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'pc', currentHp: 10, currentAP: 8, ...extra }) as never;
+const slice = (characters: any[]) => ({ characters, initiativeEntries: [], combatLogEntries: [], tokens: [] });
+
+test('replica copies strip embedded images', () => {
+  assert.deepEqual(stripDataUris({ a: 'data:image/png;base64,xx', b: 'ok' }), { b: 'ok' });
+  const replica = buildReplica({ characters: [ch('a', { portrait: 'data:image/png;base64,xx' })], combatActive: true });
+  assert.equal((replica.characters as Record<string, unknown>[])[0].portrait, undefined);
+});
+
+test('patch contains only changed characters', () => {
+  const a = ch('a'); const b = ch('b');
+  const base = slice([a, b]);
+  const patch = computePlayerPatch(base, slice([a, { ...(b as object), currentAP: 3 }]), 'p1');
+  assert.deepEqual(patch?.characters?.map(item => item.id), ['b']);
+  assert.equal(computePlayerPatch(base, base, 'p2'), null);
+});
+
+test('restricted players change their own sheet and combat results on others only', () => {
+  const host = slice([ch('me'), ch('foe', { name: 'Foe' })]);
+  const result = applyPlayerPatch(host, {
+    id: 'x',
+    characters: [ch('me', { currentAP: 2 }), ch('foe', { currentHp: 4, name: 'Renamed', maxHp: 99 })],
+  }, 'me', true);
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  const [me, foe] = result.slice.characters as unknown as Record<string, unknown>[];
+  assert.equal(me.currentAP, 2);
+  assert.equal(foe.currentHp, 4);
+  assert.equal(foe.name, 'Foe');
+  assert.equal(foe.maxHp, undefined);
+});
+
+test('restricted players cannot add characters but can place devices', () => {
+  const host = slice([ch('me')]);
+  assert.equal(applyPlayerPatch(host, { id: 'x', characters: [ch('npc')] }, 'me', true).ok, false);
+  assert.ok(applyPlayerPatch(host, { id: 'y', characters: [ch('mine', { combatDevice: {} })] }, 'me', true).ok);
+  assert.equal(applyPlayerPatch(host, { id: 'z' }, null, true).ok, false);
+});

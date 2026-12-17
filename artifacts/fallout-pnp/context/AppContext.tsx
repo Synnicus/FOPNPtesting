@@ -1,4 +1,6 @@
 import { guardAppActions } from '@/data/playerPermissions';
+import { subscribeReplica, uploadReplicaPatch } from '@/data/replicaBridge';
+import { applyPlayerPatch as mergePlayerPatch, computePlayerPatch, type PlayerStatePatch, type ReplicaSlice } from '@/data/replicaState';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -1163,6 +1165,7 @@ function normalizePersistedState(parsed: AppState): AppState {
 }
 
 interface AppContextValue extends AppState {
+  applyPlayerPatch: (patch: PlayerStatePatch, selfCharacterId: string | null, restricted: boolean) => string | null;
   campaignLoadRevision: number;
   campaignRuleTagUsage: Record<string, CampaignRuleTagUsageCounts>;
   campaignStatusUsage: Record<string, CampaignStatusUsageCounts>;
@@ -1904,8 +1907,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  // Player replica: the host's campaign is shown here but never saved over the player's own campaign.
+  const replicaRef = useRef<{ stash: AppState; baseline: ReplicaSlice } | null>(null);
+  const loadedRef = useRef(false);
+  loadedRef.current = loaded;
+  useEffect(() => subscribeReplica(message => {
+    if (message.type === 'exit') {
+      const active = replicaRef.current;
+      if (!active) return;
+      replicaRef.current = null;
+      setState(active.stash);
+      return;
+    }
+    if (!loadedRef.current) return;
+    if (!replicaRef.current) {
+      replicaRef.current = { stash: latestState.current, baseline: { characters: [], initiativeEntries: [], combatLogEntries: [], tokens: [] } };
+    }
+    setState(current => {
+      const next = { ...current, ...message.data } as AppState;
+      if (message.board) {
+        const board = message.board.board as TacticalBoard;
+        next.tacticalBoard = board;
+        next.activeTacticalMapId = message.board.mapId;
+        next.tacticalMaps = [{ id: message.board.mapId, name: message.board.mapName, board, crewLinks: crewLinksForCharacters(next.characters) }];
+        next.obstacleLibrary = { items: message.board.library as ObstacleLibrary['items'], removedPresetIds: [] };
+      }
+      return next;
+    });
+    const applied = latestState.current;
+    replicaRef.current.baseline = {
+      characters: applied.characters, initiativeEntries: applied.initiativeEntries,
+      combatLogEntries: applied.combatLogEntries, tokens: applied.tacticalBoard.tokens,
+    };
+  }), [setState]);
   useEffect(() => {
-    if (!loaded) return;
+    const active = replicaRef.current;
+    if (!active) return undefined;
+    const timer = setTimeout(() => {
+      const patch = computePlayerPatch(active.baseline, {
+        characters: state.characters, initiativeEntries: state.initiativeEntries,
+        combatLogEntries: state.combatLogEntries, tokens: state.tacticalBoard.tokens,
+      }, genId());
+      if (patch) uploadReplicaPatch(patch);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [state.characters, state.initiativeEntries, state.combatLogEntries, state.tacticalBoard]);
+
+  /** Host side: merge one player's validated patch. Returns an error message when it was rejected. */
+  const applyPlayerPatch = useCallback((patch: PlayerStatePatch, selfCharacterId: string | null, restricted: boolean) => {
+    const current = latestState.current;
+    const result = mergePlayerPatch({
+      characters: current.characters, initiativeEntries: current.initiativeEntries,
+      combatLogEntries: current.combatLogEntries, tokens: current.tacticalBoard.tokens,
+    }, patch, selfCharacterId, restricted);
+    if (!result.ok) return result.error;
+    setState(s => ({
+      ...s,
+      characters: result.slice.characters,
+      initiativeEntries: result.slice.initiativeEntries,
+      combatLogEntries: result.slice.combatLogEntries,
+      tacticalBoard: result.slice.tokens === s.tacticalBoard.tokens ? s.tacticalBoard : { ...s.tacticalBoard, tokens: result.slice.tokens },
+    }));
+    return null;
+  }, [setState]);
+
+  useEffect(() => {
+    if (!loaded || replicaRef.current) return;
     const serialized = JSON.stringify(compactCampaignSnapshotState(state));
     if (skipNextPersistRef.current === serialized) {
       skipNextPersistRef.current = null;
@@ -4905,6 +4972,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const contextValue: AppContextValue = guardAppActions({
       ...state,
       campaignLoadRevision,
+      applyPlayerPatch,
       campaignRuleTagUsage,
       campaignStatusUsage,
       dismissPendingVehicleTreadCrash,

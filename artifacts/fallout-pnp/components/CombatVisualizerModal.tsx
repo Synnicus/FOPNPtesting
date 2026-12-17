@@ -155,7 +155,7 @@ export interface CombatVisualizerModalProps {
 
 export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
   const multiplayer = useOptionalMultiplayer();
-  if (multiplayer?.role === 'player') {
+  if (multiplayer?.role === 'player' && !multiplayer.replicaReady) {
     return <MultiplayerCombatVisualizer
       key={multiplayer.assignedCharacter?.id ?? 'unassigned'}
       visible={p.visible}
@@ -167,6 +167,8 @@ export default function CombatVisualizerModal(p: CombatVisualizerModalProps) {
 
 function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const c = useColors();
+  /** Restricted players cannot place vehicles, props, characters or traps; they act through their character. */
+  const playerLimited = !!useOptionalMultiplayer()?.playerControlsRestricted;
   const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
@@ -2062,7 +2064,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               label={mobileLandscape || narrow ? '' : tr(threeD ? '2D' : '3D')}
               testID="combat-visualizer-toggle-3d"
               onPress={() => { setThreeD(!threeD); setCameraPan(false); }} />
-            {tools.map(x => {
+            {(playerLimited ? [] : tools).map(x => {
               const button = <Btn key={x.t} compact icon={x.icon}
                 a11y={x.t === 'place' ? tr('PLACE CHARACTER') : tr(x.label)}
                 active={tab === x.t} onPress={() => openTab(x.t)} label=""
@@ -2076,14 +2078,14 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 </AppTourTarget>
               ) : button;
             })}
-            <Btn compact icon="shield" a11y={tr('OBSTACLES')} active={tab === 'obstacles'} label=""
+            {playerLimited ? null : <Btn compact icon="shield" a11y={tr('OBSTACLES')} active={tab === 'obstacles'} label=""
               testID="combat-visualizer-tool-obstacles"
-              onPress={() => openTab('obstacles')} />
+              onPress={() => openTab('obstacles')} />}
             <Btn compact icon="plus" onPress={() => canvas.current?.zoomBy(1.25)} label="" />
             <Btn compact icon="minus" onPress={() => canvas.current?.zoomBy(0.8)} label="" />
             <Btn compact icon="maximize" a11y={tr('Fit battlefield view')} testID="combat-visualizer-fit-board"
               onPress={() => canvas.current?.fit()} label="" />
-            <Touch
+            {playerLimited ? null : <Touch
               testID="gm-placement-toggle"
               accessibilityRole="button"
               accessibilityLabel={tr(gm ? 'Disable GM placement' : 'Enable GM placement')}
@@ -2103,7 +2105,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               }}
             >
               <MaterialCommunityIcons name="hand-back-left" size={17} color={gm ? c.primaryForeground : c.primary} />
-            </Touch>
+            </Touch>}
             {hasRoofedBuildings ? (
               <Btn compact
                 icon={board.roofsHidden ? 'eye' : 'eye-off'}

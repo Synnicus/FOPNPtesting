@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { buildReplica, isReplicaData, type PlayerStatePatch } from '@/data/replicaState';
+import { publishReplica, setReplicaUploader } from '@/data/replicaBridge';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '@/context/AppContext';
@@ -203,6 +205,8 @@ interface MultiplayerContextValue {
   publishLiveCombat: (state: Omit<LiveCombatState, 'seq' | 'sentAt'> | null) => void;
   /** Players: the GM's live board with downloaded images filled in; null until the first full sync. */
   syncedBoard: SyncBoardView | null;
+  /** True once a player device holds the GM's full campaign and can run the real combat screens. */
+  replicaReady: boolean;
   /** Players: images received over peer-to-peer streaming versus images the board references. */
   syncProgress: { have: number; total: number };
   /** Players: animation events (moves, attacks, damage, healing, stance changes) from the GM. */
@@ -302,6 +306,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [discordCurrentUserName, setDiscordCurrentUserName] = useState<string | null>(null);
   const activityInstanceIdRef = useRef<string | null>(null);
   const roomRef = useRef<import('trystero').Room | null>(null);
+  const [replicaData, setReplicaData] = useState<Record<string, unknown> | null>(null);
+  const [replicaNonce, setReplicaNonce] = useState(0);
+  const replicaStateRef = useRef<import('trystero').SharedState<Record<string, unknown> | null> | null>(null);
+  const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
   const requestActionRef = useRef<import('trystero').MessageAction<PlayerDMMessageIntent> | null>(null);
@@ -467,6 +475,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     liveCombatLastRef.current = '';
     setLiveCombat(null);
     snapshotStateRef.current = null;
+    replicaStateRef.current = null;
+    playerPatchActionRef.current = null;
+    setReplicaData(null);
     sheetActionRef.current = null;
     requestActionRef.current = null;
     playerMoveActionRef.current = null;
@@ -569,6 +580,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         roles: 'admin',
         validate: next => next === null || isLiveCombatState(next),
       });
+      const replicaState = room.makeState<Record<string, unknown> | null>('replica', null, {
+        roles: 'admin',
+        validate: next => next === null || isReplicaData(next),
+      });
+      const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
       const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
         validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
@@ -598,6 +614,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           && (next.avatarUrl === undefined || /^https:\/\/cdn\.discordapp\.com\/avatars\/\d{1,24}\/[A-Za-z0-9_]+\.png\?size=64$/.test(next.avatarUrl)),
       });
       snapshotStateRef.current = snapshotState;
+      replicaStateRef.current = replicaState;
+      playerPatchActionRef.current = playerPatchAction;
       sheetActionRef.current = sheetAction;
       requestActionRef.current = requestAction;
       responseActionRef.current = responseAction;
@@ -636,6 +654,19 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       boardSyncRef.current = boardSync;
       unsubsRef.current.push(() => boardSync.dispose());
 
+      unsubsRef.current.push(replicaState.onChange((next, ctx) => {
+        if (isHostRef.current || !ctx.roles.includes('admin')) return;
+        setReplicaData(next && isReplicaData(next) ? next : null);
+      }, { replay: true }));
+      unsubsRef.current.push(playerPatchAction.onMessage((patch, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !patch || typeof patch.id !== 'string') return;
+        const peer = room.getPeers()[ctx.peerId];
+        const selfId = peer?.userId ? assignmentsRef.current[peer.userId] ?? null : null;
+        const error = latestAppRef.current.applyPlayerPatch(patch, selfId, restrictPlayersRef.current);
+        if (error) setError(error);
+        // Always resync so a rejected change snaps back on the player's screen.
+        setReplicaNonce(value => value + 1);
+      }));
       unsubsRef.current.push(snapshotState.onChange((next, ctx) => {
         if (next && isSessionSnapshot(next) && ctx.roles.includes('admin')) setSnapshot(next);
       }, { replay: true }));
@@ -1362,6 +1393,20 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     responseActionRef.current?.send(response, { target: message.fromPeerId }).catch(() => {});
   }, [requests, role]);
 
+  useEffect(() => {
+    if (role !== 'host' || status !== 'hosting' || !app.loaded) return undefined;
+    const timer = setTimeout(() => {
+      replicaStateRef.current?.set(buildReplica(app as unknown as Record<string, unknown>) as never).catch(() => {});
+    }, 120);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    role, status, app.loaded, replicaNonce, app.campaignName, app.characters, app.initiativeEntries, app.combatLogEntries,
+    app.currentRound, app.combatActive, app.activeEntryId, app.customWeapons, app.customArmor, app.customAmmo,
+    app.customVehicles, app.customPerks, app.customConsumables, app.customTools, app.customWeaponMods, app.customRaces,
+    app.campaignStatuses, app.campaignRuleTags, app.campaignChemTags, app.campaignRaceTags, app.pendingCombatSkillActions,
+  ]);
+
   const publicRadioTrack = useMemo(() => radio.currentTrack
     ? { title: radio.currentTrack.title, artist: radio.currentTrack.artist, file: radio.currentTrack.file }
     : null, [radio.currentTrack]);
@@ -1414,6 +1459,41 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [syncedView, assetVersion],
   );
+  const playerReplicaActive = role === 'player' && status === 'connected';
+  useEffect(() => {
+    if (!playerReplicaActive) {
+      setReplicaUploader(null);
+      publishReplica({ type: 'exit' });
+      return undefined;
+    }
+    setReplicaUploader(patch => { playerPatchActionRef.current?.send(patch).catch(() => {}); });
+    return () => {
+      setReplicaUploader(null);
+      publishReplica({ type: 'exit' });
+    };
+  }, [playerReplicaActive]);
+  useEffect(() => {
+    if (!playerReplicaActive || !replicaData) return;
+    const art = new Map((syncedBoard?.characters ?? []).map(item => [item.id, item]));
+    const characters = (replicaData.characters as Character[]).map(character => {
+      const visual = art.get(character.id);
+      return visual ? {
+        ...character,
+        ...(visual.portrait ? { portrait: visual.portrait } : {}),
+        ...(visual.portraitFit ? { portraitFit: visual.portraitFit } : {}),
+        ...(visual.portraitOffset ? { portraitOffset: visual.portraitOffset } : {}),
+        ...(visual.boardAppearance ? { boardAppearance: visual.boardAppearance } : {}),
+      } : character;
+    });
+    publishReplica({
+      type: 'data',
+      data: { ...replicaData, characters },
+      board: syncedBoard
+        ? { mapId: syncedBoard.mapId, mapName: syncedBoard.mapName, board: syncedBoard.board, library: syncedBoard.library }
+        : null,
+    });
+  }, [playerReplicaActive, replicaData, syncedBoard]);
+
   const subscribeSyncEvents = useCallback((listener: (events: SyncEvent[]) => void) => {
     syncListenersRef.current.add(listener);
     return () => { syncListenersRef.current.delete(listener); };
@@ -1453,7 +1533,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,

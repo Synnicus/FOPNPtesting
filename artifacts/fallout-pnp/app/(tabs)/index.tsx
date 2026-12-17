@@ -7496,7 +7496,7 @@ export default function CombatScreen() {
   };
   usePreventRemove(hasBackLayer, dismissTopmostBackLayer);
   return <>
-    {!showBoard && (multiplayer?.role === 'player'
+    {!showBoard && (multiplayer?.role === 'player' && !multiplayer.replicaReady
       ? <LiveCombatMirror onOpenVisualizer={() => setShowBoard(true)} />
       : combatPanel)}
     {showBoard && <CombatVisualizerModal
