@@ -703,7 +703,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Appearance update accepted and shared by the GM.' });
       }));
       unsubsRef.current.push(intentResultAction.onMessage((result, ctx) => {
-        if (!ctx.roles.includes('admin') && validatePlayerIntentResult(result)) setIntentResult(result);
+        if (ctx.roles.includes('admin') && validatePlayerIntentResult(result)) setIntentResult(result);
       }));
       unsubsRef.current.push(fo3CatalogSearchAction.onMessage((request, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !isFo3CatalogSearchRequest(request)) return;
@@ -740,7 +740,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         fo3CatalogResultAction.send({ id: request.id, records }, { target: ctx.peerId }).catch(() => {});
       }));
       unsubsRef.current.push(fo3CatalogResultAction.onMessage((response, ctx) => {
-        if (ctx.roles.includes('admin') || !isFo3CatalogSearchResponse(response)) return;
+        if (!ctx.roles.includes('admin') || !isFo3CatalogSearchResponse(response)) return;
         const pending = fo3SearchRequestsRef.current.get(response.id);
         if (!pending) return;
         clearTimeout(pending.timeout);

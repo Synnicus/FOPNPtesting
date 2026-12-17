@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Modal, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -194,7 +194,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               initialFocusCell={token ? { q: token.q, r: token.r } : undefined}
               onTap={onTap}
               onDrop={submitMove}
-              onFallback={() => {}}
+              onFallback={() => setMode('2d')}
             />
           ) : (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>

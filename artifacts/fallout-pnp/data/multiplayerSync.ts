@@ -146,9 +146,14 @@ export function buildSyncBoardView(source: {
       && typeof character.maxHp === 'number' && typeof character.currentAP === 'number'
       && typeof character.maxAP === 'number' && typeof character.isKnockedOut === 'boolean'
       && typeof character.position === 'string',
-    ).map(character => ({
-      ...character,
-      inStorage: character.inStorage,
+    ).map((character): SyncCharacterView => ({
+      id: character.id, name: character.name, type: character.type, race: character.race,
+      currentHp: character.currentHp, maxHp: character.maxHp, currentAP: character.currentAP,
+      maxAP: character.maxAP, isKnockedOut: character.isKnockedOut, position: character.position,
+      inStorage: character.inStorage, raceTags: character.raceTags, vehicle: character.vehicle,
+      portrait: character.portrait, portraitFit: character.portraitFit,
+      portraitOffset: character.portraitOffset, boardAppearance: character.boardAppearance,
+      fo3Appearance: character.fo3Appearance,
     })),
   }, externalize) as SyncBoardView;
   return { view, assets };
