@@ -6,7 +6,7 @@ import { LocalizedText as Text, LocalizedTouchableOpacity as TouchableOpacity } 
 import type { Character, Fo3Appearance } from '@/context/types';
 import { createTacticalBoard, type BoardToken, type TacticalBoard } from '@/data/tacticalBoard';
 import { getFo3Library, subscribeFo3Library } from '@/data/fo3/library';
-import { searchRecords, type Fo3Record, type Fo3RecordType } from '@/data/fo3/esm';
+import { fo3RaceRecordForKey, searchRecords, type Fo3Record, type Fo3RecordType } from '@/data/fo3/esm';
 import { FO3_RACE_KEYS, listIdleAnimations, raceKeyForPreset, resolveFo3Subject } from '@/data/fo3/mapping';
 import { getCharacterRaceTagIds } from '@/data/races';
 import { useColors } from '@/hooks/useColors';
@@ -16,11 +16,6 @@ import { Btn, Note, Row, Section } from './ui';
 
 const SKIN_TONES = ['#f1c9a5', '#d9a577', '#b57b50', '#8a5a3a', '#5f3d27', '#9aa58a', '#7d8f6a', '#c3b59a'];
 const HAIR_COLORS = [0x1a1410, 0x3a2615, 0x6a4423, 0xa8742f, 0xd9b36b, 0xb23a1f, 0x8a8a8a, 0xf0f0f0];
-
-function meshPath(model: string | undefined): string | null {
-  if (!model) return null;
-  return /^meshes[\\/]/i.test(model) ? model : `meshes\\${model}`;
-}
 
 function SearchPicker({ label, type, value, onPick, filter, disabled, testID, remoteSearch }: {
   label: string;
@@ -158,8 +153,6 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
   const library = useSyncExternalStore(subscribeFo3Library, getFo3Library, getFo3Library);
   const [draft, setDraft] = useState<Fo3Appearance>(character.fo3Appearance ?? {});
   const center = useRef({ q: 10, r: 10 });
-  // Parts picked from the dropdowns, kept by slot so a change replaces rather than stacks.
-  const [slots, setSlots] = useState<Record<string, string | null>>({});
 
   useEffect(() => {
     setFo3PreviewSpin(true);
@@ -170,22 +163,24 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
   const humanoid = subject?.humanoid ?? false;
   const idles = useMemo(() => (subject ? listIdleAnimations(subject) : []), [subject, library.status]);
 
-  const update = (patch: Partial<Fo3Appearance>, slot?: { name: string; record: Fo3Record | null }) => {
-    const nextSlots = slot ? { ...slots, [slot.name]: meshPath(slot.record?.model) } : slots;
-    setSlots(nextSlots);
-    setDraft(prev => ({
-      ...prev, ...patch,
-      extraModels: Object.values(nextSlots).filter((path): path is string => !!path),
-    }));
+  const update = (patch: Partial<Fo3Appearance>) => {
+    setDraft(prev => {
+      const next = { ...prev, ...patch };
+      // Form IDs resolve gender-correct local paths during assembly. Discard old
+      // path snapshots so a gender or gear change cannot leave stale meshes behind.
+      delete next.extraModels;
+      return next;
+    });
   };
 
   const applyPreset = (record: Fo3Record | null) => {
-    if (!record) { setSlots({}); setDraft({}); return; }
+    if (!record) { setDraft({}); return; }
     if (!library.index && remoteSearch) {
-      setSlots({});
       setDraft({
         presetFormId: record.formId,
         raceKey: raceKeyForPreset(record.nifz?.[0] ?? record.model, undefined),
+        raceFormId: record.race,
+        modelGender: draft.modelGender ?? 'male',
         hairFormId: record.hair,
         hairColor: record.hairColor,
       });
@@ -197,21 +192,16 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
     const armor = items.find(item => item.type === 'ARMO' && ((item.bipedFlags ?? 0) & 0x4));
     const hat = items.find(item => item.type === 'ARMO' && ((item.bipedFlags ?? 0) & 0x3));
     const weapon = items.find(item => item.type === 'WEAP');
-    const hair = record.hair !== undefined ? library.index?.byFormId.get(record.hair) : undefined;
-    const next: Record<string, string | null> = {
-      hair: meshPath(hair?.model), armor: meshPath(armor?.model), hat: meshPath(hat?.model),
-    };
-    if (record.type === 'CREA' && record.model) next.body = null;
-    setSlots(next);
     setDraft({
       presetFormId: record.formId,
       raceKey,
+      raceFormId: raceRecord?.formId,
+      modelGender: draft.modelGender ?? 'male',
       hairFormId: record.hair,
       hairColor: record.hairColor,
       armorFormId: armor?.formId,
       headgearFormId: hat?.formId,
       weaponFormId: weapon?.formId,
-      extraModels: Object.values(next).filter((path): path is string => !!path),
     });
   };
 
@@ -279,7 +269,14 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
                   testID="fo3-race"
                   value={draft.raceKey ?? character.race}
                   options={FO3_RACE_KEYS.map(key => ({ key, label: key }))}
-                  onPick={key => update({ raceKey: key })}
+                  onPick={key => update({ raceKey: key, raceFormId: fo3RaceRecordForKey(library.index, key)?.formId })}
+                />
+                <ChoiceRow
+                  label="BODY MODEL"
+                  testID="fo3-model-gender"
+                  value={draft.modelGender ?? 'male'}
+                  options={[{ key: 'male', label: 'Male' }, { key: 'female', label: 'Female' }]}
+                  onPick={modelGender => update({ modelGender: modelGender as 'male' | 'female' })}
                 />
                 <ChoiceRow
                   label="SKIN TONE"
@@ -291,9 +288,9 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
               </Section>
               <Section title="APPEARANCE">
                 <SearchPicker label="HAIR" type="HAIR" value={draft.hairFormId} disabled={!hasCatalog || !humanoid} testID="fo3-hair" remoteSearch={remoteSearch}
-                  onPick={record => update({ hairFormId: record?.formId }, { name: 'hair', record })} />
+                  onPick={record => update({ hairFormId: record?.formId })} />
                 <SearchPicker label="HEAD PART" type="HDPT" value={draft.headPartFormIds?.[0]} disabled={!hasCatalog || !humanoid} testID="fo3-headpart" remoteSearch={remoteSearch}
-                  onPick={record => update({ headPartFormIds: record ? [record.formId] : undefined }, { name: 'headpart', record })} />
+                  onPick={record => update({ headPartFormIds: record ? [record.formId] : undefined })} />
                 <ChoiceRow
                   label="HAIR COLOUR"
                   testID="fo3-haircolor"
@@ -305,10 +302,10 @@ export default function Fo3CharacterCreatorModal({ board, character, token, onCl
               <Section title="GEAR">
                 <SearchPicker label="ARMOR" type="ARMO" value={draft.armorFormId} disabled={!hasCatalog || !humanoid} testID="fo3-armor" remoteSearch={remoteSearch}
                   filter={record => ((record.bipedFlags ?? 0) & 0x4) !== 0}
-                  onPick={record => update({ armorFormId: record?.formId }, { name: 'armor', record })} />
+                  onPick={record => update({ armorFormId: record?.formId })} />
                 <SearchPicker label="HEADGEAR" type="ARMO" value={draft.headgearFormId} disabled={!hasCatalog || !humanoid} testID="fo3-headgear" remoteSearch={remoteSearch}
                   filter={record => ((record.bipedFlags ?? 0) & 0x3) !== 0}
-                  onPick={record => update({ headgearFormId: record?.formId }, { name: 'hat', record })} />
+                  onPick={record => update({ headgearFormId: record?.formId })} />
                 <SearchPicker label="WEAPON" type="WEAP" value={draft.weaponFormId} disabled={!hasCatalog || !humanoid} testID="fo3-weapon" remoteSearch={remoteSearch}
                   onPick={record => update({ weaponFormId: record?.formId })} />
               </Section>

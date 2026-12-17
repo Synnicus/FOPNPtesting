@@ -10,12 +10,13 @@ const combatHudSource = readFileSync(new URL('../components/tactical/CombatHudDo
 const mainMenuSource = readFileSync(new URL('../app/index.tsx', import.meta.url), 'utf8');
 
 test('combat picker modals are hoisted outside the visualizer modal and rendered above it', () => {
-  const panelStart = source.indexOf('const combatPanel = (');
-  const modalsStart = source.indexOf('const combatModals = (', panelStart);
+  const panelStart = source.indexOf('const renderCombatPanel = (');
+  const panelEnd = source.indexOf('const combatPanel = renderCombatPanel();', panelStart);
+  const modalsStart = source.indexOf('const combatModals = (', panelEnd);
   const hudStart = source.indexOf('const combatHudWeapons:', modalsStart);
-  assert.ok(panelStart >= 0 && modalsStart > panelStart && hudStart > modalsStart);
+  assert.ok(panelStart >= 0 && panelEnd > panelStart && modalsStart > panelEnd && hudStart > modalsStart);
 
-  const panel = source.slice(panelStart, modalsStart);
+  const panel = source.slice(panelStart, panelEnd);
   const modalGroup = source.slice(modalsStart, hudStart);
   assert.doesNotMatch(panel, /<Modal\b|<OptionPickerModal\b|<LightPickerModal\b/);
   assert.match(modalGroup, /<OptionPickerModal/);
@@ -34,7 +35,7 @@ test('combat action popups mount on demand and are cleared when the visualizer c
   assert.match(optionPicker, /if \(!visible\) return null;/);
   assert.match(optionPicker, /<Modal visible transparent/);
 
-  const panelStart = source.indexOf('const combatPanel = (');
+  const panelStart = source.indexOf('const combatPanel = renderCombatPanel();');
   const modalsStart = source.indexOf('const combatModals = (', panelStart);
   const hudStart = source.indexOf('const combatHudWeapons:', modalsStart);
   const modalGroup = source.slice(modalsStart, hudStart);
@@ -81,7 +82,7 @@ test('visualizer and calculator remove duplicate paid ammo controls', () => {
 });
 
 test('calculator retains Reload while paid ammo selection uses Equip/Switch', () => {
-  const panelStart = source.indexOf('const combatPanel = (');
+  const panelStart = source.indexOf('const renderCombatPanel = (');
   const modalsStart = source.indexOf('const combatModals = (', panelStart);
   const calculatorPanel = source.slice(panelStart, modalsStart);
   const ammoRowStart = calculatorPanel.indexOf('reloadableHeldWeapons.length > 0 &&');
@@ -174,7 +175,7 @@ test('standing characters are offered Crouch instead of another Stand action', (
 
 test('manual Defend is absent from both action menus while ending a turn still converts unspent AP', () => {
   const visualizerActions = source.slice(source.indexOf('const apActionsPopup'), source.indexOf('const attackModifierSummary'));
-  const panelStart = source.indexOf('const combatPanel = (');
+  const panelStart = source.indexOf('const renderCombatPanel = (');
   const modalsStart = source.indexOf('const combatModals = (', panelStart);
   const calculatorActions = source.slice(panelStart, modalsStart);
 

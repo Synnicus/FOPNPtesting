@@ -48,6 +48,7 @@ export function normalizePlayerFo3Appearance(value: Fo3Appearance | null, race: 
   if (value === null) return undefined;
   const next: Fo3Appearance = { ...value };
   delete next.extraModels;
+  if (next.modelGender !== 'male' && next.modelGender !== 'female') delete next.modelGender;
   if (next.hairColor !== undefined && next.hairColor > 0xffffff) delete next.hairColor;
   return next;
 }

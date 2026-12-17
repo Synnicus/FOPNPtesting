@@ -227,12 +227,13 @@ function validFo3Appearance(value: unknown): value is Fo3Appearance | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const appearance = value as Record<string, unknown>;
   if (Object.keys(appearance).some(key => ![
-    'presetFormId', 'raceKey', 'hairFormId', 'headPartFormIds', 'hairColor', 'skinTone',
+    'presetFormId', 'raceKey', 'raceFormId', 'modelGender', 'hairFormId', 'headPartFormIds', 'hairColor', 'skinTone',
     'armorFormId', 'headgearFormId', 'weaponFormId', 'idle', 'extraModels',
   ].includes(key))) return false;
-  const formIds = ['presetFormId', 'hairFormId', 'hairColor', 'armorFormId', 'headgearFormId', 'weaponFormId'];
+  const formIds = ['presetFormId', 'raceFormId', 'hairFormId', 'hairColor', 'armorFormId', 'headgearFormId', 'weaponFormId'];
   if (!formIds.every(key => appearance[key] === undefined
     || (Number.isInteger(appearance[key]) && (appearance[key] as number) >= 0 && (appearance[key] as number) <= 0xffffffff))) return false;
+  if (appearance.modelGender !== undefined && appearance.modelGender !== 'male' && appearance.modelGender !== 'female') return false;
   if (appearance.raceKey !== undefined && (typeof appearance.raceKey !== 'string' || appearance.raceKey.length > 40)) return false;
   if (appearance.skinTone !== undefined && (typeof appearance.skinTone !== 'string' || !/^#[\da-fA-F]{6}$/.test(appearance.skinTone))) return false;
   if (appearance.idle !== undefined && (typeof appearance.idle !== 'string' || appearance.idle.length > 240

@@ -977,6 +977,10 @@ export interface Fo3Appearance {
   presetFormId?: number;
   /** Body/skeleton family override (a key such as `deathclaw` or `human`). */
   raceKey?: string;
+  /** RACE record supplying this preset's head and body model paths. */
+  raceFormId?: number;
+  /** Selects male MODL or female MOD3 biped models for the local mesh assembly. */
+  modelGender?: 'male' | 'female';
   hairFormId?: number;
   headPartFormIds?: number[];
   hairColor?: number;

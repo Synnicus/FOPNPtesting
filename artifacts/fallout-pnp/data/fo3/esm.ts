@@ -2,11 +2,19 @@ import { unzlibSync } from 'fflate';
 
 /** Reads the subset of Fallout3.esm / FalloutNV.esm records needed for presets and appearance. */
 
-export type Fo3RecordType = 'NPC_' | 'CREA' | 'RACE' | 'HAIR' | 'HDPT' | 'ARMO' | 'ARMA' | 'WEAP' | 'EYES' | 'STAT' | 'ACTI' | 'FURN';
+export type Fo3RecordType = 'NPC_' | 'CREA' | 'RACE' | 'HAIR' | 'HDPT' | 'ARMO' | 'ARMA' | 'WEAP' | 'EYES' | 'STAT' | 'ACTI' | 'FURN' | 'FLST';
 
 export const FO3_RECORD_TYPES: readonly Fo3RecordType[] = [
-  'NPC_', 'CREA', 'RACE', 'HAIR', 'HDPT', 'ARMO', 'ARMA', 'WEAP', 'EYES', 'STAT', 'ACTI', 'FURN',
+  'NPC_', 'CREA', 'RACE', 'HAIR', 'HDPT', 'ARMO', 'ARMA', 'WEAP', 'EYES', 'STAT', 'ACTI', 'FURN', 'FLST',
 ];
+
+export type Fo3ModelGender = 'male' | 'female';
+export interface Fo3RaceModelPart {
+  section: 'head' | 'body';
+  gender: Fo3ModelGender;
+  index: number;
+  model: string;
+}
 
 export interface Fo3Record {
   type: Fo3RecordType;
@@ -28,9 +36,15 @@ export interface Fo3Record {
   hairColor?: number;
   /** NPC_ inventory items (CNTO) and CREA/NPC_ animation lists. */
   items?: number[];
+  /** FLST members referenced by biped model lists. */
+  formIds?: number[];
   nifz?: string[];
   kffz?: string[];
-  /** ARMA/ARMO: ARMA form IDs referenced by MODL, FNV biped flags (BMDT). */
+  /** RACE: model files indexed by head/body part and male/female section. */
+  raceModels?: Fo3RaceModelPart[];
+  /** ARMO: BIPL FormID of a FLST containing ARMA addon records. */
+  bipedModelList?: number;
+  /** ARMA/ARMO: FNV biped flags (BMDT). */
   bipedFlags?: number;
   /** WEAP: animation type (DNAM byte 0). */
   weaponAnimType?: number;
@@ -76,6 +90,9 @@ function readRecordBody(type: Fo3RecordType, formId: number, plugin: string, bod
   const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
   let cursor = 0;
   let extendedSize: number | null = null;
+  let raceSection: Fo3RaceModelPart['section'] | null = null;
+  let raceGender: Fo3ModelGender | null = null;
+  let racePartIndex: number | null = null;
   while (cursor + 6 <= body.length) {
     const sub = tag(body, cursor);
     let size = dv.getUint16(cursor + 4, true);
@@ -92,10 +109,42 @@ function readRecordBody(type: Fo3RecordType, formId: number, plugin: string, bod
     switch (sub) {
       case 'EDID': record.editorId = zstring(data); break;
       case 'FULL': if (!record.name) record.name = zstring(data); break;
-      case 'MODL': if (record.model === undefined) record.model = zstring(data); break;
+      case 'MODL': {
+        const model = zstring(data);
+        if (record.model === undefined) record.model = model;
+        if (type === 'RACE' && raceSection && raceGender && racePartIndex !== null && model) {
+          (record.raceModels ??= []).push({ section: raceSection, gender: raceGender, index: racePartIndex, model });
+        }
+        break;
+      }
       case 'MOD2': record.model2 = zstring(data); break;
       case 'MOD3': record.model3 = zstring(data); break;
       case 'MOD4': record.model4 = zstring(data); break;
+      case 'NAM0':
+        if (type === 'RACE') { raceSection = 'head'; raceGender = null; racePartIndex = null; }
+        break;
+      case 'NAM1':
+        if (type === 'RACE') { raceSection = 'body'; raceGender = null; racePartIndex = null; }
+        break;
+      case 'MNAM':
+        if (type === 'RACE' && raceSection) { raceGender = 'male'; racePartIndex = null; }
+        break;
+      case 'FNAM':
+        if (type === 'RACE' && raceSection) { raceGender = 'female'; racePartIndex = null; }
+        break;
+      case 'INDX':
+        if (type === 'RACE' && raceSection && raceGender && size >= 4) racePartIndex = view.getUint32(0, true);
+        break;
+      case 'BIPL':
+        if (type === 'ARMO' && size >= 4) record.bipedModelList = view.getUint32(0, true);
+        break;
+      case 'LNAM':
+        if (type === 'FLST') {
+          for (let offset = 0; offset + 4 <= size; offset += 4) {
+            (record.formIds ??= []).push(view.getUint32(offset, true));
+          }
+        }
+        break;
       case 'RNAM': if (type === 'NPC_' && size >= 4) record.race = view.getUint32(0, true); break;
       case 'HNAM': if (type === 'NPC_' && size >= 4) record.hair = view.getUint32(0, true); break;
       case 'ENAM': if (type === 'NPC_' && size >= 4) record.eyes = view.getUint32(0, true); break;
@@ -111,9 +160,70 @@ function readRecordBody(type: Fo3RecordType, formId: number, plugin: string, bod
       case 'DNAM': if (type === 'WEAP' && size >= 1) record.weaponAnimType = data[0]; break;
       default: break;
     }
+    if (type === 'RACE' && (sub === 'HNAM' || sub === 'ENAM')) {
+      raceSection = null;
+      raceGender = null;
+      racePartIndex = null;
+    }
     cursor += size;
   }
   return record;
+}
+
+function uniqueModelPaths(paths: (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  return paths.filter((path): path is string => {
+    if (!path) return false;
+    const key = path.toLowerCase().replace(/\//g, '\\');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Resolve a record's renderable biped NIFs without choosing a world/inventory model. */
+export function fo3RecordModelPaths(
+  index: Fo3RecordIndex | null | undefined,
+  record: Fo3Record | undefined,
+  gender: Fo3ModelGender = 'male',
+): string[] {
+  if (!record) return [];
+  if (record.type === 'RACE') {
+    const raceParts = record.raceModels
+      ?.filter(part => part.gender === gender)
+      .map(part => part.model) ?? [];
+    return uniqueModelPaths(raceParts.length ? raceParts : [record.model]);
+  }
+
+  const directModel = gender === 'female'
+    ? record.model3 ?? record.model
+    : record.model ?? record.model3;
+  const paths = [directModel];
+  if (record.type === 'ARMO' && record.bipedModelList !== undefined) {
+    const list = index?.byFormId.get(record.bipedModelList);
+    for (const formId of list?.formIds ?? []) {
+      const addon = index?.byFormId.get(formId);
+      if (addon?.type !== 'ARMA') continue;
+      paths.push(gender === 'female' ? addon.model3 ?? addon.model : addon.model ?? addon.model3);
+    }
+  }
+  return uniqueModelPaths(paths);
+}
+
+/** Match built-in body families to their canonical Fallout RACE record where possible. */
+export function fo3RaceRecordForKey(index: Fo3RecordIndex | null | undefined, raceKey: string): Fo3Record | undefined {
+  const editorIds: Record<string, string[]> = {
+    human: ['humanrace'],
+    ghoul: ['ghoulrace'],
+    halfMutant: ['humanrace'],
+    superMutant: ['supermutantrace', 'supermutant'],
+    nightkin: ['nightkinrace', 'nightkin'],
+    feralGhoul: ['feralghoulrace', 'ghoulferalrace'],
+  };
+  const accepted = editorIds[raceKey];
+  if (!accepted) return undefined;
+  return (index?.byType.get('RACE') ?? [])
+    .find(record => accepted.includes(record.editorId.toLowerCase().replace(/[^a-z]/g, '')));
 }
 
 /** Parse the interesting records of one plugin; every other record is skipped by its size field. */

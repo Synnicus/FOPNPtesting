@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Character } from '../../context/types.ts';
 import { getFo3Library, isFo3LibraryReady as libraryReady, hasFo3Asset, readFo3Asset } from '../../data/fo3/library.ts';
+import { fo3RaceRecordForKey, fo3RecordModelPaths } from '../../data/fo3/esm.ts';
 import { buildNifModel, FO3_UNIT_SCALE, type Fo3BuiltModel } from '../../data/fo3/model.ts';
 import { resolveFo3ModelParts, resolveFo3Subject } from '../../data/fo3/mapping.ts';
 import { Fo3AnimationController, type Fo3CombatEvent } from './fo3AnimationController.ts';
@@ -84,19 +85,29 @@ export async function buildFo3Figure(
   const subject = resolveFo3Subject(appearance?.raceKey ?? character.race, raceTagIds);
   if (!subject) return null;
   const index = getFo3Library().index;
-  const modelPathFor = (formId: number | undefined) => {
-    if (formId === undefined) return undefined;
-    const model = index?.byFormId.get(formId)?.model;
-    if (!model) return undefined;
-    return /^meshes[\\/]/i.test(model) ? model : `meshes\\${model}`;
+  const gender = appearance?.modelGender ?? 'male';
+  const modelPathsFor = (formId: number | undefined) => {
+    if (formId === undefined) return [];
+    const record = index?.byFormId.get(formId);
+    return fo3RecordModelPaths(index, record, gender).map(model =>
+      /^meshes[\\/]/i.test(model) ? model : `meshes\\${model}`);
   };
-  const hairPath = modelPathFor(appearance?.hairFormId);
+  const preset = appearance?.presetFormId !== undefined ? index?.byFormId.get(appearance.presetFormId) : undefined;
+  const raceRecordId = appearance?.raceFormId ?? preset?.race;
+  const raceRecord = raceRecordId !== undefined
+    ? index?.byFormId.get(raceRecordId)
+    : fo3RaceRecordForKey(index, appearance?.raceKey ?? character.race);
+  const racePaths = fo3RecordModelPaths(index, raceRecord, gender).map(model =>
+    /^meshes[\\/]/i.test(model) ? model : `meshes\\${model}`);
+  const hairPaths = modelPathsFor(appearance?.hairFormId);
+  const hairPath = hairPaths[0];
   const recipeModels = [
-    hairPath,
-    ...(appearance?.headPartFormIds ?? []).map(modelPathFor),
-    modelPathFor(appearance?.armorFormId),
-    modelPathFor(appearance?.headgearFormId),
-  ].filter((path): path is string => !!path);
+    ...racePaths,
+    ...hairPaths,
+    ...(appearance?.headPartFormIds ?? []).flatMap(modelPathsFor),
+    ...modelPathsFor(appearance?.armorFormId),
+    ...modelPathsFor(appearance?.headgearFormId),
+  ];
   const parts = resolveFo3ModelParts(subject, [...new Set([...(appearance?.extraModels ?? []), ...recipeModels])]);
   if (parts.bodies.length === 0 && !parts.skeleton) return null;
   const shared = new Map<string, THREE.Object3D>();
@@ -125,9 +136,9 @@ export async function buildFo3Figure(
     } catch { /* one bad part should not remove the whole figure */ }
   }
   if (!first || root.children.length === 0) return null;
-  const weapon = appearance?.weaponFormId ? getFo3Library().index?.byFormId.get(appearance.weaponFormId) : undefined;
-  if (weapon?.model) {
-    const path = /^meshes[\\/]/i.test(weapon.model) ? weapon.model : `meshes\\${weapon.model}`;
+  const weaponPath = modelPathsFor(appearance?.weaponFormId)[0];
+  if (weaponPath) {
+    const path = weaponPath;
     const hand = shared.get('Weapon') ?? shared.get('Bip01 R Hand');
     if (hand && hasFo3Asset(path)) {
       try {

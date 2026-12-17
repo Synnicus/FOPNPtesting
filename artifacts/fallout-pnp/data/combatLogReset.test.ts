@@ -11,7 +11,7 @@ const context = readFileSync(resolve(testDirectory, '../context/AppContext.tsx')
 test('combat log header can clear saved entries after confirmation', () => {
   assert.match(context, /clearCombatLogEntries: \(\) => void/);
   assert.match(context, /const clearCombatLogEntries = useCallback\(\(\) => \{\s*setState\(s => s\.combatLogEntries\.length \? \{ \.\.\.s, combatLogEntries: \[\] \} : s\);/);
-  assert.match(context, /addCombatLogEntry, clearCombatLogEntries/);
+  assert.match(context, /addCombatLogEntry,\s*updateCombatLogEntry,\s*clearCombatLogEntries/);
   assert.match(visualizer, /const clear = \(\) => \{\s*app\.clearCombatLogEntries\(\);\s*setHudLogEntries\(\[\]\);/);
   assert.match(visualizer, /testID="combat-visualizer-clear-log"/);
   assert.match(visualizer, /accessibilityLabel=\{tr\('Clear combat log'\)\}/);

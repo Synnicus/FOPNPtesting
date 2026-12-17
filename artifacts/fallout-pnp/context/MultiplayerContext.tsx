@@ -147,6 +147,7 @@ function isFo3CatalogSearchResponse(value: unknown): value is Fo3CatalogSearchRe
       && typeof record.editorId === 'string' && record.editorId.length <= 240
       && typeof record.name === 'string' && record.name.length <= 240
       && (record.model === undefined || (typeof record.model === 'string' && record.model.length <= 320))
+      && (record.model3 === undefined || (typeof record.model3 === 'string' && record.model3.length <= 320))
       && (record.items === undefined || (Array.isArray(record.items) && record.items.length <= 64
         && record.items.every(id => Number.isInteger(id) && id >= 0 && id <= 0xffffffff))));
 }
@@ -157,10 +158,11 @@ function normalizePlayerFo3Appearance(value: Fo3Appearance | null, race: string)
   if (next.raceKey && !FO3_RACE_KEYS.includes(next.raceKey as typeof FO3_RACE_KEYS[number])) delete next.raceKey;
   // Model paths are always derived locally from the selected form IDs. Never accept paths from a peer.
   delete next.extraModels;
+  if (next.modelGender !== 'male' && next.modelGender !== 'female') delete next.modelGender;
   if (next.hairColor !== undefined && next.hairColor > 0xffffff) delete next.hairColor;
   const index = getFo3Library().index;
   const expected: [keyof Fo3Appearance, Fo3RecordType][] = [
-    ['presetFormId', 'NPC_'], ['hairFormId', 'HAIR'], ['armorFormId', 'ARMO'],
+    ['presetFormId', 'NPC_'], ['raceFormId', 'RACE'], ['hairFormId', 'HAIR'], ['armorFormId', 'ARMO'],
     ['headgearFormId', 'ARMO'], ['weaponFormId', 'WEAP'],
   ];
   for (const [field, type] of expected) {

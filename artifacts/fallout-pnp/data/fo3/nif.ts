@@ -39,7 +39,15 @@ export interface NifGeometryData {
 export interface NifShaderProperty { kind: 'shader'; textureSet: number }
 export interface NifTextureSet { kind: 'textures'; textures: string[] }
 export interface NifAlphaProperty { kind: 'alpha'; flags: number; threshold: number }
-export interface NifSkinInstance { kind: 'skinInstance'; data: number; partition: number; skeletonRoot: number; bones: number[] }
+export interface NifSkinInstance {
+  kind: 'skinInstance';
+  data: number;
+  partition: number;
+  skeletonRoot: number;
+  bones: number[];
+  /** BSDismemberSkinInstance body-part flags and body-part IDs, in file order. */
+  dismembermentPartitions?: { flags: number; bodyPart: number }[];
+}
 export interface NifSkinData {
   kind: 'skinData';
   skinTransform: NifTransform;
@@ -378,12 +386,23 @@ function parseBlock(type: string, r: Reader, ctx: Context): NifBlockData | null 
       str(r, ctx); r.refs(); r.i32();
       return { kind: 'alpha', flags: r.u16(), threshold: r.u8() };
     }
-    case 'NiSkinInstance':
-    case 'BSDismemberSkinInstance': {
+    case 'NiSkinInstance': {
       const data = r.i32();
       const partition = r.i32();
       const skeletonRoot = r.i32();
       return { kind: 'skinInstance', data, partition, skeletonRoot, bones: r.refs() };
+    }
+    case 'BSDismemberSkinInstance': {
+      const data = r.i32();
+      const partition = r.i32();
+      const skeletonRoot = r.i32();
+      const bones = r.refs();
+      const count = r.count();
+      const dismembermentPartitions = Array.from({ length: count }, () => ({
+        flags: r.u16(),
+        bodyPart: r.u16(),
+      }));
+      return { kind: 'skinInstance', data, partition, skeletonRoot, bones, dismembermentPartitions };
     }
     case 'NiSkinData': {
       const skinTransform = readTransform(r);

@@ -66,7 +66,14 @@ export function resolveFo3ModelParts(subject: Fo3Subject, extraBodies: string[] 
   const bodies = subject.humanoid && subject.dir.endsWith('_male')
     ? nifs.filter(path => humanBody.test(path))
     : nifs.filter(path => !skip.test(path.slice(prefix.length)));
-  return { skeleton, bodies: [...bodies, ...extraBodies] };
+  const seen = new Set<string>();
+  const uniqueBodies = [...bodies, ...extraBodies].filter(path => {
+    const key = path.toLowerCase().replace(/\//g, '\\');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { skeleton, bodies: uniqueBodies };
 }
 
 export type Fo3AnimationEvent =

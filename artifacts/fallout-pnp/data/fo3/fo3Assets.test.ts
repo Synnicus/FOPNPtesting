@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deflateSync, zlibSync } from 'fflate';
 import { bufferSource, normalizeAssetPath, openBsa } from './bsa.ts';
-import { buildRecordIndex, parseEsm, searchRecords } from './esm.ts';
+import { buildRecordIndex, fo3RecordModelPaths, parseEsm, searchRecords } from './esm.ts';
 import { blockData, evalBSpline, parseKf, parseNif, shapeDiffuseTexture } from './nif.ts';
+import { buildNifModel } from './model.ts';
 
 class Writer {
   parts: number[] = [];
@@ -140,6 +141,62 @@ test('ESM reader extracts NPC, creature and gear records and merges overrides', 
   assert.throws(() => parseEsm('bad.esm', new Uint8Array(40)));
 });
 
+test('ESM resolves RACE head/body parts and gender-specific armor plus ARMA add-ons', () => {
+  const header = record('TES4', 0, [sub('HEDR', new Writer().f32(1).u32(0).u32(0).done())]);
+  const race = record('RACE', 0x200, [
+    sub('EDID', new Writer().zstr('HumanRace').done()),
+    sub('NAM0', new Uint8Array()),
+    sub('MNAM', new Uint8Array()),
+    sub('INDX', new Writer().u32(0).done()),
+    sub('MODL', new Writer().zstr('characters\\_male\\headhuman.nif').done()),
+    sub('FNAM', new Uint8Array()),
+    sub('INDX', new Writer().u32(0).done()),
+    sub('MODL', new Writer().zstr('characters\\_female\\headhuman.nif').done()),
+    sub('NAM1', new Uint8Array()),
+    sub('MNAM', new Uint8Array()),
+    sub('INDX', new Writer().u32(0).done()),
+    sub('MODL', new Writer().zstr('characters\\_male\\upperbody.nif').done()),
+    sub('FNAM', new Uint8Array()),
+    sub('INDX', new Writer().u32(0).done()),
+    sub('MODL', new Writer().zstr('characters\\_female\\upperbody.nif').done()),
+    sub('HNAM', new Uint8Array()),
+  ]);
+  const armor = record('ARMO', 0x400, [
+    sub('EDID', new Writer().zstr('TestArmor').done()),
+    sub('BMDT', new Writer().u32(0x4).done()),
+    sub('MODL', new Writer().zstr('armor\\test_m.nif').done()),
+    sub('MOD3', new Writer().zstr('armor\\test_f.nif').done()),
+    sub('BIPL', new Writer().u32(0x500).done()),
+  ]);
+  const modelList = record('FLST', 0x500, [
+    sub('LNAM', new Writer().u32(0x600).done()),
+  ]);
+  const addon = record('ARMA', 0x600, [
+    sub('EDID', new Writer().zstr('TestArmorAddon').done()),
+    sub('MODL', new Writer().zstr('armor\\addon_m.nif').done()),
+    sub('MOD3', new Writer().zstr('armor\\addon_f.nif').done()),
+  ]);
+  const plugin = parseEsm('FalloutNV.esm', new Writer().bytes(header).bytes(race).bytes(armor).bytes(modelList).bytes(addon).done());
+  const index = buildRecordIndex([plugin]);
+  const raceRecord = index.byFormId.get(0x200)!;
+  assert.deepEqual(fo3RecordModelPaths(index, raceRecord, 'male'), [
+    'characters\\_male\\headhuman.nif',
+    'characters\\_male\\upperbody.nif',
+  ]);
+  assert.deepEqual(fo3RecordModelPaths(index, raceRecord, 'female'), [
+    'characters\\_female\\headhuman.nif',
+    'characters\\_female\\upperbody.nif',
+  ]);
+  assert.deepEqual(fo3RecordModelPaths(index, index.byFormId.get(0x400), 'male'), [
+    'armor\\test_m.nif',
+    'armor\\addon_m.nif',
+  ]);
+  assert.deepEqual(fo3RecordModelPaths(index, index.byFormId.get(0x400), 'female'), [
+    'armor\\test_f.nif',
+    'armor\\addon_f.nif',
+  ]);
+});
+
 function nifFile(blocks: { type: string; data: Uint8Array }[], strings: string[], roots = [0]) {
   const types = [...new Set(blocks.map(b => b.type))];
   const w = new Writer().str('Gamebryo File Format, Version 20.2.0.7\n').u32(0x14020007).u8(1).u32(11).u32(blocks.length)
@@ -169,6 +226,21 @@ function triShapeData() {
   [0, 0, 1, 0, 0, 1].forEach(v => w.f32(v));
   w.u16(0).i32(-1).u16(1).u32(3).u8(1).u16(0).u16(1).u16(2).u16(0);
   return w.done();
+}
+
+function triStripsData() {
+  const w = new Writer().i32(0).u16(4).u16(0).u8(1);
+  [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0].forEach(v => w.f32(v));
+  w.u16(0).u8(0); // no normals
+  [0, 0, 0, 1].forEach(v => w.f32(v)); // bounds
+  w.u8(0).u16(0).i32(-1); // colors, consistency, additional data
+  w.u16(2).u16(1).u16(4).u8(1);
+  [0, 1, 2, 3].forEach(index => w.u16(index));
+  return w.done();
+}
+
+function nifTransform(w: Writer) {
+  [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1].forEach(value => w.f32(value));
 }
 
 test('NIF reader builds nodes, shapes, geometry and texture lookups', () => {
@@ -201,6 +273,50 @@ test('NIF reader builds nodes, shapes, geometry and texture lookups', () => {
   assert.equal(blockData(file, shapeBlock.data, 'geometry')?.indices.length, 3);
   assert.equal(shapeDiffuseTexture(file, shapeBlock), 'textures\\a\\body_d.dds'.slice(0, 18));
   assert.throws(() => parseNif(new Uint8Array(100)));
+});
+
+test('NiTriStrips and BSDismember skin build correctly and missing bones fall back to static skin space', async () => {
+  const makeBytes = (boneRef: number) => {
+    const root = avObject(new Writer(), 0).u32(2).i32(1).i32(2);
+    const shape = avObject(new Writer(), 1).i32(3).i32(4);
+    const bone = avObject(new Writer(), 2).u32(0);
+    const skinInstance = new Writer().i32(5).i32(-1).i32(0).u32(1).i32(boneRef)
+      .u32(1).u16(0x0101).u16(1).done();
+    const skinData = new Writer();
+    nifTransform(skinData);
+    skinData.u32(1).u8(1);
+    nifTransform(skinData);
+    for (let i = 0; i < 16; i++) skinData.u8(0);
+    skinData.u16(4);
+    for (let vertex = 0; vertex < 4; vertex++) skinData.u16(vertex).f32(1);
+    return nifFile([
+      { type: 'NiNode', data: root.done() },
+      { type: 'NiTriStrips', data: shape.done() },
+      { type: 'NiNode', data: bone.done() },
+      { type: 'NiTriStripsData', data: triStripsData() },
+      { type: 'BSDismemberSkinInstance', data: skinInstance },
+      { type: 'NiSkinData', data: skinData.done() },
+    ], ['Root', 'Body', 'Bip01 R Hand']);
+  };
+  const bytes = makeBytes(2);
+  const file = parseNif(bytes);
+  const parsedInstance = blockData(file, 4, 'skinInstance')!;
+  assert.deepEqual(parsedInstance.dismembermentPartitions, [{ flags: 0x0101, bodyPart: 1 }]);
+  assert.deepEqual(Array.from(blockData(file, 3, 'geometry')!.indices), [0, 1, 2, 2, 1, 3]);
+
+  const built = await buildNifModel(bytes, { coordinateSpace: 'gamebryo' });
+  assert.equal(built.skinned.length, 1);
+  assert.equal(built.skinned[0].frustumCulled, false);
+  assert.deepEqual(Array.from(built.skinned[0].geometry.index!.array), [0, 1, 2, 2, 1, 3]);
+  built.dispose();
+
+  const missingBone = await buildNifModel(makeBytes(99), { coordinateSpace: 'gamebryo' });
+  assert.equal(missingBone.skinned.length, 0);
+  const fallback = missingBone.root.getObjectByName('Body') as { isMesh?: boolean; isSkinnedMesh?: boolean; frustumCulled: boolean } | undefined;
+  assert.equal(fallback?.isMesh, true);
+  assert.notEqual(fallback?.isSkinnedMesh, true);
+  assert.equal(fallback?.frustumCulled, false);
+  missingBone.dispose();
 });
 
 test('KF reader converts keyframe and B-spline sequences', () => {
