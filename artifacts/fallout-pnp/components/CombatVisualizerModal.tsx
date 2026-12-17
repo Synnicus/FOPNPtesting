@@ -87,7 +87,7 @@ export interface CombatVisualizerModalProps {
   onTargetAimed?: () => void;
   aimingSpendsAP?: boolean;
   apSpent?: boolean;
-  combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
+  combatPanel: React.ReactNode; aimPopupCombatPanel?: React.ReactNode; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
@@ -3048,7 +3048,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 keyboardShouldPersistTaps="handled"
               >
                 {popup === 'attack' && p.aimingSpendsAP && !p.apSpent ? (
-                  <View testID="combat-visualizer-aim-popup">{p.combatPanel}</View>
+                  <View testID="combat-visualizer-aim-popup">{p.aimPopupCombatPanel ?? p.combatPanel}</View>
                 ) : popup === 'attack' ? (
                   <>
                     {p.attackPopup}

@@ -43,7 +43,7 @@ test('a confirmed hit opens the shared damage calculation in the visualizer popu
   assert.match(mainScreen, /testID="combat-visualizer-roll-damage"/);
   assert.match(visualizer, /damageReady && \(/);
   assert.match(visualizer, /onPress=\{\(\) => setPopup\('damage'\)\}/);
-  assert.match(visualizer, /popup === 'attack' \? 'ATTACK' : 'ROLL FOR DAMAGE'/);
+  assert.match(visualizer, /popup === 'attack' \? \(p\.aimingSpendsAP && !p\.apSpent \? 'AIM' : 'ATTACK'\) : 'ROLL FOR DAMAGE'/);
   assert.match(visualizer, /\) : p\.damagePopup/);
 });
 
@@ -88,16 +88,26 @@ test('attack and damage roll sheets sit above the controls and leave the battlef
   assert.doesNotMatch(visualizer, /testID="combat-visualizer-roll-popup-layer"[\s\S]{0,500}backgroundColor: 'rgba\(0,0,0,0\.72\)'/);
 });
 
-test('critical hit and failure tables overlay the visualizer attack popup and can be dismissed', () => {
+test('critical result overlays stay open until Confirm Results is pressed', () => {
   assert.match(mainScreen, /setShowCritModal\(true\)/);
   assert.match(mainScreen, /setShowCritFailModal\(true\)/);
   assert.match(mainScreen, /criticalPopup=\{showCritFailModal \?/);
-  assert.match(mainScreen, /onClose=\{\(\) => setShowCritFailModal\(false\)\}/);
-  assert.match(mainScreen, /onClose=\{\(\) => setShowCritModal\(false\)\}/);
-  assert.match(mainScreen, /rollCritFailTable\(\);\s*setShowCritFailModal\(false\);/);
-  assert.match(mainScreen, /applyCritFailEntry\(entry, true\);\s*setShowCritFailModal\(false\);/);
-  assert.match(mainScreen, /rollCritTable\(\);\s*setShowCritModal\(false\);/);
-  assert.match(mainScreen, /applyCritEntry\(entry, true\);\s*setShowCritModal\(false\);/);
+  assert.match(mainScreen, /onConfirmResults=\{\(\) => setShowCritFailModal\(false\)\}/);
+  assert.match(mainScreen, /onConfirmResults=\{\(\) => setShowCritModal\(false\)\}/);
+  assert.match(mainScreen, /onRoll=\{rollCritFailTable\}/);
+  assert.match(mainScreen, /onSelect=\{entry => applyCritFailEntry\(entry, true\)\}/);
+  assert.match(mainScreen, /onRoll=\{rollCritTable\}/);
+  assert.match(mainScreen, /onSelect=\{entry => applyCritEntry\(entry, true\)\}/);
+  assert.match(mainScreen, /testID="combat-visualizer-critical-hit-confirm-results"[\s\S]*?CONFIRM RESULTS/);
+  assert.match(mainScreen, /testID="combat-visualizer-critical-failure-confirm-results"[\s\S]*?CONFIRM RESULTS/);
+  assert.match(mainScreen, /testID=\{`combat-visualizer-critical-hit-entry-\$\{entry\.roll\}`\} accessibilityState=\{\{ selected: active \}\}/);
+  assert.match(mainScreen, /testID=\{`combat-visualizer-critical-failure-entry-\$\{entry\.roll\}`\} accessibilityState=\{\{ selected: active \}\}/);
+  const criticalHitOverlayStart = mainScreen.indexOf('function CriticalHitOverlay');
+  const criticalFailureOverlayStart = mainScreen.indexOf('function CriticalFailureOverlay', criticalHitOverlayStart);
+  const criticalFailureOverlayEnd = mainScreen.indexOf('// ─── Main Combat Screen', criticalFailureOverlayStart);
+  const criticalOverlays = mainScreen.slice(criticalHitOverlayStart, criticalFailureOverlayEnd);
+  assert.doesNotMatch(criticalOverlays, /Close critical (?:hit|failure) table/);
+  assert.match(mainScreen, /if \(showBoard && \(showCritFailModal \|\| showCritModal\)\) return/);
   assert.match(visualizer, /popup === 'attack' && p\.criticalPopup/);
   assert.match(visualizer, /testID="combat-visualizer-critical-table-overlay"/);
   assert.match(visualizer, /zIndex: 90/);

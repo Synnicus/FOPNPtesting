@@ -23,6 +23,22 @@ test('closing the floating calculator keeps the combat visualizer open', () => {
   assert.match(modal, /testID="combat-visualizer-return-to-calculator"[\s\S]*?onPress=\{closeBoard\}/);
 });
 
+test('only the visualizer aim popup omits the attacker combatant card', () => {
+  const combatantCardsStart = screen.indexOf('{/* ─── Combatants ─── */}');
+  const combatantCardsEnd = screen.indexOf('{/* Special Unarmed Attack selector', combatantCardsStart);
+  const combatantCards = screen.slice(combatantCardsStart, combatantCardsEnd);
+  const mainPanel = screen.indexOf('const combatPanel = renderCombatPanel();');
+  const aimPanel = screen.indexOf('const aimPopupCombatPanel = renderCombatPanel(true);');
+
+  assert.ok(combatantCardsStart >= 0 && combatantCardsEnd > combatantCardsStart);
+  assert.match(combatantCards, /\{!aimPopup && <TouchableOpacity testID="combat-attacker-card"/);
+  assert.match(combatantCards, /\{!aimPopup && <Feather name=\{stackCombatantCards/);
+  assert.match(combatantCards, /<TouchableOpacity testID="combat-defender-card"/);
+  assert.ok(mainPanel >= 0 && aimPanel > mainPanel);
+  assert.match(screen, /aimPopupCombatPanel=\{aimPopupCombatPanel\}/);
+  assert.match(modal, /popup === 'attack' && p\.aimingSpendsAP && !p\.apSpent[\s\S]*?p\.aimPopupCombatPanel \?\? p\.combatPanel/);
+});
+
 test('selected mobile HUD splits the compact combat-log readout from the portrait and status controls', () => {
   const unselectedLog = dock.indexOf('showLogButton && !hasSelectedCharacter');
   const portraitPanel = dock.indexOf('testID="combat-hud-selected-character-panel"');

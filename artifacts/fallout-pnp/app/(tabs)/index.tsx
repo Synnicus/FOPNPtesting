@@ -963,8 +963,8 @@ function CriticalFailureModal({ visible, onClose, rolledEntry, appliedNotes, onR
   );
 }
 
-function CriticalHitOverlay({ onClose, rolledEntry, onRoll, onSelect, betterCriticals, vehicleTarget }: {
-  onClose: () => void; rolledEntry: CritTableEntry | null;
+function CriticalHitOverlay({ onConfirmResults, rolledEntry, onRoll, onSelect, betterCriticals, vehicleTarget }: {
+  onConfirmResults: () => void; rolledEntry: CritTableEntry | null;
   onRoll: () => void; onSelect: (entry: CritTableEntry) => void; betterCriticals: boolean; vehicleTarget: boolean;
 }) {
   const colors = useColors();
@@ -976,21 +976,18 @@ function CriticalHitOverlay({ onClose, rolledEntry, onRoll, onSelect, betterCrit
             <Feather name="zap" size={18} color={colors.primary} />
             <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>CRITICAL HIT!</Text>
           </View>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close critical hit table" onPress={onClose} style={{ padding: 4 }}>
-            <Feather name="x" size={21} color={colors.mutedForeground} />
-          </TouchableOpacity>
         </View>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 8, gap: 5 }} keyboardShouldPersistTaps="handled">
           <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.5 }}>CRITICAL HITS</Text>
           {betterCriticals ? <Text style={{ fontSize: 10, color: '#4a8c3f' }}>Better Criticals: non-fatal crits deal ×1.5 damage.</Text> : null}
           {vehicleTarget ? <Text style={{ fontSize: 10, color: colors.primary }}>Vehicle criticals affect the selected system.</Text> : null}
           <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
-            {rolledEntry ? 'Result applied — resolves once per critical.' : 'Tap a row to apply its result, or roll 1d10.'}
+            {rolledEntry ? 'Result applied. Confirm results to continue.' : 'Tap a row to apply its result, or roll 1d10.'}
           </Text>
           {CRITICAL_HIT_TABLE.map(entry => {
             const active = rolledEntry?.roll === entry.roll;
             return (
-              <TouchableOpacity key={entry.roll} disabled={!!rolledEntry} onPress={() => onSelect(entry)} style={{ flexDirection: 'row', gap: 8, padding: 7, borderRadius: 6, opacity: rolledEntry && !active ? 0.5 : 1, backgroundColor: active ? colors.primary + '33' : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }}>
+              <TouchableOpacity key={entry.roll} testID={`combat-visualizer-critical-hit-entry-${entry.roll}`} accessibilityState={{ selected: active }} disabled={!!rolledEntry} onPress={() => onSelect(entry)} style={{ flexDirection: 'row', gap: 8, padding: 7, borderRadius: 6, opacity: rolledEntry && !active ? 0.5 : 1, backgroundColor: active ? colors.primary + '33' : colors.secondary, borderWidth: 1, borderColor: active ? colors.primary : colors.border }}>
                 <Text style={{ minWidth: 20, textAlign: 'center', fontFamily: 'Inter_700Bold', color: active ? colors.primary : colors.mutedForeground }}>{entry.roll}</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: active ? colors.primary : colors.foreground }}>{entry.title}</Text>
@@ -1004,6 +1001,18 @@ function CriticalHitOverlay({ onClose, rolledEntry, onRoll, onSelect, betterCrit
           <TouchableOpacity disabled={!!rolledEntry} onPress={onRoll} style={{ alignItems: 'center', paddingVertical: 9, borderRadius: colors.radius, backgroundColor: rolledEntry ? colors.secondary : colors.primary }}>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: rolledEntry ? colors.mutedForeground : colors.primaryForeground }}>ROLL 1d10</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            testID="combat-visualizer-critical-hit-confirm-results"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !rolledEntry }}
+            disabled={!rolledEntry}
+            onPress={onConfirmResults}
+            style={{ alignItems: 'center', paddingVertical: 10, borderRadius: colors.radius, backgroundColor: rolledEntry ? colors.primary : colors.secondary }}
+          >
+            <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.6, color: rolledEntry ? colors.primaryForeground : colors.mutedForeground }}>
+              CONFIRM RESULTS
+            </Text>
+          </TouchableOpacity>
           {rolledEntry ? <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>Rolled {rolledEntry.roll}: {rolledEntry.title} — APPLIED</Text> : null}
         </View>
       </View>
@@ -1011,8 +1020,8 @@ function CriticalHitOverlay({ onClose, rolledEntry, onRoll, onSelect, betterCrit
   );
 }
 
-function CriticalFailureOverlay({ onClose, rolledEntry, appliedNotes, onRoll, onSelect }: {
-  onClose: () => void; rolledEntry: CritFailTableEntry | null;
+function CriticalFailureOverlay({ onConfirmResults, rolledEntry, appliedNotes, onRoll, onSelect }: {
+  onConfirmResults: () => void; rolledEntry: CritFailTableEntry | null;
   appliedNotes: string[]; onRoll: () => void; onSelect: (entry: CritFailTableEntry) => void;
 }) {
   const colors = useColors();
@@ -1024,19 +1033,16 @@ function CriticalFailureOverlay({ onClose, rolledEntry, appliedNotes, onRoll, on
             <Text style={{ fontSize: 17 }}>💀</Text>
             <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.destructive, letterSpacing: 1 }}>CRITICAL FAILURE!</Text>
           </View>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close critical failure table" onPress={onClose} style={{ padding: 4 }}>
-            <Feather name="x" size={21} color={colors.mutedForeground} />
-          </TouchableOpacity>
         </View>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 8, gap: 5 }} keyboardShouldPersistTaps="handled">
           <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.5 }}>CRITICAL FAILURES</Text>
           <Text style={{ fontSize: 10, color: colors.mutedForeground }}>
-            {rolledEntry ? 'Result applied — resolves once per critical failure.' : 'Tap a row to apply its result, or roll 1d10.'}
+            {rolledEntry ? 'Result applied. Confirm results to continue.' : 'Tap a row to apply its result, or roll 1d10.'}
           </Text>
           {CRITICAL_FAILURE_TABLE.map(entry => {
             const active = rolledEntry?.roll === entry.roll;
             return (
-              <TouchableOpacity key={entry.roll} disabled={!!rolledEntry} onPress={() => onSelect(entry)} style={{ flexDirection: 'row', gap: 8, padding: 7, borderRadius: 6, opacity: rolledEntry && !active ? 0.5 : 1, backgroundColor: active ? colors.destructive + '33' : colors.secondary, borderWidth: 1, borderColor: active ? colors.destructive : colors.border }}>
+              <TouchableOpacity key={entry.roll} testID={`combat-visualizer-critical-failure-entry-${entry.roll}`} accessibilityState={{ selected: active }} disabled={!!rolledEntry} onPress={() => onSelect(entry)} style={{ flexDirection: 'row', gap: 8, padding: 7, borderRadius: 6, opacity: rolledEntry && !active ? 0.5 : 1, backgroundColor: active ? colors.destructive + '33' : colors.secondary, borderWidth: 1, borderColor: active ? colors.destructive : colors.border }}>
                 <Text style={{ minWidth: 20, textAlign: 'center', fontFamily: 'Inter_700Bold', color: active ? colors.destructive : colors.mutedForeground }}>{entry.roll}</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: active ? colors.destructive : colors.foreground }}>{entry.title}</Text>
@@ -1049,6 +1055,18 @@ function CriticalFailureOverlay({ onClose, rolledEntry, appliedNotes, onRoll, on
         <View style={{ padding: 8, borderTopWidth: 1, borderTopColor: colors.border, gap: 6 }}>
           <TouchableOpacity disabled={!!rolledEntry} onPress={onRoll} style={{ alignItems: 'center', paddingVertical: 9, borderRadius: colors.radius, backgroundColor: rolledEntry ? colors.secondary : colors.destructive }}>
             <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', color: rolledEntry ? colors.mutedForeground : '#fff' }}>ROLL 1d10</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="combat-visualizer-critical-failure-confirm-results"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !rolledEntry }}
+            disabled={!rolledEntry}
+            onPress={onConfirmResults}
+            style={{ alignItems: 'center', paddingVertical: 10, borderRadius: colors.radius, backgroundColor: rolledEntry ? colors.destructive : colors.secondary }}
+          >
+            <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.6, color: rolledEntry ? '#fff' : colors.mutedForeground }}>
+              CONFIRM RESULTS
+            </Text>
           </TouchableOpacity>
           {rolledEntry ? <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.destructive }}>[{rolledEntry.roll}] {rolledEntry.title} — APPLIED{appliedNotes.length ? ` · ${appliedNotes.join('; ')}` : ''}</Text> : null}
         </View>
@@ -4963,7 +4981,7 @@ export default function CombatScreen() {
     }
   };
   let initiativeTrackerContent: React.ReactNode = null;
-  const combatPanel = (
+  const renderCombatPanel = (aimPopup = false) => (
     <View testID="landscape-screen-combat-calculator" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? insets.top : 0 }}>
       <TacticalHeaderContainer
         compact={mobileWebLandscape}
@@ -5267,7 +5285,7 @@ export default function CombatScreen() {
           <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>COMBATANTS</Text>
           <View style={{ flexDirection: stackCombatantCards ? 'column' : 'row', alignItems: 'stretch', gap: 8 }}>
             {/* Attacker */}
-            <TouchableOpacity testID="combat-attacker-card" accessibilityRole="button" accessibilityHint="Opens the attacker character picker." style={{ position: 'relative', overflow: 'hidden', flex: stackCombatantCards ? undefined : 1, width: stackCombatantCards ? '100%' : undefined, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', backgroundColor: attacker?.portrait ? 'transparent' : colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: attacker ? colors.primary : colors.border, padding: 9, gap: 7, minHeight: 100 }} onPress={() => setShowAttackerPicker(true)}>
+            {!aimPopup && <TouchableOpacity testID="combat-attacker-card" accessibilityRole="button" accessibilityHint="Opens the attacker character picker." style={{ position: 'relative', overflow: 'hidden', flex: stackCombatantCards ? undefined : 1, width: stackCombatantCards ? '100%' : undefined, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', backgroundColor: attacker?.portrait ? 'transparent' : colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: attacker ? colors.primary : colors.border, padding: 9, gap: 7, minHeight: 100 }} onPress={() => setShowAttackerPicker(true)}>
               {attacker && <PortraitCardBackground uri={attacker.portrait} fit={attacker.portraitFit ?? 'cover'} offset={attacker.portraitOffset} scrimColor={colors.card} overlayColor={!attacker.vehicle && attacker.currentHp <= 0 ? colors.destructive : undefined} />}
               {attacker ? (
                 <>
@@ -5403,9 +5421,9 @@ export default function CombatScreen() {
                   <Text style={{ fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: colors.primary }}>ATK</Text>
                 </View>
               )}
-            </TouchableOpacity>
+            </TouchableOpacity>}
 
-            <Feather name={stackCombatantCards ? 'arrow-down' : 'arrow-right'} size={20} color={colors.mutedForeground} style={{ alignSelf: "center" }} />
+            {!aimPopup && <Feather name={stackCombatantCards ? 'arrow-down' : 'arrow-right'} size={20} color={colors.mutedForeground} style={{ alignSelf: "center" }} />}
 
             {/* Defender */}
             <TouchableOpacity testID="combat-defender-card" accessibilityRole="button" accessibilityHint="Opens the defender character picker." style={{ position: 'relative', overflow: 'hidden', flex: stackCombatantCards ? undefined : 1, width: stackCombatantCards ? '100%' : undefined, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', backgroundColor: defender?.portrait ? 'transparent' : colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: defender ? colors.destructive : colors.border, padding: 9, gap: 7, minHeight: 100 }} onPress={() => setShowDefenderPicker(true)}>
@@ -6623,6 +6641,8 @@ export default function CombatScreen() {
       </ScrollView>
     </View>
   );
+  const combatPanel = renderCombatPanel();
+  const aimPopupCombatPanel = renderCombatPanel(true);
   // Keep picker and confirmation modals outside the visualizer's Modal. When
   // these live inside combatPanel, React Native Web nests them under the board
   // portal, leaving them behind the visualizer overlay and making the menu
@@ -7429,6 +7449,9 @@ export default function CombatScreen() {
     || pendingHandChoice !== null
     || vehicleCrashEvent !== null;
   const dismissTopmostBackLayer = () => {
+    // A visualizer critical-result sheet can only be completed with its
+    // explicit Confirm Results action.
+    if (showBoard && (showCritFailModal || showCritModal)) return;
     if (showLayDevicePicker) {
       setShowLayDevicePicker(false);
       return;
@@ -7550,6 +7573,7 @@ export default function CombatScreen() {
       aimingSpendsAP={aimingSpendsAP}
       apSpent={apSpent}
       combatPanel={combatPanel}
+      aimPopupCombatPanel={aimPopupCombatPanel}
       initiativeTrackerContent={initiativeTrackerContent}
       onOpenInitiativeTracker={openInitiativeTracker}
       overlayContent={renderAddCombatantPicker(showAddCombatantPicker)}
@@ -7672,30 +7696,18 @@ export default function CombatScreen() {
       ) : null}
       criticalPopup={showCritFailModal ? (
         <CriticalFailureOverlay
-          onClose={() => setShowCritFailModal(false)}
+          onConfirmResults={() => setShowCritFailModal(false)}
           rolledEntry={critFailEntry}
           appliedNotes={critFailNotes}
-          onRoll={() => {
-            rollCritFailTable();
-            setShowCritFailModal(false);
-          }}
-          onSelect={entry => {
-            applyCritFailEntry(entry, true);
-            setShowCritFailModal(false);
-          }}
+          onRoll={rollCritFailTable}
+          onSelect={entry => applyCritFailEntry(entry, true)}
         />
       ) : showCritModal ? (
         <CriticalHitOverlay
-          onClose={() => setShowCritModal(false)}
+          onConfirmResults={() => setShowCritModal(false)}
           rolledEntry={critTableEntry}
-          onRoll={() => {
-            rollCritTable();
-            setShowCritModal(false);
-          }}
-          onSelect={entry => {
-            applyCritEntry(entry, true);
-            setShowCritModal(false);
-          }}
+          onRoll={rollCritTable}
+          onSelect={entry => applyCritEntry(entry, true)}
           betterCriticals={hasBetterCriticals}
           vehicleTarget={!!defender?.vehicle}
         />
