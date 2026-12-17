@@ -269,7 +269,7 @@ export default function CombatHudDock({
   );
   const portraitFrameWidth = Math.min(portraitWidth - 6, Math.round(portraitDisplayHeight * 0.86));
   const actionWidth = landscape
-    ? Math.min(136, Math.max(72, Math.round(viewportWidth * 0.21)))
+    ? Math.min(136, Math.max(72, Math.round(Math.min(viewportWidth, horizontalLayout ? horizontalLayoutWidth : viewportWidth) * 0.21)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
   const horizontalCharacterPanelWidth = horizontalLayout
     ? Math.min(320, Math.max(144, Math.round(horizontalLayoutWidth * 0.34)))

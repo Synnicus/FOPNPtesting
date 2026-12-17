@@ -59,8 +59,11 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(dock, /testID="combat-hud-selected-character-name"[\s\S]*?testID="combat-hud-token-settings"/);
   assert.match(dock, /horizontalLayout\s*\?\s*Math\.min\(124, Math\.max\(62, Math\.round\(horizontalLayoutWidth \* 0\.16\)\)\)/);
   assert.match(modal, /const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\)/);
-  assert.match(modal, /horizontalLayout=\{desktopHud \? false : horizontalHudLayout\}/);
+  assert.match(modal, /compact=\{narrow \|\| desktopHud\}/);
+  assert.match(modal, /landscape=\{floatingHud \|\| desktopHud\}/);
+  assert.match(modal, /horizontalLayout=\{horizontalHudLayout\}/);
   assert.match(modal, /horizontalLayoutWidth=\{floatingHud \? floatingHudWidth : desktopHud \? Math\.min\(DESKTOP_HUD_WIDTH, landscapeContentWidth - 16\) : landscapeContentWidth\}/);
+  assert.match(modal, /bottom: floatingHudBottom,[\s\S]*?width: floatingHudWidth,[\s\S]*?left: floatingHudLeft/);
   assert.match(modal, /showLogButton=\{!floatingHud \|\| !!selectedId\}/);
   assert.match(modal, /!calc && floatingHud && !selectedId/);
   assert.match(modal, /floatingHudLogLeft = mobileLandscape[\s\S]*?floatingHudLeft \+ 6/);
@@ -75,7 +78,7 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
 test('weapon, reload, and fire-mode controls use the measured center width', () => {
   assert.match(modal, /Math\.max\(0, landscapeContentWidth - 16\)/);
   assert.match(modal, /Math\.min\([\s\S]*?mobileLandscape \? landscapeDockWidth : 440,[\s\S]*?Math\.max\(0, landscapeContentWidth - 16\)/);
-  assert.match(dock, /Math\.min\(136, Math\.max\(72, Math\.round\(viewportWidth \* 0\.21\)\)\)/);
+  assert.match(dock, /Math\.min\(136, Math\.max\(72, Math\.round\(Math\.min\(viewportWidth, horizontalLayout \? horizontalLayoutWidth : viewportWidth\) \* 0\.21\)\)\)/);
   assert.match(dock, /\{!horizontalLayout \? <View style=\{\{ gap: 3 \}\}>/);
   assert.match(dock, /justifyContent: horizontalLayout \? 'flex-start' : 'center'/);
   assert.equal((dock.match(/justifyContent: horizontalLayout \? 'center' : 'flex-start'/g) ?? []).length, 2);

@@ -2363,8 +2363,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             } : desktopHud
               ? {
                 position: 'absolute',
-                bottom: 0,
-                width: Math.min(DESKTOP_HUD_WIDTH, winW - sideL - sideR - 16),
+                bottom: floatingHudBottom,
+                width: floatingHudWidth,
+                left: floatingHudLeft,
                 alignSelf: 'center',
                 zIndex: 40,
                 elevation: 18,
@@ -2640,11 +2641,11 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 : hudLogEntries}
               onOpenCombatLog={() => setShowCombatLog(true)}
               showLogButton={!floatingHud || !!selectedId}
-              compact={narrow}
-              landscape={floatingHud}
-              horizontalLayout={desktopHud ? false : horizontalHudLayout}
+              compact={narrow || desktopHud}
+              landscape={floatingHud || desktopHud}
+              horizontalLayout={horizontalHudLayout}
               horizontalLayoutWidth={floatingHud ? floatingHudWidth : desktopHud ? Math.min(DESKTOP_HUD_WIDTH, landscapeContentWidth - 16) : landscapeContentWidth}
-              bottomInset={floatingHud
+              bottomInset={floatingHud || desktopHud
                 ? 4
                 : Math.max(insets.bottom, Platform.OS === 'web' ? 12 : 7)}
               onSelectWeapon={weaponId => p.onAttackWeaponSelect(weaponId, hudCharacter?.id)}
