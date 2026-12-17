@@ -884,3 +884,34 @@ export function buildVehicleExtrusionBuffers(
     triangleCount,
   };
 }
+
+function maskContourArea(points: readonly MaskPoint[]): number {
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(area) / 2;
+}
+
+/**
+ * Largest silhouette outline of the mask in mask coordinates, with the stair-stepped pixel
+ * corners rounded off by repeated corner cutting. Returns null when the mask has no usable outline.
+ */
+export function smoothedVehicleOutline(mask: AlphaMask, maxPoints = 700): { x: number; y: number }[] | null {
+  if (!mask.width || !mask.height || mask.pixels.length !== mask.width * mask.height) return null;
+  const contours = traceMaskContours(mask, fillEnclosedMaskHoles(mask));
+  if (!contours.length) return null;
+  let outline: MaskPoint[] = contours.reduce((best, c) => (maskContourArea(c) > maskContourArea(best) ? c : best));
+  for (let pass = 0; pass < 3; pass++) {
+    if (outline.length * 2 > maxPoints) break;
+    const next: MaskPoint[] = [];
+    for (let i = 0; i < outline.length; i++) {
+      const a = outline[i], b = outline[(i + 1) % outline.length];
+      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+    }
+    outline = next;
+  }
+  return outline.length >= 3 ? outline.map(p => ({ x: p.x, y: p.y })) : null;
+}

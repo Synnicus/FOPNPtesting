@@ -51,6 +51,7 @@ import {
   MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
   sampleVehicleArtworkMask,
 } from '@/data/vehicleArtworkExtrusion';
+import { buildSmoothVehicleBody, type SmoothBodyView } from './vehicleSmoothBody';
 import { builtInVehicleArtId, loadBuiltInVehicleArt, type BuiltInVehicleArt } from './builtInVehicleArt';
 import { vehicleArtworkSource } from '@/data/vehicleArtSource';
 import { LocalizedText as Text } from '@/components/LocalizedText';
@@ -917,6 +918,34 @@ function addVehicleArtworkExtrusion(
     const height = builtIn
       ? Math.max(0.05, dimensions.length * sideAspect)
       : heightMeters / board.metersPerCell * CELL;
+    const smooth = buildSmoothVehicleBody(mask, dimensions.width, dimensions.length, height);
+    if (smooth) {
+      // Rounded body: top art plus side/front/back art projected onto the matching faces, fading at curved corners.
+      const group = new THREE.Group();
+      const bodyMesh = new THREE.Mesh(smooth.body, new THREE.MeshStandardMaterial({
+        color: sideTint, roughness: 0.82, metalness: 0.1, side: THREE.DoubleSide,
+      }));
+      group.add(bodyMesh);
+      const artFor = (view: SmoothBodyView) => {
+        if (view === 'top') return artwork;
+        if (!builtIn) return null;
+        return builtIn.views[view === 'left' || view === 'right' ? 'side' : view];
+      };
+      (Object.keys(smooth.views) as SmoothBodyView[]).forEach(view => {
+        const geometry = smooth.views[view];
+        const source = artFor(view);
+        if (!geometry || !source) return;
+        group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+          map: createArtworkTexture(source), vertexColors: true, transparent: true, alphaTest: 0.05,
+          side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        })));
+      });
+      if (targetingOverlay) {
+        applyCharacterOverlayTint(group, targetingOverlay.color, targetingOverlay.opacity, targetingOverlay.cacheKey, 'targetCharacterTint');
+      }
+      artworkTransform.add(group);
+      return;
+    }
     const buffers = buildVehicleExtrusionBuffers(mask, dimensions.width, dimensions.length, height);
     if (!buffers) {
       addVehicleArtworkFallback(artworkTransform, runtime, board, token, character, sideTint, sourceUri, generation, targetingOverlay);
