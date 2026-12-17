@@ -25,6 +25,7 @@ import {
   mosaicPlacement,
   projectMercator,
   sectorGrid,
+  maxViewZoom,
   tileDirectUrl,
   tileProxyUrl,
   tileZoomForDisplay,
@@ -93,7 +94,7 @@ export default function GoogleMapViewerModal({
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [imagery, setImagery] = useState<ImageryLayer>('sat');
-  const [gridOn, setGridOn] = useState(true);
+  const [gridOn, setGridOn] = useState(false);
   const [selectedCell, setSelectedCell] = useState<string | null>(null);
   const [enhancing, setEnhancing] = useState<string | null>(null);
   const [sectorStatus, setSectorStatus] = useState('');
@@ -125,6 +126,10 @@ export default function GoogleMapViewerModal({
   const labelScale = data.displaySettings?.labelScale ?? DEFAULT_GOOGLE_MAP_DISPLAY_SETTINGS.labelScale;
   const mapW = size.width && size.height ? Math.min(size.width, size.height * aspect) : 0;
   const mapH = mapW ? mapW / aspect : 0;
+  const maxZoom = mapW ? maxViewZoom(bounds, mapW) : 40;
+  const maxZoomRef = useRef(maxZoom);
+  maxZoomRef.current = maxZoom;
+  const tileTheme = visualTheme === 'eastern' ? 'green' : 'amber';
 
   // Capture the whole-region snapshot once (web) so the map is available offline.
   useEffect(() => {
@@ -174,7 +179,7 @@ export default function GoogleMapViewerModal({
           pinchStartRef.current = { distance, view: { ...viewRef.current } };
         } else {
           const start = pinchStartRef.current;
-          const next = pinchZoom(start.view, sizeRef.current, start.distance, distance, 1, 40);
+          const next = pinchZoom(start.view, sizeRef.current, start.distance, distance, 1, maxZoomRef.current);
           viewRef.current = next;
           setView(next);
         }
@@ -226,7 +231,7 @@ export default function GoogleMapViewerModal({
       const wheelAnchor = legendFocusedRef.current
         ? { x: size.width / 2, y: size.height / 2 }
         : safeAnchor;
-      const next = wheelZoom(viewRef.current, size, deltaY, 1, 40, wheelAnchor);
+      const next = wheelZoom(viewRef.current, size, deltaY, 1, maxZoomRef.current, wheelAnchor);
       viewRef.current = next;
       setView(next);
     },
@@ -354,6 +359,51 @@ export default function GoogleMapViewerModal({
   const crtFilter = Platform.OS === 'web' ? ({ filter: 'grayscale(1) contrast(1.6) brightness(1.1)' } as object) : {};
   const bigOverlay = { position: 'absolute' as const, left: -6000, top: -6000, width: mapW + 12000, height: mapH + 12000 };
 
+  const liveTileNodes = liveTiles.map(t => {
+    const key = `${imagery}/${tileTheme}/${t.z}/${t.x}/${t.y}`;
+    const failed = tileFail[key] ?? 0;
+    if (failed >= 2) return null;
+    const uri = failed === 0 ? tileProxyUrl(mapApiBase(), imagery, t.z, t.x, t.y, tileTheme) : tileDirectUrl(imagery, t.z, t.x, t.y, tileTheme);
+    return (
+      <Image
+        key={`${key}#${failed}`}
+        source={{ uri }}
+        resizeMode="stretch"
+        onLoad={() => setTilesLoaded(true)}
+        onError={() => setTileFail(m => ({ ...m, [key]: (m[key] ?? 0) + 1 }))}
+        style={absolute(t)}
+      />
+    );
+  });
+
+  // Screen-space label decluttering: constant pixel size, greedy placement, selected first, hidden at low zoom.
+  const labelPx = 11 * labelScale;
+  const labelH = labelPx + 6;
+  const labelOffset = 5 * markerScale * 1.8;
+  const labelWidth = (name: string) => Math.min(260, name.length * labelPx * 0.62 + 12);
+  const shownLabels = new Set<string>();
+  if (mapW && visibleRect) {
+    const taken: Array<[number, number, number, number]> = [];
+    const candidates = data.placemarks
+      .filter(p => p.kind === 'point' && p.coords.length > 0 && effectiveVisibility(data, p) !== 'hidden')
+      .map(p => {
+        const [x, y] = px(p.coords[0][0], p.coords[0][1]);
+        return { p, sx: x * scale, sy: y * scale, fx: x / mapW, fy: y / mapH };
+      })
+      .filter(c => c.fx >= visibleRect.fx0 - 0.02 && c.fx <= visibleRect.fx1 + 0.02 && c.fy >= visibleRect.fy0 - 0.02 && c.fy <= visibleRect.fy1 + 0.02)
+      .sort((a, b) => Number(b.p.id === selectedId) - Number(a.p.id === selectedId));
+    for (const c of candidates) {
+      const isSel = c.p.id === selectedId;
+      if (!isSel && (scale < 1.5 || shownLabels.size >= 150)) continue;
+      const w = labelWidth(c.p.name);
+      const rect: [number, number, number, number] = [c.sx + labelOffset, c.sy - labelH / 2, c.sx + labelOffset + w, c.sy + labelH / 2];
+      const clash = taken.some(t => rect[0] < t[2] + 3 && rect[2] > t[0] - 3 && rect[1] < t[3] + 2 && rect[3] > t[1] - 2);
+      if (clash && !isSel) continue;
+      taken.push(rect);
+      shownLabels.add(c.p.id);
+    }
+  }
+
   const gridLines: React.ReactNode[] = [];
   for (let i = 0; i <= 10 && mapW && !overview && !tilesLoaded; i += 1) {
     gridLines.push(<Line key={`v${i}`} x1={(mapW / 10) * i} y1={0} x2={(mapW / 10) * i} y2={mapH} stroke={palette.grid} strokeWidth={1 / scale} />);
@@ -381,7 +431,7 @@ export default function GoogleMapViewerModal({
         </View>
 
         <View
-          style={{ flex: 1, overflow: 'hidden', ...(Platform.OS === 'web' ? { touchAction: 'none' } as object : {}) }}
+          style={{ flex: 1, position: 'relative', overflow: 'hidden', ...(Platform.OS === 'web' ? { touchAction: 'none' } as object : {}) }}
           onLayout={e => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
           {...pan.panHandlers}
           {...(webMapInput as object)}
@@ -395,25 +445,13 @@ export default function GoogleMapViewerModal({
                 {Object.entries(sectors ?? {}).map(([id, mosaic]) => mosaic[imagery]
                   ? <Image key={`${id}-${imagery}`} source={{ uri: mosaic[imagery] }} resizeMode="stretch" style={absolute(mosaicPlacement(bounds, mosaic))} />
                   : null)}
-                {liveTiles.map(t => {
-                  const key = `${imagery}/${t.z}/${t.x}/${t.y}`;
-                  const failed = tileFail[key] ?? 0;
-                  if (failed >= 2) return null;
-                  const uri = failed === 0 ? tileProxyUrl(mapApiBase(), imagery, t.z, t.x, t.y) : tileDirectUrl(imagery, t.z, t.x, t.y);
-                  return (
-                    <Image
-                      key={`${key}#${failed}`}
-                      source={{ uri }}
-                      resizeMode="stretch"
-                      onLoad={() => setTilesLoaded(true)}
-                      onError={() => setTileFail(m => ({ ...m, [key]: (m[key] ?? 0) + 1 }))}
-                      style={absolute(t)}
-                    />
-                  );
-                })}
+                {imagery === 'sat' ? liveTileNodes : null}
               </View>
               {/* Phosphor tint synced to the theme colour (multiply); native adds a desaturating blend. */}
               <View pointerEvents="none" style={{ ...bigOverlay, backgroundColor: palette.fg, mixBlendMode: 'multiply' }} />
+              {imagery === 'map' ? (
+                <View pointerEvents="none" testID="google-map-themed-tiles" style={{ position: 'absolute', left: 0, top: 0, width: mapW, height: mapH }}>{liveTileNodes}</View>
+              ) : null}
               {Platform.OS !== 'web' ? <View pointerEvents="none" style={{ ...bigOverlay, backgroundColor: '#808080', mixBlendMode: 'saturation' }} /> : null}
               <View style={{ position: 'absolute', left: 0, top: 0, width: mapW, height: mapH }}>
               <Svg width={mapW} height={mapH}>
@@ -459,7 +497,13 @@ export default function GoogleMapViewerModal({
                         ? <SvgImage x={x - r * 1.4} y={y - r * 1.4} width={r * 2.8} height={r * 2.8} href={icon.imageDataUri} />
                         : <><Circle cx={x} cy={y} r={r} fill={palette.bg} stroke={palette.fg} strokeWidth={1.5 / scale} /><Circle cx={x} cy={y} r={r * 0.35} fill={palette.fg} /></>}
                       {isSel ? <Circle cx={x} cy={y} r={r * 2.2} fill="none" stroke={palette.fg} strokeWidth={1.2 / scale} /> : null}
-                      {scale >= 2 || isSel ? <SvgText x={x + r * 1.8} y={y + r * 0.4} fill={palette.fg} fontSize={(9 * labelScale) / scale}>{p.name}</SvgText> : null}
+                      {shownLabels.has(p.id) ? (
+                        <>
+                          <Rect x={x + labelOffset / scale} y={y - labelH / 2 / scale} width={labelWidth(p.name) / scale} height={labelH / scale} rx={3 / scale}
+                            fill={palette.bg} fillOpacity={0.88} stroke={palette.dim} strokeWidth={1 / scale} />
+                          <SvgText x={x + (labelOffset + 6) / scale} y={y + labelPx * 0.35 / scale} fill={palette.fg} fontSize={labelPx / scale} fontWeight="700">{p.name}</SvgText>
+                        </>
+                      ) : null}
                     </G>
                   );
                 })}
@@ -498,7 +542,7 @@ export default function GoogleMapViewerModal({
                     return;
                   }
                   setView(current => {
-                    const zoom = Math.min(40, Math.max(1, current.zoom * (icon === 'plus' ? 1.6 : 1 / 1.6)));
+                    const zoom = Math.min(maxZoomRef.current, Math.max(1, current.zoom * (icon === 'plus' ? 1.6 : 1 / 1.6)));
                     const next = legendFocusedRef.current
                       ? zoomMapAtPoint(current, sizeRef.current, zoom, { x: sizeRef.current.width / 2, y: sizeRef.current.height / 2 })
                       : { ...current, zoom };
@@ -511,10 +555,10 @@ export default function GoogleMapViewerModal({
               </TouchableOpacity>
             ))}
           </View>
-        </View>
-
+          {/* Floating overlays: absolutely positioned so opening or closing them never resizes the map viewport. */}
+          <View pointerEvents="box-none" testID="google-map-overlays" style={{ position: 'absolute', left: 8, right: 8, bottom: Math.max(insets.bottom, 8), maxHeight: '75%', gap: 6, zIndex: 20 }}>
         {activeCell ? (
-          <View style={{ ...box, marginHorizontal: 8, marginTop: 8, padding: 8, gap: 4 }} testID="google-map-sector-panel">
+          <View style={{ ...box, padding: 8, gap: 4 }} testID="google-map-sector-panel">
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text style={{ ...mono, fontWeight: '700', fontSize: 12 }}>SECTOR {activeCell.id}</Text>
               <Text style={{ ...mono, fontSize: 10, color: isSectorCached(sectors, activeCell.id) ? palette.fg : palette.dim }}>
@@ -537,7 +581,7 @@ export default function GoogleMapViewerModal({
         ) : null}
 
         {selected && !legendEditing ? (
-          <View style={{ ...box, margin: 8, padding: 8, gap: 2 }}>
+          <View style={{ ...box, padding: 8, gap: 2 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Text style={{ ...mono, fontWeight: '700', fontSize: 12 }}>{selected.name}</Text>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close details" onPress={() => setSelectedId(null)}><Feather name="x" size={14} color={palette.fg} /></TouchableOpacity>
@@ -547,7 +591,7 @@ export default function GoogleMapViewerModal({
           </View>
         ) : null}
 
-        <View style={{ ...box, marginHorizontal: 8, marginBottom: Math.max(insets.bottom, 8), maxHeight: legendOpen ? 240 : 40 }} testID="google-map-legend">
+        <View style={{ ...box, maxHeight: legendOpen ? 240 : 40 }} testID="google-map-legend">
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 6 }}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -749,6 +793,9 @@ export default function GoogleMapViewerModal({
             </ScrollView>
           ) : null}
         </View>
+          </View>
+        </View>
+
       </View>
     </Modal>
   );

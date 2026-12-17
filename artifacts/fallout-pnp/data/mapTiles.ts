@@ -1,7 +1,7 @@
 import type { GoogleMapGeoBounds, GoogleMapMosaic, GoogleMyMapData } from '../context/types.ts';
 
 export const TILE_SIZE = 256;
-export const MAX_TILE_ZOOM = 19;
+export const MAX_TILE_ZOOM = 20;
 export const MAX_MOSAIC_TILES_PER_AXIS = 4;
 export const MAX_SECTORS = 48;
 const MAX_LAT = 85.0511;
@@ -69,13 +69,48 @@ export const sameBounds = (a: GoogleMapGeoBounds, b: GoogleMapGeoBounds) =>
   ['minLon', 'maxLon', 'minLat', 'maxLat'].every(k => Math.abs(a[k as keyof GoogleMapGeoBounds] - b[k as keyof GoogleMapGeoBounds]) < 1e-9);
 
 // ─── Tile URLs ────────────────────────────────────────────────────────────────
-export function tileProxyUrl(base: string, layer: ImageryLayer, z: number, x: number, y: number): string {
-  return `${base}/api/maps/tile?layer=${layer}&z=${z}&x=${x}&y=${y}`;
+export type MapTileTheme = 'green' | 'amber';
+
+/** Street-view colours per phosphor theme: dark water, mid-tone land, bright roads and borders. */
+const MAP_THEME_COLORS: Record<MapTileTheme, { water: string; land: string; road: string; roadEdge: string }> = {
+  green: { water: '020602', land: '0F2B14', road: '39FF88', roadEdge: '0A3A18' },
+  amber: { water: '080401', land: '2B1B06', road: 'FFC857', roadEdge: '3A2606' },
+};
+
+/** Google `apistyle` rules: country borders 3px, state/province borders 1.5px. */
+export function mapThemeStyle(theme: MapTileTheme): string {
+  const c = MAP_THEME_COLORS[theme];
+  const argb = (hex: string) => `#ff${hex.toLowerCase()}`;
+  return [
+    `s.t:6|s.e:g|p.c:${argb(c.water)}`,
+    `s.t:5|s.e:g|p.c:${argb(c.land)}`,
+    `s.t:2|s.e:g|p.c:${argb(c.land)}`,
+    `s.t:3|s.e:g.f|p.c:${argb(c.road)}`,
+    `s.t:3|s.e:g.s|p.c:${argb(c.roadEdge)}`,
+    `s.t:17|s.e:g.s|p.c:${argb(c.road)}|p.w:3`,
+    `s.t:18|s.e:g.s|p.c:${argb(c.road)}|p.w:1.5`,
+    `s.e:l.t.f|p.c:${argb(c.road)}`,
+    `s.e:l.t.s|p.c:${argb(c.water)}`,
+  ].join(',');
+}
+
+const themeQuery = (layer: ImageryLayer, theme?: MapTileTheme) => (layer === 'map' && theme ? `&theme=${theme}` : '');
+
+export function tileProxyUrl(base: string, layer: ImageryLayer, z: number, x: number, y: number, theme?: MapTileTheme): string {
+  return `${base}/api/maps/tile?layer=${layer}&z=${z}&x=${x}&y=${y}${themeQuery(layer, theme)}`;
 }
 
 /** Direct public Google tile URL, used only for on-screen display when the API server is unreachable. */
-export function tileDirectUrl(layer: ImageryLayer, z: number, x: number, y: number): string {
-  return `https://mt${(x + y) % 4}.google.com/vt/lyrs=${LAYER_CODE[layer]}&x=${x}&y=${y}&z=${z}`;
+export function tileDirectUrl(layer: ImageryLayer, z: number, x: number, y: number, theme?: MapTileTheme): string {
+  const style = layer === 'map' && theme ? `&apistyle=${encodeURIComponent(mapThemeStyle(theme))}` : '';
+  return `https://mt${(x + y) % 4}.google.com/vt/lyrs=${LAYER_CODE[layer]}&x=${x}&y=${y}&z=${z}${style}`;
+}
+
+/** Largest viewer zoom that still adds tile detail (street level, tile zoom 20). */
+export function maxViewZoom(b: GoogleMapGeoBounds, displayWidthPx: number): number {
+  const r = worldRect(b);
+  const worldPx = Math.max(1e-9, r.x1 - r.x0) * TILE_SIZE;
+  return clamp((2 ** MAX_TILE_ZOOM * worldPx) / Math.max(1, displayWidthPx), 40, 20000);
 }
 
 // ─── Visible tiles ────────────────────────────────────────────────────────────
