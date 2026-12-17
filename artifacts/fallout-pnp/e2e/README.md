@@ -290,7 +290,13 @@ Run the browser regression from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:vehicle-artwork-browser
 ```
 
-The development-only `vehicle-artwork-test` route renders three browser-encoded transparent WebP vehicle skins in the live 3D board. Pixel checks verify the sampled-color backing in enclosed transparent windows, aligned top-down artwork and extrusion walls, narrow roof details and pinstripes, and disconnected vehicle details. The test also opens the real artwork editor with transparent, opaque, and intentionally invalid WebP files and checks the corresponding transparency, rectangular-block, and decode-failure messages. It uses generated images and does not alter campaign data; this is a web-only check.
+The development-only `vehicle-artwork-test` route renders three browser-encoded transparent WebP vehicle skins in the live 3D board. Pixel checks verify the sampled-color backing in enclosed transparent windows, aligned top-down artwork and extrusion walls, narrow roof details and pinstripes, and disconnected vehicle details. The test also opens the real artwork editor with transparent, opaque, and intentionally invalid WebP files and checks the corresponding transparency, rectangular-block, and decode-failure messages. It then spawns the built-in Corvega on a deterministic fixture board, checks its bundled top image and visible pixels in 2D, and verifies matching bundled-art pixels in the 3D combat scene. It uses generated test state and does not alter campaign data; this is a web-only check.
+
+To run only the built-in vehicle check:
+
+```sh
+pnpm --filter @workspace/fallout-pnp run test:vehicle-built-in-art-browser
+```
 
 # Browser 3D vehicle crew badge selection regression
 

@@ -680,6 +680,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
         {veh && uri ? (
           <G transform={`translate(${p.x} ${p.y}) rotate(${vehicleArtworkFacing + (capsized ? 180 : 0)})`}>
             <RecoverableSvgImage reloadKey={assetReloadKey} href={uri} x={-t.width * CELL / 2} y={-t.length * CELL / 2}
+              testID={`tactical-board-token-art-${t.characterId}`}
               width={t.width * CELL} height={t.length * CELL} preserveAspectRatio="xMidYMid meet" />
           </G>
         ) : veh ? (

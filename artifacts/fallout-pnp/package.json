@@ -37,6 +37,7 @@
     "test:combat-double-shot-ammo-browser": "node e2e/combat-double-shot-ammo-browser.mjs",
     "test:obstacle-gestures-browser": "node e2e/obstacle-gestures-browser.mjs",
     "test:vehicle-artwork-browser": "node e2e/vehicle-artwork-browser.mjs",
+    "test:vehicle-built-in-art-browser": "VEHICLE_ARTWORK_TEST_BUILTIN_ONLY=1 node e2e/vehicle-artwork-browser.mjs",
     "test:vehicle-copy-noz-browser": "node e2e/vehicle-copy-noz-browser.mjs",
     "test:vehicle-crew-badges-browser": "node e2e/vehicle-crew-badges-browser.mjs",
     "test:app-tour-browser": "node e2e/app-tour-browser.mjs",

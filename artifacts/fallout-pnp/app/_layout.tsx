@@ -55,6 +55,7 @@ function RootLayoutNav() {
         <Stack.Screen name="scene-performance-test" options={{ headerShown: false }} />
         <Stack.Screen name="animated-standee-test" options={{ headerShown: false }} />
         <Stack.Screen name="vehicle-artwork-test" options={{ headerShown: false }} />
+        <Stack.Screen name="vehicle-built-in-art-test" options={{ headerShown: false }} />
         <Stack.Screen name="vehicle-sides-test" options={{ headerShown: false }} />
         <Stack.Screen name="vehicle-crew-badges-test" options={{ headerShown: false }} />
       </Stack>

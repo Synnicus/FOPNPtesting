@@ -8,6 +8,7 @@ import { inflateSync } from 'node:zlib';
 
 const port = Number(process.env.VEHICLE_ARTWORK_TEST_PORT ?? 8097);
 const baseUrl = process.env.VEHICLE_ARTWORK_TEST_BASE_URL ?? `http://127.0.0.1:${port}`;
+const builtInOnly = process.env.VEHICLE_ARTWORK_TEST_BUILTIN_ONLY === '1';
 const chromium = process.env.CHROMIUM_BIN
   ?? (spawnSync('which', ['chromium'], { encoding: 'utf8' }).stdout.trim() || '/repl/tools/bin/chromium');
 const profile = await mkdtemp(path.join(tmpdir(), 'fallout-vehicle-artwork-'));
@@ -261,29 +262,43 @@ try {
     }
   });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  await cdp('Page.navigate', { url: `${baseUrl}/vehicle-artwork-test?platform=web` });
-  await waitFor(
-    `(() => {
-      const canvas = document.querySelector('canvas');
-      const pose = document.querySelector('[data-testid="vehicle-artwork-camera-pose"]')?.textContent;
-      const cases = document.querySelector('[data-testid="vehicle-artwork-cases"]')?.textContent;
-      const webpReady = document.querySelector('[data-testid="vehicle-artwork-webp-ready"]')?.textContent;
-      return canvas?.width > 0 && canvas?.height > 0 && pose && pose !== 'null'
-        && cases && webpReady === 'ready';
-    })()`,
-    'the 3D vehicle artwork scene and camera pose',
-  ).catch(async error => {
-    console.error(`Page state: ${JSON.stringify(await evaluate(`JSON.stringify({
-      url: location.href,
-      text: document.body.innerText.slice(0, 1000),
-      canvas: [...document.querySelectorAll('canvas')].map(canvas => ({ width: canvas.width, height: canvas.height })),
-      cases: document.querySelector('[data-testid="vehicle-artwork-cases"]')?.textContent ?? null,
-      pose: document.querySelector('[data-testid="vehicle-artwork-camera-pose"]')?.textContent ?? null,
-    })`))}`);
-    throw error;
-  });
+  const initialRoute = builtInOnly ? 'vehicle-built-in-art-test' : 'vehicle-artwork-test';
+  await cdp('Page.navigate', { url: `${baseUrl}/${initialRoute}?platform=web` });
+  if (builtInOnly) {
+    await waitFor(
+      `(() => {
+        const state = document.querySelector('[data-testid="vehicle-built-in-art-state"]')?.textContent;
+        if (!state) return false;
+        const parsed = JSON.parse(state);
+        return parsed.artReady && parsed.builtInCatalogId === 'corvega_highwayman' && parsed.mode === '2d';
+      })()`,
+      'the spawned built-in Corvega and its composed art',
+    );
+  } else {
+    await waitFor(
+      `(() => {
+        const canvas = document.querySelector('canvas');
+        const pose = document.querySelector('[data-testid="vehicle-artwork-camera-pose"]')?.textContent;
+        const cases = document.querySelector('[data-testid="vehicle-artwork-cases"]')?.textContent;
+        const webpReady = document.querySelector('[data-testid="vehicle-artwork-webp-ready"]')?.textContent;
+        return canvas?.width > 0 && canvas?.height > 0 && pose && pose !== 'null'
+          && cases && webpReady === 'ready';
+      })()`,
+      'the 3D vehicle artwork scene and camera pose',
+    ).catch(async error => {
+      console.error(`Page state: ${JSON.stringify(await evaluate(`JSON.stringify({
+        url: location.href,
+        text: document.body.innerText.slice(0, 1000),
+        canvas: [...document.querySelectorAll('canvas')].map(canvas => ({ width: canvas.width, height: canvas.height })),
+        cases: document.querySelector('[data-testid="vehicle-artwork-cases"]')?.textContent ?? null,
+        pose: document.querySelector('[data-testid="vehicle-artwork-camera-pose"]')?.textContent ?? null,
+      })`))}`);
+      throw error;
+    });
+  }
   await delay(500); // Allow async art decoding and a complete WebGL frame.
 
+  if (!builtInOnly) {
   let cameraPose = JSON.parse(await evaluate(
     `document.querySelector('[data-testid="vehicle-artwork-camera-pose"]').textContent`,
   ));
@@ -471,7 +486,112 @@ try {
     'No transparent pixels detected: artwork-based 3D vehicle appears as a solid rectangular block.');
   await assertArtworkWarning('broken',
     'Transparency could not be confirmed: artwork-based 3D uses a side-silhouette and flat-art fallback, not a shape-matched extrusion.');
-  console.log('Browser artwork check passed: browser-decoded transparent WebP skins followed their alpha silhouettes in 3D; the artwork editor showed the transparent, opaque-block, and decode-failure messages; existing obstacle and extrusion checks passed.');
+  }
+
+  if (!builtInOnly) {
+    await cdp('Page.navigate', { url: `${baseUrl}/vehicle-built-in-art-test?platform=web` });
+  }
+  await waitFor(
+    `(() => {
+      const state = document.querySelector('[data-testid="vehicle-built-in-art-state"]')?.textContent;
+      if (!state) return false;
+      const parsed = JSON.parse(state);
+      return parsed.artReady && parsed.builtInCatalogId === 'corvega_highwayman' && parsed.mode === '2d';
+    })()`,
+    'the spawned built-in Corvega and its composed art',
+  );
+  const builtInState = () => evaluate(
+    `JSON.parse(document.querySelector('[data-testid="vehicle-built-in-art-state"]').textContent)`,
+  );
+  const topState = await builtInState();
+  assert.ok(topState.topDataUri?.startsWith('data:image/png;base64,'),
+    'The spawned Corvega should resolve to bundled top-view art');
+  assert.ok(topState.topColors.length > 0, 'The bundled top-view art should contain opaque pixels');
+
+  const countPaletteInBounds = (frame, bounds, palette, radius = 12) => {
+    const left = Math.max(0, Math.floor(bounds.left - radius));
+    const right = Math.min(frame.width - 1, Math.ceil(bounds.right + radius));
+    const top = Math.max(0, Math.floor(bounds.top - radius));
+    const bottom = Math.min(frame.height - 1, Math.ceil(bounds.bottom + radius));
+    let count = 0;
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        const index = y * frame.stride + x * frame.channels;
+        const red = frame.rows[index], green = frame.rows[index + 1], blue = frame.rows[index + 2];
+        if (palette.some(([r, g, b]) =>
+          Math.abs(red - r) <= 18 && Math.abs(green - g) <= 18 && Math.abs(blue - b) <= 18)) count++;
+      }
+    }
+    return count;
+  };
+
+  const imageDetails = await evaluate(`(() => {
+    const image = document.querySelector('[data-testid="tactical-board-token-art-browser-built-in-corvega"]');
+    if (!image) return null;
+    const bounds = image.getBoundingClientRect();
+    return {
+      href: image.getAttribute('href') ?? image.getAttribute('xlink:href') ?? image.href?.baseVal ?? null,
+      bounds: { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom },
+    };
+  })()`);
+  assert.ok(imageDetails, 'The 2D tactical board should render a stable Corvega artwork image');
+  assert.equal(imageDetails.href, topState.topDataUri,
+    'The 2D combat token should display the built-in Corvega art, not generated fallback art');
+  assert.ok(imageDetails.bounds.right > imageDetails.bounds.left
+    && imageDetails.bounds.bottom > imageDetails.bounds.top,
+  'The 2D Corvega artwork should occupy visible canvas bounds');
+  await delay(300);
+  const twoDFrame = await screenshot();
+  const twoDPixels = countPaletteInBounds(twoDFrame, imageDetails.bounds, topState.topColors);
+  assert.ok(twoDPixels >= 12,
+    `The built-in Corvega artwork colors should appear in the 2D canvas (${twoDPixels} matching pixels)`);
+
+  const switched = await evaluate(`(() => {
+    const button = document.querySelector('[data-testid="vehicle-built-in-art-show-3d"]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  assert.equal(switched, true, 'The browser fixture should expose a 3D combat-view switch');
+  await waitFor(
+    `(() => {
+      const state = document.querySelector('[data-testid="vehicle-built-in-art-state"]')?.textContent;
+      const input = document.querySelector('[data-testid="tactical-3d-board-input"]');
+      if (!state || !input) return false;
+      const parsed = JSON.parse(state);
+      const bounds = input.getBoundingClientRect();
+      return parsed.mode === '3d' && parsed.cameraPose?.distance > 0 && bounds.width > 0 && bounds.height > 0;
+    })()`,
+    'the same spawned Corvega in the 3D combat view',
+  );
+  await delay(600);
+  const threeDState = await builtInState();
+  const threeDBounds = await evaluate(`(() => {
+    const input = document.querySelector('[data-testid="tactical-3d-board-input"]');
+    const bounds = input?.getBoundingClientRect();
+    return bounds ? { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height } : null;
+  })()`);
+  assert.ok(threeDBounds, 'The 3D combat board should have visible bounds');
+  const vehicleScreenPoint = projectPoint(threeDState.cameraPose, threeDBounds, {
+    x: 4,
+    y: 0.45,
+    z: 4,
+  });
+  const threeDFrame = await screenshot();
+  const threeDPixels = countPaletteInBounds(threeDFrame, {
+    left: vehicleScreenPoint.x - 34,
+    top: vehicleScreenPoint.y - 30,
+    right: vehicleScreenPoint.x + 34,
+    bottom: vehicleScreenPoint.y + 30,
+  }, threeDState.topColors, 0);
+  assert.ok(threeDPixels >= 12,
+    `The Corvega's bundled top-view texture should be visible in the 3D combat scene (${threeDPixels} matching pixels)`);
+  console.log(`Browser vehicle artwork passed: the spawned built-in Corvega rendered its bundled top art in 2D (${twoDPixels} matching pixels) and 3D (${threeDPixels} matching pixels).`);
+  if (builtInOnly) {
+    console.log('Built-in vehicle artwork browser check passed in both 2D and 3D combat views.');
+  } else {
+    console.log('Browser artwork check passed: transparent WebP skins, vehicle extrusion, editor warnings, and built-in Corvega art remained visible in both combat views.');
+  }
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
