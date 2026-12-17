@@ -720,6 +720,8 @@ export default function CampaignOptionsModal({
     setAutomaticInventoryTrackingEnabled,
     ammoWeightEnabled,
     setAmmoWeightEnabled,
+    aimingSpendsAP,
+    setAimingSpendsAP,
     fo3LocalAssetsEnabled,
     setFo3LocalAssetsEnabled,
     mutantGhoulRadiationRules,
@@ -934,6 +936,14 @@ export default function CampaignOptionsModal({
                   value={missingExplosiveBlastZoneHouseRule}
                   onValueChange={setMissingExplosiveBlastZoneHouseRule}
                   testID="explosive-ammo-mine-radius-toggle"
+                />
+
+                <PreferenceSwitchRow
+                  label="Aiming Costs Attack AP"
+                  description="Manual rule: choosing a target spends the AP the attack would cost, using the current weapon and modifiers. The calculator then hides everything below Confirm Targeting, and the attack popup no longer has a second spend button."
+                  value={aimingSpendsAP}
+                  onValueChange={setAimingSpendsAP}
+                  testID="aiming-spends-ap-toggle"
                 />
 
                 <PreferenceSwitchRow

@@ -83,6 +83,8 @@ export interface CombatVisualizerModalProps {
   aimedBodyPart?: AimedTargetKey | null;
   targetingArchetype?: AimedTargetArchetype;
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
+  /** Called after the user picks a target on the board (used by the Aiming Costs Attack AP rule). */
+  onTargetAimed?: () => void;
   combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
@@ -149,6 +151,8 @@ export interface CombatVisualizerModalProps {
   /** Starts a character-independent GM Traps-check flow for a mine/trap selected from the board menu. */
   onTrapPlacementRequest?: (weaponId: string, cell: BoardCell) => boolean;
   initiativeTrackerContent: React.ReactNode;
+  /** Pickers opened from the tracker; mounted inside the visualizer so they appear above it. */
+  overlayContent?: React.ReactNode;
   onOpenInitiativeTracker: () => void;
   onCloseInitiativeTracker: () => void;
 }
@@ -1006,6 +1010,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         faceTokenToward(attackerId, hit.id);
         p.onAttackerChange(attackerId);
         p.onDefenderChange(hit.id);
+        p.onTargetAimed?.();
         clearTargetSelection();
         setNotice('');
         setSelectedId(attackerId);
@@ -1062,6 +1067,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       faceTokenToward(attackerId, characterId);
       p.onAttackerChange(attackerId);
       p.onDefenderChange(characterId);
+      p.onTargetAimed?.();
       clearTargetSelection();
       setNotice('');
       setSelectedId(attackerId);
@@ -1683,6 +1689,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       }}
     >
       <View style={{ flex: 1, backgroundColor: c.background, paddingTop: topPad, paddingLeft: sideL, paddingRight: sideR }}>
+        {p.overlayContent}
         <Text testID="combat-visualizer-targeting-step" style={{ display: 'none' }}>
           {targetingStep ?? ''}
         </Text>

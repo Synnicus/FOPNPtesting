@@ -28,6 +28,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     missingExplosiveBlastZoneHouseRule: false,
     automaticInventoryTrackingEnabled: false,
     ammoWeightEnabled: false,
+    aimingSpendsAP: true,
     fo3LocalAssetsEnabled: false,
     mutantGhoulRadiationRules: false,
     ghoulRadiationHealingOption: 1,
@@ -114,4 +115,10 @@ test('ammunition weight rules default off and accept only explicit boolean value
   assert.equal(normalizeCampaignOptions({ ammoWeightEnabled: true }).ammoWeightEnabled, true);
   assert.equal(normalizeCampaignOptions({ ammoWeightEnabled: false }).ammoWeightEnabled, false);
   assert.equal(normalizeCampaignOptions({ ammoWeightEnabled: 'on' }).ammoWeightEnabled, false);
+});
+
+test('aiming costs attack AP is on by default and respects saved choices', () => {
+  assert.equal(normalizeCampaignOptions(undefined).aimingSpendsAP, true);
+  assert.equal(normalizeCampaignOptions({ aimingSpendsAP: false }).aimingSpendsAP, false);
+  assert.equal(normalizeCampaignOptions({ aimingSpendsAP: 'no' }).aimingSpendsAP, true);
 });

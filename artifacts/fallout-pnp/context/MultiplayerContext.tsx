@@ -66,6 +66,33 @@ import {
 import type { Fo3CombatEvent } from '@/components/tactical/fo3AnimationController';
 import { receiveFo3CombatEvent, subscribeFo3CombatEvents } from '@/components/tactical/fo3Standee';
 
+/** Rooms this tab has joined, so a reconnect can always release the stale one first (Trystero throws "already joined"). */
+const joinedRooms = new Map<string, { leave: () => Promise<void> }>();
+type TrysteroJoin = typeof import('trystero').joinRoom;
+async function joinRoomReplacing(
+  joinRoom: TrysteroJoin,
+  config: Parameters<TrysteroJoin>[0],
+  roomName: string,
+): Promise<ReturnType<TrysteroJoin>> {
+  const key = `${config.appId}:${roomName}`;
+  const stale = joinedRooms.get(key);
+  if (stale) {
+    joinedRooms.delete(key);
+    await stale.leave().catch(() => {});
+  }
+  let room: ReturnType<TrysteroJoin>;
+  try {
+    room = joinRoom(config, roomName);
+  } catch (cause) {
+    // A room from an earlier failed attempt can still be registered; wait for it to release, then retry once.
+    if (!(cause instanceof Error) || !/already joined/i.test(cause.message)) throw cause;
+    await new Promise(resolve => setTimeout(resolve, 600));
+    room = joinRoom(config, roomName);
+  }
+  joinedRooms.set(key, room as unknown as { leave: () => Promise<void> });
+  return room;
+}
+
 const MULTIPLAYER_APP_ID = `fallout-pnp-2.0-${process.env.EXPO_PUBLIC_REPL_ID ?? 'local'}`;
 const DISCORD_CLIENT_ID = process.env.EXPO_PUBLIC_DISCORD_CLIENT_ID?.trim() ?? '';
 
@@ -567,7 +594,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setDisplayNameState(roomDisplayName);
     try {
       const { joinRoom, roles: rolesPlugin, defaultRelayUrls } = await import('trystero');
-      const room = joinRoom({
+      const room = await joinRoomReplacing(joinRoom, {
         appId: MULTIPLAYER_APP_ID,
         password,
         use: [rolesPlugin({ selfAsAdmin: asHost })],
@@ -705,8 +732,19 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const selfId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
         const current = latestAppRef.current;
         const active = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
-        if (!selfId || (current.combatActive && active?.characterId !== selfId)) return;
+        // A vehicle's turn belongs to its pilot, so the pilot's player may end it.
+        const activeVehicle = active?.turnKind === 'vehicle'
+          ? current.characters.find(item => item.id === active.characterId)
+          : undefined;
+        const ownsTurn = active?.characterId === selfId
+          || (!!selfId && activeVehicle?.vehicleCrew?.pilotCharacterId === selfId);
+        if (!selfId || (current.combatActive && !ownsTurn)) {
+          // Resync so the player's tracker never stays on a turn the host did not advance.
+          setReplicaNonce(value => value + 1);
+          return;
+        }
         current.nextTurn();
+        setReplicaNonce(value => value + 1);
       }));
       unsubsRef.current.push(playerPatchAction.onMessage((patch, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !patch || typeof patch.id !== 'string') return;
@@ -1031,7 +1069,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       if (asHost && passphraseSession) {
         // Players only know the passphrase, so the GM announces its host-signed room ID in a
         // small discovery room derived from the same passphrase.
-        const lobby = joinRoom({
+        const lobby = await joinRoomReplacing(joinRoom, {
           appId: MULTIPLAYER_APP_ID,
           password: passphraseSession.derived.password,
           maxUsers: 16,
@@ -1088,7 +1126,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     let lobby: NonNullable<typeof roomRef.current> | null = null;
     try {
       const { joinRoom, defaultRelayUrls } = await import('trystero');
-      lobby = joinRoom({
+      lobby = await joinRoomReplacing(joinRoom, {
         appId: MULTIPLAYER_APP_ID,
         password: derived.password,
         maxUsers: 16,

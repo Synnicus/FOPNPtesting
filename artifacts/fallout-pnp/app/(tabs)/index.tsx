@@ -1103,7 +1103,7 @@ export default function CombatScreen() {
     completePendingVehicleCrash,
     customCombatVoiceProfiles,
     customCombatWeaponSoundProfiles,
-    hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled,
+    hardcoreRadiationRules, missingExplosiveBlastZoneHouseRule, automaticInventoryTrackingEnabled, aimingSpendsAP,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     startCombat, endCombat, addInitiativeEntry, removeInitiativeEntry, moveInitiativeEntry, nextTurn, nextRound,
     startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction,
@@ -1373,7 +1373,9 @@ export default function CombatScreen() {
   const [glowingAuraTargetIds, setGlowingAuraTargetIds] = useState<string[]>([]);
 
   // AP spent flag
-  const [apSpent, setApSpent] = useState(false);
+  const [apSpent, setApSpentState] = useState(false);
+  const apSpentRef = useRef(false);
+  const setApSpent = useCallback((value: boolean) => { apSpentRef.current = value; setApSpentState(value); }, []);
   // Local attack-session weapon. Null means the character's active weapon.
   const [attackWeaponId, setAttackWeaponId] = useState<string | null>(null);
 
@@ -3243,6 +3245,15 @@ export default function CombatScreen() {
   }, [attackActor, attacker, weapon, effectiveAPCost, attackerHasAP, attackerHasAmmoForAttack,
     attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, weaponAmmoOwner, spendAttackResources]);
 
+  // Aiming Costs Attack AP: choosing a target in the visualizer spends the attack's AP once.
+  const [aimSpendRequest, setAimSpendRequest] = useState(0);
+  useEffect(() => {
+    if (!aimSpendRequest || !aimingSpendsAP) return;
+    if (apSpentRef.current || burstFollowup || !canRoll || usesAreaAttackProfile || attackBlocked) return;
+    handleSpendAP();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aimSpendRequest]);
+
   const openWeaponAreaAttack = useCallback(() => {
     if (attacker?.combatDevice && attacker.combatDevice.status !== 'armed') {
       notify(
@@ -4715,13 +4726,18 @@ export default function CombatScreen() {
         {attacker?.name ?? 'No attacker'} → {defender?.name ?? 'Select a defender'}{weapon ? ` · ${compactWeaponCombatLabel(weapon)}` : ''}
       </Text>
       {attackBlocked && <Text style={{ color: colors.destructive, fontSize: 11 }}>{attackBlocked}</Text>}
-      {!apSpent && !burstFollowup && canRoll && !usesAreaAttackProfile && (
+      {!aimingSpendsAP && !apSpent && !burstFollowup && canRoll && !usesAreaAttackProfile && (
         <TouchableOpacity testID="combat-visualizer-confirm-attack-spend" disabled={!attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked} onPress={handleSpendAP} style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? 1 : 0.5 }}>
           <Text style={{ textAlign: 'center', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
             CONFIRM ATTACK - SPEND {effectiveAPCost} AP
           </Text>
         </TouchableOpacity>
       )}
+      {aimingSpendsAP && !apSpent && !burstFollowup && canRoll && !usesAreaAttackProfile ? (
+        <Text testID="combat-aim-spend-hint" style={{ color: colors.mutedForeground, fontSize: 10, textAlign: 'center' }}>
+          Aiming spends the attack AP. Choose the target on the board to spend {effectiveAPCost} AP for this attack.
+        </Text>
+      ) : null}
       {!burstFollowup && !attackerHasAmmoForAttack && canRoll && !usesAreaAttackProfile ? (
         <Text style={{ color: colors.destructive, fontSize: 10, textAlign: 'center' }}>
           {attackAmmoCost} loaded {attackAmmoCost === 1 ? 'round is' : 'rounds are'} required; {currentAmmo} loaded.
@@ -5600,7 +5616,7 @@ export default function CombatScreen() {
                   </View>
                 )}
               </View>
-              {heldAmmoStatuses.length > 0 && (
+              {!aimingSpendsAP && heldAmmoStatuses.length > 0 && (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {heldAmmoStatuses.map(status => {
                     const selected = weapon?.id === status.weapon.id;
@@ -5632,7 +5648,7 @@ export default function CombatScreen() {
                 </View>
               )}
               {/* Reload belongs below the attack-spend control(s). */}
-              {reloadableHeldWeapons.length > 0 && (
+              {!aimingSpendsAP && reloadableHeldWeapons.length > 0 && (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {reloadableHeldWeapons.length > 0 && (
                     <TouchableOpacity
@@ -5658,6 +5674,7 @@ export default function CombatScreen() {
             </View>
           )}
 
+          {!aimingSpendsAP && (<>
           {/* Placed mines and traps resolve through their saved blast-zone
               profile, not through character actions. The selected defender is
               the direct-hit point; other combatants are assigned to blast zones. */}
@@ -5849,8 +5866,10 @@ export default function CombatScreen() {
               )}
             </View>
           )}
+          </>)}
         </View>
 
+        {!aimingSpendsAP && (<>
         {/* ─── Attack Type and Target Selection ─── */}
         {canConfigureAttack && !usesAreaAttackProfile && weapon && !specialUnarmedAttack
           && (canSingle || canTarget || canBurst || weapon.isDoubleShot) && (
@@ -6598,6 +6617,7 @@ export default function CombatScreen() {
           </TouchableOpacity>
         )}
 
+        </>)}
       </ScrollView>
     </View>
   );
@@ -6658,6 +6678,42 @@ export default function CombatScreen() {
     ? ammoPickerCompatibleTypes.filter(ammo => ammo.id === ammoPickerLoadedId
       || getInventoryItemQuantity(ammoPickerOwner.inventoryItems, 'ammo', ammo.id) > 0)
     : ammoPickerCompatibleTypes;
+
+  const renderAddCombatantPicker = (visible: boolean) => (
+    <CharacterPickerModal visible={visible} onClose={() => setShowAddCombatantPicker(false)} onSelect={(id) => {
+      const c = characters.find(ch => ch.id === id);
+      if (!c) return;
+      if (c.vehicle) {
+        const driverEntry = c.vehicleCrew?.pilotCharacterId
+          ? initiativeEntries.find(entry => entry.characterId === c.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
+          : undefined;
+        addInitiativeEntry(createVehicleInitiativeEntry(c, driverEntry, `init-${c.id}-${genId()}`));
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        return;
+      }
+      // Snapshot resolved permanent armor AC; temp AC remains its own entry field.
+      const sheet = resolveCombatSheet(
+        c, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
+      );
+      addInitiativeEntry({
+        id: `init-${c.id}-${genId()}`,
+        characterId: c.id,
+        name: c.name,
+        initiative: sheet.sequence + Math.floor(Math.random() * 10) + 1,
+        sequence: sheet.sequence,
+        maxHp: c.maxHp,
+        currentHp: c.currentHp,
+        maxAP: sheet.maxAP,
+        currentAP: sheet.maxAP,
+        armorClass: sheet.armorClass,
+        tempAC: 0,
+        position: c.position,
+        isActive: false,
+        hasActed: false,
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }} title="ADD COMBATANT" characters={activeCharacters.filter(c => !c.combatDevice && !initiativeEntries.some(e => e.characterId === c.id))} allWeapons={allWeapons} allArmor={allArmor} hardcoreRadiationRules={hardcoreRadiationRules} mutantGhoulRadiationRules={mutantGhoulRadiationRules} ghoulRadiationHealingOption={ghoulRadiationHealingOption} />
+  );
 
   const combatModals = (
     <>
@@ -6728,39 +6784,7 @@ export default function CombatScreen() {
         visible={showAreaAttack && !showBoard}
         {...areaAttackModalProps}
       />
-      <CharacterPickerModal visible={showAddCombatantPicker} onClose={() => setShowAddCombatantPicker(false)} onSelect={(id) => {
-        const c = characters.find(ch => ch.id === id);
-        if (!c) return;
-        if (c.vehicle) {
-          const driverEntry = c.vehicleCrew?.pilotCharacterId
-            ? initiativeEntries.find(entry => entry.characterId === c.vehicleCrew?.pilotCharacterId && entry.turnKind !== 'vehicle')
-            : undefined;
-          addInitiativeEntry(createVehicleInitiativeEntry(c, driverEntry, `init-${c.id}-${genId()}`));
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          return;
-        }
-        // Snapshot resolved permanent armor AC; temp AC remains its own entry field.
-        const sheet = resolveCombatSheet(
-          c, allArmor, false, hardcoreRadiationRules, mutantGhoulRadiationRules, ghoulRadiationHealingOption, customTools,
-        );
-        addInitiativeEntry({
-          id: `init-${c.id}-${genId()}`,
-          characterId: c.id,
-          name: c.name,
-          initiative: sheet.sequence + Math.floor(Math.random() * 10) + 1,
-          sequence: sheet.sequence,
-          maxHp: c.maxHp,
-          currentHp: c.currentHp,
-          maxAP: sheet.maxAP,
-          currentAP: sheet.maxAP,
-          armorClass: sheet.armorClass,
-          tempAC: 0,
-          position: c.position,
-          isActive: false,
-          hasActed: false,
-        });
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }} title="ADD COMBATANT" characters={activeCharacters.filter(c => !c.combatDevice && !initiativeEntries.some(e => e.characterId === c.id))} allWeapons={allWeapons} allArmor={allArmor} hardcoreRadiationRules={hardcoreRadiationRules} mutantGhoulRadiationRules={mutantGhoulRadiationRules} ghoulRadiationHealingOption={ghoulRadiationHealingOption} />
+      {renderAddCombatantPicker(showAddCombatantPicker && !showBoard)}
       <LightPickerModal visible={showLightPicker && !mapLightingApplies} value={lightPenalty} onChange={setLightPenalty} onClose={() => setShowLightPicker(false)} />
       <Modal
         visible={showGlowingAuraModal}
@@ -7521,9 +7545,11 @@ export default function CombatScreen() {
         setUseBoardRange(true);
       }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
+      onTargetAimed={() => setAimSpendRequest(count => count + 1)}
       combatPanel={combatPanel}
       initiativeTrackerContent={initiativeTrackerContent}
       onOpenInitiativeTracker={openInitiativeTracker}
+      overlayContent={renderAddCombatantPicker(showAddCombatantPicker)}
       onCloseInitiativeTracker={closeInitiativeTracker}
       combatHudWeapons={combatHudWeapons}
       getCombatHudControlsForCharacter={getCombatHudControlsForCharacter}

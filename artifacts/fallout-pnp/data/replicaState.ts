@@ -13,7 +13,7 @@ export const REPLICA_KEYS = [
   'activeEntryId', 'pendingCombatSkillActions', 'customWeapons', 'customArmor', 'customAmmo', 'ammoWeightProfiles',
   'customConsumables', 'customTools', 'customVehicles', 'customBestiaryTemplates', 'builtInBestiaryOverrides',
   'customWeaponMods', 'customPerks', 'deletedCustomPerks', 'customRaces', 'campaignRaceTags', 'campaignRuleTags',
-  'campaignChemTags', 'campaignStatuses', 'areaProfileRangeOverrides', 'hardcoreRadiationRules',
+  'campaignChemTags', 'campaignStatuses', 'areaProfileRangeOverrides', 'hardcoreRadiationRules', 'aimingSpendsAP',
 ] as const;
 
 const MAX_LOG_ENTRIES = 200;

@@ -780,6 +780,7 @@ function hasValidCampaignImport(value: unknown): value is AppState {
   if (value.automaticInventoryTrackingEnabled !== undefined
     && typeof value.automaticInventoryTrackingEnabled !== 'boolean') return false;
   if (value.ammoWeightEnabled !== undefined && typeof value.ammoWeightEnabled !== 'boolean') return false;
+  if (value.aimingSpendsAP !== undefined && typeof value.aimingSpendsAP !== 'boolean') return false;
   if (value.fo3LocalAssetsEnabled !== undefined && typeof value.fo3LocalAssetsEnabled !== 'boolean') return false;
   if (!isValidAreaProfileRangeOverrides(value.areaProfileRangeOverrides)) return false;
   return true;
@@ -1233,6 +1234,7 @@ interface AppContextValue extends AppState {
   setMissingExplosiveBlastZoneHouseRule: (enabled: boolean) => void;
   setAutomaticInventoryTrackingEnabled: (enabled: boolean) => void;
   setAmmoWeightEnabled: (enabled: boolean) => void;
+  setAimingSpendsAP: (enabled: boolean) => void;
   setFo3LocalAssetsEnabled: (enabled: boolean) => void;
   setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => void;
   setAreaProfileRangeOverride: (profileId: string, effectId: string, range: number) => void;
@@ -4897,6 +4899,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, missingExplosiveBlastZoneHouseRule: enabled }));
   }, []);
 
+  const setAimingSpendsAP = useCallback((enabled: boolean) => {
+    setState(s => ({ ...s, aimingSpendsAP: enabled }));
+  }, []);
+
   const setAmmoWeightEnabled = useCallback((enabled: boolean) => {
     setState(s => ({ ...s, ammoWeightEnabled: enabled }));
   }, []);
@@ -5023,7 +5029,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,
-          setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled, setAmmoWeightEnabled, setFo3LocalAssetsEnabled,
+          setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled, setAmmoWeightEnabled, setAimingSpendsAP, setFo3LocalAssetsEnabled,
           saveRadioStations, selectRadioStation,
         spendAP, spendAttackResources, restoreAP, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,
       spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition,

@@ -19,6 +19,8 @@ export interface CampaignOptions {
   automaticInventoryTrackingEnabled: boolean;
   /** Include ammunition package weight in carried inventory. */
   ammoWeightEnabled: boolean;
+  /** Manual rule: aiming at a creature costs the AP the attack itself would cost, spent when the target is chosen. */
+  aimingSpendsAP: boolean;
   /** Experimental: replace 2D standees with models read from the user's own Fallout 3 / New Vegas files. */
   fo3LocalAssetsEnabled: boolean;
   mutantGhoulRadiationRules: boolean;
@@ -38,6 +40,7 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   missingExplosiveBlastZoneHouseRule: false,
   automaticInventoryTrackingEnabled: false,
   ammoWeightEnabled: false,
+  aimingSpendsAP: true,
   fo3LocalAssetsEnabled: false,
   mutantGhoulRadiationRules: false,
   ghoulRadiationHealingOption: 1,
@@ -87,6 +90,9 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
       : typeof options.bulletTrackingEnabled === 'boolean'
         ? options.bulletTrackingEnabled
         : DEFAULT_CAMPAIGN_OPTIONS.automaticInventoryTrackingEnabled,
+    aimingSpendsAP: typeof options.aimingSpendsAP === 'boolean'
+      ? options.aimingSpendsAP
+      : DEFAULT_CAMPAIGN_OPTIONS.aimingSpendsAP,
     ammoWeightEnabled: typeof options.ammoWeightEnabled === 'boolean'
       ? options.ammoWeightEnabled
       : DEFAULT_CAMPAIGN_OPTIONS.ammoWeightEnabled,
