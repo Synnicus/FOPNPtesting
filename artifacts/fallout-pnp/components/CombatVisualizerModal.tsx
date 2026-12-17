@@ -85,6 +85,8 @@ export interface CombatVisualizerModalProps {
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
   /** Called after the user picks a target on the board (used by the Aiming Costs Attack AP rule). */
   onTargetAimed?: () => void;
+  aimingSpendsAP?: boolean;
+  apSpent?: boolean;
   combatPanel: React.ReactNode; isBurst: boolean; burstRangeCells: number;
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
@@ -1011,6 +1013,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         p.onAttackerChange(attackerId);
         p.onDefenderChange(hit.id);
         p.onTargetAimed?.();
+        if (p.aimingSpendsAP && !p.apSpent) setPopup('attack');
         clearTargetSelection();
         setNotice('');
         setSelectedId(attackerId);
@@ -1068,6 +1071,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       p.onAttackerChange(attackerId);
       p.onDefenderChange(characterId);
       p.onTargetAimed?.();
+        if (p.aimingSpendsAP && !p.apSpent) setPopup('attack');
       clearTargetSelection();
       setNotice('');
       setSelectedId(attackerId);
@@ -3029,7 +3033,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: mobileLandscape ? 8 : 12, paddingVertical: mobileLandscape ? 6 : 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
-                  {tr(popup === 'attack' ? 'ATTACK' : 'ROLL FOR DAMAGE')}
+                  {tr(popup === 'attack' ? (p.aimingSpendsAP && !p.apSpent ? 'AIM' : 'ATTACK') : 'ROLL FOR DAMAGE')}
                 </Text>
                 <Touch testID="combat-visualizer-popup-close" accessibilityLabel={tr('Close popup')}
                   onPress={() => setPopup(null)} style={{ padding: 4 }}>
@@ -3042,7 +3046,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 contentContainerStyle={{ padding: 8, gap: 8 }}
                 keyboardShouldPersistTaps="handled"
               >
-                {popup === 'attack' ? (
+                {popup === 'attack' && p.aimingSpendsAP && !p.apSpent ? (
+                  <View testID="combat-visualizer-aim-popup">{p.combatPanel}</View>
+                ) : popup === 'attack' ? (
                   <>
                     {p.attackPopup}
                     {p.damageReady && (

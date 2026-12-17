@@ -5616,7 +5616,7 @@ export default function CombatScreen() {
                   </View>
                 )}
               </View>
-              {!(aimingSpendsAP && !apSpent && !burstFollowup) && heldAmmoStatuses.length > 0 && (
+              {heldAmmoStatuses.length > 0 && (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {heldAmmoStatuses.map(status => {
                     const selected = weapon?.id === status.weapon.id;
@@ -5648,7 +5648,7 @@ export default function CombatScreen() {
                 </View>
               )}
               {/* Reload belongs below the attack-spend control(s). */}
-              {!(aimingSpendsAP && !apSpent && !burstFollowup) && reloadableHeldWeapons.length > 0 && (
+              {reloadableHeldWeapons.length > 0 && (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {reloadableHeldWeapons.length > 0 && (
                     <TouchableOpacity
@@ -5674,7 +5674,7 @@ export default function CombatScreen() {
             </View>
           )}
 
-          {!(aimingSpendsAP && !apSpent && !burstFollowup) && (<>
+          <>
           {/* Placed mines and traps resolve through their saved blast-zone
               profile, not through character actions. The selected defender is
               the direct-hit point; other combatants are assigned to blast zones. */}
@@ -5866,10 +5866,10 @@ export default function CombatScreen() {
               )}
             </View>
           )}
-          </>)}
+          </>
         </View>
-
-        {!(aimingSpendsAP && !apSpent && !burstFollowup) && (<>
+ 
+        <>
         {/* ─── Attack Type and Target Selection ─── */}
         {canConfigureAttack && !usesAreaAttackProfile && weapon && !specialUnarmedAttack
           && (canSingle || canTarget || canBurst || weapon.isDoubleShot) && (
@@ -6043,6 +6043,8 @@ export default function CombatScreen() {
           </View>
         )}
 
+        </>
+        {!(aimingSpendsAP && !apSpent && !burstFollowup) && (<>
         {/* ─── Chance to Hit ─── */}
         {canConfigureAttack && (
           <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
@@ -7545,7 +7547,8 @@ export default function CombatScreen() {
         setUseBoardRange(true);
       }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
-      onTargetAimed={() => setAimSpendRequest(count => count + 1)}
+      aimingSpendsAP={aimingSpendsAP}
+      apSpent={apSpent}
       combatPanel={combatPanel}
       initiativeTrackerContent={initiativeTrackerContent}
       onOpenInitiativeTracker={openInitiativeTracker}
