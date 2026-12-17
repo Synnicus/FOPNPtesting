@@ -130,17 +130,38 @@ export interface AssignedCharacterSheet {
   editableCharacter: Omit<Character, 'biography'>;
 }
 
-export type PlayerRequestKind = 'roll' | 'action' | 'token-move';
-export interface PlayerActionRequest {
+export interface PlayerDMMessage {
   id: string;
-  kind: PlayerRequestKind;
-  characterId: string | null;
-  summary: string;
-  details?: string;
-  requestedTokenCell?: { q: number; r: number };
+  message: string;
   createdAt: number;
-  status: 'pending' | 'approved' | 'declined';
+  status: 'pending' | 'confirmed' | 'denied';
   fromPeerId: string;
+  dmComment?: string;
+  /** Host-local label; never sent to other players. */
+  playerName?: string;
+}
+
+export interface PlayerDMMessageIntent {
+  id: string;
+  message: string;
+  createdAt: number;
+}
+
+export interface PlayerDMResponseIntent {
+  messageId: string;
+  status: 'confirmed' | 'denied';
+  comment: string;
+}
+
+/** A player's context only exposes their own messages; the host can see every player's inbox. */
+export function visibleDMHistory(
+  messages: PlayerDMMessage[],
+  role: 'host' | 'player' | null,
+  selfUserId: string | null,
+): PlayerDMMessage[] {
+  if (role === 'host') return messages;
+  if (role !== 'player') return [];
+  return messages.filter(message => message.fromPeerId === 'self' || message.fromPeerId === selfUserId);
 }
 
 export interface PlayerTokenMoveIntent {
@@ -439,18 +460,22 @@ export function isSessionSnapshot(value: unknown): value is SessionSnapshot {
   }
 }
 
-export function validatePlayerRequest(value: unknown): value is Omit<PlayerActionRequest, 'fromPeerId' | 'status'> {
-  if (!value || typeof value !== 'object') return false;
-  const request = value as Partial<PlayerActionRequest>;
-  return typeof request.id === 'string' && request.id.length <= 100
-    && ['roll', 'action', 'token-move'].includes(request.kind ?? '')
-    && (request.characterId === null || typeof request.characterId === 'string')
-    && typeof request.summary === 'string' && request.summary.trim().length > 0 && request.summary.length <= 180
-    && (request.details === undefined || (typeof request.details === 'string' && request.details.length <= 600))
-    && typeof request.createdAt === 'number'
-    && (request.requestedTokenCell === undefined
-      || (Number.isInteger(request.requestedTokenCell.q) && Math.abs(request.requestedTokenCell.q) <= 5000
-        && Number.isInteger(request.requestedTokenCell.r) && Math.abs(request.requestedTokenCell.r) <= 5000));
+export function validatePlayerDMMessage(value: unknown): value is PlayerDMMessageIntent {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const message = value as Partial<PlayerDMMessageIntent>;
+  return typeof message.id === 'string' && message.id.length > 0 && message.id.length <= 100
+    && typeof message.message === 'string' && message.message.trim().length > 0 && message.message.length <= 3000
+    && typeof message.createdAt === 'number' && Number.isFinite(message.createdAt)
+    && Object.keys(value).every(key => ['id', 'message', 'createdAt'].includes(key));
+}
+
+export function validatePlayerDMResponse(value: unknown): value is PlayerDMResponseIntent {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const response = value as Partial<PlayerDMResponseIntent>;
+  return typeof response.messageId === 'string' && response.messageId.length > 0 && response.messageId.length <= 100
+    && ['confirmed', 'denied'].includes(response.status ?? '')
+    && typeof response.comment === 'string' && response.comment.length <= 1000
+    && Object.keys(value).every(key => ['messageId', 'status', 'comment'].includes(key));
 }
 
 /** Host-to-player results are accepted only when the sender holds the admin (host) role. */

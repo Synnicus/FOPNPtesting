@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildAssignedCharacterSheet, buildSessionSnapshot, isSessionSnapshot, validatePlayerAppearanceUpdate,
-  validatePlayerCombatAction, validatePlayerRequest, validatePlayerTokenMove,
+  validatePlayerCombatAction, validatePlayerDMMessage, validatePlayerDMResponse, validatePlayerTokenMove, visibleDMHistory,
 } from './multiplayer.ts';
 import { assetIdFor } from './multiplayerSync.ts';
 import type { Character } from '../context/types.ts';
@@ -47,12 +47,24 @@ test('assigned character sheet contains game stats, traits, injuries, and equipm
   assert.equal(JSON.stringify(sheet).includes('data:image'), false);
 });
 
-test('player action requests are bounded and require a supported request type', () => {
-  assert.equal(validatePlayerRequest({ id: 'r1', kind: 'roll', characterId: 'pc-1', summary: 'Small Guns check', createdAt: 1 }), true);
-  assert.equal(validatePlayerRequest({ id: 'r2', kind: 'token-move', characterId: 'pc-1', summary: 'Move to cover', createdAt: 1, requestedTokenCell: { q: 4, r: 5 } }), true);
-  assert.equal(validatePlayerRequest({ id: 'r3', kind: 'admin', characterId: null, summary: 'x', createdAt: 1 }), false);
-  assert.equal(validatePlayerRequest({ id: 'r4', kind: 'action', characterId: null, summary: 'x'.repeat(181), createdAt: 1 }), false);
-  assert.equal(validatePlayerRequest({ id: 'r5', kind: 'token-move', characterId: 'pc-1', summary: 'Move', createdAt: 1, requestedTokenCell: { q: 1000000, r: 0 } }), false);
+test('private player-to-DM messages accept bounded text only', () => {
+  assert.equal(validatePlayerDMMessage({ id: 'm1', message: 'Can I search this room?', createdAt: 1 }), true);
+  assert.equal(validatePlayerDMMessage({ id: 'm2', message: ' '.repeat(5), createdAt: 1 }), false);
+  assert.equal(validatePlayerDMMessage({ id: 'm3', message: 'x'.repeat(3001), createdAt: 1 }), false);
+  assert.equal(validatePlayerDMMessage({ id: 'm4', message: 'Please move me', createdAt: 1, characterId: 'other-player' }), false);
+  assert.equal(validatePlayerDMResponse({ messageId: 'm1', status: 'confirmed', comment: 'Go ahead.' }), true);
+  assert.equal(validatePlayerDMResponse({ messageId: 'm1', status: 'denied', comment: 'x'.repeat(1001) }), false);
+  assert.equal(validatePlayerDMResponse({ messageId: 'm1', status: 'approved', comment: '' }), false);
+});
+
+test('DM message history is scoped to the sender for player clients', () => {
+  const messages = [
+    { id: 'm1', message: 'Player one', createdAt: 1, status: 'pending', fromPeerId: 'user-one' },
+    { id: 'm2', message: 'Player two', createdAt: 2, status: 'pending', fromPeerId: 'user-two' },
+  ] as const;
+  assert.deepEqual(visibleDMHistory([...messages], 'player', 'user-one').map(message => message.id), ['m1']);
+  assert.equal(visibleDMHistory([...messages], 'host', null).length, 2);
+  assert.equal(visibleDMHistory([...messages], null, null).length, 0);
 });
 
 test('player intents validate moves, AP declarations, appearance recipes, and image references', () => {

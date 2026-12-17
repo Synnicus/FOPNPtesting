@@ -14,12 +14,16 @@ import {
   validatePlayerAppearanceUpdate,
   validatePlayerIntentResult,
   isHostSender,
-  validatePlayerRequest,
+  validatePlayerDMMessage,
+  validatePlayerDMResponse,
+  visibleDMHistory,
   validatePlayerTokenMove,
   type AssignedCharacterSheet,
   type PlayerCombatActionIntent,
   type PlayerAppearanceUpdateIntent,
-  type PlayerActionRequest,
+  type PlayerDMMessage,
+  type PlayerDMMessageIntent,
+  type PlayerDMResponseIntent,
   type PlayerIntentResult,
   type PlayerTokenMoveIntent,
   type SessionParticipantProfile,
@@ -204,7 +208,7 @@ interface MultiplayerContextValue {
   /** Players: animation events (moves, attacks, damage, healing, stance changes) from the GM. */
   subscribeSyncEvents: (listener: (events: SyncEvent[]) => void) => () => void;
   assignedCharacter: AssignedCharacterSheet | null;
-  requests: PlayerActionRequest[];
+  dmMessages: PlayerDMMessage[];
   assignments: Record<string, string>;
   selfUserId: string | null;
   passphrase: string;
@@ -230,7 +234,7 @@ interface MultiplayerContextValue {
   setDisplayName: (displayName: string) => void;
   setDiscordIdentity: (discordUserId: string | null) => void;
   assignCharacter: (userId: string, characterId: string | null) => void;
-  submitRequest: (request: Omit<PlayerActionRequest, 'id' | 'createdAt' | 'status' | 'fromPeerId'>) => Promise<void>;
+  sendDMMessage: (message: string) => Promise<void>;
   /** Player-to-host, host-validated tactical token movement. */
   submitTokenMove: (characterId: string, cell: { q: number; r: number }) => Promise<void>;
   /** Player-to-host, host-validated AP-consuming combat declaration. */
@@ -242,7 +246,7 @@ interface MultiplayerContextValue {
   combatVisualizerRequested: boolean;
   requestCombatVisualizer: () => void;
   consumeCombatVisualizerRequest: () => void;
-  resolveRequest: (requestId: string, accepted: boolean) => void;
+  respondToDMMessage: (messageId: string, status: 'confirmed' | 'denied', comment: string) => void;
 }
 
 const MultiplayerContext = createContext<MultiplayerContextValue | null>(null);
@@ -264,7 +268,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [assignedCharacter, setAssignedCharacter] = useState<AssignedCharacterSheet | null>(null);
   const [intentResult, setIntentResult] = useState<PlayerIntentResult | null>(null);
   const [combatVisualizerRequested, setCombatVisualizerRequested] = useState(false);
-  const [requests, setRequests] = useState<PlayerActionRequest[]>([]);
+  const [requests, setRequests] = useState<PlayerDMMessage[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [displayName, setDisplayNameState] = useState('Wasteland Player');
   const [lobbyOpen, setLobbyOpen] = useState(false);
@@ -300,7 +304,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const roomRef = useRef<import('trystero').Room | null>(null);
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
   const sheetActionRef = useRef<import('trystero').MessageAction<{ character: AssignedCharacterSheet | null }> | null>(null);
-  const requestActionRef = useRef<import('trystero').MessageAction<Omit<PlayerActionRequest, 'fromPeerId' | 'status'>> | null>(null);
+  const requestActionRef = useRef<import('trystero').MessageAction<PlayerDMMessageIntent> | null>(null);
   const playerMoveActionRef = useRef<import('trystero').MessageAction<PlayerTokenMoveIntent> | null>(null);
   const playerCombatActionRef = useRef<import('trystero').MessageAction<PlayerCombatActionIntent> | null>(null);
   const playerAppearanceActionRef = useRef<import('trystero').MessageAction<PlayerAppearanceUpdateIntent> | null>(null);
@@ -311,7 +315,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const intentResultActionRef = useRef<import('trystero').MessageAction<PlayerIntentResult> | null>(null);
   const fo3CatalogSearchActionRef = useRef<import('trystero').MessageAction<Fo3CatalogSearchRequest> | null>(null);
   const fo3CombatActionRef = useRef<import('trystero').MessageAction<Fo3CombatEventMessage> | null>(null);
-  const responseActionRef = useRef<import('trystero').MessageAction<{ requestId: string; accepted: boolean }> | null>(null);
+  const responseActionRef = useRef<import('trystero').MessageAction<PlayerDMResponseIntent> | null>(null);
   const profileRef = useRef<import('trystero').UserState<SessionParticipantProfile> | null>(null);
   const voiceRef = useRef<import('trystero').UserState<{ speaking: boolean }> | null>(null);
   const assignmentsStateRef = useRef<import('trystero').SharedState<Record<string, string>> | null>(null);
@@ -326,6 +330,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const isHostRef = useRef(false);
   const unsubsRef = useRef<(() => void)[]>([]);
   const requestRateRef = useRef(new Map<string, number[]>());
+  const seenDMMessageIdsRef = useRef(new Set<string>());
   const intentRateRef = useRef(new Map<string, number[]>());
   const appearanceRateRef = useRef(new Map<string, number[]>());
   const fo3SearchRateRef = useRef(new Map<string, number[]>());
@@ -479,6 +484,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     boardSyncRef.current = null;
     setSyncedView(null);
     requestRateRef.current.clear();
+    seenDMMessageIdsRef.current.clear();
     intentRateRef.current.clear();
     appearanceRateRef.current.clear();
     fo3SearchRateRef.current.clear();
@@ -567,8 +573,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
       const sheetAction = room.makeAction<{ character: AssignedCharacterSheet | null }>('assigned-sheet', { roles: 'admin' });
-      const requestAction = room.makeAction<Omit<PlayerActionRequest, 'fromPeerId' | 'status'>>('player-request');
-      const responseAction = room.makeAction<{ requestId: string; accepted: boolean }>('player-request-response', { roles: 'admin' });
+      const requestAction = room.makeAction<PlayerDMMessageIntent>('player-dm-message');
+      const responseAction = room.makeAction<PlayerDMResponseIntent>('player-dm-response', { roles: 'admin' });
       const playerMoveAction = room.makeAction<PlayerTokenMoveIntent>('player-token-move');
       const playerCombatAction = room.makeAction<PlayerCombatActionIntent>('player-combat-action');
       const playerAppearanceAction = room.makeAction<PlayerAppearanceUpdateIntent>('player-appearance-update');
@@ -638,21 +644,39 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         setAssignedCharacter(packet.character);
       }));
       unsubsRef.current.push(requestAction.onMessage((request, ctx) => {
-        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerRequest(request)) return;
+        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerDMMessage(request)) return;
+        const peer = room.getPeers()[ctx.peerId];
+        if (!peer) return;
+        const messageKey = `${ctx.peerId}|${request.id}`;
+        if (seenDMMessageIdsRef.current.has(messageKey)) {
+          return;
+        }
+        seenDMMessageIdsRef.current.add(messageKey);
+        if (seenDMMessageIdsRef.current.size > 1000) {
+          const oldest = seenDMMessageIdsRef.current.values().next().value;
+          if (oldest) seenDMMessageIdsRef.current.delete(oldest);
+        }
         const now = Date.now();
         const recent = (requestRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
-        if (recent.length >= 5) return;
+        if (recent.length >= 5) {
+          responseAction.send({
+            messageId: request.id, status: 'denied', comment: 'Please wait before sending another message.',
+          }, { target: ctx.peerId }).catch(() => {});
+          return;
+        }
         recent.push(now);
         requestRateRef.current.set(ctx.peerId, recent);
         setRequests(current => {
-          if (current.some(item => item.id === request.id)) return current;
-          return [...current, { ...request, fromPeerId: ctx.peerId, status: 'pending' as const }].slice(-50);
+          if (current.some(item => item.id === request.id && item.fromPeerId === ctx.peerId)) return current;
+          const playerName = profileRef.current?.getAll()?.[peer.userId ?? '']?.displayName
+            ?? `Player ${peer.userId?.slice(0, 5) ?? ''}`;
+          return [...current, { ...request, fromPeerId: ctx.peerId, playerName, status: 'pending' as const }].slice(-100);
         });
       }));
       unsubsRef.current.push(responseAction.onMessage((packet, ctx) => {
-        if (ctx.roles.includes('admin')) return;
-        setRequests(current => current.map(item => item.id === packet.requestId
-          ? { ...item, status: packet.accepted ? 'approved' : 'declined' }
+        if (!isHostSender(ctx.roles) || !validatePlayerDMResponse(packet)) return;
+        setRequests(current => current.map(item => item.id === packet.messageId
+          ? { ...item, status: packet.status, dmComment: packet.comment }
           : item));
       }));
       const reportIntent = (peerId: string, result: PlayerIntentResult) => {
@@ -1189,17 +1213,33 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     fo3CombatActionRef.current?.send({ characterId, event }).catch(() => {});
   }), [role, status]);
 
-  const submitRequest = useCallback(async (
-    request: Omit<PlayerActionRequest, 'id' | 'createdAt' | 'status' | 'fromPeerId'>,
-  ) => {
-    if (role !== 'player') throw new Error('Only a player client can send a request.');
+  const sendDMMessage = useCallback(async (message: string) => {
+    if (role !== 'player') throw new Error('Only players can message the DM.');
+    const text = message.trim();
+    if (!text) throw new Error('Write a message before sending it.');
+    if (text.length > 3000) throw new Error('Messages must be 3,000 characters or fewer.');
     const action = requestActionRef.current;
     const room = roomRef.current;
     if (!action || !room) throw new Error('Join a multiplayer session first.');
     const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
     if (!host) throw new Error('The GM host is not connected yet.');
-    await action.send({ ...request, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, createdAt: Date.now() }, { target: host[0] });
-  }, [role]);
+    const intent: PlayerDMMessageIntent = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      message: text,
+      createdAt: Date.now(),
+    };
+    if (!validatePlayerDMMessage(intent)) throw new Error('That message is not valid.');
+    const localMessage: PlayerDMMessage = {
+      ...intent, status: 'pending', fromPeerId: selfUserId ?? 'self',
+    };
+    setRequests(current => [...current, localMessage].slice(-100));
+    try {
+      await action.send(intent, { target: host[0] });
+    } catch (cause) {
+      setRequests(current => current.filter(item => item.id !== intent.id));
+      throw cause;
+    }
+  }, [role, selfUserId]);
 
   const submitTokenMove = useCallback(async (characterId: string, cell: { q: number; r: number }) => {
     if (role !== 'player') throw new Error('Only a player client can move a token.');
@@ -1310,19 +1350,22 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   }, []);
   const consumeCombatVisualizerRequest = useCallback(() => setCombatVisualizerRequested(false), []);
 
-  const resolveRequest = useCallback((requestId: string, accepted: boolean) => {
+  const respondToDMMessage = useCallback((messageId: string, status: 'confirmed' | 'denied', comment: string) => {
     if (role !== 'host') return;
-    const request = requests.find(item => item.id === requestId);
-    if (!request) return;
-    setRequests(current => current.map(item => item.id === requestId
-      ? { ...item, status: accepted ? 'approved' : 'declined' }
+    const message = requests.find(item => item.id === messageId && item.status === 'pending');
+    if (!message || comment.length > 1000) return;
+    const response: PlayerDMResponseIntent = { messageId, status, comment: comment.trim() };
+    if (!validatePlayerDMResponse(response)) return;
+    setRequests(current => current.map(item => item.id === messageId
+      ? { ...item, status, dmComment: response.comment }
       : item));
-    responseActionRef.current?.send({ requestId, accepted }, { target: request.fromPeerId }).catch(() => {});
+    responseActionRef.current?.send(response, { target: message.fromPeerId }).catch(() => {});
   }, [requests, role]);
 
   const publicRadioTrack = useMemo(() => radio.currentTrack
     ? { title: radio.currentTrack.title, artist: radio.currentTrack.artist, file: radio.currentTrack.file }
     : null, [radio.currentTrack]);
+  const privateDMHistory = visibleDMHistory(requests, role, selfUserId);
 
   useEffect(() => {
     if (role !== 'host' || status !== 'hosting' || !app.loaded) return;
@@ -1410,15 +1453,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
     playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
-    hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest,
+    hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, sendDMMessage,
     submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
-    combatVisualizerRequested, resolveRequest,
+    combatVisualizerRequested, respondToDMMessage,
   };
 
   return <MultiplayerContext.Provider value={value}>{children}</MultiplayerContext.Provider>;

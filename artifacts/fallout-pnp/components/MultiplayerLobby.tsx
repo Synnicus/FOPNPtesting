@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Platform, ScrollView, Switch, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -10,7 +11,6 @@ import {
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/AppContext';
 import { useMultiplayer } from '@/context/MultiplayerContext';
-import type { PlayerRequestKind } from '@/data/multiplayer';
 import { SpeakingIndicator } from '@/components/PlayerNameplate';
 import { normalizePassphrase } from '@/data/discordSession';
 
@@ -54,8 +54,8 @@ export function MultiplayerStatusPill({ compact = false }: { compact?: boolean }
   );
 }
 
-function SmallButton({ label, onPress, testID, active = false, destructive = false, fullWidth = false }: {
-  label: string; onPress: () => void; testID?: string; active?: boolean; destructive?: boolean; fullWidth?: boolean;
+function SmallButton({ label, onPress, testID, active = false, destructive = false, fullWidth = false, disabled = false }: {
+  label: string; onPress: () => void; testID?: string; active?: boolean; destructive?: boolean; fullWidth?: boolean; disabled?: boolean;
 }) {
   const c = useColors();
   const color = destructive ? c.destructive : active ? c.primary : c.foreground;
@@ -63,8 +63,9 @@ function SmallButton({ label, onPress, testID, active = false, destructive = fal
     <TouchableOpacity
       testID={testID}
       accessibilityRole="button"
+      disabled={disabled}
       onPress={onPress}
-      style={{ paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: active ? c.primary : c.border, borderRadius: 6, backgroundColor: active ? `${c.primary}18` : c.card, marginRight: fullWidth ? 0 : 5, marginBottom: 5, ...(fullWidth ? { alignItems: 'center' as const, width: '100%' as const } : {}) }}
+      style={{ paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: active ? c.primary : c.border, borderRadius: 6, backgroundColor: active ? `${c.primary}18` : c.card, marginRight: fullWidth ? 0 : 5, marginBottom: 5, opacity: disabled ? 0.45 : 1, ...(fullWidth ? { alignItems: 'center' as const, width: '100%' as const } : {}) }}
     >
       <Text style={{ color, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.4 }}>{label}</Text>
     </TouchableOpacity>
@@ -99,11 +100,8 @@ export default function MultiplayerLobby() {
   const [hostPassphrase, setHostPassphrase] = useState('');
   const [assignPeerId, setAssignPeerId] = useState<string | null>(null);
   const [assignQuery, setAssignQuery] = useState('');
-  const [requestKind, setRequestKind] = useState<PlayerRequestKind>('roll');
-  const [requestSummary, setRequestSummary] = useState('Request a roll');
-  const [requestDetails, setRequestDetails] = useState('');
-  const [moveQ, setMoveQ] = useState('');
-  const [moveR, setMoveR] = useState('');
+  const [requestMessage, setRequestMessage] = useState('');
+  const [dmComments, setDmComments] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
   const characters = useMemo(() => app.characters.filter(character => !character.combatDevice), [app.characters]);
   const playerCharacters = useMemo(
@@ -152,21 +150,15 @@ export default function MultiplayerLobby() {
   };
 
   const requestAction = () => run(async () => {
-    const cell = requestKind === 'token-move'
-      ? { q: Number(moveQ), r: Number(moveR) }
-      : undefined;
-    if (requestKind === 'token-move' && (!Number.isInteger(cell?.q) || !Number.isInteger(cell?.r))) {
-      throw new Error('Enter whole-number grid coordinates.');
-    }
-    await m.submitRequest({
-      kind: requestKind,
-      characterId: m.assignedCharacter?.id ?? null,
-      summary: requestSummary.trim() || (requestKind === 'roll' ? 'Request a roll' : 'Request an action'),
-      ...(requestDetails.trim() ? { details: requestDetails.trim() } : {}),
-      ...(cell ? { requestedTokenCell: cell } : {}),
-    });
-    setNotice('Request sent to the GM.');
+    await m.sendDMMessage(requestMessage);
+    setRequestMessage('');
+    setNotice('Message sent privately to the DM.');
   });
+
+  const resolveDMMessage = (messageId: string, status: 'confirmed' | 'denied') => {
+    m.respondToDMMessage(messageId, status, dmComments[messageId] ?? '');
+    setDmComments(current => ({ ...current, [messageId]: '' }));
+  };
 
   if (!m.available) {
     return (
@@ -191,6 +183,7 @@ export default function MultiplayerLobby() {
               </Text>
             </View>
           </View>
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={0}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, paddingBottom: 20 }}>
             {m.discordActivity && (
               <Section title="DISCORD ACTIVITY">
@@ -252,7 +245,7 @@ export default function MultiplayerLobby() {
             ) : (
               <>
                 <Section title={m.role === 'host' ? 'GM HOST CONTROLS' : 'SESSION CONNECTION'}>
-                  <Text style={{ color: c.foreground, fontSize: 10 }}>{m.role === 'host' ? 'Your local campaign is authoritative. Incoming requests remain pending until you accept or decline them.' : 'The GM is authoritative. Your local campaign remains unchanged.'}</Text>
+                  <Text style={{ color: c.foreground, fontSize: 10 }}>{m.role === 'host' ? 'Your local campaign is authoritative. Player messages are private to you and the player who sent them.' : 'The GM is authoritative. Your local campaign remains unchanged.'}</Text>
                   {m.passphrase ? <Text style={{ color: c.mutedForeground, fontSize: 9 }}>SESSION PASSPHRASE</Text> : null}
                   {m.roomCode ? <Text testID="multiplayer-room-code-display" selectable style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: 1.2, marginTop: 3 }}>{m.roomCode}</Text> : null}
                   {m.shareUrl ? (
@@ -385,19 +378,34 @@ export default function MultiplayerLobby() {
                         {m.snapshot.activeRadioTrack && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Vault Radio: {m.snapshot.activeRadioTrack.title} · {m.snapshot.activeRadioTrack.artist}</Text>}
                       </Section>
                     )}
-                    <Section title="SEND A REQUEST TO THE GM">
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                        {(['roll', 'action', 'token-move'] as PlayerRequestKind[]).map(kind => <SmallButton key={kind} label={kind === 'token-move' ? 'TOKEN MOVE' : kind.toUpperCase()} active={requestKind === kind} onPress={() => setRequestKind(kind)} />)}
-                      </View>
-                      <TextInput testID="multiplayer-request-summary" value={requestSummary} onChangeText={setRequestSummary} placeholder="What do you want to do?" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
-                      <TextInput testID="multiplayer-request-details" value={requestDetails} onChangeText={setRequestDetails} placeholder="Optional details for the GM" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
-                      {requestKind === 'token-move' && (
-                        <View style={{ flexDirection: 'row', gap: 6 }}>
-                          <TextInput testID="multiplayer-move-q" value={moveQ} onChangeText={setMoveQ} keyboardType="number-pad" placeholder="Grid Q" placeholderTextColor={c.mutedForeground} style={{ ...displayFieldStyle(c), flex: 1 }} />
-                          <TextInput testID="multiplayer-move-r" value={moveR} onChangeText={setMoveR} keyboardType="number-pad" placeholder="Grid R" placeholderTextColor={c.mutedForeground} style={{ ...displayFieldStyle(c), flex: 1 }} />
+                    <Section title="PRIVATE MESSAGES TO THE DM">
+                      <TextInput
+                        testID="multiplayer-request-message"
+                        accessibilityLabel="Message to the DM"
+                        accessibilityHint="Only the DM and you can see this conversation."
+                        value={requestMessage}
+                        onChangeText={setRequestMessage}
+                        placeholder="Write a message to your DM"
+                        placeholderTextColor={c.mutedForeground}
+                        multiline
+                        maxLength={3000}
+                        style={{ ...displayFieldStyle(c), minHeight: 82, textAlignVertical: 'top' }}
+                      />
+                      <SmallButton label="SEND MESSAGE" testID="multiplayer-send-request" active disabled={!requestMessage.trim()} onPress={() => void requestAction()} />
+                      {m.dmMessages.length > 0 && (
+                        <View testID="multiplayer-private-message-history" style={{ gap: 7, marginTop: 5 }}>
+                          <Text style={{ color: c.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>YOUR CONVERSATION</Text>
+                          {m.dmMessages.slice(-30).map(message => (
+                            <View key={message.id} testID={`multiplayer-player-message-${message.id}`} style={{ padding: 9, borderRadius: 7, borderWidth: 1, borderColor: c.border, backgroundColor: c.card }}>
+                              <Text style={{ color: c.foreground, fontSize: 10 }}>{message.message}</Text>
+                              <Text style={{ color: message.status === 'denied' ? c.destructive : message.status === 'confirmed' ? c.primary : c.mutedForeground, fontSize: 9, marginTop: 4 }}>
+                                {message.status === 'pending' ? 'Waiting for the DM' : message.status === 'confirmed' ? 'Confirmed by the DM' : 'Denied by the DM'}
+                              </Text>
+                              {!!message.dmComment && <Text style={{ color: c.mutedForeground, fontSize: 9, marginTop: 3 }}>DM: {message.dmComment}</Text>}
+                            </View>
+                          ))}
                         </View>
                       )}
-                      <SmallButton label="SEND REQUEST" testID="multiplayer-send-request" active onPress={() => void requestAction()} />
                     </Section>
                   </>
                 )}
@@ -422,24 +430,41 @@ export default function MultiplayerLobby() {
                 )}
 
                 {m.role === 'host' && (
-                  <Section title={`PLAYER REQUESTS · ${m.requests.filter(request => request.status === 'pending').length} PENDING`}>
-                    {m.requests.length ? m.requests.slice().reverse().map(request => (
-                      <View key={request.id} testID={`multiplayer-request-${request.id}`} style={{ borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 7 }}>
-                        <Text style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>{request.kind.toUpperCase()} · {m.peers.find(peer => peer.peerId === request.fromPeerId)?.displayName ?? 'Player'}</Text>
-                        <Text style={{ color: c.foreground, fontSize: 10, marginTop: 2 }}>{request.summary}</Text>
-                        {!!request.details && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>{request.details}</Text>}
-                        {!!request.requestedTokenCell && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Requested token cell: {request.requestedTokenCell.q}, {request.requestedTokenCell.r}</Text>}
-                        {request.status === 'pending'
-                          ? <View style={{ flexDirection: 'row', marginTop: 5 }}><SmallButton label="ACCEPT REQUEST" testID={`multiplayer-request-accept-${request.id}`} active onPress={() => m.resolveRequest(request.id, true)} /><SmallButton label="DECLINE" testID={`multiplayer-request-decline-${request.id}`} destructive onPress={() => m.resolveRequest(request.id, false)} /></View>
-                          : <Text style={{ color: request.status === 'approved' ? c.primary : c.destructive, fontSize: 9, marginTop: 4 }}>{request.status.toUpperCase()} · Resolve approved actions in the Combat screen.</Text>}
+                  <Section title={`PLAYER MESSAGES · ${m.dmMessages.filter(message => message.status === 'pending').length} PENDING`}>
+                    {m.dmMessages.length ? m.dmMessages.slice().reverse().map(message => (
+                      <View key={message.id} testID={`multiplayer-request-${message.id}`} style={{ borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 8, gap: 5 }}>
+                        <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                          {message.playerName ?? m.peers.find(peer => peer.peerId === message.fromPeerId)?.displayName ?? 'Player'}
+                        </Text>
+                        <Text style={{ color: c.foreground, fontSize: 10 }}>{message.message}</Text>
+                        {message.status === 'pending' ? (
+                          <>
+                            <TextInput
+                              testID={`multiplayer-message-comment-${message.id}`}
+                              accessibilityLabel="Optional comment to the player"
+                              value={dmComments[message.id] ?? ''}
+                              onChangeText={value => setDmComments(current => ({ ...current, [message.id]: value }))}
+                              placeholder="Optional comment to the player"
+                              placeholderTextColor={c.mutedForeground}
+                              multiline
+                              maxLength={1000}
+                              style={{ ...displayFieldStyle(c), minHeight: 52, textAlignVertical: 'top' }}
+                            />
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                              <SmallButton label="CONFIRM" testID={`multiplayer-request-accept-${message.id}`} active onPress={() => resolveDMMessage(message.id, 'confirmed')} />
+                              <SmallButton label="DENY" testID={`multiplayer-request-decline-${message.id}`} destructive onPress={() => resolveDMMessage(message.id, 'denied')} />
+                            </View>
+                          </>
+                        ) : (
+                          <>
+                            <Text style={{ color: message.status === 'confirmed' ? c.primary : c.destructive, fontSize: 9 }}>
+                              {message.status === 'confirmed' ? 'CONFIRMED' : 'DENIED'}
+                            </Text>
+                            {!!message.dmComment && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Comment: {message.dmComment}</Text>}
+                          </>
+                        )}
                       </View>
-                    )) : <Text style={{ color: c.mutedForeground, fontSize: 9 }}>No player requests yet.</Text>}
-                  </Section>
-                )}
-
-                {m.role === 'player' && m.requests.length > 0 && (
-                  <Section title="YOUR REQUESTS">
-                    {m.requests.slice(-8).reverse().map(request => <Text key={request.id} style={{ color: request.status === 'declined' ? c.destructive : c.foreground, fontSize: 9 }}>{request.summary} · {request.status.toUpperCase()}</Text>)}
+                    )) : <Text style={{ color: c.mutedForeground, fontSize: 9 }}>No player messages yet.</Text>}
                   </Section>
                 )}
               </>
@@ -448,6 +473,7 @@ export default function MultiplayerLobby() {
             {!!notice && <Text testID="multiplayer-notice" style={{ color: c.primary, fontSize: 10, marginTop: 9 }}>{notice}</Text>}
             <Text style={{ color: c.mutedForeground, fontSize: 8, lineHeight: 12, marginTop: 10 }}>Peer traffic uses encrypted WebRTC. Public Nostr relays help exchange connection metadata; they do not host campaign state. Room links grant access to anyone who has them. Local play and saves remain available when no session is connected.</Text>
           </ScrollView>
+          </KeyboardAvoidingView>
         </View>
       </View>
       <Modal visible={!!assignPeer} transparent animationType="fade" onRequestClose={() => setAssignPeerId(null)}>

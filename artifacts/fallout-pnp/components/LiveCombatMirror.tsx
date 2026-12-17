@@ -31,7 +31,7 @@ export default function LiveCombatMirror({ onOpenVisualizer }: Props) {
   const value = { fontSize: 13, color: c.foreground } as const;
 
   return (
-    <ScrollView testID="live-combat-mirror" contentContainerStyle={{ padding: 14, gap: 12 }}>
+    <ScrollView testID="live-combat-mirror" style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={{ padding: 14, gap: 12 }}>
       <View style={card}>
         <Text style={label}>LIVE COMBAT · GM VIEW</Text>
         <Text style={value}>
