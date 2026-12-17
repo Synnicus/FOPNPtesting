@@ -271,7 +271,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [selfUserId, setSelfUserId] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [restrictPlayers, setRestrictPlayersState] = useState(false);
-  const [autoAcceptPlayerSheetEdits, setAutoAcceptPlayerSheetEditsState] = useState(false);
+  const [autoAcceptPlayerSheetEdits, setAutoAcceptPlayerSheetEditsState] = useState(true);
   const [pendingCharacterEdits, setPendingCharacterEdits] = useState<{
     id: string; characterId: string; characterName: string; fromPeerId: string; playerName: string; summary: string;
     intent: PlayerCharacterEditIntent;
@@ -306,7 +306,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const playerAppearanceActionRef = useRef<import('trystero').MessageAction<PlayerAppearanceUpdateIntent> | null>(null);
   const playerCharacterEditActionRef = useRef<import('trystero').MessageAction<PlayerCharacterEditIntent> | null>(null);
   const pendingCharacterEditsRef = useRef(new Map<string, { intent: PlayerCharacterEditIntent; peerId: string }>());
-  const autoAcceptPlayerSheetEditsRef = useRef(false);
+  const autoAcceptPlayerSheetEditsRef = useRef(true);
   const resolvePendingCharacterEditRef = useRef<((intent: PlayerCharacterEditIntent, peerId: string) => PlayerIntentResult) | null>(null);
   const intentResultActionRef = useRef<import('trystero').MessageAction<PlayerIntentResult> | null>(null);
   const fo3CatalogSearchActionRef = useRef<import('trystero').MessageAction<Fo3CatalogSearchRequest> | null>(null);
@@ -494,8 +494,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setSelfUserId(null);
     setPassphrase('');
     setRestrictPlayersState(false);
-    setAutoAcceptPlayerSheetEditsState(false);
-    autoAcceptPlayerSheetEditsRef.current = false;
+    setAutoAcceptPlayerSheetEditsState(true);
+    autoAcceptPlayerSheetEditsRef.current = true;
     pendingCharacterEditsRef.current.clear();
     setPendingCharacterEdits([]);
     setPeerSpeaking({});
@@ -510,10 +510,6 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setCombatVisualizerRequested(false);
     setRequests([]);
     setAssignments({});
-    setAutoAcceptPlayerSheetEditsState(false);
-    autoAcceptPlayerSheetEditsRef.current = false;
-    pendingCharacterEditsRef.current.clear();
-    setPendingCharacterEdits([]);
     setError(null);
   }, []);
 
@@ -558,7 +554,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
             && typeof characterId === 'string' && characterId.length <= 128),
       });
       const settingsState = room.makeState<{ restrictPlayers: boolean; autoAcceptPlayerSheetEdits: boolean }>(
-        'settings', { restrictPlayers: false, autoAcceptPlayerSheetEdits: false }, {
+        'settings', { restrictPlayers: false, autoAcceptPlayerSheetEdits: true }, {
         roles: 'admin',
         validate: next => !!next && typeof next.restrictPlayers === 'boolean'
           && typeof next.autoAcceptPlayerSheetEdits === 'boolean' && Object.keys(next).length === 2,
