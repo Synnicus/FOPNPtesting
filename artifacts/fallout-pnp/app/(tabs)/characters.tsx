@@ -105,6 +105,7 @@ import {
   reconcileUnspentSkillPoints,
 } from '@/data/skillAdvancement';
 import { refundPerk } from '@/data/perkRefund';
+import { permanentIntelligence, recomputeCharacterDerived } from '@/data/recomputeDerived';
 import { getCharacterPerkReminders } from '@/data/perkReminders';
 import { hasUnsavedCharacterChanges, snapshotCharacterDraft } from '@/data/characterDraft';
 import { CONDITION_IDS, computeConditionModifiers, getAllConditionDefinitions, isAddictionStatusId, isHealingBlocked, resolveHpChange, setCharacterAddiction } from '@/data/conditions';
@@ -156,13 +157,6 @@ const DEFAULT_SPECIAL: SPECIALStats = { strength: 5, perception: 5, endurance: 5
 const SPECIAL_KEYS: (keyof SPECIALStats)[] = ['strength', 'perception', 'endurance', 'charisma', 'intelligence', 'agility', 'luck'];
 const SPECIAL_SHORT: Record<keyof SPECIALStats, string> = { strength: 'STR', perception: 'PER', endurance: 'END', charisma: 'CHA', intelligence: 'INT', agility: 'AGI', luck: 'LCK' };
 const ALL_SKILLS: SkillType[] = [...COMBAT_SKILLS, ...SUPPORT_SKILLS];
-
-/** Permanent advancement INT: immediate traits and Gain-X only, never chems,
- * conditions, or Night Person. */
-function permanentIntelligence(char: Pick<Character, 'special' | 'traits' | 'perks'>): number {
-  const special = applyImmediateTraitSpecial(char.special, char.traits);
-  return special.intelligence + (computePerkStatBonuses(char).intelligence ?? 0);
-}
 
 function makeDefaultCharacter(): Character {
   const special = { ...DEFAULT_SPECIAL };
@@ -692,60 +686,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
     [char.skills, baseSkills],
   );
 
-  const recomputeDerived = useCallback((updatedChar: Character): Character => {
-    const raceRef = getCharacterRaceDefinition(updatedChar) ?? RACES[0];
-    // Derived stats use base SPECIAL + permanent Gain-X perks (NOT chem mods —
-    // chems are temporary and applied at display/combat time instead).
-    const perkStat = computePerkStatBonuses(updatedChar);
-    const perkSpecial = { ...updatedChar.special };
-    for (const k of SPECIAL_KEYS) perkSpecial[k] += perkStat[k] ?? 0;
-    const hpSpecial = applyImmediateTraitSpecial(perkSpecial, updatedChar.traits);
-    const pdb = computePerkDerivedBonuses(updatedChar.perks, updatedChar.level);
-
-    if (updatedChar.manualDerivedStats) {
-      // Printed NPC HP is the level-1 baseline. Legacy NPC saves predate
-      // baseMaxHp, so their current stored max HP becomes that baseline once.
-      const baseMaxHp = updatedChar.manualDerivedStats.baseMaxHp ?? updatedChar.maxHp;
-      const maxHp = calcNpcMaxHP(
-        baseMaxHp,
-        hpSpecial,
-        updatedChar.level,
-        raceRef.bonusHPPerLevel ?? 0,
-      ) + pdb.maxHP
-        + (pdb.doubleHPPerLevel
-          ? brutishHulkExtraHP(hpSpecial, pdb.doubleHPLevels, raceRef.bonusHPPerLevel ?? 0)
-          : 0);
-      return {
-        ...updatedChar,
-        manualDerivedStats: { ...updatedChar.manualDerivedStats, baseMaxHp },
-        maxHp,
-        currentHp: Math.min(updatedChar.currentHp, maxHp),
-        armorClass: updatedChar.usesDerivedArmorClass
-          ? calcBaseAC(perkSpecial) + raceRef.naturalACBonus + (updatedChar.naturalProtection?.armorClass ?? 0)
-          : updatedChar.manualDerivedStats.armorClass,
-        maxAP: updatedChar.manualDerivedStats.maxAP,
-        sequence: updatedChar.manualDerivedStats.sequence,
-        currentAP: Math.min(updatedChar.currentAP, updatedChar.manualDerivedStats.maxAP),
-      };
-    }
-    const maxHp = calcMaxHP(hpSpecial, updatedChar.level, raceRef.bonusHPPerLevel ?? 0)
-      + pdb.maxHP
-      + (pdb.doubleHPPerLevel ? brutishHulkExtraHP(hpSpecial, pdb.doubleHPLevels, raceRef.bonusHPPerLevel ?? 0) : 0);
-    // These stored baselines intentionally exclude traits. The effective rules
-    // layer adds trait and temporary changes without baking them into storage.
-    const maxAP = calcMaxAP(perkSpecial);
-    const armorClass = calcBaseAC(perkSpecial) + raceRef.naturalACBonus + (updatedChar.naturalProtection?.armorClass ?? 0);
-    const sequence = calcSequence(perkSpecial) + pdb.sequence;
-    const radRes = Math.max(updatedChar.radiationResistance, raceRef.naturalDR);
-    const gasRes = Math.max(updatedChar.gasResistance, raceRef.naturalGasDR);
-    const elecRes = Math.min(100, Math.max(updatedChar.electricityResistance, raceRef.naturalElecDR));
-    return {
-      ...updatedChar,
-      maxHp, currentHp: Math.min(updatedChar.currentHp, maxHp),
-      maxAP, currentAP: updatedChar.currentAP,
-      armorClass, sequence, radiationResistance: radRes, gasResistance: gasRes, electricityResistance: elecRes,
-    };
-  }, []);
+  const recomputeDerived = recomputeCharacterDerived;
 
   const addCustomRaceTag = useCallback((value: string) => {
     const label = value.trim().slice(0, 80);
