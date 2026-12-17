@@ -840,6 +840,8 @@ export interface VehicleProfile {
   id: string;
   name: string;
   category: VehicleCategory;
+  /** Stable built-in catalog identity retained after the vehicle receives a combatant ID. */
+  builtInCatalogId?: string;
   /** Optional combat-audio override; unset vehicles use their category's default profile. */
   combatSoundProfileId?: VehicleCombatSoundProfileId;
   description: string;

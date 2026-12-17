@@ -7,6 +7,7 @@ import { vehicleCrewBadgeOffset, vehicleCrewIds, visibleTokens } from './crew';
 import { initialCameraFocus } from './cameraMath';
 import { raceIconPath } from './raceIcons';
 import { vehicleTopDownSilhouette } from '@/data/vehicleSilhouettes';
+import { vehicleArtworkSource } from '@/data/vehicleArtSource';
 import { builtInVehicleArtId, builtInVehicleTopUri, useBuiltInVehicleArtLoading } from './builtInVehicleArt';
 import { defaultRacePortrait, defaultRaceTokenPortrait } from '@/data/raceStandees';
 import type { CombatTargetingHighlight } from '@/data/combatTargeting';
@@ -586,7 +587,12 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const r = CELL * 0.44 * Math.max(t.width, t.length);
     const customArtwork = t.imageDataUri || ch?.portrait;
     const uri = veh
-      ? (t.mapIconDataUri ?? t.imageDataUri ?? builtInVehicleTopUri(builtInVehicleArtId(ch?.vehicle)))
+      ? vehicleArtworkSource(
+        t,
+        ch?.vehicle,
+        ch?.portrait,
+        builtInVehicleTopUri(builtInVehicleArtId(ch?.vehicle)),
+      )
       : (t.boardArtworkSource === 'characterPortrait'
         ? (ch?.portrait ?? t.imageDataUri ?? (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined))
         : (customArtwork || (ch ? defaultRaceTokenPortrait(ch.race, getCharacterRaceTagIds(ch)) : undefined)));

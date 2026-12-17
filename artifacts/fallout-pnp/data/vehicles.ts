@@ -549,6 +549,18 @@ export const BUILT_IN_VEHICLES: VehicleProfile[] = [
   }),
 ];
 
+/** Resolve built-in identity for spawned profiles and legacy saves that predate the stable ID. */
+export function builtInVehicleCatalogId(
+  vehicle: Pick<VehicleProfile, 'id' | 'name' | 'category' | 'isCustom' | 'builtInCatalogId'> | undefined,
+): string | undefined {
+  if (!vehicle || vehicle.isCustom) return undefined;
+  const stableId = vehicle.builtInCatalogId ?? vehicle.id;
+  const stableProfile = BUILT_IN_VEHICLES.find(profile => profile.id === stableId);
+  if (stableProfile) return stableProfile.id;
+  return BUILT_IN_VEHICLES.find(profile =>
+    profile.category === vehicle.category && profile.name === vehicle.name)?.id;
+}
+
 export const VEHICLE_CATEGORIES: Record<VehicleCategory, string> = {
   car: 'Cars',
   truck: 'Trucks & buses',
@@ -942,6 +954,8 @@ export function vehicleTargetToHitPenalty(vehicle: VehicleProfile | null | undef
 
 export function spawnVehicleCharacter(vehicle: VehicleProfile, id: string): Character {
   const snapshot = vehicleWithDefaults(vehicle);
+  if (!snapshot.isCustom) snapshot.builtInCatalogId = snapshot.builtInCatalogId ?? snapshot.id;
+  else delete snapshot.builtInCatalogId;
   const performance = resolveVehiclePerformance(snapshot);
   snapshot.id = `vehicle-${id}`;
   snapshot.systems = snapshot.systems.map(system => ({ ...system, currentHp: system.maxHp }));

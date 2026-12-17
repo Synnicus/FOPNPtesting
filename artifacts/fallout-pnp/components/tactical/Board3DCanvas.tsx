@@ -52,6 +52,7 @@ import {
   sampleVehicleArtworkMask,
 } from '@/data/vehicleArtworkExtrusion';
 import { builtInVehicleArtId, loadBuiltInVehicleArt, type BuiltInVehicleArt } from './builtInVehicleArt';
+import { vehicleArtworkSource } from '@/data/vehicleArtSource';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import {
@@ -892,8 +893,8 @@ function addVehicleArtworkExtrusion(
   artworkTransform.rotation.y = -THREE.MathUtils.degToRad(token.artworkRotationY ?? 0);
   parent.add(artworkTransform);
   const fallbackTint = token.artworkModelColor ? colorHex(token.artworkModelColor) : colorHex(primaryColor);
-  const fallback = () => addVehicleArtworkFallback(
-    artworkTransform, runtime, board, token, character, fallbackTint, sourceUri, generation, targetingOverlay,
+  const fallback = (uri = sourceUri) => addVehicleArtworkFallback(
+    artworkTransform, runtime, board, token, character, fallbackTint, uri, generation, targetingOverlay,
   );
   const attach = (
     artwork: { width: number; height: number; pixels: Uint8Array },
@@ -969,12 +970,19 @@ function addVehicleArtworkExtrusion(
     artworkTransform.add(model);
   };
 
-  if (sourceUri) {
-    void decodeVehicleArtworkDataUriAsync(sourceUri).then(artwork => {
+  const explicitVehicleArtwork = vehicleArtworkSource(
+    token,
+    character?.vehicle,
+    character?.portrait,
+    undefined,
+  );
+  const artworkUri = explicitVehicleArtwork ?? sourceUri;
+  if (artworkUri) {
+    void decodeVehicleArtworkDataUriAsync(artworkUri).then(artwork => {
       if (!runtime.running || runtime.generation !== generation) return;
-      if (!artwork) { fallback(); return; }
+      if (!artwork) { fallback(artworkUri); return; }
       attach(artwork, true);
-    }).catch(fallback);
+    }).catch(() => fallback(artworkUri));
   } else {
     const applyDefaultArtwork = () => {
       const primary = colorHex(primaryColor), detail = colorHex(detailColor);

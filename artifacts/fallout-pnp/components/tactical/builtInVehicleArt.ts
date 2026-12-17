@@ -7,7 +7,9 @@ import {
   type RgbaArtwork,
 } from '@/data/vehicleArtworkExtrusion';
 import { VEHICLE_ART_VIEWS, vehicleTokenArtSetFor, type VehicleArtView } from '@/data/vehicleTokenArt';
+import { builtInVehicleCatalogId } from '@/data/vehicles';
 import { readBoardAssetBase64 } from './boardAssets';
+import type { VehicleProfile } from '@/context/types';
 
 export interface BuiltInVehicleArt {
   views: Record<VehicleArtView, RgbaArtwork>;
@@ -89,8 +91,11 @@ export function loadBuiltInVehicleTopArt(vehicleId: string | undefined): Promise
 }
 
 /** Built-in vehicles only; copies and custom vehicles keep their own artwork. */
-export function builtInVehicleArtId(vehicle: { id: string; isCustom?: boolean } | undefined): string | undefined {
-  return vehicle && !vehicle.isCustom && vehicleTokenArtSetFor(vehicle.id) ? vehicle.id : undefined;
+export function builtInVehicleArtId(
+  vehicle: Pick<VehicleProfile, 'id' | 'name' | 'category' | 'isCustom' | 'builtInCatalogId'> | undefined,
+): string | undefined {
+  const id = builtInVehicleCatalogId(vehicle);
+  return id && vehicleTokenArtSetFor(id) ? id : undefined;
 }
 
 export function builtInVehicleTopUri(vehicleId: string | undefined): string | undefined {

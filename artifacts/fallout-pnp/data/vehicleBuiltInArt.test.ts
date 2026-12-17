@@ -1,11 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import UPNG from 'upng-js';
 import { composeVehicleSilhouetteArtwork } from './vehicleArtworkExtrusion.ts';
 import { BUILT_IN_VEHICLES, vehicleBoardFootprint } from './vehicles.ts';
+import { vehicleArtworkSource } from './vehicleArtSource.ts';
 
 const artDir = dirname(fileURLToPath(import.meta.url)) + '/../assets/images/vehicle-token-art/';
 const artPath = (name: string) => `${artDir}${name}`;
@@ -46,6 +47,87 @@ test('silhouette composition draws white detail lines over a black body', () => 
   assert.deepEqual([...body!.pixels], [0, 0, 0, 255, 0, 0, 0, 0]);
   assert.deepEqual([...composeVehicleSilhouetteArtwork(fill, lines)!.pixels].slice(0, 4), [255, 255, 255, 255]);
   assert.equal(composeVehicleSilhouetteArtwork(fill, { width: 1, height: 1, pixels: new Uint8Array(4) }), null);
+});
+
+test('uploaded vehicle artwork stays ahead of bundled artwork', () => {
+  const bundled = 'data:image/png;base64,bundled';
+  assert.equal(vehicleArtworkSource({ mapIconDataUri: 'map-photo' }, undefined, undefined, bundled), 'map-photo');
+  assert.equal(vehicleArtworkSource({ imageDataUri: 'board-photo' }, undefined, undefined, bundled), 'board-photo');
+  assert.equal(vehicleArtworkSource({}, { portrait: 'catalog-photo' }, undefined, bundled), 'catalog-photo');
+  assert.equal(vehicleArtworkSource({}, undefined, 'character-photo', bundled), 'character-photo');
+  assert.equal(vehicleArtworkSource({}, undefined, undefined, bundled), bundled);
+});
+
+test('2D and 3D visualizers both select vehicle art through the shared resolver', () => {
+  const componentDir = resolve(dirname(fileURLToPath(import.meta.url)), '../components/tactical');
+  const twoD = readFileSync(resolve(componentDir, 'BoardCanvas.tsx'), 'utf8');
+  const threeD = readFileSync(resolve(componentDir, 'Board3DCanvas.tsx'), 'utf8');
+  assert.match(twoD, /vehicleArtworkSource/);
+  assert.match(twoD, /builtInVehicleTopUri\(builtInVehicleArtId\(ch\?\.vehicle\)\)/);
+  assert.match(threeD, /vehicleArtworkSource/);
+  assert.match(threeD, /loadBuiltInVehicleArt\(builtInId\)/);
+});
+
+test('LAV-150 ST, Abrams and Dragoon artwork stays cropped inside transparent bounds', () => {
+  for (const id of ['lav_150_st', 'm1a1_abrams', 'dragoon_apc']) {
+    for (const view of views) {
+      const suffix = view || '';
+      const fill = readPng(`${id}${suffix}-fill.png`);
+      const lines = readPng(`${id}${suffix}-lines.png`);
+      const { width, height } = fill;
+      assert.equal(lines.width, width, `${id}${suffix} layer widths match`);
+      assert.equal(lines.height, height, `${id}${suffix} layer heights match`);
+      let visible = 0, linePixels = 0;
+      let minX = width, minY = height, maxX = -1, maxY = -1;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const offset = (y * width + x) * 4;
+        const fillAlpha = fill.pixels[offset + 3];
+        const lineAlpha = lines.pixels[offset + 3];
+        if (fillAlpha > 10) {
+          visible++;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+        if (lineAlpha > 10) {
+          linePixels++;
+          assert.ok(fillAlpha > 0, `${id}${suffix} detail marks stay within the vehicle silhouette`);
+        }
+        if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+          assert.equal(fillAlpha, 0, `${id}${suffix} fill background stays transparent at the canvas edge`);
+          assert.equal(lineAlpha, 0, `${id}${suffix} detached line marks do not touch the canvas edge`);
+        }
+      }
+      for (const [start, end] of [[0, Math.ceil(height * 0.12)], [Math.floor(height * 0.85), height]]) {
+        const coverage = (y: number) => {
+          let covered = 0;
+          for (let x = 0; x < width; x++) {
+            const offset = (y * width + x) * 4;
+            if (fill.pixels[offset + 3] > 10 || lines.pixels[offset + 3] > 10) covered++;
+          }
+          return covered;
+        };
+        for (let y = start; y < end;) {
+          if (coverage(y) < width * 0.82) { y++; continue; }
+          const markStart = y;
+          while (y < end && coverage(y) >= width * 0.82) y++;
+          const markEnd = y - 1;
+          if (markEnd - markStart < 1 || markStart === 0 || markEnd === height - 1) continue;
+          const average = Array.from({ length: markEnd - markStart + 1 }, (_, index) => coverage(markStart + index))
+            .reduce((sum, count) => sum + count, 0) / (markEnd - markStart + 1);
+          const adjacent = Math.max(coverage(markStart - 1), coverage(markEnd + 1));
+          assert.ok(average < adjacent * 1.35, `${id}${suffix} has no detached horizontal edge marks`);
+        }
+      }
+      assert.ok(visible > 1_500, `${id}${suffix} keeps a substantial vehicle silhouette`);
+      assert.ok(linePixels > 100, `${id}${suffix} keeps legible internal detail`);
+      const margin = Math.ceil(Math.min(width, height) * 0.01);
+      assert.ok(minX >= margin && minY >= margin
+        && maxX < width - margin && maxY < height - margin,
+      `${id}${suffix} has a transparent crop margin`);
+    }
+  }
 });
 
 test('built-in vehicle board sizes keep real-world relative scale', () => {

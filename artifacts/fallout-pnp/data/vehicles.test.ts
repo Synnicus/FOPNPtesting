@@ -13,6 +13,7 @@ import {
   vehicleSystemLimitations,
   resolveVehiclePerformance,
   spawnVehicleCharacter,
+  builtInVehicleCatalogId,
   vehicleProtectionForDamageType,
   vehicleSystemStatus,
   vehicleTargetToHitPenalty,
@@ -235,6 +236,20 @@ test('spawned vehicles inherit their user-supplied catalog photo', () => {
   assert.equal(character.vehicle?.portrait, portrait);
   assert.equal(character.portraitFit, 'contain');
   assert.deepEqual(character.portraitOffset, portraitOffset);
+});
+
+test('spawned and legacy built-in vehicles retain catalog artwork identity', () => {
+  BUILT_IN_VEHICLES.forEach((profile, index) => {
+    const spawned = spawnVehicleCharacter(profile, `identity-test-${index}`);
+    assert.equal(spawned.vehicle?.builtInCatalogId, profile.id);
+    assert.equal(builtInVehicleCatalogId(spawned.vehicle), profile.id);
+    assert.equal(builtInVehicleCatalogId({
+      ...spawned.vehicle!,
+      id: `vehicle-legacy-combatant-${index}`,
+      builtInCatalogId: undefined,
+    }), profile.id);
+    assert.equal(builtInVehicleCatalogId({ ...profile, isCustom: true }), undefined);
+  });
 });
 
 test('vehicle system is disabled only after losing more than 66 percent of its HP', () => {

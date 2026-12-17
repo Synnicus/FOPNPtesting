@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { Platform, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Platform, Text, View } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setBaseUrl } from '@workspace/api-client-react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -64,12 +64,18 @@ function RootLayoutNav() {
 }
 
 export default function RootLayout() {
+  const [webMounted, setWebMounted] = useState(Platform.OS !== 'web');
+
   useEffect(() => {
     void recoverSavedCampaigns().catch(error => {
       // Keep files untouched on I/O failure; opening the library retries and
       // displays its existing read-error message.
       console.warn('Campaign library recovery could not finish.', error);
     });
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') setWebMounted(true);
   }, []);
 
   const [fontsLoaded, fontError] = useFonts({
@@ -89,6 +95,17 @@ export default function RootLayout() {
   // Keep the browser preview visible while local fonts resolve; native builds
   // continue to wait for the configured font set before hiding their splash.
   if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;
+
+  // Expo Router server-renders routes, but browser-only APIs such as Audio are
+  // unavailable there. Mount the app tree after hydration so audio players are
+  // created only in the browser instead of failing the initial render.
+  if (!webMounted) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#111318' }}>
+        <Text style={{ color: '#c5c9d2', fontSize: 14 }}>Starting Fallout PnP…</Text>
+      </View>
+    );
+  }
 
   return (
     <SafeAreaProvider>
