@@ -258,6 +258,14 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [targetingStep, setTargetingStep] = useState<'attacker' | 'defender' | null>(null);
   const [targetingAttackerId, setTargetingAttackerId] = useState<string | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | 'damage' | null>(null);
+  const criticalPopupWasVisibleRef = useRef(false);
+  useEffect(() => {
+    const criticalPopupVisible = !!p.criticalPopup;
+    if (criticalPopupWasVisibleRef.current && !criticalPopupVisible && p.damageReady) {
+      setPopup('damage');
+    }
+    criticalPopupWasVisibleRef.current = criticalPopupVisible;
+  }, [p.criticalPopup, p.damageReady]);
   const [targetedAttackMenuOpen, setTargetedAttackMenuOpen] = useState(false);
   const [initiativePopupOpen, setInitiativePopupOpen] = useState(false);
   useEffect(() => {

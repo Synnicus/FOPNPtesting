@@ -91,7 +91,12 @@ import {
   DEFAULT_TACTICAL_LIGHTING_CONDITION, DEFAULT_TACTICAL_MOON_PHASE,
   TACTICAL_LIGHTING_CONDITIONS, TACTICAL_MOON_PHASES, tacticalAttackLightPenalty,
 } from '@/data/combatLighting';
-import { appendApSpentToCombatLog } from '@/data/combatLog';
+import {
+  appendApSpentToCombatLog,
+  describeCriticalFailureOutcome,
+  describeCriticalHitOutcome,
+  formatCriticalAttackLogText,
+} from '@/data/combatLog';
 import { resolveArmorAwareSheet } from '@/data/armorEffects';
 import type { ResolvedArmorSheet } from '@/data/armorEffects';
 import { resolveDefenderHandWeapon } from '@/data/combatantEquipment';
@@ -1359,6 +1364,14 @@ export default function CombatScreen() {
   const attackApplied = useRef(false);
   const attackOutcomeLoggedRef = useRef(false);
   const criticalEffectLoggedRef = useRef(false);
+  const attackAttemptLogRef = useRef<{
+    id: string;
+    mode: string;
+    apSpent: number;
+    attackerName: string;
+    defenderName: string;
+    weaponName?: string;
+  } | null>(null);
   const beginAttack = () => {
     attackReceipt.current = `hit-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     attackApplied.current = false;
@@ -2637,7 +2650,7 @@ export default function CombatScreen() {
         : isAimed
           ? 'targeted'
           : 'single');
-    app.addCombatLogEntry(
+    const id = app.addCombatLogEntry(
       appendApSpentToCombatLog(
         `${attacker.name} attacks ${defender.name} with ${weapon?.name ?? 'Unarmed attack'} (${mode})...`,
         effectiveAPCost,
@@ -2646,7 +2659,37 @@ export default function CombatScreen() {
       attacker.id,
       defender.id,
     );
+    attackAttemptLogRef.current = {
+      id,
+      mode,
+      apSpent: effectiveAPCost,
+      attackerName: attacker.name,
+      defenderName: defender.name,
+      weaponName: weapon?.name,
+    };
   }, [app.addCombatLogEntry, attacker, defender, weapon, isBurst, doubleShotActive, isAimed, effectiveAPCost]);
+
+  const updateAttackAttemptWithCritical = useCallback((
+    criticalKind: 'hit' | 'failure',
+    criticalTitle: string,
+    outcome: string,
+  ) => {
+    const attempt = attackAttemptLogRef.current;
+    if (!attempt?.id) return false;
+    const updated = app.updateCombatLogEntry(attempt.id, formatCriticalAttackLogText({
+      attackerName: attempt.attackerName,
+      defenderName: attempt.defenderName,
+      weaponName: attempt.weaponName,
+      mode: attempt.mode,
+      criticalKind,
+      criticalTitle,
+      outcome,
+      apSpent: attempt.apSpent,
+    }));
+    if (updated) criticalEffectLoggedRef.current = true;
+    attackAttemptLogRef.current = null;
+    return updated;
+  }, [app.updateCombatLogEntry]);
 
   const recordAttackOutcome = useCallback((
     outcome: string,
@@ -2787,8 +2830,8 @@ export default function CombatScreen() {
       setShowCritFailModal(true);
       criticalFailure = true;
     }
-    if (!hitSuccess && !awaitingDivineFavor && (!isBurst || criticalFailure)) {
-      recordAttackOutcome(criticalFailure ? 'critically fails' : 'misses', 0);
+    if (!hitSuccess && !awaitingDivineFavor && !criticalFailure && !isBurst) {
+      recordAttackOutcome('misses', 0);
     }
 
     setTimeout(() => setRolling(false), 350);
@@ -2808,7 +2851,6 @@ export default function CombatScreen() {
       if (isCriticalFailureRoll(pending.roll, jinxedPresent, Math.random())) {
         setIsCritFail(true);
         setShowCritFailModal(true);
-        recordAttackOutcome('critically fails', 0);
       } else recordAttackOutcome('misses', 0);
       return;
     }
@@ -2854,7 +2896,6 @@ export default function CombatScreen() {
     } else if (isCriticalFailureRoll(roll, jinxedPresent, Math.random())) {
       setIsCritFail(true);
       setShowCritFailModal(true);
-      recordAttackOutcome('critically fails', 0);
     } else recordAttackOutcome('misses', 0);
   }, [divineFavorRoll, attacker, characters, updateCharacter, shotChances, firstShotChance, totalCritChance,
     luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
@@ -2939,7 +2980,6 @@ export default function CombatScreen() {
     setCritFailEntry(null);
     setCritFailNotes([]);
     setApSpent(false);
-    if (!confirmsHit) recordAttackOutcome('critically fails', 0);
   }, [isBurst, weaponBroken, attacker, weapon,
     doubleShotActive, playShotSequence, recordAttackAttempt, recordAttackOutcome, app.recordTacticalAttack, attackOutcomeReady]);
 
@@ -4139,13 +4179,15 @@ export default function CombatScreen() {
       const notes = [`Vehicle critical targets ${systemName}; character-only targeted effects are not applied.`];
       setAimedCritNotes(notes);
       setAimedCritApplied(true);
-      criticalEffectLoggedRef.current = true;
-      app.addCombatLogEntry(
-        `Critical effect against ${defender.name}: ${notes.join('; ')}`,
-        'critical',
-        attacker?.id,
-        defender.id,
-      );
+      if (!updateAttackAttemptWithCritical('hit', TARGETED_CRIT_EFFECTS[aimedCritPart].label, notes.join(' '))) {
+        criticalEffectLoggedRef.current = true;
+        app.addCombatLogEntry(
+          `Critical effect against ${defender.name}: ${notes.join('; ')}`,
+          'critical',
+          attacker?.id,
+          defender.id,
+        );
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       return;
     }
@@ -4179,7 +4221,14 @@ export default function CombatScreen() {
     }
     setAimedCritNotes(notes);
     setAimedCritApplied(true);
-    if (notes.length) {
+    const summary = describeCriticalHitOutcome(defender.name, {
+      title: fx.label,
+      damageMultiplier: fx.damageMultiplier,
+      cripples: fx.cripples,
+      blinds: fx.blinds,
+      unconsciousTurns: fx.knocksUnconscious ? '1d4' : undefined,
+    }, notes);
+    if (!updateAttackAttemptWithCritical('hit', fx.label, summary) && notes.length) {
       criticalEffectLoggedRef.current = true;
       app.addCombatLogEntry(
         `Critical effect against ${defender.name}: ${notes.join('; ')}`,
@@ -4189,7 +4238,7 @@ export default function CombatScreen() {
       );
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  }, [app.addCombatLogEntry, attacker?.id, defender, aimedCritPart, aimedCritTarget, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut]);
+  }, [app.addCombatLogEntry, attacker?.id, defender, aimedCritPart, aimedCritTarget, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut, updateAttackAttemptWithCritical]);
 
   const handleApplyDamage = useCallback(() => {
     const firePackHit = !!defender
@@ -4250,6 +4299,11 @@ export default function CombatScreen() {
         notes.push(...resolution.notes);
       }
       setCritEffectNotes(notes);
+      updateAttackAttemptWithCritical(
+        'hit',
+        entry.title,
+        describeCriticalHitOutcome(defender.name, entry, notes, true),
+      );
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       return;
     }
@@ -4266,8 +4320,13 @@ export default function CombatScreen() {
     }
     if (entry.instantDeath) { applyDamage(defender.id, defender.currentHp); notes.push('INSTANT DEATH — HP set to 0'); }
     setCritEffectNotes(notes);
+    updateAttackAttemptWithCritical(
+      'hit',
+      entry.title,
+      describeCriticalHitOutcome(defender.name, entry, notes),
+    );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  }, [defender, selectedVehicleDamageSystem, critTableEntry, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut, applyDamage, updateCharacter]);
+  }, [defender, selectedVehicleDamageSystem, critTableEntry, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut, applyDamage, updateCharacter, updateAttackAttemptWithCritical]);
 
   // Roll on the non-aimed critical-hit table (1d10) and apply the result.
   const rollCritTable = useCallback(() => {
@@ -4358,17 +4417,20 @@ export default function CombatScreen() {
       if (entry.roll === 6) notes.push('Hit the next closest target instead (GM adjudicates)');
     }
     setCritFailNotes(notes);
-    app.addCombatLogEntry(
-      appendApSpentToCombatLog(
-        `Critical failure effect on ${attacker.name}: ${notes.join('; ')}`,
-        apLost,
-      ),
-      'critical',
-      attacker.id,
-      defender?.id,
-    );
+    const attackSummary = describeCriticalFailureOutcome(attacker.name, entry, notes);
+    if (!updateAttackAttemptWithCritical('failure', entry.title, attackSummary)) {
+      app.addCombatLogEntry(
+        appendApSpentToCombatLog(
+          `Critical failure effect on ${attacker.name}: ${notes.join('; ')}`,
+          apLost,
+        ),
+        'critical',
+        attacker.id,
+        defender?.id,
+      );
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-  }, [app.addCombatLogEntry, defender?.id, attacker, attackerSheet, weapon, critFailEntry, conditionBoxes, currentAmmo, spendAmmo, spendAP, applyDamage, setPosition, setWeaponCondition]);
+  }, [app.addCombatLogEntry, defender?.id, attacker, attackerSheet, weapon, critFailEntry, conditionBoxes, currentAmmo, spendAmmo, spendAP, applyDamage, setPosition, setWeaponCondition, updateAttackAttemptWithCritical]);
 
   // Roll on the Critical Failure table (1d10) and auto-apply to the ATTACKER.
   const rollCritFailTable = useCallback(() => {

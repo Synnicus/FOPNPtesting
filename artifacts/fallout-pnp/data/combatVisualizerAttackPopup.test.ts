@@ -117,6 +117,15 @@ test('critical result overlays stay open until Confirm Results is pressed', () =
   assert.match(mainScreen, /visible=\{showCritFailModal && !showBoard\}/);
 });
 
+test('confirming a critical hit returns directly to the damage popup', () => {
+  assert.match(
+    visualizer,
+    /criticalPopupWasVisibleRef\.current && !criticalPopupVisible && p\.damageReady\)\s*\{\s*setPopup\('damage'\)/,
+  );
+  assert.match(visualizer, /testID=\{popup === 'attack' \? 'combat-visualizer-attack-popup' : 'combat-visualizer-damage-popup'\}/);
+  assert.match(visualizer, /\) : p\.damagePopup/);
+});
+
 test('targeted fire mode opens a body-part picker above the combat log, not in the attack roll', () => {
   assert.match(visualizer, /testID="combat-visualizer-targeted-attack-menu"/);
   assert.match(visualizer, /bottom: Math\.max\(insets\.bottom, 4\) \+ \(floatingHud \? \(mobileLandscape \? 124 : 172\) : 150\)/);

@@ -1199,7 +1199,8 @@ interface AppContextValue extends AppState {
   selectTacticalMap: (mapId: string) => void;
   moveTacticalToken: (characterId: string, cell: BoardCell, gm: boolean, allowOutOfTurn?: boolean) => void;
   recordTacticalAttack: (actorId: string) => void;
-  addCombatLogEntry: (text: string, kind?: CombatLogEntry['kind'], attackerId?: string, defenderId?: string) => void;
+  addCombatLogEntry: (text: string, kind?: CombatLogEntry['kind'], attackerId?: string, defenderId?: string) => string;
+  updateCombatLogEntry: (id: string, text: string) => boolean;
   clearCombatLogEntries: () => void;
   loaded: boolean;
   campaignSaveError: boolean;
@@ -1477,9 +1478,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     kind: CombatLogEntry['kind'] = 'action',
     attackerId?: string,
     defenderId?: string,
-  ) => {
+  ): string => {
     const normalizedText = text.trim().slice(0, 4000);
-    if (!normalizedText) return;
+    if (!normalizedText) return '';
     const entry: CombatLogEntry = {
       id: genId(),
       createdAt: Date.now(),
@@ -1489,6 +1490,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...(defenderId ? { defenderId } : {}),
     };
     setState(s => ({ ...s, combatLogEntries: [...(s.combatLogEntries ?? []), entry] }));
+    return entry.id;
+  }, [setState]);
+  const updateCombatLogEntry = useCallback((id: string, text: string): boolean => {
+    const normalizedText = text.trim().slice(0, 4000);
+    if (!id || !normalizedText) return false;
+    const currentEntries = latestState.current.combatLogEntries ?? [];
+    if (!currentEntries.some(entry => entry.id === id && entry.kind === 'attack')) return false;
+    setState(s => ({
+      ...s,
+      combatLogEntries: (s.combatLogEntries ?? []).map(entry =>
+        entry.id === id && entry.kind === 'attack' ? { ...entry, text: normalizedText } : entry),
+    }));
+    return true;
   }, [setState]);
   const clearCombatLogEntries = useCallback(() => {
     setState(s => s.combatLogEntries.length ? { ...s, combatLogEntries: [] } : s);
@@ -5023,7 +5037,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       campaignSaveRetrying,
       retryCampaignSave,
       allWeapons, allArmor, allAmmo, allVehicles,
-        addCharacter, updateCharacter, importIndividualCharacterBundle, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry, clearCombatLogEntries,
+        addCharacter, updateCharacter, importIndividualCharacterBundle, deleteCharacter, cloneCharacter, moveCharacter, addCombatLogEntry, updateCombatLogEntry, clearCombatLogEntries,
         applyDamage, applyCombatDamage, healCharacter, adjustRadiation, setHardcoreRadiationRules,
         setVehicleCrashExitMode,
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
