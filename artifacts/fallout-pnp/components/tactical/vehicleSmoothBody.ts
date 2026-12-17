@@ -25,6 +25,24 @@ export interface VehicleLayer {
   width: number;
 }
 
+/** Hand-tuned slab plans for built-in vehicles whose automatic split is wrong. 'single' means one plain slab. */
+export const VEHICLE_LAYER_OVERRIDES: Record<string, 'single' | VehicleLayer[]> = {
+  dune_buggy: 'single', canyonero_suv: 'single', corvega_highwayman: 'single',
+  crotchrocket: 'single', indian_chief: 'single', sport_hawg: 'single', chopper: 'single',
+  lav_150_st: 'single', dragoon_apc: 'single', ultralight: 'single',
+  // Basket below the point where the ropes meet the envelope; envelope above.
+  hot_air_balloon: [
+    { y0: 0, y1: 0.5, zStart: 0.32, zEnd: 0.68, width: 0.36 },
+    { y0: 0.5, y1: 0.98, zStart: 0.04, zEnd: 0.96, width: 0.92 },
+  ],
+  // Hull, then a wide turret base, then the narrower sloped turret roof.
+  bradley_m2_ifv: [
+    { y0: 0, y1: 0.48, zStart: 0.03, zEnd: 0.97, width: 0.92 },
+    { y0: 0.48, y1: 0.62, zStart: 0.35, zEnd: 0.82, width: 0.68 },
+    { y0: 0.62, y1: 0.7, zStart: 0.45, zEnd: 0.77, width: 0.55 },
+  ],
+};
+
 /**
  * Splits the vehicle into one or two flat-roofed slabs (e.g. hull + turret, or basket + balloon)
  * using the side and front/back silhouettes. Each slab keeps a constant footprint so roofs stay flush.
@@ -100,11 +118,12 @@ export function buildSmoothVehicleBody(
   height: number,
   baseY = 0.05,
   silhouettes?: VehicleSilhouetteViews,
+  layerOverride?: 'single' | VehicleLayer[],
 ): SmoothVehicleBody | null {
   if (!(width > 0) || !(length > 0) || !(height > 0)) return null;
   const toWorldX = (x: number) => -width / 2 + (x / mask.width) * width;
   const toWorldZ = (y: number) => -length / 2 + (y / mask.height) * length;
-  const plan = silhouettes ? planVehicleLayers(silhouettes) : [];
+  const plan = Array.isArray(layerOverride) ? layerOverride : layerOverride === 'single' || !silhouettes ? [] : planVehicleLayers(silhouettes);
   const layers: VehicleLayer[] = plan.length ? plan : [{ y0: 0, y1: 1, zStart: 0, zEnd: 1, width: 1 }];
   const chunks: Float32Array[] = [];
   for (const layer of layers) {

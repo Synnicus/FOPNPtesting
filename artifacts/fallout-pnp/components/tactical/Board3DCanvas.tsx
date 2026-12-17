@@ -51,7 +51,7 @@ import {
   MIN_VEHICLE_EXTRUSION_HEIGHT_METERS,
   sampleVehicleArtworkMask,
 } from '@/data/vehicleArtworkExtrusion';
-import { buildSmoothVehicleBody, type SmoothBodyView } from './vehicleSmoothBody';
+import { buildSmoothVehicleBody, VEHICLE_LAYER_OVERRIDES, type SmoothBodyView } from './vehicleSmoothBody';
 import { builtInVehicleArtId, loadBuiltInVehicleArt, type BuiltInVehicleArt } from './builtInVehicleArt';
 import { vehicleArtworkSource } from '@/data/vehicleArtSource';
 import { LocalizedText as Text } from '@/components/LocalizedText';
@@ -921,6 +921,7 @@ function addVehicleArtworkExtrusion(
     const smooth = buildSmoothVehicleBody(
       mask, dimensions.width, dimensions.length, height, 0.05,
       builtIn ? { side: builtIn.views.side, front: builtIn.views.front, back: builtIn.views.back } : undefined,
+      VEHICLE_LAYER_OVERRIDES[builtInVehicleArtId(character?.vehicle) ?? ''],
     );
     if (smooth) {
       // Rounded body: top art plus side/front/back art projected onto the matching faces, fading at curved corners.

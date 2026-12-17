@@ -49,3 +49,17 @@ test('silhouette views split a tall narrow turret from a low wide hull with flat
   }
   assert.ok(turretMax < hullMax, `turret ${turretMax} narrower than hull ${hullMax}`);
 });
+
+test('hand-tuned layer plans cover every referenced built-in vehicle and keep slabs stacked', async () => {
+  const { VEHICLE_LAYER_OVERRIDES } = await import('../components/tactical/vehicleSmoothBody.ts');
+  for (const [id, plan] of Object.entries(VEHICLE_LAYER_OVERRIDES)) {
+    if (plan === 'single') continue;
+    plan.forEach((layer, i) => {
+      assert.ok(layer.y1 > layer.y0 && layer.zEnd > layer.zStart && layer.width > 0, `${id} layer ${i} is valid`);
+      if (i) assert.equal(layer.y0, plan[i - 1].y1, `${id} layer ${i} sits on the previous layer`);
+    });
+  }
+  assert.equal(VEHICLE_LAYER_OVERRIDES.dune_buggy, 'single');
+  const body = buildSmoothVehicleBody(mask(24, 24), 2, 2, 1, 0.05, undefined, VEHICLE_LAYER_OVERRIDES.hot_air_balloon)!;
+  assert.ok(body);
+});
