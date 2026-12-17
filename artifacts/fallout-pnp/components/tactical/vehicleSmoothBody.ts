@@ -25,11 +25,8 @@ export interface VehicleLayer {
   width: number;
 }
 
-/** Hand-tuned slab plans for built-in vehicles whose automatic split is wrong. 'single' means one plain slab. */
+/** Hand-tuned slab plans for built-in vehicles whose automatic split is wrong. 'single' forces one plain slab. */
 export const VEHICLE_LAYER_OVERRIDES: Record<string, 'single' | VehicleLayer[]> = {
-  dune_buggy: 'single', canyonero_suv: 'single', corvega_highwayman: 'single',
-  crotchrocket: 'single', indian_chief: 'single', sport_hawg: 'single', chopper: 'single',
-  lav_150_st: 'single', dragoon_apc: 'single', ultralight: 'single',
   // Basket below the point where the ropes meet the envelope; envelope above.
   hot_air_balloon: [
     { y0: 0, y1: 0.5, zStart: 0.32, zEnd: 0.68, width: 0.36 },
@@ -73,7 +70,8 @@ export function planVehicleLayers(views: VehicleSilhouetteViews): VehicleLayer[]
   const make = (set: typeof rows, y0: number, y1: number): VehicleLayer => ({
     y0, y1,
     zStart: Math.min(...set.map(r => r.a)), zEnd: Math.max(...set.map(r => r.b)),
-    width: Math.max(...set.map(r => r.w)),
+    // Median, so mirrors and antennas don't widen a slab past the area it actually raises.
+    width: [...set.map(r => r.w)].sort((x, y) => x - y)[Math.floor(set.length / 2)],
   });
   const top = rows[rows.length - 1].y + step / 2;
   const variance = (set: typeof rows) => {

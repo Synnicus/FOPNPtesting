@@ -59,7 +59,6 @@ test('hand-tuned layer plans cover every referenced built-in vehicle and keep sl
       if (i) assert.equal(layer.y0, plan[i - 1].y1, `${id} layer ${i} sits on the previous layer`);
     });
   }
-  assert.equal(VEHICLE_LAYER_OVERRIDES.dune_buggy, 'single');
   const body = buildSmoothVehicleBody(mask(24, 24), 2, 2, 1, 0.05, undefined, VEHICLE_LAYER_OVERRIDES.hot_air_balloon)!;
   assert.ok(body);
 });
