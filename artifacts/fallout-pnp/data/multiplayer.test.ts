@@ -76,3 +76,10 @@ test('player intents validate moves, AP declarations, appearance recipes, and im
     id: 'appearance-3', characterId: 'pc-1', boardImageAssetId: 'not-an-asset-id',
   }), false);
 });
+
+import { isHostSender, validatePlayerIntentResult } from './multiplayer.ts';
+test('host-to-player results are accepted only from admin senders', () => {
+  assert.equal(isHostSender(['admin']), true);
+  assert.equal(isHostSender(['player']), false);
+  assert.equal(validatePlayerIntentResult({ id: 'i', ok: true, message: 'ok' }), true);
+});

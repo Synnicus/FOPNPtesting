@@ -332,3 +332,8 @@ export function validatePlayerRequest(value: unknown): value is Omit<PlayerActio
       || (Number.isInteger(request.requestedTokenCell.q) && Math.abs(request.requestedTokenCell.q) <= 5000
         && Number.isInteger(request.requestedTokenCell.r) && Math.abs(request.requestedTokenCell.r) <= 5000));
 }
+
+/** Host-to-player results are accepted only when the sender holds the admin (host) role. */
+export function isHostSender(roles: readonly string[]): boolean {
+  return roles.includes('admin');
+}

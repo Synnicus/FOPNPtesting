@@ -146,3 +146,16 @@ test('animation events come from state changes only after a baseline exists', ()
   assert.equal(isSyncEvent({ kind: 'move', characterId: 'a', from: { q: 0, r: 0 }, to: { q: 'x', r: 0 } }), false);
   assert.equal(isSyncEvent({ kind: 'bogus' }), false);
 });
+
+test('buildSyncBoardView strips private character fields', () => {
+  const src = source(board());
+  src.characters = [{
+    id: 'pc', name: 'Ann', type: 'PC', race: 'Human', currentHp: 5, maxHp: 10, currentAP: 3, maxAP: 6,
+    isKnockedOut: false, position: 'standing', notes: 'GM secret', inventory: [{ id: 'x' }], stats: { STR: 9 },
+  } as never];
+  const { view } = buildSyncBoardView(src);
+  const json = JSON.stringify(view);
+  assert.equal(view.characters.length, 1);
+  assert.ok(!json.includes('GM secret'));
+  assert.ok(!('inventory' in view.characters[0]) && !('stats' in view.characters[0]) && !('notes' in view.characters[0]));
+});
