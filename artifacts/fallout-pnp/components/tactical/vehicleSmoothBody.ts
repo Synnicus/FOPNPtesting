@@ -10,53 +10,71 @@ export interface VehicleSilhouetteViews {
   back: RgbaArtwork;
 }
 
-const PROFILE_BINS = 64;
+const PROFILE_BINS = 48;
 const SOLID_ALPHA = 40;
 
-interface SilhouetteProfile {
-  /** Per z-fraction (0 = front, 1 = back): solid span as height fractions above the ground. */
-  columns: Array<{ bottom: number; top: number }>;
-  /** Per height fraction: half-width fraction of the footprint (front/back union). */
-  widths: number[];
-  /** Per height fraction: solid z-fraction span from the side view. */
-  spans: Array<{ a: number; b: number }>;
+/** One flat-roofed slab of the vehicle: a height range plus the share of the top-view footprint it covers. */
+export interface VehicleLayer {
+  /** Height range as fractions of the side-art height (0 = ground). */
+  y0: number;
+  y1: number;
+  /** Length span as fractions of the footprint, 0 = front. */
+  zStart: number;
+  zEnd: number;
+  /** Width as a fraction of the footprint, centered. */
+  width: number;
 }
 
-export function buildSilhouetteProfile(views: VehicleSilhouetteViews): SilhouetteProfile {
+/**
+ * Splits the vehicle into one or two flat-roofed slabs (e.g. hull + turret, or basket + balloon)
+ * using the side and front/back silhouettes. Each slab keeps a constant footprint so roofs stay flush.
+ */
+export function planVehicleLayers(views: VehicleSilhouetteViews): VehicleLayer[] {
   const solid = (art: RgbaArtwork, x: number, y: number) => art.pixels[(y * art.width + x) * 4 + 3] > SOLID_ALPHA;
-  const columns: SilhouetteProfile['columns'] = [];
+  const rows: Array<{ y: number; a: number; b: number; w: number }> = [];
   const side = views.side;
   for (let bin = 0; bin < PROFILE_BINS; bin++) {
-    // z-fraction 0 is the front, which sits at the right edge of the side art.
-    const x0 = Math.floor((1 - (bin + 1) / PROFILE_BINS) * side.width);
-    const x1 = Math.max(x0 + 1, Math.ceil((1 - bin / PROFILE_BINS) * side.width));
-    let top = side.height, bottom = -1;
-    for (let y = 0; y < side.height; y++) for (let x = x0; x < Math.min(side.width, x1); x++) {
-      if (solid(side, x, y)) { top = Math.min(top, y); bottom = Math.max(bottom, y); break; }
-    }
-    columns.push(bottom < 0 ? { bottom: 0, top: 0.03 } : { bottom: 1 - (bottom + 1) / side.height, top: 1 - top / side.height });
-  }
-  const widths: number[] = [];
-  const spans: SilhouetteProfile['spans'] = [];
-  for (let bin = 0; bin < PROFILE_BINS; bin++) {
     const yFrac = (bin + 0.5) / PROFILE_BINS;
-    let width = 0;
-    for (const art of [views.front, views.back]) {
-      const y = Math.min(art.height - 1, Math.floor((1 - yFrac) * art.height));
-      let min = art.width, max = -1;
-      for (let x = 0; x < art.width; x++) if (solid(art, x, y)) { min = Math.min(min, x); max = Math.max(max, x); }
-      if (max >= 0) width = Math.max(width, (max - min + 1) / art.width);
-    }
-    widths.push(Math.max(0.06, width));
     const sy = Math.min(side.height - 1, Math.floor((1 - yFrac) * side.height));
     let min = side.width, max = -1;
     for (let x = 0; x < side.width; x++) if (solid(side, x, sy)) { min = Math.min(min, x); max = Math.max(max, x); }
-    spans.push(max >= 0 ? { a: 1 - (max + 1) / side.width, b: 1 - min / side.width } : { a: 0.45, b: 0.55 });
+    if (max < 0) continue;
+    let w = 0;
+    for (const art of [views.front, views.back]) {
+      const y = Math.min(art.height - 1, Math.floor((1 - yFrac) * art.height));
+      let lo = art.width, hi = -1;
+      for (let x = 0; x < art.width; x++) if (solid(art, x, y)) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+      if (hi >= 0) w = Math.max(w, (hi - lo + 1) / art.width);
+    }
+    if (w <= 0) continue;
+    // The side art's front is its right edge.
+    rows.push({ y: yFrac, a: 1 - (max + 1) / side.width, b: 1 - min / side.width, w });
   }
-  return { columns, widths, spans };
+  if (!rows.length) return [];
+  const step = 1 / PROFILE_BINS;
+  const make = (set: typeof rows, y0: number, y1: number): VehicleLayer => ({
+    y0, y1,
+    zStart: Math.min(...set.map(r => r.a)), zEnd: Math.max(...set.map(r => r.b)),
+    width: Math.max(...set.map(r => r.w)),
+  });
+  const top = rows[rows.length - 1].y + step / 2;
+  const variance = (set: typeof rows) => {
+    if (!set.length) return 0;
+    const mean = (f: (r: typeof rows[number]) => number) => set.reduce((t, r) => t + f(r), 0) / set.length;
+    const ml = mean(r => r.b - r.a), mw = mean(r => r.w);
+    return set.reduce((t, r) => t + (r.b - r.a - ml) ** 2 + (r.w - mw) ** 2, 0);
+  };
+  const whole = variance(rows);
+  let best = -1, bestCost = whole;
+  for (let i = 3; i < rows.length - 3; i++) {
+    const cost = variance(rows.slice(0, i)) + variance(rows.slice(i));
+    if (cost < bestCost) { bestCost = cost; best = i; }
+  }
+  // Only split when two slabs describe the silhouette clearly better than one.
+  if (best < 0 || whole - bestCost < whole * 0.35) return [make(rows, 0, top)];
+  const split = rows[best].y - step / 2;
+  return [make(rows.slice(0, best), 0, split), make(rows.slice(best), split, top)];
 }
-
-const pick = <T,>(items: T[], fraction: number): T => items[Math.min(items.length - 1, Math.max(0, Math.floor(fraction * items.length)))];
 
 export interface SmoothVehicleBody {
   /** Solid bevelled body in the vehicle's tint colour. */
@@ -83,57 +101,68 @@ export function buildSmoothVehicleBody(
   baseY = 0.05,
   silhouettes?: VehicleSilhouetteViews,
 ): SmoothVehicleBody | null {
-  const outline = smoothedVehicleOutline(mask);
-  if (!outline || !(width > 0) || !(length > 0) || !(height > 0)) return null;
+  if (!(width > 0) || !(length > 0) || !(height > 0)) return null;
   const toWorldX = (x: number) => -width / 2 + (x / mask.width) * width;
   const toWorldZ = (y: number) => -length / 2 + (y / mask.height) * length;
-  const shape = new THREE.Shape(outline.map(p => new THREE.Vector2(toWorldX(p.x), toWorldZ(p.y))));
-  const bevel = Math.min(height * 0.18, Math.min(width, length) * 0.06);
-  let extruded: THREE.BufferGeometry;
-  try {
-    extruded = new THREE.ExtrudeGeometry(shape, {
-      depth: Math.max(0.001, height - bevel * 2),
-      bevelEnabled: bevel > 0.001,
-      bevelThickness: bevel,
-      bevelSize: bevel,
-      bevelOffset: -bevel,
-      bevelSegments: 3,
-      curveSegments: 1,
-      steps: silhouettes ? 12 : 1,
-    });
-  } catch {
-    return null;
-  }
-  const source = extruded.getAttribute('position');
-  if (!source || source.count < 9) return null;
-  // Shape (x, y, z) -> world (x, baseY + bevel + z, y); that swap mirrors the mesh, so flip winding.
-  const positions = new Float32Array(source.count * 3);
-  for (let i = 0; i < source.count; i += 3) {
-    for (let k = 0; k < 3; k++) {
-      const from = i + (k === 1 ? 2 : k === 2 ? 1 : 0);
-      positions[(i + k) * 3] = source.getX(from);
-      positions[(i + k) * 3 + 1] = baseY + bevel + source.getZ(from);
-      positions[(i + k) * 3 + 2] = source.getY(from);
+  const plan = silhouettes ? planVehicleLayers(silhouettes) : [];
+  const layers: VehicleLayer[] = plan.length ? plan : [{ y0: 0, y1: 1, zStart: 0, zEnd: 1, width: 1 }];
+  const chunks: Float32Array[] = [];
+  for (const layer of layers) {
+    // Carve this slab's footprint out of the top-view mask.
+    const layerMask: AlphaMask = { width: mask.width, height: mask.height, pixels: new Uint8Array(mask.pixels.length) };
+    for (let py = 0; py < mask.height; py++) {
+      const fz = (py + 0.5) / mask.height;
+      if (fz < layer.zStart - 0.005 || fz > layer.zEnd + 0.005) continue;
+      for (let px = 0; px < mask.width; px++) {
+        if (!mask.pixels[py * mask.width + px]) continue;
+        if (Math.abs((px + 0.5) / mask.width - 0.5) <= layer.width / 2 + 0.005) layerMask.pixels[py * mask.width + px] = 1;
+      }
     }
-  }
-  extruded.dispose();
-  const original = positions.slice();
-  if (silhouettes) {
-    const profile = buildSilhouetteProfile(silhouettes);
-    for (let i = 0; i < positions.length; i += 3) {
-      const zf = Math.min(1, Math.max(0, (positions[i + 2] + length / 2) / length));
-      const yf = Math.min(1, Math.max(0, (positions[i + 1] - baseY) / height));
-      const column = pick(profile.columns, zf);
-      const yCarved = column.bottom + yf * Math.max(0.03, column.top - column.bottom);
-      const span = pick(profile.spans, yCarved);
-      positions[i] *= pick(profile.widths, yCarved);
-      positions[i + 1] = baseY + yCarved * height;
-      positions[i + 2] = -length / 2 + (span.a + zf * Math.max(0.02, span.b - span.a)) * length;
+    const outline = smoothedVehicleOutline(layerMask);
+    const layerHeight = (layer.y1 - layer.y0) * height;
+    if (!outline || layerHeight <= 0.005) continue;
+    const shape = new THREE.Shape(outline.map(p => new THREE.Vector2(toWorldX(p.x), toWorldZ(p.y))));
+    const bevel = Math.min(layerHeight * 0.18, Math.min(width, length) * 0.06);
+    let extruded: THREE.BufferGeometry;
+    try {
+      extruded = new THREE.ExtrudeGeometry(shape, {
+        depth: Math.max(0.001, layerHeight - bevel * 2),
+        bevelEnabled: bevel > 0.001,
+        bevelThickness: bevel,
+        bevelSize: bevel,
+        bevelOffset: -bevel,
+        bevelSegments: 3,
+        curveSegments: 1,
+        steps: 1,
+      });
+    } catch {
+      continue;
     }
+    const source = extruded.getAttribute('position');
+    if (source && source.count >= 9) {
+      // Shape (x, y, z) -> world (x, base + bevel + z, y); that swap mirrors the mesh, so flip winding.
+      const out = new Float32Array(source.count * 3);
+      const base = baseY + layer.y0 * height + bevel;
+      for (let i = 0; i < source.count; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const from = i + (k === 1 ? 2 : k === 2 ? 1 : 0);
+          out[(i + k) * 3] = source.getX(from);
+          out[(i + k) * 3 + 1] = base + source.getZ(from);
+          out[(i + k) * 3 + 2] = source.getY(from);
+        }
+      }
+      chunks.push(out);
+    }
+    extruded.dispose();
   }
+  if (!chunks.length) return null;
+  const positions = new Float32Array(chunks.reduce((t, chunk) => t + chunk.length, 0));
+  let cursor = 0;
+  for (const chunk of chunks) { positions.set(chunk, cursor); cursor += chunk.length; }
   const body = new THREE.BufferGeometry();
   body.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   body.computeVertexNormals();
+  // Art maps against the full vehicle volume so every slab stays aligned with its source image.
   const box = { min: new THREE.Vector3(-width / 2, baseY, -length / 2) };
   const w = width, l = length, h = height;
 
@@ -165,10 +194,7 @@ export function buildSmoothVehicleBody(
     const bucket = buckets[view];
     [a, b, c].forEach((point, k) => {
       bucket.p.push(point.x, point.y, point.z);
-      // The roof art follows the uncarved footprint so it keeps its top-down alignment.
-      bucket.uv.push(...(view === 'top'
-        ? uvFor(view, original[i + k * 3], point.y, original[i + k * 3 + 2])
-        : uvFor(view, point.x, point.y, point.z)));
+      bucket.uv.push(...uvFor(view, point.x, point.y, point.z));
       bucket.c.push(1, 1, 1, dominance);
     });
   }

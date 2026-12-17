@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSmoothVehicleBody } from '../components/tactical/vehicleSmoothBody.ts';
+import { buildSmoothVehicleBody, planVehicleLayers } from '../components/tactical/vehicleSmoothBody.ts';
 import { smoothedVehicleOutline } from './vehicleArtworkExtrusion.ts';
 
 const mask = (w: number, h: number) => ({ width: w, height: h, pixels: new Uint8Array(w * h).fill(1) });
@@ -27,24 +27,25 @@ test('smooth body rejects empty masks', () => {
   assert.equal(buildSmoothVehicleBody({ width: 4, height: 4, pixels: new Uint8Array(16) }, 1, 1, 1), null);
 });
 
-test('silhouette views carve a narrow base and a tall turret into the body', () => {
+test('silhouette views split a tall narrow turret from a low wide hull with flat roofs', () => {
   const art = (w: number, h: number, solid: (x: number, y: number) => boolean) => {
     const pixels = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (solid(x, y)) pixels.set([0, 0, 0, 255], (y * w + x) * 4);
     return { width: w, height: h, pixels };
   };
-  // Side: low hull everywhere, tall block in the middle. Front/back: wide only in the upper half.
-  const side = art(40, 20, (x, y) => y >= 14 || (x >= 15 && x < 25));
-  const wide = art(20, 20, (x, y) => (y < 10 ? x >= 2 && x < 18 : x >= 8 && x < 12));
-  const carved = buildSmoothVehicleBody(mask(24, 24), 2, 2, 1, 0.05, { side, front: wide, back: wide })!;
-  const plain = buildSmoothVehicleBody(mask(24, 24), 2, 2, 1)!;
-  const pos = carved.body.getAttribute('position');
-  let lowMaxX = 0, highMaxX = 0;
+  // Side: full-length hull in the lower 40%, short turret on top. Front/back: wide hull, narrow turret.
+  const side = art(40, 20, (x, y) => y >= 12 || (x >= 15 && x < 25));
+  const front = art(20, 20, (x, y) => (y >= 12 ? true : x >= 6 && x < 14));
+  const layers = planVehicleLayers({ side, front, back: front });
+  assert.equal(layers.length, 2);
+  assert.ok(layers[1].width < layers[0].width && layers[1].zEnd - layers[1].zStart < layers[0].zEnd - layers[0].zStart);
+  const body = buildSmoothVehicleBody(mask(24, 24), 2, 2, 1, 0.05, { side, front, back: front })!;
+  const pos = body.body.getAttribute('position');
+  let hullMax = 0, turretMax = 0;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    if (y < 0.05 + 0.2) lowMaxX = Math.max(lowMaxX, Math.abs(pos.getX(i)));
-    if (y > 0.05 + 0.8) highMaxX = Math.max(highMaxX, Math.abs(pos.getX(i)));
+    if (y > 0.05 + 0.5) turretMax = Math.max(turretMax, Math.abs(pos.getX(i)));
+    if (y < 0.05 + 0.3) hullMax = Math.max(hullMax, Math.abs(pos.getX(i)));
   }
-  assert.ok(lowMaxX < highMaxX, `base ${lowMaxX} should be narrower than top ${highMaxX}`);
-  assert.ok(carved.body.getAttribute('position').count > plain.body.getAttribute('position').count);
+  assert.ok(turretMax < hullMax, `turret ${turretMax} narrower than hull ${hullMax}`);
 });
