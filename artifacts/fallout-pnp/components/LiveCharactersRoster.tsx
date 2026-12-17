@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
 import { FlatList, Image, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { LocalizedText as Text } from '@/components/LocalizedText';
@@ -7,6 +9,8 @@ import { useMultiplayer } from '@/context/MultiplayerContext';
 import type { SessionPublicCharacter } from '@/data/multiplayer';
 
 const DAMAGE_TYPES = ['N', 'L', 'F', 'P', 'E'] as const;
+
+export default function LiveCharactersRoster({ onEditOwn }: { onEditOwn?: () => void }) {
 
 function protectionLine(character: SessionPublicCharacter): string | null {
   const dt = character.dt;
@@ -19,7 +23,6 @@ function protectionLine(character: SessionPublicCharacter): string | null {
  * Characters tab for connected players: the host's live, public character state replaces the
  * player's own local list. Private GM data never reaches this view (see buildSessionSnapshot).
  */
-export default function LiveCharactersRoster() {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const m = useMultiplayer();
@@ -110,6 +113,13 @@ export default function LiveCharactersRoster() {
                   S{sheet.special.strength} P{sheet.special.perception} E{sheet.special.endurance} C{sheet.special.charisma} I{sheet.special.intelligence} A{sheet.special.agility} L{sheet.special.luck}
                   {sheet.traits.length ? ` · Traits: ${sheet.traits.length}` : ''}{sheet.perks.length ? ` · Perks: ${sheet.perks.length}` : ''}
                 </Text>
+              ) : null}
+              {own && m.assignedCharacter && onEditOwn ? (
+                <Touch testID="player-edit-assigned-character" accessibilityRole="button" onPress={onEditOwn}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 9, marginTop: 3, borderRadius: 7, borderWidth: 1, borderColor: c.primary }}>
+                  <Feather name="edit-3" size={13} color={c.primary} />
+                  <Text style={{ color: c.primary, fontSize: 10, fontFamily: 'Inter_700Bold' }}>EDIT YOUR CHARACTER</Text>
+                </Touch>
               ) : null}
             </View>
           );

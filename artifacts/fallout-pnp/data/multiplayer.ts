@@ -1,5 +1,5 @@
 import type { Armor, Character, CombatLogEntry, InitiativeEntry, NaturalProtection } from '../context/types';
-import type { Fo3Appearance } from '../context/types';
+import type { CustomPerkDefinition, Fo3Appearance } from '../context/types';
 import { assetLengthFromId } from './multiplayerSync.ts';
 
 export interface SessionParticipantProfile {
@@ -123,6 +123,11 @@ export interface AssignedCharacterSheet {
   isKnockedOut: boolean;
   equippedWeapon: string | null;
   equippedArmor: string[];
+  hasPortrait: boolean;
+  hasBoardImage: boolean;
+  customPerks: CustomPerkDefinition[];
+  /** Full editing model sent only to the peer assigned this character, without GM biography or image bytes. */
+  editableCharacter: Omit<Character, 'biography'>;
 }
 
 export type PlayerRequestKind = 'roll' | 'action' | 'token-move';
@@ -247,6 +252,7 @@ export interface MultiplayerSource {
   combatLogEntries: CombatLogEntry[];
   allWeapons: { id: string; name: string }[];
   allArmor: (Pick<Armor, 'id' | 'name'> & Partial<Armor>)[];
+  customPerks?: CustomPerkDefinition[];
 }
 
 const PROTECTION_TYPES = ['Normal', 'Laser', 'Fire', 'Plasma', 'Explosion'] as const;
@@ -343,7 +349,7 @@ export function buildSessionSnapshot(
 /** Only the GM sends this data to the specific player assigned the character. */
 export function buildAssignedCharacterSheet(
   character: Character,
-  source: Pick<MultiplayerSource, 'allWeapons' | 'allArmor'>,
+  source: Pick<MultiplayerSource, 'allWeapons' | 'allArmor'> & Partial<Pick<MultiplayerSource, 'customPerks'>>,
 ): AssignedCharacterSheet {
   const equippedWeaponId = character.rightHandWeaponId ?? character.equippedWeaponId;
   const armorIds = [character.equippedBodyArmorId, character.equippedHelmetId].filter((id): id is string => !!id);
@@ -367,6 +373,18 @@ export function buildAssignedCharacterSheet(
     isKnockedOut: character.isKnockedOut,
     equippedWeapon: source.allWeapons.find(item => item.id === equippedWeaponId)?.name ?? null,
     equippedArmor: armorIds.map(id => source.allArmor.find(item => item.id === id)?.name).filter((name): name is string => !!name),
+    hasPortrait: !!character.portrait,
+    hasBoardImage: !!character.boardAppearance?.imageDataUri,
+    customPerks: (source.customPerks ?? []).map(perk => ({ ...perk, effects: perk.effects.map(effect => ({ ...effect })) })),
+    editableCharacter: (() => {
+      const { biography: _biography, portrait: _portrait, ...editable } = character;
+      const boardAppearance = character.boardAppearance ? { ...character.boardAppearance } : undefined;
+      if (boardAppearance) {
+        delete boardAppearance.imageDataUri;
+        delete boardAppearance.modelDataUri;
+      }
+      return { ...editable, ...(boardAppearance ? { boardAppearance } : {}) };
+    })(),
   };
 }
 

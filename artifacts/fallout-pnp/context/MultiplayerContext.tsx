@@ -51,6 +51,12 @@ import { getFo3Library } from '@/data/fo3/library';
 import { searchRecords, type Fo3Record, type Fo3RecordType } from '@/data/fo3/esm';
 import { FO3_RACE_KEYS, listIdleAnimations, resolveFo3Subject } from '@/data/fo3/mapping';
 import type { Fo3Appearance } from '@/context/types';
+import type { Character } from '@/context/types';
+import {
+  applyPlayerCharacterEdit,
+  validatePlayerCharacterEdit,
+  type PlayerCharacterEditIntent,
+} from '@/data/playerCharacterEdit';
 import type { Fo3CombatEvent } from '@/components/tactical/fo3AnimationController';
 import { receiveFo3CombatEvent, subscribeFo3CombatEvents } from '@/components/tactical/fo3Standee';
 
@@ -204,9 +210,14 @@ interface MultiplayerContextValue {
   passphrase: string;
   lastSession: LastSession | null;
   restrictPlayers: boolean;
+  autoAcceptPlayerSheetEdits: boolean;
+  pendingCharacterEdits: { id: string; characterId: string; characterName: string; fromPeerId: string; playerName: string; summary: string }[];
   /** The same GM switch used by player-permission guards, shared with UI-only GM controls. */
   playerControlsRestricted: boolean;
   setRestrictPlayers: (enabled: boolean) => void;
+  setAutoAcceptPlayerSheetEdits: (enabled: boolean) => void;
+  resolveCharacterEdit: (editId: string, accepted: boolean) => void;
+  submitPlayerCharacterEdit: (edit: Omit<PlayerCharacterEditIntent, 'id'>) => Promise<void>;
   /** Live player (name, Discord avatar, speaking) assigned to a character or NPC, if any. */
   playerForCharacter: (characterId: string | null | undefined) => PlayerNameplate | null;
   voiceUnavailable: boolean;
@@ -260,6 +271,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [selfUserId, setSelfUserId] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [restrictPlayers, setRestrictPlayersState] = useState(false);
+  const [autoAcceptPlayerSheetEdits, setAutoAcceptPlayerSheetEditsState] = useState(false);
+  const [pendingCharacterEdits, setPendingCharacterEdits] = useState<{
+    id: string; characterId: string; characterName: string; fromPeerId: string; playerName: string; summary: string;
+    intent: PlayerCharacterEditIntent;
+  }[]>([]);
   const [peerSpeaking, setPeerSpeaking] = useState<Record<string, boolean>>({});
   const [speakingDiscordIds, setSpeakingDiscordIds] = useState<ReadonlySet<string>>(() => new Set());
   const [voiceUnavailable, setVoiceUnavailable] = useState(false);
@@ -288,6 +304,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const playerMoveActionRef = useRef<import('trystero').MessageAction<PlayerTokenMoveIntent> | null>(null);
   const playerCombatActionRef = useRef<import('trystero').MessageAction<PlayerCombatActionIntent> | null>(null);
   const playerAppearanceActionRef = useRef<import('trystero').MessageAction<PlayerAppearanceUpdateIntent> | null>(null);
+  const playerCharacterEditActionRef = useRef<import('trystero').MessageAction<PlayerCharacterEditIntent> | null>(null);
+  const pendingCharacterEditsRef = useRef(new Map<string, { intent: PlayerCharacterEditIntent; peerId: string }>());
+  const autoAcceptPlayerSheetEditsRef = useRef(false);
+  const resolvePendingCharacterEditRef = useRef<((intent: PlayerCharacterEditIntent, peerId: string) => PlayerIntentResult) | null>(null);
   const intentResultActionRef = useRef<import('trystero').MessageAction<PlayerIntentResult> | null>(null);
   const fo3CatalogSearchActionRef = useRef<import('trystero').MessageAction<Fo3CatalogSearchRequest> | null>(null);
   const fo3CombatActionRef = useRef<import('trystero').MessageAction<Fo3CombatEventMessage> | null>(null);
@@ -300,7 +320,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const liveCombatSeqRef = useRef(0);
   const liveCombatLastRef = useRef('');
   const [liveCombat, setLiveCombat] = useState<LiveCombatState | null>(null);
-  const settingsStateRef = useRef<import('trystero').SharedState<{ restrictPlayers: boolean }> | null>(null);
+  const settingsStateRef = useRef<import('trystero').SharedState<{ restrictPlayers: boolean; autoAcceptPlayerSheetEdits: boolean }> | null>(null);
   const lobbyRef = useRef<import('trystero').Room | null>(null);
   const selfUserIdRef = useRef<string | null>(null);
   const isHostRef = useRef(false);
@@ -447,6 +467,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     playerMoveActionRef.current = null;
     playerCombatActionRef.current = null;
     playerAppearanceActionRef.current = null;
+    playerCharacterEditActionRef.current = null;
+    resolvePendingCharacterEditRef.current = null;
     intentResultActionRef.current = null;
     fo3CatalogSearchActionRef.current = null;
     fo3CombatActionRef.current = null;
@@ -472,6 +494,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setSelfUserId(null);
     setPassphrase('');
     setRestrictPlayersState(false);
+    setAutoAcceptPlayerSheetEditsState(false);
+    autoAcceptPlayerSheetEditsRef.current = false;
+    pendingCharacterEditsRef.current.clear();
+    setPendingCharacterEdits([]);
     setPeerSpeaking({});
     setStatus('offline');
     setRole(null);
@@ -484,6 +510,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setCombatVisualizerRequested(false);
     setRequests([]);
     setAssignments({});
+    setAutoAcceptPlayerSheetEditsState(false);
+    autoAcceptPlayerSheetEditsRef.current = false;
+    pendingCharacterEditsRef.current.clear();
+    setPendingCharacterEdits([]);
     setError(null);
   }, []);
 
@@ -527,9 +557,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           && Object.entries(next).every(([userId, characterId]) => userId.length <= 40
             && typeof characterId === 'string' && characterId.length <= 128),
       });
-      const settingsState = room.makeState<{ restrictPlayers: boolean }>('settings', { restrictPlayers: false }, {
+      const settingsState = room.makeState<{ restrictPlayers: boolean; autoAcceptPlayerSheetEdits: boolean }>(
+        'settings', { restrictPlayers: false, autoAcceptPlayerSheetEdits: false }, {
         roles: 'admin',
-        validate: next => !!next && typeof next.restrictPlayers === 'boolean' && Object.keys(next).length === 1,
+        validate: next => !!next && typeof next.restrictPlayers === 'boolean'
+          && typeof next.autoAcceptPlayerSheetEdits === 'boolean' && Object.keys(next).length === 2,
       });
       const liveCombatState = room.makeState<LiveCombatState | null>('combat-live', null, {
         roles: 'admin',
@@ -544,6 +576,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const playerMoveAction = room.makeAction<PlayerTokenMoveIntent>('player-token-move');
       const playerCombatAction = room.makeAction<PlayerCombatActionIntent>('player-combat-action');
       const playerAppearanceAction = room.makeAction<PlayerAppearanceUpdateIntent>('player-appearance-update');
+      const playerCharacterEditAction = room.makeAction<PlayerCharacterEditIntent>('player-update-assigned-character');
       const intentResultAction = room.makeAction<PlayerIntentResult>('player-intent-result', { roles: 'admin' });
       const fo3CatalogSearchAction = room.makeAction<Fo3CatalogSearchRequest>('fo3-catalog-search');
       const fo3CatalogResultAction = room.makeAction<Fo3CatalogSearchResponse>('fo3-catalog-results', { roles: 'admin' });
@@ -569,6 +602,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       playerMoveActionRef.current = playerMoveAction;
       playerCombatActionRef.current = playerCombatAction;
       playerAppearanceActionRef.current = playerAppearanceAction;
+      playerCharacterEditActionRef.current = playerCharacterEditAction;
       intentResultActionRef.current = intentResultAction;
       fo3CatalogSearchActionRef.current = fo3CatalogSearchAction;
       fo3CombatActionRef.current = fo3CombatAction;
@@ -628,6 +662,35 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const reportIntent = (peerId: string, result: PlayerIntentResult) => {
         intentResultAction.send(result, { target: peerId }).catch(() => {});
       };
+      const acceptCharacterEdit = (intent: PlayerCharacterEditIntent, peerId: string): PlayerIntentResult => {
+        const peer = room.getPeers()[peerId];
+        if (!peer?.userId || assignmentsRef.current[peer.userId] !== intent.characterId) {
+          return { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' };
+        }
+        const currentApp = latestAppRef.current;
+        if (restrictPlayersRef.current && currentApp.combatActive && !playerTurnAllowed(intent.characterId)) {
+          return { id: intent.id, ok: false, message: 'The GM has locked character edits to your active turn.' };
+        }
+        const character = currentApp.characters.find(item => item.id === intent.characterId && !item.inStorage);
+        if (!character) return { id: intent.id, ok: false, message: 'That character is no longer available.' };
+        const result = applyPlayerCharacterEdit(character, intent, {
+          allWeapons: currentApp.allWeapons,
+          allArmor: currentApp.allArmor,
+          customPerks: currentApp.customPerks,
+          equipmentLocked: restrictPlayersRef.current && currentApp.combatActive && !playerTurnAllowed(intent.characterId),
+          uploadedAsset: assetId => uploadedPlayerAssetsRef.current.get(`${peerId}|${intent.characterId}|${assetId}`),
+          normalizeFo3: normalizePlayerFo3Appearance,
+        });
+        if (!result.ok) return { id: intent.id, ok: false, message: result.message.slice(0, 240) };
+        if (result.changed) {
+          currentApp.updateCharacter(result.character);
+          for (const assetId of [intent.portraitAssetId, intent.boardImageAssetId]) {
+            if (assetId) uploadedPlayerAssetsRef.current.delete(`${peerId}|${intent.characterId}|${assetId}`);
+          }
+        }
+        return { id: intent.id, ok: true, message: result.changed ? `Accepted and synced: ${result.summary}.` : result.summary };
+      };
+      resolvePendingCharacterEditRef.current = acceptCharacterEdit;
       const playerTurnAllowed = (characterId: string) => {
         const current = latestAppRef.current;
         if (!restrictPlayersRef.current || !current.combatActive) return true;
@@ -740,6 +803,50 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (intent.boardImageAssetId) uploadedPlayerAssetsRef.current.delete(`${ctx.peerId}|${intent.characterId}|${intent.boardImageAssetId}`);
         reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Appearance update accepted and shared by the GM.' });
       }));
+      unsubsRef.current.push(playerCharacterEditAction.onMessage((intent, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCharacterEdit(intent)) return;
+        const peer = room.getPeers()[ctx.peerId];
+        if (!peer?.userId || assignmentsRef.current[peer.userId] !== intent.characterId) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' });
+        }
+        const now = Date.now();
+        const recent = (appearanceRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 5) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'Wait a few seconds before sending more sheet edits.' });
+        recent.push(now);
+        appearanceRateRef.current.set(ctx.peerId, recent);
+        if (handledIntentIdsRef.current.has(intent.id)) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'This sheet edit was already received.' });
+        }
+        handledIntentIdsRef.current.add(intent.id);
+        if (handledIntentIdsRef.current.size > 500) {
+          const oldest = handledIntentIdsRef.current.values().next().value;
+          if (oldest) handledIntentIdsRef.current.delete(oldest);
+        }
+        if (autoAcceptPlayerSheetEditsRef.current) {
+          return reportIntent(ctx.peerId, acceptCharacterEdit(intent, ctx.peerId));
+        }
+        const targetCharacter = latestAppRef.current.characters.find(character => character.id === intent.characterId && !character.inStorage);
+        if (!targetCharacter) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That character is no longer available.' });
+        const editKey = `${ctx.peerId}|${intent.id}`;
+        pendingCharacterEditsRef.current.set(editKey, { intent, peerId: ctx.peerId });
+        const playerName = profileRef.current?.getAll()?.[peer.userId]?.displayName ?? `Player ${peer.userId.slice(0, 5)}`;
+        const editCategories = [
+          intent.skills || intent.taggedSkills ? 'skills' : null,
+          intent.perks ? 'perks' : null,
+          intent.traits ? 'traits' : null,
+          intent.equipment ? 'equipment' : null,
+          intent.portraitAssetId !== undefined ? 'portrait' : null,
+          intent.boardImageAssetId !== undefined ? 'standee sprite' : null,
+          intent.fo3Appearance !== undefined ? 'FO3/FNV appearance' : null,
+        ].filter((item): item is string => !!item);
+        setPendingCharacterEdits(pending => [...pending, {
+          id: editKey, characterId: intent.characterId, characterName: targetCharacter.name,
+          fromPeerId: ctx.peerId, playerName,
+          summary: `${editCategories.join(', ') || 'Sheet'} changes awaiting GM approval`,
+          intent,
+        }].slice(-40));
+        reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Sheet edit sent to the GM for approval.' });
+      }));
       unsubsRef.current.push(intentResultAction.onMessage((result, ctx) => {
         if (isHostSender(ctx.roles) && validatePlayerIntentResult(result)) setIntentResult(result);
       }));
@@ -794,7 +901,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (ctx.roles.includes('admin') && next) setAssignments({ ...next });
       }, { replay: true }));
       unsubsRef.current.push(settingsState.onChange((next, ctx) => {
-        if (ctx.roles.includes('admin') && next) setRestrictPlayersState(next.restrictPlayers);
+        if (ctx.roles.includes('admin') && next) {
+          setRestrictPlayersState(next.restrictPlayers);
+          setAutoAcceptPlayerSheetEditsState(next.autoAcceptPlayerSheetEdits);
+          autoAcceptPlayerSheetEditsRef.current = next.autoAcceptPlayerSheetEdits;
+        }
       }, { replay: true }));
       unsubsRef.current.push(voice.onChange(() => refreshPeerView(room)));
       unsubsRef.current.push(profile.onChange(() => refreshPeerView(room), { replay: true }));
@@ -980,8 +1091,28 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const setRestrictPlayers = useCallback((enabled: boolean) => {
     if (!isHostRef.current) return;
     setRestrictPlayersState(enabled);
-    settingsStateRef.current?.set({ restrictPlayers: enabled }).catch(() => {});
+    settingsStateRef.current?.set({ restrictPlayers: enabled, autoAcceptPlayerSheetEdits: autoAcceptPlayerSheetEditsRef.current }).catch(() => {});
   }, []);
+
+  const setAutoAcceptPlayerSheetEdits = useCallback((enabled: boolean) => {
+    if (!isHostRef.current) return;
+    autoAcceptPlayerSheetEditsRef.current = enabled;
+    setAutoAcceptPlayerSheetEditsState(enabled);
+    settingsStateRef.current?.set({ restrictPlayers: restrictPlayersRef.current, autoAcceptPlayerSheetEdits: enabled }).catch(() => {});
+  }, []);
+
+  const resolveCharacterEdit = useCallback((editId: string, accepted: boolean) => {
+    if (role !== 'host') return;
+    const pending = pendingCharacterEditsRef.current.get(editId);
+    if (!pending) return;
+    pendingCharacterEditsRef.current.delete(editId);
+    setPendingCharacterEdits(current => current.filter(item => item.id !== editId));
+    const result = accepted
+      ? resolvePendingCharacterEditRef.current?.(pending.intent, pending.peerId)
+        ?? { id: pending.intent.id, ok: false, message: 'The edit is no longer available.' }
+      : { id: pending.intent.id, ok: false, message: 'The GM declined this sheet edit.' };
+    intentResultActionRef.current?.send(result, { target: pending.peerId }).catch(() => {});
+  }, [role]);
 
   const speakingByUserId = useMemo(() => {
     const result: Record<string, boolean> = {};
@@ -1127,6 +1258,24 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     await action.send(intent, { target: host[0] });
   }, [role]);
 
+  const submitPlayerCharacterEdit = useCallback(async (edit: Omit<PlayerCharacterEditIntent, 'id'>) => {
+    if (role !== 'player') throw new Error('Only an assigned player can edit a character sheet.');
+    if (!assignedCharacter || assignedCharacter.id !== edit.characterId) {
+      throw new Error('The GM has not assigned that character to your account.');
+    }
+    const action = playerCharacterEditActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) throw new Error('Join a multiplayer session first.');
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (!host) throw new Error('The GM host is not connected yet.');
+    const intent: PlayerCharacterEditIntent = {
+      ...edit,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    };
+    if (!validatePlayerCharacterEdit(intent)) throw new Error('That character sheet edit is not valid.');
+    await action.send(intent, { target: host[0] });
+  }, [role, assignedCharacter]);
+
   const searchFo3Catalog = useCallback(async (
     characterId: string,
     type: Fo3RecordType,
@@ -1244,7 +1393,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const sheet = character ? buildAssignedCharacterSheet(character, app) : null;
       action.send({ character: sheet }, { target: peerId }).catch(() => {});
     }
-  }, [role, snapshot, assignments, peers, app.characters, app.allWeapons, app.allArmor]);
+  }, [role, snapshot, assignments, peers, app.characters, app.allWeapons, app.allArmor, app.customPerks]);
 
   const publishLiveCombat = useCallback((next: Omit<LiveCombatState, 'seq' | 'sentAt'> | null) => {
     if (!isHostRef.current) return;
@@ -1267,7 +1416,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
     discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, syncProgress, subscribeSyncEvents, assignedCharacter, requests, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
-    setRestrictPlayers, playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
+    autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
+    setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
+    playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
     hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, submitRequest,
     submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_SKILLS, type Character } from '../context/types.ts';
+import { DEFAULT_SKILLS, type Character, type CustomPerkDefinition } from '../context/types.ts';
 import {
   applyPlayerCharacterEdit, buildPlayerEditableCharacter, diffPlayerCharacterEdit, validatePlayerCharacterEdit,
   type PlayerEditEnvironment,
@@ -56,6 +56,20 @@ test('traits and perks are validated; protected fields never change', () => {
   assert.equal(result.ok && result.character.special, special);
   assert.equal(result.ok && result.character.currentHp, 31);
   assert.equal(result.ok && result.character.biography, 'GM-only secret');
+});
+
+test('campaign custom perks can be selected when available to the host', () => {
+  const customPerks: CustomPerkDefinition[] = [{
+    id: 'campaign-quick-study', name: 'Quick Study', description: 'A campaign perk', category: 'utility',
+    minLevel: 1, maxRanks: 1, programmatic: false, effects: [],
+  }];
+  const result = applyPlayerCharacterEdit(
+    hero,
+    intent({ perks: [{ perkId: 'campaign-quick-study', rank: 1 }] }) as never,
+    { ...env, customPerks: [...customPerks] },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.ok && result.character.perks.some(perk => perk.perkId === 'campaign-quick-study'), true);
 });
 
 test('appearance needs a completed upload and shape validation rejects unknown fields', () => {

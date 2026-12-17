@@ -1,4 +1,4 @@
-import { Character, RaceType, SPECIALStats, SkillType } from '@/context/types';
+import type { Character, RaceType, SPECIALStats, SkillType } from '../context/types.ts';
 
 // ─── Traits (Fallout PnP 2.0 manual, Character Creation Part Three) ──────────
 // Traits are optional. A character may pick 0, 1, or 2 traits — never more.

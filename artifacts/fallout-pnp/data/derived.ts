@@ -1,4 +1,4 @@
-import type { Character, CharacterSkills, SPECIALStats } from '@/context/types';
+import type { Character, CharacterSkills, SPECIALStats } from '../context/types.ts';
 
 // ─── Derived Stat Formulas ────────────────────────────────────────────────────
 

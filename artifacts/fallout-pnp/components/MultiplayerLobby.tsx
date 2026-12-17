@@ -271,6 +271,18 @@ export default function MultiplayerLobby() {
                       <Switch testID="multiplayer-restrict-players" value={m.restrictPlayers} onValueChange={m.setRestrictPlayers} trackColor={{ true: c.primary, false: c.border }} />
                     </View>
                   )}
+                  {m.role === 'host' && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: c.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>Auto-Accept Player Sheet Edits</Text>
+                        <Text style={{ color: c.mutedForeground, fontSize: 9, lineHeight: 13 }}>
+                          Off prompts you to approve each assigned character edit. On applies valid edits immediately.
+                        </Text>
+                      </View>
+                      <Switch testID="multiplayer-auto-accept-sheet-edits" value={m.autoAcceptPlayerSheetEdits}
+                        onValueChange={m.setAutoAcceptPlayerSheetEdits} trackColor={{ true: c.primary, false: c.border }} />
+                    </View>
+                  )}
                   {m.role === 'player' && m.restrictPlayers && <Text testID="multiplayer-restricted-note" style={{ color: c.primary, fontSize: 9 }}>The GM has restricted players to their assigned character and turn.</Text>}
                   {m.discordActivity && m.voiceUnavailable && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Discord voice speaking indicators are unavailable until the Activity is granted voice access.</Text>}
                   <SmallButton label="LEAVE SESSION" testID="multiplayer-leave" destructive onPress={() => void run(m.leaveSession)} />
@@ -388,6 +400,25 @@ export default function MultiplayerLobby() {
                       <SmallButton label="SEND REQUEST" testID="multiplayer-send-request" active onPress={() => void requestAction()} />
                     </Section>
                   </>
+                )}
+
+                {m.role === 'host' && (
+                  <Section title={`PLAYER SHEET EDITS · ${m.pendingCharacterEdits.length} PENDING`}>
+                    {m.pendingCharacterEdits.length ? m.pendingCharacterEdits.slice().reverse().map(edit => (
+                      <View key={edit.id} testID={`multiplayer-sheet-edit-${edit.id}`} style={{ borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 7 }}>
+                        <Text style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 10 }}>
+                          {edit.playerName} · {edit.characterName}
+                        </Text>
+                        <Text style={{ color: c.mutedForeground, fontSize: 9, marginTop: 2 }}>{edit.summary}</Text>
+                        <View style={{ flexDirection: 'row', marginTop: 5 }}>
+                          <SmallButton label="ACCEPT SHEET EDIT" testID={`multiplayer-sheet-edit-accept-${edit.id}`} active
+                            onPress={() => m.resolveCharacterEdit(edit.id, true)} />
+                          <SmallButton label="DECLINE" testID={`multiplayer-sheet-edit-decline-${edit.id}`} destructive
+                            onPress={() => m.resolveCharacterEdit(edit.id, false)} />
+                        </View>
+                      </View>
+                    )) : <Text style={{ color: c.mutedForeground, fontSize: 9 }}>No player sheet edits are waiting.</Text>}
+                  </Section>
                 )}
 
                 {m.role === 'host' && (

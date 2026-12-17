@@ -64,7 +64,7 @@ export default function BoardArtworkManagerModal({
   character: Character;
   token: BoardToken;
   onClose: () => void;
-  onSave: (patch: Partial<BoardToken>) => void;
+  onSave: (patch: Partial<BoardToken>, artworkCleared?: boolean) => void;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -323,7 +323,7 @@ export default function BoardArtworkManagerModal({
     } else {
       patch.boardArtworkSource = boardArtworkSource;
     }
-    onSave(patch);
+    onSave(patch, artworkCleared);
     onClose();
   };
 

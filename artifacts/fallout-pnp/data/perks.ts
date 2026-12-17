@@ -1,11 +1,11 @@
-import type { Character, CharacterSkills, RaceType, SPECIALStats, SkillType } from '@/context/types';
-import { calcBaseSkills } from './derived';
-import { computePerkStatBonuses } from './effects';
-import { applyImmediateTraitSpecial, calculateRebasedEffectiveSkills } from './effectiveRules';
-import { breakTheRulesWaivesRequirements } from './breakTheRules';
-import { UNCONDITIONAL_ARMOR_CLASS_PERKS } from './unconditionalArmorClassPerks';
-import { RAD_RESIST_PERK_BONUSES } from './radiation';
-import { evaluateRaceTagPerkEligibility } from './races';
+import type { Character, CharacterSkills, RaceType, SPECIALStats, SkillType } from '../context/types.ts';
+import { calcBaseSkills } from './derived.ts';
+import { computePerkStatBonuses } from './effects.ts';
+import { applyImmediateTraitSpecial, calculateRebasedEffectiveSkills } from './effectiveRules.ts';
+import { breakTheRulesWaivesRequirements } from './breakTheRules.ts';
+import { UNCONDITIONAL_ARMOR_CLASS_PERKS } from './unconditionalArmorClassPerks.ts';
+import { RAD_RESIST_PERK_BONUSES } from './radiation.ts';
+import { evaluateRaceTagPerkEligibility } from './races.ts';
 
 export type PerkCategory = 'combat' | 'defense' | 'utility' | 'social' | 'survival' | 'racial';
 

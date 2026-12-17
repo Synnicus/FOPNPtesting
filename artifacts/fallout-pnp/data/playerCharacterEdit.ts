@@ -1,16 +1,20 @@
 import {
   COMBAT_SKILLS, SUPPORT_SKILLS,
-  type Armor, type Character, type CharacterPerk, type Fo3Appearance, type SkillType, type Weapon,
+  type Armor, type Character, type CharacterPerk, type CustomPerkDefinition, type Fo3Appearance, type SkillType, type Weapon,
 } from '../context/types.ts';
 import { calcBaseSkills } from './derived.ts';
 import { calculatePerkCadence, calculateTagSkillRules, calculateTotalSkillPointPool } from './effectiveRules.ts';
 import { breakTheRulesPendingAfterPurchase } from './breakTheRules.ts';
 import { MAX_TRAITS, canTakeTrait, getTraitById } from './traits.ts';
 import { canTakePerk, getPerkById } from './perks.ts';
+import {
+  customPerkAsPerk, reverseCustomPerkOneTimeGrants, reverseCustomPerkOneTimeGrantsAboveRank,
+  syncCustomPerkOneTimeGrants,
+} from './customRules.ts';
 import { getCharacterRaceDefinition, RACES } from './races.ts';
 import { permanentIntelligence, recomputeCharacterDerived } from './recomputeDerived.ts';
 import { canChangeSkillTag, reconcileUnspentSkillPoints } from './skillAdvancement.ts';
-import { validatePlayerAppearanceUpdate } from './multiplayer.ts';
+import { assetLengthFromId } from './multiplayerSync.ts';
 
 const ALL_SKILLS: SkillType[] = [...COMBAT_SKILLS, ...SUPPORT_SKILLS];
 
@@ -38,6 +42,14 @@ export interface PlayerCharacterEditIntent {
   portraitAssetId?: string | null;
   boardImageAssetId?: string | null;
   fo3Appearance?: Fo3Appearance | null;
+}
+
+export function normalizePlayerFo3Appearance(value: Fo3Appearance | null, race: string): Fo3Appearance | undefined {
+  if (value === null) return undefined;
+  const next: Fo3Appearance = { ...value };
+  delete next.extraModels;
+  if (next.hairColor !== undefined && next.hairColor > 0xffffff) delete next.hairColor;
+  return next;
 }
 
 const EDIT_KEYS = [
@@ -83,19 +95,24 @@ export function validatePlayerCharacterEdit(value: unknown): value is PlayerChar
     if (!offset || typeof offset.x !== 'number' || typeof offset.y !== 'number'
       || !(offset.x >= 0 && offset.x <= 1 && offset.y >= 0 && offset.y <= 1)) return false;
   }
-  return validatePlayerAppearanceUpdate({
-    id: intent.id, characterId: intent.characterId,
-    ...(intent.portraitAssetId !== undefined ? { portraitAssetId: intent.portraitAssetId } : {}),
-    ...(intent.boardImageAssetId !== undefined ? { boardImageAssetId: intent.boardImageAssetId } : {}),
-    ...(intent.fo3Appearance !== undefined ? { fo3Appearance: intent.fo3Appearance } : {}),
-  });
+  const validAsset = (id: unknown) => id === undefined || id === null
+    || (typeof id === 'string' && assetLengthFromId(id) !== null);
+  if (!validAsset(intent.portraitAssetId) || !validAsset(intent.boardImageAssetId)) return false;
+  if (intent.fo3Appearance !== undefined && intent.fo3Appearance !== null) {
+    if (!intent.fo3Appearance || typeof intent.fo3Appearance !== 'object' || Array.isArray(intent.fo3Appearance)) return false;
+    if (JSON.stringify(intent.fo3Appearance).length > 12_000) return false;
+  }
+  return true;
 }
 
 /** What a player may edit locally. Private GM notes and large artwork never leave the host in this payload. */
 export function buildPlayerEditableCharacter(character: Character): Character {
   const { biography: _biography, portrait: _portrait, boardAppearance, ...rest } = character;
   const board = boardAppearance ? { ...boardAppearance } : undefined;
-  if (board) delete board.imageDataUri;
+  if (board) {
+    delete board.imageDataUri;
+    delete board.modelDataUri;
+  }
   return { ...rest, ...(board ? { boardAppearance: board } : {}) } as Character;
 }
 
@@ -146,6 +163,7 @@ export function diffPlayerCharacterEdit(original: Character, edited: Character):
 export interface PlayerEditEnvironment {
   allWeapons: Pick<Weapon, 'id'>[];
   allArmor: Pick<Armor, 'id' | 'slot'>[];
+  customPerks?: CustomPerkDefinition[];
   /** True when the GM has limited players to their own turn and it is not this character's turn. */
   equipmentLocked: boolean;
   /** Raw image data a peer uploaded for an asset ID, or undefined when the upload is incomplete. */
@@ -219,12 +237,14 @@ export function applyPlayerCharacterEdit(
       if (!rankChanged) {
         if (before) {
           const bonus = after?.bonusTaggedSkill ?? before.bonusTaggedSkill;
+          if (bonus !== before.bonusTaggedSkill) changes.push(`perk ${id}`);
           perks.push(bonus ? { ...before, bonusTaggedSkill: bonus } : before);
         }
         continue;
       }
-      const def = getPerkById(id);
-      if (!def) return reject('Custom or unknown perks can only be changed by the GM.');
+      const customDefinition = env.customPerks?.find(perk => perk.id === id);
+      const def = getPerkById(id) ?? (customDefinition ? customPerkAsPerk(customDefinition) : undefined);
+      if (!def) return reject('That perk is not available in this campaign.');
       if (id === 'here_and_now' || before?.replacedTrait || before?.appliedXpBonus
         || before?.appliedCustomPerkGrants?.length) {
         return reject(`${def.name} changes XP or traits, so only the GM can add or remove it.`);
@@ -245,9 +265,36 @@ export function applyPlayerCharacterEdit(
       advancementChanged = true;
     }
     if (advancementChanged || changes.some(change => change.startsWith('perk '))) {
+      for (const id of ids) {
+        const before = owned.get(id);
+        const after = incoming.get(id);
+        const previousRank = before?.rank ?? 0;
+        const nextRank = after?.rank ?? 0;
+        if (previousRank === nextRank) continue;
+        const customDefinition = env.customPerks?.find(perk => perk.id === id);
+        if (customDefinition && nextRank > 0) {
+          if (!next.perks.some(perk => perk.perkId === id)) {
+            next = { ...next, perks: [...next.perks, { perkId: id, rank: 0, takenAtLevel: current.level }] };
+          }
+          next = syncCustomPerkOneTimeGrants(next, customDefinition, previousRank, nextRank);
+        } else if (customDefinition && previousRank > 0 && nextRank === 0) {
+          next = reverseCustomPerkOneTimeGrants(next, id);
+        } else if (customDefinition && nextRank < previousRank) {
+          next = reverseCustomPerkOneTimeGrantsAboveRank(next, id, nextRank);
+        }
+      }
+      next = {
+        ...next,
+        perks: perks.map(perk => {
+          const withGrants = next.perks.find(item => item.perkId === perk.perkId);
+          return withGrants?.appliedCustomPerkGrants
+            ? { ...perk, appliedCustomPerkGrants: withGrants.appliedCustomPerkGrants }
+            : perk;
+        }),
+      };
       const race = getCharacterRaceDefinition(next) ?? RACES[0];
       const cadence = calculatePerkCadence(race.perksPerLevels ?? 3, next.traits);
-      const used = perks.reduce((sum, perk) => sum + perk.rank, 0);
+      const used = next.perks.reduce((sum, perk) => sum + perk.rank, 0);
       const usedBefore = current.perks.reduce((sum, perk) => sum + perk.rank, 0);
       if (used > usedBefore && used > Math.floor(next.level / cadence)) return reject('You do not have enough perk points.');
       const trackers = { ...(next.perkTrackers ?? {}) };

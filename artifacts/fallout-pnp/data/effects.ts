@@ -1,4 +1,4 @@
-import type { ActiveEffect, Character, CustomConsumable, SPECIALStats } from '@/context/types';
+import type { ActiveEffect, Character, CustomConsumable, SPECIALStats } from '../context/types.ts';
 import type { Chem, ChemStage } from './chems.ts';
 import { getChem } from './chems.ts';
 import { computeConditionModifiers } from './conditions.ts';

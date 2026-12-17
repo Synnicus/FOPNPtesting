@@ -108,6 +108,7 @@ import { refundPerk } from '@/data/perkRefund';
 import { permanentIntelligence, recomputeCharacterDerived } from '@/data/recomputeDerived';
 import { getCharacterPerkReminders } from '@/data/perkReminders';
 import { hasUnsavedCharacterChanges, snapshotCharacterDraft } from '@/data/characterDraft';
+import { diffPlayerCharacterEdit } from '@/data/playerCharacterEdit';
 import { CONDITION_IDS, computeConditionModifiers, getAllConditionDefinitions, isAddictionStatusId, isHealingBlocked, resolveHpChange, setCharacterAddiction } from '@/data/conditions';
 import { getLegacyPremadeRepairCandidateWeaponIds } from '@/data/condition';
 import {
@@ -415,8 +416,9 @@ function ConfirmModal({ visible, title, message, confirmLabel, cancelLabel, conf
 }
 
 // ─── Character Form Modal ─────────────────────────────────────────────────────
-function CharacterFormModal({ character, onSave, onClose, visible }: {
-  character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean;
+function CharacterFormModal({ character, onSave, onClose, visible, playerEditMode = false, onPlayerPortraitCleared, onPlayerBoardImageCleared }: {
+  character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean; playerEditMode?: boolean;
+  onPlayerPortraitCleared?: () => void; onPlayerBoardImageCleared?: () => void;
 }) {
   const { locale } = useLocalization();
   const colors = useColors();
@@ -430,20 +432,24 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const modalTopInset = mobileWebLandscape ? 8 : Math.max(insets.top, Platform.OS === 'web' ? 67 : 56);
   const {
     allWeapons, allArmor, allAmmo, ammoWeightProfiles, ammoWeightEnabled, campaignRuleTags,
-    customConsumables, customTools, customPerks, hardcoreRadiationRules,
+    customConsumables, customTools, customPerks: campaignCustomPerks, hardcoreRadiationRules,
     mutantGhoulRadiationRules, ghoulRadiationHealingOption,
     customRaces, campaignRaceTags, saveCustomRaces, saveCampaignRaceTags, campaignStatuses,
     customCombatVoiceProfiles, saveCustomCombatVoiceProfiles,
     addCombatLogEntry,
   } = useApp();
+  const customPerks = playerEditMode
+    ? multiplayer.assignedCharacter?.customPerks ?? campaignCustomPerks
+    : campaignCustomPerks;
   const resolvePerkById = useCallback((perkId: string) => {
     const builtIn = getPerkById(perkId);
     if (builtIn) return builtIn;
     const custom = customPerks.find(perk => perk.id === perkId);
     return custom ? customPerkAsPerk(custom) : undefined;
   }, [customPerks]);
-  const [char, setChar] = useState<Character>(character ?? makeDefaultCharacter());
+  const [char, setCharState] = useState<Character>(character ?? makeDefaultCharacter());
   const [advancedAppearanceOpen, setAdvancedAppearanceOpen] = useState(false);
+  const [playerBoardArtworkOpen, setPlayerBoardArtworkOpen] = useState(false);
   const fo3Active = useFo3Assets();
   const advancedPreviewBoard = useMemo(() => createTacticalBoard(), []);
   const advancedPreviewToken = useMemo(
@@ -458,6 +464,27 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const initialDraftRef = useRef<unknown>(snapshotCharacterDraft(char));
   const [showUnsavedChangesPrompt, setShowUnsavedChangesPrompt] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
+  const setChar = useCallback<React.Dispatch<React.SetStateAction<Character>>>(action => {
+    setCharState(previous => {
+      const candidate = typeof action === 'function' ? action(previous) : action;
+      if (!playerEditMode) return candidate;
+      const allowed: Partial<Character> = {};
+      const keys: (keyof Character)[] = activeTab === 0
+        ? ['portrait', 'portraitFit', 'portraitOffset', 'boardAppearance', 'fo3Appearance']
+        : activeTab === 2
+          ? ['skills', 'unspentSkillPoints', 'taggedSkills']
+          : activeTab === 3
+            ? ['perks', 'perkTrackers', 'breakTheRulesPending']
+            : activeTab === 4
+              ? ['traits', 'unspentSkillPoints', 'skills', 'maxHp', 'maxAP', 'armorClass', 'sequence',
+                'radiationResistance', 'gasResistance', 'electricityResistance']
+              : activeTab === 5
+                ? ['equippedWeaponId', 'leftHandWeaponId', 'rightHandWeaponId', 'equippedBodyArmorId', 'equippedHelmetId', 'wearingGasMask']
+                : [];
+      for (const key of keys) (allowed as Record<string, unknown>)[key] = candidate[key];
+      return { ...previous, ...allowed };
+    });
+  }, [playerEditMode, activeTab]);
   const [specialPoolTotal, setSpecialPoolTotal] = useState(40);
   const [perkSearch, setPerkSearch] = useState('');
   const [showNaturalProt, setShowNaturalProt] = useState(false);
@@ -511,6 +538,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       // interrupted (e.g. modal dismissed by swipe while dragging).
       setCropDragging(false);
       setAdvancedAppearanceOpen(false);
+      setPlayerBoardArtworkOpen(false);
       setShowUnsavedChangesPrompt(false);
       setCustomRaceEditorVisible(false);
       setShowCustomPerkManager(false);
@@ -524,7 +552,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       return;
     }
     const c = character ?? makeDefaultCharacter();
-    setChar(c);
+    setCharState(c);
     setAdvancedAppearanceOpen(false);
     initialDraftRef.current = snapshotCharacterDraft(c);
     setShowUnsavedChangesPrompt(false);
@@ -1350,6 +1378,7 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   const perkList = useMemo(() =>
     [...PERKS, ...customPerks.map(customPerkAsPerk)].filter(p => {
       if (HIDDEN_PERK_PICKER_IDS.has(p.id)) return false;
+      if (playerEditMode && p.id === 'here_and_now') return false;
       if (perkSearch && !p.name.toLowerCase().includes(perkSearch.toLowerCase()) && !p.description.toLowerCase().includes(perkSearch.toLowerCase())) return false;
       return true;
     }), [perkSearch, customPerks]);
@@ -1486,6 +1515,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
   };
 
   const TABS = ['Basics', 'SPECIAL', 'Skills', 'Perks', 'Traits', 'Equipment', 'Inventory', 'Effects', 'Karma & Reputation'];
+  const visibleTabs = playerEditMode
+    ? [{ title: 'APPEARANCE', index: 0 }, { title: 'SKILLS', index: 2 }, { title: 'PERKS', index: 3 }, { title: 'TRAITS', index: 4 }, { title: 'EQUIPMENT', index: 5 }]
+    : TABS.map((title, index) => ({ title, index }));
   const INJURY_LOCATIONS: Injury['location'][] = INJURY_LOCATION_INFO.map(info => info.location);
 
   return (
@@ -1514,9 +1546,9 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
           style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card }}
           contentContainerStyle={{ paddingHorizontal: 8 }}
         >
-          {TABS.map((t, i) => (
-            <TouchableOpacity key={t} testID={t === 'Effects' ? 'character-editor-tab-effects' : t === 'SPECIAL' ? 'character-editor-tab-special' : t === 'Perks' ? 'character-editor-tab-perks' : undefined} style={{ paddingHorizontal: mobileWebLandscape ? 10 : 14, paddingVertical: mobileWebLandscape ? 8 : 12, borderBottomWidth: 2, borderBottomColor: activeTab === i ? colors.primary : 'transparent' }} onPress={() => { setCropDragging(false); setActiveTab(i); }}>
-              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: activeTab === i ? colors.primary : colors.mutedForeground }}>{t.toUpperCase()}</Text>
+          {visibleTabs.map(tab => (
+            <TouchableOpacity key={tab.index} testID={tab.title === 'Effects' ? 'character-editor-tab-effects' : tab.title === 'SPECIAL' ? 'character-editor-tab-special' : tab.title === 'Perks' ? 'character-editor-tab-perks' : undefined} style={{ paddingHorizontal: mobileWebLandscape ? 10 : 14, paddingVertical: mobileWebLandscape ? 8 : 12, borderBottomWidth: 2, borderBottomColor: activeTab === tab.index ? colors.primary : 'transparent' }} onPress={() => { setCropDragging(false); setActiveTab(tab.index); }}>
+              <Text style={{ fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, color: activeTab === tab.index ? colors.primary : colors.mutedForeground }}>{tab.title.toUpperCase()}</Text>
             </TouchableOpacity>
           ))}
         </ScrollableTabStrip>
@@ -1530,7 +1562,36 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
         >
 
           {/* ── BASICS ── */}
-          {activeTab === 0 && (
+          {activeTab === 0 && playerEditMode && (
+            <View style={{ gap: 12 }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: 11, textAlign: 'center' }}>
+                You can edit your portrait and visual appearance. The GM remains in control of your name, stats, notes, and inventory.
+              </Text>
+              <TouchableOpacity accessibilityRole="button" testID="player-character-edit-portrait" onPress={pickPortrait}
+                style={{ minHeight: 180, alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.primary, backgroundColor: colors.secondary }}>
+                {char.portrait ? <CharacterAvatar portrait={char.portrait} name={char.name} size={140} fit={char.portraitFit ?? 'cover'} offset={char.portraitOffset} />
+                  : <><Feather name="image" size={36} color={colors.primary} /><Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>CHOOSE PORTRAIT</Text></>}
+              </TouchableOpacity>
+              {char.portrait || multiplayer.assignedCharacter?.hasPortrait ? <TouchableOpacity accessibilityRole="button" testID="player-character-clear-portrait" onPress={() => {
+                setChar(current => ({ ...current, portrait: undefined }));
+                onPlayerPortraitCleared?.();
+              }}>
+                <Text style={{ color: colors.destructive, textAlign: 'center' }}>CLEAR PORTRAIT</Text>
+              </TouchableOpacity> : null}
+              <TouchableOpacity accessibilityRole="button" testID="player-character-edit-appearance" onPress={() => setPlayerBoardArtworkOpen(true)}
+                style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
+                <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold' }}>EDIT CUSTOM STANDEE SPRITE</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" testID="player-character-edit-fo3" onPress={() => setAdvancedAppearanceOpen(true)}
+                style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
+                <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold' }}>EDIT FO3/FNV APPEARANCE RECIPE</Text>
+              </TouchableOpacity>
+              <Text style={{ color: colors.mutedForeground, fontSize: 10, textAlign: 'center' }}>
+                Custom sprite images are uploaded to the GM before approval. FO3/FNV recipes use only form IDs; game files stay on each device.
+              </Text>
+            </View>
+          )}
+          {activeTab === 0 && !playerEditMode && (
             <>
               {/* Portrait banner — large preview using the full uploaded photo.
                   When cropping (cover), drag to reposition the crop focus; a tap
@@ -3442,13 +3503,32 @@ function CharacterFormModal({ character, onSave, onClose, visible }: {
       onSaveProfiles={saveCustomCombatVoiceProfiles}
       onClose={() => setShowVoiceProfileModal(false)}
     />
-    {advancedAppearanceOpen && fo3Active ? (
+    {advancedAppearanceOpen && (fo3Active || playerEditMode) ? (
       <Fo3CharacterCreatorModal
         board={advancedPreviewBoard}
         character={char}
         token={advancedPreviewToken}
         onClose={() => setAdvancedAppearanceOpen(false)}
+        remoteSearch={playerEditMode ? ((type, query) => multiplayer.searchFo3Catalog(char.id, type, query)) : undefined}
         onSave={appearance => setChar(current => ({ ...current, fo3Appearance: appearance }))}
+      />
+    ) : null}
+    {playerBoardArtworkOpen && playerEditMode ? (
+      <BoardArtworkManagerModal
+        board={advancedPreviewBoard}
+        character={char}
+        token={advancedPreviewToken}
+        onClose={() => setPlayerBoardArtworkOpen(false)}
+        onSave={(patch, artworkCleared) => {
+          setChar(current => ({
+            ...current,
+            boardAppearance: mergeCharacterBoardAppearance(
+              current.boardAppearance,
+              boardAppearancePatchFromTokenPatch(patch),
+            ),
+          }));
+          if (artworkCleared) onPlayerBoardImageCleared?.();
+        }}
       />
     ) : null}
     {advancedAppearanceOpen && !fo3Active ? (
@@ -3831,8 +3911,11 @@ export default function CharactersScreen() {
     restorePremadeWeaponCondition, customRaces,
   } = useApp();
   const { completeAction: completeCharacterTourAction } = useAppTour();
-  const connectedAsPlayer = useMultiplayer().role === 'player';
+  const multiplayer = useMultiplayer();
+  const connectedAsPlayer = multiplayer.role === 'player';
   const [editingChar, setEditingChar] = useState<Character | null>(null);
+  const [playerPortraitCleared, setPlayerPortraitCleared] = useState(false);
+  const [playerSpriteCleared, setPlayerSpriteCleared] = useState(false);
   const [editingVehicleCharacter, setEditingVehicleCharacter] = useState<Character | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState('');
@@ -4148,6 +4231,44 @@ export default function CharactersScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
+  const handlePlayerCharacterSave = async (edited: Character) => {
+    const assigned = multiplayer.assignedCharacter;
+    const original = editingChar;
+    if (!assigned || !original || original.id !== assigned.id) return;
+    const { fields } = diffPlayerCharacterEdit(original, edited);
+    try {
+      const appearance: { portraitAssetId?: string | null; boardImageAssetId?: string | null; fo3Appearance?: Character['fo3Appearance'] | null } = {};
+      if (playerPortraitCleared) {
+        appearance.portraitAssetId = null;
+      } else if (edited.portrait !== original.portrait) {
+        appearance.portraitAssetId = edited.portrait
+          ? await multiplayer.uploadAppearanceImage(assigned.id, edited.portrait)
+          : assigned.hasPortrait ? null : undefined;
+      }
+      const oldSprite = original.boardAppearance?.imageDataUri;
+      const newSprite = edited.boardAppearance?.imageDataUri;
+      if (playerSpriteCleared) {
+        appearance.boardImageAssetId = null;
+      } else if (newSprite !== oldSprite) {
+        appearance.boardImageAssetId = newSprite
+          ? await multiplayer.uploadAppearanceImage(assigned.id, newSprite)
+          : assigned.hasBoardImage ? null : undefined;
+      }
+      if (JSON.stringify(edited.fo3Appearance ?? null) !== JSON.stringify(original.fo3Appearance ?? null)) {
+        appearance.fo3Appearance = edited.fo3Appearance ?? null;
+      }
+      await multiplayer.submitPlayerCharacterEdit({
+        characterId: assigned.id,
+        ...fields,
+        ...appearance,
+      });
+      setShowForm(false);
+      setEditingChar(null);
+    } catch (cause) {
+      if (typeof window !== 'undefined') window.alert(cause instanceof Error ? cause.message : 'Could not send your sheet edits.');
+    }
+  };
+
   const renderCharacterCard = (item: Character, visibleCharacters: Character[]) => {
     const index = visibleCharacters.findIndex(character => character.id === item.id);
     if (item.vehicle) {
@@ -4259,7 +4380,37 @@ export default function CharactersScreen() {
     );
   };
 
-  if (connectedAsPlayer) return <LiveCharactersRoster />;
+  if (connectedAsPlayer) {
+    const openAssignedEditor = () => {
+      const editable = multiplayer.assignedCharacter?.editableCharacter;
+      if (!editable) return;
+      const syncedArt = multiplayer.syncedBoard?.characters.find(item => item.id === editable.id);
+      setPlayerPortraitCleared(false);
+      setPlayerSpriteCleared(false);
+      setEditingChar({
+        ...(editable as Character),
+        ...(syncedArt?.portrait ? { portrait: syncedArt.portrait } : {}),
+        ...(syncedArt?.boardAppearance?.imageDataUri
+          ? { boardAppearance: { ...editable.boardAppearance, imageDataUri: syncedArt.boardAppearance.imageDataUri } }
+          : {}),
+      });
+      setShowForm(true);
+    };
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <LiveCharactersRoster onEditOwn={openAssignedEditor} />
+        <CharacterFormModal
+          visible={showForm}
+          character={editingChar}
+          onSave={handlePlayerCharacterSave}
+          onClose={() => { setShowForm(false); setEditingChar(null); }}
+          playerEditMode
+          onPlayerPortraitCleared={() => setPlayerPortraitCleared(true)}
+          onPlayerBoardImageCleared={() => setPlayerSpriteCleared(true)}
+        />
+      </View>
+    );
+  }
 
   return (
     <View testID="landscape-screen-characters" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' ? (mobileWebLandscape ? 8 : 67) : 0 }}>
