@@ -60,6 +60,26 @@ test('visualizer attack rolls keep the attack popup open for both misses and hit
   assert.match(visualizer, /testID="combat-visualizer-open-damage"/);
 });
 
+test('calculator keeps resolved attack and damage steps visible in aiming-cost mode', () => {
+  assert.match(
+    mainScreen,
+    /!\(aimingSpendsAP && !apSpent && !burstFollowup && !attackResolved && !streamlinedRolled\)/,
+  );
+});
+
+test('campaign-copy players use the full calculator while board sync is pending', () => {
+  assert.match(mainScreen, /multiplayer\?\.role === 'player' && !multiplayer\.replicaStatus\.campaignCopy/);
+  assert.match(mainScreen, /multiplayer\?\.role !== 'player' \|\| !multiplayer\.replicaStatus\.campaignCopy/);
+  assert.match(mainScreen, /testID="player-combat-sync-status"/);
+});
+
+test('online calculator spends resources and applies damage through the GM', () => {
+  assert.match(mainScreen, /stage: 'spend'[\s\S]*?weaponId: weapon\?\.id \?\? null[\s\S]*?ammoCost: attackAmmoCostAtConfirmation/);
+  assert.match(mainScreen, /stage: 'result'/);
+  assert.match(mainScreen, /roll \$\{roll\} vs \$\{firstShotChance\}%/);
+  assert.match(mainScreen, /stage: 'damage'[\s\S]*?damage: totalDamage[\s\S]*?radiation: totalRadiationExposure/);
+});
+
 test('choosing a new visualizer target resets the resolved attack and reopens AIM', () => {
   assert.match(
     mainScreen,

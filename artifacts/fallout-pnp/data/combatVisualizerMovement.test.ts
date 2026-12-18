@@ -7,6 +7,7 @@ import { createMovementAnimation, sampleMovementAnimation } from '../components/
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
+const multiplayerVisualizer = readFileSync(resolve(testDirectory, '../components/MultiplayerCombatVisualizer.tsx'), 'utf8');
 const board3d = readFileSync(resolve(testDirectory, '../components/tactical/Board3DCanvas.tsx'), 'utf8');
 const board2d = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
 const tokenPanel = readFileSync(resolve(testDirectory, '../components/tactical/TokenPanel.tsx'), 'utf8');
@@ -345,16 +346,34 @@ test('initiative strip is omitted when no initiative order exists', () => {
   assert.doesNotMatch(visualizer, /Open the initiative tracker to set turn order\./);
 });
 
-test('ending a visualizer turn selects the new active character in the lower controls', () => {
-  assert.match(visualizer, /pendingEndTurnSelectionRef = useRef/);
-  assert.match(visualizer, /if \(!pending \|\| app\.initiativeEntries === pending\.entries\) return;[\s\S]*?setSelectedId\(activeId\)/);
-  assert.match(visualizer, /const nextActiveToken = activeId \? boardTokenFor\(activeId, board, chars\) : undefined/);
-  assert.match(visualizer, /canvas\.current\?\.focusOn\(nextActiveToken, true\)/);
+test('initiative changes focus offline and GM views, but online players only follow their own turn', () => {
+  const followTurnStart = visualizer.indexOf('const previousActiveId = previousActiveIdRef.current');
+  const followTurnEnd = visualizer.indexOf('const hudInitiativeEntry =', followTurnStart);
+  const followTurn = visualizer.slice(followTurnStart, followTurnEnd);
+  assert.match(followTurn, /if \(!activeId \|\| activeId === previousActiveId\) return/);
+  assert.match(followTurn, /const onlinePlayer = multiplayerCtx\?\.role === 'player'/);
+  assert.match(followTurn, /const assignedCharacterId = multiplayerCtx\?\.assignedCharacter\?\.id/);
+  assert.match(followTurn, /if \(onlinePlayer && assignedCharacterId !== activeId\) return/);
+  assert.match(followTurn, /setSelectedId\(activeId\)/);
+  assert.match(followTurn, /const activeToken = boardTokenFor\(activeId, board, chars\)/);
+  assert.match(followTurn, /canvas\.current\?\.focusOn\(activeToken, true\)/);
+  assert.doesNotMatch(visualizer, /pendingEndTurnSelectionRef/);
   const endTurnStart = visualizer.indexOf('onEndTurn={() => {');
   const endTurnEnd = visualizer.indexOf('\n              }}', endTurnStart);
   const handler = visualizer.slice(endTurnStart, endTurnEnd);
-  assert.match(handler, /pendingEndTurnSelectionRef\.current = \{ entries: app\.initiativeEntries, requestId \}/);
   assert.match(handler, /app\.nextTurn\(\)/);
+});
+
+test('the online-player fallback camera follows only the assigned character turn', () => {
+  const focusStart = multiplayerVisualizer.indexOf('const previousActiveId = previousActiveIdRef.current');
+  const focusEnd = multiplayerVisualizer.indexOf('const live =', focusStart);
+  const turnFocus = multiplayerVisualizer.slice(focusStart, focusEnd);
+  assert.match(turnFocus, /if \(activeId === ownCharacterId\)/);
+  assert.match(turnFocus, /const ownToken = view\?\.board\?\.tokens\?\.find\(item => item\.characterId === ownCharacterId\)/);
+  assert.match(turnFocus, /setSelectedId\(ownCharacterId\)/);
+  assert.match(turnFocus, /canvas\.current\?\.focusOn\(ownToken, true\)/);
+  assert.match(multiplayerVisualizer, /<BoardCanvas\s+ref=\{canvas\}/);
+  assert.match(multiplayerVisualizer, /<Board3DCanvas\s+ref=\{canvas\}/);
 });
 
 test('turn camera focus smoothly pans in 2D and 3D without the cinematic-camera setting', () => {

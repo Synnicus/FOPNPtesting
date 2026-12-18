@@ -19,6 +19,7 @@ import HPBar from '@/components/HPBar';
 import CombatVisualizerModal from '@/components/CombatVisualizerModal';
 import LiveCombatMirror from '@/components/LiveCombatMirror';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
+import type { PlayerCombatActionIntent } from '@/data/multiplayer';
 import { findVehicleCrewAssignment } from '@/components/tactical/crew';
 import InitiativeSetupPanel from '@/components/InitiativeSetupPanel';
 import { AppTourTarget } from '@/components/AppTourTarget';
@@ -1089,6 +1090,21 @@ export default function CombatScreen() {
   const stackCombatantCards = windowWidth < 420 || fontScale > 1.2;
   const app = useApp();
   const multiplayer = useOptionalMultiplayer();
+  const submitOnlineCombatIntent = useCallback(async (
+    action: Omit<PlayerCombatActionIntent, 'id'>,
+  ): Promise<boolean> => {
+    if (multiplayer?.role !== 'player' || !multiplayer.replicaStatus.campaignCopy) return true;
+    try {
+      await multiplayer.submitCombatAction({
+        ...action,
+        summary: action.summary.trim().slice(0, 160),
+      });
+      return true;
+    } catch (error) {
+      notify('Combat action not shared', error instanceof Error ? error.message : 'Could not send this action to the GM.');
+      return false;
+    }
+  }, [multiplayer?.role, multiplayer?.replicaReady, multiplayer?.submitCombatAction]);
   const { completeAction } = useAppTour();
   const [isScreenFocused, setIsScreenFocused] = useState(false);
   const [isAppActive, setIsAppActive] = useState(
@@ -1407,6 +1423,7 @@ export default function CombatScreen() {
   // AP spent flag
   const [apSpent, setApSpentState] = useState(false);
   const apSpentRef = useRef(false);
+  const attackSpendPendingRef = useRef(false);
   const setApSpent = useCallback((value: boolean) => { apSpentRef.current = value; setApSpentState(value); }, []);
   // Local attack-session weapon. Null means the character's active weapon.
   const [attackWeaponId, setAttackWeaponId] = useState<string | null>(null);
@@ -2796,6 +2813,7 @@ export default function CombatScreen() {
     // on a successful hit, also roll 1d10; if <= Luck the hit is critical.
     let awaitingDivineFavor = false;
     let criticalFailure = false;
+    let criticalHit = false;
     if (hitSuccess) {
       const isCrit = resolveAttackCritical({
         hit: true,
@@ -2807,6 +2825,7 @@ export default function CombatScreen() {
         rollLuck: rollD10,
       });
       if (isCrit) {
+        criticalHit = true;
         setPrimaryIsCrit(true);
         if (isAimed && targetedBodyPart) {
           // Aimed crit: apply TARGETED_CRIT_EFFECTS[bodyPart].
@@ -2832,16 +2851,29 @@ export default function CombatScreen() {
       setShowCritFailModal(true);
       criticalFailure = true;
     }
+    if (attacker && defender && weapon && attackActor) {
+      const resultSummary = isBurst
+        ? `${attacker.name} fires ${weapon.name}: roll ${roll} vs ${firstShotChance}%, ${projectileHits.filter(Boolean).length}/${projectileHits.length} burst shots hit`
+        : `${attacker.name} attacks ${defender.name} with ${weapon.name}: roll ${roll} vs ${firstShotChance}% — ${hitSuccess ? criticalHit ? 'critical hit' : 'hit' : criticalFailure ? 'critical failure' : 'miss'}`;
+      void submitOnlineCombatIntent({
+        characterId: attackActor.id,
+        kind: 'attack',
+        stage: 'result',
+        summary: resultSummary,
+        apCost: 0,
+        targetCharacterId: defender.id,
+      });
+    }
     if (!hitSuccess && !awaitingDivineFavor && !criticalFailure && !isBurst) {
       recordAttackOutcome('misses', 0);
     }
 
     setTimeout(() => setRolling(false), 350);
-  }, [weaponBroken, attacker, weapon, shotChances, firstShotChance, totalCritChance, isAimed, targetedBodyPart,
+  }, [weaponBroken, attacker, attackActor, defender, weapon, shotChances, firstShotChance, totalCritChance, isAimed, targetedBodyPart,
       luckPerkApplies, customAttackPerkEffects.criticalOnLuckRoll, customAttackPerkEffects.automaticCritical,
       attackerLuck, spendAP, playCombatAttackSounds, attackRollReady,
       isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost,
-      playShotSequence, recordAttackAttempt, recordAttackOutcome]);
+      playShotSequence, recordAttackAttempt, recordAttackOutcome, submitOnlineCombatIntent]);
 
   const rollDiceFromVisualizer = useCallback(() => {
     rollDice();
@@ -2961,6 +2993,16 @@ export default function CombatScreen() {
     recordAttackAttempt(outcome === 'fail' ? 'manual critical failure' : 'manual critical hit');
     if (attackActor) app.recordTacticalAttack(attackActor.id);
     const confirmsHit = outcome === 'hit';
+    if (attacker && defender && weapon && attackActor) {
+      void submitOnlineCombatIntent({
+        characterId: attackActor.id,
+        kind: 'attack',
+        stage: 'result',
+        summary: `${attacker.name} resolves a manual critical ${confirmsHit ? 'hit' : 'failure'} against ${defender.name} with ${weapon.name}`,
+        apCost: 0,
+        targetCharacterId: defender.id,
+      });
+    }
     beginAttack();
     playShotSequence(confirmsHit ? (doubleShotActive ? [true, true] : [true]) : [false]);
     Haptics.notificationAsync(
@@ -2988,7 +3030,8 @@ export default function CombatScreen() {
     setCritFailNotes([]);
     setApSpent(false);
   }, [isBurst, weaponBroken, attacker, weapon,
-    doubleShotActive, playShotSequence, recordAttackAttempt, recordAttackOutcome, app.recordTacticalAttack, attackOutcomeReady]);
+    defender, attackActor, doubleShotActive, playShotSequence, recordAttackAttempt, recordAttackOutcome,
+    app.recordTacticalAttack, attackOutcomeReady, submitOnlineCombatIntent]);
 
   const rollStreamlined = useCallback(() => {
     if (boardAttackBlockRef.current) { notify('Board targeting', boardAttackBlockRef.current); return; }
@@ -3015,10 +3058,20 @@ export default function CombatScreen() {
     setStreamlinedRolled(true);
     setStreamlinedDmgResult(null);
     setShotDamages(null); setDamageApplied(false); setApSpent(false);
+    if (attacker && defender && weapon && attackActor) {
+      void submitOnlineCombatIntent({
+        characterId: attackActor.id,
+        kind: 'attack',
+        stage: 'result',
+        summary: `${attacker.name} fires ${weapon.name}: ${rolledHits}/${dice.length} burst shots hit`,
+        apCost: 0,
+        targetCharacterId: defender.id,
+      });
+    }
     if (rolledHits === 0) recordAttackOutcome('misses', 0);
-  }, [weaponBroken, attacker, weapon, burstShots,
+  }, [weaponBroken, attacker, attackActor, defender, weapon, burstShots,
     playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots, attackAmmoCost, isBurst, doubleShotActive,
-     playShotSequence, recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold, attackRollReady]);
+     playShotSequence, recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold, attackRollReady, submitOnlineCombatIntent]);
 
   const rollStreamlinedFromVisualizer = useCallback(() => {
     rollStreamlined();
@@ -3290,30 +3343,48 @@ export default function CombatScreen() {
     }
   }, [weapon, addEffect]);
 
-  const handleSpendAP = useCallback(() => {
-    if (!attackActor) return;
-    if (!attackerHasAP) {
-      notify('Not Enough AP', `${attackActor.name} needs ${effectiveAPCost} AP for this attack.`);
-      return;
+  const handleSpendAP = useCallback(async () => {
+    if (!attackActor || attackSpendPendingRef.current || apSpentRef.current) return;
+    attackSpendPendingRef.current = true;
+    try {
+      if (!attackerHasAP) {
+        notify('Not Enough AP', `${attackActor.name} needs ${effectiveAPCost} AP for this attack.`);
+        return;
+      }
+      if (!attackerHasAmmoForAttack) {
+        notify('Not Enough Ammo', `${isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack'} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded.`);
+        return;
+      }
+      const shared = await submitOnlineCombatIntent({
+        characterId: attackActor.id,
+        kind: 'attack',
+        stage: 'spend',
+        summary: `Confirmed ${weapon?.name ?? 'attack'} targeting ${defender?.name ?? 'target'}`,
+        apCost: effectiveAPCost,
+        targetCharacterId: defender?.id,
+        weaponId: weapon?.id ?? null,
+        ammoCharacterId: weaponAmmoOwner?.id ?? attacker?.id ?? attackActor.id,
+        ammoCost: attackAmmoCostAtConfirmation,
+      });
+      if (!shared) return;
+      if (!spendAttackResources(
+        attackActor.id,
+        weaponAmmoOwner?.id ?? attacker?.id ?? attackActor.id,
+        weapon?.id ?? null,
+        effectiveAPCost,
+        attackAmmoCostAtConfirmation,
+      )) {
+        notify('Attack Not Confirmed', 'AP or loaded ammunition changed. Check both, then confirm the attack again.');
+        return;
+      }
+      setApSpent(true);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } finally {
+      attackSpendPendingRef.current = false;
     }
-    if (!attackerHasAmmoForAttack) {
-      notify('Not Enough Ammo', `${isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack'} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded.`);
-      return;
-    }
-    if (!spendAttackResources(
-      attackActor.id,
-      weaponAmmoOwner?.id ?? attacker?.id ?? attackActor.id,
-      weapon?.id ?? null,
-      effectiveAPCost,
-      attackAmmoCostAtConfirmation,
-    )) {
-      notify('Attack Not Confirmed', 'AP or loaded ammunition changed. Check both, then confirm the attack again.');
-      return;
-    }
-    setApSpent(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, [attackActor, attacker, weapon, effectiveAPCost, attackerHasAP, attackerHasAmmoForAttack,
-    attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, weaponAmmoOwner, spendAttackResources]);
+    attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, weaponAmmoOwner,
+    spendAttackResources, submitOnlineCombatIntent, defender]);
 
   // Aiming Costs Attack AP: choosing a target in the visualizer spends the attack's AP once.
   const [aimSpendRequest, setAimSpendRequest] = useState(0);
@@ -4252,7 +4323,7 @@ export default function CombatScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
   }, [app.addCombatLogEntry, attacker?.id, defender, aimedCritPart, aimedCritTarget, selectedVehicleDamageSystem?.name, pickLimbSide, addInjury, makeInjury, setPosition, setKnockedOut, updateAttackAttemptWithCritical]);
 
-  const handleApplyDamage = useCallback(() => {
+  const handleApplyDamage = useCallback(async () => {
     const firePackHit = !!defender
       && !defender.vehicle
       && weapon?.id === 'flamer'
@@ -4262,6 +4333,42 @@ export default function CombatScreen() {
       && (!selectedVehicleDamageSystem || !isVehicleSystemElectronic(selectedVehicleDamageSystem))) return;
     if (!defender || attackApplied.current || (totalDamage === 0 && totalRadiationExposure === 0 && !hasAppliedPoison && !firePackHit)) return;
     attackApplied.current = true;
+    if (attacker && attackActor) {
+      const shared = await submitOnlineCombatIntent({
+        characterId: attackActor.id,
+        kind: 'attack',
+        stage: 'damage',
+        summary: `${attacker.name} applies ${totalDamage} damage to ${defender.name}${totalRadiationExposure > 0 ? ` and ${totalRadiationExposure} radiation` : ''}${hasAppliedPoison ? ' with poison exposure' : ''}${critTableEntry ? ` (${critTableEntry.title})` : ''}`,
+        apCost: 0,
+        targetCharacterId: defender.id,
+        damage: totalDamage,
+        damagingHits: shotDamages?.filter(damage => damage && damage.physicalDmg > 0).length ?? 0,
+        location: targetedBodyPart ?? undefined,
+        vehicleSystemId: selectedVehicleDamageSystem?.id,
+        empAttack,
+        explosiveAttack: explosiveVehicleAttack,
+        firePackHit,
+        armorBypassCritical: !!critTableEntry?.bypassesArmor,
+        radiation: totalRadiationExposure,
+        weaponName: weapon?.name ?? 'Unarmed attack',
+        poisonEffects: [
+          ...appliedPoisonResults.map(result => ({
+            targetCharacterId: defender.id,
+            poisonType: result.poison.type,
+            effectText: result.poison.effectText,
+          })),
+          ...appliedPoisonStreamResults.map(result => ({
+            targetCharacterId: result.targetId,
+            poisonType: result.poison.type,
+            effectText: result.poison.effectText,
+          })),
+        ],
+      });
+      if (!shared) {
+        attackApplied.current = false;
+        return;
+      }
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     if (totalDamage > 0 || firePackHit) applyCombatDamage(attackReceipt.current, defender.id, totalDamage,
       shotDamages?.filter(d => d && d.physicalDmg > 0).length ?? 0, targetedBodyPart ?? undefined,
@@ -4292,7 +4399,7 @@ export default function CombatScreen() {
       );
     }
     setDamageApplied(true);
-  }, [app.addCombatLogEntry, critTableEntry, critEffectNotes, defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, appliedPoisonStreamResults, applyCombatDamage, shotDamages, shotResults, targetedBodyPart, selectedVehicleDamageSystem, attacker?.id, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, applyPoisonStreamExposure, primaryIsCrit, isBurst, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact, recordAttackOutcome, weapon?.id, loadedAmmo?.id]);
+  }, [app.addCombatLogEntry, critTableEntry, critEffectNotes, defender, totalDamage, totalRadiationExposure, hasAppliedPoison, appliedPoisonResults, appliedPoisonStreamResults, applyCombatDamage, shotDamages, shotResults, targetedBodyPart, selectedVehicleDamageSystem, attacker, attackActor, empAttack, explosiveVehicleAttack, adjustRadiation, applyPoisonExposure, applyPoisonStreamExposure, primaryIsCrit, isBurst, isAimed, aimedCritPart, aimedCritApplied, applyAimedCritEffect, playCombatImpact, recordAttackOutcome, weapon?.id, loadedAmmo?.id, submitOnlineCombatIntent]);
 
   // Apply a critical-hit table entry to the defender (shared by the 1d10 roll
   // and the manual "player rolled in real life" selection).
@@ -5061,45 +5168,47 @@ export default function CombatScreen() {
   let initiativeTrackerContent: React.ReactNode = null;
   const renderCombatPanel = (aimPopup = false) => (
     <View testID="landscape-screen-combat-calculator" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === 'web' && !showBoard ? insets.top : 0 }}>
-      <TacticalHeaderContainer
-        compact={mobileWebLandscape}
-        testID="combat-calculator-header"
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: mobileWebLandscape ? 10 : 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>
-            COMBAT CALCULATOR
-          </Text>
-          <TacticalHeaderIconButton
-            icon="clock"
-            a11y={combatActive ? `Round ${currentRound} tracker` : 'Initiative and round tracker'}
-            testID="initiative-round-tracker-toggle"
-            active={showRoundTracker}
-            expanded={showRoundTracker}
-            compact={mobileWebLandscape}
-            onPress={() => {
-              if (showRoundTracker) closeInitiativeTracker();
-              else openInitiativeTracker();
-            }}
-          />
-          {!showBoard && (
-            <AppTourTarget
-              id="combat.openVisualizer"
-            >
-              <TacticalHeaderIconButton
-                icon="image"
-                a11y="Open combat visualizer"
-                testID="open-combat-visualizer"
-                compact={mobileWebLandscape}
-                onPress={() => {
-                  setUseBoardRange(true);
-                  setShowBoard(true);
-                  completeAction('combat-visualizer-opened');
-                }}
-              />
-            </AppTourTarget>
-          )}
-        </View>
-      </TacticalHeaderContainer>
+      {!aimPopup && (
+        <TacticalHeaderContainer
+          compact={mobileWebLandscape}
+          testID="combat-calculator-header"
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: mobileWebLandscape ? 10 : 11, fontWeight: '900', color: colors.primary, letterSpacing: 1.4 }}>
+              COMBAT CALCULATOR
+            </Text>
+            <TacticalHeaderIconButton
+              icon="clock"
+              a11y={combatActive ? `Round ${currentRound} tracker` : 'Initiative and round tracker'}
+              testID="initiative-round-tracker-toggle"
+              active={showRoundTracker}
+              expanded={showRoundTracker}
+              compact={mobileWebLandscape}
+              onPress={() => {
+                if (showRoundTracker) closeInitiativeTracker();
+                else openInitiativeTracker();
+              }}
+            />
+            {!showBoard && (
+              <AppTourTarget
+                id="combat.openVisualizer"
+              >
+                <TacticalHeaderIconButton
+                  icon="image"
+                  a11y="Open combat visualizer"
+                  testID="open-combat-visualizer"
+                  compact={mobileWebLandscape}
+                  onPress={() => {
+                    setUseBoardRange(true);
+                    setShowBoard(true);
+                    completeAction('combat-visualizer-opened');
+                  }}
+                />
+              </AppTourTarget>
+            )}
+          </View>
+        </TacticalHeaderContainer>
+      )}
       <ScrollView
         ref={combatScrollRef}
         style={{ flex: 1 }}
@@ -5112,6 +5221,14 @@ export default function CombatScreen() {
       >
         {!!app.tacticalError && <Text style={{ color: colors.destructive }}>{app.tacticalError}</Text>}
         {!!boardAttackBlock && <Text style={{ color: colors.destructive }}>{boardAttackBlock}</Text>}
+        {multiplayer?.role === 'player' && multiplayer.replicaStatus.campaignCopy && multiplayer.intentResult && (
+          <Text
+            testID="player-combat-sync-status"
+            style={{ color: multiplayer.intentResult.ok ? colors.primary : colors.destructive, fontSize: 11, textAlign: 'center' }}
+          >
+            GM: {multiplayer.intentResult.message}
+          </Text>
+        )}
         {pendingVehicleTreadCrashes.filter(event => event.dismissed).map(event => (
           <TouchableOpacity
             key={event.id}
@@ -6140,7 +6257,7 @@ export default function CombatScreen() {
         )}
 
         </>
-        {!(aimingSpendsAP && !apSpent && !burstFollowup) && (<>
+        {!(aimingSpendsAP && !apSpent && !burstFollowup && !attackResolved && !streamlinedRolled) && (<>
         {/* ─── Chance to Hit ─── */}
         {canConfigureAttack && (
           <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
@@ -7629,7 +7746,7 @@ export default function CombatScreen() {
   };
   usePreventRemove(hasBackLayer, dismissTopmostBackLayer);
   return <>
-    {!showBoard && (multiplayer?.role === 'player' && !multiplayer.replicaReady
+    {!showBoard && (multiplayer?.role === 'player' && !multiplayer.replicaStatus.campaignCopy
       ? <LiveCombatMirror onOpenVisualizer={() => setShowBoard(true)} />
       : combatPanel)}
     {showBoard && <CombatVisualizerModal

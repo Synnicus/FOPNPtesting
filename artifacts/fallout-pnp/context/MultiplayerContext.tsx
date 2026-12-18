@@ -13,6 +13,8 @@ import {
   EMPTY_LIVE_COMBAT,
   type LiveCombatState,
   isSessionSnapshot,
+  validatePlayerCampaignCopyStatusIntent,
+  validatePlayerCharacterAssignmentIntent,
   validatePlayerCombatAction,
   validatePlayerAppearanceUpdate,
   validatePlayerIntentResult,
@@ -23,6 +25,9 @@ import {
   validatePlayerTokenMove,
   type AssignedCharacterSheet,
   type PlayerCombatActionIntent,
+  type PlayerCampaignCopyStatus,
+  type PlayerCampaignCopyStatusIntent,
+  type PlayerCharacterAssignmentIntent,
   type PlayerAppearanceUpdateIntent,
   type PlayerDMMessage,
   type PlayerDMMessageIntent,
@@ -57,6 +62,7 @@ import {
 import { getFo3Library } from '@/data/fo3/library';
 import { searchRecords, type Fo3Record, type Fo3RecordType } from '@/data/fo3/esm';
 import { FO3_RACE_KEYS, listIdleAnimations, resolveFo3Subject } from '@/data/fo3/mapping';
+import { makePoisonedEffect } from '@/data/poisonEffects';
 import type { Fo3Appearance } from '@/context/types';
 import type { Character } from '@/context/types';
 import {
@@ -257,6 +263,7 @@ interface MultiplayerContextValue {
   /** True once a player device holds the GM's full campaign and can run the real combat screens. */
   replicaReady: boolean;
   replicaStatus: { campaignCopy: boolean; board: boolean; error: string | null };
+  playerCampaignCopyStatuses: Record<string, PlayerCampaignCopyStatus>;
   /** Players: images received over peer-to-peer streaming versus images the board references. */
   syncProgress: { have: number; total: number };
   /** Aim lines other people are showing: relayed player aims plus the GM's live calculator target. */
@@ -292,6 +299,8 @@ interface MultiplayerContextValue {
   setDisplayName: (displayName: string) => void;
   setDiscordIdentity: (discordUserId: string | null) => void;
   assignCharacter: (userId: string, characterId: string | null) => void;
+  requestCharacterAssignment: (characterId: string) => Promise<void>;
+  pushCampaignCopy: () => Promise<void>;
   sendDMMessage: (message: string) => Promise<void>;
   /** Player-to-host, host-validated tactical token movement. */
   submitTokenMove: (characterId: string, cell: { q: number; r: number }) => Promise<void>;
@@ -364,6 +373,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const replicaDataRef = useRef<Record<string, unknown> | null>(null);
   const [replicaTransferError, setReplicaTransferError] = useState<string | null>(null);
   const [replicaNonce, setReplicaNonce] = useState(0);
+  const [playerCampaignCopyStatuses, setPlayerCampaignCopyStatuses] = useState<Record<string, PlayerCampaignCopyStatus>>({});
+  const campaignCopyAckedRef = useRef(false);
   const replicaStateRef = useRef<import('trystero').SharedState<Record<string, unknown> | null> | null>(null);
   const aimActionRef = useRef<import('trystero').MessageAction<AimLine> | null>(null);
   const aimLastRef = useRef('');
@@ -375,8 +386,16 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const requestActionRef = useRef<import('trystero').MessageAction<PlayerDMMessageIntent> | null>(null);
   const playerMoveActionRef = useRef<import('trystero').MessageAction<PlayerTokenMoveIntent> | null>(null);
   const playerCombatActionRef = useRef<import('trystero').MessageAction<PlayerCombatActionIntent> | null>(null);
+  const playerAssignmentActionRef = useRef<import('trystero').MessageAction<PlayerCharacterAssignmentIntent> | null>(null);
+  const replicaPushActionRef = useRef<import('trystero').MessageAction<{ refresh: true }> | null>(null);
+  const replicaStatusActionRef = useRef<import('trystero').MessageAction<PlayerCampaignCopyStatusIntent> | null>(null);
   const playerAppearanceActionRef = useRef<import('trystero').MessageAction<PlayerAppearanceUpdateIntent> | null>(null);
   const playerCharacterEditActionRef = useRef<import('trystero').MessageAction<PlayerCharacterEditIntent> | null>(null);
+  const pendingCombatActionResultsRef = useRef(new Map<string, {
+    resolve: () => void;
+    reject: (error: Error) => void;
+    timeout: ReturnType<typeof setTimeout>;
+  }>());
   const pendingCharacterEditsRef = useRef(new Map<string, { intent: PlayerCharacterEditIntent; peerId: string }>());
   const autoAcceptPlayerSheetEditsRef = useRef(true);
   const resolvePendingCharacterEditRef = useRef<((intent: PlayerCharacterEditIntent, peerId: string) => PlayerIntentResult) | null>(null);
@@ -512,6 +531,18 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       roles: [...info.roles],
     }));
     setPeers(nextPeers);
+    if (isHostRef.current) {
+      const connectedPlayerIds = nextPeers
+        .filter(peer => !peer.roles.includes('admin'))
+        .map(peer => peer.userId)
+        .filter((userId): userId is string => !!userId);
+      setPlayerCampaignCopyStatuses(current => {
+        const next = Object.fromEntries(connectedPlayerIds.map(userId => [userId, current[userId] ?? 'waiting']));
+        const unchanged = Object.keys(current).length === Object.keys(next).length
+          && Object.entries(next).every(([userId, copyStatus]) => current[userId] === copyStatus);
+        return unchanged ? current : next;
+      });
+    }
     const voices = voiceRef.current?.getAll() ?? {};
     setPeerSpeaking(Object.fromEntries(Object.entries(voices).map(([userId, voice]) => [userId, voice?.speaking === true])));
     if (!isHostRef.current) {
@@ -547,6 +578,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     requestActionRef.current = null;
     playerMoveActionRef.current = null;
     playerCombatActionRef.current = null;
+    playerAssignmentActionRef.current = null;
+    replicaPushActionRef.current = null;
+    replicaStatusActionRef.current = null;
+    campaignCopyAckedRef.current = false;
+    for (const [id, pending] of pendingCombatActionResultsRef.current) {
+      clearTimeout(pending.timeout);
+      pending.reject(new Error('The multiplayer session closed before the GM confirmed the action.'));
+      pendingCombatActionResultsRef.current.delete(id);
+    }
     playerAppearanceActionRef.current = null;
     playerCharacterEditActionRef.current = null;
     resolvePendingCharacterEditRef.current = null;
@@ -592,6 +632,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setCombatVisualizerRequested(false);
     setRequests([]);
     setAssignments({});
+    setPlayerCampaignCopyStatuses({});
     setError(null);
   }, []);
 
@@ -651,6 +692,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         validate: next => next === null || isReplicaData(next),
       });
       const replicaRequestAction = room.makeAction<{ request: true }>('replica-request');
+      const replicaPushAction = room.makeAction<{ refresh: true }>('replica-push', { roles: 'admin' });
+      const replicaStatusAction = room.makeAction<PlayerCampaignCopyStatusIntent>('replica-status');
       const replicaChunkAction = room.makeAction<import('@/data/replicaTransfer').ReplicaTransferChunk>('replica-transfer', { roles: 'admin' });
       const replicaTransferErrorAction = room.makeAction<{ message: string }>('replica-transfer-error', { roles: 'admin' });
       const playerPatchAction = room.makeAction<PlayerStatePatch>('player-state-patch');
@@ -682,6 +725,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const responseAction = room.makeAction<PlayerDMResponseIntent>('player-dm-response', { roles: 'admin' });
       const playerMoveAction = room.makeAction<PlayerTokenMoveIntent>('player-token-move');
       const playerCombatAction = room.makeAction<PlayerCombatActionIntent>('player-combat-action');
+      const playerAssignmentAction = room.makeAction<PlayerCharacterAssignmentIntent>('player-character-assignment');
       const playerAppearanceAction = room.makeAction<PlayerAppearanceUpdateIntent>('player-appearance-update');
       const playerCharacterEditAction = room.makeAction<PlayerCharacterEditIntent>('player-update-assigned-character');
       const intentResultAction = room.makeAction<PlayerIntentResult>('player-intent-result', { roles: 'admin' });
@@ -710,6 +754,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       responseActionRef.current = responseAction;
       playerMoveActionRef.current = playerMoveAction;
       playerCombatActionRef.current = playerCombatAction;
+      playerAssignmentActionRef.current = playerAssignmentAction;
+      replicaPushActionRef.current = replicaPushAction;
+      replicaStatusActionRef.current = replicaStatusAction;
       playerAppearanceActionRef.current = playerAppearanceAction;
       playerCharacterEditActionRef.current = playerCharacterEditAction;
       intentResultActionRef.current = intentResultAction;
@@ -752,7 +799,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (isHostRef.current || !ctx.roles.includes('admin')) return;
         const valid = next && isReplicaData(next) ? next : null;
         replicaDataRef.current = valid;
-        if (valid) setReplicaTransferError(null);
+        if (valid) {
+          setReplicaTransferError(null);
+          if (!campaignCopyAckedRef.current) {
+            campaignCopyAckedRef.current = true;
+            replicaStatusAction.send({ status: 'received' }).catch(() => {});
+          }
+        }
         setReplicaData(valid);
       }, { replay: true }));
       if (asHost) {
@@ -798,6 +851,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
             if (!isReplicaData(parsed)) return;
             replicaDataRef.current = parsed;
             setReplicaData(parsed);
+            if (!campaignCopyAckedRef.current) {
+              campaignCopyAckedRef.current = true;
+              replicaStatusAction.send({ status: 'received' }).catch(() => {});
+            }
           } catch {
             assembler.clear();
           }
@@ -805,12 +862,21 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         unsubsRef.current.push(replicaTransferErrorAction.onMessage((message, ctx) => {
           if (ctx.roles.includes('admin') && typeof message?.message === 'string' && message.message.length <= 160) {
             setReplicaTransferError(message.message);
+            replicaStatusAction.send({ status: 'error' }).catch(() => {});
           }
         }));
-        const requestCampaignCopy = () => {
-          if (isHostRef.current || replicaDataRef.current) return;
+        const requestCampaignCopy = (force = false) => {
+          if (isHostRef.current || (replicaDataRef.current && !force)) return;
           replicaRequestAction.send({ request: true }).catch(() => {});
         };
+        unsubsRef.current.push(replicaPushAction.onMessage((message, ctx) => {
+          if (!ctx.roles.includes('admin') || message?.refresh !== true) return;
+          campaignCopyAckedRef.current = false;
+          replicaDataRef.current = null;
+          setReplicaData(null);
+          setReplicaTransferError(null);
+          requestCampaignCopy(true);
+        }));
         requestCampaignCopy();
         const retryCampaignCopy = setInterval(requestCampaignCopy, 3000);
         unsubsRef.current.push(() => {
@@ -893,6 +959,53 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const reportIntent = (peerId: string, result: PlayerIntentResult) => {
         intentResultAction.send(result, { target: peerId }).catch(() => {});
       };
+      unsubsRef.current.push(replicaStatusAction.onMessage((message, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCampaignCopyStatusIntent(message)) return;
+        const userId = room.getPeers()[ctx.peerId]?.userId;
+        if (!userId) return;
+        setPlayerCampaignCopyStatuses(current => current[userId] === message.status
+          ? current
+          : { ...current, [userId]: message.status });
+      }));
+      unsubsRef.current.push(playerAssignmentAction.onMessage((intent, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCharacterAssignmentIntent(intent)) return;
+        const peer = room.getPeers()[ctx.peerId];
+        if (!peer?.userId) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The host could not verify this player account.' });
+        const now = Date.now();
+        const recent = (intentRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 20) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'Too many requests were sent. Wait a few seconds and try again.' });
+        }
+        recent.push(now);
+        intentRateRef.current.set(ctx.peerId, recent);
+        if (handledIntentIdsRef.current.has(intent.id)) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'This assignment request was already received.' });
+        }
+        handledIntentIdsRef.current.add(intent.id);
+        if (handledIntentIdsRef.current.size > 500) {
+          const first = handledIntentIdsRef.current.values().next().value;
+          if (first) handledIntentIdsRef.current.delete(first);
+        }
+        if (assignmentsRef.current[peer.userId]) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'You already have a character assigned.' });
+        }
+        if (restrictPlayersRef.current) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The GM requires character assignment requests through private messages.' });
+        }
+        const character = latestAppRef.current.characters.find(item =>
+          item.id === intent.characterId && item.type === 'pc' && !item.inStorage && !item.combatDevice);
+        if (!character) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That player character is no longer available.' });
+        }
+        if (Object.values(assignmentsRef.current).includes(intent.characterId)) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That character has already been assigned.' });
+        }
+        const next = { ...assignmentsRef.current, [peer.userId]: intent.characterId };
+        assignmentsRef.current = next;
+        setAssignments(next);
+        assignmentsStateRef.current?.set(next).catch(() => {});
+        reportIntent(ctx.peerId, { id: intent.id, ok: true, message: `You are now assigned to ${character.name}.` });
+      }));
       const acceptCharacterEdit = (intent: PlayerCharacterEditIntent, peerId: string): PlayerIntentResult => {
         const peer = room.getPeers()[peerId];
         if (!peer?.userId) {
@@ -983,7 +1096,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
         return activeEntry?.characterId === characterId;
       };
-      const allowIntent = (intentId: string, characterId: string, peerId: string): string | null => {
+      const allowIntent = (
+        intentId: string,
+        characterId: string,
+        peerId: string,
+        requireBoardToken = true,
+      ): string | null => {
         const now = Date.now();
         const recent = (intentRateRef.current.get(peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
         if (recent.length >= 20) return 'Too many actions were sent. Wait a few seconds and try again.';
@@ -999,7 +1117,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const assignedId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
         if (!assignedId || assignedId !== characterId) return 'The GM has not assigned that character to your account.';
         const actor = latestAppRef.current.characters.find(character => character.id === characterId && !character.inStorage);
-        if (!actor || !latestAppRef.current.tacticalBoard.tokens.some(token => token.characterId === characterId)) {
+        if (!actor || (requireBoardToken
+          && !latestAppRef.current.tacticalBoard.tokens.some(token => token.characterId === characterId))) {
           return 'That character is no longer on the tactical board.';
         }
         if (!playerTurnAllowed(characterId)) return 'The GM has locked actions to the active turn.';
@@ -1027,7 +1146,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       }));
       unsubsRef.current.push(playerCombatAction.onMessage((intent, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCombatAction(intent)) return;
-        const rejected = allowIntent(intent.id, intent.characterId, ctx.peerId);
+        const rejected = allowIntent(intent.id, intent.characterId, ctx.peerId, intent.stage === undefined || intent.stage === 'action');
         if (rejected) return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: rejected });
         const current = latestAppRef.current;
         const target = intent.targetCharacterId
@@ -1036,8 +1155,47 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (intent.targetCharacterId && !target) {
           return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The selected target is no longer available.' });
         }
-        if (intent.apCost > 0 && !current.spendAP(intent.characterId, intent.apCost)) {
-          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'That character does not have enough AP.' });
+        if (intent.poisonEffects?.some(effect =>
+          !current.characters.some(character => character.id === effect.targetCharacterId && !character.inStorage))) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'A poison target is no longer available.' });
+        }
+        if (intent.stage === 'spend') {
+          if (!current.spendAttackResources(
+            intent.characterId,
+            intent.ammoCharacterId!,
+            intent.weaponId ?? null,
+            intent.apCost,
+            intent.ammoCost!,
+          )) {
+            return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The attack resources changed or are no longer available.' });
+          }
+          return reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Attack AP and ammunition were charged by the GM.' });
+        }
+        if (intent.stage === 'damage') {
+          if (intent.damage! > 0 || intent.firePackHit) {
+            current.applyCombatDamage(
+              intent.id,
+              target!.id,
+              intent.damage!,
+              intent.damagingHits!,
+              intent.location,
+              intent.vehicleSystemId,
+              intent.characterId,
+              intent.empAttack,
+              intent.explosiveAttack,
+              intent.firePackHit,
+              intent.armorBypassCritical,
+            );
+          }
+          if (intent.radiation && !target!.vehicle) current.adjustRadiation(target!.id, intent.radiation);
+          for (const effect of intent.poisonEffects ?? []) {
+            current.addEffect(effect.targetCharacterId, makePoisonedEffect(
+              { type: effect.poisonType, effectText: effect.effectText },
+              intent.weaponName ?? 'Player attack',
+            ));
+          }
+          current.addCombatLogEntry(intent.summary.trim().slice(0, 160), 'damage', intent.characterId, target!.id);
+          return reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Damage was applied by the GM.' });
         }
         if (intent.kind === 'attack') current.recordTacticalAttack(intent.characterId);
         const actor = current.characters.find(character => character.id === intent.characterId);
@@ -1148,7 +1306,14 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         reportIntent(ctx.peerId, { id: intent.id, ok: true, message: 'Sheet edit sent to the GM for approval.' });
       }));
       unsubsRef.current.push(intentResultAction.onMessage((result, ctx) => {
-        if (isHostSender(ctx.roles) && validatePlayerIntentResult(result)) setIntentResult(result);
+        if (!isHostSender(ctx.roles) || !validatePlayerIntentResult(result)) return;
+        setIntentResult(result);
+        const pending = pendingCombatActionResultsRef.current.get(result.id);
+        if (!pending) return;
+        clearTimeout(pending.timeout);
+        pendingCombatActionResultsRef.current.delete(result.id);
+        if (result.ok) pending.resolve();
+        else pending.reject(new Error(result.message || 'The GM rejected this combat action.'));
       }));
       unsubsRef.current.push(fo3CatalogSearchAction.onMessage((request, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !isFo3CatalogSearchRequest(request)) return;
@@ -1390,6 +1555,46 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     });
   }, []);
 
+  const requestCharacterAssignment = useCallback(async (characterId: string) => {
+    if (role !== 'player') throw new Error('Only an online player can request a character assignment.');
+    if (restrictPlayers) throw new Error('The GM requires character requests through private messages.');
+    const action = playerAssignmentActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) throw new Error('Join a multiplayer session first.');
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (!host) throw new Error('The GM host is not connected yet.');
+    const intent: PlayerCharacterAssignmentIntent = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      characterId,
+    };
+    if (!validatePlayerCharacterAssignmentIntent(intent)) throw new Error('That character assignment request is not valid.');
+    await action.send(intent, { target: host[0] });
+  }, [restrictPlayers, role]);
+
+  const pushCampaignCopy = useCallback(async () => {
+    if (role !== 'host') throw new Error('Only the GM host can push campaign files.');
+    const room = roomRef.current;
+    const action = replicaPushActionRef.current;
+    if (!room || !action) throw new Error('Host a multiplayer session first.');
+    const players = Object.entries(room.getPeers()).filter(([, peer]) => !peer.roles.includes('admin'));
+    if (!players.length) throw new Error('No players are connected to receive campaign files.');
+    const userIds = players.map(([, peer]) => peer.userId).filter((userId): userId is string => !!userId);
+    setPlayerCampaignCopyStatuses(current => ({
+      ...current,
+      ...Object.fromEntries(userIds.map(userId => [userId, 'waiting' as const])),
+    }));
+    setReplicaNonce(value => value + 1);
+    try {
+      await Promise.all(players.map(([peerId]) => action.send({ refresh: true }, { target: peerId })));
+    } catch (cause) {
+      setPlayerCampaignCopyStatuses(current => ({
+        ...current,
+        ...Object.fromEntries(userIds.map(userId => [userId, 'error' as const])),
+      }));
+      throw cause instanceof Error ? cause : new Error('Could not push campaign files to the connected players.');
+    }
+  }, [role]);
+
   const setRestrictPlayers = useCallback((enabled: boolean) => {
     if (!isHostRef.current) return;
     setRestrictPlayersState(enabled);
@@ -1551,7 +1756,18 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     };
     if (!validatePlayerCombatAction(intent)) throw new Error('That combat action is not valid.');
-    await action.send(intent, { target: host[0] });
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        pendingCombatActionResultsRef.current.delete(intent.id);
+        reject(new Error('The GM did not confirm this combat action. Check the session connection.'));
+      }, 12_000);
+      pendingCombatActionResultsRef.current.set(intent.id, { resolve, reject, timeout });
+      action.send(intent, { target: host[0] }).catch(error => {
+        clearTimeout(timeout);
+        pendingCombatActionResultsRef.current.delete(intent.id);
+        reject(error instanceof Error ? error : new Error('Could not send this combat action.'));
+      });
+    });
   }, [role]);
 
   const uploadAppearanceImage = useCallback(async (characterId: string, data: string) => {
@@ -1806,12 +2022,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,
     playerForCharacter, voiceUnavailable, lobbyOpen, openLobby, closeLobby,
-    hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, sendDMMessage,
+    hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
     submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
     combatVisualizerRequested, respondToDMMessage,

@@ -153,6 +153,30 @@ export interface PlayerDMResponseIntent {
   comment: string;
 }
 
+export interface PlayerCharacterAssignmentIntent {
+  id: string;
+  characterId: string;
+}
+
+export type PlayerCampaignCopyStatus = 'waiting' | 'received' | 'error';
+export interface PlayerCampaignCopyStatusIntent {
+  status: PlayerCampaignCopyStatus;
+}
+
+export function validatePlayerCharacterAssignmentIntent(value: unknown): value is PlayerCharacterAssignmentIntent {
+  if (!value || typeof value !== 'object') return false;
+  const intent = value as Partial<PlayerCharacterAssignmentIntent>;
+  return safeId(intent.id) && safeId(intent.characterId)
+    && Object.keys(value).every(key => key === 'id' || key === 'characterId');
+}
+
+export function validatePlayerCampaignCopyStatusIntent(value: unknown): value is PlayerCampaignCopyStatusIntent {
+  if (!value || typeof value !== 'object') return false;
+  const intent = value as Partial<PlayerCampaignCopyStatusIntent>;
+  return ['waiting', 'received', 'error'].includes(intent.status ?? '')
+    && Object.keys(value).every(key => key === 'status');
+}
+
 /** A player's context only exposes their own messages; the host can see every player's inbox. */
 export function visibleDMHistory(
   messages: PlayerDMMessage[],
@@ -178,6 +202,21 @@ export interface PlayerCombatActionIntent {
   summary: string;
   apCost: number;
   targetCharacterId?: string;
+  stage?: 'action' | 'spend' | 'result' | 'damage';
+  weaponId?: string | null;
+  ammoCharacterId?: string;
+  ammoCost?: number;
+  damage?: number;
+  damagingHits?: number;
+  location?: string;
+  vehicleSystemId?: string;
+  empAttack?: boolean;
+  explosiveAttack?: boolean;
+  firePackHit?: boolean;
+  armorBypassCritical?: boolean;
+  radiation?: number;
+  weaponName?: string;
+  poisonEffects?: { targetCharacterId: string; poisonType: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G'; effectText: string }[];
 }
 
 export interface PlayerIntentResult {
@@ -208,11 +247,38 @@ export function validatePlayerTokenMove(value: unknown): value is PlayerTokenMov
 export function validatePlayerCombatAction(value: unknown): value is PlayerCombatActionIntent {
   if (!value || typeof value !== 'object') return false;
   const intent = value as Partial<PlayerCombatActionIntent>;
-  return safeId(intent.id) && safeId(intent.characterId)
+  const baseValid = safeId(intent.id) && safeId(intent.characterId)
     && ['attack', 'reload', 'use-item', 'interact'].includes(intent.kind ?? '')
     && typeof intent.summary === 'string' && intent.summary.trim().length > 0 && intent.summary.length <= 160
     && typeof intent.apCost === 'number' && Number.isInteger(intent.apCost) && intent.apCost >= 0 && intent.apCost <= 10
     && (intent.targetCharacterId === undefined || safeId(intent.targetCharacterId));
+  if (!baseValid) return false;
+  if (intent.stage !== undefined && !['action', 'spend', 'result', 'damage'].includes(intent.stage)) return false;
+  if (intent.weaponId !== undefined && intent.weaponId !== null && !safeId(intent.weaponId)) return false;
+  if (intent.ammoCharacterId !== undefined && !safeId(intent.ammoCharacterId)) return false;
+  if (intent.ammoCost !== undefined
+    && (!Number.isInteger(intent.ammoCost) || intent.ammoCost < 0 || intent.ammoCost > 100)) return false;
+  if (intent.damage !== undefined
+    && (!Number.isFinite(intent.damage) || intent.damage < 0 || intent.damage > 1_000_000)) return false;
+  if (intent.damagingHits !== undefined
+    && (!Number.isInteger(intent.damagingHits) || intent.damagingHits < 0 || intent.damagingHits > 100)) return false;
+  if (intent.location !== undefined && (typeof intent.location !== 'string' || intent.location.length > 64)) return false;
+  if (intent.vehicleSystemId !== undefined && !safeId(intent.vehicleSystemId)) return false;
+  if (intent.radiation !== undefined
+    && (!Number.isFinite(intent.radiation) || intent.radiation < 0 || intent.radiation > 1_000_000)) return false;
+  if (intent.weaponName !== undefined && (typeof intent.weaponName !== 'string' || intent.weaponName.length > 160)) return false;
+  if (intent.poisonEffects !== undefined && (!Array.isArray(intent.poisonEffects) || intent.poisonEffects.length > 40
+    || !intent.poisonEffects.every(effect => !!effect && safeId(effect.targetCharacterId)
+      && ['A', 'B', 'C', 'D', 'E', 'F', 'G'].includes(effect.poisonType)
+      && typeof effect.effectText === 'string' && effect.effectText.length <= 1000))) return false;
+  if (['empAttack', 'explosiveAttack', 'firePackHit', 'armorBypassCritical'].some(key =>
+    intent[key as 'empAttack' | 'explosiveAttack' | 'firePackHit' | 'armorBypassCritical'] !== undefined
+      && typeof intent[key as 'empAttack' | 'explosiveAttack' | 'firePackHit' | 'armorBypassCritical'] !== 'boolean')) return false;
+  if (intent.stage === 'spend' && (intent.ammoCharacterId === undefined || intent.ammoCost === undefined
+    || intent.weaponId === undefined)) return false;
+  if (intent.stage === 'damage' && (!intent.targetCharacterId || intent.damage === undefined
+    || intent.damagingHits === undefined)) return false;
+  return true;
 }
 
 export function validatePlayerIntentResult(value: unknown): value is PlayerIntentResult {

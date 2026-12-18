@@ -100,6 +100,8 @@ export default function MultiplayerLobby() {
   const [hostPassphrase, setHostPassphrase] = useState('');
   const [assignPeerId, setAssignPeerId] = useState<string | null>(null);
   const [assignQuery, setAssignQuery] = useState('');
+  const [showSelfAssign, setShowSelfAssign] = useState(false);
+  const [selfAssignQuery, setSelfAssignQuery] = useState('');
   const [requestMessage, setRequestMessage] = useState('');
   const [dmComments, setDmComments] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
@@ -113,6 +115,18 @@ export default function MultiplayerLobby() {
     const query = assignQuery.trim().toLowerCase();
     return playerCharacters.filter(character => !query || character.name.toLowerCase().includes(query));
   }, [playerCharacters, assignQuery]);
+  const assignedCharacterIds = useMemo(() => new Set(Object.values(m.assignments)), [m.assignments]);
+  const visibleSelfAssignCharacters = useMemo(() => {
+    const query = selfAssignQuery.trim().toLowerCase();
+    return playerCharacters.filter(character => !assignedCharacterIds.has(character.id)
+      && (!query || character.name.toLowerCase().includes(query)));
+  }, [playerCharacters, assignedCharacterIds, selfAssignQuery]);
+  const connectedPlayers = useMemo(
+    () => m.peers.filter(peer => !peer.roles.includes('admin')),
+    [m.peers],
+  );
+  const waitingCampaignCopies = connectedPlayers.filter(peer =>
+    m.playerCampaignCopyStatuses[peer.userId] !== 'received');
   const assignedPlayerName = (characterId: string) => {
     const userId = Object.keys(m.assignments).find(id => m.assignments[id] === characterId);
     return userId ? m.peers.find(peer => peer.userId === userId)?.displayName ?? null : null;
@@ -276,6 +290,27 @@ export default function MultiplayerLobby() {
                         onValueChange={m.setAutoAcceptPlayerSheetEdits} trackColor={{ true: c.primary, false: c.border }} />
                     </View>
                   )}
+                  {m.role === 'host' && (
+                    <View testID="multiplayer-campaign-push-controls" style={{ marginTop: 4 }}>
+                      <SmallButton
+                        label="PUSH CAMPAIGN FILES"
+                        testID="multiplayer-push-campaign"
+                        active
+                        disabled={connectedPlayers.length === 0}
+                        onPress={() => void run(async () => {
+                          await m.pushCampaignCopy();
+                          setNotice('Campaign files sent to connected players.');
+                        })}
+                      />
+                      <Text testID="multiplayer-campaign-push-status" style={{ color: waitingCampaignCopies.length ? c.primary : c.mutedForeground, fontSize: 9, lineHeight: 13 }}>
+                        {connectedPlayers.length === 0
+                          ? 'No players are connected.'
+                          : waitingCampaignCopies.length
+                            ? `${waitingCampaignCopies.length} player${waitingCampaignCopies.length === 1 ? '' : 's'} waiting for campaign files. Push to send or retry.`
+                            : 'All connected players have received the campaign.'}
+                      </Text>
+                    </View>
+                  )}
                   {m.role === 'player' && m.restrictPlayers && <Text testID="multiplayer-restricted-note" style={{ color: c.primary, fontSize: 9 }}>The GM has restricted players to their assigned character and turn.</Text>}
                   {m.discordActivity && m.voiceUnavailable && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Discord voice speaking indicators are unavailable until the Activity is granted voice access.</Text>}
                   <SmallButton label="LEAVE SESSION" testID="multiplayer-leave" destructive onPress={() => void run(m.leaveSession)} />
@@ -285,15 +320,44 @@ export default function MultiplayerLobby() {
                   <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 5, borderBottomWidth: 1, borderBottomColor: c.border }}>
                     <Text style={{ flex: 1, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>SESSION PLAYER</Text>
                     <Text style={{ flex: 1, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>PLAYER CHARACTER</Text>
+                    <Text style={{ width: 62, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>STATUS</Text>
                   </View>
                   <View testID="multiplayer-roster-gm" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
-                    <Text style={{ flex: 1, color: c.foreground, fontSize: 10 }}>{nameInput.trim() || 'You'} · GM</Text>
-                    <Text style={{ flex: 1, color: c.mutedForeground, fontSize: 9 }}>Session host</Text>
+                    <Text style={{ flex: 1, color: c.foreground, fontSize: 10 }}>{nameInput.trim() || 'You'} · {m.role === 'host' ? 'GM' : 'YOU'}</Text>
+                    {m.role === 'host' ? (
+                      <Text style={{ flex: 1, color: c.mutedForeground, fontSize: 9 }}>Session host</Text>
+                    ) : m.selfUserId && m.assignments[m.selfUserId] ? (
+                      <Text testID="multiplayer-self-assigned-character" numberOfLines={1} style={{ flex: 1, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold' }}>
+                        {playerCharacters.find(character => character.id === m.assignments[m.selfUserId!])?.name ?? 'Assigned character'}
+                      </Text>
+                    ) : m.role === 'player' ? (
+                      <TouchableOpacity
+                        testID="multiplayer-self-assign-picker"
+                        accessibilityRole="button"
+                        accessibilityLabel={m.restrictPlayers ? 'Request an unassigned player character' : 'Choose an unassigned player character'}
+                        disabled={!m.replicaStatus.campaignCopy}
+                        onPress={() => { setSelfAssignQuery(''); setShowSelfAssign(true); }}
+                        style={{ flex: 1, minHeight: 34, justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderColor: c.border, borderRadius: 6, backgroundColor: c.card, opacity: m.replicaStatus.campaignCopy ? 1 : 0.55 }}
+                      >
+                        <Text numberOfLines={1} style={{ color: m.replicaStatus.campaignCopy ? c.foreground : c.mutedForeground, fontSize: 9 }}>
+                          {!m.replicaStatus.campaignCopy ? 'Waiting for campaign' : m.restrictPlayers ? 'Request character' : 'Choose character'}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : <Text style={{ flex: 1, color: c.mutedForeground, fontSize: 9 }}>—</Text>}
+                    <Text
+                      testID={m.role === 'player' ? 'multiplayer-self-campaign-status' : 'multiplayer-host-campaign-status'}
+                      style={{ width: 62, color: m.role === 'player' && m.replicaStatus.error ? c.destructive : m.role === 'player' && m.replicaStatus.campaignCopy ? c.primary : c.mutedForeground, fontSize: 8, fontFamily: 'Inter_700Bold', textAlign: 'right' }}
+                    >
+                      {m.role === 'host' ? 'HOST' : m.replicaStatus.campaignCopy ? 'RECEIVED' : m.replicaStatus.error ? 'ERROR' : 'WAITING'}
+                    </Text>
                   </View>
                   {m.peers.map(peer => {
                     const assignedCharacter = playerCharacters.find(item => item.id === m.assignments[peer.userId]);
                     const canAssign = m.role === 'host' && !peer.roles.includes('admin');
                     const speaking = !!m.playerForCharacter(m.assignments[peer.userId])?.speaking;
+                    const peerCopyStatus = peer.roles.includes('admin')
+                      ? 'HOST'
+                      : m.role === 'host' ? m.playerCampaignCopyStatuses[peer.userId] ?? 'waiting' : '—';
                     return (
                     <View key={peer.peerId} testID={`multiplayer-peer-${peer.userId}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 7, marginTop: 4 }}>
                       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}>
@@ -322,6 +386,18 @@ export default function MultiplayerLobby() {
                           {assignedCharacter?.name ?? (peer.roles.includes('admin') ? 'Session host' : 'Unassigned')}
                         </Text>
                       )}
+                      <Text
+                        testID={`multiplayer-peer-campaign-status-${peer.userId}`}
+                        style={{
+                          width: 62,
+                          color: peerCopyStatus === 'received' ? c.primary : peerCopyStatus === 'error' ? c.destructive : c.mutedForeground,
+                          fontSize: 8,
+                          fontFamily: 'Inter_700Bold',
+                          textAlign: 'right',
+                        }}
+                      >
+                        {peerCopyStatus.toUpperCase()}
+                      </Text>
                     </View>
                     );
                   })}
@@ -329,10 +405,28 @@ export default function MultiplayerLobby() {
                 </Section>
 
                 {m.role === 'host' && m.snapshot && (
-                  <Section title="LIVE CAMPAIGN SNAPSHOT">
-                    <Text style={{ color: c.foreground, fontSize: 10 }}>{m.snapshot.campaignName} · Round {m.snapshot.round}{m.snapshot.combatActive ? ' · COMBAT ACTIVE' : ''}</Text>
-                    <Text style={{ color: c.mutedForeground, fontSize: 9 }}>{m.snapshot.activeMapName} · {m.snapshot.characters.length} combatants · {m.snapshot.tokens.length} token positions · {m.snapshot.combatLog.length} recent log entries</Text>
-                    <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Vault Radio: {m.snapshot.activeRadioTrack?.title ?? 'No track playing'}</Text>
+                  <Section title={`LIVE CAMPAIGN SNAPSHOT · ${m.snapshot.campaignName}`}>
+                    <Text style={{ color: c.foreground, fontSize: 10 }}>Round {m.snapshot.round} · {m.snapshot.activeMapName}{m.snapshot.combatActive ? ' · Combat active' : ''}</Text>
+                    {m.snapshot.characters.slice(0, 12).map(character => (
+                      <Text key={character.id} style={{ color: c.foreground, fontSize: 9 }}>
+                        {character.name} · HP {character.currentHp}/{character.maxHp} · AP {character.currentAP}/{character.maxAP} · RAD {character.accumulatedRadiation}
+                        {character.injuries.some(injury => injury.isActive) ? ` · Injuries: ${character.injuries.filter(injury => injury.isActive).map(injury => `${injury.location} ${injury.severity}`).join(', ')}` : ''}
+                      </Text>
+                    ))}
+                    {m.snapshot.initiative.slice(0, 12).map(entry => (
+                      <Text key={entry.id} style={{ color: entry.isActive ? c.primary : c.foreground, fontSize: 9 }}>
+                        {entry.isActive ? '▶ ' : '· '}{entry.name} · initiative {entry.initiative} · AP {entry.currentAP}/{entry.maxAP} · HP {entry.currentHp}/{entry.maxHp}
+                      </Text>
+                    ))}
+                    {!!m.snapshot.tokens.length && (
+                      <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
+                        Token positions: {m.snapshot.tokens.slice(0, 24).map(token => `${m.snapshot!.characters.find(character => character.id === token.characterId)?.name ?? token.characterId} (${token.q}, ${token.r}) facing ${token.facing}°`).join(' · ')}
+                      </Text>
+                    )}
+                    {m.snapshot.activeRadioTrack && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Vault Radio: {m.snapshot.activeRadioTrack.title} · {m.snapshot.activeRadioTrack.artist}</Text>}
+                    {m.snapshot.combatLog.slice(-8).map(entry => (
+                      <Text key={entry.id} style={{ color: c.mutedForeground, fontSize: 8 }}>{entry.text}</Text>
+                    ))}
                   </Section>
                 )}
 
@@ -363,19 +457,12 @@ export default function MultiplayerLobby() {
                       )}
                     </Section>
                     {m.snapshot && (
-                      <Section title={`GM LIVE STATE · ${m.snapshot.campaignName}`}>
-                        <Text style={{ color: c.foreground, fontSize: 10 }}>Round {m.snapshot.round} · {m.snapshot.activeMapName}{m.snapshot.combatActive ? ' · Combat active' : ''}</Text>
-                        {m.snapshot.characters.slice(0, 12).map(character => (
-                          <Text key={character.id} style={{ color: c.foreground, fontSize: 9 }}>
-                            {character.name} · HP {character.currentHp}/{character.maxHp} · AP {character.currentAP}/{character.maxAP} · RAD {character.accumulatedRadiation}
-                            {character.injuries.some(injury => injury.isActive) ? ` · Injuries: ${character.injuries.filter(injury => injury.isActive).map(injury => `${injury.location} ${injury.severity}`).join(', ')}` : ''}
-                          </Text>
-                        ))}
-                        {m.snapshot.initiative.slice(0, 12).map(entry => (
-                          <Text key={entry.id} style={{ color: entry.isActive ? c.primary : c.foreground, fontSize: 9 }}>{entry.isActive ? '▶ ' : '· '}{entry.name} · initiative {entry.initiative} · AP {entry.currentAP}/{entry.maxAP} · HP {entry.currentHp}/{entry.maxHp}</Text>
-                        ))}
-                        {!!m.snapshot.tokens.length && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Token positions: {m.snapshot.tokens.slice(0, 24).map(token => `${m.snapshot!.characters.find(character => character.id === token.characterId)?.name ?? token.characterId} (${token.q}, ${token.r}) facing ${token.facing}°`).join(' · ')}</Text>}
-                        {m.snapshot.activeRadioTrack && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Vault Radio: {m.snapshot.activeRadioTrack.title} · {m.snapshot.activeRadioTrack.artist}</Text>}
+                      <Section title="LIVE CAMPAIGN SNAPSHOT">
+                        <Text style={{ color: c.foreground, fontSize: 10 }}>{m.snapshot.campaignName} · Round {m.snapshot.round}{m.snapshot.combatActive ? ' · COMBAT ACTIVE' : ''}</Text>
+                        <Text style={{ color: c.mutedForeground, fontSize: 9 }}>
+                          {m.snapshot.activeMapName} · {m.snapshot.characters.length} combatants · {m.snapshot.tokens.length} token positions · {m.snapshot.combatLog.length} recent log entries
+                        </Text>
+                        <Text style={{ color: c.mutedForeground, fontSize: 9 }}>Vault Radio: {m.snapshot.activeRadioTrack?.title ?? 'No track playing'}</Text>
                       </Section>
                     )}
                     <Section title="PRIVATE MESSAGES TO THE DM">

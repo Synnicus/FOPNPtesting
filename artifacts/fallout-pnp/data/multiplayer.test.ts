@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { URL } from 'node:url';
 import {
   buildAssignedCharacterSheet, buildSessionSnapshot, isSessionSnapshot, validatePlayerAppearanceUpdate,
-  validatePlayerCombatAction, validatePlayerDMMessage, validatePlayerDMResponse, validatePlayerTokenMove, visibleDMHistory,
+  validatePlayerCampaignCopyStatusIntent, validatePlayerCharacterAssignmentIntent, validatePlayerCombatAction,
+  validatePlayerDMMessage, validatePlayerDMResponse, validatePlayerTokenMove, visibleDMHistory,
 } from './multiplayer.ts';
 import { assetIdFor } from './multiplayerSync.ts';
 import type { Character } from '../context/types.ts';
+
+const multiplayerContext = readFileSync(new URL('../context/MultiplayerContext.tsx', import.meta.url), 'utf8');
 
 const character = {
   id: 'pc-1', name: 'Ranger', type: 'pc', race: 'human', level: 3,
@@ -57,6 +62,13 @@ test('private player-to-DM messages accept bounded text only', () => {
   assert.equal(validatePlayerDMResponse({ messageId: 'm1', status: 'approved', comment: '' }), false);
 });
 
+test('self-assignment and campaign-copy status messages are narrowly validated', () => {
+  assert.equal(validatePlayerCharacterAssignmentIntent({ id: 'assign-1', characterId: 'pc-1' }), true);
+  assert.equal(validatePlayerCharacterAssignmentIntent({ id: 'assign-2', characterId: 'pc-1', userId: 'other' }), false);
+  assert.equal(validatePlayerCampaignCopyStatusIntent({ status: 'received' }), true);
+  assert.equal(validatePlayerCampaignCopyStatusIntent({ status: 'error', message: 'spoofed' }), false);
+});
+
 test('DM message history is scoped to the sender for player clients', () => {
   const messages = [
     { id: 'm1', message: 'Player one', createdAt: 1, status: 'pending', fromPeerId: 'user-one' },
@@ -90,6 +102,39 @@ test('player intents validate moves, AP declarations, appearance recipes, and im
   assert.equal(validatePlayerAppearanceUpdate({
     id: 'appearance-3', characterId: 'pc-1', boardImageAssetId: 'not-an-asset-id',
   }), false);
+});
+
+test('player attack stages validate host-side resource and damage payloads', () => {
+  assert.equal(validatePlayerCombatAction({
+    id: 'spend-1', characterId: 'pc-1', kind: 'attack', stage: 'spend',
+    summary: 'Confirmed attack', apCost: 4, targetCharacterId: 'npc-1',
+    weaponId: 'rifle-1', ammoCharacterId: 'pc-1', ammoCost: 1,
+  }), true);
+  assert.equal(validatePlayerCombatAction({
+    id: 'damage-1', characterId: 'pc-1', kind: 'attack', stage: 'damage',
+    summary: 'Hit for 8 damage', apCost: 0, targetCharacterId: 'npc-1',
+    damage: 8, damagingHits: 1, radiation: 2, weaponName: 'Rifle',
+    poisonEffects: [{ targetCharacterId: 'npc-1', poisonType: 'A', effectText: 'A poison effect' }],
+  }), true);
+  assert.equal(validatePlayerCombatAction({
+    id: 'bad-damage', characterId: 'pc-1', kind: 'attack', stage: 'damage',
+    summary: 'Invalid damage', apCost: 0, targetCharacterId: 'npc-1',
+    damage: -1, damagingHits: 1,
+  }), false);
+  assert.equal(validatePlayerCombatAction({
+    id: 'bad-spend', characterId: 'pc-1', kind: 'attack', stage: 'spend',
+    summary: 'Missing weapon state', apCost: 4,
+  }), false);
+});
+
+test('GM host applies player attack costs and damage stages', () => {
+  assert.match(multiplayerContext, /const allowIntent = \([\s\S]*?requireBoardToken = true/);
+  assert.match(multiplayerContext, /intent\.stage === undefined \|\| intent\.stage === 'action'/);
+  assert.match(multiplayerContext, /if \(intent\.stage === 'spend'\)[\s\S]*?current\.spendAttackResources/);
+  assert.match(multiplayerContext, /if \(intent\.stage === 'damage'\)[\s\S]*?current\.applyCombatDamage/);
+  assert.match(multiplayerContext, /current\.adjustRadiation\(target!\.id, intent\.radiation\)/);
+  assert.match(multiplayerContext, /makePoisonedEffect\(/);
+  assert.match(multiplayerContext, /pendingCombatActionResultsRef\.current\.get\(result\.id\)/);
 });
 
 import { isHostSender, validatePlayerIntentResult } from './multiplayer.ts';

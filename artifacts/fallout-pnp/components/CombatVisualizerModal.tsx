@@ -232,9 +232,6 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const initiativeManualScrollRef = useRef(false);
   const initiativeProgrammaticScrollUntilRef = useRef(0);
   const previousActiveIdRef = useRef<string | null>(null);
-  const pendingEndTurnSelectionRef = useRef<{ entries: typeof app.initiativeEntries; requestId: number } | null>(null);
-  const endTurnSelectionRequestIdRef = useRef(0);
-  const endTurnSelectionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tab, setTab] = useState<Tab>(null);
   const [drivePanelOpen, setDrivePanelOpen] = useState(false);
   const [cinematicCameraActive, setCinematicCameraActive] = useState(false);
@@ -590,27 +587,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     previousActiveIdRef.current = activeId;
     if (!activeId || activeId === previousActiveId) return;
     followActiveInitiativeEntry();
-    if (multiplayerCtx?.role === 'player' && multiplayerCtx.assignedCharacter?.id === activeId) {
-      setSelectedId(activeId);
-      const ownToken = boardTokenFor(activeId, board, chars);
-      if (ownToken) canvas.current?.focusOn(ownToken, true);
-    }
-  }, [activeId]);
-  useEffect(() => {
-    const pending = pendingEndTurnSelectionRef.current;
-    if (!pending || app.initiativeEntries === pending.entries) return;
-    pendingEndTurnSelectionRef.current = null;
-    if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
-    endTurnSelectionTimeoutRef.current = null;
+    const onlinePlayer = multiplayerCtx?.role === 'player';
+    const assignedCharacterId = multiplayerCtx?.assignedCharacter?.id;
+    if (onlinePlayer && assignedCharacterId !== activeId) return;
     setSelectedId(activeId);
-    const nextActiveToken = activeId ? boardTokenFor(activeId, board, chars) : undefined;
-    if (nextActiveToken) {
-      canvas.current?.focusOn(nextActiveToken, true);
-    }
-  }, [activeId, app.initiativeEntries, board, chars]);
-  useEffect(() => () => {
-    if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
-  }, []);
+    const activeToken = boardTokenFor(activeId, board, chars);
+    if (activeToken) canvas.current?.focusOn(activeToken, true);
+  }, [activeId, multiplayerCtx?.role, multiplayerCtx?.assignedCharacter?.id, board, chars]);
   const hudInitiativeEntry = app.initiativeEntries.find(e => e.characterId === hudCharacter?.id);
   const hudCurrentAP = hudInitiativeEntry?.currentAP ?? hudCharacter?.currentAP ?? 0;
   const hudMaxAP = hudInitiativeEntry?.maxAP ?? hudCharacter?.maxAP ?? 0;
@@ -2707,15 +2690,6 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               onEndTurn={() => {
                 cancelMovement();
                 initiativeManualScrollRef.current = false;
-                const requestId = ++endTurnSelectionRequestIdRef.current;
-                pendingEndTurnSelectionRef.current = { entries: app.initiativeEntries, requestId };
-                if (endTurnSelectionTimeoutRef.current) clearTimeout(endTurnSelectionTimeoutRef.current);
-                endTurnSelectionTimeoutRef.current = setTimeout(() => {
-                  if (pendingEndTurnSelectionRef.current?.requestId === requestId) {
-                    pendingEndTurnSelectionRef.current = null;
-                    endTurnSelectionTimeoutRef.current = null;
-                  }
-                }, 1000);
                 app.nextTurn();
                 recordHudLog(tr('Turn advanced.'));
               }}

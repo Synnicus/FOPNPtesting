@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -8,7 +8,7 @@ import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import type { Character } from '@/context/types';
 import type { BoardCell } from '@/data/tacticalBoard';
 import { useFo3Assets } from '@/hooks/useFo3Assets';
-import BoardCanvas, { type BoardHit } from '@/components/tactical/BoardCanvas';
+import BoardCanvas, { type BoardCanvasHandle, type BoardHit } from '@/components/tactical/BoardCanvas';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import Fo3CharacterCreatorModal from '@/components/tactical/Fo3CharacterCreatorModal';
 import { pickBoardImage } from '@/components/tactical/boardAssets';
@@ -26,6 +26,8 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   const m = useOptionalMultiplayer();
   const fo3AssetsActive = useFo3Assets();
   const initialCenter = useRef<BoardCell>({ q: 0, r: 0 });
+  const canvas = useRef<BoardCanvasHandle | null>(null);
+  const previousActiveIdRef = useRef<string | null>(null);
   const [mode, setMode] = useState<'2d' | '3d'>('2d');
   const [selectedId, setSelectedId] = useState<string | null>(m?.assignedCharacter?.id ?? null);
   const [actionKind, setActionKind] = useState<'attack' | 'reload' | 'use-item' | 'interact'>('attack');
@@ -56,6 +58,17 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   const token = ownCharacterId ? view?.board?.tokens?.find(item => item.characterId === ownCharacterId) : undefined;
   const ownCharacter = ownCharacterId ? characters.find(character => character.id === ownCharacterId) : undefined;
   const activeId = m?.snapshot?.initiative?.find(entry => entry.isActive)?.characterId ?? null;
+  useEffect(() => {
+    const previousActiveId = previousActiveIdRef.current;
+    if (activeId === previousActiveId) return;
+    if (activeId === ownCharacterId) {
+      const ownToken = view?.board?.tokens?.find(item => item.characterId === ownCharacterId);
+      if (!ownToken) return;
+      setSelectedId(ownCharacterId);
+      canvas.current?.focusOn(ownToken, true);
+    }
+    previousActiveIdRef.current = activeId;
+  }, [activeId, ownCharacterId, view?.board]);
   const live = m?.liveCombat ?? null;
   const knownIds = new Set(characters.map(character => character.id));
   const liveAttackerId = live?.attackerId && knownIds.has(live.attackerId) ? live.attackerId : null;
@@ -176,6 +189,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
         <View style={{ flex: 1, minHeight: 0, position: 'relative' }}>
           {view ? mode === '2d' ? (
             <BoardCanvas
+              ref={canvas}
               board={view.board}
               characters={characters}
               obstacleLibrary={obstacleLibrary}
@@ -192,6 +206,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
             />
           ) : (
             <Board3DCanvas
+              ref={canvas}
               board={view.board}
               characters={characters}
               obstacleLibrary={obstacleLibrary}

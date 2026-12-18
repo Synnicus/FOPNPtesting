@@ -39,6 +39,16 @@ test('only the visualizer aim popup omits the attacker combatant card', () => {
   assert.match(modal, /popup === 'attack' && p\.aimingSpendsAP && !p\.apSpent[\s\S]*?p\.aimPopupCombatPanel \?\? p\.combatPanel/);
 });
 
+test('only the visualizer AIM popup hides the calculator header and round tracker', () => {
+  const panelStart = screen.indexOf('const renderCombatPanel = (aimPopup = false)');
+  const panelEnd = screen.indexOf('const combatPanel = renderCombatPanel();', panelStart);
+  const panel = screen.slice(panelStart, panelEnd);
+
+  assert.ok(panelStart >= 0 && panelEnd > panelStart);
+  assert.match(panel, /\{!aimPopup && \([\s\S]*?<TacticalHeaderContainer[\s\S]*?COMBAT CALCULATOR[\s\S]*?testID="initiative-round-tracker-toggle"[\s\S]*?<\/TacticalHeaderContainer>\s*\)\}/);
+  assert.match(screen, /const combatPanel = renderCombatPanel\(\);[\s\S]*?const aimPopupCombatPanel = renderCombatPanel\(true\);/);
+});
+
 test('selected mobile HUD splits the compact combat-log readout from the portrait and status controls', () => {
   const unselectedLog = dock.indexOf('showLogButton && !hasSelectedCharacter');
   const portraitPanel = dock.indexOf('testID="combat-hud-selected-character-panel"');

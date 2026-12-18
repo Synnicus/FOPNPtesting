@@ -75,11 +75,11 @@ On first load, center both 2D and 3D cameras on the active initiative combatant 
 
 **How to apply:** Use initiative state only for initial framing; preserve manual camera movement and the existing tactical-battlefield fit behavior.
 
-When initiative changes, smoothly center both 2D and 3D cameras by default. Respect reduced-motion preferences in 2D; the cinematic camera setting remains specific to 3D attack-shot sequences, not turn focus.
+When initiative changes, offline and GM views select the active combatant and smoothly center both 2D and 3D cameras. Online players follow only their assigned character when that character's turn becomes active. Respect reduced-motion preferences in 2D; the cinematic camera setting remains specific to 3D attack-shot sequences, not turn focus.
 
-**Why:** The user wants initiative transitions in both board views without requiring the separate cinematic attack-camera setting.
+**Why:** Automatic following reduces solo/GM camera management without pulling online players to another character's position.
 
-**How to apply:** Pass smooth focus for turn changes in either renderer and keep the 3D cinematic toggle scoped to its slow-motion attack sequence.
+**How to apply:** Watch active-character changes in both the local visualizer and online-player fallback. Follow every active character offline/as GM, but follow an online player's assigned character only; keep the 3D cinematic toggle scoped to its slow-motion attack sequence.
 
 For hex-grid attacks, show a straight center-to-center sightline and measure shot distance from its geometric length using the hex spacing as the meter scale. Keep stepped cell sampling for obstacle and cover checks only.
 
