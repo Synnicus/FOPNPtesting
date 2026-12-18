@@ -647,16 +647,30 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     );
   }, [movementRangeCharacter, movementRangeToken, movementRangeEntry, board, app.currentRound]);
   // Everyone sees the active character's aim, even when their own calculator targets someone else.
-  const remoteAim = activeId && p.attackerId !== activeId
+  const remoteAim = activeId
     ? multiplayerCtx?.remoteAims.find(aim => aim.attackerId === activeId && !!aim.defenderId) ?? null
     : null;
-  const remoteATok = remoteAim ? boardTokenFor(remoteAim.attackerId, board, chars) : undefined;
-  const remoteDTok = remoteAim?.defenderId ? boardTokenFor(remoteAim.defenderId, board, chars) : undefined;
+  const localActiveAim = activeId && p.attackerId === activeId && p.defenderId
+    ? { attackerId: p.attackerId, defenderId: p.defenderId }
+    : null;
+  const visualAim = multiplayerCtx?.role === 'host'
+    ? remoteAim ?? localActiveAim
+    : localActiveAim ?? remoteAim;
+  const visualAimATok = visualAim ? boardTokenFor(visualAim.attackerId, board, chars) : undefined;
+  const visualAimDTok = visualAim?.defenderId ? boardTokenFor(visualAim.defenderId, board, chars) : undefined;
+  const visualAimFacing = visualAimATok && visualAimDTok
+    ? facingToward(visualAimATok, visualAimDTok, board.grid)
+    : null;
+  const displayedFacingPreview = facingPreview ?? (
+    visualAim && visualAimFacing !== null
+      ? { characterId: visualAim.attackerId, facing: visualAimFacing }
+      : null
+  );
   const sightline = useMemo(
-    () => remoteATok && remoteDTok
-      ? boardSightline(remoteATok, remoteDTok, board)
+    () => visualAimATok && visualAimDTok
+      ? boardSightline(visualAimATok, visualAimDTok, board)
       : aTok && dTok ? boardSightline(aTok, dTok, board) : null,
-    [aTok, dTok, remoteATok, remoteDTok, board],
+    [aTok, dTok, visualAimATok, visualAimDTok, board],
   );
   const renderedBoard = useMemo<TacticalBoard>(() => {
     const charactersById = new Map(boardCharacters.map(character => [character.id, character]));
@@ -2011,7 +2025,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             <Board3DCanvas ref={canvas} showCollisionMeshes={fo3Active && showCollisionMeshes} board={renderedBoard} characters={boardCharacters} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               targetingHighlights={targetingHighlights}
-              facingPreview={facingPreview}
+              facingPreview={displayedFacingPreview}
               aimedBodyPart={
                 p.aimedBodyPart === 'head'
                 || p.aimedBodyPart === 'eyes'
@@ -2039,7 +2053,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               pathCells={movementMode ? movementPreview?.cells ?? null : visibleDrivePathCells}
               pathColor={movementMode ? (movementPreview?.error ? c.destructive : '#39c96a') : visibleDrivePathBlocked ? c.destructive : undefined}
               sightlineCells={sightline?.cells} sightlineColor={sightline?.clear ? c.primary : c.destructive}
-              sightAttackerId={remoteAim?.attackerId} sightDefenderId={remoteAim?.defenderId}
+              sightAttackerId={visualAim?.attackerId} sightDefenderId={visualAim?.defenderId}
               impact={tab === 'blast' ? impact : null} blastZoneCells={displayedBlastZoneCellHighlights}
               rings={tab === 'blast' ? rings : EMPTY_AREA_RINGS}
               burstCone={burst?.cone} burstTargetIds={burstTargetIds} selectedObstacleId={obstacleId}
@@ -2054,7 +2068,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             <BoardCanvas ref={canvas} board={renderedBoard} characters={boardCharacters} obstacleLibrary={app.obstacleLibrary}
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               targetingHighlights={targetingHighlights}
-              facingPreview={facingPreview}
+              facingPreview={displayedFacingPreview}
               shotAnimations={p.shotAnimations}
               meleeAnimations={p.meleeAnimations}
               rangedMotionAnimations={p.rangedMotionAnimations}

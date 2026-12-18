@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   EMPTY_LIVE_COMBAT,
@@ -8,6 +11,11 @@ import {
 } from './multiplayer.ts';
 import { hydrateSyncCharacter } from './multiplayerSync.ts';
 import { DEFAULT_SKILLS, type Character } from '../context/types.ts';
+
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const contextSource = readFileSync(resolve(testDirectory, '../context/MultiplayerContext.tsx'), 'utf8');
+const mirrorSource = readFileSync(resolve(testDirectory, '../components/LiveCombatMirror.tsx'), 'utf8');
+const screenSource = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
 
 const character = {
   id: 'c1', name: 'Rex', type: 'pc', race: 'human', level: 4, xp: 0,
@@ -82,4 +90,41 @@ test('live combat state validates and rejects malformed or oversized payloads', 
   assert.equal(isLiveCombatState({ ...state, modifiers: Array.from({ length: 30 }, () => ({ label: 'x', value: 1 })) }), false);
   assert.equal(isLiveCombatState({ ...state, chanceToHit: Number.NaN }), false);
   assert.equal(isLiveCombatState(null), false);
+});
+
+test('player live combat updates pass through the host assignment and turn checks', () => {
+  const handlerStart = contextSource.indexOf('liveCombatAction.onMessage');
+  const handlerEnd = contextSource.indexOf('playerMoveAction.onMessage', handlerStart);
+  const handler = contextSource.slice(handlerStart, handlerEnd);
+
+  assert.match(contextSource, /room\.makeAction<LiveCombatState>\('player-live-combat'\)/);
+  assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
+  assert.match(handler, /!isHostRef\.current[\s\S]*!isLiveCombatState\(incoming\)/);
+  assert.match(handler, /incoming\.attackerId !== assignedId/);
+  assert.match(handler, /incoming\.defenderId && !target/);
+  assert.match(handler, /restrictPlayersRef\.current && current\.combatActive/);
+  assert.match(handler, /liveCombatStateRef\.current\?\.set\(\{/);
+  assert.match(contextSource, /payload\.attackerId !== assignedId[\s\S]*liveCombatActionRef\.current\?\.send\(payload\)/);
+});
+
+test('calculator aim selections reach and relay through the host for visualizer facing', () => {
+  const publishStart = contextSource.indexOf('const publishAim = useCallback');
+  const publishEnd = contextSource.indexOf('const remoteAims = useMemo', publishStart);
+  const publishAim = contextSource.slice(publishStart, publishEnd);
+
+  assert.ok(publishStart >= 0 && publishEnd > publishStart);
+  assert.match(publishAim, /if \(!isHostRef\.current\) \{\s*aimActionRef\.current\?\.send\(aim\)/);
+  assert.match(publishAim, /setRelayedAim\(aim\.defenderId \? aim : null\)/);
+  assert.match(publishAim, /for \(const \[peerId, peer\] of Object\.entries\(room\.getPeers\(\)\)\)[\s\S]*send\(aim, \{ target: peerId \}\)/);
+  assert.match(contextSource, /aim\.attackerId !== selfId/);
+  assert.match(screenSource, /multiplayer\?\.role === 'host' \|\| multiplayer\?\.role === 'player'[\s\S]*multiplayer\.publishAim/);
+});
+
+test('players with a campaign copy see the live combat stream and combat log on the calculator tab', () => {
+  assert.match(screenSource, /!aimPopup && multiplayer\?\.role === 'player' && multiplayer\.replicaStatus\.campaignCopy[\s\S]*?<LiveCombatMirror compact/);
+  assert.match(mirrorSource, /testID="live-combat-monitor"/);
+  assert.match(mirrorSource, /testID="live-combat-selection"/);
+  assert.match(mirrorSource, /live\.outcome/);
+  assert.match(mirrorSource, /live\.damageApplied/);
+  assert.match(mirrorSource, /testID="live-combat-monitor-log"/);
 });

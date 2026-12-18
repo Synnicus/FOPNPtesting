@@ -91,6 +91,15 @@ test('the lower HUD opens actions and movement for the selected character', () =
   assert.match(dockSource, /HP \{0\}\/\{1\}/);
 });
 
+test('the active combatant turns toward calculator aims from local and remote players', () => {
+  assert.match(modalSource, /const visualAim = multiplayerCtx\?\.role === 'host'\s*\?\s*remoteAim \?\? localActiveAim/);
+  assert.match(modalSource, /: localActiveAim \?\? remoteAim/);
+  assert.match(modalSource, /facingToward\(visualAimATok, visualAimDTok, board\.grid\)/);
+  assert.match(modalSource, /const displayedFacingPreview = facingPreview \?\?/);
+  assert.match(modalSource, /facingPreview=\{displayedFacingPreview\}/);
+  assert.match(modalSource, /sightAttackerId=\{visualAim\?\.attackerId\} sightDefenderId=\{visualAim\?\.defenderId\}/);
+});
+
 test('wreckage escape keeps the active character endable and disables the rest of the HUD', () => {
   assert.match(modalSource, /const activeWreckageCharacter = activeId\s*\?\s*chars\.find\(character => character\.id === activeId && !!character\.wreckageEscape\)/);
   assert.match(modalSource, /const activeTurnEntry = app\.initiativeEntries\.find\(e => e\.id === app\.activeEntryId\)\s*\?\?\s*app\.initiativeEntries\.find\(e => e\.isActive\)/);

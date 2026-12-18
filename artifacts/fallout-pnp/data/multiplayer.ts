@@ -34,7 +34,7 @@ export interface SessionPublicCharacter {
   dr?: number[];
 }
 
-/** Live Combat Calculator selections streamed from the GM host to players. */
+/** Live combat selections, rolls, and damage streamed through the GM host to the table. */
 export interface LiveCombatState {
   seq: number;
   sentAt: number;

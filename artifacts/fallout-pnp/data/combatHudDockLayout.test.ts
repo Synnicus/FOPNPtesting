@@ -49,6 +49,20 @@ test('only the visualizer AIM popup hides the calculator header and round tracke
   assert.match(screen, /const combatPanel = renderCombatPanel\(\);[\s\S]*?const aimPopupCombatPanel = renderCombatPanel\(true\);/);
 });
 
+test('the AIM popup omits initiative tracker content without changing the base calculator', () => {
+  const panelStart = screen.indexOf('const renderCombatPanel = (aimPopup = false)');
+  const panelEnd = screen.indexOf('const combatPanel = renderCombatPanel();', panelStart);
+  const panel = screen.slice(panelStart, panelEnd);
+  const trackerContent = panel.indexOf('{!aimPopup && showRoundTracker && (');
+  const setupContent = panel.indexOf('{!aimPopup && showInitSetup && !combatActive && (');
+
+  assert.ok(panelStart >= 0 && panelEnd > panelStart);
+  assert.ok(trackerContent >= 0 && setupContent > trackerContent);
+  assert.match(panel.slice(trackerContent, setupContent), /initiativeTrackerContent = \(/);
+  assert.match(panel.slice(setupContent), /<InitiativeSetupPanel/);
+  assert.match(screen, /const combatPanel = renderCombatPanel\(\);[\s\S]*?const aimPopupCombatPanel = renderCombatPanel\(true\);/);
+});
+
 test('selected mobile HUD splits the compact combat-log readout from the portrait and status controls', () => {
   const unselectedLog = dock.indexOf('showLogButton && !hasSelectedCharacter');
   const portraitPanel = dock.indexOf('testID="combat-hud-selected-character-panel"');

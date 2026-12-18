@@ -3281,7 +3281,9 @@ export default function CombatScreen() {
   const totalDamage = shotDamages ? shotDamages.reduce((s, d) => s + (d?.finalDmg ?? 0), 0) : 0;
 
   // Stream every calculator step to connected players (debounced inside the context).
-  const publishLiveCombat = multiplayer?.role === 'host' ? multiplayer.publishLiveCombat : null;
+  const publishLiveCombat = multiplayer?.role === 'host' || multiplayer?.role === 'player'
+    ? multiplayer.publishLiveCombat
+    : null;
   useEffect(() => {
     if (!publishLiveCombat) return;
     const modifiers = [
@@ -3317,7 +3319,9 @@ export default function CombatScreen() {
     doubleShotActive, rangeMod, lightPenalty, coverPenalty, weaponBonus, ammoToHitAdjust, conditionPenalty,
     firstShotChance, rollTotal, attackResolved, shotDamages, damageApplied, !!defender]);
   // Players share their aim so everyone sees the active character's sightline.
-  const publishAim = multiplayer?.role === 'player' && multiplayer.replicaReady ? multiplayer.publishAim : null;
+  const publishAim = multiplayer?.role === 'host' || multiplayer?.role === 'player'
+    ? multiplayer.publishAim
+    : null;
   useEffect(() => {
     if (!publishAim || !attackerId) return;
     publishAim({ attackerId, defenderId: defenderId ?? null });
@@ -5221,6 +5225,12 @@ export default function CombatScreen() {
       >
         {!!app.tacticalError && <Text style={{ color: colors.destructive }}>{app.tacticalError}</Text>}
         {!!boardAttackBlock && <Text style={{ color: colors.destructive }}>{boardAttackBlock}</Text>}
+        {!aimPopup && multiplayer?.role === 'player' && multiplayer.replicaStatus.campaignCopy && (
+          <LiveCombatMirror compact onOpenVisualizer={() => {
+            setUseBoardRange(true);
+            setShowBoard(true);
+          }} />
+        )}
         {multiplayer?.role === 'player' && multiplayer.replicaStatus.campaignCopy && multiplayer.intentResult && (
           <Text
             testID="player-combat-sync-status"
@@ -5262,7 +5272,7 @@ export default function CombatScreen() {
           </TouchableOpacity>
         )}
         {/* ─── Round Tracker ─── */}
-        {showRoundTracker && (
+        {!aimPopup && showRoundTracker && (
           initiativeTrackerContent = (
             <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, borderWidth: 1, borderColor: combatActive ? '#4a8c3f88' : colors.border, padding: 14, gap: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -5338,7 +5348,7 @@ export default function CombatScreen() {
               );
             })}
 
-            {showInitSetup && !combatActive && (
+            {!aimPopup && showInitSetup && !combatActive && (
               <InitiativeSetupPanel
                 characters={initiativeSetupCharacterRows}
                 vehicles={initiativeSetupVehicleRows}

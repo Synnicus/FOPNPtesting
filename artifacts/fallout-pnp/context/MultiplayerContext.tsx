@@ -380,6 +380,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const aimActionRef = useRef<import('trystero').MessageAction<AimLine> | null>(null);
   const aimLastRef = useRef('');
   const [relayedAim, setRelayedAim] = useState<AimLine | null>(null);
+  const liveCombatActionRef = useRef<import('trystero').MessageAction<LiveCombatState> | null>(null);
   const endTurnActionRef = useRef<import('trystero').MessageAction<{ id: string }> | null>(null);
   const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
@@ -411,6 +412,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const liveCombatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveCombatSeqRef = useRef(0);
   const liveCombatLastRef = useRef('');
+  const liveCombatRateRef = useRef(new Map<string, number[]>());
   const [liveCombat, setLiveCombat] = useState<LiveCombatState | null>(null);
   const settingsStateRef = useRef<import('trystero').SharedState<{ restrictPlayers: boolean; autoAcceptPlayerSheetEdits: boolean }> | null>(null);
   const lobbyRef = useRef<import('trystero').Room | null>(null);
@@ -562,9 +564,11 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     assignmentsStateRef.current = null;
     settingsStateRef.current = null;
     liveCombatStateRef.current = null;
+    liveCombatActionRef.current = null;
     if (liveCombatTimerRef.current) clearTimeout(liveCombatTimerRef.current);
     liveCombatTimerRef.current = null;
     liveCombatLastRef.current = '';
+    liveCombatRateRef.current.clear();
     setLiveCombat(null);
     snapshotStateRef.current = null;
     replicaStateRef.current = null;
@@ -705,19 +709,24 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       unsubsRef.current.push(aimAction.onMessage((aim, ctx) => {
         if (!isAimLine(aim)) return;
         if (!isHostRef.current) {
-          if (ctx.roles.includes('admin')) setRelayedAim(aim.defenderId ? aim : null);
+          if (ctx.roles.includes('admin')) {
+            aimLastRef.current = '';
+            setRelayedAim(aim.defenderId ? aim : null);
+          }
           return;
         }
         if (ctx.roles.includes('admin')) return;
         const peer = room.getPeers()[ctx.peerId];
         const selfId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
         if (!selfId || aim.attackerId !== selfId) return;
+        aimLastRef.current = '';
         setRelayedAim(aim.defenderId ? aim : null);
         for (const [otherId, other] of Object.entries(room.getPeers())) {
           if (otherId === ctx.peerId || other.roles.includes('admin')) continue;
           aimAction.send(aim, { target: otherId }).catch(() => {});
         }
       }));
+      const liveCombatAction = room.makeAction<LiveCombatState>('player-live-combat');
       const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
         validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
@@ -768,8 +777,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       assignmentsStateRef.current = assignmentsState;
       settingsStateRef.current = settingsState;
       liveCombatStateRef.current = liveCombatState;
+      liveCombatActionRef.current = liveCombatAction;
       unsubsRef.current.push(liveCombatState.onChange((next, ctx) => {
-        if (ctx.roles.includes('admin')) setLiveCombat(next && isLiveCombatState(next) ? next : null);
+        if (ctx.roles.includes('admin')) {
+          if (!isHostRef.current) liveCombatLastRef.current = '';
+          setLiveCombat(next && isLiveCombatState(next) ? next : null);
+        }
       }, { replay: true }));
 
       const boardSync = attachBoardSync(room, asHost, {
@@ -1123,6 +1136,38 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (!playerTurnAllowed(characterId)) return 'The GM has locked actions to the active turn.';
         return null;
       };
+      unsubsRef.current.push(liveCombatAction.onMessage((incoming, ctx) => {
+        if (!isHostRef.current || ctx.roles.includes('admin') || !isLiveCombatState(incoming)) return;
+        const now = Date.now();
+        const recent = (liveCombatRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 60) return;
+        recent.push(now);
+        liveCombatRateRef.current.set(ctx.peerId, recent);
+
+        const peer = room.getPeers()[ctx.peerId];
+        const assignedId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
+        const current = latestAppRef.current;
+        const actor = assignedId
+          ? current.characters.find(character => character.id === assignedId && !character.inStorage)
+          : undefined;
+        const target = incoming.defenderId
+          ? current.characters.find(character => character.id === incoming.defenderId && !character.inStorage)
+          : undefined;
+        if (!actor || incoming.attackerId !== assignedId || (incoming.defenderId && !target)) return;
+        if (restrictPlayersRef.current && current.combatActive) {
+          const activeEntry = current.initiativeEntries.find(entry => entry.id === current.activeEntryId);
+          if (activeEntry?.characterId !== assignedId) return;
+        }
+
+        const { seq: _incomingSeq, sentAt: _incomingSentAt, ...next } = incoming;
+        liveCombatLastRef.current = JSON.stringify(next);
+        liveCombatStateRef.current?.set({
+          ...EMPTY_LIVE_COMBAT,
+          ...next,
+          seq: ++liveCombatSeqRef.current,
+          sentAt: now,
+        }).catch(() => {});
+      }));
       unsubsRef.current.push(playerMoveAction.onMessage((intent, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerTokenMove(intent)) return;
         const rejected = allowIntent(intent.id, intent.characterId, ctx.peerId);
@@ -1991,27 +2036,41 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   }, [role, snapshot, assignments, peers, app.characters, app.allWeapons, app.allArmor, app.customPerks]);
 
   const publishLiveCombat = useCallback((next: Omit<LiveCombatState, 'seq' | 'sentAt'> | null) => {
-    if (!isHostRef.current) return;
+    if (!isHostRef.current && !roomRef.current) return;
     if (liveCombatTimerRef.current) clearTimeout(liveCombatTimerRef.current);
     liveCombatTimerRef.current = setTimeout(() => {
       liveCombatTimerRef.current = null;
-      const state = liveCombatStateRef.current;
-      if (!state) return;
       const fingerprint = JSON.stringify(next);
       if (fingerprint === liveCombatLastRef.current) return;
       liveCombatLastRef.current = fingerprint;
       const payload = next ? { ...EMPTY_LIVE_COMBAT, ...next, seq: ++liveCombatSeqRef.current, sentAt: Date.now() } : null;
-      state.set(payload).catch(() => {});
+      if (isHostRef.current) {
+        liveCombatStateRef.current?.set(payload).catch(() => {});
+        return;
+      }
+      const userId = selfUserIdRef.current;
+      const assignedId = userId ? assignmentsRef.current[userId] : undefined;
+      if (!payload || !assignedId || payload.attackerId !== assignedId) return;
+      liveCombatActionRef.current?.send(payload).catch(() => {});
     }, 80);
   }, []);
 
   const publishAim = useCallback((aim: AimLine | null) => {
-    if (isHostRef.current) return;
     const fingerprint = JSON.stringify(aim);
     if (fingerprint === aimLastRef.current) return;
     aimLastRef.current = fingerprint;
-    // A null aim clears the line: send the attacker with no defender is impossible without one, so skip.
-    if (aim) aimActionRef.current?.send(aim).catch(() => {});
+    if (!aim) return;
+    if (!isHostRef.current) {
+      aimActionRef.current?.send(aim).catch(() => {});
+      return;
+    }
+    setRelayedAim(aim.defenderId ? aim : null);
+    const room = roomRef.current;
+    if (!room) return;
+    for (const [peerId, peer] of Object.entries(room.getPeers())) {
+      if (peer.roles.includes('admin')) continue;
+      aimActionRef.current?.send(aim, { target: peerId }).catch(() => {});
+    }
   }, []);
   const remoteAims = useMemo<AimLine[]>(() => {
     const live = role === 'player' && liveCombat?.attackerId && liveCombat.defenderId

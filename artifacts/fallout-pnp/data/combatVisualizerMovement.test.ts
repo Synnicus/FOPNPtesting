@@ -212,7 +212,8 @@ test('facing dial keeps its layout fixed and touch coordinates stable while drag
 test('facing dial previews character and vehicle rotation while dragging, then saves on release', () => {
   assert.match(facingDial, /setFacing\(next\);\s*onPreviewRef\.current\(next\)/);
   assert.match(facingDial, /onPanResponderRelease:[\s\S]*?onChangeRef\.current\(facingRef\.current\);[\s\S]*?onPreviewRef\.current\(null\)/);
-  assert.match(visualizer, /facingPreview=\{facingPreview\}/);
+  assert.match(visualizer, /facingPreview=\{displayedFacingPreview\}/);
+  assert.match(visualizer, /const displayedFacingPreview = facingPreview \?\?/);
   assert.match(visualizer, /onFacingPreview=\{\(characterId, facing\) => setFacingPreview/);
   assert.match(board2d, /props\.facingPreview\?\.characterId === t\.characterId[\s\S]*?rotate\(\$\{facing\}\)/);
   assert.match(board3d, /facingGroups\.set\(character\.id, facingGroup\)/);
