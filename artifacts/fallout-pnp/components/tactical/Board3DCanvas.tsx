@@ -282,6 +282,8 @@ interface Runtime {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   content: THREE.Group;
+  aimOverlayGroup: THREE.Group;
+  visibleArtBounds: Map<string, { bottom: number; top: number }>;
   floor: THREE.Mesh;
   background: THREE.Mesh;
   size: { width: number; height: number };
@@ -1095,6 +1097,100 @@ function syncSelectionVisuals(runtime: Runtime, props: Props, color: ReturnType<
   }
   for (const [characterId, material] of runtime.selectionCrewBorders) {
     material.color.copy(props.selectedId === characterId ? selectedColor : idleColor);
+  }
+}
+
+function syncAimOverlay(runtime: Runtime, props: Props, color: ReturnType<typeof useColors>) {
+  const group = runtime.aimOverlayGroup;
+  for (const child of [...group.children]) {
+    child.removeFromParent();
+    disposeObject(child);
+  }
+  const { board, characters } = props;
+  const characterFor = (id: string | null | undefined) => characters.find(character => character.id === id);
+  const tokenFor = (id: string | null | undefined) => id
+    ? board.tokens.find(token => token.characterId === id)
+    : undefined;
+  const addLine = (start: THREE.Vector3, end: THREE.Vector3, lineColor: string, renderOrder: number) => {
+    if (start.distanceToSquared(end) < 0.001) return;
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([start, end]),
+      new THREE.LineDashedMaterial({
+        color: lineColor,
+        dashSize: 0.25,
+        gapSize: 0.18,
+        transparent: true,
+        opacity: 0.9,
+      }),
+    );
+    line.computeLineDistances();
+    line.renderOrder = renderOrder;
+    group.add(line);
+  };
+  const sightSourceId = props.sightAttackerId ?? props.attackerId;
+  const sightTargetId = props.sightDefenderId ?? props.defenderId;
+  const sightSource = tokenFor(sightSourceId);
+  const sightTarget = tokenFor(sightTargetId);
+  if (props.sightlineCells && props.sightlineCells.length > 1 && sightSource && sightTarget) {
+    const sourceBounds = runtime.visibleArtBounds.get(sightSource.characterId);
+    const targetBounds = runtime.visibleArtBounds.get(sightTarget.characterId);
+    if (sourceBounds && targetBounds) {
+      const sourcePoint = cellPoint(sightSource, board.grid, CELL);
+      const targetPoint = cellPoint(sightTarget, board.grid, CELL);
+      const sourceCharacter = characterFor(sightSourceId);
+      const targetCharacter = characterFor(sightTargetId);
+      const edges = visualAimEdgePoints(
+        { x: sourcePoint.x, z: sourcePoint.y },
+        { x: targetPoint.x, z: targetPoint.y },
+        sourceCharacter?.vehicle ? 0.5 : 0.445,
+        targetCharacter?.vehicle ? 0.5 : 0.445,
+      );
+      addLine(
+        new THREE.Vector3(edges.start.x, visualAimHeight(sourceBounds, null), edges.start.z),
+        new THREE.Vector3(edges.end.x, visualAimHeight(targetBounds, props.aimedBodyPart), edges.end.z),
+        props.sightlineColor ?? color.primary,
+        9000,
+      );
+    }
+  }
+  const actor = tokenFor(props.attackerId);
+  const target = tokenFor(props.defenderId);
+  for (const [token, id, tint] of [
+    [actor, props.attackerId, color.destructive],
+    [target, props.defenderId, color.text],
+  ] as const) {
+    if (!token || !id) continue;
+    const point = cellPoint(token, board.grid, CELL);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.035, 6, 40),
+      new THREE.MeshBasicMaterial({ color: colorHex(tint), transparent: true, opacity: 0.95 }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(point.x, 0.1, point.y);
+    group.add(ring);
+  }
+  if (actor && target && !props.cinematicCameraActive) {
+    const from = cellPoint(actor, board.grid, CELL);
+    const to = cellPoint(target, board.grid, CELL);
+    addLine(
+      new THREE.Vector3(from.x, 0.09, from.y),
+      new THREE.Vector3(to.x, 0.09, to.y),
+      color.primary,
+      9001,
+    );
+  }
+  addBurstCone(group, props.burstCone, color.destructive);
+  for (const characterId of props.burstTargetIds ?? []) {
+    const token = tokenFor(characterId);
+    if (!token) continue;
+    const point = cellPoint(token, board.grid, CELL);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.72, 0.025, 6, 40),
+      new THREE.MeshBasicMaterial({ color: colorHex(color.destructive), transparent: true, opacity: 0.85 }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(point.x, 0.11, point.y);
+    group.add(ring);
   }
 }
 
@@ -2520,7 +2616,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   runtime.animatedGifTextures.clear();
   runtime.shotEffects.length = 0;
   const { board, characters } = props;
-  const visibleArtBounds = new Map<string, { bottom: number; top: number }>();
+  const visibleArtBounds = runtime.visibleArtBounds;
+  visibleArtBounds.clear();
   let refreshSightline = () => {};
   const maxR = Math.max(board.rows, board.columns);
   const { width, height } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
@@ -2591,7 +2688,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
     if (cells?.length) addCells(runtime.content, cells, board.grid, tint, opacity);
   };
   chartCells(props.movementRangeCells, '#39c96a', 0.16);
-  addBurstCone(runtime.content, props.burstCone, color.destructive);
   chartCells(props.pathCells ?? undefined, props.pathColor ?? color.primary, 0.38);
   for (const obstacle of board.obstacles) {
     const cells = obstacleOccupiedCells(obstacle, board.grid);
@@ -3427,11 +3523,6 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
         new THREE.MeshBasicMaterial({ color: roleColor, transparent: true, opacity: 0.95 }));
       ring.rotation.x = -Math.PI / 2; ring.position.set(position.x, 0.1, position.y); runtime.content.add(ring);
     }
-    if (props.burstTargetIds?.includes(character.id)) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.025, 6, 40),
-        new THREE.MeshBasicMaterial({ color: color.destructive, transparent: true, opacity: 0.85 }));
-      ring.rotation.x = -Math.PI / 2; ring.position.set(position.x, 0.11, position.y); runtime.content.add(ring);
-    }
   }
 
   for (const instance of reusableModelInstances.values()) disposeModelInstance(instance.model);
@@ -3733,9 +3824,20 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
     const current = propsRef.current;
     const sequence = cinematicSequenceRef.current;
+    const sceneProps = {
+      ...current,
+      attackerId: null,
+      defenderId: null,
+      sightAttackerId: null,
+      sightDefenderId: null,
+      sightlineCells: null,
+      aimedBodyPart: undefined,
+      cinematicCameraActive: !!sequence && !current.reduceMotion,
+    };
     appendScene(runtime, sequence && !current.reduceMotion
-      ? { ...current, shotAnimations: sequence.shots, cinematicCameraActive: true }
-      : { ...current, cinematicCameraActive: false }, colorsRef.current);
+      ? { ...sceneProps, shotAnimations: sequence.shots }
+      : sceneProps, colorsRef.current);
+    syncAimOverlay(runtime, current, colorsRef.current);
   };
 
   useEffect(() => {
@@ -3773,6 +3875,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       const fill = new THREE.DirectionalLight(0xffffff, 0.35);
       fill.position.set(12, 12, -10); scene.add(fill);
       const content = new THREE.Group(); scene.add(content);
+      const aimOverlayGroup = new THREE.Group(); scene.add(aimOverlayGroup);
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
         new THREE.MeshStandardMaterial({ color: colorsRef.current.card, roughness: 1, metalness: 0 }));
       floor.rotation.x = -Math.PI / 2; floor.position.y = -0.015; scene.add(floor);
@@ -3780,7 +3883,8 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthWrite: false }));
       background.rotation.x = -Math.PI / 2; background.position.y = -0.006; scene.add(background);
       const runtime: Runtime = {
-        gl, renderer, scene, camera, content, floor, background, size, raf: null, running: true, generation: 0,
+        gl, renderer, scene, camera, content, aimOverlayGroup, visibleArtBounds: new Map(),
+        floor, background, size, raf: null, running: true, generation: 0,
         drawingBufferSize,
         canvas: glCanvasRef.current ?? (gl as ExpoWebGLRenderingContext & { canvas?: HTMLCanvasElement }).canvas ?? null,
         resizeObserver: null,
@@ -4028,11 +4132,20 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, props.characters, props.attackerId, props.defenderId, reduceMotion,
-    props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.sightAttackerId, props.sightDefenderId, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
-    props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(), props.cinematicCameraEnabled,
+  }, [props.board, props.characters, reduceMotion,
+    props.pathCells, props.pathColor, props.impact, props.blastZoneCells, props.rings, props.targetingHighlights, props.selectedObstacleId,
+    props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(),
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (runtime?.running) syncAimOverlay(runtime, props, colors);
+  }, [
+    props.attackerId, props.defenderId, props.sightlineCells, props.sightlineColor, props.burstCone, props.burstTargetIds,
+    props.sightAttackerId, props.sightDefenderId, props.aimedBodyPart,
+    props.board, props.characters, colors.primary, colors.destructive, colors.text,
+  ]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;
@@ -4123,6 +4236,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
     runtime.modelInstances.clear();
     for (const child of runtime.content.children) disposeObject(child);
+    for (const child of runtime.aimOverlayGroup.children) disposeObject(child);
     disposeCachedModels(runtime);
     runtime.animatedGifTextures.clear();
     runtime.animatedGifDataCache.clear();
@@ -4363,6 +4477,12 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
             fontSize: 12,
             fontFamily: 'Inter_700Bold',
             letterSpacing: 0.6,
+            backgroundColor: colors.background,
+            borderColor: item.color,
+            borderWidth: 1,
+            borderRadius: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 3,
             textShadowColor: colors.background,
             textShadowOffset: { width: 1, height: 1 },
             textShadowRadius: 3,

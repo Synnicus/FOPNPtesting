@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, useId } from 'react';
-import { AccessibilityInfo, AppState, PanResponder, Platform, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, AppState, PanResponder, Platform, Text, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { ClipPath, Defs, G, Circle, Path, Polygon, Pattern, Rect, Text as SvgText, Image as SvgImage } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
@@ -864,50 +864,11 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           );
         })}
         <SvgText testID={`tactical-board-token-label-${t.characterId}`}
-          x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
+          x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)}
+          fontFamily="Inter_700Bold" fontSize={10 / view.z} fontWeight="700" fill={c.text}
+          stroke={c.background} strokeWidth={2 / view.z} strokeLinejoin="round" textAnchor="middle">
           {(ch?.name ?? '?').slice(0, 14)}
         </SvgText>
-        {(props.floatingCombatTexts ?? [])
-          .filter(item => item.targetTokenId === t.characterId)
-          .map(item => {
-            const sample = sampleCombatFloatingText(item, frameNow);
-            if (!sample.visible) return null;
-            const textY = p.y - tokenR - 10 + sample.yOffset;
-            const fontSize = 12 / view.z;
-            const labelWidth = Math.min(420, Math.max(76, item.text.length * 7.2 + 20)) / view.z;
-            const labelHeight = 22 / view.z;
-            return (
-              <G key={item.id} opacity={sample.opacity}>
-                <Rect
-                  x={p.x - labelWidth / 2}
-                  y={textY - labelHeight + 3 / view.z}
-                  width={labelWidth}
-                  height={labelHeight}
-                  rx={6 / view.z}
-                  fill={c.background}
-                  fillOpacity={0.88}
-                  stroke={item.color}
-                  strokeOpacity={0.8}
-                  strokeWidth={1 / view.z}
-                />
-                <SvgText
-                  testID={`tactical-floating-combat-text-${item.id}`}
-                  x={p.x}
-                  y={textY}
-                  fontSize={fontSize}
-                  fontWeight="900"
-                  letterSpacing={0.6 / view.z}
-                  fill={item.color}
-                  stroke={c.background}
-                  strokeWidth={3 / view.z}
-                  strokeLinejoin="round"
-                  textAnchor="middle"
-                >
-                  {item.text}
-                </SvgText>
-              </G>
-            );
-          })}
         {(() => {
           const player = multiplayer?.playerForCharacter(t.characterId);
           if (!player) return null;
@@ -916,7 +877,8 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           const barsX = p.x + name.length * 2.3 + 4;
           return (
             <G testID={`tactical-board-token-player-${t.characterId}`}>
-              <SvgText x={p.x} y={y} fontSize={7} fontWeight="700" fill={c.primary} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">{name}</SvgText>
+              <SvgText x={p.x} y={y} fontFamily="Inter_700Bold" fontSize={9 / view.z} fontWeight="700"
+                fill={c.primary} stroke={c.background} strokeWidth={2 / view.z} strokeLinejoin="round" textAnchor="middle">{name}</SvgText>
               {player.speaking ? [0, 1, 2].map(i => {
                 const h = 2 + ((voicePhase + i * 2) % 6 < 3 ? (voicePhase + i * 2) % 6 : 6 - ((voicePhase + i * 2) % 6)) * 2;
                 return <Rect key={i} testID={`tactical-board-token-speaking-${t.characterId}`} x={barsX + i * 3} y={y - h} width={2} height={h} fill={c.primary} />;
@@ -929,6 +891,60 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       </G>
     );
   };
+
+  const floatingCombatTextOverlays = (props.floatingCombatTexts ?? []).flatMap(item => {
+    const token = board.tokens.find(candidate => candidate.characterId === item.targetTokenId);
+    const character = charOf(item.targetTokenId);
+    if (!token || character?.inStorage) return [];
+    const sample = sampleCombatFloatingText(item, frameNow);
+    if (!sample.visible) return [];
+    const point = cellPoint(token, board.grid, CELL);
+    const tokenRadius = character?.vehicle
+      ? Math.max(token.width * CELL, token.length * CELL) / 2
+      : CELL * 0.44 * Math.max(token.width, token.length);
+    const movementOffset = offsetFor(token.characterId, point);
+    const left = view.x + (point.x + movementOffset.x) * view.z;
+    const top = view.y + (point.y + movementOffset.y - tokenRadius - 10 + sample.yOffset) * view.z;
+    return [(
+      <View
+        key={item.id}
+        testID={`tactical-floating-combat-text-${item.id}`}
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left,
+          top,
+          width: 176,
+          transform: [{ translateX: -88 }, { translateY: -22 }],
+          opacity: sample.opacity,
+          alignItems: 'center',
+          zIndex: 10,
+        }}
+      >
+        <Text
+          style={{
+            width: '100%',
+            color: item.color,
+            backgroundColor: c.background,
+            borderColor: item.color,
+            borderWidth: 1,
+            borderRadius: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 3,
+            textAlign: 'center',
+            fontSize: 12,
+            fontFamily: 'Inter_700Bold',
+            letterSpacing: 0.6,
+            textShadowColor: c.background,
+            textShadowOffset: { width: 1, height: 1 },
+            textShadowRadius: 3,
+          }}
+        >
+          {item.text}
+        </Text>
+      </View>
+    )];
+  });
 
   const onLayout = (e: LayoutChangeEvent) => {
     const nextSize = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
@@ -1238,6 +1254,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           {drag?.kind === 'token' ? shape(drag.cell, c.primary, c.primary, 'drag', 0.5) : null}
         </G>
       </Svg>
+      {floatingCombatTextOverlays}
       <View {...responder.panHandlers} {...(webHover as object)} accessibilityLabel="Tactical board" testID="tactical-board-surface" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
     </View>
   );

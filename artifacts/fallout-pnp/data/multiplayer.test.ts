@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { URL } from 'node:url';
 import {
-  buildAssignedCharacterSheet, buildSessionSnapshot, isSessionSnapshot, validatePlayerAppearanceUpdate,
+  buildAssignedCharacterSheet, buildSessionSnapshot, combatFxAttackerBelongsToCharacter, isSessionSnapshot, validatePlayerAppearanceUpdate,
   validatePlayerCampaignCopyStatusIntent, validatePlayerCharacterAssignmentIntent, validatePlayerCombatAction,
   validatePlayerDMMessage, validatePlayerDMResponse, validatePlayerTokenMove, visibleDMHistory,
 } from './multiplayer.ts';
@@ -105,6 +105,33 @@ test('player intents validate moves, AP declarations, appearance recipes, and im
 });
 
 test('player attack stages validate host-side resource and damage payloads', () => {
+  const combatFx = {
+    id: 'shot-1',
+    createdAt: 1_700_000_000_000,
+    kind: 'attack',
+    attackerTokenId: 'pc-1',
+    targetTokenId: 'npc-1',
+    outcome: 'hit',
+    motion: {
+      kind: 'ranged',
+      from: { q: 1, r: 2 },
+      to: { q: 4, r: 2 },
+      projectileKind: 'ballistic',
+      color: '#f4d23c',
+      hits: [true],
+      startedAt: 1_700_000_000_000,
+      delayMs: 0,
+      travelMs: 190,
+    },
+  };
+  assert.equal(validatePlayerCombatAction({
+    id: 'result-1', characterId: 'pc-1', kind: 'attack', stage: 'result',
+    summary: 'Ranger hits raider', apCost: 0, targetCharacterId: 'npc-1', combatFx,
+  }), true);
+  assert.equal(validatePlayerCombatAction({
+    id: 'result-2', characterId: 'pc-1', kind: 'attack', stage: 'result',
+    summary: 'Ranger hits raider', apCost: 0, targetCharacterId: 'npc-1', combatFx: { ...combatFx, motion: { kind: 'ranged' } },
+  }), false);
   assert.equal(validatePlayerCombatAction({
     id: 'spend-1', characterId: 'pc-1', kind: 'attack', stage: 'spend',
     summary: 'Confirmed attack', apCost: 4, targetCharacterId: 'npc-1',
@@ -125,6 +152,19 @@ test('player attack stages validate host-side resource and damage payloads', () 
     id: 'bad-spend', characterId: 'pc-1', kind: 'attack', stage: 'spend',
     summary: 'Missing weapon state', apCost: 4,
   }), false);
+  assert.match(multiplayerContext, /intent\.stage === 'result' && combatFx[\s\S]*?combatFxAction\.send\(normalizedCombatFx\)/);
+  assert.match(multiplayerContext, /combatFxAttackerBelongsToCharacter\(/);
+});
+
+test('mounted-weapon effects belong to the assigned gunner even when shown on the vehicle token', () => {
+  const vehicle = {
+    id: 'vehicle-1',
+    vehicle: { model: 'Test Vehicle' },
+    vehicleCrew: { gunnerCharacterId: 'pc-1' },
+  } as unknown as Character;
+  assert.equal(combatFxAttackerBelongsToCharacter('pc-1', 'pc-1', [character]), true);
+  assert.equal(combatFxAttackerBelongsToCharacter('vehicle-1', 'pc-1', [vehicle]), true);
+  assert.equal(combatFxAttackerBelongsToCharacter('vehicle-1', 'pc-2', [vehicle]), false);
 });
 
 test('GM host applies player attack costs and damage stages', () => {

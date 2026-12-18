@@ -1095,6 +1095,7 @@ export default function CombatScreen() {
   const emitCombatFxEvent = multiplayer?.emitCombatFxEvent;
   const originatedCombatFxIdsRef = useRef(new Set<string>());
   const playedCombatFxIdsRef = useRef(new Set<string>());
+  const pendingCombatFxRef = useRef(new Map<string, CombatFxEvent>());
   const combatLogCursorRef = useRef<Set<string> | null>(null);
   const combatLogStatusSeenRef = useRef(new Map<string, number>());
   const combatLogModeRef = useRef<string | null>(null);
@@ -1110,11 +1111,21 @@ export default function CombatScreen() {
     action: Omit<PlayerCombatActionIntent, 'id'>,
   ): Promise<boolean> => {
     if (multiplayer?.role !== 'player' || !multiplayer.replicaStatus.campaignCopy) return true;
+    const pendingFx = pendingCombatFxRef.current.get(action.characterId);
+    const combatFx = action.stage === 'result'
+      && !!pendingFx
+      && pendingFx.targetTokenId === action.targetCharacterId
+      ? pendingFx
+      : undefined;
     try {
       await multiplayer.submitCombatAction({
         ...action,
         summary: action.summary.trim().slice(0, 160),
+        ...(combatFx ? { combatFx } : {}),
       });
+      if (combatFx && pendingCombatFxRef.current.get(action.characterId)?.id === combatFx.id) {
+        pendingCombatFxRef.current.delete(action.characterId);
+      }
       return true;
     } catch (error) {
       notify('Combat action not shared', error instanceof Error ? error.message : 'Could not send this action to the GM.');
@@ -2178,6 +2189,8 @@ export default function CombatScreen() {
   const boardTarget = defender ? boardTokenFor(defender.id, app.tacticalBoard, characters) : undefined;
   const playShotSequence = useCallback((hits: readonly boolean[]) => {
     if (!attackerId || !defenderId) return;
+    const fxOwnerId = attackActor?.id ?? attackerId;
+    pendingCombatFxRef.current.delete(fxOwnerId);
     const startedAt = Date.now();
     const sequenceId = attackReceipt.current || `shot-${startedAt}`;
     if (shotAnimationTimer.current) clearTimeout(shotAnimationTimer.current);
@@ -2231,7 +2244,7 @@ export default function CombatScreen() {
         : isMeleeOrUnarmed && boardSource && boardTarget
           ? { kind: 'melee', hit: hits.some(Boolean), startedAt }
           : undefined;
-      publishLocalCombatFx({
+      const combatFx: CombatFxEvent = {
         id: sequenceId,
         createdAt: startedAt,
         kind: 'attack',
@@ -2244,7 +2257,9 @@ export default function CombatScreen() {
         ...(next[0]?.color ? { projectileColor: next[0].color } : {}),
         outcome: hits.some(Boolean) ? 'hit' : 'miss',
         ...(motion ? { motion } : {}),
-      });
+      };
+      pendingCombatFxRef.current.set(fxOwnerId, combatFx);
+      publishLocalCombatFx(combatFx);
     }
     setRangedMotionAnimations(rangedMotion);
     if (melee) {
@@ -2268,7 +2283,7 @@ export default function CombatScreen() {
       shotAnimationTimer.current = null;
     }
   }, [
-    attackerId, defenderId, weapon, boardSource, boardTarget, showBoard, isMeleeOrUnarmed,
+    attackerId, defenderId, attackActor, weapon, boardSource, boardTarget, showBoard, isMeleeOrUnarmed,
     publishLocalCombatFx, customCombatWeaponSoundProfiles,
   ]);
   const boardDistance = showBoard && useBoardRange && boardSource && boardTarget
@@ -3233,6 +3248,8 @@ export default function CombatScreen() {
     recordAttackAttempt(outcome === 'fail' ? 'manual critical failure' : 'manual critical hit');
     if (attackActor) app.recordTacticalAttack(attackActor.id);
     const confirmsHit = outcome === 'hit';
+    beginAttack();
+    playShotSequence(confirmsHit ? (doubleShotActive ? [true, true] : [true]) : [false]);
     if (attacker && defender && weapon && attackActor) {
       void submitOnlineCombatIntent({
         characterId: attackActor.id,
@@ -3243,8 +3260,6 @@ export default function CombatScreen() {
         targetCharacterId: defender.id,
       });
     }
-    beginAttack();
-    playShotSequence(confirmsHit ? (doubleShotActive ? [true, true] : [true]) : [false]);
     Haptics.notificationAsync(
       confirmsHit
         ? Haptics.NotificationFeedbackType.Success

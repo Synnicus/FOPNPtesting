@@ -16,6 +16,7 @@ import {
   validatePlayerCampaignCopyStatusIntent,
   validatePlayerCharacterAssignmentIntent,
   validatePlayerCombatAction,
+  combatFxAttackerBelongsToCharacter,
   validatePlayerAppearanceUpdate,
   validatePlayerIntentResult,
   isHostSender,
@@ -1012,7 +1013,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         combatFxRateRef.current.set(ctx.peerId, recent);
         const peer = room.getPeers()[ctx.peerId];
         const assignedId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
-        if (!assignedId || normalizedEvent.attackerTokenId !== assignedId
+        const attackerOwnedByPlayer = !!assignedId && combatFxAttackerBelongsToCharacter(
+          normalizedEvent.attackerTokenId ?? '',
+          assignedId,
+          latestAppRef.current.characters,
+        );
+        if (!assignedId || !attackerOwnedByPlayer
           || (restrictPlayersRef.current && latestAppRef.current.combatActive && !playerTurnAllowed(assignedId))
           || !latestAppRef.current.characters.some(character => character.id === assignedId && !character.inStorage)
           || (normalizedEvent.targetTokenId && !latestAppRef.current.characters.some(character =>
@@ -1251,6 +1257,20 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (intent.poisonEffects?.some(effect =>
           !current.characters.some(character => character.id === effect.targetCharacterId && !character.inStorage))) {
           return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'A poison target is no longer available.' });
+        }
+        const combatFx = intent.combatFx;
+        const attackerOwnedByPlayer = !!combatFx && combatFxAttackerBelongsToCharacter(
+          combatFx.attackerTokenId ?? '',
+          intent.characterId,
+          current.characters,
+        );
+        if (intent.stage === 'result' && combatFx
+          && attackerOwnedByPlayer
+          && combatFx.targetTokenId === intent.targetCharacterId) {
+          const normalizedCombatFx = normalizeCombatFxEventTimestamps(combatFx);
+          if (rememberCombatFx(normalizedCombatFx)) {
+            combatFxAction.send(normalizedCombatFx).catch(() => {});
+          }
         }
         if (intent.stage === 'spend') {
           if (!current.spendAttackResources(

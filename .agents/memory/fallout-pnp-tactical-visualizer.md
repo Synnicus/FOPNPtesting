@@ -147,17 +147,17 @@ When placing an assigned vehicle crew member as an independent board token, iden
 
 **How to apply:** Stage the character normally after warning. On final placement confirmation, clear the crew seat and place the character at the selected board cell in the same board update.
 
-The 3D board rebuild effect disposes and reloads scene textures, so array-valued overlay props must keep stable references during transient UI updates such as facing-dial movement. Failed asset loads and graphics-context restoration must also trigger automatic recovery in both board renderers.
+The 3D board rebuild effect disposes and reloads scene textures, so transient aim, burst-target, and attack-animation overlays must update in place instead of rebuilding terrain and standees. Other array-valued scene props must keep stable references during transient UI updates such as facing-dial movement.
 
-**Why:** Newly allocated empty blast-ring and burst-target arrays retriggered a full scene rebuild on each dial update, briefly removing terrain and standee textures. Texture load failures were silently ignored, and neither 2D SVG assets nor 3D textures had a general retry/restore path.
+**Why:** Rebuilding the full 3D scene during target changes or burst attacks briefly removes terrain and standee textures. Newly allocated overlay arrays can also trigger that rebuild during unrelated UI movement.
 
-**How to apply:** Memoize computed overlay arrays and reuse module-level empty arrays passed to the 3D canvas. Keep transient facing previews on their dedicated in-place rotation path rather than adding them to scene-rebuild dependencies. Retry transient 2D/3D asset loads, refresh board assets when the app resumes, and rebuild 3D scene textures after WebGL context restoration.
+**How to apply:** Keep transient aim, burst-cone/target, and shot objects in separately synced groups; do not put their props in the full-scene rebuild effect. Memoize other overlay arrays and reuse module-level empty arrays. Keep transient facing previews on their in-place rotation path. Retry transient 2D/3D asset loads, refresh board assets when the app resumes, and rebuild textures after WebGL context restoration.
 
-Remote combat FX timestamps use the sender's clock, so rebase event and motion start times when each peer receives the event. Add and clear shot effects in the existing 3D scene instead of rebuilding terrain and standees for animation-only changes.
+Remote combat FX timestamps use the sender's clock, so rebase event and motion start times when each peer receives the event. Carry player attack visuals on the host-acknowledged combat result as well as the transient FX channel; authorize mounted-weapon vehicle visuals through the assigned gunner.
 
-**Why:** Peer clocks can differ enough to make an incoming animation appear already finished, and rebuilding the 3D scene during a shot briefly removes its map and sprite textures.
+**Why:** A dedicated transient event can be dropped or rejected before the associated combat result arrives, and mounted-weapon visuals are keyed to a vehicle even though the player's AP owner is the gunner.
 
-**How to apply:** Normalize timestamps before storing or relaying a received combat FX event. Keep shot and melee animation props out of full-scene rebuild dependencies; update transient 3D effect objects independently.
+**How to apply:** Normalize timestamps before storing or relaying received events; deduplicate the redundant FX/result paths by event ID. Confirm player FX actor ownership against the assigned character or that character's gunner seat. Keep shot and melee effects in-place in 3D.
 
 The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI influences may improve clarity, pacing, and feedback, but should not replace its classic visual character.
 

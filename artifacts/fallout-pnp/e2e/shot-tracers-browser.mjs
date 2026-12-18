@@ -142,6 +142,9 @@ async function runCase(kind, hits, boardMode, index, targetVehicle = false) {
     `!!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
     'the real combat visualizer attack popup to open',
   );
+  const sceneBuildsBeforeShot = boardMode === '3D'
+    ? await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0')
+    : null;
   await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-scenario', {
     detail: {
       id: ${JSON.stringify(id)},
@@ -156,6 +159,35 @@ async function runCase(kind, hits, boardMode, index, targetVehicle = false) {
     `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes(${JSON.stringify(id)})`,
     `${kind} ${boardMode} test attack to update the popup`,
   );
+  if (boardMode === '2D') {
+    const floatingLabel = await waitFor(
+      `(() => {
+        const overlay = document.querySelector('[data-testid="tactical-floating-combat-text-browser-floating-${id}"]');
+        const text = overlay?.querySelector('*');
+        if (!overlay || !text) return null;
+        const style = getComputedStyle(text);
+        return JSON.stringify({
+          text: overlay.textContent,
+          fontSize: style.fontSize,
+          backgroundColor: style.backgroundColor,
+          fontFamily: style.fontFamily,
+        });
+      })()`,
+      'the 2D floating combat text to render in its readable screen-space style',
+    );
+    const label = JSON.parse(floatingLabel);
+    assert.equal(label.fontSize, '12px', '2D floating text should keep the 3D renderer font size');
+    assert.notEqual(label.backgroundColor, 'rgba(0, 0, 0, 0)', '2D floating text should have a solid backing');
+    assert.match(label.fontFamily, /Inter_700Bold/);
+  }
+  if (boardMode === '3D') {
+    const sceneBuildsAfterShot = await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0');
+    assert.equal(
+      sceneBuildsAfterShot,
+      sceneBuildsBeforeShot,
+      'an attack result and target change must not rebuild the 3D map scene',
+    );
+  }
   await waitFor(
     `document.querySelector('[data-testid="combat-shot-test-defender-is-vehicle"]')?.textContent === ${JSON.stringify(String(targetVehicle))}`,
     `${targetType} defender to be selected`,

@@ -1,6 +1,7 @@
 import type { Armor, Character, CombatLogEntry, InitiativeEntry, NaturalProtection } from '../context/types';
 import type { CustomPerkDefinition, Fo3Appearance } from '../context/types';
 import { assetLengthFromId } from './multiplayerSync.ts';
+import { isCombatFxEvent, type CombatFxEvent } from './combatFx.ts';
 
 export interface SessionParticipantProfile {
   displayName: string;
@@ -202,6 +203,7 @@ export interface PlayerCombatActionIntent {
   summary: string;
   apCost: number;
   targetCharacterId?: string;
+  combatFx?: CombatFxEvent;
   stage?: 'action' | 'spend' | 'result' | 'damage';
   weaponId?: string | null;
   ammoCharacterId?: string;
@@ -244,6 +246,17 @@ export function validatePlayerTokenMove(value: unknown): value is PlayerTokenMov
     && Number.isInteger(intent.cell.r) && Math.abs(intent.cell.r) <= 5000;
 }
 
+/** Mounted-weapon effects are displayed on the vehicle token but spend the gunner's AP. */
+export function combatFxAttackerBelongsToCharacter(
+  attackerTokenId: string,
+  characterId: string,
+  characters: readonly Character[],
+): boolean {
+  if (attackerTokenId === characterId) return true;
+  const attacker = characters.find(character => character.id === attackerTokenId && !character.inStorage);
+  return !!attacker?.vehicle && attacker.vehicleCrew?.gunnerCharacterId === characterId;
+}
+
 export function validatePlayerCombatAction(value: unknown): value is PlayerCombatActionIntent {
   if (!value || typeof value !== 'object') return false;
   const intent = value as Partial<PlayerCombatActionIntent>;
@@ -253,6 +266,7 @@ export function validatePlayerCombatAction(value: unknown): value is PlayerComba
     && typeof intent.apCost === 'number' && Number.isInteger(intent.apCost) && intent.apCost >= 0 && intent.apCost <= 10
     && (intent.targetCharacterId === undefined || safeId(intent.targetCharacterId));
   if (!baseValid) return false;
+  if (intent.combatFx !== undefined && !isCombatFxEvent(intent.combatFx)) return false;
   if (intent.stage !== undefined && !['action', 'spend', 'result', 'damage'].includes(intent.stage)) return false;
   if (intent.weaponId !== undefined && intent.weaponId !== null && !safeId(intent.weaponId)) return false;
   if (intent.ammoCharacterId !== undefined && !safeId(intent.ammoCharacterId)) return false;

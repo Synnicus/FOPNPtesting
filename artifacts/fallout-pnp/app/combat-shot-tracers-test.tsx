@@ -13,6 +13,7 @@ import {
   type BoardShotRenderFrame,
   type ProjectileKind,
 } from '@/data/combatShotVisuals';
+import type { CombatFloatingText } from '@/data/combatFx';
 
 type AttackType = 'ranged' | 'melee';
 type AttackCase = {
@@ -45,6 +46,13 @@ export default function CombatShotTracersTestScreen() {
     ReturnType<typeof createBoardRangedMotionAnimations>
   >([]);
   const [shotNow, setShotNow] = useState(Date.now());
+  const floatingCombatTexts: CombatFloatingText[] = attackCase ? [{
+    id: `browser-floating-${attackCase.id}`,
+    targetTokenId: activeDefenderId,
+    text: 'HIT! · 12 DAMAGE',
+    startedAt: attackCase.startedAt,
+    color: '#f4d23c',
+  }] : [];
   const onShotFrame = useCallback((frames: readonly BoardShotRenderFrame[]) => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       (window as TestWindow).__combatShotFrames = frames;
@@ -225,6 +233,7 @@ export default function CombatShotTracersTestScreen() {
         onCombatMotionFrame={onCombatMotionFrame}
         meleeAnimations={meleeAnimations}
         rangedMotionAnimations={rangedMotionAnimations}
+        floatingCombatTexts={floatingCombatTexts}
         onCameraPoseChange={onCameraPoseChange}
         combatHudWeapons={[]}
         selectedAttackWeaponId={null}
