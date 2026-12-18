@@ -85,6 +85,8 @@ export interface CombatVisualizerModalProps {
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
   /** Called after the user picks a target on the board (used by the Aiming Costs Attack AP rule). */
   onTargetAimed?: () => void;
+  /** Resets the completed attack and primes the popup for another one. */
+  onConfirmResults?: () => void;
   aimingSpendsAP?: boolean;
   apSpent?: boolean;
   combatPanel: React.ReactNode; aimPopupCombatPanel?: React.ReactNode; isBurst: boolean; burstRangeCells: number;
@@ -104,6 +106,8 @@ export interface CombatVisualizerModalProps {
   /** Area-profile lookup for placed devices, keyed by their character ID. */
   deviceBlastProfileIds?: Readonly<Record<string, string>>;
   attackResolved?: boolean;
+  resultsReady?: boolean;
+  damageApplied?: boolean;
   /** Incremented only when an attack roll is initiated from the visualizer popup. */
   attackRollPopupRequest?: number;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
@@ -1030,7 +1034,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
         p.onAttackerChange(attackerId);
         p.onDefenderChange(hit.id);
         p.onTargetAimed?.();
-        if (p.aimingSpendsAP && !p.apSpent) setPopup('attack');
+        if (p.aimingSpendsAP) setPopup('attack');
         clearTargetSelection();
         setNotice('');
         setSelectedId(attackerId);
@@ -1088,7 +1092,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       p.onAttackerChange(attackerId);
       p.onDefenderChange(characterId);
       p.onTargetAimed?.();
-        if (p.aimingSpendsAP && !p.apSpent) setPopup('attack');
+      if (p.aimingSpendsAP) setPopup('attack');
       clearTargetSelection();
       setNotice('');
       setSelectedId(attackerId);
@@ -3085,6 +3089,29 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   </>
                 ) : p.damagePopup}
               </ScrollView>
+              {p.resultsReady
+                && (!p.damageReady || p.damageApplied)
+                && !p.criticalPopup ? (
+                  <View style={{ paddingHorizontal: 8, paddingTop: 7, paddingBottom: Math.max(insets.bottom > 0 ? 0 : 6, 2), borderTopWidth: 1, borderTopColor: c.border }}>
+                    <Touch
+                      testID="combat-visualizer-confirm-results"
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('Confirm results')}
+                      onPress={() => {
+                        p.onConfirmResults?.();
+                        setPopup('attack');
+                        setTargetedAttackMenuOpen(false);
+                        clearTargetSelection();
+                        setNotice('');
+                      }}
+                      style={{ minHeight: 42, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: c.primary, borderRadius: 7, backgroundColor: c.primary, paddingHorizontal: 12 }}
+                    >
+                      <Text style={{ color: c.primaryForeground, fontSize: 12, fontWeight: '900', letterSpacing: 1 }}>
+                        {tr('Confirm results')}
+                      </Text>
+                    </Touch>
+                  </View>
+                ) : null}
               {popup === 'attack' && p.criticalPopup ? (
                 <View
                   testID="combat-visualizer-critical-table-overlay"

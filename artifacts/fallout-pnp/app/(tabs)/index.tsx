@@ -2554,6 +2554,7 @@ export default function CombatScreen() {
   // weapon/modifier selections intact.
   const resetAttackState = useCallback(() => {
     beginAttack();
+    setRolling(false);
     setTensFace(null);
     setUnitsFace(null);
     setPhysicalHitConfirmed(false);
@@ -4623,6 +4624,7 @@ export default function CombatScreen() {
     </View>
   ) : null;
 
+  const attackResultActionsLocked = attackResolved || rolling;
   const renderAttackRollPopup = (onRoll: () => void) => canRoll && !usesAreaAttackProfile && (!isBurst || burstMode === 'complex') ? (
     <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>PERCENTILE ROLL (d10 × 10 + d10)</Text>
@@ -4660,26 +4662,26 @@ export default function CombatScreen() {
           ))}
         </View>
       )}
-      <TouchableOpacity testID="combat-roll-for-attack" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked && attackRollReady) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked && attackRollReady) ? 1 : 0.5 }} onPress={onRoll} disabled={!canRoll || !!attackBlocked || !attackRollReady}>
-        <Feather name="crosshair" size={16} color={canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground} />
-        <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
+      <TouchableOpacity testID="combat-roll-for-attack" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked && attackRollReady && !attackResultActionsLocked) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked && attackRollReady && !attackResultActionsLocked) ? 1 : 0.45 }} onPress={onRoll} disabled={!canRoll || !!attackBlocked || !attackRollReady || attackResultActionsLocked}>
+        <Feather name="crosshair" size={16} color={canRoll && attackRollReady && !attackResultActionsLocked ? colors.primaryForeground : colors.mutedForeground} />
+        <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll && attackRollReady && !attackResultActionsLocked ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
       </TouchableOpacity>
-      <TouchableOpacity testID="combat-confirm-physical-hit" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: physicalHitConfirmed ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={confirmPhysicalHit} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
-        <Feather name="check-circle" size={16} color={physicalHitConfirmed ? '#4a8c3f' : colors.primary} />
-        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: physicalHitConfirmed ? '#4a8c3f' : colors.primary }}>{physicalHitConfirmed ? 'PHYSICAL HIT CONFIRMED' : 'CONFIRM PHYSICAL HIT'}</Text>
+      <TouchableOpacity testID="combat-confirm-physical-hit" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: physicalHitConfirmed ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady || attackResultActionsLocked) ? 0.45 : 1 }} onPress={confirmPhysicalHit} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady || attackResultActionsLocked}>
+        <Feather name="check-circle" size={16} color={physicalHitConfirmed && !attackResultActionsLocked ? '#4a8c3f' : attackResultActionsLocked ? colors.mutedForeground : colors.primary} />
+        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: attackResultActionsLocked ? colors.mutedForeground : physicalHitConfirmed ? '#4a8c3f' : colors.primary }}>{physicalHitConfirmed ? 'PHYSICAL HIT CONFIRMED' : 'CONFIRM PHYSICAL HIT'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: primaryIsCrit ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={() => confirmManualCritical('hit')} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
-        <Feather name="zap" size={16} color={primaryIsCrit ? '#4a8c3f' : colors.primary} />
-        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: primaryIsCrit ? '#4a8c3f' : colors.primary }}>{primaryIsCrit ? 'CRITICAL HIT CONFIRMED' : 'CONFIRM CRITICAL HIT'}</Text>
+      <TouchableOpacity testID="combat-confirm-critical-hit" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: primaryIsCrit ? '#4a8c3f' : colors.primary, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady || attackResultActionsLocked) ? 0.45 : 1 }} onPress={() => confirmManualCritical('hit')} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady || attackResultActionsLocked}>
+        <Feather name="zap" size={16} color={primaryIsCrit && !attackResultActionsLocked ? '#4a8c3f' : attackResultActionsLocked ? colors.mutedForeground : colors.primary} />
+        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: attackResultActionsLocked ? colors.mutedForeground : primaryIsCrit ? '#4a8c3f' : colors.primary }}>{primaryIsCrit ? 'CRITICAL HIT CONFIRMED' : 'CONFIRM CRITICAL HIT'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: isCritFail ? colors.destructive : colors.border, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady) ? 0.5 : 1 }} onPress={() => confirmManualCritical('fail')} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady}>
-        <Feather name="alert-triangle" size={16} color={colors.destructive} />
-        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: colors.destructive }}>{isCritFail ? 'CRITICAL FAIL CONFIRMED' : 'CONFIRM CRITICAL FAIL'}</Text>
+      <TouchableOpacity testID="combat-confirm-critical-failure" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 11, gap: 8, backgroundColor: colors.secondary, borderWidth: 1, borderColor: isCritFail && !attackResultActionsLocked ? colors.destructive : colors.border, opacity: (!canRoll || attackBlocked || isBurst || !attackOutcomeReady || attackResultActionsLocked) ? 0.45 : 1 }} onPress={() => confirmManualCritical('fail')} disabled={!canRoll || !!attackBlocked || isBurst || !attackOutcomeReady || attackResultActionsLocked}>
+        <Feather name="alert-triangle" size={16} color={attackResultActionsLocked ? colors.mutedForeground : colors.destructive} />
+        <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: attackResultActionsLocked ? colors.mutedForeground : colors.destructive }}>{isCritFail ? 'CRITICAL FAIL CONFIRMED' : 'CONFIRM CRITICAL FAIL'}</Text>
       </TouchableOpacity>
       <Text style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>
         {isBurst ? 'Manual outcome confirmation is available for single attacks only.' : 'Confirm AP and ammunition before rolling. Manual hit confirmation uses the same committed attack.'}
       </Text>
-      {attackResolved && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>Press ROLL FOR ATTACK again to make another attack (costs {effectiveAPCost} AP — spend it above).</Text>}
+      {attackResolved && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>Finish this result, then press CONFIRM RESULTS to prepare the next attack.</Text>}
     </View>
   ) : null;
   const attackRollPopup = renderAttackRollPopup(rollDice);
@@ -7646,6 +7648,15 @@ export default function CombatScreen() {
         setUseBoardRange(true);
       }}
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
+      onTargetAimed={() => {
+        resetAttackState();
+        if (aimingSpendsAP) setAimSpendRequest(request => request + 1);
+      }}
+      onConfirmResults={() => {
+        resetAttackState();
+        setDamageOverride('');
+        setSelectedVehicleSystemSelection(null);
+      }}
       aimingSpendsAP={aimingSpendsAP}
       apSpent={apSpent}
       combatPanel={combatPanel}
@@ -7802,6 +7813,8 @@ export default function CombatScreen() {
       targetingBlastProfileId={explosiveAmmoAreaProfile?.id ?? null}
       deviceBlastProfileIds={deviceBlastProfileIds}
       attackResolved={attackResolved}
+      resultsReady={attackResolved || streamlinedRolled}
+      damageApplied={damageApplied}
       attackRollPopupRequest={visualizerAttackRollRequest}
       onResolveStray={id => continueBurstAt(id)}
       burstAim={burstFollowup?.aim}

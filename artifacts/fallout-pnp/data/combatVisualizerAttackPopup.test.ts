@@ -60,6 +60,46 @@ test('visualizer attack rolls keep the attack popup open for both misses and hit
   assert.match(visualizer, /testID="combat-visualizer-open-damage"/);
 });
 
+test('choosing a new visualizer target resets the resolved attack and reopens AIM', () => {
+  assert.match(
+    mainScreen,
+    /onTargetAimed=\{\(\) => \{\s*resetAttackState\(\);\s*if \(aimingSpendsAP\) setAimSpendRequest\(request => request \+ 1\);\s*\}\}/,
+  );
+  assert.match(visualizer, /p\.onTargetAimed\?\.\(\);\s*if \(p\.aimingSpendsAP\) setPopup\('attack'\)/);
+  assert.match(visualizer, /if \(p\.aimingSpendsAP\) setPopup\('attack'\)/);
+  assert.match(mainScreen, /const resetAttackState = useCallback\(\(\) => \{\s*beginAttack\(\);\s*setRolling\(false\);[\s\S]*?setApSpent\(false\)/);
+});
+
+test('Confirm Results resets the popup state and primes the next attack', () => {
+  assert.match(mainScreen, /onConfirmResults=\{\(\) => \{\s*resetAttackState\(\);\s*setDamageOverride\(''\);\s*setSelectedVehicleSystemSelection\(null\);\s*\}\}/);
+  assert.match(mainScreen, /resultsReady=\{attackResolved \|\| streamlinedRolled\}/);
+  assert.match(mainScreen, /damageApplied=\{damageApplied\}/);
+  assert.match(visualizer, /p\.resultsReady\s*&&\s*\(!p\.damageReady \|\| p\.damageApplied\)\s*&&\s*!p\.criticalPopup/);
+  assert.match(visualizer, /testID="combat-visualizer-confirm-results"/);
+  assert.match(visualizer, /tr\('Confirm results'\)/);
+  assert.match(visualizer, /p\.onConfirmResults\?\.\(\);\s*setPopup\('attack'\)/);
+});
+
+test('attack outcome buttons disable together once any result is resolved', () => {
+  const attackPopupStart = mainScreen.indexOf('const renderAttackRollPopup');
+  const attackPopupEnd = mainScreen.indexOf('const attackRollPopup =', attackPopupStart);
+  const attackPopup = mainScreen.slice(attackPopupStart, attackPopupEnd);
+  assert.match(mainScreen, /const attackResultActionsLocked = attackResolved \|\| rolling/);
+  for (const testId of [
+    'combat-roll-for-attack',
+    'combat-confirm-physical-hit',
+    'combat-confirm-critical-hit',
+    'combat-confirm-critical-failure',
+  ]) {
+    const buttonStart = attackPopup.indexOf(`testID="${testId}"`);
+    assert.notEqual(buttonStart, -1, `missing ${testId}`);
+    const buttonEnd = attackPopup.indexOf('</TouchableOpacity>', buttonStart);
+    const button = attackPopup.slice(buttonStart, buttonEnd);
+    assert.match(button, /disabled=\{[^}]*attackResultActionsLocked/);
+    assert.match(button, /opacity:[^,]*attackResultActionsLocked/);
+  }
+});
+
 test('attack confirmation atomically spends AP and ammo before any attack roll', () => {
   const confirmation = mainScreen.slice(
     mainScreen.indexOf('const handleSpendAP = useCallback'),
