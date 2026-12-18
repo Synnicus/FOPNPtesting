@@ -35,7 +35,7 @@
 - [Tracked log fixtures](tracked-log-fixtures.md) — this environment globally ignores `*.log`; use a trackable extension for committed sample logs.
 - [GitHub push protection](github-push-protection.md) — scan every outgoing commit for embedded credentials; removing a key only from the latest tree does not clean earlier history.
 - [React test renderer host queries](react-test-renderer-host-queries.md) — test host wrappers can duplicate prop-query matches; verify rendered rows with stable IDs and underlying data counts.
-- [Combat visualizer popup layering](fallout-pnp-combat-popup-layering.md) — critical-result tables must render in the visualizer’s attack-popup layer, not as root-level modals.
+- [Combat visualizer popup layering](fallout-pnp-combat-popup-layering.md) — keep attack outcomes visible in the popup; confirmed hits must retain a path to damage.
 - [Floating calculator mouse gestures](floating-calculator-mouse-gestures.md) — use capture-phase listeners because the floating window stops bubbling; end gestures on button release or focus loss.
 - [Expo workflow restarts](expo-workflow-restarts.md) — check for an existing Metro process before restarting; duplicate Expo sessions can prompt to move off the injected port.
 - [Browser multitouch tests](fallout-pnp-browser-multitouch.md) — make CDP touch tests move from contact to a distinct baseline while keeping the gesture midpoint fixed.

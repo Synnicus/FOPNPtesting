@@ -104,6 +104,8 @@ export interface CombatVisualizerModalProps {
   /** Area-profile lookup for placed devices, keyed by their character ID. */
   deviceBlastProfileIds?: Readonly<Record<string, string>>;
   attackResolved?: boolean;
+  /** Incremented only when an attack roll is initiated from the visualizer popup. */
+  attackRollPopupRequest?: number;
   selectedFireMode: CombatHudWeaponSlot['modes'][number]['key'];
   targetedAttackOptions: readonly AimedTargetOption[];
   onTargetedAttackSelect: (key: string) => void;
@@ -259,6 +261,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [targetingAttackerId, setTargetingAttackerId] = useState<string | null>(null);
   const [popup, setPopup] = useState<'actions' | 'attack' | 'damage' | null>(null);
   const criticalPopupWasVisibleRef = useRef(false);
+  const attackRollPopupRequestRef = useRef(p.attackRollPopupRequest ?? 0);
+  useEffect(() => {
+    const request = p.attackRollPopupRequest ?? 0;
+    if (request === attackRollPopupRequestRef.current) return;
+    attackRollPopupRequestRef.current = request;
+    if (p.visible) setPopup('attack');
+  }, [p.attackRollPopupRequest, p.visible]);
   useEffect(() => {
     const criticalPopupVisible = !!p.criticalPopup;
     if (criticalPopupWasVisibleRef.current && !criticalPopupVisible && p.damageReady) {
@@ -3042,7 +3051,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: mobileLandscape ? 8 : 12, paddingVertical: mobileLandscape ? 6 : 9, borderBottomWidth: 1, borderBottomColor: c.border }}>
                 <Text style={{ flex: 1, color: c.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.3 }}>
-                  {tr(popup === 'attack' ? (p.aimingSpendsAP && !p.apSpent ? 'AIM' : 'ATTACK') : 'ROLL FOR DAMAGE')}
+                  {tr(popup === 'attack' ? (p.aimingSpendsAP && !p.apSpent && !p.attackResolved ? 'AIM' : 'ATTACK') : 'ROLL FOR DAMAGE')}
                 </Text>
                 <Touch testID="combat-visualizer-popup-close" accessibilityLabel={tr('Close popup')}
                   onPress={() => setPopup(null)} style={{ padding: 4 }}>
@@ -3055,7 +3064,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 contentContainerStyle={{ padding: 8, gap: 8 }}
                 keyboardShouldPersistTaps="handled"
               >
-                {popup === 'attack' && p.aimingSpendsAP && !p.apSpent ? (
+                {popup === 'attack' && p.aimingSpendsAP && !p.apSpent && !p.attackResolved ? (
                   <View testID="combat-visualizer-aim-popup">{p.aimPopupCombatPanel ?? p.combatPanel}</View>
                 ) : popup === 'attack' ? (
                   <>

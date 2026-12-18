@@ -1325,6 +1325,7 @@ export default function CombatScreen() {
   // Modifiers
   const [manualRangeMod, setRangeMod] = useState(0);
   const [showBoard, setShowBoard] = useState(false);
+  const [visualizerAttackRollRequest, setVisualizerAttackRollRequest] = useState(0);
   useEffect(() => {
     if (!multiplayer?.combatVisualizerRequested) return;
     setShowBoard(true);
@@ -2841,6 +2842,11 @@ export default function CombatScreen() {
       isMeleeOrUnarmed, isBurst, weaponCanBurst, burstShots, doubleShotActive, characters, burstFollowup, effectiveBurstShots, currentAmmo, attackAmmoCost,
       playShotSequence, recordAttackAttempt, recordAttackOutcome]);
 
+  const rollDiceFromVisualizer = useCallback(() => {
+    rollDice();
+    setVisualizerAttackRollRequest(request => request + 1);
+  }, [rollDice]);
+
   const resolveDivineFavorChoice = useCallback((useFavor: boolean) => {
     const pending = divineFavorRoll;
     setDivineFavorRoll(null);
@@ -3012,6 +3018,11 @@ export default function CombatScreen() {
   }, [weaponBroken, attacker, weapon, burstShots,
     playCombatAttackSounds, isMeleeOrUnarmed, burstFollowup, effectiveBurstShots, attackAmmoCost, isBurst, doubleShotActive,
      playShotSequence, recordAttackAttempt, recordAttackOutcome, streamlinedHitThreshold, attackRollReady]);
+
+  const rollStreamlinedFromVisualizer = useCallback(() => {
+    rollStreamlined();
+    setVisualizerAttackRollRequest(request => request + 1);
+  }, [rollStreamlined]);
 
   const calculateDamage = useCallback(() => {
     if (!weapon || shotResults.length === 0) return;
@@ -4612,7 +4623,7 @@ export default function CombatScreen() {
     </View>
   ) : null;
 
-  const attackRollPopup = canRoll && !usesAreaAttackProfile && (!isBurst || burstMode === 'complex') ? (
+  const renderAttackRollPopup = (onRoll: () => void) => canRoll && !usesAreaAttackProfile && (!isBurst || burstMode === 'complex') ? (
     <View style={{ backgroundColor: colors.card, borderRadius: colors.radius, padding: 14, borderWidth: 1, borderColor: colors.border, gap: 10 }}>
       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>PERCENTILE ROLL (d10 × 10 + d10)</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14 }}>
@@ -4649,7 +4660,7 @@ export default function CombatScreen() {
           ))}
         </View>
       )}
-      <TouchableOpacity testID="combat-roll-for-attack" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked && attackRollReady) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked && attackRollReady) ? 1 : 0.5 }} onPress={rollDice} disabled={!canRoll || !!attackBlocked || !attackRollReady}>
+      <TouchableOpacity testID="combat-roll-for-attack" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 12, gap: 8, backgroundColor: (canRoll && !attackBlocked && attackRollReady) ? colors.primary : colors.secondary, opacity: (canRoll && !attackBlocked && attackRollReady) ? 1 : 0.5 }} onPress={onRoll} disabled={!canRoll || !!attackBlocked || !attackRollReady}>
         <Feather name="crosshair" size={16} color={canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground} />
         <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', letterSpacing: 1, color: canRoll && attackRollReady ? colors.primaryForeground : colors.mutedForeground }}>ROLL FOR ATTACK</Text>
       </TouchableOpacity>
@@ -4671,6 +4682,8 @@ export default function CombatScreen() {
       {attackResolved && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center' }}>Press ROLL FOR ATTACK again to make another attack (costs {effectiveAPCost} AP — spend it above).</Text>}
     </View>
   ) : null;
+  const attackRollPopup = renderAttackRollPopup(rollDice);
+  const visualizerAttackRollPopup = renderAttackRollPopup(rollDiceFromVisualizer);
 
   const attackTargetPopup = weaponCanTarget && defender?.vehicle ? (
     <View style={{ gap: 7, padding: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
@@ -4779,7 +4792,7 @@ export default function CombatScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
-  const streamlinedBurstPopup = canRoll && !usesAreaAttackProfile && isBurst && burstMode === 'streamlined' ? (
+  const renderStreamlinedBurstPopup = (onRoll: () => void) => canRoll && !usesAreaAttackProfile && isBurst && burstMode === 'streamlined' ? (
     <View style={{ gap: 10, padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1.2 }}>BURST · {burstShots} SHOTS · HIT ON {streamlinedHitThreshold} OR LESS</Text>
       {streamlinedDice.length > 0 && (
@@ -4788,7 +4801,7 @@ export default function CombatScreen() {
         </View>
       )}
       {streamlinedRolled && <Text style={{ textAlign: 'center', color: colors.foreground, fontSize: 13, fontFamily: 'Inter_700Bold' }}>{streamlinedHits} hits · {streamlinedMisses} misses</Text>}
-      <TouchableOpacity disabled={!canRoll || !!attackBlocked || !attackRollReady} onPress={rollStreamlined} style={{ paddingVertical: 12, alignItems: 'center', borderRadius: colors.radius, backgroundColor: canRoll && !attackBlocked && attackRollReady ? colors.primary : colors.secondary, opacity: canRoll && !attackBlocked && attackRollReady ? 1 : 0.5 }}>
+      <TouchableOpacity testID="combat-roll-streamlined-burst" disabled={!canRoll || !!attackBlocked || !attackRollReady} onPress={onRoll} style={{ paddingVertical: 12, alignItems: 'center', borderRadius: colors.radius, backgroundColor: canRoll && !attackBlocked && attackRollReady ? colors.primary : colors.secondary, opacity: canRoll && !attackBlocked && attackRollReady ? 1 : 0.5 }}>
         <Text style={{ color: canRoll && !attackBlocked && attackRollReady ? colors.primaryForeground : colors.mutedForeground, fontSize: 13, fontFamily: 'Inter_700Bold' }}>ROLL BURST</Text>
       </TouchableOpacity>
       {streamlinedRolled && streamlinedHits > 0 && !streamlinedDmgResult && (
@@ -4799,6 +4812,7 @@ export default function CombatScreen() {
       {streamlinedDmgResult && <Text style={{ color: colors.destructive, textAlign: 'center', fontSize: 14, fontFamily: 'Inter_700Bold' }}>{streamlinedDmgResult.total} total damage applied</Text>}
     </View>
   ) : null;
+  const visualizerStreamlinedBurstPopup = renderStreamlinedBurstPopup(rollStreamlinedFromVisualizer);
 
   const attackPopup = (
     <View style={{ gap: 10 }}>
@@ -4829,7 +4843,7 @@ export default function CombatScreen() {
         <TouchableOpacity onPress={openWeaponAreaAttack} disabled={!weaponAreaAttack} style={{ paddingVertical: 12, borderRadius: colors.radius, alignItems: 'center', backgroundColor: colors.destructive, opacity: weaponAreaAttack ? 1 : 0.45 }}>
           <Text style={{ color: '#fff', fontSize: 12, fontFamily: 'Inter_700Bold' }}>OPEN BLAST ZONE ASSIGNMENT</Text>
         </TouchableOpacity>
-      ) : isBurst && burstMode === 'streamlined' ? streamlinedBurstPopup : attackRollPopup}
+      ) : isBurst && burstMode === 'streamlined' ? visualizerStreamlinedBurstPopup : visualizerAttackRollPopup}
       {!canRoll && <Text style={{ color: colors.mutedForeground, textAlign: 'center', fontSize: 11 }}>Select an attacker, a defender, and a usable weapon first.</Text>}
     </View>
   );
@@ -7788,6 +7802,7 @@ export default function CombatScreen() {
       targetingBlastProfileId={explosiveAmmoAreaProfile?.id ?? null}
       deviceBlastProfileIds={deviceBlastProfileIds}
       attackResolved={attackResolved}
+      attackRollPopupRequest={visualizerAttackRollRequest}
       onResolveStray={id => continueBurstAt(id)}
       burstAim={burstFollowup?.aim}
       burstAimTargetId={burstFollowup?.aimTargetId}

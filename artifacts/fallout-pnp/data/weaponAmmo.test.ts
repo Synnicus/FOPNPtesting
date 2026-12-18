@@ -177,7 +177,7 @@ test('AP and EMP rockets use only the selected payload damage in both combat pat
       assert.match(detailedCombat, /damageThreshold:\s*dt/);
 
       const streamlinedStart = combatSource.indexOf('const applyStreamlinedBurstDamage =');
-      const streamlinedEnd = combatSource.indexOf('const streamlinedBurstPopup', streamlinedStart);
+      const streamlinedEnd = combatSource.indexOf('const renderStreamlinedBurstPopup', streamlinedStart);
       const streamlinedCombat = combatSource.slice(streamlinedStart, streamlinedEnd);
       assert.ok(streamlinedStart >= 0 && streamlinedEnd > streamlinedStart, 'streamlined damage handler is present');
       assert.match(streamlinedCombat, /ammoIgnoresDT:\s*loadedAmmo\?\.ignoresDT/);

@@ -43,8 +43,21 @@ test('a confirmed hit opens the shared damage calculation in the visualizer popu
   assert.match(mainScreen, /testID="combat-visualizer-roll-damage"/);
   assert.match(visualizer, /damageReady && \(/);
   assert.match(visualizer, /onPress=\{\(\) => setPopup\('damage'\)\}/);
-  assert.match(visualizer, /popup === 'attack' \? \(p\.aimingSpendsAP && !p\.apSpent \? 'AIM' : 'ATTACK'\) : 'ROLL FOR DAMAGE'/);
+  assert.match(visualizer, /popup === 'attack' \? \(p\.aimingSpendsAP && !p\.apSpent && !p\.attackResolved \? 'AIM' : 'ATTACK'\) : 'ROLL FOR DAMAGE'/);
   assert.match(visualizer, /\) : p\.damagePopup/);
+});
+
+test('visualizer attack rolls keep the attack popup open for both misses and hits', () => {
+  assert.match(mainScreen, /const rollDiceFromVisualizer = useCallback\(\(\) => \{\s*rollDice\(\);\s*setVisualizerAttackRollRequest\(request => request \+ 1\);/);
+  assert.match(mainScreen, /const rollStreamlinedFromVisualizer = useCallback\(\(\) => \{\s*rollStreamlined\(\);\s*setVisualizerAttackRollRequest\(request => request \+ 1\);/);
+  assert.match(mainScreen, /attackRollPopupRequest=\{visualizerAttackRollRequest\}/);
+  assert.match(mainScreen, /const visualizerAttackRollPopup = renderAttackRollPopup\(rollDiceFromVisualizer\)/);
+  assert.match(mainScreen, /const visualizerStreamlinedBurstPopup = renderStreamlinedBurstPopup\(rollStreamlinedFromVisualizer\)/);
+  assert.match(mainScreen, /visualizerStreamlinedBurstPopup : visualizerAttackRollPopup/);
+  assert.match(visualizer, /if \(request === attackRollPopupRequestRef\.current\) return;[\s\S]*?if \(p\.visible\) setPopup\('attack'\)/);
+  assert.match(visualizer, /p\.aimingSpendsAP && !p\.apSpent && !p\.attackResolved/);
+  assert.match(mainScreen, /testID="combat-visualizer-attack-outcome"/);
+  assert.match(visualizer, /testID="combat-visualizer-open-damage"/);
 });
 
 test('attack confirmation atomically spends AP and ammo before any attack roll', () => {
