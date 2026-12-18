@@ -71,7 +71,7 @@ import type {
   BoardShotAnimation,
   BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
-import { createCombatFloatingText, type CombatFloatingText } from '@/data/combatFx';
+import { createCombatFloatingText, type CombatFloatingText, type CombatFxEvent } from '@/data/combatFx';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
@@ -94,6 +94,7 @@ export interface CombatVisualizerModalProps {
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
+  combatFxEvents?: readonly CombatFxEvent[];
   floatingCombatTexts?: readonly CombatFloatingText[];
   /** Optional deterministic clock for browser projectile regressions. */
   shotNow?: number;
@@ -192,7 +193,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const narrow = winW < 560;
   const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
-  const combatFxEvents = multiplayerCtx?.combatFxEvents ?? [];
+  const combatFxEvents = p.combatFxEvents ?? multiplayerCtx?.combatFxEvents ?? [];
   const floatingCombatTexts = useMemo(() => [
     ...(app.floatingCombatTextEnabled
       ? combatFxEvents.flatMap(event => createCombatFloatingText(

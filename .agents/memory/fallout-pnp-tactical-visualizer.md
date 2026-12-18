@@ -149,9 +149,9 @@ When placing an assigned vehicle crew member as an independent board token, iden
 
 The 3D board rebuild effect disposes and reloads scene textures, so transient aim, burst-target, and attack-animation overlays must update in place instead of rebuilding terrain and standees. Other array-valued scene props must keep stable references during transient UI updates such as facing-dial movement.
 
-**Why:** Rebuilding the full 3D scene during target changes or burst attacks briefly removes terrain and standee textures. Newly allocated overlay arrays can also trigger that rebuild during unrelated UI movement.
+**Why:** Rebuilding the full 3D scene during target changes or burst attacks briefly removes terrain, standee textures, and any active shot meshes. The player's local effects can work even while a GM-side update clears the remote effects.
 
-**How to apply:** Keep transient aim, burst-cone/target, and shot objects in separately synced groups; do not put their props in the full-scene rebuild effect. Memoize other overlay arrays and reuse module-level empty arrays. Keep transient facing previews on their in-place rotation path. Retry transient 2D/3D asset loads, refresh board assets when the app resumes, and rebuild textures after WebGL context restoration.
+**How to apply:** Keep transient aim and burst overlays in separately synced groups; do not put their props in the full-scene rebuild effect. After any full-scene rebuild, reattach the current shot-animation props. Pass received multiplayer FX explicitly into the combat visualizer. Memoize other overlay arrays and reuse module-level empty arrays. Keep transient facing previews on their in-place rotation path. Retry transient 2D/3D asset loads, refresh board assets on app resume, and rebuild textures after WebGL context restoration.
 
 Remote combat FX timestamps use the sender's clock, so rebase event and motion start times when each peer receives the event. Carry player attack visuals on the host-acknowledged combat result as well as the transient FX channel; authorize mounted-weapon vehicle visuals through the assigned gunner.
 

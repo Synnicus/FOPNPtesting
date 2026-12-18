@@ -133,7 +133,7 @@ async function dragBoard(dx, dy) {
   });
 }
 
-async function runCase(kind, hits, boardMode, index, targetVehicle = false) {
+async function runCase(kind, hits, boardMode, index, targetVehicle = false, source = 'local', forceSceneRebuild = false) {
   const targetType = targetVehicle ? 'vehicle' : 'character';
   const id = `shot-${boardMode}-${kind}-${targetType}-${index}`;
   const shotNow = await evaluate('Date.now()');
@@ -152,6 +152,8 @@ async function runCase(kind, hits, boardMode, index, targetVehicle = false) {
       hits: ${JSON.stringify(hits)},
       boardMode: ${JSON.stringify(boardMode)},
       targetVehicle: ${targetVehicle},
+      source: ${JSON.stringify(source)},
+      forceSceneRebuild: ${forceSceneRebuild},
       now: ${shotNow},
     },
   }))`);
@@ -181,11 +183,18 @@ async function runCase(kind, hits, boardMode, index, targetVehicle = false) {
     assert.match(label.fontFamily, /Inter_700Bold/);
   }
   if (boardMode === '3D') {
+    const expectedBuildCount = sceneBuildsBeforeShot + (forceSceneRebuild ? 1 : 0);
+    await waitFor(
+      `(globalThis.__falloutPnp3dSceneBuildCount ?? 0) === ${expectedBuildCount}`,
+      'the 3D scene to settle after the attack update',
+    );
     const sceneBuildsAfterShot = await evaluate('globalThis.__falloutPnp3dSceneBuildCount ?? 0');
     assert.equal(
       sceneBuildsAfterShot,
-      sceneBuildsBeforeShot,
-      'an attack result and target change must not rebuild the 3D map scene',
+      expectedBuildCount,
+      forceSceneRebuild
+        ? 'the requested scene reset should happen once without losing the active shot'
+        : 'an attack result and target change must not rebuild the 3D map scene',
     );
   }
   await waitFor(
@@ -719,6 +728,8 @@ try {
       await runCase(kind, [false], mode, 2);
       await runCase(kind, [true, false, true], mode, 3);
     }
+    await runCase('ballistic', [true], mode, 4, false, 'remote', mode === '3D');
+    await runCase('laser', [false], mode, 5, false, 'remote');
     for (const attackType of ['ranged', 'melee']) {
       await runCombatMotionCase(mode, attackType, true);
       await runCombatMotionCase(mode, attackType, false);

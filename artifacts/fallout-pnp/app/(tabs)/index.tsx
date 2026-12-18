@@ -8184,6 +8184,7 @@ export default function CombatScreen() {
       shotAnimations={shotAnimations}
       meleeAnimations={meleeAnimations}
       rangedMotionAnimations={rangedMotionAnimations}
+      combatFxEvents={multiplayer?.combatFxEvents}
       damagePopup={damageCalculationPanel}
       damageReady={attackResolved && shotResults.some(shot => shot.hit) && !!weapon
         && !usesAreaAttackProfile && !isVehicleCannonAreaAttack

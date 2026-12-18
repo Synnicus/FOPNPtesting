@@ -9,11 +9,12 @@ import {
   createBoardMeleeAnimation,
   createBoardRangedMotionAnimations,
   createBoardShotAnimations,
+  PROJECTILE_COLORS,
   type BoardCombatMotionFrame,
   type BoardShotRenderFrame,
   type ProjectileKind,
 } from '@/data/combatShotVisuals';
-import type { CombatFloatingText } from '@/data/combatFx';
+import type { CombatFloatingText, CombatFxEvent } from '@/data/combatFx';
 
 type AttackType = 'ranged' | 'melee';
 type AttackCase = {
@@ -45,6 +46,7 @@ export default function CombatShotTracersTestScreen() {
   const [rangedMotionAnimations, setRangedMotionAnimations] = useState<
     ReturnType<typeof createBoardRangedMotionAnimations>
   >([]);
+  const [remoteCombatFxEvents, setRemoteCombatFxEvents] = useState<CombatFxEvent[]>([]);
   const [shotNow, setShotNow] = useState(Date.now());
   const floatingCombatTexts: CombatFloatingText[] = attackCase ? [{
     id: `browser-floating-${attackCase.id}`,
@@ -117,6 +119,8 @@ export default function CombatShotTracersTestScreen() {
         boardMode: '2D' | '3D';
         targetVehicle?: boolean;
         now: number;
+        source?: 'local' | 'remote';
+        forceSceneRebuild?: boolean;
         reducedMotion?: boolean;
         inFlight?: boolean;
         motionTiming?: boolean;
@@ -132,11 +136,28 @@ export default function CombatShotTracersTestScreen() {
       const targetCell = detail.targetVehicle ? { q: 5, r: 6 } : { q: 5, r: 3 };
       setActiveDefenderId(targetId);
       setShotNow(detail.now);
+      if (detail.forceSceneRebuild) {
+        app.updateTacticalBoard(board => ({ ...board, backgroundScale: board.backgroundScale + 0.001 }));
+      }
       const attackType = detail.attackType ?? 'ranged';
       setAttackCase({ ...detail, attackType, startedAt });
+      setRemoteCombatFxEvents([]);
       if (attackType === 'melee') {
         setShotAnimations([]);
         setRangedMotionAnimations([]);
+        if (detail.source === 'remote') {
+          setMeleeAnimations([]);
+          setRemoteCombatFxEvents([{
+            id: detail.id,
+            createdAt: startedAt,
+            kind: 'attack',
+            attackerTokenId: attackerId,
+            targetTokenId: targetId,
+            outcome: detail.hits[0] ? 'hit' : 'miss',
+            motion: { kind: 'melee', hit: detail.hits[0], startedAt },
+          }]);
+          return;
+        }
         setMeleeAnimations([createBoardMeleeAnimation({
           id: detail.id,
           attackerId,
@@ -172,6 +193,32 @@ export default function CombatShotTracersTestScreen() {
             ? detail.now - shot.delayMs
             : detail.now - (shot.hit ? shot.travelMs + 50 : shot.travelMs + 10) - shot.delayMs,
       }));
+      if (detail.source === 'remote') {
+        const travelMs = animations[0]?.travelMs ?? 190;
+        setShotAnimations([]);
+        setRangedMotionAnimations([]);
+        setMeleeAnimations([]);
+        setRemoteCombatFxEvents([{
+          id: detail.id,
+          createdAt: startedAt,
+          kind: 'attack',
+          attackerTokenId: attackerId,
+          targetTokenId: targetId,
+          outcome: detail.hits.some(Boolean) ? 'hit' : 'miss',
+          motion: {
+            kind: 'ranged',
+            from: { q: 1, r: 3 },
+            to: targetCell,
+            projectileKind: detail.kind,
+            color: PROJECTILE_COLORS[detail.kind],
+            hits: [...detail.hits],
+            startedAt: detail.now - travelMs - (detail.hits[0] ? 50 : 10),
+            delayMs: 0,
+            travelMs,
+          },
+        }]);
+        return;
+      }
       setShotAnimations(animations);
       setRangedMotionAnimations(createBoardRangedMotionAnimations({
         id: detail.id,
@@ -184,6 +231,7 @@ export default function CombatShotTracersTestScreen() {
     };
     const handleClear = () => {
       setAttackCase(null);
+      setRemoteCombatFxEvents([]);
       setShotAnimations([]);
       setMeleeAnimations([]);
       setRangedMotionAnimations([]);
@@ -233,6 +281,7 @@ export default function CombatShotTracersTestScreen() {
         onCombatMotionFrame={onCombatMotionFrame}
         meleeAnimations={meleeAnimations}
         rangedMotionAnimations={rangedMotionAnimations}
+        combatFxEvents={remoteCombatFxEvents}
         floatingCombatTexts={floatingCombatTexts}
         onCameraPoseChange={onCameraPoseChange}
         combatHudWeapons={[]}

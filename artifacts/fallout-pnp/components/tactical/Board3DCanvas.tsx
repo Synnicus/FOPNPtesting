@@ -3824,7 +3824,7 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     }
     const current = propsRef.current;
     const sequence = cinematicSequenceRef.current;
-    const sceneProps = {
+    const baseSceneProps = {
       ...current,
       attackerId: null,
       defenderId: null,
@@ -3834,9 +3834,13 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
       aimedBodyPart: undefined,
       cinematicCameraActive: !!sequence && !current.reduceMotion,
     };
-    appendScene(runtime, sequence && !current.reduceMotion
-      ? { ...sceneProps, shotAnimations: sequence.shots }
-      : sceneProps, colorsRef.current);
+    const sceneProps = sequence && !current.reduceMotion
+      ? { ...baseSceneProps, shotAnimations: sequence.shots }
+      : baseSceneProps;
+    appendScene(runtime, sceneProps, colorsRef.current);
+    // Scene refreshes can coincide with incoming player aim/result updates.
+    // Reattach the current transient shots after appendScene clears old meshes.
+    appendShotAnimations(runtime, sceneProps);
     syncAimOverlay(runtime, current, colorsRef.current);
   };
 
