@@ -68,6 +68,7 @@ import {
 import { useColors } from '@/hooks/useColors';
 import type { BoardCanvasHandle, BoardCellHighlight, BoardHit, BoardRing } from './BoardCanvas';
 import { createMovementAnimation, sampleMovementAnimation, type MovementAnimation } from './movementAnimation';
+import { sampleCombatFloatingText, type CombatFloatingText } from '@/data/combatFx';
 import { localTextureUri } from './modelAssetPicker';
 import { captureModelPreviewSnapshot } from './modelPreviewSnapshot';
 import { decodeModelDataUri, sanitizedGlbArrayBufferAsync, validateModelBytes } from './modelFormat';
@@ -115,6 +116,7 @@ interface Props {
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
+  floatingCombatTexts?: readonly CombatFloatingText[];
   shotNow?: number;
   reduceMotion?: boolean;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
@@ -3641,6 +3643,9 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [projectedCombatTexts, setProjectedCombatTexts] = useState<Array<CombatFloatingText & {
+    x: number; y: number; opacity: number;
+  }>>([]);
   propsRef.current = { ...props, reduceMotion };
   const buildRef = useRef<(runtime: Runtime) => void>(() => undefined);
   const viewRef = useRef<View | null>(null);
@@ -3904,6 +3909,32 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         for (const billboard of runtime.billboards) billboard.quaternion.copy(camera.quaternion);
         updateCameraFacingStandeeSides(runtime);
         updateAnimatedGifTextures(runtime, now);
+        const floatingTexts = (propsRef.current.floatingCombatTexts ?? []).flatMap(item => {
+          const sample = sampleCombatFloatingText(item, now);
+          if (!sample.visible) return [];
+          const token = propsRef.current.board.tokens.find(candidate => candidate.characterId === item.targetTokenId);
+          if (!token) return [];
+          const character = propsRef.current.characters.find(candidate => candidate.id === token.characterId);
+          const cell = cellPoint(token, propsRef.current.board.grid, CELL);
+          const elevation = (token.elevation ?? 0) / Math.max(0.01, propsRef.current.board.metersPerCell) * CELL;
+          const headHeight = character?.vehicle ? 1.8 : Math.max(2.2, token.length * 1.25);
+          const point = new THREE.Vector3(cell.x, elevation + headHeight, cell.y).project(camera);
+          if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1.2 || Math.abs(point.y) > 1.2) return [];
+          return [{
+            ...item,
+            x: (point.x * 0.5 + 0.5) * runtime.size.width,
+            y: (1 - (point.y * 0.5 + 0.5)) * runtime.size.height + sample.yOffset,
+            opacity: sample.opacity,
+          }];
+        });
+        setProjectedCombatTexts(current => {
+          if (current.length === floatingTexts.length && current.every((item, index) =>
+            item.id === floatingTexts[index].id
+            && Math.abs(item.x - floatingTexts[index].x) < 0.6
+            && Math.abs(item.y - floatingTexts[index].y) < 0.6
+            && Math.abs(item.opacity - floatingTexts[index].opacity) < 0.03)) return current;
+          return floatingTexts;
+        });
         const onShotFrame = propsRef.current.onShotFrame;
         const shotFrames = updateShotAnimations(
           runtime,
@@ -4289,6 +4320,31 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
         } as object) : null)}
         style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'transparent', touchAction: 'none' } as object}
       />
+      {projectedCombatTexts.map(item => (
+        <Text
+          key={item.id}
+          testID={`tactical-floating-combat-text-${item.id}`}
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: item.x,
+            top: item.y,
+            transform: [{ translateX: -80 }, { translateY: -18 }],
+            width: 160,
+            color: item.color,
+            textAlign: 'center',
+            fontSize: 12,
+            fontFamily: 'Inter_700Bold',
+            letterSpacing: 0.6,
+            textShadowColor: colors.background,
+            textShadowOffset: { width: 1, height: 1 },
+            textShadowRadius: 3,
+            opacity: item.opacity,
+          }}
+        >
+          {item.text}
+        </Text>
+      ))}
       {!ready && !error ? (
         <View pointerEvents="none" style={{ position: 'absolute', left: 12, right: 12, bottom: 12, padding: 8, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 8 }}>
           <Text style={{ color: colors.text, fontSize: 11 }}>{tr('Preparing the 3D board…')}</Text>

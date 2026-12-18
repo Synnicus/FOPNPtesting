@@ -19,6 +19,7 @@ import {
   SHOT_MISS_OVERSHOOT_CELLS, SHOT_TRACER_TAIL_CELLS,
   type BoardMeleeAnimation, type BoardRangedMotionAnimation, type BoardShotAnimation, type BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
+import { sampleCombatFloatingText, type CombatFloatingText } from '@/data/combatFx';
 import { useStaticArtworkUri } from '@/components/useStaticArtworkUri';
 import type { Character } from '@/context/types';
 import {
@@ -66,6 +67,7 @@ interface Props {
   shotAnimations?: readonly BoardShotAnimation[];
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
+  floatingCombatTexts?: readonly CombatFloatingText[];
   shotNow?: number;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   onVehicleMovementActive?: (active: boolean) => void;
@@ -454,23 +456,24 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
   }, [board.tokens, board.grid, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => syncVehicleMovementActive(false), []);
   useEffect(() => {
-    if (reduceMotion || (
-      !props.shotAnimations?.length
+    if (!props.shotAnimations?.length
       && !props.meleeAnimations?.length
       && !props.rangedMotionAnimations?.length
-    )) return;
+      && !props.floatingCombatTexts?.length
+    ) return;
     let active = true;
     const frame = () => {
       if (!active) return;
       const now = Date.now();
-      const hasVisibleShot = props.shotAnimations?.some(shot => {
+      const hasVisibleShot = !reduceMotion && props.shotAnimations?.some(shot => {
         const sample = sampleShotAnimation(shot, now);
         return sample.visible || sample.flashOpacity > 0;
       });
-      const hasActiveMelee = props.meleeAnimations?.some(animation => sampleMeleeAnimation(animation, now).active);
-      const hasActiveRangedMotion = props.rangedMotionAnimations?.some(animation =>
+      const hasActiveMelee = !reduceMotion && props.meleeAnimations?.some(animation => sampleMeleeAnimation(animation, now).active);
+      const hasActiveRangedMotion = !reduceMotion && props.rangedMotionAnimations?.some(animation =>
         now < animation.startedAt + rangedMotionAnimationDurationMs([animation]));
-      if (!hasVisibleShot && !hasActiveMelee && !hasActiveRangedMotion) {
+      const hasFloatingText = props.floatingCombatTexts?.some(item => sampleCombatFloatingText(item, now).visible);
+      if (!hasVisibleShot && !hasActiveMelee && !hasActiveRangedMotion && !hasFloatingText) {
         tick(value => value + 1);
         shotRaf.current = null;
         return;
@@ -484,7 +487,7 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
       if (shotRaf.current !== null) cancelAnimationFrame(shotRaf.current);
       shotRaf.current = null;
     };
-  }, [props.meleeAnimations, props.rangedMotionAnimations, props.shotAnimations, reduceMotion]);
+  }, [props.floatingCombatTexts, props.meleeAnimations, props.rangedMotionAnimations, props.shotAnimations, reduceMotion]);
   useEffect(() => {
     if (!props.onShotFrame) return;
     const frames = (props.shotAnimations ?? []).map(shot => {
@@ -864,6 +867,31 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)} fontSize={8} fontWeight="500" fill={c.text} stroke={c.background} strokeWidth={1} strokeLinejoin="round" textAnchor="middle">
           {(ch?.name ?? '?').slice(0, 14)}
         </SvgText>
+        {(props.floatingCombatTexts ?? [])
+          .filter(item => item.targetTokenId === t.characterId)
+          .map(item => {
+            const sample = sampleCombatFloatingText(item, frameNow);
+            if (!sample.visible) return null;
+            return (
+              <SvgText
+                key={item.id}
+                testID={`tactical-floating-combat-text-${item.id}`}
+                x={p.x}
+                y={p.y - tokenR - 10 + sample.yOffset}
+                fontSize={11}
+                fontWeight="900"
+                letterSpacing={0.6}
+                fill={item.color}
+                stroke={c.background}
+                strokeWidth={3}
+                strokeLinejoin="round"
+                textAnchor="middle"
+                opacity={sample.opacity}
+              >
+                {item.text}
+              </SvgText>
+            );
+          })}
         {(() => {
           const player = multiplayer?.playerForCharacter(t.characterId);
           if (!player) return null;

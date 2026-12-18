@@ -75,6 +75,7 @@ import { BUILT_IN_TOOLS } from '@/data/tools';
 import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import type { Fo3CombatEvent } from '@/components/tactical/fo3AnimationController';
 import { receiveFo3CombatEvent, subscribeFo3CombatEvents } from '@/components/tactical/fo3Standee';
+import { isCombatFxEvent, type CombatFxEvent } from '@/data/combatFx';
 
 /** Rooms this tab has joined, so a reconnect can always release the stale one first (Trystero throws "already joined"). */
 const joinedRooms = new Map<string, { leave: () => Promise<void> }>();
@@ -312,6 +313,8 @@ interface MultiplayerContextValue {
   searchFo3Catalog: (characterId: string, type: Fo3RecordType, query: string) => Promise<Fo3Record[]>;
   intentResult: PlayerIntentResult | null;
   combatVisualizerRequested: boolean;
+  combatFxEvents: readonly CombatFxEvent[];
+  emitCombatFxEvent: (event: CombatFxEvent) => void;
   requestCombatVisualizer: () => void;
   consumeCombatVisualizerRequest: () => void;
   respondToDMMessage: (messageId: string, status: 'confirmed' | 'denied', comment: string) => void;
@@ -381,6 +384,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const aimLastRef = useRef('');
   const [relayedAim, setRelayedAim] = useState<AimLine | null>(null);
   const liveCombatActionRef = useRef<import('trystero').MessageAction<LiveCombatState> | null>(null);
+  const combatFxActionRef = useRef<import('trystero').MessageAction<CombatFxEvent> | null>(null);
+  const seenCombatFxIdsRef = useRef(new Set<string>());
+  const combatFxRateRef = useRef(new Map<string, number[]>());
+  const [combatFxEvents, setCombatFxEvents] = useState<CombatFxEvent[]>([]);
   const endTurnActionRef = useRef<import('trystero').MessageAction<{ id: string }> | null>(null);
   const playerPatchActionRef = useRef<import('trystero').MessageAction<PlayerStatePatch> | null>(null);
   const snapshotStateRef = useRef<import('trystero').SharedState<SessionSnapshot | null> | null>(null);
@@ -565,6 +572,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     settingsStateRef.current = null;
     liveCombatStateRef.current = null;
     liveCombatActionRef.current = null;
+    combatFxActionRef.current = null;
+    seenCombatFxIdsRef.current.clear();
+    combatFxRateRef.current.clear();
+    setCombatFxEvents([]);
     if (liveCombatTimerRef.current) clearTimeout(liveCombatTimerRef.current);
     liveCombatTimerRef.current = null;
     liveCombatLastRef.current = '';
@@ -635,6 +646,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setAssignedCharacter(null);
     setIntentResult(null);
     setCombatVisualizerRequested(false);
+    setCombatFxEvents([]);
+    seenCombatFxIdsRef.current.clear();
+    combatFxRateRef.current.clear();
     setRequests([]);
     setAssignments({});
     setPlayerCampaignCopyStatuses({});
@@ -727,6 +741,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         }
       }));
       const liveCombatAction = room.makeAction<LiveCombatState>('player-live-combat');
+      const combatFxAction = room.makeAction<CombatFxEvent>('combat-fx-event');
       const voice = room.makeUserState<{ speaking: boolean }>('voice', { speaking: false }, {
         validate: next => !!next && typeof next.speaking === 'boolean' && Object.keys(next).length === 1,
       });
@@ -971,6 +986,39 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       const reportIntent = (peerId: string, result: PlayerIntentResult) => {
         intentResultAction.send(result, { target: peerId }).catch(() => {});
       };
+      combatFxActionRef.current = combatFxAction;
+      const rememberCombatFx = (event: CombatFxEvent) => {
+        if (seenCombatFxIdsRef.current.has(event.id)) return false;
+        seenCombatFxIdsRef.current.add(event.id);
+        if (seenCombatFxIdsRef.current.size > 1200) {
+          const oldest = seenCombatFxIdsRef.current.values().next().value;
+          if (oldest) seenCombatFxIdsRef.current.delete(oldest);
+        }
+        setCombatFxEvents(current => [...current, event].slice(-100));
+        return true;
+      };
+      unsubsRef.current.push(combatFxAction.onMessage((event, ctx) => {
+        if (!isCombatFxEvent(event)) return;
+        if (!isHostRef.current) {
+          if (ctx.roles.includes('admin')) rememberCombatFx(event);
+          return;
+        }
+        if (ctx.roles.includes('admin')) return;
+        const now = Date.now();
+        const recent = (combatFxRateRef.current.get(ctx.peerId) ?? []).filter(timestamp => now - timestamp < 10_000);
+        if (recent.length >= 40) return;
+        recent.push(now);
+        combatFxRateRef.current.set(ctx.peerId, recent);
+        const peer = room.getPeers()[ctx.peerId];
+        const assignedId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
+        if (!assignedId || event.attackerTokenId !== assignedId
+          || (restrictPlayersRef.current && latestAppRef.current.combatActive && !playerTurnAllowed(assignedId))
+          || !latestAppRef.current.characters.some(character => character.id === assignedId && !character.inStorage)
+          || (event.targetTokenId && !latestAppRef.current.characters.some(character =>
+            character.id === event.targetTokenId && !character.inStorage))) return;
+        if (!rememberCombatFx(event)) return;
+        combatFxAction.send(event).catch(() => {});
+      }));
       unsubsRef.current.push(replicaStatusAction.onMessage((message, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCampaignCopyStatusIntent(message)) return;
         const userId = room.getPeers()[ctx.peerId]?.userId;
@@ -2072,6 +2120,25 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       aimActionRef.current?.send(aim, { target: peerId }).catch(() => {});
     }
   }, []);
+
+  const emitCombatFxEvent = useCallback((event: CombatFxEvent) => {
+    if (!isCombatFxEvent(event) || seenCombatFxIdsRef.current.has(event.id)) return;
+    seenCombatFxIdsRef.current.add(event.id);
+    if (seenCombatFxIdsRef.current.size > 1200) {
+      const oldest = seenCombatFxIdsRef.current.values().next().value;
+      if (oldest) seenCombatFxIdsRef.current.delete(oldest);
+    }
+    setCombatFxEvents(current => [...current, event].slice(-100));
+    const action = combatFxActionRef.current;
+    const room = roomRef.current;
+    if (!action || !room) return;
+    if (isHostRef.current) {
+      action.send(event).catch(() => {});
+      return;
+    }
+    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
+    if (host) action.send(event, { target: host[0] }).catch(() => {});
+  }, []);
   const remoteAims = useMemo<AimLine[]>(() => {
     const live = role === 'player' && liveCombat?.attackerId && liveCombat.defenderId
       ? [{ attackerId: liveCombat.attackerId, defenderId: liveCombat.defenderId }] : [];
@@ -2089,7 +2156,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     hostSession, joinSession, leaveSession, setDisplayName, setDiscordIdentity, assignCharacter, requestCharacterAssignment, pushCampaignCopy, sendDMMessage,
     submitTokenMove, submitCombatAction, uploadAppearanceImage, submitAppearanceUpdate, searchFo3Catalog, intentResult,
     requestCombatVisualizer, consumeCombatVisualizerRequest,
-    combatVisualizerRequested, respondToDMMessage,
+    combatVisualizerRequested, combatFxEvents, emitCombatFxEvent, respondToDMMessage,
   };
 
   return <MultiplayerContext.Provider value={value}>{children}</MultiplayerContext.Provider>;

@@ -1236,6 +1236,7 @@ interface AppContextValue extends AppState {
   setAutomaticInventoryTrackingEnabled: (enabled: boolean) => void;
   setAmmoWeightEnabled: (enabled: boolean) => void;
   setAimingSpendsAP: (enabled: boolean) => void;
+  setFloatingCombatTextEnabled: (enabled: boolean) => void;
   setFo3LocalAssetsEnabled: (enabled: boolean) => void;
   setAmmoWeightProfile: (ammoId: string, profile: AmmoWeightProfile) => void;
   setAreaProfileRangeOverride: (profileId: string, effectId: string, range: number) => void;
@@ -4917,6 +4918,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState(s => ({ ...s, aimingSpendsAP: enabled }));
   }, []);
 
+  const setFloatingCombatTextEnabled = useCallback((floatingCombatTextEnabled: boolean) => {
+    setState(s => ({ ...s, floatingCombatTextEnabled }));
+  }, []);
+
   const setAmmoWeightEnabled = useCallback((enabled: boolean) => {
     setState(s => ({ ...s, ammoWeightEnabled: enabled }));
   }, []);
@@ -5043,7 +5048,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMutantGhoulRadiationRules, setGhoulRadiationHealingOption, setAreaProfileRangeOverride, setAmmoWeightProfile,
         hardcoreRadiationRules: state.hardcoreRadiationRules,
           setVisualTheme, setSystemSoundsEnabled, setCombatSoundsEnabled, setCombatSoundsVolume, setMusicEnabled, setMusicVolume,
-          setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled, setAmmoWeightEnabled, setAimingSpendsAP, setFo3LocalAssetsEnabled,
+          setMissingExplosiveBlastZoneHouseRule, setAutomaticInventoryTrackingEnabled, setAmmoWeightEnabled, setAimingSpendsAP, setFloatingCombatTextEnabled, setFo3LocalAssetsEnabled,
           saveRadioStations, selectRadioStation,
         spendAP, spendAttackResources, restoreAP, startTimedSkillAction, resolveHealFallen, resolveRobotRepairHealing, completeHealFallen, cancelCombatSkillAction, setPosition, setKnockedOut, applyAreaAttack, markAreaEffectForRemoval, removeAreaEffect, addTempAC, clearTempAC,
       spendAmmo, reloadWeapon, jamWeapon, setWeaponCondition,

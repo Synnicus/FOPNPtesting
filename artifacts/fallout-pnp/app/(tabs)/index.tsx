@@ -157,6 +157,8 @@ import {
 } from '@/data/vehicleCombatSoundProfiles';
 import { getVehicleCombatSoundAssets } from '@/data/vehicleCombatSoundAssets';
 import { getCharacterHpSoundEvents } from '@/data/combatVoiceProfiles';
+import { type CombatFxEvent } from '@/data/combatFx';
+import { projectileKindForWeapon } from '@/data/combatShotVisuals';
 import { submitAreaAttackOnce } from '@/data/areaAttackSubmission';
 import {
   getCombatOutcomeSoundKind,
@@ -1090,6 +1092,20 @@ export default function CombatScreen() {
   const stackCombatantCards = windowWidth < 420 || fontScale > 1.2;
   const app = useApp();
   const multiplayer = useOptionalMultiplayer();
+  const emitCombatFxEvent = multiplayer?.emitCombatFxEvent;
+  const originatedCombatFxIdsRef = useRef(new Set<string>());
+  const playedCombatFxIdsRef = useRef(new Set<string>());
+  const combatLogCursorRef = useRef<Set<string> | null>(null);
+  const combatLogStatusSeenRef = useRef(new Map<string, number>());
+  const combatLogModeRef = useRef<string | null>(null);
+  const publishLocalCombatFx = useCallback((event: CombatFxEvent, localPlaybackHandled = true) => {
+    if (localPlaybackHandled) originatedCombatFxIdsRef.current.add(event.id);
+    if (originatedCombatFxIdsRef.current.size > 1200) {
+      const first = originatedCombatFxIdsRef.current.values().next().value;
+      if (first) originatedCombatFxIdsRef.current.delete(first);
+    }
+    emitCombatFxEvent?.(event);
+  }, [emitCombatFxEvent]);
   const submitOnlineCombatIntent = useCallback(async (
     action: Omit<PlayerCombatActionIntent, 'id'>,
   ): Promise<boolean> => {
@@ -1253,6 +1269,169 @@ export default function CombatScreen() {
     });
   }, [combatAttackSoundPlayback, customCombatWeaponSoundProfiles, playCombatSfx]);
   useEffect(() => {
+    for (const event of multiplayer?.combatFxEvents ?? []) {
+      if (originatedCombatFxIdsRef.current.has(event.id)
+        || playedCombatFxIdsRef.current.has(event.id)) continue;
+      playedCombatFxIdsRef.current.add(event.id);
+      if (playedCombatFxIdsRef.current.size > 1200) {
+        const first = playedCombatFxIdsRef.current.values().next().value;
+        if (first) playedCombatFxIdsRef.current.delete(first);
+      }
+      if (!combatSoundsEnabledRef.current) continue;
+      if (event.weaponSoundProfileId) {
+        const source = getCombatWeaponSoundAsset(event.weaponSoundProfileId, customCombatWeaponSoundProfiles);
+        const profile = getCombatWeaponSoundProfile(event.weaponSoundProfileId, customCombatWeaponSoundProfiles);
+        if (source !== undefined && profile) {
+          const count = Math.max(1, event.motion?.kind === 'ranged' ? event.motion.hits.length : 1);
+          combatAttackSoundPlayback.play({
+            shotCount: count,
+            intervalMs: getCombatWeaponSoundPlaybackIntervalMs(profile, count),
+            tailDurationMs: COMBAT_WEAPON_SOUND_TAIL_MS[profile.id as keyof typeof COMBAT_WEAPON_SOUND_TAIL_MS]
+              ?? profile.tailMs ?? 1000,
+            isEnabled: () => combatSoundsEnabledRef.current,
+            playShot: (_shotIndex, playerIndex) => playCombatSfx(
+              source, COMBAT_WEAPON_SOUND_BASE_VOLUME, playerIndex,
+            ),
+          });
+        }
+      }
+      if (event.vehicleSoundProfileId) {
+        const source = getVehicleCombatSoundAssets(event.vehicleSoundProfileId as never).rev;
+        if (source !== undefined) playCombatSfx(source, 0.42);
+      }
+      if (event.voiceSoundProfileId && event.voiceCue) {
+        const sounds = getCombatVoiceSoundAssets(
+          event.voiceSoundProfileId as never,
+          customCombatVoiceProfiles,
+        );
+        const source = sounds?.[event.voiceCue];
+        if (source !== undefined) playCombatSfx(source, 0.54, undefined, true);
+      }
+      if (event.kind === 'miss') {
+        requestCombatOutcomeSound(
+          'miss',
+          combatOutcomeSoundPlayers,
+          () => combatSoundsEnabledRef.current,
+          () => combatSoundsVolumeRef.current,
+        );
+      } else if (event.kind === 'hit' || event.kind === 'healing' || event.kind === 'consumable') {
+        playCombatImpact();
+      }
+    }
+  }, [
+    multiplayer?.combatFxEvents,
+    combatAttackSoundPlayback,
+    customCombatVoiceProfiles,
+    customCombatWeaponSoundProfiles,
+    playCombatImpact,
+    playCombatSfx,
+  ]);
+  useEffect(() => {
+    if (!app.loaded) return;
+    const logMode = multiplayer?.role === 'player'
+      ? multiplayer.replicaReady ? 'player-replica' : 'player-no-replica'
+      : multiplayer?.role === 'host' ? 'host' : 'offline';
+    if (!combatLogCursorRef.current || combatLogModeRef.current !== logMode) {
+      combatLogCursorRef.current = new Set(app.combatLogEntries.map(entry => entry.id));
+      combatLogModeRef.current = logMode;
+      return;
+    }
+    const cursor = combatLogCursorRef.current;
+    const seenStatus = combatLogStatusSeenRef.current;
+    const statusFromText = (text: string) => {
+      const lower = text.toLowerCase();
+      const limb = lower.match(/crippl(?:ed|es?)\s+(left|right)\s+(arm|leg)/);
+      if (limb) return `Crippled ${limb[1]} ${limb[2]}!`;
+      if (/crippl(?:ed|es?)\s+(?:an?\s+)?arm/.test(lower)) return 'Crippled arm!';
+      if (/crippl(?:ed|es?)\s+(?:a\s+)?leg/.test(lower)) return 'Crippled leg!';
+      if (/knocked?\s+(?:down|prone)|knocked prone/.test(lower)) return 'Knocked prone!';
+      if (/unconscious/.test(lower)) return 'Unconscious!';
+      if (/\b(?:dies|dead|killed|death)\b/.test(lower)) return 'DEAD!';
+      if (/\bstagger(?:ed|s)?\b/.test(lower)) return 'Staggered!';
+      if (/\bstun(?:ned|s)?\b/.test(lower)) return 'Stunned!';
+      if (/\bblind(?:ed)?\b/.test(lower)) return 'Blinded!';
+      return undefined;
+    };
+    for (const entry of app.combatLogEntries) {
+      if (cursor.has(entry.id)) continue;
+      cursor.add(entry.id);
+      const lower = entry.text.toLowerCase();
+      const targetTokenId = entry.defenderId ?? entry.attackerId;
+      if (!targetTokenId) continue;
+      const statusText = statusFromText(entry.text);
+      const statusKey = statusText ? `${targetTokenId}:${statusText.toLowerCase()}` : '';
+      const emitStatus = !!statusText && (seenStatus.get(statusKey) === undefined
+        || Math.abs(entry.createdAt - (seenStatus.get(statusKey) ?? 0)) > 2_000);
+      if (emitStatus) seenStatus.set(statusKey, entry.createdAt);
+      if (entry.kind === 'damage') {
+        const isMiss = /\bmiss(?:es|ed)?\b/.test(lower);
+        const damage = Number(lower.match(/\btakes?\s+(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+        publishLocalCombatFx({
+          id: `logfx-${entry.id}`,
+          createdAt: entry.createdAt,
+          kind: isMiss ? 'miss' : 'hit',
+          attackerTokenId: entry.attackerId,
+          targetTokenId,
+          outcome: isMiss ? 'miss' : 'hit',
+          damage,
+          ...(emitStatus && statusText ? { statusText } : {}),
+        }, true);
+        continue;
+      }
+      if (entry.kind === 'critical' && emitStatus && statusText) {
+        publishLocalCombatFx({
+          id: `logfx-${entry.id}`,
+          createdAt: entry.createdAt,
+          kind: 'status',
+          attackerTokenId: entry.attackerId,
+          targetTokenId,
+          statusText,
+        }, true);
+        continue;
+      }
+      if (entry.kind !== 'action' || !/\b(?:takes?|drinks?|uses?|consumes?)\b/.test(lower)) continue;
+      const itemName = entry.text.match(/\b(?:takes?|drinks?|uses?|consumes?)\s+([^.!]+?)(?:\s*\(|[.!]|$)/i)?.[1]
+        ?.replace(/\s*[·—-]\s*\d+\s*AP.*$/i, '')
+        .trim();
+      if (!itemName) continue;
+      const chem = CHEMS.find(item => item.name.toLowerCase() === itemName.toLowerCase());
+      const customItem = customConsumables.find(item => item.name.toLowerCase() === itemName.toLowerCase());
+      if (!chem && !customItem) continue;
+      const stage = chem?.stages[0];
+      const hpHeal = stage?.hpHeal ?? 0;
+      const summary: string[] = [];
+      if (stage?.apMod) summary.push(`${stage.apMod > 0 ? '+' : ''}${stage.apMod} AP`);
+      if (stage?.radsRemoved) summary.push(`-${stage.radsRemoved} RAD`);
+      if (stage?.acMod) summary.push(`${stage.acMod > 0 ? '+' : ''}${stage.acMod} AC`);
+      if (stage?.drMod) summary.push(`${stage.drMod > 0 ? '+' : ''}${stage.drMod}% DR`);
+      if (stage?.statMods) {
+        for (const [stat, value] of Object.entries(stage.statMods)) {
+          if (value) summary.push(`${value > 0 ? '+' : ''}${value} ${stat.toUpperCase()}`);
+        }
+      }
+      if (customItem?.effectText) summary.push(customItem.effectText.slice(0, 120));
+      publishLocalCombatFx({
+        id: `logfx-${entry.id}`,
+        createdAt: entry.createdAt,
+        kind: hpHeal > 0 ? 'healing' : 'consumable',
+        attackerTokenId: entry.attackerId,
+        targetTokenId: entry.attackerId ?? targetTokenId,
+        itemName: chem?.name ?? customItem?.name ?? itemName,
+        ...(hpHeal > 0 ? { damage: hpHeal } : {}),
+        ...((summary.length || stage?.notes)
+          ? { effectSummary: [...summary, ...(stage?.notes ? [stage.notes] : [])].join(', ').slice(0, 160) }
+          : {}),
+      }, false);
+    }
+    if (cursor.size > 2000) {
+      const activeIds = new Set(app.combatLogEntries.map(entry => entry.id));
+      combatLogCursorRef.current = activeIds;
+    }
+  }, [
+    app.loaded, app.combatLogEntries, customConsumables, publishLocalCombatFx,
+    multiplayer?.role, multiplayer?.replicaReady,
+  ]);
+  useEffect(() => {
     let wasInterrupted = false;
     const interruptCombatSoundCues = (clearVoiceCuePlayers = false) => {
       combatAttackSoundPlayback.interrupt();
@@ -1288,10 +1467,21 @@ export default function CombatScreen() {
         const sounds = getCombatVoiceSoundAssets(profileId, customCombatVoiceProfiles);
         const source = sounds?.[kind];
         if (source !== undefined) playCombatSfx(source, 0.54, undefined, true);
+        const causalAttack = app.combatLogEntries.find(entry =>
+          entry.defenderId === character.id && entry.kind === 'damage');
+        publishLocalCombatFx({
+          id: `fx-voice-${character.id}-${character.currentHp}-${app.currentRound}`,
+          createdAt: Date.now(),
+          kind: 'voice',
+          attackerTokenId: causalAttack?.attackerId ?? character.id,
+          targetTokenId: character.id,
+          voiceSoundProfileId: profileId,
+          voiceCue: kind,
+        }, true);
       });
     }
     previousCharacterHpRef.current = new Map(characters.map(character => [character.id, character.currentHp]));
-  }, [characters, customCombatVoiceProfiles, playCombatSfx]);
+  }, [characters, customCombatVoiceProfiles, playCombatSfx, app.combatLogEntries, app.currentRound, publishLocalCombatFx]);
   const lastAreaImpactRequestId = useRef(areaAttackReceipt?.requestId);
   useEffect(() => {
     if (!areaAttackReceipt || lastAreaImpactRequestId.current === areaAttackReceipt.requestId) return;
@@ -1566,17 +1756,30 @@ export default function CombatScreen() {
     const movedVehicleIds = getVehicleMovementSoundIds(previous, current, vehicleIds);
     vehiclePositionsRef.current = new Map(current.map(({ characterId, q, r }) => [characterId, { q, r }]));
 
-    if (!previous || !isVehicleCombatPlaybackAllowed({
+    if (!previous || !combatActive) return;
+    const canPlayVehicleSound = isVehicleCombatPlaybackAllowed({
       combatActive,
       combatSoundsEnabled: app.combatSoundsEnabled,
       screenFocused: isScreenFocused,
       appActive: isAppActive,
-    })) return;
+    });
     for (const characterId of movedVehicleIds) {
       const vehicleCharacter = characters.find(character => character.id === characterId && character.vehicle);
       if (!vehicleCharacter?.vehicle) continue;
       const profileId = getVehicleCombatSoundProfileId(vehicleCharacter.vehicle);
-      playCombatSfx(getVehicleCombatSoundAssets(profileId).rev, 0.42);
+      if (canPlayVehicleSound) playCombatSfx(getVehicleCombatSoundAssets(profileId).rev, 0.42);
+      const movedToken = current.find(token => token.characterId === characterId);
+      if (movedToken) {
+        publishLocalCombatFx({
+          id: `fx-vehicle-${characterId}-${app.currentRound}-${movedToken.q}-${movedToken.r}`,
+          createdAt: Date.now(),
+          kind: 'vehicle',
+          attackerTokenId: vehicleCharacter.vehicleCrew?.pilotCharacterId ?? characterId,
+          targetTokenId: characterId,
+          vehicleSoundProfileId: profileId,
+          effectSummary: 'ENGINE REV',
+        }, true);
+      }
     }
   }, [
     app.tacticalBoard.tokens,
@@ -1586,6 +1789,8 @@ export default function CombatScreen() {
     isScreenFocused,
     isAppActive,
     playCombatSfx,
+    publishLocalCombatFx,
+    app.currentRound,
   ]);
 
   // Derived values
@@ -1972,12 +2177,12 @@ export default function CombatScreen() {
   const boardSource = attacker ? boardTokenFor(attacker.id, app.tacticalBoard, characters) : undefined;
   const boardTarget = defender ? boardTokenFor(defender.id, app.tacticalBoard, characters) : undefined;
   const playShotSequence = useCallback((hits: readonly boolean[]) => {
-    if (!attackerId || !defenderId || !boardSource || !boardTarget) return;
+    if (!attackerId || !defenderId) return;
     const startedAt = Date.now();
     const sequenceId = attackReceipt.current || `shot-${startedAt}`;
     if (shotAnimationTimer.current) clearTimeout(shotAnimationTimer.current);
     if (meleeAnimationTimer.current) clearTimeout(meleeAnimationTimer.current);
-    const next = weapon
+    const next = weapon && boardSource && boardTarget
       ? createBoardShotAnimations({
           id: sequenceId,
           attackerId,
@@ -1989,7 +2194,7 @@ export default function CombatScreen() {
           startedAt,
         })
       : [];
-    const melee = showBoard && isMeleeOrUnarmed
+    const melee = showBoard && boardSource && boardTarget && isMeleeOrUnarmed
       ? createBoardMeleeAnimation({
           id: `${sequenceId}-melee`,
           attackerId,
@@ -1999,7 +2204,7 @@ export default function CombatScreen() {
         })
       : null;
     setMeleeAnimations(melee ? [melee] : []);
-    const rangedMotion = showBoard && weapon && isRangedWeapon(weapon)
+    const rangedMotion = showBoard && boardSource && boardTarget && weapon && isRangedWeapon(weapon)
       ? createBoardRangedMotionAnimations({
           id: sequenceId,
           attackerId,
@@ -2009,6 +2214,38 @@ export default function CombatScreen() {
           shots: next,
         })
       : [];
+    if (attackerId && defenderId) {
+      const rangedKind = next[0]?.kind;
+      const motion: CombatFxEvent['motion'] = next.length && rangedKind
+        ? {
+            kind: 'ranged',
+            from: { q: boardSource!.q, r: boardSource!.r },
+            to: { q: boardTarget!.q, r: boardTarget!.r },
+            projectileKind: rangedKind,
+            color: next[0].color,
+            hits: [...hits],
+            startedAt,
+            delayMs: 0,
+            travelMs: next[0].travelMs,
+          }
+        : isMeleeOrUnarmed && boardSource && boardTarget
+          ? { kind: 'melee', hit: hits.some(Boolean), startedAt }
+          : undefined;
+      publishLocalCombatFx({
+        id: sequenceId,
+        createdAt: startedAt,
+        kind: 'attack',
+        attackerTokenId: attackerId,
+        targetTokenId: defenderId,
+        ...(weapon ? {
+          weaponSoundProfileId: getCombatWeaponSoundProfileId(weapon, customCombatWeaponSoundProfiles) ?? undefined,
+          damageType: weapon.damageType,
+        } : {}),
+        ...(next[0]?.color ? { projectileColor: next[0].color } : {}),
+        outcome: hits.some(Boolean) ? 'hit' : 'miss',
+        ...(motion ? { motion } : {}),
+      });
+    }
     setRangedMotionAnimations(rangedMotion);
     if (melee) {
       meleeAnimationTimer.current = setTimeout(() => {
@@ -2030,7 +2267,10 @@ export default function CombatScreen() {
     } else {
       shotAnimationTimer.current = null;
     }
-  }, [attackerId, defenderId, weapon, boardSource, boardTarget, showBoard, isMeleeOrUnarmed]);
+  }, [
+    attackerId, defenderId, weapon, boardSource, boardTarget, showBoard, isMeleeOrUnarmed,
+    publishLocalCombatFx, customCombatWeaponSoundProfiles,
+  ]);
   const boardDistance = showBoard && useBoardRange && boardSource && boardTarget
     ? tokenDistance(boardSource, boardTarget, app.tacticalBoard) : null;
   const boardLine = boardDistance !== null && boardSource && boardTarget

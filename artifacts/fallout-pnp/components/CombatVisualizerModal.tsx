@@ -71,6 +71,7 @@ import type {
   BoardShotAnimation,
   BoardShotRenderFrame,
 } from '@/data/combatShotVisuals';
+import { createCombatFloatingText } from '@/data/combatFx';
 
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
@@ -190,6 +191,52 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const narrow = winW < 560;
   const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
+  const combatFxEvents = multiplayerCtx?.combatFxEvents ?? [];
+  const floatingCombatTexts = useMemo(() => app.floatingCombatTextEnabled
+    ? combatFxEvents.flatMap(event => createCombatFloatingText(
+      event,
+      c.primary,
+    ))
+    : [], [combatFxEvents, app.floatingCombatTextEnabled, c.primary]);
+  const remoteShotAnimations = useMemo(() => combatFxEvents.flatMap(event => {
+    const motion = event.motion;
+    if (motion?.kind !== 'ranged' || !event.attackerTokenId || !event.targetTokenId) return [];
+    return motion.hits.map((hit, index) => ({
+      id: `${event.id}-${index}`,
+      attackerId: event.attackerTokenId!,
+      defenderId: event.targetTokenId!,
+      from: motion.from,
+      to: motion.to,
+      kind: motion.projectileKind,
+      color: motion.color,
+      hit,
+      startedAt: motion.startedAt,
+      delayMs: motion.delayMs + index * 70,
+      travelMs: motion.travelMs,
+      holdMs: hit && motion.projectileKind === 'laser' ? 1_000 : 0,
+    } satisfies BoardShotAnimation));
+  }), [combatFxEvents]);
+  const remoteMeleeAnimations = useMemo(() => combatFxEvents.flatMap(event => {
+    const motion = event.motion;
+    if (motion?.kind !== 'melee' || !event.attackerTokenId || !event.targetTokenId) return [];
+    return [{
+      id: `${event.id}-melee`,
+      attackerId: event.attackerTokenId,
+      defenderId: event.targetTokenId,
+      hit: motion.hit,
+      startedAt: motion.startedAt,
+    } satisfies BoardMeleeAnimation];
+  }), [combatFxEvents]);
+  const displayShotAnimations = useMemo(() => {
+    const byId = new Map<string, BoardShotAnimation>();
+    for (const animation of [...(p.shotAnimations ?? []), ...remoteShotAnimations]) byId.set(animation.id, animation);
+    return [...byId.values()];
+  }, [p.shotAnimations, remoteShotAnimations]);
+  const displayMeleeAnimations = useMemo(() => {
+    const byId = new Map<string, BoardMeleeAnimation>();
+    for (const animation of [...(p.meleeAnimations ?? []), ...remoteMeleeAnimations]) byId.set(animation.id, animation);
+    return [...byId.values()];
+  }, [p.meleeAnimations, remoteMeleeAnimations]);
   const fo3Active = useFo3Assets();
   const [showCollisionMeshes, setShowCollisionMeshes] = useState(false);
   const [fo3CreatorId, setFo3CreatorId] = useState<string | null>(null);
@@ -2039,9 +2086,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   ? p.aimedBodyPart
                   : null
               }
-              shotAnimations={p.shotAnimations}
-              meleeAnimations={p.meleeAnimations}
+              shotAnimations={displayShotAnimations}
+              meleeAnimations={displayMeleeAnimations}
               rangedMotionAnimations={p.rangedMotionAnimations}
+              floatingCombatTexts={floatingCombatTexts}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
               onCombatMotionFrame={p.onCombatMotionFrame}
@@ -2069,9 +2117,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               selectedId={selectedId} attackerId={p.attackerId} defenderId={p.defenderId}
               targetingHighlights={targetingHighlights}
               facingPreview={displayedFacingPreview}
-              shotAnimations={p.shotAnimations}
-              meleeAnimations={p.meleeAnimations}
+              shotAnimations={displayShotAnimations}
+              meleeAnimations={displayMeleeAnimations}
               rangedMotionAnimations={p.rangedMotionAnimations}
+              floatingCombatTexts={floatingCombatTexts}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
               onVehicleMovementActive={setVehicleMovementActive}

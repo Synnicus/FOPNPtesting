@@ -14,6 +14,7 @@ export const REPLICA_KEYS = [
   'customConsumables', 'customTools', 'customVehicles', 'customBestiaryTemplates', 'builtInBestiaryOverrides',
   'customWeaponMods', 'customPerks', 'deletedCustomPerks', 'customRaces', 'campaignRaceTags', 'campaignRuleTags',
   'campaignChemTags', 'campaignStatuses', 'areaProfileRangeOverrides', 'hardcoreRadiationRules', 'aimingSpendsAP',
+  'floatingCombatTextEnabled',
 ] as const;
 
 const MAX_LOG_ENTRIES = 200;
@@ -39,7 +40,8 @@ export function isReplicaData(value: unknown): value is Record<string, unknown> 
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const data = value as Record<string, unknown>;
   return Array.isArray(data.characters) && Array.isArray(data.initiativeEntries)
-    && typeof data.currentRound === 'number' && typeof data.combatActive === 'boolean';
+    && typeof data.currentRound === 'number' && typeof data.combatActive === 'boolean'
+    && (data.floatingCombatTextEnabled === undefined || typeof data.floatingCombatTextEnabled === 'boolean');
 }
 
 export interface PlayerStatePatch {

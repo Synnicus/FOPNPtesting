@@ -5,6 +5,7 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { LocalizedText as Text, LocalizedTextInput as TextInput, LocalizedTouchableOpacity as Touch } from '@/components/LocalizedText';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
+import { useApp } from '@/context/AppContext';
 import type { Character } from '@/context/types';
 import type { BoardCell } from '@/data/tacticalBoard';
 import { useFo3Assets } from '@/hooks/useFo3Assets';
@@ -15,6 +16,8 @@ import { pickBoardImage } from '@/components/tactical/boardAssets';
 import type { Fo3Appearance } from '@/context/types';
 import { hydrateSyncCharacter } from '@/data/multiplayerSync';
 import type { Fo3Record, Fo3RecordType } from '@/data/fo3/esm';
+import { createCombatFloatingText } from '@/data/combatFx';
+import type { BoardMeleeAnimation, BoardShotAnimation } from '@/data/combatShotVisuals';
 
 interface Props {
   visible: boolean;
@@ -24,6 +27,7 @@ interface Props {
 export default function MultiplayerCombatVisualizer({ visible, onClose }: Props) {
   const c = useColors();
   const m = useOptionalMultiplayer();
+  const app = useApp();
   const fo3AssetsActive = useFo3Assets();
   const initialCenter = useRef<BoardCell>({ q: 0, r: 0 });
   const canvas = useRef<BoardCanvasHandle | null>(null);
@@ -74,6 +78,39 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   const liveAttackerId = live?.attackerId && knownIds.has(live.attackerId) ? live.attackerId : null;
   const liveDefenderId = live?.defenderId && knownIds.has(live.defenderId) ? live.defenderId : null;
   const liveName = (id: string | null) => characters.find(character => character.id === id)?.name ?? 'Unknown';
+  const combatFxEvents = m?.combatFxEvents ?? [];
+  const floatingCombatTexts = useMemo(() => app.floatingCombatTextEnabled
+    ? combatFxEvents.flatMap(event => createCombatFloatingText(event, c.primary))
+    : [], [combatFxEvents, app.floatingCombatTextEnabled, c.primary]);
+  const shotAnimations = useMemo(() => combatFxEvents.flatMap(event => {
+    const motion = event.motion;
+    if (motion?.kind !== 'ranged' || !event.attackerTokenId || !event.targetTokenId) return [];
+    return motion.hits.map((hit, index) => ({
+      id: `${event.id}-${index}`,
+      attackerId: event.attackerTokenId!,
+      defenderId: event.targetTokenId!,
+      from: motion.from,
+      to: motion.to,
+      kind: motion.projectileKind,
+      color: motion.color,
+      hit,
+      startedAt: motion.startedAt,
+      delayMs: motion.delayMs + index * 70,
+      travelMs: motion.travelMs,
+      holdMs: hit && motion.projectileKind === 'laser' ? 1_000 : 0,
+    } satisfies BoardShotAnimation));
+  }), [combatFxEvents]);
+  const meleeAnimations = useMemo(() => combatFxEvents.flatMap(event => {
+    const motion = event.motion;
+    if (motion?.kind !== 'melee' || !event.attackerTokenId || !event.targetTokenId) return [];
+    return [{
+      id: `${event.id}-melee`,
+      attackerId: event.attackerTokenId,
+      defenderId: event.targetTokenId,
+      hit: motion.hit,
+      startedAt: motion.startedAt,
+    } satisfies BoardMeleeAnimation];
+  }), [combatFxEvents]);
 
   const onTap = (_cell: BoardCell, hit: BoardHit | null) => {
     if (hit?.kind === 'token') setSelectedId(hit.id);
@@ -199,6 +236,9 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               activeId={activeId}
               dragEnabled={!!ownCharacterId}
               dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
+              shotAnimations={shotAnimations}
+              meleeAnimations={meleeAnimations}
+              floatingCombatTexts={floatingCombatTexts}
               cameraControlsEnabled
               centerRef={initialCenter}
               onTap={onTap}
@@ -219,6 +259,9 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               cameraControlsEnabled
               dragEnabled={!!ownCharacterId}
               dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
+              shotAnimations={shotAnimations}
+              meleeAnimations={meleeAnimations}
+              floatingCombatTexts={floatingCombatTexts}
               initialFocusCell={token ? { q: token.q, r: token.r } : undefined}
               onTap={onTap}
               onDrop={submitMove}

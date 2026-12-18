@@ -29,6 +29,7 @@ test('campaign options preserve explicit preferences and normalize invalid value
     automaticInventoryTrackingEnabled: false,
     ammoWeightEnabled: false,
     aimingSpendsAP: true,
+    floatingCombatTextEnabled: true,
     fo3LocalAssetsEnabled: false,
     mutantGhoulRadiationRules: false,
     ghoulRadiationHealingOption: 1,
@@ -121,4 +122,10 @@ test('aiming costs attack AP is on by default and respects saved choices', () =>
   assert.equal(normalizeCampaignOptions(undefined).aimingSpendsAP, true);
   assert.equal(normalizeCampaignOptions({ aimingSpendsAP: false }).aimingSpendsAP, false);
   assert.equal(normalizeCampaignOptions({ aimingSpendsAP: 'no' }).aimingSpendsAP, true);
+});
+
+test('floating combat text defaults on and restores explicit campaign choices', () => {
+  assert.equal(normalizeCampaignOptions(undefined).floatingCombatTextEnabled, true);
+  assert.equal(normalizeCampaignOptions({ floatingCombatTextEnabled: false }).floatingCombatTextEnabled, false);
+  assert.equal(normalizeCampaignOptions({ floatingCombatTextEnabled: 'yes' }).floatingCombatTextEnabled, true);
 });

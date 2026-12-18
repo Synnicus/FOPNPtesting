@@ -21,6 +21,8 @@ export interface CampaignOptions {
   ammoWeightEnabled: boolean;
   /** Manual rule: aiming at a creature costs the AP the attack itself would cost, spent when the target is chosen. */
   aimingSpendsAP: boolean;
+  /** Show animated combat outcomes above tokens in both tactical board views. */
+  floatingCombatTextEnabled: boolean;
   /** Experimental: replace 2D standees with models read from the user's own Fallout 3 / New Vegas files. */
   fo3LocalAssetsEnabled: boolean;
   mutantGhoulRadiationRules: boolean;
@@ -41,6 +43,7 @@ export const DEFAULT_CAMPAIGN_OPTIONS: CampaignOptions = {
   automaticInventoryTrackingEnabled: false,
   ammoWeightEnabled: false,
   aimingSpendsAP: true,
+  floatingCombatTextEnabled: true,
   fo3LocalAssetsEnabled: false,
   mutantGhoulRadiationRules: false,
   ghoulRadiationHealingOption: 1,
@@ -93,6 +96,9 @@ export function normalizeCampaignOptions(value: unknown): CampaignOptions {
     aimingSpendsAP: typeof options.aimingSpendsAP === 'boolean'
       ? options.aimingSpendsAP
       : DEFAULT_CAMPAIGN_OPTIONS.aimingSpendsAP,
+    floatingCombatTextEnabled: typeof options.floatingCombatTextEnabled === 'boolean'
+      ? options.floatingCombatTextEnabled
+      : DEFAULT_CAMPAIGN_OPTIONS.floatingCombatTextEnabled,
     ammoWeightEnabled: typeof options.ammoWeightEnabled === 'boolean'
       ? options.ammoWeightEnabled
       : DEFAULT_CAMPAIGN_OPTIONS.ammoWeightEnabled,

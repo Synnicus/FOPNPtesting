@@ -722,6 +722,8 @@ export default function CampaignOptionsModal({
     setAmmoWeightEnabled,
     aimingSpendsAP,
     setAimingSpendsAP,
+    floatingCombatTextEnabled,
+    setFloatingCombatTextEnabled,
     fo3LocalAssetsEnabled,
     setFo3LocalAssetsEnabled,
     mutantGhoulRadiationRules,
@@ -885,6 +887,13 @@ export default function CampaignOptionsModal({
             />
             {showGameplayOptions && (
               <View style={{ gap: 10 }}>
+                <PreferenceSwitchRow
+                  label="Floating Combat Text"
+                  description="Show animated hit, miss, damage, status, healing, and consumable callouts above board tokens."
+                  value={floatingCombatTextEnabled}
+                  onValueChange={setFloatingCombatTextEnabled}
+                  testID="floating-combat-text-toggle"
+                />
                 <View style={{
                   padding: 14,
                   borderWidth: 1,
