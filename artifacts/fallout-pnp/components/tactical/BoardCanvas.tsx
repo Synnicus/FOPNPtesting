@@ -872,24 +872,40 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
           .map(item => {
             const sample = sampleCombatFloatingText(item, frameNow);
             if (!sample.visible) return null;
+            const textY = p.y - tokenR - 10 + sample.yOffset;
+            const fontSize = 12 / view.z;
+            const labelWidth = Math.min(420, Math.max(76, item.text.length * 7.2 + 20)) / view.z;
+            const labelHeight = 22 / view.z;
             return (
-              <SvgText
-                key={item.id}
-                testID={`tactical-floating-combat-text-${item.id}`}
-                x={p.x}
-                y={p.y - tokenR - 10 + sample.yOffset}
-                fontSize={11}
-                fontWeight="900"
-                letterSpacing={0.6}
-                fill={item.color}
-                stroke={c.background}
-                strokeWidth={3}
-                strokeLinejoin="round"
-                textAnchor="middle"
-                opacity={sample.opacity}
-              >
-                {item.text}
-              </SvgText>
+              <G key={item.id} opacity={sample.opacity}>
+                <Rect
+                  x={p.x - labelWidth / 2}
+                  y={textY - labelHeight + 3 / view.z}
+                  width={labelWidth}
+                  height={labelHeight}
+                  rx={6 / view.z}
+                  fill={c.background}
+                  fillOpacity={0.88}
+                  stroke={item.color}
+                  strokeOpacity={0.8}
+                  strokeWidth={1 / view.z}
+                />
+                <SvgText
+                  testID={`tactical-floating-combat-text-${item.id}`}
+                  x={p.x}
+                  y={textY}
+                  fontSize={fontSize}
+                  fontWeight="900"
+                  letterSpacing={0.6 / view.z}
+                  fill={item.color}
+                  stroke={c.background}
+                  strokeWidth={3 / view.z}
+                  strokeLinejoin="round"
+                  textAnchor="middle"
+                >
+                  {item.text}
+                </SvgText>
+              </G>
             );
           })}
         {(() => {

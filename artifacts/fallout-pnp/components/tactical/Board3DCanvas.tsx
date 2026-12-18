@@ -2286,7 +2286,9 @@ function orientShotCylinder(mesh: THREE.Mesh, start: THREE.Vector3, end: THREE.V
 
 function appendShotAnimations(runtime: Runtime, props: Props) {
   const { board, characters } = props;
+  const existingIds = new Set(runtime.shotEffects.map(effect => effect.animation.id));
   for (const animation of props.shotAnimations ?? []) {
+    if (existingIds.has(animation.id)) continue;
     const fromToken = board.tokens.find(token => token.characterId === animation.attackerId);
     const toToken = board.tokens.find(token => token.characterId === animation.defenderId);
     if (!fromToken || !toToken) continue;
@@ -2353,7 +2355,20 @@ function appendShotAnimations(runtime: Runtime, props: Props) {
       runtime.content.add(shot.flash);
     }
     runtime.shotEffects.push(shot);
+    existingIds.add(animation.id);
   }
+}
+
+function replaceShotAnimations(runtime: Runtime, props: Props) {
+  for (const effect of runtime.shotEffects) {
+    for (const object of [effect.projectile, effect.tracer, effect.beam, effect.beamCore, effect.flash, effect.missFeedback]) {
+      if (!object) continue;
+      object.removeFromParent();
+      disposeObject(object);
+    }
+  }
+  runtime.shotEffects.length = 0;
+  appendShotAnimations(runtime, props);
 }
 
 function updateShotAnimations(runtime: Runtime, now: number, reportFrames = false) {
@@ -3855,7 +3870,6 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
             cinematicSequenceRef.current = null;
             syncCinematicActive(false);
             propsRef.current.onCameraPoseChange?.({ ...pose });
-            buildRef.current(runtime);
             const queuedFocus = queuedTurnFocusRef.current;
             if (queuedFocus) {
               queuedTurnFocusRef.current = null;
@@ -3990,6 +4004,11 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
   }, []);
 
   useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (runtime?.running) appendShotAnimations(runtime, propsRef.current);
+  }, [shotBatchKey]);
+
+  useEffect(() => {
     const previousShotBatchKey = lastShotBatchKeyRef.current;
     lastShotBatchKeyRef.current = shotBatchKey;
     if (reduceMotion || !props.cinematicCameraEnabled) {
@@ -3998,12 +4017,20 @@ const Board3DCanvas = forwardRef<BoardCanvasHandle, Props>(function Board3DCanva
     } else if (shotBatchKey && shotBatchKey !== previousShotBatchKey) {
       cinematicSequenceRef.current = createCinematicCameraSequence(props, poseRef.current, cameraLookAtYRef.current);
       syncCinematicActive(!!cinematicSequenceRef.current);
+      const runtime = runtimeRef.current;
+      const sequence = cinematicSequenceRef.current;
+      if (runtime?.running && sequence) {
+        replaceShotAnimations(runtime, { ...propsRef.current, shotAnimations: sequence.shots });
+      }
     }
+  }, [reduceMotion, props.cinematicCameraEnabled, shotBatchKey]);
+
+  useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.running) buildRef.current(runtime);
-  }, [props.board, props.characters, props.attackerId, props.defenderId, props.shotAnimations, props.meleeAnimations, reduceMotion,
+  }, [props.board, props.characters, props.attackerId, props.defenderId, reduceMotion,
     props.pathCells, props.pathColor, props.sightlineCells, props.sightlineColor, props.sightAttackerId, props.sightDefenderId, props.aimedBodyPart, props.impact, props.blastZoneCells, props.rings, props.burstCone, props.burstTargetIds, props.targetingHighlights, props.selectedObstacleId,
-    props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(), props.cinematicCameraEnabled, shotBatchKey,
+    props.editingObstacleFootprint, props.showCollisionMeshes, isFo3RenderingActive(), props.cinematicCameraEnabled,
     colors.background, colors.card, colors.text, colors.primary, colors.destructive, colors.border, colors.muted,
     colors.targetInRange, colors.targetLongRange, colors.targetUnavailable]);
 

@@ -153,6 +153,12 @@ The 3D board rebuild effect disposes and reloads scene textures, so array-valued
 
 **How to apply:** Memoize computed overlay arrays and reuse module-level empty arrays passed to the 3D canvas. Keep transient facing previews on their dedicated in-place rotation path rather than adding them to scene-rebuild dependencies. Retry transient 2D/3D asset loads, refresh board assets when the app resumes, and rebuild 3D scene textures after WebGL context restoration.
 
+Remote combat FX timestamps use the sender's clock, so rebase event and motion start times when each peer receives the event. Add and clear shot effects in the existing 3D scene instead of rebuilding terrain and standees for animation-only changes.
+
+**Why:** Peer clocks can differ enough to make an incoming animation appear already finished, and rebuilding the 3D scene during a shot briefly removes its map and sprite textures.
+
+**How to apply:** Normalize timestamps before storing or relaying a received combat FX event. Keep shot and melee animation props out of full-scene rebuild dependencies; update transient 3D effect objects independently.
+
 The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI influences may improve clarity, pacing, and feedback, but should not replace its classic visual character.
 
 **Why:** The user wants the familiar Fallout 2 feel while allowing modern influences for how the visualizer looks and feels.

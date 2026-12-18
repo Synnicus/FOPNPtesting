@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatCombatFloatingText, isCombatFxEvent, type CombatFxEvent } from './combatFx.ts';
+import {
+  formatCombatFloatingText,
+  isCombatFxEvent,
+  normalizeCombatFxEventTimestamps,
+  type CombatFxEvent,
+} from './combatFx.ts';
 
 const event: CombatFxEvent = {
   id: 'combat-log:17',
@@ -29,6 +34,19 @@ test('combat FX payload round-trips through multiplayer JSON and rejects malform
   assert.equal(isCombatFxEvent({ ...event, damage: Infinity }), false);
   assert.equal(isCombatFxEvent({ ...event, motion: { ...event.motion!, kind: 'ranged', color: 'red' } }), false);
   assert.equal(isCombatFxEvent({ ...event, attackerTokenId: 'x'.repeat(129) }), false);
+});
+
+test('combat FX receiver timestamps keep remote animations visible despite clock skew', () => {
+  const receivedAt = 1_700_000_123_456;
+  const normalized = normalizeCombatFxEventTimestamps(event, receivedAt);
+  assert.equal(normalized.createdAt, receivedAt);
+  assert.equal(normalized.motion?.startedAt, receivedAt);
+  assert.equal(normalized.motion?.kind, 'ranged');
+  if (normalized.motion?.kind === 'ranged') {
+    assert.deepEqual(normalized.motion.hits, [true]);
+    assert.equal(normalized.motion.from.q, event.motion?.kind === 'ranged' ? event.motion.from.q : -1);
+  }
+  assert.equal(event.createdAt, 1_700_000_000_000, 'normalization does not mutate the sender event');
 });
 
 test('floating hit text sequences damage before its status line', () => {

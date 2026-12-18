@@ -75,7 +75,7 @@ import { BUILT_IN_TOOLS } from '@/data/tools';
 import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import type { Fo3CombatEvent } from '@/components/tactical/fo3AnimationController';
 import { receiveFo3CombatEvent, subscribeFo3CombatEvents } from '@/components/tactical/fo3Standee';
-import { isCombatFxEvent, type CombatFxEvent } from '@/data/combatFx';
+import { isCombatFxEvent, normalizeCombatFxEventTimestamps, type CombatFxEvent } from '@/data/combatFx';
 
 /** Rooms this tab has joined, so a reconnect can always release the stale one first (Trystero throws "already joined"). */
 const joinedRooms = new Map<string, { leave: () => Promise<void> }>();
@@ -999,8 +999,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       };
       unsubsRef.current.push(combatFxAction.onMessage((event, ctx) => {
         if (!isCombatFxEvent(event)) return;
+        const normalizedEvent = normalizeCombatFxEventTimestamps(event);
         if (!isHostRef.current) {
-          if (ctx.roles.includes('admin')) rememberCombatFx(event);
+          if (ctx.roles.includes('admin')) rememberCombatFx(normalizedEvent);
           return;
         }
         if (ctx.roles.includes('admin')) return;
@@ -1011,13 +1012,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         combatFxRateRef.current.set(ctx.peerId, recent);
         const peer = room.getPeers()[ctx.peerId];
         const assignedId = peer?.userId ? assignmentsRef.current[peer.userId] : undefined;
-        if (!assignedId || event.attackerTokenId !== assignedId
+        if (!assignedId || normalizedEvent.attackerTokenId !== assignedId
           || (restrictPlayersRef.current && latestAppRef.current.combatActive && !playerTurnAllowed(assignedId))
           || !latestAppRef.current.characters.some(character => character.id === assignedId && !character.inStorage)
-          || (event.targetTokenId && !latestAppRef.current.characters.some(character =>
-            character.id === event.targetTokenId && !character.inStorage))) return;
-        if (!rememberCombatFx(event)) return;
-        combatFxAction.send(event).catch(() => {});
+          || (normalizedEvent.targetTokenId && !latestAppRef.current.characters.some(character =>
+            character.id === normalizedEvent.targetTokenId && !character.inStorage))) return;
+        if (!rememberCombatFx(normalizedEvent)) return;
+        combatFxAction.send(normalizedEvent).catch(() => {});
       }));
       unsubsRef.current.push(replicaStatusAction.onMessage((message, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCampaignCopyStatusIntent(message)) return;

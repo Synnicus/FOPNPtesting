@@ -88,6 +88,15 @@ export function isCombatFxEvent(value: unknown): value is CombatFxEvent {
   return event.motion === undefined;
 }
 
+/** Rebase sender timestamps to the receiver's clock before rendering or relaying an event. */
+export function normalizeCombatFxEventTimestamps(event: CombatFxEvent, receivedAt = Date.now()): CombatFxEvent {
+  return {
+    ...event,
+    createdAt: receivedAt,
+    ...(event.motion ? { motion: { ...event.motion, startedAt: receivedAt } } : {}),
+  };
+}
+
 export interface FloatingCombatTextLine {
   text: string;
   delayMs: number;
