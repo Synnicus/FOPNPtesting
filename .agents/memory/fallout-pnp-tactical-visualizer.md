@@ -157,7 +157,7 @@ Remote combat FX timestamps use the sender's clock, so rebase event and motion s
 
 **Why:** A dedicated transient event can be dropped or rejected before the associated combat result arrives, and mounted-weapon visuals are keyed to a vehicle even though the player's AP owner is the gunner.
 
-**How to apply:** Normalize timestamps before storing or relaying received events; deduplicate the redundant FX/result paths by event ID. Confirm player FX actor ownership against the assigned character or that character's gunner seat. Keep shot and melee effects in-place in 3D.
+**How to apply:** Normalize timestamps before storing or relaying received events; deduplicate redundant FX/result paths by event ID. Retry player FX delivery briefly until the host echoes the event, acknowledging duplicate retries directly. Confirm actor ownership against the assigned character or that character's gunner seat. Keep shot and melee effects in-place in 3D.
 
 The combat visualizer should retain the Fallout 2 CRPG feel. Modern game UI influences may improve clarity, pacing, and feedback, but should not replace its classic visual character.
 

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  AssetAssembler, SYNC_CHUNK_CHARS, applyValidatedDelta, assetIdFor, buildSyncBoardView, chunkAsset, collectAssetRefs,
+  AssetAssembler, SYNC_CHUNK_CHARS, applyValidatedDelta, assetIdFor, buildSyncBoardView, chunkAsset,
+  collectAssetRefs, mergeLiveBoardCharacterState,
   deriveSyncEvents, diffBoardView, hydrateBoardView, isAssetWant, isSyncBoardView, isSyncDelta, isSyncEvent,
   type SyncObservation,
 } from './multiplayerSync.ts';
 import type { TacticalBoard } from './tacticalBoard.ts';
+import type { Character } from '../context/types.ts';
 
 const IMAGE = (() => { const body = 'iVBORw0KGgo' + 'A'.repeat(25_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
 const OTHER = (() => { const body = 'iVBORw0KGgo' + 'B'.repeat(8_000); return `data:image/png;base64,${body.slice(0, body.length - (body.length % 4))}`; })();
@@ -63,6 +65,44 @@ test('public views carry only renderable character fields and sanitize character
   assert.equal(hydrated.characters[0]?.portrait, IMAGE);
 });
 
+test('live host board vitals refresh player characters without replacing private sheet data', () => {
+  const local = {
+    id: 'pc',
+    name: 'Local full character',
+    currentHp: 18,
+    maxHp: 20,
+    currentAP: 7,
+    maxAP: 8,
+    isKnockedOut: false,
+    position: 'standing',
+    special: { strength: 8, perception: 5, endurance: 5, charisma: 5, intelligence: 5, agility: 5, luck: 5 },
+  } as unknown as Character;
+  const offBoard = { ...local, id: 'off-board', name: 'Not on current map' };
+  const live = {
+    id: 'pc',
+    name: 'Host character',
+    type: 'pc',
+    race: 'human',
+    currentHp: 9,
+    maxHp: 24,
+    currentAP: 3,
+    maxAP: 10,
+    isKnockedOut: false,
+    position: 'prone',
+    inStorage: false,
+  } as never;
+
+  const merged = mergeLiveBoardCharacterState([local, offBoard], [live]);
+  assert.equal(merged[0]?.name, 'Local full character');
+  assert.equal(merged[0]?.currentHp, 9);
+  assert.equal(merged[0]?.maxHp, 24);
+  assert.equal(merged[0]?.currentAP, 3);
+  assert.equal(merged[0]?.maxAP, 10);
+  assert.equal(merged[0]?.position, 'prone');
+  assert.equal(merged[0]?.special.strength, 8);
+  assert.strictEqual(merged[1], offBoard);
+});
+
 test('views with inline data or bad shapes are rejected', () => {
   const { view } = buildSyncBoardView(source(board()));
   assert.equal(isSyncBoardView({ ...view, board: { ...view.board, backgroundDataUri: IMAGE } }), false);
@@ -88,6 +128,22 @@ test('deltas carry only changed tokens/obstacles/library and round-trip', () => 
   assert.equal(diffBoardView(a, { ...a, mapId: 'm2' }, 2), null);
   assert.equal(isSyncDelta({ ...delta, board: { tokens: [] } }), false);
   assert.equal(isSyncDelta({ ...delta, board: { backgroundDataUri: IMAGE } }), false);
+});
+
+test('live health and AP changes publish as character deltas', () => {
+  const character = (currentHp: number, currentAP: number) => ({
+    id: 'pc', name: 'Player', type: 'pc', race: 'human',
+    currentHp, maxHp: 20, currentAP, maxAP: 8,
+    isKnockedOut: false, position: 'standing', inStorage: false,
+  });
+  const initial = buildSyncBoardView({ ...source(board()), characters: [character(20, 8)] as never }).view;
+  const updated = buildSyncBoardView({ ...source(board()), characters: [character(11, 5)] as never }).view;
+  const delta = diffBoardView(initial, updated, 2);
+
+  assert.deepEqual(delta?.characters?.set[0], updated.characters[0]);
+  const applied = applyValidatedDelta(initial, delta!);
+  assert.equal(applied?.characters[0]?.currentHp, 11);
+  assert.equal(applied?.characters[0]?.currentAP, 5);
 });
 
 test('background stretch and tile dimensions are retained in full views and deltas', () => {

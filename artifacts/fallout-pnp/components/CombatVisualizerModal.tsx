@@ -17,6 +17,7 @@ import { useApp } from '@/context/AppContext';
 import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
 import MultiplayerCombatVisualizer from '@/components/MultiplayerCombatVisualizer';
 import type { Character, CharacterBoardAppearance } from '@/context/types';
+import { mergeLiveBoardCharacterState, type SyncCharacterView } from '@/data/multiplayerSync';
 import type { AimedTargetArchetype, AimedTargetKey } from '@/data/aimedTargeting';
 import AimedTargetDiagram, { type AimedTargetOption } from '@/components/AimedTargetDiagram';
 import { getCharacterRaceTagIds } from '@/data/races';
@@ -76,6 +77,7 @@ import { createCombatFloatingText, type CombatFloatingText, type CombatFxEvent }
 type Tab = 'token' | 'crew' | 'vehicleStatus' | 'characterStatus' | 'blast' | 'spawn' | 'place' | 'obstacles' | null;
 const EMPTY_AREA_RINGS: { radius: number; color: string }[] = [];
 const EMPTY_BLAST_ZONE_CELLS: BoardCellHighlight[] = [];
+const EMPTY_LIVE_BOARD_CHARACTERS: readonly SyncCharacterView[] = [];
 export interface CombatVisualizerModalProps {
   visible: boolean; onClose: () => void;
   onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
@@ -251,7 +253,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   }, [app.allWeapons]);
   useFo3CombatEvents(fo3Active, app.characters, p.attackerId, p.defenderId, fo3IsMelee);
   const board: TacticalBoard = app.tacticalBoard;
-  const chars = app.characters;
+  const liveBoardCharacters = multiplayerCtx?.role === 'player'
+    ? multiplayerCtx.syncedBoard?.characters ?? EMPTY_LIVE_BOARD_CHARACTERS
+    : EMPTY_LIVE_BOARD_CHARACTERS;
+  const chars = useMemo(
+    () => mergeLiveBoardCharacterState(app.characters, liveBoardCharacters),
+    [app.characters, liveBoardCharacters],
+  );
   const boardCharacters = useMemo(() => {
     const previewCharacter = p.pendingTrapPlacement?.character;
     return previewCharacter && !chars.some(character => character.id === previewCharacter.id)

@@ -387,6 +387,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const liveCombatActionRef = useRef<import('trystero').MessageAction<LiveCombatState> | null>(null);
   const combatFxActionRef = useRef<import('trystero').MessageAction<CombatFxEvent> | null>(null);
   const seenCombatFxIdsRef = useRef(new Set<string>());
+  const pendingCombatFxRetriesRef = useRef(new Map<string, { timer: ReturnType<typeof setTimeout> | null }>());
   const combatFxRateRef = useRef(new Map<string, number[]>());
   const [combatFxEvents, setCombatFxEvents] = useState<CombatFxEvent[]>([]);
   const endTurnActionRef = useRef<import('trystero').MessageAction<{ id: string }> | null>(null);
@@ -575,6 +576,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     liveCombatActionRef.current = null;
     combatFxActionRef.current = null;
     seenCombatFxIdsRef.current.clear();
+    pendingCombatFxRetriesRef.current.forEach(pending => {
+      if (pending.timer) clearTimeout(pending.timer);
+    });
+    pendingCombatFxRetriesRef.current.clear();
     combatFxRateRef.current.clear();
     setCombatFxEvents([]);
     if (liveCombatTimerRef.current) clearTimeout(liveCombatTimerRef.current);
@@ -1002,7 +1007,14 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (!isCombatFxEvent(event)) return;
         const normalizedEvent = normalizeCombatFxEventTimestamps(event);
         if (!isHostRef.current) {
-          if (ctx.roles.includes('admin')) rememberCombatFx(normalizedEvent);
+          if (ctx.roles.includes('admin')) {
+            const pending = pendingCombatFxRetriesRef.current.get(event.id);
+            if (pending) {
+              if (pending.timer) clearTimeout(pending.timer);
+              pendingCombatFxRetriesRef.current.delete(event.id);
+            }
+            rememberCombatFx(normalizedEvent);
+          }
           return;
         }
         if (ctx.roles.includes('admin')) return;
@@ -1023,7 +1035,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           || !latestAppRef.current.characters.some(character => character.id === assignedId && !character.inStorage)
           || (normalizedEvent.targetTokenId && !latestAppRef.current.characters.some(character =>
             character.id === normalizedEvent.targetTokenId && !character.inStorage))) return;
-        if (!rememberCombatFx(normalizedEvent)) return;
+        if (!rememberCombatFx(normalizedEvent)) {
+          // A retry may arrive because the player missed the first room echo;
+          // answer just that sender so its bounded retry queue can stop.
+          combatFxAction.send(normalizedEvent, { target: ctx.peerId }).catch(() => {});
+          return;
+        }
         combatFxAction.send(normalizedEvent).catch(() => {});
       }));
       unsubsRef.current.push(replicaStatusAction.onMessage((message, ctx) => {
@@ -2157,9 +2174,25 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       action.send(event).catch(() => {});
       return;
     }
-    const host = Object.entries(room.getPeers()).find(([, peer]) => peer.roles.includes('admin'));
-    if (host) action.send(event, { target: host[0] }).catch(() => {});
-  }, []);
+    if (role !== 'player') return;
+    const pending = { timer: null as ReturnType<typeof setTimeout> | null };
+    pendingCombatFxRetriesRef.current.set(event.id, pending);
+    const sendAttempt = (attempt: number) => {
+      if (!pendingCombatFxRetriesRef.current.has(event.id)) return;
+      const currentRoom = roomRef.current;
+      const currentAction = combatFxActionRef.current;
+      const host = currentRoom
+        ? Object.entries(currentRoom.getPeers()).find(([, peer]) => peer.roles.includes('admin'))
+        : undefined;
+      if (host && currentAction) currentAction.send(event, { target: host[0] }).catch(() => {});
+      if (attempt < 3) {
+        pending.timer = setTimeout(() => sendAttempt(attempt + 1), [300, 600, 1_000][attempt]);
+      } else {
+        pending.timer = setTimeout(() => pendingCombatFxRetriesRef.current.delete(event.id), 1_200);
+      }
+    };
+    sendAttempt(0);
+  }, [role]);
   const remoteAims = useMemo<AimLine[]>(() => {
     const live = role === 'player' && liveCombat?.attackerId && liveCombat.defenderId
       ? [{ attackerId: liveCombat.attackerId, defenderId: liveCombat.defenderId }] : [];

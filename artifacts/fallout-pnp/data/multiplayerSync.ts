@@ -37,6 +37,38 @@ export type SyncCharacterView = Pick<Character,
   | 'isKnockedOut' | 'position' | 'inStorage' | 'raceTags' | 'vehicle' | 'portrait'
   | 'portraitFit' | 'portraitOffset' | 'boardAppearance' | 'fo3Appearance'>;
 
+/** Keep private campaign data local while refreshing tactical vitals from the host's live board view. */
+export function mergeLiveBoardCharacterState(
+  characters: readonly Character[],
+  liveCharacters: readonly SyncCharacterView[],
+): Character[] {
+  const liveById = new Map(liveCharacters.map(character => [character.id, character]));
+  return characters.map(character => {
+    const live = liveById.get(character.id);
+    if (!live) return character;
+    const changed = character.currentHp !== live.currentHp
+      || character.maxHp !== live.maxHp
+      || character.currentAP !== live.currentAP
+      || character.maxAP !== live.maxAP
+      || character.isKnockedOut !== live.isKnockedOut
+      || character.position !== live.position
+      || character.inStorage !== live.inStorage
+      || (live.vehicle !== undefined && character.vehicle !== live.vehicle);
+    if (!changed) return character;
+    return {
+      ...character,
+      currentHp: live.currentHp,
+      maxHp: live.maxHp,
+      currentAP: live.currentAP,
+      maxAP: live.maxAP,
+      isKnockedOut: live.isKnockedOut,
+      position: live.position,
+      inStorage: live.inStorage,
+      ...(live.vehicle !== undefined ? { vehicle: live.vehicle } : {}),
+    };
+  });
+}
+
 const finiteOr = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
