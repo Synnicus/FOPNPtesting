@@ -276,6 +276,7 @@ interface MultiplayerContextValue {
   dmMessages: PlayerDMMessage[];
   assignments: Record<string, string>;
   selfUserId: string | null;
+  displayName: string;
   passphrase: string;
   lastSession: LastSession | null;
   restrictPlayers: boolean;
@@ -872,8 +873,6 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         unsubsRef.current.push(replicaPushAction.onMessage((message, ctx) => {
           if (!ctx.roles.includes('admin') || message?.refresh !== true) return;
           campaignCopyAckedRef.current = false;
-          replicaDataRef.current = null;
-          setReplicaData(null);
           setReplicaTransferError(null);
           requestCampaignCopy(true);
         }));
@@ -1573,6 +1572,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
   const pushCampaignCopy = useCallback(async () => {
     if (role !== 'host') throw new Error('Only the GM host can push campaign files.');
+    if (!app.loaded) throw new Error('Wait for the campaign to finish loading before pushing its files.');
     const room = roomRef.current;
     const action = replicaPushActionRef.current;
     if (!room || !action) throw new Error('Host a multiplayer session first.');
@@ -1593,7 +1593,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       }));
       throw cause instanceof Error ? cause : new Error('Could not push campaign files to the connected players.');
     }
-  }, [role]);
+  }, [app.loaded, role]);
 
   const setRestrictPlayers = useCallback((enabled: boolean) => {
     if (!isHostRef.current) return;
@@ -2022,7 +2022,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const closeLobby = useCallback(() => { setLobbyOpen(false); }, []);
   const value: MultiplayerContextValue = {
     available, status, role, error, roomCode, shareUrl, peers, discordActivity, discordReady, discordChannelId, discordConfigMissing,
-    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, passphrase, lastSession,
+    discordParticipants, discordCurrentUserName, snapshot, liveCombat, publishLiveCombat, syncedBoard, replicaReady: role === 'player' && !!replicaData && !!syncedBoard, replicaStatus: { campaignCopy: !!replicaData, board: !!syncedBoard, error: replicaTransferError }, playerCampaignCopyStatuses, remoteAims, publishAim, syncProgress, subscribeSyncEvents, assignedCharacter, dmMessages: privateDMHistory, assignments, selfUserId, displayName, passphrase, lastSession,
     restrictPlayers, playerControlsRestricted: playerControlsRestricted(role, restrictPlayers),
     autoAcceptPlayerSheetEdits, pendingCharacterEdits: pendingCharacterEdits.map(({ intent: _intent, ...item }) => item),
     setRestrictPlayers, setAutoAcceptPlayerSheetEdits, resolveCharacterEdit, submitPlayerCharacterEdit,

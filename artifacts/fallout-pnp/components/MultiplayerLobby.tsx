@@ -251,7 +251,7 @@ export default function MultiplayerLobby() {
                   <TextInput testID="multiplayer-room-code" value={roomInput} onChangeText={setRoomInput} autoCapitalize="none" autoCorrect={false} placeholder="Passphrase" placeholderTextColor={c.mutedForeground} style={displayFieldStyle(c)} />
                   <SmallButton label="JOIN AS PLAYER" testID="multiplayer-join" active fullWidth onPress={() => { if (nameInput.trim()) m.setDisplayName(nameInput); void run(() => m.joinSession(roomInput, nameInput || undefined)); }} />
                   <Text style={{ color: c.mutedForeground, fontSize: 9, lineHeight: 13 }}>
-                    Passphrases ignore capitals and extra spaces. Players join unassigned; the GM assigns characters from the roster. Anyone who knows the passphrase can join, so share it only with your table.
+                    Passphrases ignore capitals and extra spaces. Players can choose an unassigned character from the roster; with restrictions on, their choice is sent privately to the GM. Anyone with the passphrase can join, so share it only with your table.
                   </Text>
                 </Section>
                 {m.status === 'joining' && <Text style={{ color: c.mutedForeground, fontSize: 10, marginTop: 8 }}>Connecting to the peer-to-peer room…</Text>}
@@ -323,7 +323,7 @@ export default function MultiplayerLobby() {
                     <Text style={{ width: 62, color: c.primary, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>STATUS</Text>
                   </View>
                   <View testID="multiplayer-roster-gm" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
-                    <Text style={{ flex: 1, color: c.foreground, fontSize: 10 }}>{nameInput.trim() || 'You'} · {m.role === 'host' ? 'GM' : 'YOU'}</Text>
+                    <Text numberOfLines={1} style={{ flex: 1, color: c.foreground, fontSize: 10 }}>{m.displayName || 'You'} · {m.role === 'host' ? 'GM' : 'YOU'}</Text>
                     {m.role === 'host' ? (
                       <Text style={{ flex: 1, color: c.mutedForeground, fontSize: 9 }}>Session host</Text>
                     ) : m.selfUserId && m.assignments[m.selfUserId] ? (
@@ -334,13 +334,13 @@ export default function MultiplayerLobby() {
                       <TouchableOpacity
                         testID="multiplayer-self-assign-picker"
                         accessibilityRole="button"
-                        accessibilityLabel={m.restrictPlayers ? 'Request an unassigned player character' : 'Choose an unassigned player character'}
+                        accessibilityLabel={!m.replicaStatus.campaignCopy ? 'Campaign copy is not ready' : m.restrictPlayers ? 'Request an unassigned player character' : 'Choose an unassigned player character'}
                         disabled={!m.replicaStatus.campaignCopy}
                         onPress={() => { setSelfAssignQuery(''); setShowSelfAssign(true); }}
                         style={{ flex: 1, minHeight: 34, justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderColor: c.border, borderRadius: 6, backgroundColor: c.card, opacity: m.replicaStatus.campaignCopy ? 1 : 0.55 }}
                       >
                         <Text numberOfLines={1} style={{ color: m.replicaStatus.campaignCopy ? c.foreground : c.mutedForeground, fontSize: 9 }}>
-                          {!m.replicaStatus.campaignCopy ? 'Waiting for campaign' : m.restrictPlayers ? 'Request character' : 'Choose character'}
+                          {!m.replicaStatus.campaignCopy ? m.replicaStatus.error ? 'Campaign unavailable' : 'Waiting for campaign' : m.restrictPlayers ? 'Request character' : 'Choose character'}
                         </Text>
                       </TouchableOpacity>
                     ) : <Text style={{ flex: 1, color: c.mutedForeground, fontSize: 9 }}>—</Text>}
@@ -402,6 +402,11 @@ export default function MultiplayerLobby() {
                     );
                   })}
                   {m.peers.length === 0 && <Text style={{ color: c.mutedForeground, fontSize: 9 }}>No other players have joined yet.</Text>}
+                  {m.role === 'player' && m.intentResult && (
+                    <Text testID="multiplayer-roster-intent-result" style={{ color: m.intentResult.ok ? c.primary : c.destructive, fontSize: 9, marginTop: 4 }}>
+                      {m.intentResult.message}
+                    </Text>
+                  )}
                 </Section>
 
                 {m.role === 'host' && m.snapshot && (
@@ -606,6 +611,60 @@ export default function MultiplayerLobby() {
               </ScrollView>
             </View>
           ) : null}
+        </View>
+      </Modal>
+      <Modal visible={showSelfAssign && m.role === 'player'} transparent animationType="fade" onRequestClose={() => setShowSelfAssign(false)}>
+        <View style={{ flex: 1, backgroundColor: '#000C', justifyContent: 'center', padding: 14 }}>
+          <View testID="multiplayer-self-assign-modal" style={{ maxHeight: '88%', borderWidth: 1, borderColor: c.primary, borderRadius: c.radius + 2, backgroundColor: c.background, overflow: 'hidden' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.card }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: c.primary, fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1.2 }}>
+                  {m.restrictPlayers ? 'REQUEST CHARACTER' : 'CHOOSE CHARACTER'}
+                </Text>
+                <Text style={{ color: c.mutedForeground, fontSize: 10, marginTop: 2 }}>
+                  {m.restrictPlayers ? 'The GM will receive a private assignment request.' : 'You will be assigned immediately if the character is still available.'}
+                </Text>
+              </View>
+              <TouchableOpacity testID="multiplayer-self-assign-close" accessibilityLabel="Close character selection" onPress={() => setShowSelfAssign(false)} style={{ padding: 5 }}>
+                <Feather name="x" size={20} color={c.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+            <View style={{ padding: 10, gap: 6 }}>
+              <TextInput
+                testID="multiplayer-self-assign-search"
+                value={selfAssignQuery}
+                onChangeText={setSelfAssignQuery}
+                placeholder="Search unassigned player characters"
+                placeholderTextColor={c.mutedForeground}
+                style={displayFieldStyle(c)}
+              />
+            </View>
+            <ScrollView contentContainerStyle={{ padding: 10, paddingTop: 0, gap: 6 }}>
+              {visibleSelfAssignCharacters.length ? visibleSelfAssignCharacters.map(character => (
+                <TouchableOpacity
+                  key={character.id}
+                  accessibilityRole="button"
+                  testID={`multiplayer-self-assign-${character.id}`}
+                  onPress={() => void run(async () => {
+                    if (m.restrictPlayers) {
+                      await m.sendDMMessage(`${m.displayName || 'Player'} is requesting to be assigned to ${character.name}.`);
+                      setNotice(`Assignment request for ${character.name} sent privately to the DM.`);
+                    } else {
+                      await m.requestCharacterAssignment(character.id);
+                      setNotice(`Assignment request for ${character.name} sent to the host.`);
+                    }
+                    setShowSelfAssign(false);
+                  })}
+                  style={{ padding: 10, borderWidth: 1, borderColor: c.border, borderRadius: c.radius, backgroundColor: c.card }}
+                >
+                  <Text style={{ color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 11 }}>{character.name}</Text>
+                  <Text style={{ color: c.mutedForeground, fontSize: 9, marginTop: 2 }}>
+                    CHARACTER · HP {character.currentHp}/{character.maxHp}{character.race ? ` · ${character.race}` : ''}
+                  </Text>
+                </TouchableOpacity>
+              )) : <Text style={{ color: c.mutedForeground, fontSize: 10 }}>No unassigned player characters are available.</Text>}
+            </ScrollView>
+          </View>
         </View>
       </Modal>
     </>

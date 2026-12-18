@@ -14,3 +14,9 @@ A validated campaign copy is enough to enable the online player's combat calcula
 **Why:** the user chose host-applied player results, and requiring the visualizer's board copy blocked the calculator even when its campaign data was ready.
 
 **How to apply:** gate calculator access and host action submission on campaign-copy readiness; gate visualizer use on both campaign and board readiness. Keep the GM host authoritative for shared combat state.
+
+The GM roster may mark a player's campaign copy as received only after the player validates the complete replica and acknowledges it. A host push asks connected players to refresh; keep an existing valid copy active until its replacement arrives.
+
+**Why:** sending P2P chunks does not prove the recipient assembled and validated the full campaign, and clearing a good copy during refresh would make the player fall back to local data.
+
+**How to apply:** initialize connected peers as waiting, track received/error acknowledgements per player, and retain the last valid replica during a manual refresh.
