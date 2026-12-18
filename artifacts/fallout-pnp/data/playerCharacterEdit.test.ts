@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_SKILLS, type Character, type CustomPerkDefinition } from '../context/types.ts';
 import {
-  applyPlayerCharacterEdit, buildPlayerEditableCharacter, diffPlayerCharacterEdit, validatePlayerCharacterEdit,
+  applyPlayerCharacterEdit, buildPlayerEditableCharacter, createDefaultPlayerCharacter, diffPlayerCharacterEdit, validatePlayerCharacterEdit,
   type PlayerEditEnvironment,
 } from './playerCharacterEdit.ts';
-import { calcBaseSkills } from './derived.ts';
+import { calcBaseSkills, xpForLevel } from './derived.ts';
 
 const special = { strength: 6, perception: 6, endurance: 6, charisma: 5, intelligence: 7, agility: 6, luck: 5 };
 const hero = {
@@ -38,6 +38,12 @@ test('assigned player edits skills within the skill point budget; the host recom
   }
   const over = applyPlayerCharacterEdit(hero, intent({ skills: { smallGuns: smallGuns + 11 } }) as never, env);
   assert.equal(over.ok, false);
+  const bonusPointsCannotBypassNaturalPool = applyPlayerCharacterEdit(
+    { ...hero, unspentSkillPoints: 999 },
+    intent({ skills: { smallGuns: smallGuns + 120 } }) as never,
+    env,
+  );
+  assert.equal(bonusPointsCannotBypassNaturalPool.ok, false);
 });
 
 test('equipment is limited to carried items and respects the active-turn lock', () => {
@@ -79,12 +85,83 @@ test('appearance needs a completed upload and shape validation rejects unknown f
   assert.equal(validatePlayerCharacterEdit(intent({ skills: { smallGuns: 50 }, equipment: { equippedWeaponId: 'w2' } })), true);
 });
 
-test('player copies omit GM notes and artwork, and diffs name unsupported edits', () => {
+test('player copies omit GM notes and artwork while diffs include editable basics', () => {
   const copy = buildPlayerEditableCharacter(hero);
   assert.equal(copy.biography, undefined);
   assert.equal(copy.portrait, undefined);
-  const edited = { ...copy, name: 'Changed', level: 9, skills: { ...copy.skills, smallGuns: copy.skills.smallGuns + 2 } };
+  const edited = {
+    ...copy,
+    name: 'Changed',
+    gender: 'female' as const,
+    level: 9,
+    skills: { ...copy.skills, smallGuns: copy.skills.smallGuns + 2 },
+  };
   const { fields, ignored } = diffPlayerCharacterEdit(copy, edited);
   assert.deepEqual(fields.skills, { smallGuns: copy.skills.smallGuns + 2 });
-  assert.deepEqual(ignored, ['name', 'level']);
+  assert.equal(fields.name, 'Changed');
+  assert.equal(fields.gender, 'female');
+  assert.equal(fields.level, 9);
+  assert.deepEqual(ignored, []);
+});
+
+test('full-sheet updates validate and apply basics, inventory, effects, radiation, and reputation', () => {
+  const edited: Character = {
+    ...hero,
+    name: 'Rex Two',
+    gender: 'nonbinary',
+    special: { ...hero.special, strength: 5, luck: 6 },
+    currentHp: 24,
+    accumulatedRadiation: 45,
+    inventoryItems: [{ category: 'armor', itemId: 'a1', quantity: 2 }],
+    conditions: ['drunk'],
+    karma: 10,
+    karmaLog: [{ id: 'k1', change: 10, reason: 'Helped a settlement', createdAt: 1 }],
+  };
+  const { fields } = diffPlayerCharacterEdit(hero, edited);
+  const update = intent(fields);
+  assert.equal(validatePlayerCharacterEdit(update), true);
+  const result = applyPlayerCharacterEdit(hero, update as never, env);
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.character.name, 'Rex Two');
+    assert.equal(result.character.gender, 'nonbinary');
+    assert.deepEqual(result.character.special, edited.special);
+    assert.equal(result.character.currentHp, 24);
+    assert.equal(result.character.accumulatedRadiation, 45);
+    assert.deepEqual(result.character.inventoryItems, edited.inventoryItems);
+    assert.deepEqual(result.character.conditions, ['drunk']);
+    assert.equal(result.character.karma, 10);
+  }
+  assert.equal(validatePlayerCharacterEdit(intent({ unspentSkillPoints: 500 })), false);
+  const radiationOnly = applyPlayerCharacterEdit(hero, intent({ accumulatedRadiation: 6 }) as never, env);
+  assert.equal(radiationOnly.ok && radiationOnly.changed, true);
+  const unknownCondition = applyPlayerCharacterEdit(hero, intent({ status: { conditions: ['not-a-campaign-condition'] } }) as never, env);
+  assert.equal(unknownCondition.ok, false);
+});
+
+test('new player character drafts require a valid name and use the natural skill pool', () => {
+  const draft = createDefaultPlayerCharacter('new-character');
+  const createIntent = intent({ create: true, name: 'New Player', gender: 'female' });
+  const created = applyPlayerCharacterEdit(draft, createIntent as never, env);
+  assert.equal(created.ok, true);
+  if (created.ok) {
+    assert.equal(created.character.type, 'pc');
+    assert.equal(created.character.name, 'New Player');
+    assert.equal(created.character.gender, 'female');
+    assert.equal(created.character.unspentSkillPoints, 15);
+  }
+  assert.equal(applyPlayerCharacterEdit(draft, intent({ create: true }) as never, env).ok, false);
+  assert.equal(validatePlayerCharacterEdit(intent({ create: true, unspentSkillPoints: 500 })), false);
+});
+
+test('XP and level changes reconcile only naturally earned skill points', () => {
+  const levelThree = { ...hero, xp: xpForLevel(3) };
+  const update = intent({ level: 4, xp: xpForLevel(4) });
+  const result = applyPlayerCharacterEdit(levelThree, update as never, env);
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.character.level, 4);
+    assert.equal(result.character.xp, xpForLevel(4));
+    assert.equal(result.character.unspentSkillPoints, levelThree.unspentSkillPoints + 5 + 2 * levelThree.special.intelligence);
+  }
 });

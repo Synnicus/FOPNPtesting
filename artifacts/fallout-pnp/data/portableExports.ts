@@ -1081,6 +1081,7 @@ function isCharacterRecord(value: unknown): value is Character {
     && value.id.length > 0
     && value.id.length <= 128
     && typeof value.name === 'string'
+    && (value.gender === undefined || value.gender === 'male' || value.gender === 'female' || value.gender === 'nonbinary')
     && (value.type === 'pc' || value.type === 'npc')
     && (value.combatSoundProfileId === undefined
       || typeof value.combatSoundProfileId === 'string'

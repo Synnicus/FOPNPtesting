@@ -108,7 +108,7 @@ import { refundPerk } from '@/data/perkRefund';
 import { permanentIntelligence, recomputeCharacterDerived } from '@/data/recomputeDerived';
 import { getCharacterPerkReminders } from '@/data/perkReminders';
 import { hasUnsavedCharacterChanges, snapshotCharacterDraft } from '@/data/characterDraft';
-import { diffPlayerCharacterEdit } from '@/data/playerCharacterEdit';
+import { createDefaultPlayerCharacter, diffPlayerCharacterEdit } from '@/data/playerCharacterEdit';
 import { CONDITION_IDS, computeConditionModifiers, getAllConditionDefinitions, isAddictionStatusId, isHealingBlocked, resolveHpChange, setCharacterAddiction } from '@/data/conditions';
 import { getLegacyPremadeRepairCandidateWeaponIds } from '@/data/condition';
 import {
@@ -160,23 +160,7 @@ const SPECIAL_SHORT: Record<keyof SPECIALStats, string> = { strength: 'STR', per
 const ALL_SKILLS: SkillType[] = [...COMBAT_SKILLS, ...SUPPORT_SKILLS];
 
 function makeDefaultCharacter(): Character {
-  const special = { ...DEFAULT_SPECIAL };
-  const baseSkills = calcBaseSkills(special);
-  return {
-    id: genId(), name: '', type: 'pc', race: 'human', level: 1, xp: 0,
-    karma: 0, karmaLog: [], factionReputations: [],
-    special, maxHp: calcMaxHP(special, 1), currentHp: calcMaxHP(special, 1),
-    armorClass: calcBaseAC(special), tempAC: 0,
-    maxAP: calcMaxAP(special), currentAP: calcMaxAP(special),
-    position: 'standing', sequence: calcSequence(special),
-    skills: { ...baseSkills },
-    taggedSkills: [], unspentSkillPoints: calculateRuleSkillPointsPerLevel(special.intelligence),
-    perks: [],
-    radiationResistance: 0, gasResistance: 0, electricityResistance: 0, accumulatedRadiation: 0,
-    equippedWeaponId: undefined, equippedBodyArmorId: undefined, equippedHelmetId: undefined,
-    weaponAmmoStates: [],
-    injuries: [], isKnockedOut: false, knockOutRoundsLeft: 0, conditions: [],
-  };
+  return createDefaultPlayerCharacter(genId());
 }
 
 // ─── Point Counter Badge ──────────────────────────────────────────────────────
@@ -416,8 +400,8 @@ function ConfirmModal({ visible, title, message, confirmLabel, cancelLabel, conf
 }
 
 // ─── Character Form Modal ─────────────────────────────────────────────────────
-function CharacterFormModal({ character, onSave, onClose, visible, playerEditMode = false, onPlayerPortraitCleared, onPlayerBoardImageCleared }: {
-  character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean; playerEditMode?: boolean;
+function CharacterFormModal({ character, onSave, onClose, visible, playerEditMode = false, isPlayerCreate = false, onPlayerPortraitCleared, onPlayerBoardImageCleared }: {
+  character: Character | null; onSave: (c: Character) => void; onClose: () => void; visible: boolean; playerEditMode?: boolean; isPlayerCreate?: boolean;
   onPlayerPortraitCleared?: () => void; onPlayerBoardImageCleared?: () => void;
 }) {
   const { locale } = useLocalization();
@@ -467,24 +451,9 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
   const setChar = useCallback<React.Dispatch<React.SetStateAction<Character>>>(action => {
     setCharState(previous => {
       const candidate = typeof action === 'function' ? action(previous) : action;
-      if (!playerEditMode) return candidate;
-      const allowed: Partial<Character> = {};
-      const keys: (keyof Character)[] = activeTab === 0
-        ? ['portrait', 'portraitFit', 'portraitOffset', 'boardAppearance', 'fo3Appearance']
-        : activeTab === 2
-          ? ['skills', 'unspentSkillPoints', 'taggedSkills']
-          : activeTab === 3
-            ? ['perks', 'perkTrackers', 'breakTheRulesPending']
-            : activeTab === 4
-              ? ['traits', 'unspentSkillPoints', 'skills', 'maxHp', 'maxAP', 'armorClass', 'sequence',
-                'radiationResistance', 'gasResistance', 'electricityResistance']
-              : activeTab === 5
-                ? ['equippedWeaponId', 'leftHandWeaponId', 'rightHandWeaponId', 'equippedBodyArmorId', 'equippedHelmetId', 'wearingGasMask']
-                : [];
-      for (const key of keys) (allowed as Record<string, unknown>)[key] = candidate[key];
-      return { ...previous, ...allowed };
+      return candidate;
     });
-  }, [playerEditMode, activeTab]);
+  }, []);
   const [specialPoolTotal, setSpecialPoolTotal] = useState(40);
   const [perkSearch, setPerkSearch] = useState('');
   const [showNaturalProt, setShowNaturalProt] = useState(false);
@@ -1515,9 +1484,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
   };
 
   const TABS = ['Basics', 'SPECIAL', 'Skills', 'Perks', 'Traits', 'Equipment', 'Inventory', 'Effects', 'Karma & Reputation'];
-  const visibleTabs = playerEditMode
-    ? [{ title: 'APPEARANCE', index: 0 }, { title: 'SKILLS', index: 2 }, { title: 'PERKS', index: 3 }, { title: 'TRAITS', index: 4 }, { title: 'EQUIPMENT', index: 5 }]
-    : TABS.map((title, index) => ({ title, index }));
+  const visibleTabs = TABS.map((title, index) => ({ title, index }));
   const INJURY_LOCATIONS: Injury['location'][] = INJURY_LOCATION_INFO.map(info => info.location);
 
   return (
@@ -1528,7 +1495,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: mobileWebLandscape ? 8 : 16, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card }}>
           <TouchableOpacity testID="character-editor-close" accessibilityRole="button" accessibilityLabel="Close character editor" onPress={requestClose}><Feather name="x" size={24} color={colors.mutedForeground} /></TouchableOpacity>
           <Text style={{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 2 }}>
-            {character ? 'EDIT CHARACTER' : 'NEW CHARACTER'}
+            {isPlayerCreate ? 'CREATE CHARACTER' : character ? 'EDIT CHARACTER' : 'NEW CHARACTER'}
           </Text>
           <AppTourTarget id="character-editor.save">
             <TouchableOpacity testID="character-save" onPress={handleSave} disabled={!isValid}>
@@ -1562,36 +1529,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
         >
 
           {/* ── BASICS ── */}
-          {activeTab === 0 && playerEditMode && (
-            <View style={{ gap: 12 }}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 11, textAlign: 'center' }}>
-                You can edit your portrait and visual appearance. The GM remains in control of your name, stats, notes, and inventory.
-              </Text>
-              <TouchableOpacity accessibilityRole="button" testID="player-character-edit-portrait" onPress={pickPortrait}
-                style={{ minHeight: 180, alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.primary, backgroundColor: colors.secondary }}>
-                {char.portrait ? <CharacterAvatar portrait={char.portrait} name={char.name} size={140} fit={char.portraitFit ?? 'cover'} offset={char.portraitOffset} />
-                  : <><Feather name="image" size={36} color={colors.primary} /><Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>CHOOSE PORTRAIT</Text></>}
-              </TouchableOpacity>
-              {char.portrait || multiplayer.assignedCharacter?.hasPortrait ? <TouchableOpacity accessibilityRole="button" testID="player-character-clear-portrait" onPress={() => {
-                setChar(current => ({ ...current, portrait: undefined }));
-                onPlayerPortraitCleared?.();
-              }}>
-                <Text style={{ color: colors.destructive, textAlign: 'center' }}>CLEAR PORTRAIT</Text>
-              </TouchableOpacity> : null}
-              <TouchableOpacity accessibilityRole="button" testID="player-character-edit-appearance" onPress={() => setPlayerBoardArtworkOpen(true)}
-                style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
-                <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold' }}>EDIT CUSTOM STANDEE SPRITE</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" testID="player-character-edit-fo3" onPress={() => setAdvancedAppearanceOpen(true)}
-                style={{ padding: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
-                <Text style={{ color: colors.foreground, fontFamily: 'Inter_700Bold' }}>EDIT FO3/FNV APPEARANCE RECIPE</Text>
-              </TouchableOpacity>
-              <Text style={{ color: colors.mutedForeground, fontSize: 10, textAlign: 'center' }}>
-                Custom sprite images are uploaded to the GM before approval. FO3/FNV recipes use only form IDs; game files stay on each device.
-              </Text>
-            </View>
-          )}
-          {activeTab === 0 && !playerEditMode && (
+          {activeTab === 0 && (
             <>
               {/* Portrait banner — large preview using the full uploaded photo.
                   When cropping (cover), drag to reposition the crop focus; a tap
@@ -1678,6 +1616,27 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 </View>
               </View>
 
+              {playerEditMode && (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity accessibilityRole="button" testID="player-character-edit-standee" onPress={() => setPlayerBoardArtworkOpen(true)}
+                    style={{ flex: 1, paddingVertical: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
+                    <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>EDIT STANDEE SPRITE</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" testID="player-character-edit-fo3" onPress={() => setAdvancedAppearanceOpen(true)}
+                    style={{ flex: 1, paddingVertical: 10, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
+                    <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>EDIT FO3/FNV LOOK</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {playerEditMode && (char.portrait || multiplayer.assignedCharacter?.hasPortrait) && (
+                <TouchableOpacity accessibilityRole="button" testID="player-character-clear-portrait" onPress={() => {
+                  setChar(current => ({ ...current, portrait: undefined }));
+                  onPlayerPortraitCleared?.();
+                }}>
+                  <Text style={{ color: colors.destructive, textAlign: 'center' }}>CLEAR PORTRAIT</Text>
+                </TouchableOpacity>
+              )}
+
               {/* Name */}
               <AppTourTarget id="character-editor.name" style={{ width: '100%' }}>
                 <PlayerNameplate characterId={char.id} testID="character-sheet-player" />
@@ -1688,8 +1647,24 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 />
               </AppTourTarget>
 
-              {/* Type */}
               <View>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginBottom: 8 }}>GENDER</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {(['male', 'female', 'nonbinary'] as const).map(gender => {
+                    const selected = (char.gender ?? 'male') === gender;
+                    return (
+                      <TouchableOpacity key={gender} testID={`character-gender-${gender}`} accessibilityRole="button" accessibilityState={{ selected }}
+                        onPress={() => setChar(current => ({ ...current, gender }))}
+                        style={{ flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: colors.radius, backgroundColor: selected ? colors.primary : colors.secondary, borderWidth: 1, borderColor: selected ? colors.primary : colors.border }}>
+                        <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: selected ? colors.primaryForeground : colors.foreground }}>{gender.toUpperCase()}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Type */}
+              {!playerEditMode && <View>
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1, marginBottom: 8 }}>TYPE</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {(['pc', 'npc'] as CharacterType[]).map(t => (
@@ -1698,7 +1673,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                     </TouchableOpacity>
                   ))}
                 </View>
-              </View>
+              </View>}
 
               {/* Race */}
               <View>
@@ -1722,7 +1697,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                         {char.customRaceProfile.name} is retired from saved profiles. This character keeps its saved profile snapshot.
                       </Text>
                     )}
-                    {customRaces.length === 0 && (
+                    {customRaces.length === 0 && !playerEditMode && (
                       <Text style={{ color: colors.mutedForeground, fontSize: 10, marginBottom: 7 }}>Create a profile to set this race’s SPECIAL limits, resistances, natural protection, and progression.</Text>
                     )}
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 7 }}>
@@ -1741,7 +1716,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                         );
                       })}
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 7 }}>
+                    {!playerEditMode && <View style={{ flexDirection: 'row', gap: 7 }}>
                       <TouchableOpacity
                         accessibilityRole="button"
                         testID="character-create-custom-race"
@@ -1760,8 +1735,8 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                           <Text style={{ color: colors.foreground, fontSize: 10, fontFamily: 'Inter_700Bold' }}>EDIT</Text>
                         </TouchableOpacity>
                       )}
-                    </View>
-                    <View style={{ marginTop: 10 }}>
+                    </View>}
+                    {!playerEditMode && <View style={{ marginTop: 10 }}>
                       <SelectableTagMenu
                         title="ADDITIONAL RACE TAGS"
                         buttonLabel="SELECT RACE TAGS"
@@ -1777,7 +1752,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                         }))}
                         onAddCustomTag={addCustomRaceTag}
                       />
-                    </View>
+                    </View>}
                   </View>
                 )}
                 <View style={{ marginTop: 10, padding: 10, gap: 8, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.secondary }}>
@@ -1974,8 +1949,8 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 )}
               </View>
 
-              {/* Biography */}
-              <TouchableOpacity testID="character-biography-editor-open" onPress={() => setShowBioEditor(true)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
+              {/* Biography remains host-private in online sessions. */}
+              {!playerEditMode && <TouchableOpacity testID="character-biography-editor-open" onPress={() => setShowBioEditor(true)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: colors.secondary, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border }}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>BIOGRAPHY</Text>
                   <Text testID="character-biography-preview" style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: char.biography ? colors.foreground : colors.mutedForeground, marginTop: 2 }} numberOfLines={2}>
@@ -1983,7 +1958,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                   </Text>
                 </View>
                 <Feather name="book-open" size={18} color={colors.primary} />
-              </TouchableOpacity>
+              </TouchableOpacity>}
             </>
           )}
 
@@ -1995,12 +1970,14 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 1 }}>TOTAL POINT POOL</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <TouchableOpacity testID="character-special-pool-decrease" accessibilityState={{ disabled: restrictedPlayer }} disabled={restrictedPlayer} style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: restrictedPlayer ? 0.4 : 1 }} onPress={() => { if (!restrictedPlayer) setSpecialPoolTotal(v => Math.max(7, v - 1)); }}><Feather name="minus" size={12} color={colors.foreground} /></TouchableOpacity>
+                    {!playerEditMode && <TouchableOpacity testID="character-special-pool-decrease" accessibilityState={{ disabled: restrictedPlayer }} disabled={restrictedPlayer} style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: restrictedPlayer ? 0.4 : 1 }} onPress={() => { if (!restrictedPlayer) setSpecialPoolTotal(v => Math.max(7, v - 1)); }}><Feather name="minus" size={12} color={colors.foreground} /></TouchableOpacity>}
                     <Text style={{ fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.primary, minWidth: 36, textAlign: 'center' }}>{specialPoolTotal}</Text>
-                    <TouchableOpacity testID="character-special-pool-increase" accessibilityState={{ disabled: restrictedPlayer }} disabled={restrictedPlayer} style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: restrictedPlayer ? 0.4 : 1 }} onPress={() => { if (!restrictedPlayer) setSpecialPoolTotal(v => Math.min(98, v + 1)); }}><Feather name="plus" size={12} color={colors.foreground} /></TouchableOpacity>
+                    {!playerEditMode && <TouchableOpacity testID="character-special-pool-increase" accessibilityState={{ disabled: restrictedPlayer }} disabled={restrictedPlayer} style={{ width: 28, height: 28, borderRadius: 4, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: restrictedPlayer ? 0.4 : 1 }} onPress={() => { if (!restrictedPlayer) setSpecialPoolTotal(v => Math.min(98, v + 1)); }}><Feather name="plus" size={12} color={colors.foreground} /></TouchableOpacity>}
                   </View>
                 </View>
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Standard: 40 points (Human). Raise for powerful NPCs.</Text>
+                <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                  {playerEditMode ? 'Your pool is fixed; you can redistribute these points but cannot add a GM bonus.' : 'Standard: 40 points (Human). Raise for powerful NPCs.'}
+                </Text>
               </View>
 
               <PointCounter label="SPECIAL POINTS REMAINING" remaining={specialRemaining} total={specialPoolTotal} warn />
@@ -2099,7 +2076,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                     <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary }}>{calculateRuleSkillPointsPerLevel(permanentSpecial.intelligence, char.traits)}</Text>
                   </View>
                   {/* GM: add/remove skill points manually */}
-                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: restrictedPlayer ? 0.5 : 1 }}>
+                  {!playerEditMode && <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: colors.secondary, borderRadius: 6, borderWidth: 1, borderColor: colors.border, opacity: restrictedPlayer ? 0.5 : 1 }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 0.5 }}>ADD SKILL{'\n'}POINTS</Text>
                     <TextInput
                       testID="character-add-skill-points-input"
@@ -2125,9 +2102,9 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                       }}>
                       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground }}>APPLY</Text>
                     </TouchableOpacity>
-                  </View>
+                  </View>}
                 </View>
-                <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>GM customization only — manually grant or remove skill points. Accepts negatives.</Text>
+                {!playerEditMode && <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>GM customization only — manually grant or remove skill points. Accepts negatives.</Text>}
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Choose up to {tagRules.selectableCapacity} tags before spending skill points. Tagged skills get a free +20% bonus shown in orange. Each press costs 1 skill point: +2% for tagged skills, +1% for untagged. Hold for 2s to auto-repeat.</Text>
                 {lockedTagCount > 0 && <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.destructive }}>{lockedTagCount} skill tag{lockedTagCount === 1 ? ' is' : 's are'} locked until that skill’s purchased points are refunded.</Text>}
               </View>
@@ -2205,7 +2182,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
             <>
               <PointCounter label="PERK POINTS REMAINING" remaining={perkPointsRemaining} total={perkPointsAvailable} warn valueTestID="character-perk-points-remaining" />
               <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Each rank costs 1 perk point. Use the minus button to refund one rank, or the refund button to remove every rank.</Text>
-              <TouchableOpacity
+              {!playerEditMode && <TouchableOpacity
                 testID="character-open-custom-perk-manager"
                 accessibilityRole="button"
                 accessibilityLabel="Open custom perk manager"
@@ -2218,7 +2195,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 }}>
                   + CUSTOM PERK
                 </Text>
-              </TouchableOpacity>
+              </TouchableOpacity>}
               {char.breakTheRulesPending && (
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primary }}>
                   BREAK THE RULES READY — your next perk point may select any perk, regardless of requirements or race.
@@ -2377,7 +2354,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                 <Text style={{ fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary, letterSpacing: 1 }}>TRAITS</Text>
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: (char.traits?.length ?? 0) >= MAX_TRAITS ? colors.warning : colors.mutedForeground }}>{char.traits?.length ?? 0}/{MAX_TRAITS} chosen</Text>
               </View>
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Optional. Choose up to {MAX_TRAITS} traits — each has a benefit and a penalty. Normally picked at creation, but editable here (GM tool).</Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Optional. Choose up to {MAX_TRAITS} traits — each has a benefit and a penalty. Normally picked at creation, but editable here with host validation.</Text>
               {TRAITS.map(trait => {
                 const selected = (char.traits ?? []).includes(trait.id);
                 const { allowed, reasons } = canTakeTrait(char, trait);
@@ -2769,7 +2746,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                   </View>
                 )}
                 <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.mutedForeground, letterSpacing: 2 }}>CONDITIONS</Text>
-                <TouchableOpacity
+                {!playerEditMode && <TouchableOpacity
                   testID="character-open-campaign-status-manager"
                   accessibilityRole="button"
                   accessibilityLabel="Manage campaign statuses"
@@ -2777,7 +2754,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
                   style={{ alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '16' }}
                 >
                   <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', color: colors.primary }}>MANAGE CAMPAIGN STATUSES</Text>
-                </TouchableOpacity>
+                </TouchableOpacity>}
                 <TouchableOpacity
                   testID="character-add-chem-effect"
                   accessibilityRole="button"
@@ -3502,6 +3479,7 @@ function CharacterFormModal({ character, onSave, onClose, visible, playerEditMod
       onSelect={id => setChar(current => ({ ...current, combatSoundProfileId: id }))}
       onSaveProfiles={saveCustomCombatVoiceProfiles}
       onClose={() => setShowVoiceProfileModal(false)}
+      allowManageProfiles={!playerEditMode}
     />
     {advancedAppearanceOpen && (fo3Active || playerEditMode) ? (
       <Fo3CharacterCreatorModal
@@ -3914,6 +3892,7 @@ export default function CharactersScreen() {
   const multiplayer = useMultiplayer();
   const connectedAsPlayer = multiplayer.role === 'player';
   const [editingChar, setEditingChar] = useState<Character | null>(null);
+  const [playerCreatingCharacter, setPlayerCreatingCharacter] = useState(false);
   const [playerPortraitCleared, setPlayerPortraitCleared] = useState(false);
   const [playerSpriteCleared, setPlayerSpriteCleared] = useState(false);
   const [editingVehicleCharacter, setEditingVehicleCharacter] = useState<Character | null>(null);
@@ -4234,7 +4213,9 @@ export default function CharactersScreen() {
   const handlePlayerCharacterSave = async (edited: Character) => {
     const assigned = multiplayer.assignedCharacter;
     const original = editingChar;
-    if (!assigned || !original || original.id !== assigned.id) return;
+    const creating = playerCreatingCharacter;
+    if (!original || (creating ? !!assigned : !assigned || original.id !== assigned.id)) return;
+    const characterId = original.id;
     const { fields } = diffPlayerCharacterEdit(original, edited);
     try {
       const appearance: { portraitAssetId?: string | null; boardImageAssetId?: string | null; fo3Appearance?: Character['fo3Appearance'] | null } = {};
@@ -4242,8 +4223,8 @@ export default function CharactersScreen() {
         appearance.portraitAssetId = null;
       } else if (edited.portrait !== original.portrait) {
         appearance.portraitAssetId = edited.portrait
-          ? await multiplayer.uploadAppearanceImage(assigned.id, edited.portrait)
-          : assigned.hasPortrait ? null : undefined;
+          ? await multiplayer.uploadAppearanceImage(characterId, edited.portrait)
+          : assigned?.hasPortrait ? null : undefined;
       }
       const oldSprite = original.boardAppearance?.imageDataUri;
       const newSprite = edited.boardAppearance?.imageDataUri;
@@ -4251,19 +4232,21 @@ export default function CharactersScreen() {
         appearance.boardImageAssetId = null;
       } else if (newSprite !== oldSprite) {
         appearance.boardImageAssetId = newSprite
-          ? await multiplayer.uploadAppearanceImage(assigned.id, newSprite)
-          : assigned.hasBoardImage ? null : undefined;
+          ? await multiplayer.uploadAppearanceImage(characterId, newSprite)
+          : assigned?.hasBoardImage ? null : undefined;
       }
       if (JSON.stringify(edited.fo3Appearance ?? null) !== JSON.stringify(original.fo3Appearance ?? null)) {
         appearance.fo3Appearance = edited.fo3Appearance ?? null;
       }
       await multiplayer.submitPlayerCharacterEdit({
-        characterId: assigned.id,
+        characterId,
+        ...(creating ? { create: true as const } : {}),
         ...fields,
         ...appearance,
       });
       setShowForm(false);
       setEditingChar(null);
+      setPlayerCreatingCharacter(false);
     } catch (cause) {
       if (typeof window !== 'undefined') window.alert(cause instanceof Error ? cause.message : 'Could not send your sheet edits.');
     }
@@ -4387,6 +4370,7 @@ export default function CharactersScreen() {
       const syncedArt = multiplayer.syncedBoard?.characters.find(item => item.id === editable.id);
       setPlayerPortraitCleared(false);
       setPlayerSpriteCleared(false);
+      setPlayerCreatingCharacter(false);
       setEditingChar({
         ...(editable as Character),
         ...(syncedArt?.portrait ? { portrait: syncedArt.portrait } : {}),
@@ -4396,15 +4380,24 @@ export default function CharactersScreen() {
       });
       setShowForm(true);
     };
+    const openPlayerCharacterCreator = () => {
+      if (multiplayer.assignedCharacter) return;
+      setPlayerPortraitCleared(false);
+      setPlayerSpriteCleared(false);
+      setPlayerCreatingCharacter(true);
+      setEditingChar(makeDefaultCharacter());
+      setShowForm(true);
+    };
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <LiveCharactersRoster onEditOwn={openAssignedEditor} />
+        <LiveCharactersRoster onEditOwn={openAssignedEditor} onCreateOwn={openPlayerCharacterCreator} />
         <CharacterFormModal
           visible={showForm}
           character={editingChar}
           onSave={handlePlayerCharacterSave}
-          onClose={() => { setShowForm(false); setEditingChar(null); }}
+          onClose={() => { setShowForm(false); setEditingChar(null); setPlayerCreatingCharacter(false); }}
           playerEditMode
+          isPlayerCreate={playerCreatingCharacter}
           onPlayerPortraitCleared={() => setPlayerPortraitCleared(true)}
           onPlayerBoardImageCleared={() => setPlayerSpriteCleared(true)}
         />

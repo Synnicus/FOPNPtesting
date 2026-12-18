@@ -72,6 +72,7 @@ export function CombatVoiceProfileModal({
   onSelect,
   onSaveProfiles,
   onClose,
+  allowManageProfiles = true,
 }: {
   visible: boolean;
   selectedId: CombatVoiceProfileId;
@@ -79,6 +80,7 @@ export function CombatVoiceProfileModal({
   onSelect: (id: CombatVoiceProfileId) => void;
   onSaveProfiles: (profiles: CustomCombatVoiceProfile[]) => void;
   onClose: () => void;
+  allowManageProfiles?: boolean;
 }) {
   const colors = useColors();
   const previewPlayer = useAudioPlayer(null);
@@ -231,7 +233,7 @@ export function CombatVoiceProfileModal({
                           <Text style={{ color: colors.mutedForeground, fontSize: 9, fontFamily: 'Inter_700Bold' }}>PREVIEW {kind.toUpperCase()}</Text>
                         </TouchableOpacity>
                       ))}
-                      {isCustom && (
+                      {isCustom && allowManageProfiles && (
                         <>
                           <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit ${profile.label}`} onPress={() => beginEditProfile(profile as CustomCombatVoiceProfile)} style={{ paddingHorizontal: 10, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius }}>
                             <Feather name="edit-2" size={13} color={colors.primary} />
@@ -250,10 +252,10 @@ export function CombatVoiceProfileModal({
                   </View>
                 );
               })}
-              <TouchableOpacity accessibilityRole="button" onPress={beginNewProfile} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderWidth: 1, borderColor: colors.primary, borderStyle: 'dashed', borderRadius: colors.radius }}>
+              {allowManageProfiles && <TouchableOpacity accessibilityRole="button" onPress={beginNewProfile} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderWidth: 1, borderColor: colors.primary, borderStyle: 'dashed', borderRadius: colors.radius }}>
                 <Feather name="plus" size={15} color={colors.primary} />
                 <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1 }}>ADD CUSTOM SOUND PROFILE</Text>
-              </TouchableOpacity>
+              </TouchableOpacity>}
             </ScrollView>
           )}
         </View>

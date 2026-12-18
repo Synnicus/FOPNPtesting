@@ -1001,6 +1001,8 @@ export interface Character {
   fo3Appearance?: Fo3Appearance;
 
   name: string;
+  /** Player-selected character gender; model appearance keeps its own FO3/FNV setting. */
+  gender?: 'male' | 'female' | 'nonbinary';
 
   type: CharacterType;
 

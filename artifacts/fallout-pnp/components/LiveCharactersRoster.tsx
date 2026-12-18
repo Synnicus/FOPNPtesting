@@ -10,7 +10,7 @@ import type { SessionPublicCharacter } from '@/data/multiplayer';
 
 const DAMAGE_TYPES = ['N', 'L', 'F', 'P', 'E'] as const;
 
-export default function LiveCharactersRoster({ onEditOwn }: { onEditOwn?: () => void }) {
+export default function LiveCharactersRoster({ onEditOwn, onCreateOwn }: { onEditOwn?: () => void; onCreateOwn?: () => void }) {
 
 function protectionLine(character: SessionPublicCharacter): string | null {
   const dt = character.dt;
@@ -50,6 +50,18 @@ function protectionLine(character: SessionPublicCharacter): string | null {
           Live from the GM{snapshot ? ` · ${snapshot.campaignName}` : ''}. Updates as the GM changes anything.
         </Text>
       </View>
+      {!m.assignedCharacter && onCreateOwn ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+          <Touch testID="player-create-character" accessibilityRole="button" onPress={onCreateOwn}
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 13, borderRadius: 8, borderWidth: 1, borderColor: c.primary, backgroundColor: c.primary + '18' }}>
+            <Feather name="user-plus" size={15} color={c.primary} />
+            <Text style={{ color: c.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }}>CREATE YOUR CHARACTER</Text>
+          </Touch>
+          <Text style={{ ...muted, textAlign: 'center', marginTop: 5 }}>
+            The GM host adds and assigns your character when you save.
+          </Text>
+        </View>
+      ) : null}
       <FlatList
         data={data}
         keyExtractor={item => item.id}

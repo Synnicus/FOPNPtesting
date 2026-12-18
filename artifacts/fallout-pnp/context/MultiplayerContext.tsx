@@ -61,9 +61,12 @@ import type { Fo3Appearance } from '@/context/types';
 import type { Character } from '@/context/types';
 import {
   applyPlayerCharacterEdit,
+  createDefaultPlayerCharacter,
   validatePlayerCharacterEdit,
   type PlayerCharacterEditIntent,
 } from '@/data/playerCharacterEdit';
+import { BUILT_IN_TOOLS } from '@/data/tools';
+import { ALCOHOL_CONSUMABLES, CHEMS } from '@/data/chems';
 import type { Fo3CombatEvent } from '@/components/tactical/fo3AnimationController';
 import { receiveFo3CombatEvent, subscribeFo3CombatEvents } from '@/components/tactical/fo3Standee';
 
@@ -727,7 +730,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         onAssetsChanged: () => setAssetVersion(version => version + 1),
         authorizePlayerAsset: (peerId, characterId) => {
           const peer = room.getPeers()[peerId];
-          return !!peer?.userId && assignmentsRef.current[peer.userId] === characterId;
+          if (!peer?.userId) return false;
+          const assignedId = assignmentsRef.current[peer.userId];
+          if (assignedId) return assignedId === characterId;
+          // Unassigned players may upload art only for a new, not-yet-used character ID;
+          // the host consumes these temporary assets only if the matching create intent validates.
+          return !latestAppRef.current.characters.some(character => character.id === characterId);
         },
         onPlayerAsset: (peerId, characterId, id, data) => {
           uploadedPlayerAssetsRef.current.set(`${peerId}|${characterId}|${id}`, data);
@@ -887,10 +895,59 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       };
       const acceptCharacterEdit = (intent: PlayerCharacterEditIntent, peerId: string): PlayerIntentResult => {
         const peer = room.getPeers()[peerId];
-        if (!peer?.userId || assignmentsRef.current[peer.userId] !== intent.characterId) {
-          return { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' };
+        if (!peer?.userId) {
+          return { id: intent.id, ok: false, message: 'The host could not verify this player account.' };
         }
         const currentApp = latestAppRef.current;
+        if (intent.create) {
+          const clearCreationAssets = () => {
+            const prefix = `${peerId}|${intent.characterId}|`;
+            for (const key of uploadedPlayerAssetsRef.current.keys()) {
+              if (key.startsWith(prefix)) uploadedPlayerAssetsRef.current.delete(key);
+            }
+          };
+          if (assignmentsRef.current[peer.userId]) {
+            clearCreationAssets();
+            return { id: intent.id, ok: false, message: 'You already have a character assigned to your account.' };
+          }
+          if (restrictPlayersRef.current && currentApp.combatActive) {
+            clearCreationAssets();
+            return { id: intent.id, ok: false, message: 'New characters can only be created after combat ends.' };
+          }
+          if (currentApp.characters.some(character => character.id === intent.characterId)) {
+            clearCreationAssets();
+            return { id: intent.id, ok: false, message: 'That character ID is already in use. Reopen the editor and try again.' };
+          }
+          const draft = createDefaultPlayerCharacter(intent.characterId);
+          const result = applyPlayerCharacterEdit(draft, intent, {
+            allWeapons: currentApp.allWeapons,
+            allArmor: currentApp.allArmor,
+            allAmmo: currentApp.allAmmo,
+            allTools: [...BUILT_IN_TOOLS, ...currentApp.customTools],
+            allConsumables: [...ALCOHOL_CONSUMABLES, ...CHEMS, ...currentApp.customConsumables],
+            campaignStatuses: currentApp.campaignStatuses,
+            customCombatVoiceProfiles: currentApp.customCombatVoiceProfiles,
+            customPerks: currentApp.customPerks,
+            customRaces: currentApp.customRaces,
+            equipmentLocked: false,
+            uploadedAsset: assetId => uploadedPlayerAssetsRef.current.get(`${peerId}|${intent.characterId}|${assetId}`),
+            normalizeFo3: normalizePlayerFo3Appearance,
+          });
+          if (!result.ok) {
+            clearCreationAssets();
+            return { id: intent.id, ok: false, message: result.message.slice(0, 240) };
+          }
+          currentApp.addCharacter(result.character);
+          const nextAssignments = { ...assignmentsRef.current, [peer.userId]: intent.characterId };
+          assignmentsRef.current = nextAssignments;
+          setAssignments(nextAssignments);
+          assignmentsStateRef.current?.set(nextAssignments).catch(() => {});
+          clearCreationAssets();
+          return { id: intent.id, ok: true, message: `Created and assigned ${result.character.name}.` };
+        }
+        if (assignmentsRef.current[peer.userId] !== intent.characterId) {
+          return { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' };
+        }
         if (restrictPlayersRef.current && currentApp.combatActive && !playerTurnAllowed(intent.characterId)) {
           return { id: intent.id, ok: false, message: 'The GM has locked character edits to your active turn.' };
         }
@@ -899,7 +956,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         const result = applyPlayerCharacterEdit(character, intent, {
           allWeapons: currentApp.allWeapons,
           allArmor: currentApp.allArmor,
+          allAmmo: currentApp.allAmmo,
+          allTools: [...BUILT_IN_TOOLS, ...currentApp.customTools],
+          allConsumables: [...ALCOHOL_CONSUMABLES, ...CHEMS, ...currentApp.customConsumables],
+          campaignStatuses: currentApp.campaignStatuses,
+          customCombatVoiceProfiles: currentApp.customCombatVoiceProfiles,
           customPerks: currentApp.customPerks,
+          customRaces: currentApp.customRaces,
           equipmentLocked: restrictPlayersRef.current && currentApp.combatActive && !playerTurnAllowed(intent.characterId),
           uploadedAsset: assetId => uploadedPlayerAssetsRef.current.get(`${peerId}|${intent.characterId}|${assetId}`),
           normalizeFo3: normalizePlayerFo3Appearance,
@@ -1029,7 +1092,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       unsubsRef.current.push(playerCharacterEditAction.onMessage((intent, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCharacterEdit(intent)) return;
         const peer = room.getPeers()[ctx.peerId];
-        if (!peer?.userId || assignmentsRef.current[peer.userId] !== intent.characterId) {
+        if (!peer?.userId) {
+          return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The host could not verify this player account.' });
+        }
+        if (intent.create ? !!assignmentsRef.current[peer.userId] : assignmentsRef.current[peer.userId] !== intent.characterId) {
           return reportIntent(ctx.peerId, { id: intent.id, ok: false, message: 'The GM has not assigned that character to your account.' });
         }
         const now = Date.now();
@@ -1045,7 +1111,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
           const oldest = handledIntentIdsRef.current.values().next().value;
           if (oldest) handledIntentIdsRef.current.delete(oldest);
         }
-        if (autoAcceptPlayerSheetEditsRef.current) {
+        if (intent.create || autoAcceptPlayerSheetEditsRef.current) {
           return reportIntent(ctx.peerId, acceptCharacterEdit(intent, ctx.peerId));
         }
         const targetCharacter = latestAppRef.current.characters.find(character => character.id === intent.characterId && !character.inStorage);
@@ -1054,10 +1120,21 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         pendingCharacterEditsRef.current.set(editKey, { intent, peerId: ctx.peerId });
         const playerName = profileRef.current?.getAll()?.[peer.userId]?.displayName ?? `Player ${peer.userId.slice(0, 5)}`;
         const editCategories = [
+          intent.name !== undefined || intent.gender !== undefined || intent.race !== undefined
+            || intent.customRaceId !== undefined || intent.combatSoundProfileId !== undefined
+            || intent.level !== undefined || intent.xp !== undefined || intent.currentHp !== undefined
+            || intent.radiationResistance !== undefined || intent.gasResistance !== undefined
+            || intent.gasResistanceSecondary !== undefined || intent.gasResistanceInhaled !== undefined
+            || intent.gasResistanceContact !== undefined || intent.electricityResistance !== undefined
+            || intent.poisonResistance !== undefined || intent.naturalProtection !== undefined ? 'basics' : null,
+          intent.special ? 'SPECIAL' : null,
           intent.skills || intent.taggedSkills ? 'skills' : null,
-          intent.perks ? 'perks' : null,
-          intent.traits ? 'traits' : null,
+          intent.perks || intent.perkTrackers ? 'perks' : null,
+          intent.traits || intent.nightPersonPeriod ? 'traits' : null,
           intent.equipment ? 'equipment' : null,
+          intent.inventory ? 'inventory' : null,
+          intent.status || intent.accumulatedRadiation !== undefined ? 'effects, conditions, or radiation' : null,
+          intent.karma !== undefined || intent.karmaLog || intent.factionReputations ? 'karma and reputation' : null,
           intent.portraitAssetId !== undefined ? 'portrait' : null,
           intent.boardImageAssetId !== undefined ? 'standee sprite' : null,
           intent.fo3Appearance !== undefined ? 'FO3/FNV appearance' : null,
@@ -1500,8 +1577,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   }, [role]);
 
   const submitPlayerCharacterEdit = useCallback(async (edit: Omit<PlayerCharacterEditIntent, 'id'>) => {
-    if (role !== 'player') throw new Error('Only an assigned player can edit a character sheet.');
-    if (!assignedCharacter || assignedCharacter.id !== edit.characterId) {
+    if (role !== 'player') throw new Error('Only a connected player can submit a character sheet.');
+    if (edit.create ? !!assignedCharacter : !assignedCharacter || assignedCharacter.id !== edit.characterId) {
       throw new Error('The GM has not assigned that character to your account.');
     }
     const action = playerCharacterEditActionRef.current;

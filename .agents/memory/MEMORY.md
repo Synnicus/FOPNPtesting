@@ -75,3 +75,4 @@
 - [FO3/FNV BYO assets](fallout-pnp-fo3-byo-assets.md) — gated local-game-file 3D standees; mapping unverified, no object import yet
 - [Multiplayer board sync](fallout-pnp-board-sync.md) — public board view + deltas + events + chunked image streaming; never stream FO3/FNV game files; host-only image source.
 - [Multiplayer campaign replica delivery](fallout-pnp-replica-transfer.md) — Trystero shared state caps payloads; request and retry a chunked campaign copy when needed.
+- [Online player character creation](fallout-pnp-online-character-creation.md) — an unassigned online player creates and is assigned their own character immediately by the GM host.
