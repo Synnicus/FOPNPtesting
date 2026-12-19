@@ -802,7 +802,16 @@ function updateCombatMotionAnimations(runtime: Runtime, props: Props, now: numbe
     if (shake) lateralOffset(shot.defenderId, shake);
   }
 
+  // One attacker can have only one current melee action. A newer miss must
+  // replace an older hit instead of inheriting its still-active defender shake.
+  const latestMeleeByAttacker = new Map<string, BoardMeleeAnimation>();
   for (const animation of props.meleeAnimations ?? []) {
+    const previous = latestMeleeByAttacker.get(animation.attackerId);
+    if (!previous || animation.startedAt >= previous.startedAt) {
+      latestMeleeByAttacker.set(animation.attackerId, animation);
+    }
+  }
+  for (const animation of latestMeleeByAttacker.values()) {
     const sample = sampleMeleeAnimation(animation, motionNow);
     if (!sample.active) continue;
     const attacker = tokenFor(animation.attackerId);

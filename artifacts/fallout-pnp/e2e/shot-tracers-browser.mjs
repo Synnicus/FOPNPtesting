@@ -374,9 +374,6 @@ async function runCombatMotionCase(boardMode, attackType, hit, source = 'local',
     `${boardMode} ${attackType} attack popup to open`,
   );
   const now = await evaluate('Date.now()');
-  const attackerId = await evaluate(
-    `document.querySelector('[data-testid="combat-shot-test-attacker-id"]').textContent`,
-  );
   const defenderId = await evaluate(
     `document.querySelector('[data-testid="combat-shot-test-defender-id"]').textContent`,
   );
@@ -509,6 +506,74 @@ async function runCombatMotionCase(boardMode, attackType, hit, source = 'local',
   await evaluate(`window.dispatchEvent(new Event('combat-shot-tracers-test-clear'))`);
   await delay(100);
   console.log(`${boardMode}: ${attackType} ${hit ? 'hit' : 'miss'} motion and impact timing passed`);
+}
+
+async function runRemoteMeleeHitMissSequence() {
+  const boardMode = '3D';
+  const epsilon = 0.01;
+  await click('combat-hud-attack');
+  await waitFor(
+    `!!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
+    'the attack popup to open for consecutive remote melee events',
+  );
+  const attackerId = await evaluate(
+    `document.querySelector('[data-testid="combat-shot-test-attacker-id"]').textContent`,
+  );
+  const defenderId = await evaluate(
+    `document.querySelector('[data-testid="combat-shot-test-defender-id"]').textContent`,
+  );
+  const defenderStart = await readTokenMotion(defenderId, boardMode);
+  const startedAt = await evaluate('Date.now()');
+  const dispatchMelee = (id, hit, now, appendRemoteMelee = false) => evaluate(`window.dispatchEvent(
+    new CustomEvent('combat-shot-tracers-test-scenario', {
+      detail: {
+        id: ${JSON.stringify(id)},
+        attackType: 'melee',
+        kind: 'ballistic',
+        hits: [${hit}],
+        boardMode: '3D',
+        now: ${now},
+        motionTiming: true,
+        source: 'remote',
+        appendRemoteMelee: ${appendRemoteMelee},
+      },
+    }),
+  )`);
+  await dispatchMelee('remote-melee-sequence-hit', true, startedAt);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes('remote-melee-sequence-hit')`,
+    'the remote melee hit to load',
+  );
+  await evaluate(`window.dispatchEvent(new CustomEvent('combat-shot-tracers-test-advance', {
+    detail: { now: ${startedAt + 200} },
+  }))`);
+  const hitShake = await waitFor(
+    `(() => {
+      const frame = (window.__combatMotionFrames ?? []).find(item =>
+        item.characterId === ${JSON.stringify(defenderId)});
+      return frame && Math.hypot(frame.x, frame.z) > ${epsilon}
+        ? JSON.stringify({ x: frame.x, z: frame.z })
+        : null;
+    })()`,
+    'the remote melee hit to shake its defender',
+  );
+  assert.ok(Math.hypot(JSON.parse(hitShake).x, JSON.parse(hitShake).z) > epsilon,
+    `The first remote melee hit should shake its defender: ${hitShake}`);
+
+  await dispatchMelee('remote-melee-sequence-miss', false, startedAt + 200, true);
+  await waitFor(
+    `document.querySelector('[data-testid="combat-shot-test-case"]')?.textContent.includes('remote-melee-sequence-miss')`,
+    'the remote melee miss to replace the previous attack',
+  );
+  await delay(100);
+  const missShake = motionDelta(defenderStart, await readTokenMotion(defenderId, boardMode));
+  assert.ok(Math.hypot(missShake.x, missShake.y) <= epsilon,
+    `A newer remote melee miss must clear the previous hit shake: ${JSON.stringify(missShake)}`);
+
+  await closePopup();
+  await evaluate(`window.dispatchEvent(new Event('combat-shot-tracers-test-clear'))`);
+  await delay(100);
+  console.log('3D: consecutive remote melee hit/miss events replace the previous defender shake');
 }
 
 async function runCameraMovementCase() {
@@ -738,6 +803,7 @@ try {
     }
     await runCombatMotionCase(mode, 'ranged', true, 'remote');
     await runCombatMotionCase(mode, 'ranged', true, 'remote', true);
+    if (mode === '3D') await runRemoteMeleeHitMissSequence();
     for (const kind of kinds) {
       await runCase(kind, [true, false], mode, 1, true);
     }

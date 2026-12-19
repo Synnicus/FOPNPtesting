@@ -125,6 +125,7 @@ export default function CombatShotTracersTestScreen() {
         inFlight?: boolean;
         motionTiming?: boolean;
         motionOnly?: boolean;
+        appendRemoteMelee?: boolean;
       }>).detail;
       if (!detail || !['ballistic', 'laser', 'plasma'].includes(detail.kind)
         || (detail.attackType !== undefined && !['ranged', 'melee'].includes(detail.attackType))
@@ -142,13 +143,13 @@ export default function CombatShotTracersTestScreen() {
       }
       const attackType = detail.attackType ?? 'ranged';
       setAttackCase({ ...detail, attackType, startedAt });
-      setRemoteCombatFxEvents([]);
+      if (!detail.appendRemoteMelee) setRemoteCombatFxEvents([]);
       if (attackType === 'melee') {
         setShotAnimations([]);
         setRangedMotionAnimations([]);
         if (detail.source === 'remote') {
           setMeleeAnimations([]);
-          setRemoteCombatFxEvents([{
+          const event: CombatFxEvent = {
             id: detail.id,
             createdAt: startedAt,
             kind: 'attack',
@@ -156,7 +157,10 @@ export default function CombatShotTracersTestScreen() {
             targetTokenId: targetId,
             outcome: detail.hits[0] ? 'hit' : 'miss',
             motion: { kind: 'melee', hit: detail.hits[0], startedAt },
-          }]);
+          };
+          setRemoteCombatFxEvents(current => detail.appendRemoteMelee
+            ? [...current, event]
+            : [event]);
           return;
         }
         setMeleeAnimations([createBoardMeleeAnimation({
