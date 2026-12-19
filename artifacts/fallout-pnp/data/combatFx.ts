@@ -14,6 +14,13 @@ export type CombatFxMotion =
       delayMs: number;
       travelMs: number;
     }
+  | {
+      kind: 'rangedMotion';
+      hits: boolean[];
+      startedAt: number;
+      delayMs: number;
+      travelMs: number;
+    }
   | { kind: 'melee'; hit: boolean; startedAt: number };
 
 /** Compact, bounded event sent through the multiplayer room and reused by both board renderers. */
@@ -77,6 +84,13 @@ export function isCombatFxEvent(value: unknown): value is CombatFxEvent {
       && ['ballistic', 'laser', 'plasma'].includes(event.motion.projectileKind)
       && HEX_COLOR_PATTERN.test(event.motion.color)
       && Array.isArray(event.motion.hits) && event.motion.hits.length > 0 && event.motion.hits.length <= 40
+      && event.motion.hits.every(hit => typeof hit === 'boolean')
+      && Number.isFinite(event.motion.startedAt)
+      && Number.isFinite(event.motion.delayMs) && event.motion.delayMs >= 0 && event.motion.delayMs <= 30_000
+      && Number.isFinite(event.motion.travelMs) && event.motion.travelMs > 0 && event.motion.travelMs <= 30_000;
+  }
+  if (event.motion?.kind === 'rangedMotion') {
+    return Array.isArray(event.motion.hits) && event.motion.hits.length > 0 && event.motion.hits.length <= 40
       && event.motion.hits.every(hit => typeof hit === 'boolean')
       && Number.isFinite(event.motion.startedAt)
       && Number.isFinite(event.motion.delayMs) && event.motion.delayMs >= 0 && event.motion.delayMs <= 30_000
@@ -156,13 +170,15 @@ export function sampleCombatFloatingText(
   now: number,
 ): CombatFloatingTextSample {
   const age = now - item.startedAt;
-  const duration = 2_000;
+  const holdDuration = 4_080;
+  const fadeDuration = 640;
+  const duration = holdDuration + fadeDuration;
   if (age < 0 || age >= duration) return { yOffset: 0, opacity: 0, visible: false };
-  const progress = age / duration;
+  const travelProgress = Math.min(1, age / 6_000);
   const fadeIn = Math.min(1, age / 120);
-  const fadeOut = progress < 0.68 ? 1 : Math.max(0, (1 - progress) / 0.32);
+  const fadeOut = age < holdDuration ? 1 : Math.max(0, 1 - (age - holdDuration) / fadeDuration);
   return {
-    yOffset: -42 * progress,
+    yOffset: -42 * travelProgress,
     opacity: fadeIn * fadeOut,
     visible: true,
   };

@@ -44,7 +44,7 @@ export const DAMAGE_TYPE_NAMES: Record<DamageType, string> = {
 export type WeaponCategory = 'smallGuns' | 'bigGuns' | 'energyWeapons' | 'meleeWeapons' | 'unarmed' | 'throwing' | 'minesTraps' | 'natural';
 export type BuiltInCombatVoiceProfileId =
   | 'humanMale' | 'humanFemale' | 'ghoulMale' | 'ghoulFemale'
-  | 'superMutant' | 'feralGhoul' | 'deathclaw' | 'genericBeast' | 'dog'
+  | 'superMutant' | 'feralGhoul' | 'deathclaw' | 'genericBeast' | 'genericBeastSmall' | 'dog'
   | 'smallRobot' | 'largeRobot';
 /** Built-in voice IDs plus campaign-local custom profile IDs. */
 export type CombatVoiceProfileId = BuiltInCombatVoiceProfileId | (string & {});

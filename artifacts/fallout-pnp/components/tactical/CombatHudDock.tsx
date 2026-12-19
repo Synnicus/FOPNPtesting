@@ -49,6 +49,7 @@ interface CombatHudDockProps {
   showLogButton?: boolean;
   compact: boolean;
   landscape: boolean;
+  desktop?: boolean;
   horizontalLayout: boolean;
   horizontalLayoutWidth: number;
   bottomInset: number;
@@ -101,6 +102,7 @@ export function CombatHudLogButton({
   compactLabel = false,
   buttonWidth,
   miniature = false,
+  desktop = false,
 }: {
   logEntries: string[];
   onPress: () => void;
@@ -110,6 +112,7 @@ export function CombatHudLogButton({
   compactLabel?: boolean;
   buttonWidth?: number;
   miniature?: boolean;
+  desktop?: boolean;
 }) {
   const colors = useColors();
   const { width: viewportWidth } = useWindowDimensions();
@@ -149,8 +152,8 @@ export function CombatHudLogButton({
         <Feather name="book-open" size={17} color={colors.primary} />
       ) : compactLabel ? (
         <>
-          <Feather name="book-open" size={compact ? 10 : 12} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+           <Feather name="book-open" size={desktop ? 14 : compact ? 10 : 12} color={colors.primary} />
+           <Text style={{ color: colors.primary, fontSize: desktop ? 10 : compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
             {tr('LOG')}
           </Text>
         </>
@@ -178,14 +181,14 @@ export function CombatHudLogButton({
                 width: '100%',
                 flexShrink: 1,
                 color: index === logEntries.length - 1 ? colors.foreground : colors.mutedForeground,
-                fontSize: compact ? 7 : 8,
-                lineHeight: compact ? 9 : 10,
+                 fontSize: desktop ? 9 : compact ? 7 : 8,
+                 lineHeight: desktop ? 12 : compact ? 9 : 10,
               }}
             >
               {entry}
             </Text>
           )) : (
-            <Text style={{ color: colors.mutedForeground, fontSize: compact ? 7 : 8 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: desktop ? 9 : compact ? 7 : 8 }}>
               {tr('No combat log entries yet.')}
             </Text>
           )}
@@ -193,7 +196,7 @@ export function CombatHudLogButton({
       ) : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 }}>
-            <Text style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
+            <Text style={{ color: colors.primary, fontSize: desktop ? 10 : compact ? 7 : 9, fontWeight: '900', letterSpacing: 1 }}>
               {tr('COMBAT LOG')}
             </Text>
             <Feather name="maximize-2" size={compact ? 9 : 11} color={colors.primary} />
@@ -206,8 +209,8 @@ export function CombatHudLogButton({
                   width: '100%',
                   flexShrink: 1,
                   color: index === 0 ? colors.foreground : colors.mutedForeground,
-                  fontSize: compact ? 8 : 10,
-                  lineHeight: compact ? 10 : 13,
+                  fontSize: desktop ? 10 : compact ? 8 : 10,
+                  lineHeight: desktop ? 13 : compact ? 10 : 13,
                   opacity: index === 0 ? 1 : 0.72,
                 }}
               >
@@ -223,7 +226,7 @@ export function CombatHudLogButton({
 
 export default function CombatHudDock({
   attacker, hasSelectedCharacter, calculatorAttackerId, active, currentAP, maxAP, weaponSlots, selectedWeaponId,
-  selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape,
+  selectedFireMode, logEntries, onOpenCombatLog, showLogButton = true, compact, landscape, desktop = false,
   horizontalLayout, horizontalLayoutWidth, bottomInset, onSelectWeapon, onToggleWeapon,
   onReloadSelectedWeapon, onSelectFireMode, onOpenTargetedAttack, onCloseTargetedAttack,
   targeting, canAttack, onTarget, movementMode, canMove, movementPreviewAP, movementPreviewInvalid,
@@ -251,7 +254,7 @@ export default function CombatHudDock({
     { id: 'turn-radius', label: tr('TURN RADIUS'), value: vehicleStats?.turningRadiusMeters == null ? '—' : `${vehicleStats.turningRadiusMeters} M` },
   ];
   const vehicleButtonWidth = horizontalLayout
-    ? Math.min(88, Math.max(64, Math.round(horizontalLayoutWidth * 0.1)))
+    ? desktop ? 108 : Math.min(88, Math.max(64, Math.round(horizontalLayoutWidth * 0.1)))
     : Math.min(72, Math.max(58, Math.round(viewportWidth * 0.18)));
   const portraitWidth = horizontalLayout
     ? Math.min(124, Math.max(62, Math.round(horizontalLayoutWidth * 0.16)))
@@ -260,7 +263,7 @@ export default function CombatHudDock({
       : compact
         ? Math.min(76, Math.max(62, Math.round(viewportWidth * 0.16)))
         : Math.min(96, Math.max(72, Math.round(viewportWidth * 0.12)));
-  const portraitHeight = landscape ? 46 : compact ? 50 : 64;
+  const portraitHeight = desktop ? 62 : landscape ? 46 : compact ? 50 : 64;
   const [portraitSlotHeight, setPortraitSlotHeight] = React.useState(portraitHeight);
   const [measuredCenterControlsWidth, setMeasuredCenterControlsWidth] = React.useState(0);
   const portraitDisplayHeight = Math.max(
@@ -268,17 +271,21 @@ export default function CombatHudDock({
     Math.min(portraitSlotHeight, Math.round(portraitWidth * 1.25)),
   );
   const portraitFrameWidth = Math.min(portraitWidth - 6, Math.round(portraitDisplayHeight * 0.86));
-  const actionWidth = landscape
+  const actionWidth = desktop
+    ? Math.min(168, Math.max(144, Math.round(Math.min(viewportWidth, horizontalLayout ? horizontalLayoutWidth : viewportWidth) * 0.24)))
+    : landscape
     ? Math.min(136, Math.max(72, Math.round(Math.min(viewportWidth, horizontalLayout ? horizontalLayoutWidth : viewportWidth) * 0.21)))
     : Math.min(166, Math.max(128, Math.round(viewportWidth * 0.32)));
   const horizontalCharacterPanelWidth = horizontalLayout
-    ? Math.min(320, Math.max(144, Math.round(horizontalLayoutWidth * 0.34)))
+    ? desktop
+      ? Math.min(360, Math.max(192, Math.round(horizontalLayoutWidth * 0.34)))
+      : Math.min(320, Math.max(144, Math.round(horizontalLayoutWidth * 0.34)))
     : portraitWidth;
   const horizontalLogSize = horizontalLayout
     ? Math.max(80, horizontalCharacterPanelWidth - portraitWidth - 6)
     : undefined;
-  const horizontalDockGap = landscape ? 6 : compact ? 7 : 10;
-  const horizontalDockPadding = landscape ? 6 : compact ? 7 : 12;
+  const horizontalDockGap = desktop ? 10 : landscape ? 6 : compact ? 7 : 10;
+  const horizontalDockPadding = desktop ? 12 : landscape ? 6 : compact ? 7 : 12;
   const horizontalCenterWidth = horizontalLayout
     ? Math.max(0, horizontalLayoutWidth - horizontalCharacterPanelWidth - actionWidth - horizontalDockGap * 2 - horizontalDockPadding * 2)
     : Math.max(0, viewportWidth - horizontalCharacterPanelWidth - actionWidth - horizontalDockGap * 2 - horizontalDockPadding * 2);
@@ -288,14 +295,14 @@ export default function CombatHudDock({
   const ap = Math.max(0, currentAP);
   const shownAP = movementPreviewAP === null ? ap : Math.max(0, movementPreviewAP);
   const apDotCount = Math.max(0, Math.min(20, Math.floor(shownAP)));
-  const apDotGap = compact ? 1 : 2;
-  const apReadoutWidth = compact ? 36 : 44;
+  const apDotGap = desktop ? 3 : compact ? 1 : 2;
+  const apReadoutWidth = desktop ? 64 : compact ? 36 : 44;
   const apDotsAvailableWidth = Math.max(0, centerControlsWidth - apReadoutWidth - 12);
   const apDotSize = apDotCount > 0
-    ? Math.max(2, Math.min(compact ? 5 : 6, (
+    ? Math.max(2, Math.min(desktop ? 8 : compact ? 5 : 6, (
       apDotsAvailableWidth - Math.max(0, apDotCount - 1) * apDotGap
     ) / apDotCount))
-    : compact ? 4 : 5;
+    : desktop ? 6 : compact ? 4 : 5;
   const selectedWeaponSlot = weaponSlots.find(slot => slot.id === selectedWeaponId);
   const controlSizing = calculateCombatHudSizing({
     availableWidth: centerControlsWidth,
@@ -318,13 +325,13 @@ export default function CombatHudDock({
         flexDirection: 'row',
         alignItems: 'stretch',
         width: hasSelectedCharacter ? '100%' : undefined,
-            gap: horizontalDockGap,
-        paddingHorizontal: landscape ? 6 : compact ? 7 : 12,
-        paddingTop: landscape ? 5 : 7,
-        paddingBottom: landscape ? Math.max(bottomInset, 4) : Math.max(bottomInset, Platform.OS === 'web' ? 12 : 7),
-        borderWidth: landscape ? 1 : 0,
-        borderColor: landscape ? colors.border : undefined,
-        borderRadius: landscape ? 8 : 0,
+        gap: horizontalDockGap,
+        paddingHorizontal: desktop ? 12 : landscape ? 6 : compact ? 7 : 12,
+        paddingTop: desktop ? 9 : landscape ? 5 : 7,
+        paddingBottom: desktop ? Math.max(bottomInset, 8) : landscape ? Math.max(bottomInset, 4) : Math.max(bottomInset, Platform.OS === 'web' ? 12 : 7),
+        borderWidth: landscape || desktop ? 1 : 0,
+        borderColor: landscape || desktop ? colors.border : undefined,
+        borderRadius: landscape || desktop ? 8 : 0,
         borderTopWidth: 2,
         borderTopColor: colors.primary,
         backgroundColor: colors.card,
@@ -336,6 +343,7 @@ export default function CombatHudDock({
           onPress={onOpenCombatLog}
           compact={compact}
           landscape={landscape}
+          desktop={desktop}
           miniature={horizontalLayout}
           buttonWidth={horizontalLayout ? Math.min(130, Math.max(80, horizontalLogSize ?? 100)) : undefined}
         />
@@ -352,7 +360,7 @@ export default function CombatHudDock({
           justifyContent: horizontalLayout ? 'flex-start' : 'space-between',
           alignSelf: 'stretch',
           flexShrink: 0,
-          gap: horizontalLayout ? 6 : 0,
+                 gap: horizontalLayout ? desktop ? 9 : 6 : 0,
         }}
       >
         {horizontalLayout && showLogButton ? (
@@ -361,6 +369,7 @@ export default function CombatHudDock({
             onPress={onOpenCombatLog}
             compact={compact}
             landscape={landscape}
+            desktop={desktop}
             miniature
             buttonWidth={horizontalLogSize}
           />
@@ -382,7 +391,7 @@ export default function CombatHudDock({
               style={{
                 width: portraitWidth,
                 color: colors.foreground,
-                fontSize: landscape ? 8 : compact ? 7 : 9,
+                fontSize: desktop ? 12 : landscape ? 8 : compact ? 7 : 9,
                 fontWeight: '700',
                 textAlign: 'center',
                 paddingTop: 2,
@@ -450,7 +459,7 @@ export default function CombatHudDock({
               onPress={onOpenCharacterStatus}
               style={{
                 width: portraitWidth,
-                minHeight: 21,
+                minHeight: desktop ? 30 : 21,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -462,8 +471,8 @@ export default function CombatHudDock({
                 backgroundColor: characterStatusPanelOpen ? colors.primary : colors.background,
               }}
             >
-              <Feather name="activity" size={compact ? 10 : 12} color={characterStatusPanelOpen ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: characterStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+              <Feather name="activity" size={desktop ? 14 : compact ? 10 : 12} color={characterStatusPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: characterStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
                 {tr('STATUS')}
               </Text>
             </TouchableOpacity>
@@ -477,7 +486,7 @@ export default function CombatHudDock({
               onPress={onOpenVehicleStatus}
               style={{
                 width: portraitWidth,
-                minHeight: 21,
+                minHeight: desktop ? 30 : 21,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -489,8 +498,8 @@ export default function CombatHudDock({
                 backgroundColor: vehicleStatusPanelOpen ? colors.primary : colors.background,
               }}
             >
-              <Feather name="activity" size={compact ? 10 : 12} color={vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
+              <Feather name="activity" size={desktop ? 14 : compact ? 10 : 12} color={vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: vehicleStatusPanelOpen ? colors.primaryForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 7, fontWeight: '900', letterSpacing: 0.3 }}>
                 {tr('STATUS')}
               </Text>
             </TouchableOpacity>
@@ -501,6 +510,7 @@ export default function CombatHudDock({
               onPress={onOpenCombatLog}
               compact={compact}
               landscape={landscape}
+              desktop={desktop}
               compactLabel
               buttonWidth={portraitWidth}
             />
@@ -525,7 +535,7 @@ export default function CombatHudDock({
               accessibilityState={{ selected: crewPanelOpen }}
               onPress={onOpenCrew}
               style={{
-                minHeight: 28,
+                 minHeight: desktop ? 38 : 28,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -536,8 +546,8 @@ export default function CombatHudDock({
                 backgroundColor: crewPanelOpen ? colors.primary : colors.background,
               }}
             >
-              <Feather name="users" size={compact ? 10 : 12} color={crewPanelOpen ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: crewPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              <Feather name="users" size={desktop ? 14 : compact ? 10 : 12} color={crewPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: crewPanelOpen ? colors.primaryForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900' }}>
                 {tr('CREW')}
               </Text>
             </TouchableOpacity>
@@ -549,7 +559,7 @@ export default function CombatHudDock({
               disabled={isWreckageEscaping || isVehicleCapsized}
               onPress={onOpenDriving}
               style={{
-                minHeight: 28,
+                 minHeight: desktop ? 38 : 28,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -561,8 +571,8 @@ export default function CombatHudDock({
                 opacity: isWreckageEscaping || isVehicleCapsized ? 0.5 : 1,
               }}
             >
-              <Feather name="navigation" size={compact ? 10 : 12} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              <Feather name="navigation" size={desktop ? 14 : compact ? 10 : 12} color={drivingPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900' }}>
                 {tr(isVehicleCapsized ? 'CAPSIZED' : 'DRIVE')}
               </Text>
             </TouchableOpacity>
@@ -574,7 +584,7 @@ export default function CombatHudDock({
               disabled={!canEndTurn}
               onPress={onEndTurn}
               style={{
-                minHeight: 28,
+                 minHeight: desktop ? 38 : 28,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -586,8 +596,8 @@ export default function CombatHudDock({
                 opacity: canEndTurn ? 1 : 0.5,
               }}
             >
-              <Feather name="skip-forward" size={compact ? 10 : 12} color={colors.primary} />
-              <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.2 }}>
+              <Feather name="skip-forward" size={desktop ? 14 : compact ? 10 : 12} color={colors.primary} />
+              <Text numberOfLines={1} style={{ color: colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.2 }}>
                 {tr(endTurnLabel)}
               </Text>
             </TouchableOpacity>
@@ -598,7 +608,7 @@ export default function CombatHudDock({
               flex: 1,
               minWidth: 0,
               justifyContent: 'center',
-              paddingHorizontal: compact ? 6 : 9,
+              paddingHorizontal: desktop ? 10 : compact ? 6 : 9,
               paddingVertical: 4,
               borderWidth: 1,
               borderColor: colors.border,
@@ -611,7 +621,7 @@ export default function CombatHudDock({
                 key={row.id}
                 testID={`combat-hud-vehicle-stat-${row.id}`}
                 style={{
-                  minHeight: 14,
+                  minHeight: desktop ? 18 : 14,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -620,10 +630,10 @@ export default function CombatHudDock({
                   borderBottomColor: colors.border,
                 }}
               >
-                <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.mutedForeground, fontSize: compact ? 5 : 7, fontWeight: '800', letterSpacing: 0.3 }}>
+                <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.mutedForeground, fontSize: desktop ? 9 : compact ? 5 : 7, fontWeight: '800', letterSpacing: 0.3 }}>
                   {row.label}
                 </Text>
-                <Text numberOfLines={1} style={{ color: colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
+                <Text numberOfLines={1} style={{ color: colors.primary, fontSize: desktop ? 11 : compact ? 7 : 9, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
                   {row.value}
                 </Text>
               </View>
@@ -645,7 +655,7 @@ export default function CombatHudDock({
             disabled={deviceStatus !== 'armed'}
             onPress={onDetonateDevice}
             style={{
-              minHeight: 34,
+              minHeight: desktop ? 42 : 34,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
@@ -657,8 +667,8 @@ export default function CombatHudDock({
               opacity: deviceStatus === 'armed' ? 1 : 0.45,
             }}
           >
-            <Feather name="zap" size={compact ? 12 : 14} color={deviceStatus === 'armed' ? colors.destructive : colors.mutedForeground} />
-            <Text numberOfLines={1} style={{ color: deviceStatus === 'armed' ? colors.destructive : colors.mutedForeground, fontSize: compact ? 7 : 9, fontWeight: '900' }}>
+            <Feather name="zap" size={desktop ? 16 : compact ? 12 : 14} color={deviceStatus === 'armed' ? colors.destructive : colors.mutedForeground} />
+            <Text numberOfLines={1} style={{ color: deviceStatus === 'armed' ? colors.destructive : colors.mutedForeground, fontSize: desktop ? 11 : compact ? 7 : 9, fontWeight: '900' }}>
               {tr(deviceStatus === 'triggered' ? 'TRIGGERED' : 'DETONATE')}
             </Text>
           </TouchableOpacity>
@@ -670,7 +680,7 @@ export default function CombatHudDock({
             disabled={deviceStatus === 'triggered'}
             onPress={onToggleDeviceArmed}
             style={{
-              minHeight: 34,
+              minHeight: desktop ? 42 : 34,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
@@ -682,8 +692,8 @@ export default function CombatHudDock({
               opacity: deviceStatus === 'triggered' ? 0.45 : 1,
             }}
           >
-            <Feather name={deviceStatus === 'armed' ? 'unlock' : 'lock'} size={compact ? 11 : 13} color={deviceStatus === 'triggered' ? colors.mutedForeground : colors.primary} />
-            <Text numberOfLines={1} style={{ color: deviceStatus === 'triggered' ? colors.mutedForeground : colors.primary, fontSize: compact ? 7 : 9, fontWeight: '900' }}>
+            <Feather name={deviceStatus === 'armed' ? 'unlock' : 'lock'} size={desktop ? 15 : compact ? 11 : 13} color={deviceStatus === 'triggered' ? colors.mutedForeground : colors.primary} />
+            <Text numberOfLines={1} style={{ color: deviceStatus === 'triggered' ? colors.mutedForeground : colors.primary, fontSize: desktop ? 11 : compact ? 7 : 9, fontWeight: '900' }}>
               {tr(deviceStatus === 'triggered' ? 'SPENT' : deviceStatus === 'armed' ? 'DISARM' : 'ARM')}
             </Text>
           </TouchableOpacity>
@@ -710,7 +720,7 @@ export default function CombatHudDock({
         <View
           testID="combat-hud-ap-status"
           style={{
-            minHeight: compact ? 14 : 18,
+            minHeight: desktop ? 22 : compact ? 14 : 18,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -749,7 +759,7 @@ export default function CombatHudDock({
             style={{
               minWidth: apReadoutWidth,
               color: movementPreviewAP !== null && movementPreviewInvalid ? colors.destructive : colors.primary,
-              fontSize: compact ? 9 : 11,
+              fontSize: desktop ? 13 : compact ? 9 : 11,
               fontWeight: '900',
               fontVariant: ['tabular-nums'],
               textAlign: 'right',
@@ -763,7 +773,7 @@ export default function CombatHudDock({
             <Text
               testID="combat-hud-selected-unit-info"
               numberOfLines={1}
-              style={{ color: colors.mutedForeground, fontSize: compact ? 7 : 9 }}
+              style={{ color: colors.mutedForeground, fontSize: desktop ? 10 : compact ? 7 : 9 }}
             >
               {tr('HP {0}/{1}', attacker.currentHp, attacker.maxHp)}
               {active ? ` · ${tr('ACTIVE TURN')}` : ''}
@@ -813,9 +823,9 @@ export default function CombatHudDock({
                   width: horizontalLayout ? '100%' : controlSizing.reloadButtonWidth,
                   minWidth: 0,
                   maxWidth: horizontalLayout ? '100%' : controlSizing.reloadButtonWidth,
-                  minHeight: horizontalLayout ? (compact ? 30 : 34) : compact ? 38 : 42,
+                  minHeight: desktop ? 42 : horizontalLayout ? (compact ? 30 : 34) : compact ? 38 : 42,
                   paddingHorizontal: 0,
-                  paddingVertical: horizontalLayout ? (compact ? 3 : 4) : 7.5,
+                  paddingVertical: desktop ? 7 : horizontalLayout ? (compact ? 3 : 4) : 7.5,
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -829,7 +839,7 @@ export default function CombatHudDock({
               >
                 <Feather
                   name="refresh-cw"
-                  size={horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12}
+                  size={desktop ? 14 : horizontalLayout ? compact ? 8 : 10 : compact ? 10 : 12}
                   color={canReload ? colors.primary : colors.mutedForeground}
                 />
                 <Text
@@ -841,7 +851,7 @@ export default function CombatHudDock({
                     minWidth: 0,
                     flexShrink: 1,
                     color: canReload ? colors.primary : colors.mutedForeground,
-                    fontSize: horizontalLayout ? compact ? 5 : 7 : compact ? 6 : 8,
+                    fontSize: desktop ? 9 : horizontalLayout ? compact ? 5 : 7 : compact ? 6 : 8,
                     fontWeight: '900',
                     fontVariant: ['tabular-nums'],
                     textAlign: 'center',
@@ -881,11 +891,11 @@ export default function CombatHudDock({
                   backgroundColor: isWreckageEscaping ? colors.background : selected ? colors.secondary : colors.background,
                   opacity: isWreckageEscaping ? 0.45 : attacker ? 1 : 0.55,
                   alignSelf: horizontalLayout && slot === selectedWeaponSlot ? 'center' : undefined,
-                  minHeight: horizontalLayout ? (compact ? 68 : 72) : undefined,
+                   minHeight: desktop ? 84 : horizontalLayout ? (compact ? 68 : 72) : undefined,
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginBottom: 2 }}>
-                    <Text numberOfLines={1} style={{ flex: 1, color: isWreckageEscaping ? colors.mutedForeground : selected ? colors.primary : colors.mutedForeground, fontSize: 7, fontWeight: '800', letterSpacing: 0.5 }}>
+                    <Text numberOfLines={1} style={{ flex: 1, color: isWreckageEscaping ? colors.mutedForeground : selected ? colors.primary : colors.mutedForeground, fontSize: desktop ? 8 : 7, fontWeight: '800', letterSpacing: 0.5 }}>
                     {slot.hand.toUpperCase()}
                   </Text>
                   {selected && canToggleThisHeldWeapon ? (
@@ -901,7 +911,7 @@ export default function CombatHudDock({
                     minWidth: 0,
                     flexShrink: 1,
                     color: isWreckageEscaping ? colors.mutedForeground : colors.foreground,
-                    fontSize: compact ? 8 : 10,
+                    fontSize: desktop ? 11 : compact ? 8 : 10,
                     fontWeight: '800',
                   }}
                 >
@@ -916,7 +926,7 @@ export default function CombatHudDock({
                     minWidth: 0,
                     flexShrink: 1,
                     color: selected ? colors.primary : colors.mutedForeground,
-                    fontSize: 7,
+                    fontSize: desktop ? 9 : 7,
                     fontWeight: '800',
                     fontVariant: ['tabular-nums'],
                     textAlign: 'center',
@@ -1022,7 +1032,7 @@ export default function CombatHudDock({
                       minWidth: 0,
                       maxWidth: controlSizing.modeButtonWidth,
                       paddingHorizontal: 1,
-                      paddingVertical: 4,
+                      paddingVertical: desktop ? 6 : 4,
                       borderWidth: 1,
                       borderColor: isWreckageEscaping ? colors.border : isSelected ? colors.primary : colors.border,
                       borderRadius: 4,
@@ -1040,7 +1050,7 @@ export default function CombatHudDock({
                         minWidth: 0,
                         flexShrink: 1,
                         color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground,
-                        fontSize: compact ? 6 : 8,
+                         fontSize: desktop ? 10 : compact ? 6 : 8,
                         fontWeight: '900',
                         letterSpacing: 0.3,
                         textAlign: 'center',
@@ -1057,7 +1067,7 @@ export default function CombatHudDock({
                         minWidth: 0,
                         flexShrink: 1,
                         color: isSelected && !isWreckageEscaping ? colors.primaryForeground : colors.mutedForeground,
-                        fontSize: compact ? 6 : 7,
+                         fontSize: desktop ? 9 : compact ? 6 : 7,
                         textAlign: 'center',
                       }}
                     >
@@ -1076,16 +1086,16 @@ export default function CombatHudDock({
       <>
       {attacker?.isSwimming ? (
         <View testID="combat-hud-swimming-status" style={{ gap: 3 }}>
-          <Text style={{ color: colors.primary, fontSize: 8, fontWeight: '900' }}>{tr('SWIMMING · MOVEMENT COST ×3 AP')}</Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: 8 }}>{tr('Keep one hand free; apply the Swimming flotation limit.')}</Text>
+          <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('SWIMMING · MOVEMENT COST ×3 AP')}</Text>
+          <Text style={{ color: colors.mutedForeground, fontSize: desktop ? 9 : 8 }}>{tr('Keep one hand free; apply the Swimming flotation limit.')}</Text>
           {canEndSwimming ? (
             <TouchableOpacity
               testID="combat-hud-end-swimming"
               accessibilityRole="button"
               onPress={onEndSwimming}
-              style={{ minHeight: 25, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5, backgroundColor: colors.background }}
+              style={{ minHeight: desktop ? 34 : 25, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 5, backgroundColor: colors.background }}
             >
-              <Text style={{ color: colors.primary, fontSize: 8, fontWeight: '900' }}>{tr('GM: MARK SAFE ASHORE')}</Text>
+              <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('GM: MARK SAFE ASHORE')}</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -1096,10 +1106,10 @@ export default function CombatHudDock({
           accessibilityRole="button"
           accessibilityLabel={tr('Help a trapped ally; spend this turn')}
           onPress={onHelpCrew}
-          style={{ minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderColor: colors.primary, borderRadius: 5, backgroundColor: colors.background }}
+          style={{ minHeight: desktop ? 38 : 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderColor: colors.primary, borderRadius: 5, backgroundColor: colors.background }}
         >
-          <Feather name="user-plus" size={12} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontSize: 8, fontWeight: '900' }}>{tr('HELP CREW · SPEND TURN')}</Text>
+          <Feather name="user-plus" size={desktop ? 15 : 12} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontSize: desktop ? 10 : 8, fontWeight: '900' }}>{tr('HELP CREW · SPEND TURN')}</Text>
         </TouchableOpacity>
       ) : null}
       <View testID="combat-hud-action-controls" style={{ width: actionWidth, gap: 5 }}>
@@ -1114,7 +1124,7 @@ export default function CombatHudDock({
             style={{
               flex: 1,
               minWidth: 0,
-              minHeight: 34,
+              minHeight: desktop ? 42 : 34,
               alignItems: 'center',
               justifyContent: 'center',
               gap: 2,
@@ -1125,8 +1135,8 @@ export default function CombatHudDock({
               opacity: isWreckageEscaping ? 0.45 : 1,
             }}
           >
-            <Feather name="target" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : targeting ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : targeting ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+            <Feather name="target" size={desktop ? 18 : compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : targeting ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : targeting ? colors.primaryForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900' }}>
               {tr('TARGET')}
             </Text>
           </TouchableOpacity>
@@ -1141,7 +1151,7 @@ export default function CombatHudDock({
               style={{
                 flex: 1,
                 minWidth: 0,
-                minHeight: 34,
+                minHeight: desktop ? 42 : 34,
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 2,
@@ -1152,8 +1162,8 @@ export default function CombatHudDock({
                 opacity: isWreckageEscaping ? 0.45 : 1,
               }}
             >
-              <Feather name="navigation" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : drivingPanelOpen ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              <Feather name="navigation" size={desktop ? 18 : compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : drivingPanelOpen ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : drivingPanelOpen ? colors.primaryForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900' }}>
                 {tr(isVehicleCapsized ? 'CAPSIZED' : 'DRIVE')}
               </Text>
             </TouchableOpacity>
@@ -1168,7 +1178,7 @@ export default function CombatHudDock({
               style={{
                 flex: 1,
                 minWidth: 0,
-                minHeight: 34,
+                minHeight: desktop ? 42 : 34,
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 2,
@@ -1179,8 +1189,8 @@ export default function CombatHudDock({
                 opacity: canMove && !isWreckageEscaping ? 1 : 0.45,
               }}
             >
-              <Feather name="move" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : movementMode ? colors.primaryForeground : colors.primary} />
-              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : movementMode ? colors.primaryForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+              <Feather name="move" size={desktop ? 18 : compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : movementMode ? colors.primaryForeground : colors.primary} />
+              <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : movementMode ? colors.primaryForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900' }}>
                 {tr('MOVE')}
               </Text>
             </TouchableOpacity>
@@ -1197,7 +1207,7 @@ export default function CombatHudDock({
             style={{
               flex: 1,
               minWidth: 0,
-              minHeight: 34,
+              minHeight: desktop ? 42 : 34,
               alignItems: 'center',
               justifyContent: 'center',
               gap: 2,
@@ -1208,8 +1218,8 @@ export default function CombatHudDock({
               opacity: canAttack && !isWreckageEscaping ? 1 : 0.45,
             }}
           >
-            <Feather name="crosshair" size={compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : colors.primary} />
-            <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900' }}>
+            <Feather name="crosshair" size={desktop ? 18 : compact ? 12 : 15} color={isWreckageEscaping ? colors.mutedForeground : colors.primary} />
+            <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900' }}>
               {tr('ATTACK')}
             </Text>
           </TouchableOpacity>
@@ -1223,7 +1233,7 @@ export default function CombatHudDock({
           style={{
             flex: 1,
             minWidth: 0,
-            minHeight: 34,
+            minHeight: desktop ? 42 : 34,
             alignItems: 'center',
             justifyContent: 'center',
             gap: 3,
@@ -1234,8 +1244,8 @@ export default function CombatHudDock({
               opacity: !attacker || isVehicle || attacker.combatDevice || isWreckageEscaping ? 0.45 : 1,
           }}
         >
-          <Feather name="menu" size={compact ? 15 : 18} color={isWreckageEscaping ? colors.mutedForeground : colors.primary} />
-          <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: compact ? 0.2 : 0.8 }}>
+          <Feather name="menu" size={desktop ? 19 : compact ? 15 : 18} color={isWreckageEscaping ? colors.mutedForeground : colors.primary} />
+          <Text numberOfLines={1} style={{ color: isWreckageEscaping ? colors.mutedForeground : colors.primary, fontSize: desktop ? 10 : compact ? 6 : 8, fontWeight: '900', letterSpacing: compact ? 0.2 : 0.8 }}>
             {tr('ACTIONS')}
           </Text>
           </TouchableOpacity>
@@ -1248,7 +1258,7 @@ export default function CombatHudDock({
           disabled={!canEndTurn}
           onPress={onEndTurn}
           style={{
-            minHeight: 31,
+            minHeight: desktop ? 40 : 31,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1260,8 +1270,8 @@ export default function CombatHudDock({
             opacity: canEndTurn ? 1 : 0.5,
           }}
         >
-          <Feather name="skip-forward" size={compact ? 12 : 14} color={colors.primary} />
-          <Text style={{ color: colors.primary, fontSize: compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
+          <Feather name="skip-forward" size={desktop ? 16 : compact ? 12 : 14} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontSize: desktop ? 11 : compact ? 6 : 8, fontWeight: '900', letterSpacing: 0.3 }}>
             {tr(endTurnLabel)}
           </Text>
         </TouchableOpacity>

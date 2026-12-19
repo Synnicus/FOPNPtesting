@@ -366,14 +366,14 @@ function motionDelta(before, after) {
   return { x: after.x - before.x, y: after.y - before.y };
 }
 
-async function runCombatMotionCase(boardMode, attackType, hit) {
-  const id = `motion-${boardMode}-${attackType}-${hit ? 'hit' : 'miss'}`;
-  const now = await evaluate('Date.now()');
+async function runCombatMotionCase(boardMode, attackType, hit, source = 'local', motionOnly = false) {
+  const id = `motion-${boardMode}-${attackType}-${hit ? 'hit' : 'miss'}-${source}${motionOnly ? '-motion-only' : ''}`;
   await click('combat-hud-attack');
   await waitFor(
     `!!document.querySelector('[data-testid="combat-shot-test-attack-popup"]')`,
     `${boardMode} ${attackType} attack popup to open`,
   );
+  const now = await evaluate('Date.now()');
   const attackerId = await evaluate(
     `document.querySelector('[data-testid="combat-shot-test-attacker-id"]').textContent`,
   );
@@ -391,6 +391,8 @@ async function runCombatMotionCase(boardMode, attackType, hit) {
       boardMode: ${JSON.stringify(boardMode)},
       now: ${now},
       motionTiming: true,
+      source: ${JSON.stringify(source)},
+      motionOnly: ${JSON.stringify(motionOnly)},
     },
   }))`);
   await waitFor(
@@ -734,6 +736,8 @@ try {
       await runCombatMotionCase(mode, attackType, true);
       await runCombatMotionCase(mode, attackType, false);
     }
+    await runCombatMotionCase(mode, 'ranged', true, 'remote');
+    await runCombatMotionCase(mode, 'ranged', true, 'remote', true);
     for (const kind of kinds) {
       await runCase(kind, [true, false], mode, 1, true);
     }

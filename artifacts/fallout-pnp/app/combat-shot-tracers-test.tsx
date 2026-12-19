@@ -124,6 +124,7 @@ export default function CombatShotTracersTestScreen() {
         reducedMotion?: boolean;
         inFlight?: boolean;
         motionTiming?: boolean;
+        motionOnly?: boolean;
       }>).detail;
       if (!detail || !['ballistic', 'laser', 'plasma'].includes(detail.kind)
         || (detail.attackType !== undefined && !['ranged', 'melee'].includes(detail.attackType))
@@ -195,6 +196,9 @@ export default function CombatShotTracersTestScreen() {
       }));
       if (detail.source === 'remote') {
         const travelMs = animations[0]?.travelMs ?? 190;
+        const remoteStartedAt = detail.motionTiming
+          ? detail.now
+          : detail.now - travelMs - (detail.hits[0] ? 50 : 10);
         setShotAnimations([]);
         setRangedMotionAnimations([]);
         setMeleeAnimations([]);
@@ -205,17 +209,25 @@ export default function CombatShotTracersTestScreen() {
           attackerTokenId: attackerId,
           targetTokenId: targetId,
           outcome: detail.hits.some(Boolean) ? 'hit' : 'miss',
-          motion: {
-            kind: 'ranged',
-            from: { q: 1, r: 3 },
-            to: targetCell,
-            projectileKind: detail.kind,
-            color: PROJECTILE_COLORS[detail.kind],
-            hits: [...detail.hits],
-            startedAt: detail.now - travelMs - (detail.hits[0] ? 50 : 10),
-            delayMs: 0,
-            travelMs,
-          },
+          motion: detail.motionOnly
+            ? {
+                kind: 'rangedMotion',
+                hits: [...detail.hits],
+                startedAt: remoteStartedAt,
+                delayMs: 0,
+                travelMs,
+              }
+            : {
+                kind: 'ranged',
+                from: { q: 1, r: 3 },
+                to: targetCell,
+                projectileKind: detail.kind,
+                color: PROJECTILE_COLORS[detail.kind],
+                hits: [...detail.hits],
+                startedAt: remoteStartedAt,
+                delayMs: 0,
+                travelMs,
+              },
         }]);
         return;
       }

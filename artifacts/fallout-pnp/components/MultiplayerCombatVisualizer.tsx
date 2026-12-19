@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, View } from 'react-native';
+import { Modal, Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
@@ -17,7 +17,11 @@ import type { Fo3Appearance } from '@/context/types';
 import { hydrateSyncCharacter } from '@/data/multiplayerSync';
 import type { Fo3Record, Fo3RecordType } from '@/data/fo3/esm';
 import { createCombatFloatingText } from '@/data/combatFx';
-import type { BoardMeleeAnimation, BoardShotAnimation } from '@/data/combatShotVisuals';
+import {
+  createBoardRangedMotionAnimationsFromEvents,
+  type BoardMeleeAnimation,
+  type BoardShotAnimation,
+} from '@/data/combatShotVisuals';
 
 interface Props {
   visible: boolean;
@@ -41,6 +45,8 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
   const [creatorOpen, setCreatorOpen] = useState(false);
 
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const desktopLabels = Platform.OS === 'web' && windowWidth > windowHeight && windowWidth >= 900;
 
   const view = m?.syncedBoard;
   const summaries = m?.snapshot?.characters;
@@ -111,6 +117,10 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
       startedAt: motion.startedAt,
     } satisfies BoardMeleeAnimation];
   }), [combatFxEvents]);
+  const rangedMotionAnimations = useMemo(
+    () => createBoardRangedMotionAnimationsFromEvents(combatFxEvents),
+    [combatFxEvents],
+  );
 
   const onTap = (_cell: BoardCell, hit: BoardHit | null) => {
     if (hit?.kind === 'token') setSelectedId(hit.id);
@@ -238,7 +248,9 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
               shotAnimations={shotAnimations}
               meleeAnimations={meleeAnimations}
+              rangedMotionAnimations={rangedMotionAnimations}
               floatingCombatTexts={floatingCombatTexts}
+              desktopLabels={desktopLabels}
               cameraControlsEnabled
               centerRef={initialCenter}
               onTap={onTap}
@@ -261,6 +273,7 @@ export default function MultiplayerCombatVisualizer({ visible, onClose }: Props)
               dragTokenId={selectedId === ownCharacterId ? ownCharacterId : null}
               shotAnimations={shotAnimations}
               meleeAnimations={meleeAnimations}
+              rangedMotionAnimations={rangedMotionAnimations}
               floatingCombatTexts={floatingCombatTexts}
               initialFocusCell={token ? { q: token.q, r: token.r } : undefined}
               onTap={onTap}

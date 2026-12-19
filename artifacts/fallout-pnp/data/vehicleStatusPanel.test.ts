@@ -21,7 +21,7 @@ test('vehicle Status button sits beneath its portrait and opens a status popup f
   assert.ok(portraitPanel >= 0 && portraitPanel < statusButton && statusButton < centerControls);
   assert.ok(vehicleControls < crewButton && crewButton < vehicleStats && vehicleStats < centerControls);
   assert.match(dock.slice(statusButton, centerControls), /width: portraitWidth/);
-  assert.match(dock.slice(statusButton, centerControls), /minHeight: 21/);
+  assert.match(dock.slice(statusButton, centerControls), /minHeight: desktop \? 30 : 21/);
   assert.match(dock.slice(statusButton), /\{tr\('STATUS'\)\}/);
   assert.match(dock, /width: hasSelectedCharacter \? '100%'/);
   assert.match(visualizer, /'vehicleStatus'/);

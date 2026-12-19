@@ -27,6 +27,7 @@
 - [Vault Radio](fallout-pnp-vault-radio.md) — bundle the seven built-in tracks for offline playback; keep campaign station data metadata-only and remote custom tracks optional.
 - [Vault Radio interruptions](fallout-pnp-radio-interruptions.md) — background playback pauses and resumes on return; calls resume only when OS audio focus allows, without changing station or volume.
 - [ElevenLabs sound generation](elevenlabs-generation-concurrency.md) — use the connected API for effects and cap requests at four concurrent to avoid 429s.
+- [Generic beast voice variants](fallout-pnp-beast-voice-profiles.md) — preserve the approved original-pitch clips as Small; use the octave-down version for Generic Beast.
 - [Gemini image generation](gemini-image-generation.md) — use the user's separately paid Gemini integration; do not use the Replit AI proxy for image generation.
 - [Scrollable tab interaction](fallout-pnp-scrollable-tabs.md) — keep arrows, touch swipe, and mouse-drag support on overflowing tab strips.
 - [Post-merge database push](post-merge-db-push.md) — dependency installation plus Drizzle schema inspection needs more than a 20-second setup timeout.

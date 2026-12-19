@@ -65,6 +65,7 @@ import { useMobileWebLandscape } from '@/hooks/useMobileWebLandscape';
 import { useFloatingCalculatorEligible } from '@/hooks/useFloatingCalculatorEligible';
 import FloatingCalculatorWindow from './tactical/FloatingCalculatorWindow';
 import { MultiplayerStatusPill } from '@/components/MultiplayerLobby';
+import { createBoardRangedMotionAnimationsFromEvents } from '@/data/combatShotVisuals';
 import type {
   BoardCombatMotionFrame,
   BoardMeleeAnimation,
@@ -193,8 +194,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const { completeAction } = useAppTour();
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
-  const mobileLandscape = useMobileWebLandscape();
   const horizontalLayout = winW > winH;
+  const mobileLandscapeViewport = useMobileWebLandscape();
+  const desktopWeb = Platform.OS === 'web' && horizontalLayout && winW >= 900;
+  const mobileLandscape = mobileLandscapeViewport && !desktopWeb;
   const narrow = winW < 560;
   const floatingHud = mobileLandscape || (Platform.OS === 'web' && narrow);
   const app = useApp();
@@ -237,6 +240,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
       startedAt: motion.startedAt,
     } satisfies BoardMeleeAnimation];
   }), [combatFxEvents]);
+  const remoteRangedMotionAnimations = useMemo(
+    () => createBoardRangedMotionAnimationsFromEvents(combatFxEvents),
+    [combatFxEvents],
+  );
   const displayShotAnimations = useMemo(() => {
     const byId = new Map<string, BoardShotAnimation>();
     for (const animation of [...(p.shotAnimations ?? []), ...remoteShotAnimations]) byId.set(animation.id, animation);
@@ -247,6 +254,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     for (const animation of [...(p.meleeAnimations ?? []), ...remoteMeleeAnimations]) byId.set(animation.id, animation);
     return [...byId.values()];
   }, [p.meleeAnimations, remoteMeleeAnimations]);
+  const displayRangedMotionAnimations = useMemo(() => {
+    const byId = new Map<string, BoardRangedMotionAnimation>();
+    for (const animation of [...(p.rangedMotionAnimations ?? []), ...remoteRangedMotionAnimations]) {
+      byId.set(animation.id, animation);
+    }
+    return [...byId.values()];
+  }, [p.rangedMotionAnimations, remoteRangedMotionAnimations]);
   const fo3Active = useFo3Assets();
   const [showCollisionMeshes, setShowCollisionMeshes] = useState(false);
   const [fo3CreatorId, setFo3CreatorId] = useState<string | null>(null);
@@ -301,9 +315,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const [vehicleMovementActive, setVehicleMovementActive] = useState(false);
   const [helpCrewOpen, setHelpCrewOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(p.initialSelectedId ?? null);
-  /** Desktop landscape keeps the lower combat UI at the same width as the portrait phone layout. */
-  const desktopHud = !floatingHud && horizontalLayout && Platform.OS === 'web';
-  const DESKTOP_HUD_WIDTH = 440;
+  /** Desktop landscape gets a roomier dock without changing phone-sized web layouts. */
+  const desktopHud = desktopWeb;
+  const DESKTOP_HUD_WIDTH = Math.min(720, Math.max(560, Math.round(winW * 0.34)));
   const horizontalHudLayout = horizontalLayout || (floatingHud && !!selectedId);
   const [targetDistanceDismissed, setTargetDistanceDismissed] = useState(false);
   const [targetPromptHeight, setTargetPromptHeight] = useState(0);
@@ -394,7 +408,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
   const landscapeRightToolbarTop = landscapeHeaderControlsAtRight ? topPad + 38 : 8;
   const landscapeDockWidth = Math.min(520, Math.max(360, Math.round(landscapeContentWidth * 0.54)));
   const floatingHudWidth = Math.min(
-    mobileLandscape ? landscapeDockWidth : 440,
+    mobileLandscape ? landscapeDockWidth : desktopHud ? DESKTOP_HUD_WIDTH : 440,
     Math.max(0, landscapeContentWidth - 16),
   );
   const floatingHudLeft = sideL + Math.max(0, (landscapeContentWidth - floatingHudWidth) / 2);
@@ -1924,6 +1938,12 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
           zIndex: 31,
           elevation: 16,
           backgroundColor: c.background,
+        } : desktopWeb ? {
+          flexDirection: 'row',
+          alignItems: 'stretch',
+          minHeight: 110,
+          borderBottomWidth: 1,
+          borderBottomColor: c.border,
         } : {
           flexDirection: 'row',
           alignItems: 'stretch',
@@ -1935,13 +1955,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
             ref={initiativeScrollRef}
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ flex: 1, minWidth: 0, minHeight: mobileLandscape ? 40 : 88, height: mobileLandscape ? 40 : undefined }}
+            style={{ flex: 1, minWidth: 0, minHeight: mobileLandscape ? 40 : desktopWeb ? 110 : 88, height: mobileLandscape ? 40 : undefined }}
             contentContainerStyle={{
-              gap: mobileLandscape ? 3 : 5,
-              paddingHorizontal: mobileLandscape ? 2 : 6,
-              paddingVertical: mobileLandscape ? 0 : 6,
+              gap: mobileLandscape ? 3 : desktopWeb ? 8 : 5,
+              paddingHorizontal: mobileLandscape ? 2 : desktopWeb ? 10 : 6,
+              paddingVertical: mobileLandscape ? 0 : desktopWeb ? 8 : 6,
               alignItems: 'center',
-              height: mobileLandscape ? 40 : undefined,
+              height: mobileLandscape ? 40 : desktopWeb ? 110 : undefined,
             }}
             onLayout={event => {
               initiativeViewportWidthRef.current = event.nativeEvent.layout.width;
@@ -2016,10 +2036,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 }}
                 onPress={() => { if (characterId) selectInitiativeCombatant(characterId); }}
                 style={{
-                  width: mobileLandscape ? Math.round(78 * 0.8) : narrow ? 82 : 94,
-                  minHeight: mobileLandscape ? Math.round(42 * 0.8) : 82,
-                  paddingHorizontal: mobileLandscape ? 2 : 4,
-                  paddingVertical: mobileLandscape ? 0 : 4,
+                  width: mobileLandscape ? Math.round(78 * 0.8) : desktopWeb ? 136 : narrow ? 82 : 94,
+                  minHeight: mobileLandscape ? Math.round(42 * 0.8) : desktopWeb ? 96 : 82,
+                  paddingHorizontal: mobileLandscape ? 2 : desktopWeb ? 8 : 4,
+                  paddingVertical: mobileLandscape ? 0 : desktopWeb ? 7 : 4,
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: mobileLandscape ? 0 : 2,
@@ -2038,11 +2058,11 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   opacity: !characterId || pendingPlacement ? 0.45 : e.hasActed && !role.isActive ? 0.72 : 1,
                 }}
               >
-                <View style={{ width: '100%', minHeight: mobileLandscape ? 6 : 11, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                <View style={{ width: '100%', minHeight: mobileLandscape ? 6 : desktopWeb ? 20 : 11, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: desktopWeb ? 4 : 2 }}>
                   {badges.map((badge, index) => (
                     <View key={`${badge.label}-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
-                      <Feather name={badge.icon} size={mobileLandscape ? 6 : 8} color={badge.color} />
-                      <Text numberOfLines={1} style={{ color: badge.color, fontSize: mobileLandscape ? 5 : 7, fontWeight: '900', letterSpacing: 0.15 }}>
+                      <Feather name={badge.icon} size={mobileLandscape ? 6 : desktopWeb ? 10 : 8} color={badge.color} />
+                      <Text numberOfLines={1} style={{ color: badge.color, fontSize: mobileLandscape ? 5 : desktopWeb ? 9 : 7, fontWeight: '900', letterSpacing: 0.15 }}>
                         {badge.label}
                       </Text>
                     </View>
@@ -2056,10 +2076,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                       accessibilityLabel="Open 3D character creator"
                       onPress={() => setFo3CreatorId(actor.id)}
                     >
-                      <CombatantPortrait character={actor} size={mobileLandscape ? 20 : 34} active={role.isActive} />
+                      <CombatantPortrait character={actor} size={mobileLandscape ? 20 : desktopWeb ? 42 : 34} active={role.isActive} />
                     </Touch>
                   ) : (
-                    <CombatantPortrait character={actor} size={mobileLandscape ? 20 : 34} active={role.isActive} />
+                    <CombatantPortrait character={actor} size={mobileLandscape ? 20 : desktopWeb ? 42 : 34} active={role.isActive} />
                   )}
                   {fo3Active && actor && fo3CreatorId === actor.id && renderedBoard.tokens.find(t => t.characterId === actor.id) ? (
                     <Fo3CharacterCreatorModal
@@ -2076,10 +2096,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                     </View>
                   ) : null}
                 </View>
-                  <Text numberOfLines={1} style={{ width: '100%', color: c.text, textAlign: 'center', fontSize: mobileLandscape ? 6 : 8, fontWeight: '800' }}>
+                  <Text numberOfLines={1} style={{ width: '100%', color: c.text, textAlign: 'center', fontSize: mobileLandscape ? 6 : desktopWeb ? 13 : 8, fontWeight: '800' }}>
                   {actor?.name ?? e.name}
                 </Text>
-                <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, textAlign: 'center', fontSize: mobileLandscape ? 5 : 7 }}>
+                <Text numberOfLines={1} style={{ width: '100%', color: c.mutedForeground, textAlign: 'center', fontSize: mobileLandscape ? 5 : desktopWeb ? 10 : 7 }}>
                   {tr(t ? 'HP {0}/{1} AP {2}/{3}' : 'HP {0}/{1} AP {2}/{3} off board', e.currentHp, e.maxHp, e.currentAP, e.maxAP)}
                 </Text>
               </Touch>
@@ -2117,8 +2137,8 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               }
               shotAnimations={displayShotAnimations}
               meleeAnimations={displayMeleeAnimations}
-              rangedMotionAnimations={p.rangedMotionAnimations}
-              floatingCombatTexts={floatingCombatTexts}
+              rangedMotionAnimations={displayRangedMotionAnimations}
+               floatingCombatTexts={floatingCombatTexts}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
               onCombatMotionFrame={p.onCombatMotionFrame}
@@ -2148,8 +2168,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               facingPreview={displayedFacingPreview}
               shotAnimations={displayShotAnimations}
               meleeAnimations={displayMeleeAnimations}
-              rangedMotionAnimations={p.rangedMotionAnimations}
+              rangedMotionAnimations={displayRangedMotionAnimations}
               floatingCombatTexts={floatingCombatTexts}
+              desktopLabels={desktopWeb}
               shotNow={p.shotNow}
               onShotFrame={p.onShotFrame}
               onVehicleMovementActive={setVehicleMovementActive}
@@ -2737,8 +2758,9 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                 : hudLogEntries}
               onOpenCombatLog={() => setShowCombatLog(true)}
               showLogButton={!floatingHud || !!selectedId}
-              compact={narrow || desktopHud}
+              compact={narrow}
               landscape={floatingHud || desktopHud}
+              desktop={desktopHud}
               horizontalLayout={horizontalHudLayout}
               horizontalLayoutWidth={floatingHud ? floatingHudWidth : desktopHud ? Math.min(DESKTOP_HUD_WIDTH, landscapeContentWidth - 16) : landscapeContentWidth}
               bottomInset={floatingHud || desktopHud

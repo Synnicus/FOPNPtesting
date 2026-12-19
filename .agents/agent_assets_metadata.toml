@@ -19,14 +19,14 @@ content_type = "audio/mpeg"
 id = "5EcDIT60q4KX4z35sUVEP"
 uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-generic-beast-hit.mp3"
 type = "audio"
-title = "Generic beast hurt sound"
-description = "New ElevenLabs-generated sharp, guttural growl and aggressive yelp used for the generic beast hit reaction."
+title = "Generic Beast — Hit"
+description = "Current generic-beast hit sound, pitch-shifted down one octave."
 logical_id = "a5fec69f-7a44-4a9d-bbfc-823b893863f4"
-content_hash = "sha256:756b8c27da8b758387716bfb9155b112f836410e4926984fb0d0e21d9221353c"
-size = 17179
-mtime_ms = 1792709822121
-storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/a5fec69f-7a44-4a9d-bbfc-823b893863f4/a5949ae5-8c95-4847-8d50-26ab32512db3"
-storage_version_token = "1792709842256899"
+content_hash = "sha256:fc5937301a7694614869d814cee81def82002a8688de9a3bc71e0742e7f40b1a"
+size = 27629
+mtime_ms = 1797657375434
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/a5fec69f-7a44-4a9d-bbfc-823b893863f4/520457a9-db2e-43d4-8e85-46703ae0b54d"
+storage_version_token = "1797658073460215"
 content_type = "audio/mpeg"
 
 [[outputs]]
@@ -70,3 +70,45 @@ mtime_ms = 1792985363400
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/a9d95e85-8c7b-479d-bc0f-c0af6ebf8a4f/049d6445-063a-4c29-bd01-9d5c677ac199"
 storage_version_token = "1792985393811901"
 content_type = "image/png"
+
+[[outputs]]
+id = "SJNSCvWMP4Nwtz9LbdLju"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-generic-beast-down.mp3"
+type = "audio"
+title = "Generic Beast — Down"
+description = "Current generic-beast down sound, pitch-shifted down one octave."
+logical_id = "4bb6ee4b-be76-43b4-975e-b8666097a0b5"
+content_hash = "sha256:550a402d50b641991a2d483282479146adbd1e569b846797f46ff9d290b42c5a"
+size = 51453
+mtime_ms = 1797657376182
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/4bb6ee4b-be76-43b4-975e-b8666097a0b5/53f0dedc-1890-417e-8765-af8b221207c3"
+storage_version_token = "1797658073881376"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "GZqnkRxXkFYGXl5llJihQ"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-generic-beast-small-hit.mp3"
+type = "audio"
+title = "Generic Beast - Small — Hit"
+description = "Original-pitch generic-beast hit sound, now used for Generic Beast - Small."
+logical_id = "5b148c3b-705a-482e-8023-3c9cb5b7e16f"
+content_hash = "sha256:612bd39751c96426b8b1504231276e512f4f4db93b78d87795dda84b57f3af58"
+size = 18433
+mtime_ms = 1797657374696
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/5b148c3b-705a-482e-8023-3c9cb5b7e16f/e6627375-abad-4619-9625-1057dea68392"
+storage_version_token = "1797658074323729"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "Mwe_RFic6_pHIokRY9F_X"
+uri = "file://artifacts/fallout-pnp/assets/combat-generated/voice-generic-beast-small-down.mp3"
+type = "audio"
+title = "Generic Beast - Small — Down"
+description = "Original-pitch generic-beast down sound, now used for Generic Beast - Small."
+logical_id = "6b35ff3a-3b4d-4550-aba4-e79663d1801c"
+content_hash = "sha256:ec2c3be0ea2a1dfa22be01e4d49e1402bc3e2317d22b34f7d212925e92e1b834"
+size = 34315
+mtime_ms = 1797657374707
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:edcffca3-783b-418a-919c-31872dda788e/6b35ff3a-3b4d-4550-aba4-e79663d1801c/62ee7cb6-2c56-4b5e-92c8-ea3a4793b95f"
+storage_version_token = "1797658074818236"
+content_type = "audio/mpeg"

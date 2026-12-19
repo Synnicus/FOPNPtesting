@@ -94,6 +94,9 @@ test('human and ghoul voice variants are selectable and explicit character overr
   const profileIds = new Set(COMBAT_VOICE_PROFILES.map(profile => profile.id));
   const choices: CombatVoiceProfileId[] = ['humanMale', 'humanFemale', 'ghoulMale', 'ghoulFemale'];
   for (const id of choices) assert.ok(profileIds.has(id));
+  assert.equal(COMBAT_VOICE_PROFILES.find(profile => profile.id === 'genericBeast')?.label, 'Generic Beast');
+  assert.equal(COMBAT_VOICE_PROFILES.find(profile => profile.id === 'genericBeastSmall')?.label, 'Generic Beast - Small');
+  assert.ok(profileIds.has('genericBeastSmall'));
   assert.equal(COMBAT_WEAPON_SOUND_PROFILES.length, 35);
   const character = {
     name: 'Mara',

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   createBoardMeleeAnimation,
   createBoardRangedMotionAnimations,
+  createBoardRangedMotionAnimationsFromEvents,
   createBoardShotAnimations,
   createCinematicShotAnimations,
   CINEMATIC_ATTACKER_HOLD_MS,
@@ -17,6 +18,7 @@ import {
   SHOT_RECOIL_DURATION_MS,
   shotAnimationDurationMs,
 } from './combatShotVisuals.ts';
+import type { CombatFxEvent } from './combatFx.ts';
 
 const weapon = {
   category: 'smallGuns',
@@ -120,6 +122,54 @@ test('ranged motion follows projectile timing and supplies timing for non-projec
   assert.equal(fallbackMotion[0].travelMs, 180);
   assert.equal(fallbackMotion[1].delayMs, 70);
   assert.ok(rangedMotionAnimationDurationMs(fallbackMotion) > fallbackMotion[1].delayMs);
+});
+
+test('remote ranged events animate recoil and impact with and without projectiles', () => {
+  const events: CombatFxEvent[] = [
+    {
+      id: 'remote-shot',
+      createdAt: 1000,
+      kind: 'attack',
+      attackerTokenId: 'a',
+      targetTokenId: 'd',
+      motion: {
+        kind: 'ranged',
+        from: { q: 0, r: 0 },
+        to: { q: 4, r: 0 },
+        projectileKind: 'ballistic',
+        color: '#f4d23c',
+        hits: [true, false],
+        startedAt: 1000,
+        delayMs: 10,
+        travelMs: 190,
+      },
+    },
+    {
+      id: 'remote-custom-ranged',
+      createdAt: 1000,
+      kind: 'attack',
+      attackerTokenId: 'a',
+      targetTokenId: 'd',
+      motion: {
+        kind: 'rangedMotion',
+        hits: [true],
+        startedAt: 1000,
+        delayMs: 0,
+        travelMs: 180,
+      },
+    },
+  ];
+  const animations = createBoardRangedMotionAnimationsFromEvents(events);
+  assert.deepEqual(animations.map(animation => animation.id), [
+    'remote-shot-ranged-0',
+    'remote-shot-ranged-1',
+    'remote-custom-ranged-ranged-0',
+  ]);
+  assert.deepEqual(animations.map(({ hit, delayMs, travelMs }) => ({ hit, delayMs, travelMs })), [
+    { hit: true, delayMs: 10, travelMs: 190 },
+    { hit: false, delayMs: 80, travelMs: 190 },
+    { hit: true, delayMs: 0, travelMs: 180 },
+  ]);
 });
 
 test('melee motions lunge to an apex, recover, then shake a hit defender briefly', () => {

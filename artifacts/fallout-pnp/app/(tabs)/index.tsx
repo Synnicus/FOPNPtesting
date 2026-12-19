@@ -2256,7 +2256,7 @@ export default function CombatScreen() {
         })
       : null;
     setMeleeAnimations(melee ? [melee] : []);
-    const rangedMotion = showBoard && boardSource && boardTarget && weapon && isRangedWeapon(weapon)
+    const rangedMotion = boardSource && boardTarget && weapon && isRangedWeapon(weapon)
       ? createBoardRangedMotionAnimations({
           id: sequenceId,
           attackerId,
@@ -2282,6 +2282,14 @@ export default function CombatScreen() {
           }
         : isMeleeOrUnarmed && boardSource && boardTarget
           ? { kind: 'melee', hit: hits.some(Boolean), startedAt }
+          : rangedMotion.length
+            ? {
+                kind: 'rangedMotion',
+                hits: [...hits],
+                startedAt,
+                delayMs: rangedMotion[0].delayMs,
+                travelMs: rangedMotion[0].travelMs,
+              }
           : undefined;
       const combatFx: CombatFxEvent = {
         id: sequenceId,
@@ -2300,7 +2308,7 @@ export default function CombatScreen() {
       pendingCombatFxRef.current.set(fxOwnerId, combatFx);
       publishLocalCombatFx(combatFx);
     }
-    setRangedMotionAnimations(rangedMotion);
+    setRangedMotionAnimations(showBoard ? rangedMotion : []);
     if (melee) {
       meleeAnimationTimer.current = setTimeout(() => {
         setMeleeAnimations(current => current[0]?.id === melee.id ? [] : current);

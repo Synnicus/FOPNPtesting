@@ -8,6 +8,8 @@ import { calculateCombatHudSizing } from '../components/tactical/combatHudSizing
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const dock = readFileSync(resolve(testDirectory, '../components/tactical/CombatHudDock.tsx'), 'utf8');
 const modal = readFileSync(resolve(testDirectory, '../components/CombatVisualizerModal.tsx'), 'utf8');
+const boardCanvas = readFileSync(resolve(testDirectory, '../components/tactical/BoardCanvas.tsx'), 'utf8');
+const multiplayerVisualizer = readFileSync(resolve(testDirectory, '../components/MultiplayerCombatVisualizer.tsx'), 'utf8');
 const screen = readFileSync(resolve(testDirectory, '../app/(tabs)/index.tsx'), 'utf8');
 const floatingCalculator = readFileSync(resolve(testDirectory, '../components/tactical/FloatingCalculatorWindow.tsx'), 'utf8');
 
@@ -100,7 +102,7 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(dock, /alignItems: horizontalLayout \? 'stretch' : 'center'/);
   assert.match(dock, /minHeight: compactLabel \? 21/);
   assert.match(dock, /\{tr\('LOG'\)\}/);
-  assert.match(dock, /Feather name="book-open" size=\{compact \? 10 : 12\}/);
+  assert.match(dock, /Feather name="book-open" size=\{desktop \? 14 : compact \? 10 : 12\}/);
   assert.match(dock, /testID="combat-hud-character-utility-buttons"[\s\S]*?justifyContent: 'flex-end'/);
   assert.match(dock, /horizontalCharacterPanelWidth = horizontalLayout[\s\S]*?horizontalLogSize = horizontalLayout/);
   assert.match(dock, /size=\{portraitDisplayHeight\}/);
@@ -108,7 +110,8 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(dock, /testID="combat-hud-selected-character-name"[\s\S]*?testID="combat-hud-token-settings"/);
   assert.match(dock, /horizontalLayout\s*\?\s*Math\.min\(124, Math\.max\(62, Math\.round\(horizontalLayoutWidth \* 0\.16\)\)\)/);
   assert.match(modal, /const horizontalHudLayout = horizontalLayout \|\| \(floatingHud && !!selectedId\)/);
-  assert.match(modal, /compact=\{narrow \|\| desktopHud\}/);
+  assert.match(modal, /compact=\{narrow\}/);
+  assert.match(modal, /desktop=\{desktopHud\}/);
   assert.match(modal, /landscape=\{floatingHud \|\| desktopHud\}/);
   assert.match(modal, /horizontalLayout=\{horizontalHudLayout\}/);
   assert.match(modal, /horizontalLayoutWidth=\{floatingHud \? floatingHudWidth : desktopHud \? Math\.min\(DESKTOP_HUD_WIDTH, landscapeContentWidth - 16\) : landscapeContentWidth\}/);
@@ -124,9 +127,21 @@ test('selected mobile HUD splits the compact combat-log readout from the portrai
   assert.match(modal, /buttonWidth=\{mobileLandscape \? floatingHudLogSize : undefined\}/);
 });
 
+test('desktop browser combat UI enlarges the HUD, initiative cards, and 2D token labels', () => {
+  assert.match(modal, /const desktopWeb = Platform\.OS === 'web' && horizontalLayout && winW >= 900/);
+  assert.match(modal, /minHeight: mobileLandscape \? 40 : desktopWeb \? 110 : 88/);
+  assert.match(modal, /desktopWeb \? 136 : narrow \? 82 : 94/);
+  assert.match(modal, /desktop=\{desktopHud\}/);
+  assert.match(modal, /desktopLabels=\{desktopWeb\}/);
+  assert.match(dock, /fontSize: desktop \? 10 : compact \? 6 : 8/);
+  assert.match(boardCanvas, /testID=\{`tactical-board-token-label-background-\$\{t\.characterId\}`\}/);
+  assert.match(boardCanvas, /fontSize=\{props\.desktopLabels \? desktopLabelFontSize : 10 \/ view\.z\}/);
+  assert.match(multiplayerVisualizer, /const desktopLabels = Platform\.OS === 'web' && windowWidth > windowHeight && windowWidth >= 900/);
+});
+
 test('weapon, reload, and fire-mode controls use the measured center width', () => {
   assert.match(modal, /Math\.max\(0, landscapeContentWidth - 16\)/);
-  assert.match(modal, /Math\.min\([\s\S]*?mobileLandscape \? landscapeDockWidth : 440,[\s\S]*?Math\.max\(0, landscapeContentWidth - 16\)/);
+  assert.match(modal, /Math\.min\([\s\S]*?mobileLandscape \? landscapeDockWidth : desktopHud \? DESKTOP_HUD_WIDTH : 440,[\s\S]*?Math\.max\(0, landscapeContentWidth - 16\)/);
   assert.match(dock, /Math\.min\(136, Math\.max\(72, Math\.round\(Math\.min\(viewportWidth, horizontalLayout \? horizontalLayoutWidth : viewportWidth\) \* 0\.21\)\)\)/);
   assert.match(dock, /\{!horizontalLayout \? <View style=\{\{ gap: 3 \}\}>/);
   assert.match(dock, /justifyContent: horizontalLayout \? 'flex-start' : 'center'/);
@@ -138,12 +153,12 @@ test('weapon, reload, and fire-mode controls use the measured center width', () 
   assert.match(dock, /testID="combat-hud-fire-modes"[\s\S]*?flexWrap: 'wrap'/);
   assert.match(dock, /width: controlSizing\.modeButtonWidth/);
   assert.match(dock, /maxWidth: controlSizing\.modeButtonWidth/);
-  assert.match(dock, /minHeight: horizontalLayout \? \(compact \? 30 : 34\)/);
+  assert.match(dock, /minHeight: desktop \? 42 : horizontalLayout \? \(compact \? 30 : 34\)/);
   assert.match(dock, /width: weaponButtonWidth/);
   assert.match(dock, /overflow: 'hidden'/);
   assert.match(dock, /paddingVertical: horizontalLayout \? \(compact \? 5 : 6\) : 18/);
-  assert.match(dock, /paddingVertical: horizontalLayout \? \(compact \? 3 : 4\) : 7\.5/);
-  assert.match(dock, /horizontalLayout \? \(compact \? 68 : 72\) : undefined/);
+  assert.match(dock, /paddingVertical: desktop \? 7 : horizontalLayout \? \(compact \? 3 : 4\) : 7\.5/);
+  assert.match(dock, /desktop \? 84 : horizontalLayout \? \(compact \? 68 : 72\) : undefined/);
   assert.match(dock, /testID="combat-hud-center-controls"[\s\S]*?testID="combat-hud-action-controls"/);
   assert.match(dock, /testID="combat-hud-weapon-name"[\s\S]*?numberOfLines=\{2\}[\s\S]*?ellipsizeMode="tail"/);
   assert.match(dock, /testID="combat-hud-weapon-ammo-summary"[\s\S]*?numberOfLines=\{1\}[\s\S]*?ellipsizeMode="tail"/);

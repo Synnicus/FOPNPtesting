@@ -380,7 +380,7 @@ test('landscape visualizer stacks header actions above right-side tools when the
   assert.match(visualizer, /top: landscapeRightToolbarTop/);
   assert.match(visualizer, /Math\.max\(mapViewportTop \+ 16 \+ rightToolbarHeight, landscapeRightToolbarTop \+ rightToolbarHeight \+ 16\)/);
   assert.match(visualizer, /width: mobileLandscape \? Math\.round\(78 \* 0\.8\)/);
-  assert.match(visualizer, /size=\{mobileLandscape \? 20 : 34\}/);
+  assert.match(visualizer, /size=\{mobileLandscape \? 20 : desktopWeb \? 42 : 34\}/);
 });
 
 test('initiative strip is omitted when no initiative order exists', () => {

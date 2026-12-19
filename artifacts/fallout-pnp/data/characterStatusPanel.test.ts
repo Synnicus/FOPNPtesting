@@ -11,7 +11,7 @@ const visualizer = readFileSync(resolve(testDirectory, '../components/CombatVisu
 const panel = readFileSync(resolve(testDirectory, '../components/tactical/CharacterStatusPanel.tsx'), 'utf8');
 
 test('selected character portrait is enlarged and framed, with Status beneath the name', () => {
-  assert.match(dock, /const portraitHeight = landscape \? 46 : compact \? 50 : 64/);
+  assert.match(dock, /const portraitHeight = desktop \? 62 : landscape \? 46 : compact \? 50 : 64/);
   assert.match(dock, /frameWidth=\{portraitFrameWidth\}/);
   assert.match(portrait, /const radius = portraitFrame \? Math\.max\(4/);
 

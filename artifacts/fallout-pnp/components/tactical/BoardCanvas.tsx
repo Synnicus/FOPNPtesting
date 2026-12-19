@@ -68,6 +68,7 @@ interface Props {
   meleeAnimations?: readonly BoardMeleeAnimation[];
   rangedMotionAnimations?: readonly BoardRangedMotionAnimation[];
   floatingCombatTexts?: readonly CombatFloatingText[];
+  desktopLabels?: boolean;
   shotNow?: number;
   onShotFrame?: (frames: readonly BoardShotRenderFrame[]) => void;
   onVehicleMovementActive?: (active: boolean) => void;
@@ -681,6 +682,10 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
     const crew = ch?.vehicle
       ? vehicleCrewIds(ch).map(id => charOf(id)).filter((member): member is Character => !!member && !member.inStorage)
       : [];
+    const tokenLabel = (ch?.name ?? '?').slice(0, 14);
+    const tokenLabelY = p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14);
+    const desktopLabelFontSize = 12 / view.z;
+    const desktopLabelWidth = Math.min(150, Math.max(34, tokenLabel.length * 7 + 18)) / view.z;
     return (
       <G key={t.characterId} testID={`tactical-board-token-${t.characterId}`}
         opacity={drag?.kind === 'token' && drag.id === t.characterId ? 0.45 : 1}
@@ -880,21 +885,40 @@ const BoardCanvas = forwardRef<BoardCanvasHandle, Props>(function BoardCanvas(pr
             </G>
           );
         })}
+        {props.desktopLabels ? (
+          <Rect
+            testID={`tactical-board-token-label-background-${t.characterId}`}
+            x={p.x - desktopLabelWidth / 2}
+            y={tokenLabelY - 16 / view.z}
+            width={desktopLabelWidth}
+            height={21 / view.z}
+            rx={4 / view.z}
+            fill={c.background}
+            stroke={c.primary}
+            strokeWidth={1 / view.z}
+          />
+        ) : null}
         <SvgText testID={`tactical-board-token-label-${t.characterId}`}
-          x={p.x} y={p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14)}
-          fontFamily="Inter_700Bold" fontSize={10 / view.z} fontWeight="700" fill={c.text}
-          stroke={c.background} strokeWidth={2 / view.z} strokeLinejoin="round" textAnchor="middle">
-          {(ch?.name ?? '?').slice(0, 14)}
+          x={p.x} y={tokenLabelY}
+          fontFamily="Inter_700Bold"
+          fontSize={props.desktopLabels ? desktopLabelFontSize : 10 / view.z}
+          fontWeight="700"
+          fill={c.text}
+          stroke={c.background}
+          strokeWidth={props.desktopLabels ? 0.5 / view.z : 2 / view.z}
+          strokeLinejoin="round"
+          textAnchor="middle">
+          {tokenLabel}
         </SvgText>
         {(() => {
           const player = multiplayer?.playerForCharacter(t.characterId);
           if (!player) return null;
-          const y = p.y + tokenR + (crew.length > 0 ? 28 : apCount > 0 ? 19 : 14) + 10;
+          const y = tokenLabelY + (props.desktopLabels ? 15 : 10);
           const name = player.displayName.slice(0, 16);
           const barsX = p.x + name.length * 2.3 + 4;
           return (
             <G testID={`tactical-board-token-player-${t.characterId}`}>
-              <SvgText x={p.x} y={y} fontFamily="Inter_700Bold" fontSize={9 / view.z} fontWeight="700"
+              <SvgText x={p.x} y={y} fontFamily="Inter_700Bold" fontSize={(props.desktopLabels ? 10 : 9) / view.z} fontWeight="700"
                 fill={c.primary} stroke={c.background} strokeWidth={2 / view.z} strokeLinejoin="round" textAnchor="middle">{name}</SvgText>
               {player.speaking ? [0, 1, 2].map(i => {
                 const h = 2 + ((voicePhase + i * 2) % 6 < 3 ? (voicePhase + i * 2) % 6 : 6 - ((voicePhase + i * 2) % 6)) * 2;

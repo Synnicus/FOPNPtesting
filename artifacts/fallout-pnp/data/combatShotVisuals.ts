@@ -1,5 +1,6 @@
 import type { Weapon } from '@/context/types';
 import type { BoardCell } from './tacticalBoard';
+import type { CombatFxEvent } from './combatFx';
 
 export type ProjectileKind = 'ballistic' | 'laser' | 'plasma';
 
@@ -205,6 +206,30 @@ export function createBoardRangedMotionAnimations(input: {
     delayMs: index * FALLBACK_RANGED_SHOT_SPACING_MS,
     travelMs: FALLBACK_RANGED_TRAVEL_MS,
   }));
+}
+
+export function createBoardRangedMotionAnimationsFromEvents(
+  events: readonly CombatFxEvent[],
+): BoardRangedMotionAnimation[] {
+  return events.flatMap(event => {
+    const motion = event.motion;
+    if ((motion?.kind !== 'ranged' && motion?.kind !== 'rangedMotion')
+      || !event.attackerTokenId || !event.targetTokenId) return [];
+    const shots = motion.hits.map((hit, index) => ({
+      hit,
+      startedAt: motion.startedAt,
+      delayMs: motion.delayMs + index * 70,
+      travelMs: motion.travelMs,
+    }));
+    return createBoardRangedMotionAnimations({
+      id: event.id,
+      attackerId: event.attackerTokenId,
+      defenderId: event.targetTokenId,
+      hits: motion.hits,
+      startedAt: motion.startedAt,
+      shots,
+    });
+  });
 }
 
 export function sampleShotRecoil(shot: Pick<BoardShotAnimation, 'startedAt' | 'delayMs'>, now: number): number {

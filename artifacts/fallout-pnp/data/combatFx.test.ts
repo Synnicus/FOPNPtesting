@@ -4,6 +4,7 @@ import {
   formatCombatFloatingText,
   isCombatFxEvent,
   normalizeCombatFxEventTimestamps,
+  sampleCombatFloatingText,
   type CombatFxEvent,
 } from './combatFx.ts';
 
@@ -47,6 +48,42 @@ test('combat FX receiver timestamps keep remote animations visible despite clock
     assert.equal(normalized.motion.from.q, event.motion?.kind === 'ranged' ? event.motion.from.q : -1);
   }
   assert.equal(event.createdAt, 1_700_000_000_000, 'normalization does not mutate the sender event');
+});
+
+test('ranged body-motion events validate without requiring projectile visuals', () => {
+  const motionOnlyEvent: CombatFxEvent = {
+    ...event,
+    motion: {
+      kind: 'rangedMotion',
+      hits: [true, false],
+      startedAt: event.createdAt,
+      delayMs: 0,
+      travelMs: 180,
+    },
+  };
+  assert.equal(isCombatFxEvent(motionOnlyEvent), true);
+  assert.equal(isCombatFxEvent({
+    ...motionOnlyEvent,
+    motion: { ...motionOnlyEvent.motion!, hits: [] },
+  }), false);
+});
+
+test('floating combat text rises more slowly, holds three times longer, then fades', () => {
+  const floating = {
+    id: 'floating-1',
+    targetTokenId: 'target-2',
+    text: 'HIT!',
+    startedAt: 1_000,
+    color: '#f4d23c',
+  };
+  assert.deepEqual(sampleCombatFloatingText(floating, 2_000), {
+    yOffset: -7,
+    opacity: 1,
+    visible: true,
+  });
+  assert.equal(sampleCombatFloatingText(floating, 5_080).opacity, 1);
+  assert.equal(sampleCombatFloatingText(floating, 5_400).opacity, 0.5);
+  assert.equal(sampleCombatFloatingText(floating, 5_720).visible, false);
 });
 
 test('floating hit text sequences damage before its status line', () => {
