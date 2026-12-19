@@ -3,7 +3,11 @@ import { Platform, Text, View } from 'react-native';
 import BoardCanvas from '@/components/tactical/BoardCanvas';
 import Board3DCanvas from '@/components/tactical/Board3DCanvas';
 import { useApp } from '@/context/AppContext';
-import { useOptionalMultiplayer } from '@/context/MultiplayerContext';
+import {
+  getSuppressedCombatFxEchoRetryCountForTest,
+  setCombatFxEchoSuppressedForTest,
+  useOptionalMultiplayer,
+} from '@/context/MultiplayerContext';
 import { createCharacterFromPremade, PREMADE_CHARACTERS } from '@/data/premades';
 import { createTacticalBoard, makeBoardToken } from '@/data/tacticalBoard';
 import { hydrateSyncCharacter } from '@/data/multiplayerSync';
@@ -24,6 +28,8 @@ type TestWindow = Window & {
     startHost: (passphrase: string) => Promise<void>;
     startPlayer: (passphrase: string) => Promise<void>;
     disconnect: () => Promise<void>;
+    suppressHostEcho: (eventId: string, suppressed: boolean) => void;
+    hostEchoRetryCount: (eventId: string) => number;
     assignPlayer: () => boolean;
     setMode: (mode: BoardMode) => void;
     emitAttack: (input: { id: string; attacker: 'gm' | 'player'; hits: boolean[]; startedAt: number }) => void;
@@ -153,6 +159,8 @@ export default function CombatMultiplayerSyncTestScreen() {
       startHost: passphrase => multiplayerRef.current?.hostSession('Sync Test GM', passphrase) ?? Promise.reject(new Error('Multiplayer context is unavailable.')),
       startPlayer: passphrase => multiplayerRef.current?.joinSession(passphrase, 'Sync Test Player') ?? Promise.reject(new Error('Multiplayer context is unavailable.')),
       disconnect: () => multiplayerRef.current?.leaveSession() ?? Promise.reject(new Error('Multiplayer context is unavailable.')),
+      suppressHostEcho: (eventId, suppressed) => setCombatFxEchoSuppressedForTest(eventId, suppressed),
+      hostEchoRetryCount: eventId => getSuppressedCombatFxEchoRetryCountForTest(eventId),
       assignPlayer: () => {
         const context = multiplayerRef.current;
         const peer = context?.peers.find(candidate => !candidate.roles.includes('admin'));

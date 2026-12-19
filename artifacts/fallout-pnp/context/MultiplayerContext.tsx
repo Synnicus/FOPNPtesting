@@ -124,6 +124,17 @@ const DISCORD_CLIENT_ID = process.env.EXPO_PUBLIC_DISCORD_CLIENT_ID?.trim() ?? '
 const LAST_SESSION_KEY = 'fallout-pnp-multiplayer-last-session';
 const LOBBY_DISCOVERY_TIMEOUT_MS = 30_000;
 const FO3_CATALOG_TYPES: readonly Fo3RecordType[] = ['NPC_', 'CREA', 'RACE', 'HAIR', 'HDPT', 'ARMO', 'WEAP', 'EYES'];
+const suppressedCombatFxEchoIdsForTests = new Map<string, number>();
+
+/** Lets the browser regression hold one host echo while the player's retry window is open. */
+export function setCombatFxEchoSuppressedForTest(eventId: string, suppressed: boolean) {
+  if (suppressed) suppressedCombatFxEchoIdsForTests.set(eventId, 0);
+  else suppressedCombatFxEchoIdsForTests.delete(eventId);
+}
+
+export function getSuppressedCombatFxEchoRetryCountForTest(eventId: string) {
+  return suppressedCombatFxEchoIdsForTests.get(eventId) ?? 0;
+}
 
 interface Fo3CatalogSearchRequest {
   id: string;
@@ -1106,10 +1117,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         if (!rememberCombatFx(normalizedEvent)) {
           // A retry may arrive because the player missed the first room echo;
           // answer just that sender so its bounded retry queue can stop.
-          combatFxAction.send(normalizedEvent, { target: ctx.peerId }).catch(() => {});
+          const suppressedRetryCount = suppressedCombatFxEchoIdsForTests.get(event.id);
+          if (suppressedRetryCount !== undefined) {
+            suppressedCombatFxEchoIdsForTests.set(event.id, suppressedRetryCount + 1);
+          } else combatFxAction.send(normalizedEvent, { target: ctx.peerId }).catch(() => {});
           return;
         }
-        combatFxAction.send(normalizedEvent).catch(() => {});
+        if (!suppressedCombatFxEchoIdsForTests.has(event.id)) {
+          combatFxAction.send(normalizedEvent).catch(() => {});
+        }
       }));
       unsubsRef.current.push(replicaStatusAction.onMessage((message, ctx) => {
         if (!isHostRef.current || ctx.roles.includes('admin') || !validatePlayerCampaignCopyStatusIntent(message)) return;

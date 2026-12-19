@@ -481,35 +481,59 @@ try {
     await runAttack({
       gm, player, sender: player, attacker: 'player', hits: [true], mode: '2D', serial: ++serial,
     });
-    const staleEventId = `sync-${serial}-player-h-2d`;
-    const hostEventsBeforeReconnect = (await gm.state()).eventIds;
-    assert.equal(hostEventsBeforeReconnect.filter(event => event.id === staleEventId).length, 1);
+    const staleEventId = `sync-${serial + 1}-player-h-2d-pending-ack`;
+    await gm.evaluate(`window.__combatMultiplayerSyncTest.suppressHostEcho(${JSON.stringify(staleEventId)}, true)`);
+    await player.evaluate(`window.__combatMultiplayerSyncTest.emitAttack(${JSON.stringify({
+      id: staleEventId,
+      attacker: 'player',
+      hits: [true],
+      startedAt: Date.now() + 120,
+    })})`);
+    await gm.waitFor(
+      `window.__combatMultiplayerSyncTest.state().eventIds.filter(event => event.id === ${JSON.stringify(staleEventId)}).length === 1`,
+      'host to receive the attack while its acknowledgement is held',
+    );
+    assert.equal(
+      (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
+      1,
+      'The host must deduplicate retries while the acknowledgement is pending.',
+    );
+    await gm.waitFor(
+      `window.__combatMultiplayerSyncTest.hostEchoRetryCount(${JSON.stringify(staleEventId)}) >= 1`,
+      'host to observe a retry while the acknowledgement is pending',
+    );
     await player.evaluate('window.__combatMultiplayerSyncTest.disconnect()');
     await player.waitFor(
       `window.__combatMultiplayerSyncTest.state().role === null
         && window.__combatMultiplayerSyncTest.state().status === 'offline'`,
       'player session to disconnect before rejoining',
     );
+    await gm.evaluate(`window.__combatMultiplayerSyncTest.suppressHostEcho(${JSON.stringify(staleEventId)}, false)`);
     await player.evaluate(`window.__combatMultiplayerSyncTest.startPlayer(${JSON.stringify(passphrase)})`);
-    await Promise.all([
-      gm.waitFor(
-        `window.__combatMultiplayerSyncTest.state().peers.some(peer => !peer.roles.includes('admin'))`,
-        'GM to see the rejoined player',
-        45_000,
-      ),
-      player.waitFor(
-        `window.__combatMultiplayerSyncTest.state().role === 'player'
-          && window.__combatMultiplayerSyncTest.state().status === 'connected'
-          && window.__combatMultiplayerSyncTest.state().hasBoard`,
-        'player to reconnect and receive the board',
-        45_000,
-      ),
-    ]);
+    try {
+      await Promise.all([
+        gm.waitFor(
+          `window.__combatMultiplayerSyncTest.state().peers.some(peer => !peer.roles.includes('admin'))`,
+          'GM to see the rejoined player',
+          45_000,
+        ),
+        player.waitFor(
+          `window.__combatMultiplayerSyncTest.state().role === 'player'
+            && window.__combatMultiplayerSyncTest.state().status === 'connected'
+            && window.__combatMultiplayerSyncTest.state().hasBoard`,
+          'player to reconnect and receive the board',
+          45_000,
+        ),
+      ]);
+    } catch (error) {
+      const reconnectState = await Promise.all([gm, player].map(browser => browser.state()));
+      throw new Error(`${error.message}\nReconnect state: ${JSON.stringify(reconnectState)}`);
+    }
     assert.deepEqual((await player.state()).eventIds, [], 'Old attacks must not replay after rejoining.');
     assert.equal(
       (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
       1,
-      'The host must retain exactly one copy of the attack sent before disconnect.',
+      'The host must retain one copy of the attack received before disconnect.',
     );
     assert.equal(await gm.evaluate('window.__combatMultiplayerSyncTest.assignPlayer()'), true);
     await player.waitFor(
@@ -517,6 +541,16 @@ try {
       'player character assignment to reach the rejoined player',
     );
 
+    await delay(3_300);
+    assert.ok(
+      (await player.state()).eventIds.every(event => event.id !== staleEventId),
+      'A retry from the previous connection must not surface on the rejoined player.',
+    );
+    assert.equal(
+      (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
+      1,
+      'The previous connection must not append another copy on the host.',
+    );
     await runAttack({ gm, player, sender: player, attacker: 'player', hits: [true], mode: '2D', serial: ++serial });
     await runAttack({ gm, player, sender: gm, attacker: 'gm', hits: [true], mode: '2D', serial: ++serial });
     await runAttack({ gm, player, sender: player, attacker: 'player', hits: [true], mode: '3D', serial: ++serial });
