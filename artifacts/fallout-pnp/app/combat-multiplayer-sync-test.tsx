@@ -26,19 +26,20 @@ type TestWindow = Window & {
     disconnect: () => Promise<void>;
     assignPlayer: () => boolean;
     setMode: (mode: BoardMode) => void;
-    emitAttack: (input: { id: string; attacker: 'gm' | 'player'; hit: boolean; startedAt: number }) => void;
+    emitAttack: (input: { id: string; attacker: 'gm' | 'player'; hits: boolean[]; startedAt: number }) => void;
     state: () => {
       role: string | null;
       status: string;
       error: string | null;
       peers: { userId: string; roles: string[] }[];
       assignedCharacterId: string | null;
-      eventIds: { id: string; outcome?: string; hit?: boolean }[];
+      eventIds: { id: string; outcome?: string; hit?: boolean; hits?: boolean[] }[];
       hasBoard: boolean;
       mode: BoardMode;
     };
   };
   __combatMultiplayerSyncShotFrames?: readonly BoardShotRenderFrame[];
+  __combatMultiplayerSyncShotHistory?: { at: number; frames: readonly BoardShotRenderFrame[] }[];
   __combatMultiplayerSyncMotionFrames?: readonly BoardCombatMotionFrame[];
   __combatMultiplayerSyncMotionHistory?: { at: number; frames: readonly BoardCombatMotionFrame[] }[];
   __combatMultiplayerSyncMotionInputs?: {
@@ -64,7 +65,12 @@ export default function CombatMultiplayerSyncTestScreen() {
   const centerRef = useRef<{ q: number; r: number }>({ q: 3, r: 3 });
   const onShotFrame = useCallback((frames: readonly BoardShotRenderFrame[]) => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      (window as TestWindow).__combatMultiplayerSyncShotFrames = frames;
+      const testWindow = window as TestWindow;
+      testWindow.__combatMultiplayerSyncShotFrames = frames;
+      const history = testWindow.__combatMultiplayerSyncShotHistory ?? [];
+      history.push({ at: Date.now(), frames });
+      if (history.length > 10_000) history.splice(0, history.length - 10_000);
+      testWindow.__combatMultiplayerSyncShotHistory = history;
     }
   }, []);
   const onCombatMotionFrame = useCallback((frames: readonly BoardCombatMotionFrame[]) => {
@@ -155,7 +161,7 @@ export default function CombatMultiplayerSyncTestScreen() {
         return true;
       },
       setMode,
-      emitAttack: ({ id, attacker, hit, startedAt }) => {
+      emitAttack: ({ id, attacker, hits, startedAt }) => {
         const context = multiplayerRef.current;
         if (!context) throw new Error('Multiplayer context is unavailable.');
         const isPlayerAttacking = attacker === 'player';
@@ -165,14 +171,14 @@ export default function CombatMultiplayerSyncTestScreen() {
           kind: 'attack',
           attackerTokenId: isPlayerAttacking ? PLAYER_CHARACTER_ID : GM_CHARACTER_ID,
           targetTokenId: isPlayerAttacking ? GM_CHARACTER_ID : PLAYER_CHARACTER_ID,
-          outcome: hit ? 'hit' : 'miss',
+          ...(hits.length === 1 ? { outcome: hits[0] ? 'hit' : 'miss' } : {}),
           motion: {
             kind: 'ranged',
             from: isPlayerAttacking ? { q: 6, r: 3 } : { q: 2, r: 3 },
             to: isPlayerAttacking ? { q: 2, r: 3 } : { q: 6, r: 3 },
             projectileKind: 'ballistic',
             color: '#f4d23c',
-            hits: [hit],
+            hits,
             startedAt,
             delayMs: 0,
             travelMs: 520,
@@ -190,6 +196,7 @@ export default function CombatMultiplayerSyncTestScreen() {
           id: event.id,
           outcome: event.outcome,
           hit: event.motion?.kind === 'ranged' ? event.motion.hits[0] : undefined,
+          hits: event.motion?.kind === 'ranged' ? [...event.motion.hits] : undefined,
         })),
         hasBoard: !!multiplayerRef.current?.syncedBoard,
         mode: modeRef.current,
@@ -198,6 +205,7 @@ export default function CombatMultiplayerSyncTestScreen() {
     return () => {
       delete testWindow.__combatMultiplayerSyncTest;
       delete testWindow.__combatMultiplayerSyncShotFrames;
+      delete testWindow.__combatMultiplayerSyncShotHistory;
       delete testWindow.__combatMultiplayerSyncMotionFrames;
       delete testWindow.__combatMultiplayerSyncMotionHistory;
       delete testWindow.__combatMultiplayerSyncMotionInputs;

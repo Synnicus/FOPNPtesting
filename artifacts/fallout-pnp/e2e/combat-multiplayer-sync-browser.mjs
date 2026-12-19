@@ -185,52 +185,87 @@ function tokenTransformExpression(characterId) {
 }
 
 async function captureBaseline(browser, mode, attackerId, defenderId) {
+  const shotHistoryLength = await browser.evaluate(
+    '(window.__combatMultiplayerSyncShotHistory ?? []).length',
+  );
   if (mode === '2D') {
     return {
       attackerTransform: await browser.evaluate(tokenTransformExpression(attackerId)),
       defenderTransform: await browser.evaluate(tokenTransformExpression(defenderId)),
+      shotHistoryLength,
     };
   }
   return browser.evaluate(`JSON.stringify({
     historyLength: (window.__combatMultiplayerSyncMotionHistory ?? []).length,
+    shotHistoryLength: ${shotHistoryLength},
     positions: Object.fromEntries(
       (window.__combatMultiplayerSyncMotionFrames ?? []).map(frame => [frame.characterId, { x: frame.x, z: frame.z }]),
     ),
   })`).then(JSON.parse);
 }
 
-async function assertAttackOnBrowser(browser, eventId, expectedHit, mode, baseline, attackerId, defenderId) {
+async function assertAttackOnBrowser(browser, eventId, expectedHits, mode, baseline, attackerId, defenderId) {
+  const expectedOutcome = expectedHits.length === 1
+    ? expectedHits[0] ? 'hit' : 'miss'
+    : undefined;
   const eventState = await browser.waitFor(
     `(() => {
       const matches = window.__combatMultiplayerSyncTest.state().eventIds.filter(event => event.id === ${JSON.stringify(eventId)});
-      return matches.length === 1 && matches[0].hit === ${JSON.stringify(expectedHit)}
-        && matches[0].outcome === ${JSON.stringify(expectedHit ? 'hit' : 'miss')}
+      return matches.length === 1 && JSON.stringify(matches[0].hits) === ${JSON.stringify(JSON.stringify(expectedHits))}
+        && matches[0].outcome === ${JSON.stringify(expectedOutcome)}
         ? JSON.stringify(matches[0])
         : null;
     })()`,
-    `the ${expectedHit ? 'hit' : 'miss'} event ${eventId} exactly once`,
+    `the ${expectedHits.map(hit => hit ? 'hit' : 'miss').join('/')} event ${eventId} exactly once`,
   );
-  assert.equal(JSON.parse(eventState).hit, expectedHit);
+  assert.deepEqual(JSON.parse(eventState).hits, expectedHits);
 
-  const framesJson = await browser.waitFor(
+  const sequenceJson = await browser.waitFor(
     `(() => {
-      const frame = (window.__combatMultiplayerSyncShotFrames ?? [])
-        .find(candidate => candidate.id === ${JSON.stringify(`${eventId}-0`)});
-      return frame && frame.hit === ${JSON.stringify(expectedHit)} && (frame.projectileVisible || frame.beamVisible)
-        ? JSON.stringify(frame)
-        : null;
+      const inputs = (window.__combatMultiplayerSyncMotionInputs ?? [])
+        .filter(item => item.id.startsWith(${JSON.stringify(`${eventId}-ranged-`)}))
+        .sort((a, b) => a.id.localeCompare(b.id));
+      return inputs.length === ${expectedHits.length} ? JSON.stringify(inputs.map(item => ({
+        id: item.id, hit: item.hit, delayMs: item.delayMs, travelMs: item.travelMs,
+        startedAt: item.startedAt,
+      }))) : null;
     })()`,
-    `${mode} projectile frame for ${eventId}`,
+    `${mode} per-shot animation inputs for ${eventId}`,
   );
-  const frame = JSON.parse(framesJson);
-  assert.equal(frame.hit, expectedHit, `${browser.label} ${mode} frame kept the event outcome`);
-  assert.ok(frame.progress >= 0 && frame.progress < 1, `${browser.label} ${mode} projectile is in flight`);
+  const inputs = JSON.parse(sequenceJson);
+  assert.deepEqual(inputs.map(item => item.id), expectedHits.map((_, index) => `${eventId}-ranged-${index}`));
+  assert.deepEqual(inputs.map(item => item.hit), expectedHits,
+    `${browser.label} ${mode} retained each shot's hit or miss`);
+  assert.deepEqual(inputs.map(item => item.delayMs), expectedHits.map((_, index) => index * 70),
+    `${browser.label} ${mode} retained burst order and spacing`);
+
+  for (let index = 0; index < expectedHits.length; index += 1) {
+    const shotId = `${eventId}-${index}`;
+    const expectedHit = expectedHits[index];
+    const frameJson = await browser.waitFor(
+      `(() => {
+        const frame = (window.__combatMultiplayerSyncShotFrames ?? [])
+          .find(candidate => candidate.id === ${JSON.stringify(shotId)});
+        return frame && frame.hit === ${JSON.stringify(expectedHit)}
+          && (frame.projectileVisible || frame.beamVisible)
+          ? JSON.stringify(frame)
+          : null;
+      })()`,
+      `${mode} projectile frame for ${shotId}`,
+    );
+    const frame = JSON.parse(frameJson);
+    assert.equal(frame.hit, expectedHit, `${browser.label} ${mode} shot ${index + 1} kept its result`);
+    assert.ok(frame.progress >= 0 && frame.progress < 1,
+      `${browser.label} ${mode} shot ${index + 1} is in flight`);
+    if (mode === '2D') {
+      await browser.waitFor(
+        `!!document.querySelector('[data-testid="tactical-shot-projectile-${shotId}"]')`,
+        `2D projectile SVG for ${shotId}`,
+      );
+    }
+  }
 
   if (mode === '2D') {
-    await browser.waitFor(
-      `!!document.querySelector('[data-testid="tactical-shot-projectile-${eventId}-0"]')`,
-      `2D projectile SVG for ${eventId}`,
-    );
     const movedToken = await browser.waitFor(
       `(() => {
         const attacker = document.querySelector('[data-testid="tactical-board-token-${attackerId}"]');
@@ -241,75 +276,135 @@ async function assertAttackOnBrowser(browser, eventId, expectedHit, mode, baseli
       `2D recoil from ${eventId}`,
     );
     assert.notEqual(movedToken, baseline.attackerTransform);
-  } else {
-    const motionInputJson = await browser.waitFor(
-      `(() => {
-        const input = (window.__combatMultiplayerSyncMotionInputs ?? []).find(item =>
-          item.id === ${JSON.stringify(`${eventId}-ranged-0`)});
-        return input ? JSON.stringify(input) : null;
-      })()`,
-      `3D motion input for ${eventId}`,
-    );
-    const motionInput = JSON.parse(motionInputJson);
-    let motionResult;
+  }
+
+  for (let index = 0; index < expectedHits.length; index += 1) {
+    const shotId = `${eventId}-${index}`;
+    const expectedHit = expectedHits[index];
+    const feedbackMatch = expectedHit
+      ? 'frame.flashOpacity > 0'
+      : 'frame.progress === 1 && ((frame.position.x - frame.target.x) * (frame.end.x - frame.target.x) + (frame.position.y - frame.target.y) * (frame.end.y - frame.target.y)) > 0';
+    let feedbackJson;
     try {
-      motionResult = await browser.waitFor(
+      feedbackJson = await browser.waitFor(
         `(() => {
-        const history = (window.__combatMultiplayerSyncMotionHistory ?? []).slice(${baseline.historyLength});
-        const start = ${JSON.stringify(baseline.positions)};
-        const attackerId = ${JSON.stringify(attackerId)};
-        const defenderId = ${JSON.stringify(defenderId)};
-        const startedAt = ${motionInput.startedAt};
-        const travelMs = ${motionInput.travelMs};
-        let recoil = false;
-        let impact = false;
-        for (const snapshot of history) {
-          const age = snapshot.at - startedAt;
-          for (const frame of snapshot.frames) {
-            const before = start[frame.characterId] ?? { x: 0, z: 0 };
-            const moved = Math.hypot(frame.x - before.x, frame.z - before.z) > 0.001;
-            if (moved && frame.characterId === attackerId && age >= 0 && age < 210) recoil = true;
-            if (moved && frame.characterId === defenderId && age >= travelMs && age < travelMs + 240) impact = true;
-          }
-        }
-        return recoil || (${JSON.stringify(expectedHit)} && impact)
-          ? JSON.stringify({ recoil, impact })
-          : null;
-        })()`,
-        `3D recoil${expectedHit ? ' or impact' : ''} motion for ${eventId}`,
-        Math.max(1_500, motionInput.travelMs + 1_000),
+        const history = (window.__combatMultiplayerSyncShotHistory ?? []).slice(${baseline.shotHistoryLength});
+        const frames = history.flatMap(entry => entry.frames).filter(frame => frame.id === ${JSON.stringify(shotId)});
+        const matched = frames.find(frame => ${feedbackMatch});
+        return matched ? JSON.stringify({
+          hit: matched.hit, flashOpacity: matched.flashOpacity,
+          missFeedbackOpacity: matched.missFeedbackOpacity ?? 0,
+          progress: matched.progress,
+        }) : null;
+      })()`,
+        `${mode} ${expectedHit ? 'hit flash' : 'miss overshoot'} for ${shotId}`,
+        10_000,
       );
     } catch (error) {
-      const debug = await browser.evaluate(`JSON.stringify({
-        input: ${JSON.stringify(motionInput)},
-        now: Date.now(),
-        history: (window.__combatMultiplayerSyncMotionHistory ?? []).slice(${baseline.historyLength}),
-        shots: (window.__combatMultiplayerSyncShotFrames ?? []).filter(frame => frame.id.startsWith(${JSON.stringify(eventId)})),
-      })`);
-      throw new Error(`${error.message}\nMotion trace: ${debug}`);
+      const trace = await browser.evaluate(`(() => {
+        const history = (window.__combatMultiplayerSyncShotHistory ?? []).slice(${baseline.shotHistoryLength});
+        const frames = history.flatMap(entry => entry.frames).filter(frame => frame.id === ${JSON.stringify(shotId)});
+        return JSON.stringify({
+          historyLength: history.length,
+          frameCount: frames.length,
+          hitValues: [...new Set(frames.map(frame => frame.hit))],
+          maxFlash: Math.max(0, ...frames.map(frame => frame.flashOpacity ?? 0)),
+          maxMissFeedback: Math.max(0, ...frames.map(frame => frame.missFeedbackOpacity ?? 0)),
+          first: frames[0] ?? null,
+          last: frames.at(-1) ?? null,
+        });
+      })()`);
+      throw new Error(`${error.message}\nShot feedback trace: ${trace}`);
     }
-    const motion = JSON.parse(motionResult);
-    assert.ok(motion.recoil || (expectedHit && motion.impact),
-      `${browser.label} 3D event should animate recoil or impact: ${motionResult}`);
+    const feedback = JSON.parse(feedbackJson);
+    assert.equal(feedback.hit, expectedHit, `${browser.label} ${mode} feedback stayed attached to ${shotId}`);
+    if (expectedHit) {
+      assert.ok(feedback.flashOpacity > 0, `${browser.label} ${mode} hit ${shotId} showed hit feedback`);
+    } else {
+      assert.equal(feedback.progress, 1, `${browser.label} ${mode} miss ${shotId} passed the target`);
+    }
+  }
+
+  if (mode === '3D') {
+    for (let index = 0; index < expectedHits.length; index += 1) {
+      const motionInput = inputs[index];
+      let motionResult;
+      try {
+        motionResult = await browser.waitFor(
+          `(() => {
+            const history = (window.__combatMultiplayerSyncMotionHistory ?? []).slice(${baseline.historyLength});
+            const start = ${JSON.stringify(baseline.positions)};
+            const attackerId = ${JSON.stringify(attackerId)};
+            const defenderId = ${JSON.stringify(defenderId)};
+            const startedAt = ${motionInput.startedAt};
+            const travelMs = ${motionInput.travelMs};
+            const delayMs = ${motionInput.delayMs};
+            let recoil = false;
+            let impact = false;
+            for (const snapshot of history) {
+              const age = snapshot.at - startedAt - delayMs;
+              for (const frame of snapshot.frames) {
+                const before = start[frame.characterId] ?? { x: 0, z: 0 };
+                const moved = Math.hypot(frame.x - before.x, frame.z - before.z) > 0.001;
+                if (frame.characterId === attackerId && age >= 0 && age < 210) recoil ||= moved;
+                if (frame.characterId === defenderId && age >= travelMs && age < travelMs + 240) {
+                  impact ||= moved;
+                }
+              }
+            }
+            return recoil || (${JSON.stringify(expectedHits[index])} && impact)
+              ? JSON.stringify({ recoil, impact })
+              : null;
+          })()`,
+          `3D recoil${expectedHits[index] ? ' or impact' : ''} motion for ${eventId}-${index}`,
+          Math.max(1_500, motionInput.travelMs + motionInput.delayMs + 1_000),
+        );
+      } catch (error) {
+        const debug = await browser.evaluate(`JSON.stringify({
+          input: ${JSON.stringify(motionInput)},
+          now: Date.now(),
+          history: (window.__combatMultiplayerSyncMotionHistory ?? []).slice(${baseline.historyLength}),
+          shots: (window.__combatMultiplayerSyncShotHistory ?? []).slice(${baseline.shotHistoryLength})
+            .flatMap(entry => entry.frames).filter(frame => frame.id === ${JSON.stringify(`${eventId}-${index}`)}),
+        })`);
+        throw new Error(`${error.message}\nMotion trace: ${debug}`);
+      }
+      const motion = JSON.parse(motionResult);
+      assert.ok(motion.recoil || (expectedHits[index] && motion.impact),
+        `${browser.label} 3D shot ${index + 1} should animate recoil or impact: ${motionResult}`);
+    }
   }
 }
 
-async function runAttack({ gm, player, sender, attacker, hit, mode, serial }) {
+async function runAttack({ gm, player, sender, attacker, hits, mode, serial }) {
   await Promise.all([gm.setMode(mode), player.setMode(mode)]);
   const attackerId = attacker === 'player' ? 'combat-sync-player' : 'combat-sync-gm';
   const defenderId = attacker === 'player' ? 'combat-sync-gm' : 'combat-sync-player';
   const gmBaseline = await captureBaseline(gm, mode, attackerId, defenderId);
   const playerBaseline = await captureBaseline(player, mode, attackerId, defenderId);
-  const id = `sync-${serial}-${attacker}-${hit ? 'hit' : 'miss'}-${mode.toLowerCase()}`;
-  await sender.emitAttack({ id, attacker, hit, startedAt: Date.now() + 120 });
+  const resultLabel = hits.map(hit => hit ? 'h' : 'm').join('');
+  const id = `sync-${serial}-${attacker}-${resultLabel}-${mode.toLowerCase()}`;
+  await sender.emitAttack({ id, attacker, hits, startedAt: Date.now() + 120 });
   await Promise.all([
-    assertAttackOnBrowser(gm, id, hit, mode, gmBaseline, attackerId, defenderId),
-    assertAttackOnBrowser(player, id, hit, mode, playerBaseline, attackerId, defenderId),
+    assertAttackOnBrowser(gm, id, hits, mode, gmBaseline, attackerId, defenderId),
+    assertAttackOnBrowser(player, id, hits, mode, playerBaseline, attackerId, defenderId),
   ]);
+  const peerSequences = await Promise.all([gm, player].map(browser => browser.evaluate(`(() => {
+    const event = window.__combatMultiplayerSyncTest.state().eventIds.find(item => item.id === ${JSON.stringify(id)});
+    const inputs = (window.__combatMultiplayerSyncMotionInputs ?? [])
+      .filter(item => item.id.startsWith(${JSON.stringify(`${id}-ranged-`)}))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    return {
+      hits: event?.hits,
+      sequence: inputs.map(item => ({ id: item.id, hit: item.hit, delayMs: item.delayMs })),
+    };
+  })()`)));
+  assert.deepEqual(peerSequences[0], peerSequences[1],
+    `GM and player must retain the same per-shot ${mode} sequence`);
   // Ballistic hit flashes and impact motion end before the next event. This catches stale
   // hit feedback being reused when the next independently identified shot is a miss.
   await delay(900);
-  if (!hit) {
+  if (hits.every(hit => !hit)) {
     const missFrames = await Promise.all([gm, player].map(browser => browser.evaluate(`(() => {
       const frames = window.__combatMultiplayerSyncShotFrames ?? [];
       const frame = frames.find(candidate => candidate.id === ${JSON.stringify(`${id}-0`)});
@@ -364,67 +459,79 @@ try {
 
   let serial = 0;
   for (const mode of ['2D', '3D']) {
-    await runAttack({ gm, player, sender: player, attacker: 'player', hit: true, mode, serial: ++serial });
-    await runAttack({ gm, player, sender: player, attacker: 'player', hit: false, mode, serial: ++serial });
-    await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: true, mode, serial: ++serial });
-    await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: false, mode, serial: ++serial });
+    await runAttack({ gm, player, sender: player, attacker: 'player', hits: [true], mode, serial: ++serial });
+    await runAttack({ gm, player, sender: player, attacker: 'player', hits: [false], mode, serial: ++serial });
+    await runAttack({ gm, player, sender: gm, attacker: 'gm', hits: [true], mode, serial: ++serial });
+    await runAttack({ gm, player, sender: gm, attacker: 'gm', hits: [false], mode, serial: ++serial });
   }
-
-  await player.setMode('2D');
-  await gm.setMode('2D');
   await runAttack({
-    gm, player, sender: player, attacker: 'player', hit: true, mode: '2D', serial: ++serial,
+    gm, player, sender: player, attacker: 'player', hits: [true, false, false, true],
+    mode: '2D', serial: ++serial,
   });
-  const staleEventId = `sync-${serial}-player-hit-2d`;
-  const hostEventsBeforeReconnect = (await gm.state()).eventIds;
-  assert.equal(hostEventsBeforeReconnect.filter(event => event.id === staleEventId).length, 1);
-  await player.evaluate('window.__combatMultiplayerSyncTest.disconnect()');
-  await player.waitFor(
-    `window.__combatMultiplayerSyncTest.state().role === null
-      && window.__combatMultiplayerSyncTest.state().status === 'offline'`,
-    'player session to disconnect before rejoining',
-  );
-  await player.evaluate(`window.__combatMultiplayerSyncTest.startPlayer(${JSON.stringify(passphrase)})`);
-  await Promise.all([
-    gm.waitFor(
-      `window.__combatMultiplayerSyncTest.state().peers.some(peer => !peer.roles.includes('admin'))`,
-      'GM to see the rejoined player',
-      45_000,
-    ),
-    player.waitFor(
-      `window.__combatMultiplayerSyncTest.state().role === 'player'
-        && window.__combatMultiplayerSyncTest.state().status === 'connected'
-        && window.__combatMultiplayerSyncTest.state().hasBoard`,
-      'player to reconnect and receive the board',
-      45_000,
-    ),
-  ]);
-  assert.deepEqual((await player.state()).eventIds, [], 'Old attacks must not replay after rejoining.');
-  assert.equal(
-    (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
-    1,
-    'The host must retain exactly one copy of the attack sent before disconnect.',
-  );
-  assert.equal(await gm.evaluate('window.__combatMultiplayerSyncTest.assignPlayer()'), true);
-  await player.waitFor(
-    `window.__combatMultiplayerSyncTest.state().assignedCharacterId === 'combat-sync-player'`,
-    'player character assignment to reach the rejoined player',
-  );
+  await runAttack({
+    gm, player, sender: gm, attacker: 'gm', hits: [false, true, true, false],
+    mode: '3D', serial: ++serial,
+  });
 
-  await runAttack({ gm, player, sender: player, attacker: 'player', hit: true, mode: '2D', serial: ++serial });
-  await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: true, mode: '2D', serial: ++serial });
-  await runAttack({ gm, player, sender: player, attacker: 'player', hit: true, mode: '3D', serial: ++serial });
-  await runAttack({ gm, player, sender: gm, attacker: 'gm', hit: true, mode: '3D', serial: ++serial });
-  assert.equal(
-    (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
-    1,
-    'The pre-reconnect event must not be appended again during later attacks.',
-  );
-  assert.ok(
-    (await player.state()).eventIds.every(event => event.id !== staleEventId),
-    'The rejoined player must not receive the pre-reconnect event as a new animation.',
-  );
-  console.log('Two-browser multiplayer attack sync passed: fresh player and GM attacks rendered before and after reconnect in 2D and 3D, without replaying old events.');
+  if (process.env.COMBAT_MULTIPLAYER_SYNC_BURSTS_ONLY === '1') {
+    console.log('Two-browser burst sync passed: mixed hit/miss sequences matched on both peers in 2D and 3D.');
+  } else {
+    await player.setMode('2D');
+    await gm.setMode('2D');
+    await runAttack({
+      gm, player, sender: player, attacker: 'player', hits: [true], mode: '2D', serial: ++serial,
+    });
+    const staleEventId = `sync-${serial}-player-h-2d`;
+    const hostEventsBeforeReconnect = (await gm.state()).eventIds;
+    assert.equal(hostEventsBeforeReconnect.filter(event => event.id === staleEventId).length, 1);
+    await player.evaluate('window.__combatMultiplayerSyncTest.disconnect()');
+    await player.waitFor(
+      `window.__combatMultiplayerSyncTest.state().role === null
+        && window.__combatMultiplayerSyncTest.state().status === 'offline'`,
+      'player session to disconnect before rejoining',
+    );
+    await player.evaluate(`window.__combatMultiplayerSyncTest.startPlayer(${JSON.stringify(passphrase)})`);
+    await Promise.all([
+      gm.waitFor(
+        `window.__combatMultiplayerSyncTest.state().peers.some(peer => !peer.roles.includes('admin'))`,
+        'GM to see the rejoined player',
+        45_000,
+      ),
+      player.waitFor(
+        `window.__combatMultiplayerSyncTest.state().role === 'player'
+          && window.__combatMultiplayerSyncTest.state().status === 'connected'
+          && window.__combatMultiplayerSyncTest.state().hasBoard`,
+        'player to reconnect and receive the board',
+        45_000,
+      ),
+    ]);
+    assert.deepEqual((await player.state()).eventIds, [], 'Old attacks must not replay after rejoining.');
+    assert.equal(
+      (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
+      1,
+      'The host must retain exactly one copy of the attack sent before disconnect.',
+    );
+    assert.equal(await gm.evaluate('window.__combatMultiplayerSyncTest.assignPlayer()'), true);
+    await player.waitFor(
+      `window.__combatMultiplayerSyncTest.state().assignedCharacterId === 'combat-sync-player'`,
+      'player character assignment to reach the rejoined player',
+    );
+
+    await runAttack({ gm, player, sender: player, attacker: 'player', hits: [true], mode: '2D', serial: ++serial });
+    await runAttack({ gm, player, sender: gm, attacker: 'gm', hits: [true], mode: '2D', serial: ++serial });
+    await runAttack({ gm, player, sender: player, attacker: 'player', hits: [true], mode: '3D', serial: ++serial });
+    await runAttack({ gm, player, sender: gm, attacker: 'gm', hits: [true], mode: '3D', serial: ++serial });
+    assert.equal(
+      (await gm.state()).eventIds.filter(event => event.id === staleEventId).length,
+      1,
+      'The pre-reconnect event must not be appended again during later attacks.',
+    );
+    assert.ok(
+      (await player.state()).eventIds.every(event => event.id !== staleEventId),
+      'The rejoined player must not receive the pre-reconnect event as a new animation.',
+    );
+    console.log('Two-browser multiplayer attack sync passed: single shots and mixed-result bursts rendered in 2D and 3D before and after reconnect, without replaying old events.');
+  }
 } finally {
   await Promise.all(browsers.map(stopBrowser));
 }

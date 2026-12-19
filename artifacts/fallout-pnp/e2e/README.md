@@ -336,7 +336,7 @@ With the Fallout PnP Expo workflow running, run:
 COMBAT_MULTIPLAYER_SYNC_TEST_BASE_URL=https://$REPLIT_EXPO_DEV_DOMAIN pnpm --filter @workspace/fallout-pnp run test:multiplayer-combat-sync-browser
 ```
 
-This test opens separate GM and player Chromium profiles, connects them through the real multiplayer session and board-sync transports, assigns the player character, then sends hit and miss attacks in both directions. It verifies that both peers receive one matching attack event and render its projectile and recoil/impact motion in 2D and 3D, with misses not retaining hit feedback. It then disconnects and rejoins the player to the same session, confirms old events do not replay, and checks fresh player and GM attacks render on both peers. The test requires an available Trystero relay and Chromium WebGL for 3D.
+This test opens separate GM and player Chromium profiles, connects them through the real multiplayer session and board-sync transports, assigns the player character, then sends hit and miss attacks in both directions. It verifies that both peers receive matching events and render single shots plus mixed-result bursts in 2D and 3D, with each shot retaining its own result, timing, and hit or miss feedback. It then disconnects and rejoins the player to the same session, confirms old events do not replay, and checks fresh player and GM attacks render on both peers. To run just the single-shot and burst assertions without the later reconnect check, set `COMBAT_MULTIPLAYER_SYNC_BURSTS_ONLY=1`. The test requires an available Trystero relay and Chromium WebGL for 3D.
 
 # Browser weapon-burst audio tail regression
 
