@@ -217,14 +217,21 @@ export const RESTORED_BESTIARY: BestiaryTemplate[] = RESTORED_BESTIARY_ENTRIES.m
     ? template
     : { ...template, armorClass: 0, usesDerivedArmorClass: true };
 
+  const extraRaceTags = [
+    ...(FERAL_GHOUL_TEMPLATE_IDS.has(template.id) ? ['race-feral-ghoul'] : []),
+    ...(template.id === 'ncr_trooper' ? ['race-ncr-trooper'] : []),
+  ];
+
   return {
     ...withArmorPolicy,
+    ...(template.category === 'human' ? { race: 'human' as const } : {}),
     ...(template.category === 'ghoul' ? { race: 'ghoul' as const } : {}),
+    ...(template.category === 'robot' ? { race: 'robot' as const } : {}),
     ...(template.id.startsWith('super_mutant_') || template.id === 'nightkin'
       ? { race: 'superMutant' as const }
       : {}),
-    ...(FERAL_GHOUL_TEMPLATE_IDS.has(template.id)
-      ? { raceTags: [...new Set([...(template.raceTags ?? []), 'race-feral-ghoul'])] }
+    ...(extraRaceTags.length
+      ? { raceTags: [...new Set([...(template.raceTags ?? []), ...extraRaceTags])] }
       : {}),
   };
 });

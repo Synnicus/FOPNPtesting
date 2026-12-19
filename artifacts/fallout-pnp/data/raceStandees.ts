@@ -110,6 +110,9 @@ Object.assign(DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG, {
 const FERAL_GHOUL_STANDEE = require('../assets/images/race-standees/feralGhoul.png');
 const FERAL_GHOUL_PORTRAIT = require('../assets/images/race-portraits/feralGhoul.png');
 const FERAL_GHOUL_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/feralGhoul.png');
+const NCR_TROOPER_STANDEE = require('../assets/images/race-standees/ncrTrooper.png');
+const NCR_TROOPER_PORTRAIT = require('../assets/images/race-portraits/ncrTrooper.png');
+const NCR_TROOPER_CARD_BACKGROUND = require('../assets/images/race-card-backgrounds/ncrTrooper.png');
 const DEATHCLAW_TOKEN_PORTRAIT = require('../assets/images/race-portraits/deathclawToken.png');
 const FERAL_GHOUL_TOKEN_PORTRAIT = require('../assets/images/race-portraits/feralGhoulToken.png');
 const THREE_D_WHITE_BACKGROUND_CUTOUTS = new Map<number, number>([
@@ -119,6 +122,7 @@ const THREE_D_WHITE_BACKGROUND_CUTOUTS = new Map<number, number>([
   [DEFAULT_RACE_STANDEES.deathclaw, require('../assets/images/race-standees-3d/deathclaw.png')],
   [DEFAULT_RACE_STANDEES.dog, require('../assets/images/race-standees-3d/dog.png')],
   [FERAL_GHOUL_STANDEE, require('../assets/images/race-standees-3d/feralGhoul.png')],
+  [NCR_TROOPER_STANDEE, require('../assets/images/race-standees-3d/ncrTrooper.png')],
   [DEFAULT_RACE_STANDEES.floater, require('../assets/images/race-standees-3d/floater.png')],
   [DEFAULT_RACE_STANDEES.ghoul, require('../assets/images/race-standees-3d/ghoul.png')],
   [DEFAULT_RACE_STANDEES.halfMutant, require('../assets/images/race-standees-3d/halfMutant.png')],
@@ -136,6 +140,7 @@ const TOP_FOCUSED_RACE_PORTRAITS = new Set<number>([
   DEFAULT_RACE_PORTRAITS.halfMutant,
   DEFAULT_RACE_PORTRAITS.robot,
   FERAL_GHOUL_PORTRAIT,
+  NCR_TROOPER_PORTRAIT,
 ]);
 
 function resolveRaceArtwork(
@@ -173,7 +178,7 @@ export function defaultRaceStandee(race: RaceType | undefined, raceTagIds: reado
     raceTagIds,
     DEFAULT_RACE_STANDEES_BY_TAG,
     DEFAULT_RACE_STANDEES,
-    { 'race-feral-ghoul': FERAL_GHOUL_STANDEE },
+    { 'race-feral-ghoul': FERAL_GHOUL_STANDEE, 'race-ncr-trooper': NCR_TROOPER_STANDEE },
   );
 }
 
@@ -202,7 +207,7 @@ export function defaultRacePortrait(race: RaceType | undefined, raceTagIds: read
     raceTagIds,
     DEFAULT_RACE_PORTRAITS_BY_TAG,
     DEFAULT_RACE_PORTRAITS,
-    { 'race-feral-ghoul': FERAL_GHOUL_PORTRAIT },
+    { 'race-feral-ghoul': FERAL_GHOUL_PORTRAIT, 'race-ncr-trooper': NCR_TROOPER_PORTRAIT },
   );
 }
 
@@ -226,6 +231,6 @@ export function defaultRaceCardBackground(race: RaceType | undefined, raceTagIds
     raceTagIds,
     DEFAULT_RACE_CARD_BACKGROUNDS_BY_TAG,
     DEFAULT_RACE_CARD_BACKGROUNDS,
-    { 'race-feral-ghoul': FERAL_GHOUL_CARD_BACKGROUND },
+    { 'race-feral-ghoul': FERAL_GHOUL_CARD_BACKGROUND, 'race-ncr-trooper': NCR_TROOPER_CARD_BACKGROUND },
   );
 }
