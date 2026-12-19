@@ -80,14 +80,27 @@ test('online calculator spends resources and applies damage through the GM', () 
   assert.match(mainScreen, /stage: 'damage'[\s\S]*?damage: totalDamage[\s\S]*?radiation: totalRadiationExposure/);
 });
 
-test('choosing a new visualizer target resets the resolved attack and reopens AIM', () => {
+test('choosing a visualizer target resets the attack but waits for AP confirmation', () => {
   assert.match(
     mainScreen,
-    /onTargetAimed=\{\(\) => \{\s*resetAttackState\(\);\s*if \(aimingSpendsAP\) setAimSpendRequest\(request => request \+ 1\);\s*\}\}/,
+    /onTargetAimed=\{\(\) => \{\s*resetAttackState\(\);\s*\}\}/,
   );
   assert.match(visualizer, /p\.onTargetAimed\?\.\(\);\s*if \(p\.aimingSpendsAP\) setPopup\('attack'\)/);
   assert.match(visualizer, /if \(p\.aimingSpendsAP\) setPopup\('attack'\)/);
+  assert.match(mainScreen, /onConfirmAimedAttack=\{handleSpendAP\}/);
+  assert.match(mainScreen, /testID="combat-visualizer-confirm-aim-spend"/);
   assert.match(mainScreen, /const resetAttackState = useCallback\(\(\) => \{\s*beginAttack\(\);\s*setRolling\(false\);[\s\S]*?setApSpent\(false\)/);
+});
+
+test('entering a mounted gunner seat selects the vehicle weapon without equipping carried inventory', () => {
+  assert.match(mainScreen, /Entering a vehicle gunner seat selects a vehicle-owned mounted weapon/);
+  assert.match(mainScreen, /resolveMountedVehicleWeaponChoices\([\s\S]*?vehicleCrew\?\.gunnerWeaponSlotIds/);
+  assert.match(mainScreen, /setPreviewAttackWeaponIds\(current => \(\{ \.\.\.current, \[gunnerId\]: mountedWeaponId \}\)\)/);
+  assert.match(mainScreen, /if \(attacker\?\.id === gunnerId\) \{\s*setAttackWeaponId\(mountedWeaponId\)/);
+  assert.doesNotMatch(mainScreen.slice(
+    mainScreen.indexOf('// Entering a vehicle gunner seat'),
+    mainScreen.indexOf('const openWeaponAreaAttack'),
+  ), /equipWeapon\(/);
 });
 
 test('Confirm Results resets the popup state and primes the next attack', () => {
@@ -214,7 +227,9 @@ test('targeted fire mode opens a body-part picker above the combat log, not in t
   assert.match(aimedTargetDiagram, /tintColor=\{colors\.primary\}/);
   assert.match(aimedTargetDiagram, /<VehicleFigureArt archetype=\{archetype\} colors=\{colors\} \/>/);
   assert.match(visualizer, /testID="combat-visualizer-targeted-attack-close"/);
-  assert.match(visualizer, /onOpenTargetedAttack=\{\(\) => setTargetedAttackMenuOpen\(true\)\}/);
+  assert.match(visualizer, /onOpenTargetedAttack=\{openTargetedAttackMenu\}/);
+  assert.match(visualizer, /testID="combat-visualizer-confirm-aim"/);
+  assert.match(visualizer, /CONFIRM AIM - SPEND \{0\} AP/);
   assert.match(dock, /if \(mode\.key === 'A'\) onOpenTargetedAttack\(\)/);
   assert.match(mainScreen, /targetedAttackOptions=\{weaponCanTarget[\s\S]*?TARGETED_OPTIONS\.slice\(1\)\.map/);
   assert.match(mainScreen, /region: option\.region/);

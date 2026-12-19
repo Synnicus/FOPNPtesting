@@ -297,8 +297,9 @@ test('custom perk AP discounts match the shown attack cost and committed AP spen
     combatScreen.indexOf('const handleSpendAP = useCallback('),
     combatScreen.indexOf('const openWeaponAreaAttack', combatScreen.indexOf('const handleSpendAP = useCallback(')),
   );
-  assert.match(confirmation, /if \(!attackerHasAP\)[\s\S]*?needs \$\{effectiveAPCost\} AP/);
-  assert.match(confirmation, /weapon\?\.id \?\? null,\s*effectiveAPCost,\s*attackAmmoCostAtConfirmation/,
+  assert.match(confirmation, /const apCost = apCostOverride \?\? effectiveAPCost/);
+  assert.match(confirmation, /if \(\(attackActor\.currentAP \?\? 0\) < apCost\)[\s\S]*?needs \$\{apCost\} AP/);
+  assert.match(confirmation, /weapon\?\.id \?\? null,\s*apCost,\s*attackAmmoCostAtConfirmation/,
     'the confirmation commits the same resolved cost shown to the player');
 });
 

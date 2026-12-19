@@ -12,3 +12,19 @@ export function vehiclePassengerSeatCount(description: string | undefined): numb
   }, 0);
   return Math.max(0, Math.min(100, total));
 }
+
+/** Every configured mount seat reserves one seat that would otherwise hold a passenger. */
+export function vehicleMountedWeaponSeatCount(
+  weaponSlots: readonly { weaponId?: string | null; name?: string; quantity?: number }[] | undefined,
+): number {
+  return weaponSlots?.length ?? 0;
+}
+
+/** Capacity available to passengers after mounted-weapon seats are reserved. */
+export function vehicleAvailablePassengerSeatCount(
+  description: string | undefined,
+  mountedWeaponSeats: number,
+): number {
+  const consumedSeats = Math.max(0, Math.min(100, Math.floor(mountedWeaponSeats) || 0));
+  return Math.max(0, vehiclePassengerSeatCount(description) - consumedSeats);
+}

@@ -86,8 +86,11 @@ export interface CombatVisualizerModalProps {
   aimedBodyPart?: AimedTargetKey | null;
   targetingArchetype?: AimedTargetArchetype;
   onAttackerChange: (id: string) => void; onDefenderChange: (id: string) => void;
-  /** Called after the user picks a target on the board (used by the Aiming Costs Attack AP rule). */
+  /** Resets the pending attack after the selected combatants change. */
   onTargetAimed?: () => void;
+  /** Explicit AP confirmation from the aimed-shot selector. */
+  onConfirmAimedAttack?: (apCost?: number) => Promise<boolean>;
+  aimedAttackApCost?: number;
   /** Resets the completed attack and primes the popup for another one. */
   onConfirmResults?: () => void;
   aimingSpendsAP?: boolean;
@@ -337,6 +340,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     criticalPopupWasVisibleRef.current = criticalPopupVisible;
   }, [p.criticalPopup, p.damageReady]);
   const [targetedAttackMenuOpen, setTargetedAttackMenuOpen] = useState(false);
+  const [pendingTargetedAttackKey, setPendingTargetedAttackKey] = useState<string | null>(null);
   const [initiativePopupOpen, setInitiativePopupOpen] = useState(false);
   useEffect(() => {
     if (initiativePopupOpen && !p.initiativeTrackerContent) {
@@ -1340,6 +1344,12 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     setTargetingStep('attacker');
     setNotice(tr('Tap a token to set the attacker.'));
   };
+  const openTargetedAttackMenu = () => {
+    const selectedOption = p.targetedAttackOptions.find(option => option.selected)
+      ?? p.targetedAttackOptions[0];
+    setPendingTargetedAttackKey(selectedOption?.key ?? null);
+    setTargetedAttackMenuOpen(true);
+  };
   const cancelTargeting = () => {
     clearTargetSelection();
     setNotice('');
@@ -1482,6 +1492,7 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
     }
     if (targetedAttackMenuOpen) {
       setTargetedAttackMenuOpen(false);
+      setPendingTargetedAttackKey(null);
       return true;
     }
     if (p.aimPopupOverlay) {
@@ -2737,8 +2748,11 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
               onToggleWeapon={() => p.onToggleWeapon(hudCharacter?.id)}
               onReloadSelectedWeapon={weaponId => p.onReloadSelectedWeapon(weaponId, hudCharacter?.id)}
               onSelectFireMode={p.onFireModeSelect}
-              onOpenTargetedAttack={() => setTargetedAttackMenuOpen(true)}
-              onCloseTargetedAttack={() => setTargetedAttackMenuOpen(false)}
+              onOpenTargetedAttack={openTargetedAttackMenu}
+              onCloseTargetedAttack={() => {
+                setTargetedAttackMenuOpen(false);
+                setPendingTargetedAttackKey(null);
+              }}
               targeting={!!targetingStep}
               canAttack={!!hudCharacter && !hudCharacter.combatDevice}
               onTarget={beginTargetSelection}
@@ -3235,7 +3249,10 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   testID="combat-visualizer-targeted-attack-close"
                   accessibilityRole="button"
                   accessibilityLabel={tr('Close targeted attack menu')}
-                  onPress={() => setTargetedAttackMenuOpen(false)}
+                  onPress={() => {
+                    setTargetedAttackMenuOpen(false);
+                    setPendingTargetedAttackKey(null);
+                  }}
                   style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
                 >
                   <Feather name="x" size={16} color={c.primary} />
@@ -3250,13 +3267,58 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
                   archetype={p.targetingArchetype ?? 'humanoid'}
                   artwork={targetingCharacter?.vehicle ? undefined : targetingStandee}
                   title={chars.find(character => character.id === p.defenderId)?.name ?? tr('TARGET')}
-                  options={p.targetedAttackOptions}
-                  onSelect={key => {
-                    p.onTargetedAttackSelect(key);
-                    setTargetedAttackMenuOpen(false);
-                  }}
+                  options={p.targetedAttackOptions.map(option => ({
+                    ...option,
+                    selected: option.key === pendingTargetedAttackKey,
+                    disabled: Boolean(option.disabled || (p.apSpent && option.key !== p.targetedAttackOptions.find(candidate => candidate.selected)?.key)),
+                  }))}
+                  onSelect={setPendingTargetedAttackKey}
                 />
               </ScrollView>
+              <View style={{ paddingHorizontal: 6, paddingTop: 7, paddingBottom: Math.max(insets.bottom, 6), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.card, gap: 5 }}>
+                {!p.defenderId ? (
+                  <Text style={{ color: c.mutedForeground, fontSize: 10, textAlign: 'center' }}>
+                    {tr('Choose a defender before confirming this aim.')}
+                  </Text>
+                ) : null}
+                <Touch
+                  testID="combat-visualizer-confirm-aim"
+                  accessibilityRole="button"
+                  accessibilityLabel={p.aimingSpendsAP && !p.apSpent
+                    ? tr('Confirm aim and spend {0} AP', p.aimedAttackApCost ?? '?')
+                    : tr('Confirm aim')}
+                  accessibilityState={{ disabled: !pendingTargetedAttackKey || !p.attackerId || !p.defenderId }}
+                  disabled={!pendingTargetedAttackKey || !p.attackerId || !p.defenderId}
+                  onPress={async () => {
+                    const key = pendingTargetedAttackKey;
+                    if (!key || !p.attackerId || !p.defenderId) return;
+                    p.onTargetedAttackSelect(key);
+                    if (p.aimingSpendsAP && !p.apSpent && p.onConfirmAimedAttack) {
+                      const confirmed = await p.onConfirmAimedAttack(p.aimedAttackApCost);
+                      if (!confirmed) return;
+                    }
+                    setTargetedAttackMenuOpen(false);
+                    setPendingTargetedAttackKey(null);
+                  }}
+                  style={{
+                    minHeight: 42,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: c.primary,
+                    borderRadius: 7,
+                    backgroundColor: c.primary,
+                    paddingHorizontal: 12,
+                    opacity: !pendingTargetedAttackKey || !p.attackerId || !p.defenderId ? 0.45 : 1,
+                  }}
+                >
+                  <Text style={{ color: c.primaryForeground, fontSize: 11, fontWeight: '900', letterSpacing: 0.8 }}>
+                    {p.aimingSpendsAP && !p.apSpent
+                      ? tr('CONFIRM AIM - SPEND {0} AP', p.aimedAttackApCost ?? '?')
+                      : tr('CONFIRM AIM')}
+                  </Text>
+                </Touch>
+              </View>
             </View>
           </View>
         ) : null}

@@ -4,7 +4,11 @@ import { Feather } from '@expo/vector-icons';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import type { Character } from '@/context/types';
 import { vehicleWeaponSlotsFromNames } from '@/data/vehicles';
-import { vehiclePassengerSeatCount } from '@/data/vehicleSeats';
+import {
+  vehicleAvailablePassengerSeatCount,
+  vehicleMountedWeaponSeatCount,
+  vehiclePassengerSeatCount,
+} from '@/data/vehicleSeats';
 import type { TacticalBoard } from '@/data/tacticalBoard';
 import { useColors } from '@/hooks/useColors';
 import { tr } from './i18n';
@@ -24,20 +28,22 @@ export default function CrewPanel(props: {
   const [openSeat, setOpenSeat] = useState<string | null>(null);
   const vehicle = props.vehicle;
   const profile = vehicle.vehicle;
-  const gunnerWeaponSlots = profile
-    ? (profile.weaponSlots ?? vehicleWeaponSlotsFromNames(profile.mountedWeapons))
-      .filter(slot => !!slot.weaponId)
+  const vehicleWeaponSlots = profile
+    ? profile.weaponSlots ?? vehicleWeaponSlotsFromNames(profile.mountedWeapons)
     : [];
+  const gunnerWeaponSlots = vehicleWeaponSlots.filter(slot => !!slot.weaponId);
   const allGunnerWeaponSlotIds = gunnerWeaponSlots.map(slot => slot.id);
   const selectedGunnerWeaponSlotIds = new Set(
     vehicle.vehicleCrew?.gunnerWeaponSlotIds ?? allGunnerWeaponSlotIds,
   );
   const passengerIds = vehicle.vehicleCrew?.passengerCharacterIds ?? {};
   const printedPassengerCount = vehiclePassengerSeatCount(profile?.passengers);
+  const mountedWeaponSeatCount = vehicleMountedWeaponSeatCount(vehicleWeaponSlots);
+  const availablePassengerCount = vehicleAvailablePassengerSeatCount(profile?.passengers, mountedWeaponSeatCount);
   const assignedPassengerNumbers = Object.keys(passengerIds)
     .map(Number)
     .filter(number => Number.isInteger(number) && number > 0 && number <= 100);
-  const passengerCount = Math.max(printedPassengerCount, ...assignedPassengerNumbers, 0);
+  const passengerCount = Math.max(availablePassengerCount, ...assignedPassengerNumbers, 0);
   const candidates = props.characters.filter(character =>
     !character.vehicle && !character.inStorage && !character.combatDevice);
   const seats: CrewSeatRow[] = [
@@ -104,12 +110,17 @@ export default function CrewPanel(props: {
         )}
       >
         <Note>
-          {tr('Passenger seats use the printed capacity; ranges use their maximum. Pilot and gunner are separate roles. Assigning a character moves them from any other vehicle seat.')}
+          {tr('Passenger seats use the printed capacity; ranges use their maximum. Each configured weapon mount uses one passenger seat. Pilot and gunner are separate roles. Assigning a character moves them from any other vehicle seat.')}
         </Note>
-        <Label>{tr('{0} PASSENGER SEATS', printedPassengerCount)}</Label>
-        {passengerCount > printedPassengerCount ? (
+        <Label>{tr('{0} PASSENGER SEATS AVAILABLE', availablePassengerCount)}</Label>
+        {mountedWeaponSeatCount > 0 ? (
+          <Note>
+            {tr('{0} mounted weapon seats reduce passenger capacity from {1} to {2}.', mountedWeaponSeatCount, printedPassengerCount, availablePassengerCount)}
+          </Note>
+        ) : null}
+        {passengerCount > availablePassengerCount ? (
           <Note tone="warn">
-            {tr('Existing assignments exceed the current printed capacity. They remain visible so they can be reassigned or cleared.')}
+            {tr('Existing assignments exceed the available passenger capacity after mounted weapon seats are counted. They remain visible so they can be reassigned or cleared.')}
           </Note>
         ) : null}
       </Section>

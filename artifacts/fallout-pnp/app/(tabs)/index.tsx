@@ -1548,6 +1548,7 @@ export default function CombatScreen() {
   const [attackerId, setAttackerId] = useState<string | null>(null);
   const [defenderId, setDefenderId] = useState<string | null>(null);
   const [previewAttackWeaponIds, setPreviewAttackWeaponIds] = useState<Record<string, string>>({});
+  const previousGunnerLoadoutsRef = useRef(new Map<string, string>());
   const [selectedVehicleSystemSelection, setSelectedVehicleSystemSelection] = useState<{
     defenderId: string;
     systemId: string;
@@ -2799,6 +2800,19 @@ export default function CombatScreen() {
     isBurst,
     burstFollowup: !!burstFollowup,
   });
+  const aimedAttackAPCost = calculateAttackApCost({
+    baseCost: specialUnarmedAttack
+      ? specialUnarmedAttack.ap
+      : vehicleTargeting
+        ? (wTargeted ?? wSingle)
+        : targetedShotApCost(wSingle, wTargeted, true),
+    traitDelta: traitAPDelta,
+    perkDiscount: perkBonuses.apDiscount,
+    weaponModDiscount: customModEffects.apDiscount,
+    burstDiscount: perkBonuses.burstApDiscount,
+    isBurst: false,
+    burstFollowup: false,
+  });
   const attackerHasAP = (attackActor?.currentAP ?? 0) >= effectiveAPCost;
   const attackOutcomeReady = apSpent || rollTotal !== null || physicalHitConfirmed || manualCritFailConfirmed || !!burstFollowup;
   const attackRollReady = apSpent || !!burstFollowup;
@@ -2912,6 +2926,32 @@ export default function CombatScreen() {
       setAttackWeaponId(null);
     }
   }, [attackWeaponId, attackCandidates]);
+
+  // Entering a vehicle gunner seat selects a vehicle-owned mounted weapon for
+  // that character's combat HUD without changing their carried equipment.
+  useEffect(() => {
+    const currentLoadouts = new Map<string, string>();
+    for (const vehicleCharacter of characters) {
+      const gunnerId = vehicleCharacter.vehicleCrew?.gunnerCharacterId;
+      if (!vehicleCharacter.vehicle || vehicleCharacter.inStorage || !gunnerId) continue;
+      const mounts = resolveMountedVehicleWeaponChoices(
+        vehicleCharacter.vehicle,
+        [...allWeapons, ...BUILT_IN_VEHICLE_WEAPONS],
+        vehicleCharacter.vehicleCrew?.gunnerWeaponSlotIds,
+      );
+      const signature = `${vehicleCharacter.id}:${mounts.map(({ mount, weapon: mountedWeapon }) => `${mount.id}:${mountedWeapon.id}`).join('|')}`;
+      currentLoadouts.set(gunnerId, signature);
+      if (previousGunnerLoadoutsRef.current.get(gunnerId) === signature || !mounts[0]) continue;
+
+      const mountedWeaponId = mounts[0].weapon.id;
+      setPreviewAttackWeaponIds(current => ({ ...current, [gunnerId]: mountedWeaponId }));
+      if (attacker?.id === gunnerId) {
+        setAttackWeaponId(mountedWeaponId);
+        resetAttackState();
+      }
+    }
+    previousGunnerLoadoutsRef.current = currentLoadouts;
+  }, [characters, allWeapons, attacker?.id, resetAttackState]);
 
   useEffect(() => {
     if (!canUseSpecialUnarmed) {
@@ -3640,57 +3680,50 @@ export default function CombatScreen() {
     }
   }, [weapon, addEffect]);
 
-  const handleSpendAP = useCallback(async () => {
-    if (!attackActor || attackSpendPendingRef.current || apSpentRef.current) return;
+  const handleSpendAP = useCallback(async (apCostOverride?: number): Promise<boolean> => {
+    if (!attackActor || attackSpendPendingRef.current || apSpentRef.current) return false;
     attackSpendPendingRef.current = true;
     try {
-      if (!attackerHasAP) {
-        notify('Not Enough AP', `${attackActor.name} needs ${effectiveAPCost} AP for this attack.`);
-        return;
+      const apCost = apCostOverride ?? effectiveAPCost;
+      if ((attackActor.currentAP ?? 0) < apCost) {
+        notify('Not Enough AP', `${attackActor.name} needs ${apCost} AP for this attack.`);
+        return false;
       }
       if (!attackerHasAmmoForAttack) {
         notify('Not Enough Ammo', `${isBurst ? 'Burst' : doubleShotActive ? 'Double-shot' : 'Attack'} needs ${attackAmmoCost} ${attackAmmoCost === 1 ? 'round' : 'rounds'}; only ${currentAmmo} loaded.`);
-        return;
+        return false;
       }
       const shared = await submitOnlineCombatIntent({
         characterId: attackActor.id,
         kind: 'attack',
         stage: 'spend',
         summary: `Confirmed ${weapon?.name ?? 'attack'} targeting ${defender?.name ?? 'target'}`,
-        apCost: effectiveAPCost,
+        apCost,
         targetCharacterId: defender?.id,
         weaponId: weapon?.id ?? null,
         ammoCharacterId: weaponAmmoOwner?.id ?? attacker?.id ?? attackActor.id,
         ammoCost: attackAmmoCostAtConfirmation,
       });
-      if (!shared) return;
+      if (!shared) return false;
       if (!spendAttackResources(
         attackActor.id,
         weaponAmmoOwner?.id ?? attacker?.id ?? attackActor.id,
         weapon?.id ?? null,
-        effectiveAPCost,
+        apCost,
         attackAmmoCostAtConfirmation,
       )) {
         notify('Attack Not Confirmed', 'AP or loaded ammunition changed. Check both, then confirm the attack again.');
-        return;
+        return false;
       }
       setApSpent(true);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      return true;
     } finally {
       attackSpendPendingRef.current = false;
     }
-  }, [attackActor, attacker, weapon, effectiveAPCost, attackerHasAP, attackerHasAmmoForAttack,
+  }, [attackActor, attacker, weapon, effectiveAPCost, attackerHasAmmoForAttack,
     attackAmmoCost, attackAmmoCostAtConfirmation, currentAmmo, isBurst, doubleShotActive, weaponAmmoOwner,
     spendAttackResources, submitOnlineCombatIntent, defender]);
-
-  // Aiming Costs Attack AP: choosing a target in the visualizer spends the attack's AP once.
-  const [aimSpendRequest, setAimSpendRequest] = useState(0);
-  useEffect(() => {
-    if (!aimSpendRequest || !aimingSpendsAP) return;
-    if (apSpentRef.current || burstFollowup || !canRoll || usesAreaAttackProfile || attackBlocked) return;
-    handleSpendAP();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aimSpendRequest]);
 
   const openWeaponAreaAttack = useCallback(() => {
     if (attacker?.combatDevice && attacker.combatDevice.status !== 'armed') {
@@ -5227,16 +5260,25 @@ export default function CombatScreen() {
       </Text>
       {attackBlocked && <Text style={{ color: colors.destructive, fontSize: 11 }}>{attackBlocked}</Text>}
       {!aimingSpendsAP && !apSpent && !burstFollowup && canRoll && !usesAreaAttackProfile && (
-        <TouchableOpacity testID="combat-visualizer-confirm-attack-spend" disabled={!attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked} onPress={handleSpendAP} style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? 1 : 0.5 }}>
+        <TouchableOpacity testID="combat-visualizer-confirm-attack-spend" disabled={!attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked} onPress={() => { void handleSpendAP(); }} style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? 1 : 0.5 }}>
           <Text style={{ textAlign: 'center', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
             CONFIRM ATTACK - SPEND {effectiveAPCost} AP
           </Text>
         </TouchableOpacity>
       )}
       {aimingSpendsAP && !apSpent && !burstFollowup && canRoll && !usesAreaAttackProfile ? (
-        <Text testID="combat-aim-spend-hint" style={{ color: colors.mutedForeground, fontSize: 10, textAlign: 'center' }}>
-          Aiming spends the attack AP. Choose the target on the board to spend {effectiveAPCost} AP for this attack.
-        </Text>
+        <TouchableOpacity
+          testID="combat-visualizer-confirm-aim-spend"
+          accessibilityRole="button"
+          accessibilityLabel={`${isAimed ? 'Confirm aim' : 'Confirm attack'} and spend ${effectiveAPCost} AP`}
+          disabled={!attackerHasAP || !attackerHasAmmoForAttack || !!attackBlocked}
+          onPress={() => { void handleSpendAP(effectiveAPCost); }}
+          style={{ paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primary : colors.secondary, opacity: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? 1 : 0.5 }}
+        >
+          <Text style={{ textAlign: 'center', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked ? colors.primaryForeground : colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_700Bold' }}>
+            {isAimed ? 'CONFIRM AIM' : 'CONFIRM ATTACK'} - SPEND {effectiveAPCost} AP
+          </Text>
+        </TouchableOpacity>
       ) : null}
       {!burstFollowup && !attackerHasAmmoForAttack && canRoll && !usesAreaAttackProfile ? (
         <Text style={{ color: colors.destructive, fontSize: 10, textAlign: 'center' }}>
@@ -6110,7 +6152,7 @@ export default function CombatScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={`Confirm targeting and spend ${effectiveAPCost} AP with ${weapon?.name ?? 'weapon'}`}
                     style={{ width: '100%', maxWidth: '100%', minWidth: 0, flexBasis: '100%', flexGrow: 0, paddingHorizontal: 12, paddingVertical: 10, borderRadius: colors.radius, backgroundColor: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked && canRoll ? colors.primary : colors.secondary, borderWidth: 1, borderColor: attackerHasAP && attackerHasAmmoForAttack ? colors.primary : colors.destructive, opacity: attackBlocked || !canRoll || !attackerHasAmmoForAttack ? 0.45 : 1 }}
-                    onPress={handleSpendAP}
+                    onPress={() => { void handleSpendAP(); }}
                   >
                         <Text numberOfLines={2} ellipsizeMode="tail" style={{ width: '100%', minWidth: 0, flexShrink: 1, textAlign: 'center', fontSize: 12, fontFamily: 'Inter_700Bold', color: attackerHasAP && attackerHasAmmoForAttack && !attackBlocked && canRoll ? colors.primaryForeground : colors.mutedForeground }}>
                       CONFIRM TARGETING - SPEND {effectiveAPCost} AP
@@ -8109,8 +8151,9 @@ export default function CombatScreen() {
       onDefenderChange={id => { setDefenderId(id); setSelectedVehicleSystemSelection(null); setUseBoardRange(true); }}
       onTargetAimed={() => {
         resetAttackState();
-        if (aimingSpendsAP) setAimSpendRequest(request => request + 1);
       }}
+      aimedAttackApCost={aimedAttackAPCost}
+      onConfirmAimedAttack={handleSpendAP}
       onConfirmResults={() => {
         resetAttackState();
         setDamageOverride('');
@@ -8184,14 +8227,14 @@ export default function CombatScreen() {
       onTargetedAttackSelect={key => {
         if (vehicleTargeting && defender) {
           const system = defenderVehiclePerformance?.systems.find(candidate => candidate.id === key);
-          if (system) {
+          if (system && selectedVehicleSystem?.id !== system.id) {
             setSelectedVehicleSystemSelection({ defenderId: defender.id, systemId: system.id });
             resetAttackState();
           }
           return;
         }
         const index = TARGETED_OPTIONS.findIndex(option => option.key === key);
-        if (index > 0) {
+        if (index > 0 && index !== targetedIdx) {
           setTargetedIdx(index);
           resetAttackState();
         }

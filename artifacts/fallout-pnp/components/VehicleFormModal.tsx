@@ -14,6 +14,7 @@ import { useColors } from '@/hooks/useColors';
 import { Character, VehicleCategory, VehicleProfile, VehicleSystem, VehicleSystemKind, Weapon } from '@/context/types';
 import { DEFAULT_VEHICLE_BOARD_FOOTPRINTS, createUniqueVehicleWeaponSlotId, ensureUniqueVehicleWeaponSlotIds, getUnavailableVehicleWeaponSlots, mountedVehicleWeaponNames, vehicleBoardFootprint, vehicleWeaponSlotsFromNames, VEHICLE_CATEGORIES, VEHICLE_ENHANCEMENTS } from '@/data/vehicles';
 import { BUILT_IN_VEHICLE_WEAPONS } from '@/data/vehicleWeapons';
+import { vehicleAvailablePassengerSeatCount, vehicleMountedWeaponSeatCount } from '@/data/vehicleSeats';
 import { VEHICLE_COMBAT_SOUND_PROFILES, getVehicleCombatSoundProfileId } from '@/data/vehicleCombatSoundProfiles';
 import { getVehicleCombatSoundAssets } from '@/data/vehicleCombatSoundAssets';
 import { requestVehicleWeaponSlotRemovalConfirmation } from '@/data/vehicleMountRemovalConfirmation';
@@ -68,6 +69,8 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
   const [numeric, setNumeric] = useState<Record<string, string>>({});
   const [passengers, setPassengers] = useState('');
   const [cargo, setCargo] = useState('');
+  const mountedWeaponSeatCount = vehicleMountedWeaponSeatCount(draft?.weaponSlots);
+  const availablePassengerSeatCount = vehicleAvailablePassengerSeatCount(passengers, mountedWeaponSeatCount);
   const [pilotCharacterId, setPilotCharacterId] = useState('');
   const [gunnerCharacterId, setGunnerCharacterId] = useState('');
   const [weaponPickerSlotId, setWeaponPickerSlotId] = useState<string | null>(null);
@@ -465,6 +468,9 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
                   <View style={{ flex: 1, gap: 4 }}>{label('PASSENGERS')}<TextInput value={passengers} onChangeText={setPassengers} style={textInputStyle(colors)} /></View>
                   <View style={{ flex: 1, gap: 4 }}>{label('CARRYING WEIGHT · LB')}<TextInput value={cargo} onChangeText={setCargo} style={textInputStyle(colors)} /></View>
                 </View>
+                <Text testID="vehicle-available-passenger-seat-count" style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_400Regular' }}>
+                  {availablePassengerSeatCount} passenger seats available after reserving {mountedWeaponSeatCount} mounted weapon {mountedWeaponSeatCount === 1 ? 'seat' : 'seats'}.
+                </Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {numberField('armorClass', 'Armor class')}
                   {numberField('terrainPilotModifier', 'Terrain Pilot modifier · %')}
@@ -513,7 +519,7 @@ export function VehicleFormModal({ visible, initial, onClose, onSave, title = 'V
 
                 {sectionTitle('WEAPON MOUNTS')}
                 <Text style={{ color: colors.mutedForeground, fontSize: 10, fontFamily: 'Inter_400Regular' }}>
-                  Assign a combat weapon to each mount. The vehicle gunner uses their own skill and AP.
+                  Each configured mount reserves one passenger seat. Assign a combat weapon to each mount; the vehicle gunner uses their own skill and AP.
                 </Text>
                 {(draft.weaponSlots ?? []).map(slot => {
                   const assignedWeapon = allVehicleWeapons.find(weapon => weapon.id === slot.weaponId);
