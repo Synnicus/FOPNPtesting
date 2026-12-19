@@ -394,6 +394,15 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [discordCurrentUserName, setDiscordCurrentUserName] = useState<string | null>(null);
   const activityInstanceIdRef = useRef<string | null>(null);
   const roomRef = useRef<import('trystero').Room | null>(null);
+  const reconnectRoomRef = useRef<{
+    roomName: string;
+    password: string;
+    publicCode: string;
+    preferredName?: string;
+    passphraseSession?: { passphrase: string; derived: PassphraseRoom };
+  } | null>(null);
+  const networkInterruptedRef = useRef(false);
+  const autoReconnectInProgressRef = useRef(false);
   const [replicaData, setReplicaData] = useState<Record<string, unknown> | null>(null);
   const replicaDataRef = useRef<Record<string, unknown> | null>(null);
   const replicaEnvelopeRef = useRef<ReplicaEnvelope | null>(null);
@@ -593,7 +602,14 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
-  const leaveSession = useCallback(async () => {
+  const leaveSession = useCallback(async ({
+    preserveReconnect = false,
+    preserveCombatFx = false,
+  }: { preserveReconnect?: boolean; preserveCombatFx?: boolean } = {}) => {
+    if (!preserveReconnect) {
+      reconnectRoomRef.current = null;
+      networkInterruptedRef.current = false;
+    }
     const currentRoom = roomRef.current;
     const currentLobby = lobbyRef.current;
     unsubsRef.current.splice(0).forEach(unsubscribe => unsubscribe());
@@ -605,13 +621,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     liveCombatStateRef.current = null;
     liveCombatActionRef.current = null;
     combatFxActionRef.current = null;
-    seenCombatFxIdsRef.current.clear();
+    if (!preserveCombatFx) seenCombatFxIdsRef.current.clear();
     pendingCombatFxRetriesRef.current.forEach(pending => {
       if (pending.timer) clearTimeout(pending.timer);
     });
     pendingCombatFxRetriesRef.current.clear();
     combatFxRateRef.current.clear();
-    setCombatFxEvents([]);
+    if (!preserveCombatFx) setCombatFxEvents([]);
     if (liveCombatTimerRef.current) clearTimeout(liveCombatTimerRef.current);
     liveCombatTimerRef.current = null;
     liveCombatLastRef.current = '';
@@ -693,8 +709,10 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setAssignedCharacter(null);
     setIntentResult(null);
     setCombatVisualizerRequested(false);
-    setCombatFxEvents([]);
-    seenCombatFxIdsRef.current.clear();
+    if (!preserveCombatFx) {
+      setCombatFxEvents([]);
+      seenCombatFxIdsRef.current.clear();
+    }
     combatFxRateRef.current.clear();
     setRequests([]);
     setAssignments({});
@@ -711,7 +729,18 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     passphraseSession?: { passphrase: string; derived: PassphraseRoom },
   ) => {
     if (!available || !roomName.trim()) throw new Error('Peer-to-peer sessions are available in web browsers only.');
-    await leaveSession();
+    const recoveringTransport = autoReconnectInProgressRef.current;
+    await leaveSession({
+      preserveReconnect: recoveringTransport,
+      preserveCombatFx: recoveringTransport,
+    });
+    reconnectRoomRef.current = asHost ? null : {
+      roomName,
+      password,
+      publicCode,
+      ...(preferredName ? { preferredName } : {}),
+      ...(passphraseSession ? { passphraseSession } : {}),
+    };
     setStatus('joining');
     setError(null);
     const roomDisplayName = preferredName?.trim().slice(0, 36) || displayName.trim() || 'Wasteland Player';
@@ -1698,6 +1727,39 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       throw new Error(message);
     }
   }, [available, displayName, discordParticipants, leaveSession, refreshPeerView, selectedDiscordUserId]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleOffline = () => {
+      if (role === 'player' && status === 'connected') networkInterruptedRef.current = true;
+    };
+    const handleOnline = () => {
+      if (!networkInterruptedRef.current || autoReconnectInProgressRef.current) return;
+      networkInterruptedRef.current = false;
+      const reconnect = reconnectRoomRef.current;
+      if (!reconnect) return;
+      autoReconnectInProgressRef.current = true;
+      void connectRoom(
+        reconnect.roomName,
+        reconnect.password,
+        false,
+        reconnect.publicCode,
+        reconnect.preferredName,
+        reconnect.passphraseSession,
+      ).catch(cause => {
+        const message = cause instanceof Error ? cause.message : 'The multiplayer session could not reconnect.';
+        setError(message);
+      }).finally(() => {
+        autoReconnectInProgressRef.current = false;
+      });
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [connectRoom, role, status]);
 
   const hostSession = useCallback(async (name = displayName, hostPassphrase?: string) => {
     if (!available) throw new Error('Multiplayer is currently available in web browsers only.');

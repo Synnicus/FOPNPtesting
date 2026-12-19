@@ -129,10 +129,50 @@ async function openBrowser(label) {
     async emitAttack(input) {
       await evaluate(`window.__combatMultiplayerSyncTest.emitAttack(${JSON.stringify(input)})`);
     },
+    async setNetworkOffline(offline) {
+      await cdp('Network.enable');
+      await cdp('Network.emulateNetworkConditions', {
+        offline,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
+      });
+      if (offline) {
+        await evaluate('window.__combatSyncTransportTest?.interrupt() ?? 0');
+      }
+    },
   };
   browsers.push(browser);
   await cdp('Page.enable');
   await cdp('Runtime.enable');
+  // CDP's offline emulation does not sever an established local WebRTC path,
+  // so close the player's data transport too and exercise real room recovery.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const NativePeerConnection = window.RTCPeerConnection;
+      if (!NativePeerConnection) return;
+      const peerConnections = new Set();
+      function TrackedPeerConnection(...args) {
+        const connection = new NativePeerConnection(...args);
+        peerConnections.add(connection);
+        return connection;
+      }
+      TrackedPeerConnection.prototype = NativePeerConnection.prototype;
+      Object.setPrototypeOf(TrackedPeerConnection, NativePeerConnection);
+      window.RTCPeerConnection = TrackedPeerConnection;
+      window.__combatSyncTransportTest = {
+        interrupt() {
+          let interrupted = 0;
+          for (const connection of peerConnections) {
+            if (connection.connectionState === 'closed') continue;
+            connection.close();
+            interrupted += 1;
+          }
+          return interrupted;
+        },
+      };
+    })();`,
+  });
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
   });
@@ -476,6 +516,63 @@ try {
   if (process.env.COMBAT_MULTIPLAYER_SYNC_BURSTS_ONLY === '1') {
     console.log('Two-browser burst sync passed: mixed hit/miss sequences matched on both peers in 2D and 3D.');
   } else {
+    const beforeTransportLossId = `sync-${++serial}-player-h-2d`;
+    await runAttack({
+      gm, player, sender: player, attacker: 'player', hits: [true], mode: '2D', serial,
+    });
+    const beforeTransportLoss = await Promise.all([gm, player].map(browser => browser.evaluate(`JSON.stringify({
+      timeOrigin: performance.timeOrigin,
+      eventIds: window.__combatMultiplayerSyncTest.state().eventIds,
+      motionInputIds: (window.__combatMultiplayerSyncMotionInputs ?? []).map(item => item.id),
+    })`).then(JSON.parse)));
+    assert.ok(beforeTransportLoss.every(state => state.eventIds.some(event => event.id === beforeTransportLossId)),
+      'Both peers must receive the attack before the temporary interruption.');
+    await player.setNetworkOffline(true);
+    await player.waitFor('navigator.onLine === false', 'player browser network to go offline');
+    await gm.waitFor(
+      '!window.__combatMultiplayerSyncTest.state().peers.some(peer => !peer.roles.includes("admin"))',
+      'GM to detect the player transport loss',
+      20_000,
+    );
+    await player.setNetworkOffline(false);
+    await player.waitFor('navigator.onLine === true', 'player browser network to return');
+    try {
+      await Promise.all([
+        gm.waitFor(
+          'window.__combatMultiplayerSyncTest.state().peers.some(peer => !peer.roles.includes("admin"))',
+          'GM to see the player after transport recovery',
+          45_000,
+        ),
+        player.waitFor(
+          `window.__combatMultiplayerSyncTest.state().role === 'player'
+            && window.__combatMultiplayerSyncTest.state().status === 'connected'
+            && window.__combatMultiplayerSyncTest.state().hasBoard`,
+          'player to reconnect and receive the board without reloading',
+          45_000,
+        ),
+      ]);
+    } catch (error) {
+      const reconnectState = await Promise.all([gm, player].map(browser => browser.state()));
+      throw new Error(`${error.message}\nTransport recovery state: ${JSON.stringify(reconnectState)}`);
+    }
+    const afterTransportRecovery = await Promise.all([gm, player].map(browser => browser.evaluate(`JSON.stringify({
+      timeOrigin: performance.timeOrigin,
+      eventIds: window.__combatMultiplayerSyncTest.state().eventIds,
+      motionInputIds: (window.__combatMultiplayerSyncMotionInputs ?? []).map(item => item.id),
+    })`).then(JSON.parse)));
+    for (let index = 0; index < afterTransportRecovery.length; index += 1) {
+      assert.equal(afterTransportRecovery[index].timeOrigin, beforeTransportLoss[index].timeOrigin,
+        `${browsers[index].label} must recover in the same tab without a page reload.`);
+      assert.deepEqual(afterTransportRecovery[index].eventIds, beforeTransportLoss[index].eventIds,
+        `${browsers[index].label} must not replay pre-recovery attacks as new events.`);
+      assert.deepEqual(afterTransportRecovery[index].motionInputIds, beforeTransportLoss[index].motionInputIds,
+        `${browsers[index].label} must not create new animations from pre-recovery attacks.`);
+    }
+    await runAttack({ gm, player, sender: player, attacker: 'player', hits: [true], mode: '2D', serial: ++serial });
+    await runAttack({ gm, player, sender: gm, attacker: 'gm', hits: [true], mode: '2D', serial: ++serial });
+    await runAttack({ gm, player, sender: player, attacker: 'player', hits: [true], mode: '3D', serial: ++serial });
+    await runAttack({ gm, player, sender: gm, attacker: 'gm', hits: [true], mode: '3D', serial: ++serial });
+
     await player.setMode('2D');
     await gm.setMode('2D');
     await runAttack({
