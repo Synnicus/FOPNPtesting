@@ -2710,10 +2710,8 @@ function appendScene(runtime: Runtime, props: Props, color: ReturnType<typeof us
   const visibleArtBounds = runtime.visibleArtBounds;
   visibleArtBounds.clear();
   let refreshSightline = () => {};
-  const maxR = Math.max(board.rows, board.columns);
   const { width, height } = boardPlaneDimensions(board.columns, board.rows, board.grid, CELL);
   runtime.scene.background = colorHex(color.background);
-  runtime.scene.fog = new THREE.Fog(color.background, maxR * 0.4, maxR * 2.8);
 
   runtime.floor.geometry.dispose();
   runtime.floor.geometry = new THREE.PlaneGeometry(width, height);
