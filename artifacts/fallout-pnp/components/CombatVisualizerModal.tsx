@@ -1743,7 +1743,13 @@ function LocalCombatVisualizerModal(p: CombatVisualizerModalProps) {
 
   const headerButtons = (
     <View style={{ pointerEvents: 'box-none', flexDirection: 'row', alignItems: 'center', gap: mobileLandscape ? 4 : 8 }}>
-      <MultiplayerStatusPill compact />
+      <MultiplayerStatusPill
+        compact
+        onPress={() => {
+          p.onClose();
+          multiplayerCtx?.openLobby();
+        }}
+      />
       <TacticalHeaderIconButton
         icon="settings"
         a11y={tr('Map and grid controls')}

@@ -1427,6 +1427,22 @@ try {
   await waitFor(`window.innerWidth === 844 && window.innerHeight === 390
     && !!document.querySelector('[data-testid="combat-hud-dock"]')`,
   'the combat visualizer in a fresh landscape browser viewport');
+  await waitFor(
+    `!!document.querySelector('[data-testid="multiplayer-status-pill"]')`,
+    'the visualizer P2P button',
+  );
+  await click('multiplayer-status-pill');
+  await waitFor(
+    `!!document.querySelector('[data-testid="multiplayer-lobby"]')
+      && !document.querySelector('[data-testid="combat-visualizer-map-viewport"]')`,
+    'the Multiplayer tab to open after the visualizer closes',
+  );
+  await cdp('Page.navigate', {
+    url: `${baseUrl}/combat-tool-panels-test?platform=web&selectVehicle=1`,
+  });
+  await waitFor(`window.innerWidth === 844 && window.innerHeight === 390
+    && !!document.querySelector('[data-testid="combat-hud-dock"]')`,
+  'the landscape combat visualizer after the Multiplayer navigation check');
   await click('combat-visualizer-toggle-3d');
   await waitFor(`(() => {
     const input = document.querySelector('[data-testid="tactical-3d-board-input"]');

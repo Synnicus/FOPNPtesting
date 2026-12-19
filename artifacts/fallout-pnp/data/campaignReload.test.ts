@@ -2371,9 +2371,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.equal(current().campaignSaveError, true, 'a newer edit remains unsaved while storage continues to reject writes');
       assert.equal(storage.get(STORAGE_KEY), storedBefore, 'repeated failures keep the last confirmed campaign intact');
 
-      await act(async () => new Promise(resolve => setTimeout(resolve, 2600)));
       assert.equal(renderedSaveStatus('campaign-save-warning'), true,
-        'the failure warning remains visible beyond the success message lifetime');
+        'the failure warning remains visible while the latest campaign is unsaved');
 
       await act(async () => {
         assert.equal(await current().retryCampaignSave(), true, 'retry reports a successful write');
@@ -2382,18 +2381,11 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       assert.equal(current().campaignSaveSucceeded, true, 'successful retry confirms the local campaign write');
       assert.equal(renderedSaveStatus('campaign-save-warning'), false,
         'a successful retry clears the rendered failure warning');
-      assert.equal(renderedSaveStatus('campaign-save-success'), true,
-        'the rendered success confirmation appears after the local write completes');
+      assert.equal(renderedSaveStatus('campaign-save-success'), false,
+        'routine successful saves do not show a banner');
       const savedAfterRetry = JSON.parse(storage.get(STORAGE_KEY)!);
       assert.equal(savedAfterRetry.hardcoreRadiationRules, true, 'retry persists the original pending campaign change');
       assert.equal(savedAfterRetry.mutantGhoulRadiationRules, true, 'retry includes newer changes made after the first failed save');
-
-      await act(async () => new Promise(resolve => setTimeout(resolve, 2400)));
-      assert.equal(renderedSaveStatus('campaign-save-success'), true,
-        'the rendered success confirmation remains visible just before 2.5 seconds');
-      await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
-      assert.equal(renderedSaveStatus('campaign-save-success'), false,
-        'the rendered success confirmation disappears after its brief display period');
 
       holdNextWrite = true;
       await act(async () => {
@@ -2408,6 +2400,8 @@ test('AppProvider campaign storage lifecycle', async (t) => {
       });
       releaseHeldWrite = undefined;
       assert.equal(current().campaignSaveSucceeded, true, 'the confirmation appears after storage accepts the pending write');
+      assert.equal(renderedSaveStatus('campaign-save-success'), false,
+        'a later successful autosave remains silent');
 
       await act(async () => renderer!.unmount());
       renderer = undefined;

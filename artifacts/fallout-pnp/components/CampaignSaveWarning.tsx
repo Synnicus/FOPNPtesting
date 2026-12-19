@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
@@ -6,48 +5,7 @@ import { Text, TouchableOpacity, View } from 'react-native';
 
 export default function CampaignSaveWarning() {
   const colors = useColors();
-  const {
-    campaignSaveError,
-    campaignSaveSucceeded,
-    campaignSaveSuccessId,
-    campaignSaveRetrying,
-    retryCampaignSave,
-  } = useApp();
-  const [successDismissed, setSuccessDismissed] = useState(false);
-
-  useEffect(() => {
-    if (!campaignSaveSucceeded) {
-      setSuccessDismissed(false);
-      return;
-    }
-    setSuccessDismissed(false);
-    const timeout = setTimeout(() => setSuccessDismissed(true), 2500);
-    return () => clearTimeout(timeout);
-  }, [campaignSaveSucceeded, campaignSaveSuccessId]);
-
-  if (!campaignSaveError && campaignSaveSucceeded && !successDismissed) {
-    return (
-      <View
-        accessibilityLiveRegion="polite"
-        testID="campaign-save-success"
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-          paddingHorizontal: 16,
-          paddingVertical: 10,
-          backgroundColor: colors.success + '18',
-          borderBottomWidth: 1,
-          borderBottomColor: colors.success,
-        }}
-      >
-        <Feather name="check-circle" size={18} color={colors.success} />
-        <Text style={{ flex: 1, color: colors.success, fontFamily: 'Inter_500Medium', fontSize: 12 }}>
-          Campaign changes saved.
-        </Text>
-      </View>
-    );
-  }
+  const { campaignSaveError, campaignSaveRetrying, retryCampaignSave } = useApp();
 
   if (!campaignSaveError) return null;
 

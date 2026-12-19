@@ -22,7 +22,13 @@ function statusLabel(status: string, peerCount: number) {
   return 'OFFLINE';
 }
 
-export function MultiplayerStatusPill({ compact = false }: { compact?: boolean }) {
+export function MultiplayerStatusPill({
+  compact = false,
+  onPress,
+}: {
+  compact?: boolean;
+  onPress?: () => void;
+}) {
   const c = useColors();
   const multiplayer = useMultiplayer();
   if (!multiplayer.available) return null;
@@ -38,7 +44,7 @@ export function MultiplayerStatusPill({ compact = false }: { compact?: boolean }
       testID="multiplayer-status-pill"
       accessibilityRole="button"
       accessibilityLabel={`Open multiplayer lobby. ${statusLabel(multiplayer.status, multiplayer.peers.length)}`}
-      onPress={multiplayer.openLobby}
+      onPress={onPress ?? multiplayer.openLobby}
       style={{
         minHeight: compact ? 30 : 34,
         flexDirection: 'row', alignItems: 'center', gap: 6,

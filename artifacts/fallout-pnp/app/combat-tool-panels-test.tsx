@@ -42,6 +42,7 @@ export default function CombatToolPanelsTestScreen() {
   const app = useApp();
   const seeded = useRef(false);
   const [cameraPose, setCameraPose] = useState<CameraPose | null>(null);
+  const [visualizerVisible, setVisualizerVisible] = useState(true);
   const searchParams = Platform.OS === 'web' && typeof window !== 'undefined'
     ? new URLSearchParams(window.location.search)
     : null;
@@ -593,8 +594,8 @@ export default function CombatToolPanelsTestScreen() {
         </Text>
       ) : null}
       <CombatVisualizerModal
-          visible
-          onClose={() => {}}
+          visible={visualizerVisible}
+          onClose={() => setVisualizerVisible(false)}
           initialSelectedId={vehicleBlastFixture ? vehicleBlastTestId : initialSelectedId}
           attackerId={testAttackerId}
           defenderId={testDefenderId}
