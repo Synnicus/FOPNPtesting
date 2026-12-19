@@ -94,7 +94,7 @@ export default function GoogleMapViewerModal({
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [imagery, setImagery] = useState<ImageryLayer>('sat');
-  const [gridOn, setGridOn] = useState(false);
+  const [gridOn, setGridOn] = useState(true);
   const [selectedCell, setSelectedCell] = useState<string | null>(null);
   const [enhancing, setEnhancing] = useState<string | null>(null);
   const [sectorStatus, setSectorStatus] = useState('');
@@ -273,7 +273,6 @@ export default function GoogleMapViewerModal({
     },
     onPointerCancel: () => { middleDragRef.current = null; },
   } : {};
-
   const setState = (key: string, value: GoogleMapVisibility) => {
     const visibility = { ...data.visibility };
     if (value === 'active') delete visibility[key]; else visibility[key] = value;

@@ -169,6 +169,66 @@ try {
     `!!document.querySelector('[data-testid="vehicle-catalog-open-browser-no-bundled-vehicle"]')`,
     'the synthetic built-in profile without bundled art',
   );
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-catalog-open-browser-custom-no-photo-vehicle"]')`,
+    'the synthetic custom vehicle without a photo',
+  );
+  await waitFor(
+    `!!document.querySelector('[data-testid="vehicle-catalog-open-browser-custom-with-photo-vehicle"]')`,
+    'the synthetic custom vehicle with its own photo',
+  );
+
+  const customFallbackVisible = await evaluate(`(() => {
+    const fallback = document.querySelector('[data-testid="vehicle-category-fallback-browser-custom-no-photo-vehicle"]');
+    const row = document.querySelector('[data-testid="vehicle-catalog-open-browser-custom-no-photo-vehicle"]');
+    return !!fallback && !!fallback.querySelector('svg path') && !!row
+      && !document.querySelector('[data-testid="vehicle-built-in-art-browser-custom-no-photo-vehicle"]');
+  })()`);
+  assert.equal(
+    customFallbackVisible,
+    true,
+    'A custom vehicle without its own photo should render the generic category silhouette.',
+  );
+  const customPhotoVisible = await evaluate(`(() => {
+    const row = document.querySelector('[data-testid="vehicle-catalog-open-browser-custom-with-photo-vehicle"]');
+    const photo = row?.parentElement?.querySelector('img[src^="data:image/png;base64,"]');
+    return !!photo
+      && !document.querySelector('[data-testid="vehicle-category-fallback-browser-custom-with-photo-vehicle"]')
+      && !document.querySelector('[data-testid="vehicle-built-in-art-browser-custom-with-photo-vehicle"]');
+  })()`);
+  assert.equal(
+    customPhotoVisible,
+    true,
+    'A custom vehicle photo should remain visible instead of being covered by fallback artwork.',
+  );
+
+  await waitFor(
+    `(() => {
+      const row = document.querySelector('[data-testid="vehicle-catalog-open-corvega_highwayman"]');
+      const photo = row?.parentElement?.querySelector('img[src^="data:image/png;base64,"]');
+      return !!photo && !document.querySelector('[data-testid="vehicle-built-in-art-corvega_highwayman"]');
+    })()`,
+    'the campaign portrait override to replace bundled Corvega art in its catalog row',
+  );
+  await click('vehicle-catalog-open-corvega_highwayman');
+  await waitFor(
+    `(() => {
+      const preview = document.querySelector('[data-testid="vehicle-photo-corvega_highwayman-crop-preview"]');
+      return !!preview?.querySelector('img[src^="data:image/png;base64,"]')
+        && !document.querySelector('[data-testid="vehicle-built-in-art-corvega_highwayman"]');
+    })()`,
+    'the campaign portrait override to appear in Corvega details without bundled art covering it',
+  );
+  await click('vehicle-photo-corvega_highwayman-remove');
+  await waitFor(
+    `(() => {
+      const image = document.querySelector('[data-testid="vehicle-built-in-art-corvega_highwayman"] img');
+      return image?.complete && image.naturalWidth > 0
+        && !document.querySelector('[data-testid="vehicle-photo-corvega_highwayman-remove"]');
+    })()`,
+    'removing the campaign portrait to restore Corvega bundled artwork in the details card',
+  );
+  await click('vehicle-details-close');
 
   for (const vehicleId of ['corvega_highwayman', 'canyonero_suv']) {
     await waitFor(
@@ -229,7 +289,7 @@ try {
     'A built-in profile without a bundled image should render the generic category silhouette.',
   );
 
-  console.log('Equipment vehicle-art regression passed: bundled Corvega and Canyonero art loaded in the list and details cards, customized copies retained bundled art, and a built-in profile without bundled art used the generic fallback.');
+  console.log('Equipment vehicle-art regression passed: a campaign portrait replaced and then restored Corvega bundled art; Corvega and Canyonero art loaded in the list and details cards; custom photos and customized copies retained their artwork; built-in and custom profiles without bundled art used the generic fallback.');
 } catch (error) {
   if (serverOutput) console.error(`\nExpo output:\n${serverOutput}`);
   throw error;
@@ -237,5 +297,5 @@ try {
   if (socket?.readyState === WebSocket.OPEN) socket.close();
   await stopProcess(chrome);
   await stopProcess(expo);
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

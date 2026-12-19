@@ -300,7 +300,7 @@ Run the browser regression from the repository root using:
 pnpm --filter @workspace/fallout-pnp run test:equipment-vehicle-art-browser
 ```
 
-The development-only Equipment fixture opens the real Equipment screen, selects Vehicles, and waits for the Corvega's bundled top-view image to load in both its catalog row and details card. It also inserts a non-custom fixture profile with no art mapping and confirms the generic category silhouette appears instead. The fixture does not modify the built-in catalog or persist campaign changes; this is a web-only check.
+The development-only Equipment fixture opens the real Equipment screen, selects Vehicles, and seeds an isolated campaign portrait override for the Corvega. Chromium confirms that the photo appears in the catalog row and details editor instead of bundled art, removes it through the real editor control, and verifies that bundled art returns. It also checks bundled art in the list and details card for Corvega and Canyonero, confirms a custom vehicle photo replaces the category fallback, and checks category silhouettes for a built-in profile without bundled art and a custom vehicle without a photo. The fixture uses an isolated browser profile and does not modify the built-in catalog or a user's campaign; this is a web-only check.
 
 To run only the built-in vehicle check:
 
